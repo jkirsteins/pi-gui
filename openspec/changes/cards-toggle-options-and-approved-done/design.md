@@ -188,3 +188,19 @@ The user decides.
 - [The archive request at the end of the lead's run can meet a "running" status in main] -> The stop on a finished run is harmless (assumption 9). The e2e "Archive task" checks the end state.
 - [The merge card loses its sidebar quick answer if the rule were left at two options] -> The rule allows three (decision 4).
 - [A recorded merge approval outlives a failed merge] -> It is tied to the pull request number and needs `gh` to report that pull request merged. "Not yet" removes it.
+
+## Review fix round 1
+
+The fix plans are in `tasks.md`, section "Review fix round 1". No scenario text and no `Verified by` command changed, so the contract is unchanged. Every new test is a regression test.
+
+| Finding | Verdict | Reason |
+| --- | --- | --- |
+| 1. Done uses a merge approval revoked while its gate runs | Accepted, rule 1 | The reviewer's test fails. The final state check in `setStage` does not compare `mergeApproval`. |
+| 2. A recap can undo an ending changed meanwhile | Accepted, rule 1 | The reviewer's test fails. The final check does not compare `outcome`. |
+| 3. Idle card text can run a shell or extension command | Accepted, rule 2 (not rule 4) | The driver parses the text as a command, so a text-alone reply is lost. The text is the user's own, so this is not a security issue. |
+| 4. The running path answers the card when its text did not reach the turn | Accepted, rule 2 | A refused queue write becomes an error state and the answer is still sent. A card steer behind a queued shell command waits in the app. |
+| 5. A long choice with a long note pushes Dismiss and the message box off screen | Accepted, rule 1 | Reproduced in Electron: the card is 780 px in a 600 px window, and `.composer textarea` outranks the note's 120 px limit. |
+| 6. The option is trimmed in validation | Accepted, rule 2 | "A " becomes "A": a wrong answer, or a refused valid option. |
+| 7. Duplicate labels show two ticked rows | Refuted (NOTE) | `select` returns only the label, so both rows give the same answer. No material consequence. |
+
+Card text is now "literal" (RF1.3, RF1.4): a new `literal` flag on `SessionMessageInput` and `SessionQueuedMessage`. Such text is never a shell command, an extension command or a prompt template. It is queued before any queued shell command. A delivery that fails leaves the card open with its tick and text.
