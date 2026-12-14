@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import path from "node:path";
 import test from "node:test";
 
 import {
@@ -190,3 +193,89 @@ test(
     });
   },
 );
+
+const pattern = (n) => Uint8Array.from({ length: n }, (_, i) => i % 251);
+
+test("frames over the size limit are refused with frame too large", async () => {
+  await withRelay(async ({ url }) => {
+    const { desktop, phone } = await pair(url);
+    const tooLarge = { code: 4413, reason: "frame too large" };
+    phone.send(pattern(65535));
+    assert.deepEqual(await desktop.nextBinary(2000), pattern(65535));
+    desktop.send(pattern(65535));
+    assert.deepEqual(await phone.nextBinary(2000), pattern(65535));
+    desktop.send(pattern(65536));
+    assert.deepEqual(await desktop.closed, tooLarge);
+    assert.deepEqual(await phone.nextJson(1000), presence("offline"));
+    phone.send(pattern(65536));
+    assert.deepEqual(await phone.closed, tooLarge);
+  });
+});
+
+test("a client over the message rate is refused with rate limited", async () => {
+  await withRelay(async ({ url }) => {
+    const { desktop, phone } = await pair(url);
+    for (let i = 0; i < 200; i++) phone.send(new Uint8Array([i]));
+    assert.deepEqual(await phone.closed, { code: 4429, reason: "rate limited" });
+    await sleep(500);
+    const got = desktop.received.filter((m) => typeof m !== "string").length;
+    assert.ok(got >= 100 && got < 200, `desktop got ${got} frames`);
+  });
+});
+
+function filesUnder(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    return entry.isDirectory() ? filesUnder(full) : [full];
+  });
+}
+
+test("the relay stores no frame contents and no state after everyone leaves", async () => {
+  const relay = await startRelay();
+  let persistDir;
+  const id = phoneId();
+  const marker = randomBytes(32);
+  try {
+    const { desktop, phone } = await pair(relay.url, relayKey(), id);
+    phone.send(marker);
+    assert.deepEqual(Buffer.from(await desktop.nextBinary(1000)), marker);
+    desktop.send(marker);
+    assert.deepEqual(Buffer.from(await phone.nextBinary(1000)), marker);
+    desktop.close();
+    phone.close();
+    await Promise.all([desktop.closed, phone.closed]);
+    await sleep(500);
+  } finally {
+    persistDir = await relay.stop({ keep: true });
+  }
+  try {
+    const files = filesUnder(persistDir);
+    assert.ok(files.length > 0);
+    const doFiles = files.filter((f) => f.includes(`${path.sep}v3${path.sep}do${path.sep}`));
+    assert.ok(doFiles.length > 0);
+    for (const file of files) {
+      assert.equal(readFileSync(file).indexOf(marker), -1, `marker in ${file}`);
+    }
+    for (const file of doFiles) {
+      assert.equal(readFileSync(file).indexOf(id), -1, `phone id in ${file}`);
+    }
+    const sqliteFiles = doFiles.filter((f) => f.endsWith(".sqlite"));
+    assert.ok(sqliteFiles.length > 0);
+    for (const file of sqliteFiles) {
+      const db = new DatabaseSync(file, { readOnly: true, readBigInts: true });
+      try {
+        const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+        for (const { name } of tables) {
+          assert.match(name, /^(_cf_|__miniflare|sqlite_)/, `user table ${name} in ${file}`);
+        }
+        if (path.basename(file) === "metadata.sqlite") {
+          assert.equal(db.prepare("SELECT count(*) AS n FROM _cf_ALARM").get().n, 0n);
+        }
+      } finally {
+        db.close();
+      }
+    }
+  } finally {
+    rmSync(persistDir, { recursive: true, force: true });
+  }
+});
