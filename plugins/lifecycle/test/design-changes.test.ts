@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { amendmentChanges } from "../src/amend.ts";
 import { designSummary } from "../src/ask.ts";
 import { changesMarkdown, designChanges, specChanges } from "../src/design-changes.ts";
 
@@ -334,4 +335,139 @@ test("a requirement's delta section counts in the comparison", () => {
   ])
     assert.ok(md.includes(part), `missing: ${part}`);
   assert.ok(md.split("\n").includes("- Removed requirement: Legacy"));
+});
+
+function approvedPut(root: string, rel: string, text: string): void {
+  put(join(root, ".pi-gui", "bundled-plugins", "lifecycle", "approved", "greeting", rel), text);
+}
+
+test("changed texts carry their old and new text beside the diff block", () => {
+  const root = tmp();
+  const change = join(root, "openspec", "changes", "greeting");
+  const scenario = (then: string, name: string) => [
+    `#### Scenario: ${name}`,
+    "",
+    "- **WHEN** Ann opens the app",
+    `- **THEN** ${then}`,
+    "",
+  ];
+  const spec = (opts: {
+    wording: string;
+    edited: string;
+    extra: boolean;
+    reworded: string;
+    movedTo: string;
+  }) =>
+    [
+      "## ADDED Requirements",
+      "",
+      "### Requirement: Wording",
+      "",
+      opts.wording,
+      "",
+      "### Requirement: Cases",
+      "",
+      "The system SHALL handle cases.",
+      "",
+      ...scenario(opts.edited, "Edited"),
+      ...(opts.extra ? scenario("it says hi", "New") : []),
+      ...(opts.movedTo === "ADDED"
+        ? ["### Requirement: Reworded", "", opts.reworded, ""]
+        : ["## MODIFIED Requirements", "", "### Requirement: Reworded", "", opts.reworded, ""]),
+    ].join("\n");
+  const old = spec({
+    wording: "The system SHALL greet.",
+    edited: "it says hello",
+    extra: false,
+    reworded: "The system SHALL wave.",
+    movedTo: "MODIFIED",
+  });
+  const now = spec({
+    wording: "The system SHALL greet warmly.",
+    edited: "it says hello, Ann",
+    extra: true,
+    reworded: "The system SHALL wave twice.",
+    movedTo: "ADDED",
+  });
+  put(join(change, "specs", "greeting", "spec.md"), now);
+  put(join(change, "design.md"), "## Review bar\n\nLogic and rendering.\n");
+  approvedPut(root, join("specs", "greeting", "spec.md"), old);
+  approvedPut(root, "design.md", "## Review bar\n\nLogic only.\n");
+
+  const result = designChanges(root, "greeting", "x");
+  assert.ok(result);
+  const groups = result.tab.outline!.groups;
+  const group = groups.find((g) => g.title === "greeting")!;
+  const byName = (name: string) => group.items.find((i) => i.title === name)!;
+  const wording = byName("Wording");
+  assert.deepEqual(wording.change, {
+    before: "The system SHALL greet.",
+    after: "The system SHALL greet warmly.",
+  });
+  assert.match(wording.markdown, /^```diff\n/);
+  const cases = byName("Cases");
+  assert.equal("change" in cases, false);
+  const edited = cases.details.find((d) => d.title === "Edited")!;
+  assert.ok(edited.change);
+  assert.ok(edited.change.before.includes("it says hello"));
+  assert.ok(edited.change.after.includes("it says hello, Ann"));
+  assert.ok(!edited.change.before.includes("hello, Ann"));
+  assert.equal("change" in cases.details.find((d) => d.title === "New")!, false);
+  assert.deepEqual(byName("Reworded").change, {
+    note: "Moved from MODIFIED to ADDED.",
+    before: "The system SHALL wave.",
+    after: "The system SHALL wave twice.",
+  });
+  assert.deepEqual(groups.find((g) => g.title === "Review bar")!.change, {
+    before: "Logic only.",
+    after: "Logic and rendering.",
+  });
+  const lines = result.message.split("\n");
+  const at = lines.indexOf("- Changed requirement: Wording");
+  assert.ok(at >= 0);
+  assert.equal(lines[at + 2], "  ```diff");
+  assert.equal(lines[at + 3], "  -The system SHALL greet.");
+  assert.equal(lines[at + 4], "  +The system SHALL greet warmly.");
+});
+
+test("an edit to a capability's text outside requirements is listed", () => {
+  const root = tmp();
+  const change = join(root, "openspec", "changes", "greeting");
+  const body = [
+    "## ADDED Requirements",
+    "",
+    "### Requirement: Hello",
+    "",
+    "The system SHALL say hello.",
+    "",
+  ].join("\n");
+  put(
+    join(change, "specs", "greeting", "spec.md"),
+    `## Purpose\n\nGreets people warmly.\n\n${body}`,
+  );
+  approvedPut(
+    root,
+    join("specs", "greeting", "spec.md"),
+    `## Purpose\n\nGreets people.\n\n${body}`,
+  );
+
+  const result = designChanges(root, "greeting", "x");
+  assert.ok(result);
+  const group = result.tab.outline!.groups.find((g) => g.title === "greeting")!;
+  assert.deepEqual(group.items, []);
+  assert.ok(group.markdown.includes("-Greets people.\n+Greets people warmly."));
+  assert.deepEqual(group.change, { before: "Greets people.", after: "Greets people warmly." });
+  const lines = result.message.split("\n");
+  const at = lines.indexOf("**greeting**");
+  assert.ok(at >= 0);
+  assert.equal(lines[at + 2], "- Changed text outside requirements");
+  assert.ok(lines.includes("  -Greets people."));
+  for (const text of [result.message, result.tab.markdown])
+    assert.ok(!text.includes("No requirement or scenario changed since you approved it."));
+  const { gateText } = amendmentChanges(root, "greeting", change);
+  const gate = gateText.split("\n");
+  const g = gate.indexOf("**greeting**");
+  assert.ok(g >= 0);
+  assert.equal(gate[g + 2], "- Changed text outside requirements");
+  assert.ok(gate[g + 4]!.startsWith("```diff"));
 });

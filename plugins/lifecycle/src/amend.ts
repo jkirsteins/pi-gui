@@ -26,6 +26,7 @@ export function amendmentChanges(
   const lines: string[] = [];
   for (const group of groups) {
     lines.push(`**${group.title}**`);
+    if (group.markdown) lines.push("- Changed text outside requirements", group.markdown);
     for (const item of group.items) {
       lines.push(`- ${item.badge} requirement: ${item.title}`);
       if (item.markdown) lines.push(item.markdown);
