@@ -87,4 +87,34 @@ Then point the desktop's relay URL at the new host.
 
 ## Deployed run
 
-Not run yet.
+Date: 2026-12-14.
+
+The relay was deployed through the Cloudflare API (Cloudflare MCP tools), not `wrangler deploy`, with the bundle that `wrangler deploy --dry-run --outdir /tmp/pi-relay-bundle` builds without a login. SHA-256 of that `worker.js`: `2042fe6772cc017824a7210c47dc83cd5c8f0ed4e0c34eb74dac264f50ec61b6`.
+
+Steps:
+
+1. Built the bundle with the dry run above.
+2. Checked that no `pi-relay` Worker, DNS record or Workers domain for `pi-relay.kirsteins.me` existed.
+3. Uploaded `worker.js` with the `ROOM` Durable Object binding and migration `v1` (`new_sqlite_classes: ["Room"]`).
+4. Turned the `workers.dev` URL and preview URLs off.
+5. Attached the custom domain `pi-relay.kirsteins.me` to the Worker with the Workers domains API.
+6. Waited until `https://pi-relay.kirsteins.me/` answered 404.
+
+Only the Worker `pi-relay` and its Durable Object namespace were added to the account. Nothing that existed was changed.
+
+Smoke run:
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20
+```
+
+```text
+desktop ready
+idle 20 s
+phone got online
+phone -> desktop ok
+desktop -> phone ok
+phone replaced
+phone got offline
+RELAY_SMOKE_OK
+```
