@@ -3,7 +3,9 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { QueuedComposerMessage } from "../../contracts/desktop-state";
-import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
+import type { WorkflowRecord } from "../../contracts/workflows";
+import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
+import { fakeHost, makeRepo, node, record } from "../helpers/workflow-runner-fixture";
 import {
   CUT_NOTE,
   RESUMED_NOTE,
@@ -18,7 +20,6 @@ import {
   type PauseTopology,
   type ThreadRef,
 } from "../../electron/thread-pause/pause-tree";
-import { nextStarts } from "../../electron/workflows/workflow-scheduler";
 
 const ref = (sessionId: string): ThreadRef => ({ workspaceId: "w", sessionId });
 const key = (thread: ThreadRef) => `${thread.workspaceId}:${thread.sessionId}`;
@@ -57,9 +58,7 @@ class FakeHost implements ThreadPauseHost {
   /** prepare and resume calls in the order they happened. */
   readonly events: string[] = [];
   changes = 0;
-  topology() {
-    return this.topologyValue;
-  }
+  topology: () => PauseTopology = () => this.topologyValue;
   runningThreads() {
     return [...this.running].map((entry) => ref(entry.slice(entry.indexOf(":") + 1)));
   }
@@ -380,68 +379,88 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
   expect(host.resumed).toEqual([{ id: "V", text: RESUMED_NOTE.text }]);
 });
 
-function node(taskId: string, ordinal: number, extra: Partial<WorkflowNode> = {}): WorkflowNode {
-  return {
-    taskId,
-    title: taskId,
-    ordinal,
-    waitsOn: [],
-    status: "waiting",
-    ...extra,
-  };
-}
-
 test("a pause on a workflow thread covers its running leads and starts no new lead", async () => {
   const dir = await userDataDir();
-  const host = new FakeHost();
-  const workflow: WorkflowRecord = {
-    id: "wf",
+  const { project } = makeRepo();
+  const pauseHost = new FakeHost();
+  pauseHost.running.add(key(ref("L")));
+  pauseHost.running.add(key(ref("M")));
+  let pauseOwner!: ThreadPauseOwner;
+  const startedLeads: string[] = [];
+  let saves = 0;
+  const wf: WorkflowRecord = {
+    ...record(
+      [
+        { ...node("TASK-1.1", 1), status: "running", lead: { ...ref("L"), path: project } },
+        node("TASK-1.2", 2),
+        node("TASK-1.3", 3),
+      ],
+      3,
+    ),
     workspaceId: "w",
     sessionId: "W",
-    projectWorkspaceId: "p",
-    parentTask: "TASK-1",
-    parentTitle: "Epic",
-    concurrency: 3,
-    nodes: [
-      node("TASK-1.1", 1, {
-        status: "running",
-        lead: { workspaceId: "w", sessionId: "L", path: "/tmp/l" },
-      }),
-      node("TASK-1.2", 2),
-      node("TASK-1.3", 3),
-    ],
   };
-  host.topologyValue = {
+  const fake = fakeHost([wf], project, {
+    isPaused: (thread) => pauseOwner.isPaused(thread),
+    saveWorkflows: async (next) => {
+      fake.state.workflows = [...next];
+      saves += 1;
+      // The pause lands while the runner saves the start of the next lead.
+      if (saves === 1) await pauseOwner.pause(ref("W"));
+    },
+    startLead: async () => {
+      startedLeads.push(`lead-${startedLeads.length + 1}`);
+      return { ref: ref(`lead-${startedLeads.length}`), path: project };
+    },
+  });
+  pauseHost.topology = () => ({
     childLinks: [link("L", "M")],
-    workflows: [{ ...workflow, nodes: workflow.nodes }],
-  };
-  host.running.add(key(ref("L")));
-  host.running.add(key(ref("M")));
-  const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
-  await owner.load();
+    workflows: fake.state.workflows,
+  });
+  pauseOwner = new ThreadPauseOwner(pauseHost, new ThreadPauseStore(dir));
+  await pauseOwner.load();
+  const runner = createWorkflowOwner(fake.host);
+  const topology = pauseHost.topology();
 
-  expect(ids(pauseTreeOf(host.topologyValue, ref("W")))).toEqual(["W", "L", "M"]);
-  expect(pauseRootOf(host.topologyValue, ref("L")).sessionId).toBe("W");
-  expect(pauseRootOf(host.topologyValue, ref("M")).sessionId).toBe("W");
-  expect(isTopLevel(host.topologyValue, ref("L"))).toBe(false);
-  await expect(owner.pause(ref("L"))).rejects.toThrow(/top-level/);
+  expect(ids(pauseTreeOf(topology, ref("W")))).toEqual(["W", "L", "M"]);
+  expect(pauseRootOf(topology, ref("L")).sessionId).toBe("W");
+  expect(pauseRootOf(topology, ref("M")).sessionId).toBe("W");
+  expect(isTopLevel(topology, ref("L"))).toBe(false);
+  await expect(pauseOwner.pause(ref("L"))).rejects.toThrow(/top-level/);
 
-  await owner.pause(ref("W"));
-  expect([...host.requested].sort()).toEqual(["L", "M"]);
-  expect(owner.viewOf(ref("L"))?.state).toBe("pausing");
-  expect(owner.viewOf(ref("M"))?.state).toBe("pausing");
-  expect(nextStarts(workflow, owner.isPaused(ref("W")))).toEqual([]);
+  await runner.tick();
+  expect(startedLeads).toEqual([]);
+  expect(fake.state.workflows[0]!.nodes.find((entry) => entry.taskId === "TASK-1.2")!.status).toBe(
+    "waiting",
+  );
+  expect([...pauseHost.requested].sort()).toEqual(["L", "M"]);
+  expect(pauseOwner.viewOf(ref("L"))?.state).toBe("pausing");
+  expect(pauseOwner.viewOf(ref("M"))?.state).toBe("pausing");
+
+  await runner.tick();
+  expect(startedLeads).toEqual([]);
 
   for (const name of ["L", "M"]) {
-    host.running.delete(key(ref(name)));
-    owner.runEnded(ref(name), { endedByPause: true });
+    pauseHost.running.delete(key(ref(name)));
+    pauseOwner.runEnded(ref(name), { endedByPause: true });
   }
-  expect(owner.viewOf(ref("L"))?.state).toBe("paused");
-  expect(owner.viewOf(ref("M"))?.state).toBe("paused");
+  expect(pauseOwner.viewOf(ref("L"))?.state).toBe("paused");
+  expect(pauseOwner.viewOf(ref("M"))?.state).toBe("paused");
 
-  await owner.resume(ref("W"));
-  expect(host.resumed.map((entry) => entry.id).sort()).toEqual(["L", "M"]);
-  expect(host.resumed.every((entry) => entry.text === RESUMED_NOTE.text)).toBe(true);
-  expect(owner.isPaused(ref("W"))).toBe(false);
-  expect(nextStarts(workflow, owner.isPaused(ref("W")))).toEqual(["TASK-1.2", "TASK-1.3"]);
+  await pauseOwner.resume(ref("W"));
+  for (const name of ["L", "M"]) {
+    expect(pauseHost.events.indexOf(`prepare:${name}`)).toBeGreaterThanOrEqual(0);
+    expect(pauseHost.events.indexOf(`prepare:${name}`)).toBeLessThan(
+      pauseHost.events.indexOf(`resume:${name}`),
+    );
+  }
+  expect(pauseHost.resumed.map((entry) => entry.id).sort()).toEqual(["L", "M"]);
+  expect(pauseHost.resumed.every((entry) => entry.text === RESUMED_NOTE.text)).toBe(true);
+  expect(pauseOwner.isPaused(ref("W"))).toBe(false);
+
+  await runner.tick();
+  expect(startedLeads).toEqual(["lead-1", "lead-2"]);
+  const nodes = fake.state.workflows[0]!.nodes;
+  expect(nodes.find((entry) => entry.taskId === "TASK-1.2")!.lead?.sessionId).toBe("lead-1");
+  expect(nodes.find((entry) => entry.taskId === "TASK-1.3")!.lead?.sessionId).toBe("lead-2");
 });

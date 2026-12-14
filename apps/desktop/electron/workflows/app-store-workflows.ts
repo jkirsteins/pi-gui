@@ -308,15 +308,11 @@ export function createWorkflowOwner(
       const workflow = find(id);
       const projectPath = workflow && host.workspacePath(workflow.projectWorkspaceId);
       if (!workflow || !projectPath) return;
-      const archived = host.isArchived({
-        workspaceId: workflow.workspaceId,
-        sessionId: workflow.sessionId,
-      });
-      const paused = host.isPaused({
-        workspaceId: workflow.workspaceId,
-        sessionId: workflow.sessionId,
-      });
-      const taskId = nextStarts(workflow, archived || paused)[0];
+      const workflowRef = { workspaceId: workflow.workspaceId, sessionId: workflow.sessionId };
+      const taskId = nextStarts(
+        workflow,
+        host.isArchived(workflowRef) || host.isPaused(workflowRef),
+      )[0];
       const node = workflow.nodes.find((entry) => entry.taskId === taskId);
       if (!node) return;
       // Saved before the worktree exists, so a restart never starts a second lead.
@@ -324,8 +320,8 @@ export function createWorkflowOwner(
       try {
         const base = await baseOf(projectPath);
         await fetchBase(projectPath, base, options.fetchTimeoutMs);
-        // The saves and the fetch above are awaits; the workflow may have been archived during them.
-        if (host.isArchived({ workspaceId: workflow.workspaceId, sessionId: workflow.sessionId })) {
+        // The saves and the fetch above are awaits; the workflow may have been archived or paused during them.
+        if (host.isArchived(workflowRef) || host.isPaused(workflowRef)) {
           await patch(id, node.taskId, { status: "waiting" });
           return;
         }
