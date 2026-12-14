@@ -223,6 +223,8 @@ test("a long identifier in a changed row wraps inside the card", async () => {
     await expect(window.locator(".sidebar")).toHaveCount(0);
     const step =
       "- **AND** the approval card lists `apps/desktop/src/features/extensions/a-file-name-that-is-much-too-long-for-one-line-of-the-card.tsx` for approval";
+    const key = "LongIdentifier".repeat(16);
+    const keyStep = `- **AND** the key \`${key}\` is kept`;
     await ask(harness, await selectedSessionRef(window), {
       kind: "confirm",
       requestId: "approve-long",
@@ -230,21 +232,20 @@ test("a long identifier in a changed row wraps inside the card", async () => {
       message: "The fallback summary",
       tabs: [
         changesTab(
-          { before: WHEN, after: `${WHEN}\n${step}` },
-          diffBlock([` ${WHEN}`, `+${step}`]),
+          { before: WHEN, after: [WHEN, step, keyStep].join("\n") },
+          diffBlock([` ${WHEN}`, `+${step}`, `+${keyStep}`]),
         ),
       ],
     });
     const panel = window.locator("[data-question-card]").getByRole("tabpanel");
     await panel.getByRole("button", { name: "Expand all" }).click();
-    const row = panel.locator(".tab-outline__detail [data-row='added']");
-    await expect(row).toHaveCount(1);
+    const rows = panel.locator(".tab-outline__detail [data-row='added']");
+    await expect(rows).toHaveCount(2);
 
-    const measured = await row.evaluate((el) => {
-      const panelEl = el.closest("[role='tabpanel']") as HTMLElement;
-      const code = el.querySelector("code")!;
+    const measured = await rows.evaluateAll((els) => {
+      const panelEl = els[0]!.closest("[role='tabpanel']") as HTMLElement;
       const words: number[] = [];
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const walker = document.createTreeWalker(els[0]!, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const text = node.textContent ?? "";
         for (let at = text.indexOf("approval"); at >= 0; at = text.indexOf("approval", at + 1)) {
@@ -255,14 +256,14 @@ test("a long identifier in a changed row wraps inside the card", async () => {
         }
       }
       return {
-        codeLines: code.getClientRects().length,
-        rowScroll: [el.scrollWidth, el.clientWidth],
+        codeLines: els.map((el) => el.querySelector("code")!.getClientRects().length),
+        rowScroll: els.map((el) => [el.scrollWidth, el.clientWidth]),
         panelScroll: [panelEl.scrollWidth, panelEl.clientWidth],
         words,
       };
     });
-    expect(measured.codeLines).toBeGreaterThan(1);
-    expect(measured.rowScroll[0]).toBeLessThanOrEqual(measured.rowScroll[1]!);
+    for (const lines of measured.codeLines) expect(lines).toBeGreaterThan(1);
+    for (const [scroll, client] of measured.rowScroll) expect(scroll).toBeLessThanOrEqual(client!);
     expect(measured.panelScroll[0]).toBeLessThanOrEqual(measured.panelScroll[1]!);
     expect(measured.words).toEqual([1, 1]);
   } finally {

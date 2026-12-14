@@ -32,10 +32,10 @@ In both spec layouts, the system SHALL show an entry with a `change` as its note
 
 #### Scenario: Long identifiers wrap inside the card
 
-- **WHEN** the window is 640 pixels wide and a confirmation is asked with a "Changes" tab whose changed detail adds the step "- **AND** the approval card lists \`apps/desktop/src/features/extensions/a-file-name-that-is-much-too-long-for-one-line-of-the-card.tsx\` for approval", and the user opens the detail
-- **THEN** the inline code of that row covers more than one line
-- **AND** neither the row nor the tab panel is wider inside than it is outside, so nothing scrolls sideways
-- **AND** each of the two words "approval" in that row lies on a single line
+- **WHEN** the window is 640 pixels wide and a confirmation is asked with a "Changes" tab whose changed detail adds the step "- **AND** the approval card lists \`apps/desktop/src/features/extensions/a-file-name-that-is-much-too-long-for-one-line-of-the-card.tsx\` for approval" and the step "- **AND** the key \`<key>\` is kept", where `<key>` is "LongIdentifier" written 16 times with nothing between, and the user opens the detail
+- **THEN** the inline code of each of the two added rows covers more than one line
+- **AND** neither of the two rows nor the tab panel is wider inside than it is outside, so nothing scrolls sideways
+- **AND** each of the two words "approval" in the first added row lies on a single line
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/approval-change-view.spec.ts -g "a long identifier in a changed row wraps inside the card"`
 
 ### Requirement: A long text change shows only the rows near its changes
