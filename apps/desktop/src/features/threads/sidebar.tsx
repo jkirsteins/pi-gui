@@ -227,7 +227,7 @@ const ThreadListContext = createContext<
       readonly toggle: (key: string) => void;
       readonly threadsViewActive: boolean;
       readonly answering: ReadonlyMap<string, AnsweringQuickAnswer>;
-      readonly answerQuickQuestion: (
+      readonly sendQuickAnswer: (
         thread: ThreadListEntry,
         dialog: QuickAnswerDialog,
         option: string,
@@ -421,7 +421,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
   const [answering, setAnswering] = useState<ReadonlyMap<string, AnsweringQuickAnswer>>(
     () => new Map(),
   );
-  const answerQuickQuestion = useCallback(
+  const sendQuickAnswer = useCallback(
     (thread: ThreadListEntry, dialog: QuickAnswerDialog, option: string) => {
       const threadKey = sessionThreadKey(thread);
       setAnswering((current) => new Map(current).set(threadKey, { dialog, option }));
@@ -452,7 +452,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       toggle: toggleThread,
       threadsViewActive: activeView === "threads",
       answering,
-      answerQuickQuestion,
+      sendQuickAnswer,
       backlogWorkspaceIds: backlog.workspaceIds,
       openBacklogTask: backlog.openTask,
       selectedKey,
@@ -467,7 +467,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       toggleThread,
       activeView,
       answering,
-      answerQuickQuestion,
+      sendQuickAnswer,
       backlog.workspaceIds,
       backlog.openTask,
       selectedKey,
@@ -2316,7 +2316,7 @@ function QuickAnswer({
             aria-pressed={answering ? answering.option === option : undefined}
             onClick={(event) => {
               event.stopPropagation();
-              tree?.answerQuickQuestion(thread, dialog, option);
+              tree?.sendQuickAnswer(thread, dialog, option);
             }}
           >
             {option}
