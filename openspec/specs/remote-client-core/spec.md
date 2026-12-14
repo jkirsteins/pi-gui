@@ -1,0 +1,119 @@
+# remote-client-core Specification
+
+## Purpose
+
+TBD - created by archiving change remote-client-core. Update Purpose after archive.
+
+## Requirements
+
+### Requirement: The core pairs from a scanned code and reconnects with stored credentials
+
+The `pi-remote-core` crate SHALL pair from a scanned code with the `pi-remote-protocol` handshake, save the credentials through the storage effect, and later reconnect with them and no secret. Its connection state SHALL be one of starting, unpaired, connecting, online, desktop offline, reconnecting, in use elsewhere, incompatible, revoked and demo. A relay close because this phone connected again SHALL stop retrying until a foreground report.
+
+#### Scenario: A scanned code pairs, and a relaunch reconnects from stored credentials
+
+- **WHEN** a core starts with empty storage, and the user scans the pairing code of a fake desktop with relay URL `wss://relay.test/` and room id `room-1`, and the socket opens and the relay reports the desktop online
+- **THEN** the core connects to `wss://relay.test/v1/rooms/room-1/phone/<phone id>`, where the phone id matches `[A-Za-z0-9_-]{22}` and is the unpadded base64url of the 16 random bytes the core asked for, and sends one handshake message that carries the secret, and the fake desktop's `respond` reports a newly paired device
+- **AND** the state is starting before the start event, and then goes unpaired, connecting, online; the core saves credentials once; its first frame after the handshake is `subscribe` with no thread; and after the desktop's snapshot the view is not stale
+- **AND** a new core that starts with those saved credentials connects to the same URL with the same phone id, the desktop accepts it as a known device without a secret, and its state goes starting (before the start event), connecting, online
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core pairing pairs_from_a_scanned_code_and_reconnects_from_stored_credentials`
+
+#### Scenario: A bad code, a refused pairing, an incompatible desktop, a revoked phone and a replaced socket stop retrying
+
+- **WHEN** in five runs: (a) the user scans text that is not a pairing code; (b) a first pairing is refused because the secret expired; (c) the desktop supports only protocol version 2; (d) a phone with stored credentials is refused because the desktop revoked its key; (e) a paired core is online with a snapshot and thread T open, and the relay closes its socket with code 4409
+- **THEN** (a) the state stays unpaired with the pairing error "invalid code", and the core requests no socket; (b) the state is unpaired with the pairing error "refused" and nothing is saved; (c) the state is incompatible and names the phone range 1 to 1 and the desktop range 2 to 2, and nothing is saved; (d) the state is revoked and the stored credentials are deleted, and when the user then scans a new pairing code, the core asks for new random bytes and connects with a phone id that matches `[A-Za-z0-9_-]{22}` and differs from the revoked pairing's id; in (b), (c) and (d) the core requests a socket close for that connection right after the desktop's reply; (e) the state is in use elsewhere, the view keeps the thread list and T's transcript, is stale, and every composer action is disabled
+- **AND** in (b), (c) and (d) the core requests no retry timer and no new socket, even after the shell reports foreground and 10 minutes of fake time pass
+- **AND** in (e) the core requests no retry timer and no new socket in 10 minutes of fake time or after a network change; a foreground report then connects once to the same URL; when that socket is also closed with 4409 the state is in use elsewhere again and 10 more minutes start nothing; after the next foreground report the desktop accepts the phone as a known device without a secret, the state is online, and storage is not written
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core pairing ending_answers_stop_retrying`
+
+### Requirement: The core recovers by itself when the desktop or the socket goes away
+
+The core SHALL show desktop offline while the relay reports it, and after each `online` presence it SHALL run a new handshake and ask for a full snapshot. After a lost or silent socket it SHALL reconnect with exponential backoff and jitter, and at once when the shell reports foreground or a network change. It SHALL send the text `ping` when the socket opens and every 5 seconds after. When the relay refuses it because another phone holds the room, it SHALL show in use elsewhere and keep retrying.
+
+#### Scenario: The desktop goes offline and comes back, and the core resyncs without pairing
+
+- **WHEN** a paired core is online and shows a snapshot, the relay sends `offline` presence, and later `online` presence for a restarted fake desktop with the same keys and registry
+- **THEN** after `offline` the state is desktop offline, the view keeps its threads and is stale, and the core does not close the socket
+- **AND** after `online` the core sends a new handshake message without a pairing secret, the state is reconnecting until the desktop accepts, and then online
+- **AND** the core sends `subscribe`, the desktop's new snapshot (with sequence number 1 and one thread renamed) replaces the view, the view is no longer stale, and the core writes nothing to storage
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core connection desktop_offline_and_back_resyncs_without_pairing`
+
+#### Scenario: A lost, silent or refused socket is retried with backoff and jitter, and at once on foreground or a network change
+
+- **WHEN** a paired core is online, the socket closes with code 1006, and every later connect attempt closes before any presence arrives, with the random jitter value 0
+- **THEN** the core waits 500, 1000, 2000, 4000, 8000, 15000 and 15000 ms before connect attempts 1 to 7, and the state is reconnecting with that attempt number; with the jitter value 250 the first wait is 750 ms
+- **AND** when the shell reports foreground during a wait, and in another run a network change, the core connects at once, and the old timer starts nothing when it fires
+- **AND** after the next accepted handshake, a new loss waits 500 ms again
+- **AND** the core sends `ping` when the socket opens and at 5 and 10 seconds, and when no frame arrived in that time, at 15 seconds it closes the socket and waits to retry as after a lost socket
+- **AND** in another run with jitter 0, a paired core online with thread T open loses its socket with code 1006, and the attempt after 500 ms opens and is closed with code 4403: the state is in use elsewhere and retrying, the view keeps the thread list and T's transcript, stale, with every composer action disabled; the next wait is 1000 ms, and the state stays in use elsewhere while that attempt connects; when it is closed with 4403 again the next wait is 2000 ms; a network change during that wait connects at once, and when that attempt gets `online` presence and the desktop accepts, the state is online without pairing again
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core connection lost_silent_or_refused_socket_retries_with_backoff_and_jitter`
+
+### Requirement: The core mirrors the desktop projection and exposes view models
+
+The core SHALL mirror the desktop's projection: a full snapshot replaces the mirror, and a numbered change applies only when its base is the sequence number of the last applied push. A change for another base SHALL be ignored, and the core SHALL send one `subscribe` to get a full snapshot. The view model SHALL hold the thread list grouped by project, the open thread's transcript with paging, and the composer of the open thread.
+
+#### Scenario: The thread list follows the snapshot and changes and recovers from a gap
+
+- **WHEN** the desktop sends a snapshot with sequence 1, projects P1 and P2 and threads with titles, statuses (idle, running, failed), lifecycle stages, backlog tasks and needs-you marks; then a change 2 on 1 that renames a thread and marks it running; then a change 3 on 2 that adds a thread, removes another and gives a new order; then a change 5 on 4; then a change 6 on 5; then a snapshot with sequence 7
+- **THEN** after each applied push the thread list shows each project's threads in the desktop's order, with title, status, stage, backlog task and needs-you mark
+- **AND** the changes 5 and 6 change nothing, the core sends exactly one `subscribe` for both, and the snapshot 7 replaces the list
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror thread_list_follows_snapshot_and_changes_and_recovers_from_a_gap`
+
+#### Scenario: An open thread streams new entries and pages older ones
+
+- **WHEN** the user opens thread T and the desktop answers with a snapshot whose transcript of T holds entries 40 to 59, where entry 59 is a streaming assistant entry; then changes carry T's transcript from index 59 with longer text, then entry 59 done and a new entry 60; then a change carries a transcript for another thread; then the user asks for older entries twice before the answer, the desktop answers with entries 20 to 39, the user asks again and the desktop answers with entries 0 to 19
+- **THEN** the core sends `subscribe` with thread T, and the thread view shows entries 40 to 59 with entry 59 streaming and older entries available
+- **AND** entry 59's text grows with each change, then entry 59 is done and entry 60 follows it, and the change for the other thread changes nothing
+- **AND** the first ask sends one `page_request` for T before index 40 and the second ask sends nothing; the view then shows entries 20 to 59, and after the last page entries 0 to 60 with no older entries available, and a further ask sends nothing
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror open_thread_streams_and_pages_older_entries`
+
+#### Scenario: The composer sends, steers, queues and stops
+
+- **WHEN** the open thread T is idle and the user sends "Hi" and the desktop answers ok; then T is running and the user steers with "Use X", queues "Then Y" and stops; the desktop answers ok to the steer and the queue, and refuses the stop with the error "Thread busy"; the user also sends an empty text and a text of only spaces
+- **THEN** while T is idle the composer allows send only, and while T is running it allows steer, queue and stop but not send
+- **AND** each action sends one `command` frame for T, with the ids `c1` to `c4` and the actions send, steer, queue and stop with their texts; the composer is pending until every result arrived; and the refused stop shows "Thread busy"
+- **AND** the empty and blank texts send nothing
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror composer_sends_steers_queues_and_stops`
+
+### Requirement: While the desktop is unreachable the last view stays visible, stale and read-only
+
+While the state is not online with a snapshot of the current session, the view SHALL keep the last thread list and transcript, SHALL be marked stale, and SHALL disable every composer action. Shell events for commands and paging SHALL send nothing. A command still waiting for its result when the session ends SHALL stop being pending and SHALL show that it was not confirmed.
+
+#### Scenario: The view stays visible, stale and read-only until the next snapshot
+
+- **WHEN** a paired core shows thread T open with its transcript and has a command waiting for its result, and then in two runs (a) the relay reports the desktop offline, (b) the socket closes
+- **THEN** in both runs the view still shows the same thread list and transcript, is stale, and every composer action is disabled
+- **AND** send, steer, queue, stop and asking for older entries send no frame, and the waiting command is no longer pending and shows "Not confirmed: the connection was lost."
+- **AND** after the next accepted handshake and snapshot the view is not stale and the composer actions are enabled again
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror unreachable_desktop_keeps_a_stale_read_only_view`
+
+### Requirement: A demo host in the core simulates a desktop
+
+The core SHALL have a demo mode that runs a simulated desktop inside the core, with projects, a running thread that streams a reply, and a thread with the needs-you mark that stands for an open card. The demo SHALL feed its pushes through the same mirror as a real desktop and SHALL use only the timer and render effects.
+
+#### Scenario: The demo shows projects, streaming replies and a thread that needs the user
+
+- **WHEN** an unpaired core starts the demo, the user opens the running thread, and fake time advances in steps of the demo timer
+- **THEN** the state is demo, the view is not stale, and it shows at least 2 projects and a thread with the needs-you mark
+- **AND** the open running thread's last assistant entry streams, grows with each tick and then finishes with the thread idle
+- **AND** older entries of the open thread load by paging; sending to an idle thread adds the user entry and a streamed reply, with the thread running and then idle; and stop ends a running reply at once with the thread idle
+- **AND** during the whole run the core requests no socket, storage or random effect
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo demo_host_simulates_a_desktop_inside_the_core`
+
+### Requirement: Shells drive the core through one FFI object, and the core needs no Apple API
+
+The crate SHALL export one FFI object with BoltFFI that takes bincode events and effect outputs and returns bincode effect requests and the bincode view model, and it SHALL NOT panic on bytes it cannot decode. Every effect (socket, secure storage, time, randomness) SHALL be a Crux effect of the core. The crate SHALL build for a target that is not an Apple platform, and the Swift types of its shell interface SHALL generate with cargo alone.
+
+#### Scenario: A shell drives the core through the FFI object
+
+- **WHEN** a test calls the FFI object's `update` with the bincode of the start-demo event and then of the open-thread event for the running demo thread, resolves the timer request it returns by its id with the bincode of unit, reads the view, and calls `update` with bytes that are not an event
+- **THEN** the decoded requests hold a render and a timer request, and the decoded view is in demo state with the streaming entry longer than before the timer fired
+- **AND** the bytes that are not an event return an empty list and leave the view unchanged
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core ffi a_shell_drives_the_core_through_the_ffi_bridge`
+
+#### Scenario: The core builds without Apple APIs and its Swift types generate
+
+- **WHEN** the script adds the Rust target `x86_64-unknown-linux-gnu`, runs `cargo check` of the core library for it, and runs the typegen test with the `facet_typegen` feature
+- **THEN** the check succeeds
+- **AND** the typegen test writes Swift into a temporary folder that declares the event, the view model and the operations of the render, socket, storage, random and timer effects, and declares none of the core's internal events
+- **Verified by:** `node scripts/check-remote-core-portable.mjs`
