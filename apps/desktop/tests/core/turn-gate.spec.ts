@@ -15,6 +15,7 @@ import {
   writeProjectExtension,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import {
   startScriptedOpenAiServer,
@@ -363,7 +364,7 @@ test("a turn with an open question frees its slot", async () => {
     await select(rig, a);
     await expect(rig.window.locator("[data-question-card]")).toContainText("Pick one");
 
-    await rig.window.locator("[data-question-card]").getByRole("button", { name: "Alpha" }).click();
+    await answerCard(rig.window, "Alpha");
     await expect
       .poll(async () => (await messagesOf(rig, a, "assistant")).join("|"), { timeout: 30_000 })
       .toContain("A is done after the pick");

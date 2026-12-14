@@ -25,6 +25,7 @@ import {
   emitRunningEvent,
   readOptionalLog,
 } from "../helpers/notification-events";
+import { answerCard } from "../helpers/question-cards";
 import {
   createThread,
   selectSessionByTitle,
@@ -472,7 +473,7 @@ test("a lead question notifies once", async () => {
     const entries = await entriesFor(task.notificationLogPath, lead.sessionId);
     expect(entries).toHaveLength(1);
     expect(entries[0]?.body).toContain("Pick one 2F?");
-    await card.getByRole("button", { name: "Yes", exact: true }).click();
+    await answerCard(window, "Yes", undefined, card);
     await expect.poll(() => sessionStatus(window, lead.sessionId)).toBe("idle");
   } finally {
     await harness.close();
