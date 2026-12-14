@@ -39,15 +39,19 @@ IDS="$(xcrun simctl list runtimes -j | node -e '
   if (!runtime || !phone) { process.stderr.write("no iOS runtime with an iPhone device type\n"); process.exit(1); }
   console.log(phone.identifier, runtime.identifier);
 ')"
-# shellcheck disable=SC2086
-UDID="$(xcrun simctl create "pi-remote-spike-check-$$" $IDS)"
+UDID=""
 OUT="$(mktemp)"
 cleanup() {
-  xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
-  xcrun simctl delete "$UDID" >/dev/null 2>&1 || true
+  if [ -n "$UDID" ]; then
+    xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
+    xcrun simctl delete "$UDID" >/dev/null 2>&1 || true
+  fi
   rm -f "$OUT"
 }
 trap cleanup EXIT
+
+# shellcheck disable=SC2086
+UDID="$(xcrun simctl create "pi-remote-spike-check-$$" $IDS)"
 
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b >/dev/null
@@ -56,8 +60,17 @@ xcrun simctl install "$UDID" target/ios-spike/Build/Products/Debug-iphonesimulat
 # simctl sometimes reports FBSOpenApplicationServiceErrorDomain code=3 when the app exits during launch.
 xcrun simctl launch --console-pty "$UDID" "$BUNDLE_ID" --spike-exit >"$OUT" 2>&1 || true
 cat "$OUT"
-if ! grep -q 'CRUX_SPIKE_VIEW=Count is: 1' "$OUT"; then
+if ! grep -Eq $'^CRUX_SPIKE_VIEW=Count is: 1\r?$' "$OUT"; then
   echo "FAIL: the app did not print CRUX_SPIKE_VIEW=Count is: 1" >&2
   exit 1
 fi
-echo "OK: the Rust core's view model reached the app in simulator $UDID"
+
+xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
+xcrun simctl delete "$UDID"
+if xcrun simctl list devices -j | grep -q "$UDID"; then
+  echo "FAIL: simulator $UDID was not deleted" >&2
+  exit 1
+fi
+DELETED="$UDID"
+UDID=""
+echo "OK: the Rust core's view model reached the app in simulator $DELETED (deleted)"

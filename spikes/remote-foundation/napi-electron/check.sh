@@ -5,27 +5,35 @@ cd "$(git rev-parse --show-toplevel)"
 export PATH="$HOME/.cargo/bin:$PATH"
 
 SPIKE=spikes/remote-foundation/napi-electron
-STAGE=apps/desktop/out/remote-spike
 
 pnpm install --frozen-lockfile
 cargo build --locked --release -p pi-remote-napi-spike
 pnpm --filter @pi-gui/desktop run build
 
-trap 'rm -rf "$STAGE"' EXIT
-mkdir -p "$STAGE"
-cp target/release/libpi_remote_napi_spike.dylib "$STAGE/pi_remote_spike.node"
-cp "$SPIKE/entry.js" "$STAGE/entry.js"
-
-pnpm --dir apps/desktop exec electron-builder --mac --dir --publish never \
-  -c.directories.output=release-remote-spike
+# The stage lives under target/ (gitignored, read by no normal package). It cannot live under /tmp:
+# electron-builder refuses files that reach outside the package through a symbolic link.
+REPO="$(pwd)"
+STAGE="$REPO/target/napi-spike-stage"
+rm -rf "$STAGE"
+mkdir -p "$STAGE/app"
+cp target/release/libpi_remote_napi_spike.dylib "$STAGE/app/pi_remote_spike.node"
+cp "$SPIKE/entry.js" "$STAGE/app/entry.js"
+node -e '
+  const [repo, stage] = process.argv.slice(1);
+  require("fs").writeFileSync(`${stage}/electron-builder.json`, JSON.stringify({
+    extends: `${repo}/apps/desktop/electron-builder.yml`,
+    directories: { output: `${repo}/apps/desktop/release-remote-spike` },
+    files: [{ from: `${stage}/app`, to: "out/remote-spike" }],
+  }, null, 2));
+' "$REPO" "$STAGE"
+pnpm --dir apps/desktop exec electron-builder --mac --dir --publish never --config "$STAGE/electron-builder.json"
 
 PI_APP_TEST_MODE=background PI_APP_TEST_RELEASE_DIR=release-remote-spike \
   pnpm exec playwright test -c apps/desktop/playwright.config.ts \
   apps/desktop/tests/production/remote-napi-addon.spec.ts
 
-rm -rf "$STAGE"
-if [ -e "$STAGE" ]; then
-  echo "FAIL: $STAGE is still there after the check" >&2
+if [ -e apps/desktop/out/remote-spike ]; then
+  echo "FAIL: apps/desktop/out/remote-spike exists; the spike must not be in the normal package input" >&2
   exit 1
 fi
 echo "OK: the napi addon ran in a utility process of the packaged app"

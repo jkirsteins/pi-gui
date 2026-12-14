@@ -73,7 +73,7 @@ bash spikes/remote-foundation/crux-ios/check.sh
 
 **Versions:** napi 3.17.0, napi-derive 3.8.0, napi-build 2.7.0, Electron 37.10.3, electron-builder with the repository's `electron-builder.yml`.
 
-A `cdylib` built with `cargo build --release` only needs a copy to a `.node` file, and `@napi-rs/cli` is not needed. The existing `asarUnpack: "**/*.node"` rule puts it in `app.asar.unpacked`. The spike stages the addon and an entry script in `apps/desktop/out/remote-spike/`, packages into `apps/desktop/release-remote-spike/`, and removes the staged files when it ends. In `electronApp.evaluate` the entry path is built as a string, because dynamic `import()` is not available there.
+A `cdylib` built with `cargo build --release` only needs a copy to a `.node` file, and `@napi-rs/cli` is not needed. The existing `asarUnpack: "**/*.node"` rule puts it in `app.asar.unpacked`. The spike stages the addon and an entry script in `target/napi-spike-stage/` (gitignored, outside the normal package input) and packages with a temporary electron-builder config that extends `electron-builder.yml` and maps the stage to `out/remote-spike` inside the app, into `apps/desktop/release-remote-spike/`. It fails if `apps/desktop/out/remote-spike` exists. In `electronApp.evaluate` the entry path is built as a string, because dynamic `import()` is not available there.
 
 **Commands:**
 

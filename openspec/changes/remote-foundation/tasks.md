@@ -108,3 +108,81 @@
 
 - [x] 9.1 Run every scenario check of this change, `pnpm format:check`, `pnpm lint` and `pnpm check:workspaces`. Expect `git status --porcelain` to be empty afterwards. Report what ran and what happened.
 - [x] 9.2 Review the diff for leftovers: no files under `/tmp` paths, no secret, no spike code in `apps/desktop/electron` or `apps/desktop/src`.
+
+## Review fix round 1
+
+Fixes for the BLOCKING findings of the review at `b23027fb`. The scenarios in `specs/` and their `Verified by` lines do not change. Nothing is deployed again and no push is sent to APNs again. Do every task, then run every scenario check of this change, the regression test of R1.1, `pnpm check:rust`, `pnpm format:check`, `pnpm lint` and `pnpm check:workspaces`, and expect `git status --porcelain` to be empty afterwards. Commit and push after each task that passes.
+
+- [x] R1.1 (finding 1, rule 4: the private APNs key could go over plain HTTP or follow a redirect) `spikes/remote-foundation/relay/push-once.mjs`.
+  - Right after the usage check and before any `readFileSync`, parse the destination: `let destination; try { destination = new URL(args.url); } catch { destination = undefined; }`. When `destination?.protocol !== "https:"`, write `push-once: --url must be an https:// URL\n` to stderr and `process.exit(2)`. Then build the request URL as `new URL("push", destination.href.endsWith("/") ? destination.href : destination.href + "/")`.
+  - Pass `redirect: "error"` to `fetch`, so the credentials go in exactly one request and a 3xx answer throws instead of being followed.
+  - Regression test, new file `spikes/remote-foundation/relay/test/push-once.test.mjs` (node:test), one test named `push-once sends nothing to a non-https url`. Start a local `http` server on `127.0.0.1` port 0 that counts requests and answers 200 with `{"status":200,"apnsId":"x","body":""}`. Write a throwaway key file (any text) and token file (`abcd`) into a `mkdtemp` folder. Run `spawnSync(process.execPath, [<relay dir>/push-once.mjs, "--url", "http://127.0.0.1:<port>", "--key-file", <key>, "--key-id", "K", "--team-id", "T", "--topic", "me.kirsteins.pi", "--device-token-file", <token>], { env: { ...process.env, PUSH_BEARER: "test-bearer" }, encoding: "utf8" })`. Expect status 2, stderr to match `/https:\/\//`, and the server's count to be 0. Close the server and remove the folder in `finally`. Before the fix the tool sends the request, so the count is 1 and the test fails. Run it with `node plugins/lifecycle/bin/check.mjs spikes/remote-foundation/relay/test/push-once.test.mjs "push-once sends nothing to a non-https url"`.
+  - The redirect rule has no test: a test would need a local TLS server. It is the one `fetch` option above.
+  - Do not change `docs/remote-architecture.md`: its recorded command already uses an `https://` URL.
+
+- [x] R1.2 (finding 2, rule 2: a killed check leaves the spike in the normal package input) `spikes/remote-foundation/napi-electron/check.sh`. Replace the staging and packaging steps (lines 8 and 14 to 20 at `b23027fb`) with this. The designer ran it against this worktree: the files reached `app.asar` and `app.asar.unpacked` under `out/remote-spike`, `apps/desktop/out` stayed `main`, `preload` and `renderer` only, and `remote-napi-addon.spec.ts` passed.
+
+  ```bash
+  REPO="$(pwd)"
+  STAGE="$REPO/target/napi-spike-stage"
+  rm -rf "$STAGE"
+  mkdir -p "$STAGE/app"
+  cp target/release/libpi_remote_napi_spike.dylib "$STAGE/app/pi_remote_spike.node"
+  cp "$SPIKE/entry.js" "$STAGE/app/entry.js"
+  node -e '
+    const [repo, stage] = process.argv.slice(1);
+    require("fs").writeFileSync(`${stage}/electron-builder.json`, JSON.stringify({
+      extends: `${repo}/apps/desktop/electron-builder.yml`,
+      directories: { output: `${repo}/apps/desktop/release-remote-spike` },
+      files: [{ from: `${stage}/app`, to: "out/remote-spike" }],
+    }, null, 2));
+  ' "$REPO" "$STAGE"
+  pnpm --dir apps/desktop exec electron-builder --mac --dir --publish never --config "$STAGE/electron-builder.json"
+  ```
+  - Keep `pnpm install`, the cargo build, the desktop build and the Playwright step as they are. Remove the `trap 'rm -rf "$STAGE"' EXIT` line and the final `rm -rf "$STAGE"`. Replace the final existence check with: when `apps/desktop/out/remote-spike` exists, print `FAIL: apps/desktop/out/remote-spike exists; the spike must not be in the normal package input` to stderr and exit 1. The stage stays in the gitignored `target/` folder, which no normal package reads.
+  - Keep the stage under `target/`: electron-builder refuses a stage under `/tmp`, because `/tmp` is a symbolic link ("Cannot copy file ... symlinked to file ... outside the package").
+  - Proof: run `bash spikes/remote-foundation/napi-electron/check.sh` and expect exit 0 and `ls apps/desktop/out` to list only `main`, `preload` and `renderer`. Then run `grep -n 'apps/desktop/out' spikes/remote-foundation/napi-electron/check.sh` and expect only the final existence check.
+
+- [x] R1.3 (finding 3, rule 3: `Count is: 10` passed) `spikes/remote-foundation/crux-ios/check.sh`. Replace the substring `grep -q 'CRUX_SPIKE_VIEW=Count is: 1'` with the anchored match `grep -Eq $'^CRUX_SPIKE_VIEW=Count is: 1\r?$' "$OUT"`. `--console-pty` output may end lines with a carriage return, and the `\r?` allows it. The designer checked the pattern: it matches `CRUX_SPIKE_VIEW=Count is: 1` with and without a carriage return, and rejects `Count is: 10` and a line with a prefix.
+  - Proof: in a scratch copy (`git worktree add /tmp/rf-r13 HEAD`, removed afterwards with `git worktree remove --force /tmp/rf-r13`), change `model.count += 1` to `model.count += 10` in `spikes/remote-foundation/crux-ios/core/src/app.rs` and run its `check.sh`. Expect it to exit non-zero. On the real worktree, expect `bash spikes/remote-foundation/crux-ios/check.sh` to exit 0.
+
+- [x] R1.4 (finding 4, rule 2: a failed delete was ignored, and a failed `mktemp` left the simulator) same file. Reorder and split the cleanup:
+  - Before `xcrun simctl create`, add `UDID=""` and `OUT="$(mktemp)"`, then define `cleanup()` and run `trap cleanup EXIT`. `cleanup()` does `if [ -n "$UDID" ]; then xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true; xcrun simctl delete "$UDID" >/dev/null 2>&1 || true; fi; rm -f "$OUT"`. This path only runs when the check already failed.
+  - After the output match succeeds, delete the simulator on the success path where failures count: `xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true`, then `xcrun simctl delete "$UDID"` (with `set -e`, a failed delete fails the check). Then `if xcrun simctl list devices -j | grep -q "$UDID"; then echo "FAIL: simulator $UDID was not deleted" >&2; exit 1; fi`. Then `DELETED="$UDID"`, `UDID=""`, and print the OK line naming `$DELETED`.
+  - Proof: run the check and expect exit 0, then `xcrun simctl list devices | grep pi-remote-spike-check-` prints nothing. In the R1.3 scratch copy, replace the success-path `xcrun simctl delete "$UDID"` with `true` and expect the check to exit non-zero with `was not deleted`. Delete the left-over simulator by hand afterwards.
+
+- [x] R1.5 (finding 5, rule 1: `ENOTEMPTY` in teardown, reproduced by the reviewer) `spikes/remote-foundation/relay/test/relay.test.mjs`, `startRelay`. The designer measured that wrangler exits within 15 ms of SIGTERM while one of its workerd processes is still running, so waiting for wrangler is not enough. wrangler's node, esbuild and both workerd processes share wrangler's process group, and the group was empty about 55 ms after SIGTERM in 3 of 3 runs.
+  - Spawn wrangler with `detached: true`, so it leads its own process group.
+  - Add `const groupAlive = (pgid) => { try { process.kill(-pgid, 0); return true; } catch (error) { return error.code !== "ESRCH"; } };` and `async function waitForGroupExit(pgid, ms) { const deadline = Date.now() + ms; while (groupAlive(pgid)) { if (Date.now() > deadline) return false; await new Promise((resolve) => setTimeout(resolve, 50)); } return true; }`.
+  - Make `stop` async: remove the early-exit listener (keep a named reference `onEarlyExit` to the `exit` handler of the ready promise and call `child.off("exit", onEarlyExit)` instead of `removeAllListeners`). Then `try { process.kill(-child.pid, "SIGTERM"); } catch {}`. When `await waitForGroupExit(child.pid, 15_000)` is false, `try { process.kill(-child.pid, "SIGKILL"); } catch {}` and, when `await waitForGroupExit(child.pid, 5_000)` is still false, throw `new Error("wrangler dev did not stop")`. Then `rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })`.
+  - Every caller awaits it: `await relay.stop()`, `await open.stop()`, and `await stop()` in the `catch` around `await ready`.
+  - Proof: run the push scenario check 5 times in a row and expect 5 passes, and afterwards `ls "${TMPDIR:-/tmp}" | grep pi-remote-relay-` prints nothing.
+
+- [x] R1.6 (finding 6, rule 3: a broken `pnpm check:rust` entry point and a lost `-D warnings` both passed) `scripts/check-rust.test.mjs`, the one existing test.
+  - Repository case: read the root `package.json` and `assert.equal(scripts["check:rust"], "node scripts/check-rust.mjs")`. Then run `run("pnpm", ["check:rust"], repoRoot)` instead of `run("node", [script], repoRoot)` and expect status 0. The temporary workspaces keep running `node <script>`: that is the exact command the asserted script runs, and pnpm cannot run the root script with another working directory.
+  - Replace the clippy probe body with `"pub fn f() -> u8 {\n    return 1;\n}\n"`. `clippy::needless_return` only warns by default, so this probe fails only when `-D warnings` is in force. The designer checked it: `cargo fmt --check` passes, `cargo test` passes, clippy without `-D warnings` exits 0, and with it exits 101.
+  - Proof: two scratch mutations, each reverted: removing `"--", "-D", "warnings"` from `scripts/check-rust.mjs`, and changing the root `check:rust` script to `node -e "process.exit(42)"`. With each, the scenario command `node plugins/lifecycle/bin/check.mjs scripts/check-rust.test.mjs "check:rust passes on the repository workspace and fails on a format, clippy or test failure"` must exit non-zero. On the real code it exits 0.
+
+- [x] R1.7 (finding 7, rule 3: a text frame passed as the binary frame) `spikes/remote-foundation/relay/relay-client.mjs` and the frames test.
+  - In `relayExchange`, read the frame for "a" into `aFrame`, set `const aKind = typeof aFrame === "string" ? "text" : "binary"`, set `aHex = aKind === "binary" ? toHex(aFrame) : ""`, and return `{ bText, aHex, aKind, bPresence }`. With `binaryType = "arraybuffer"`, a binary frame is an `ArrayBuffer` and a text frame is a `string`.
+  - In the command line branch, when `aKind !== "binary"` or `typeof bText !== "string"`, print `RELAY_FAILED expected a text frame at b and a binary frame at a` to stderr and exit 1. Its printed lines stay the same, so the recorded deployed output in the doc stays true.
+  - In `relay.test.mjs`, test `two clients exchange text and binary frames and the other learns of a disconnect`, add `assert.equal(result.aKind, "binary")`.
+  - Proof: in a scratch change to `src/worker.js` that forwards a binary message as `new TextDecoder().decode(message)`, the frames scenario check exits non-zero. Revert it.
+
+- [x] R1.8 (finding 8, rule 3: any non-empty bearer was accepted) `relay.test.mjs`, test `the push route needs the bearer secret and sends a signed APNs request`. Right after the call without `Authorization`, add a call whose `authorization` header is `"Bearer " + randomBytes(24).toString("hex")`, and expect 401 and `mock.requests.length` still 0. This is "a call without the secret" in the scenario's words.
+  - Proof: in a scratch change to `src/worker.js` that accepts any header starting with `Bearer `, the push scenario check exits non-zero. Revert it.
+
+- [x] R1.9 (finding 9, rule 3: a Noise NN handshake passed as XX) `spikes/remote-foundation/noise/`. Make the binary prove the XX shape from the wire. The designer measured with snow 0.10.3 and empty payloads: `Noise_XX_25519_ChaChaPoly_BLAKE2s` sends handshake frames of 32, 96 and 64 bytes and each side learns the other's static public key; `Noise_NN_25519_ChaChaPoly_BLAKE2s` sends 32 and 48 bytes and no static key.
+  - `src/lib.rs`: `handshake_state(initiator)` returns `(HandshakeState, Vec<u8>)`, the state and the generated keypair's public key. Add `pub struct Side { pub received: String, pub handshake_lengths: Vec<usize>, pub local_static: Vec<u8>, pub remote_static: Option<Vec<u8>> }`. `initiator` and `responder` return `Result<Side, Error>`. The initiator records `[n of message 1, reply.len(), n of message 3]`; the responder records `[first.len(), n of message 2, last.len()]`. Both read `hs.get_remote_static().map(<[u8]>::to_vec)` just before `into_transport_mode()`.
+  - `src/main.rs`: after `try_join!`, return an error `handshake frames differ: {:?} vs {:?}` when the two `handshake_lengths` differ, and an error `static keys were not exchanged` unless `initiator.remote_static.as_deref() == Some(responder.local_static.as_slice())` and `responder.remote_static.as_deref() == Some(initiator.local_static.as_slice())`. Print `NOISE_OK initiator={} responder={} handshake={} static-keys=exchanged`, where `handshake` is the lengths joined with `,`.
+  - `relay.test.mjs`, test `two Rust peers complete a Noise XX handshake through the relay`: replace the regex with `/NOISE_OK initiator=pong responder=ping handshake=32,96,64 static-keys=exchanged/`.
+  - The doc keeps its recorded deployed output `NOISE_OK initiator=pong responder=ping`: it is what that run printed, and the doc check still finds `NOISE_OK`. Do not run the deployed relay again.
+  - Proof: in a scratch change of `NOISE_PARAMS` to `Noise_NN_25519_ChaChaPoly_BLAKE2s` with `handshake_state` building without a local key and both sides running two handshake messages, the Noise scenario check exits non-zero. Revert it.
+
+- [x] R1.10 (finding 10, rule 3: tool names in prose passed as recorded commands) `scripts/remote-architecture-doc.test.mjs`. Add a helper `fencedBlocks(section, language)` that returns the bodies of the fenced blocks whose opening fence line is exactly three backticks followed by `language`.
+  - Test `the deployed relay run on the Workers Free plan is recorded`: keep the existing needles and date. Also require one `sh` block with a line that starts with `node spikes/remote-foundation/relay/relay-client.mjs wss://pi-remote-spike.janis-kirsteins.workers.dev` and a line that starts with `cargo run --locked -q -p pi-remote-noise-spike -- wss://pi-remote-spike.janis-kirsteins.workers.dev`, and one `text` block that contains `b got: {"presence":"peer-left","role":"a"}`, `RELAY_OK` and `NOISE_OK`.
+  - Test `the real APNs sandbox push is recorded`: keep the existing needles. Also require one `sh` block with a line that contains `node spikes/remote-foundation/relay/push-once.mjs --url https://pi-remote-spike.janis-kirsteins.workers.dev`, and one `text` block that has a line exactly `status: 200` and a line that matches `^apns-id: <UUID>$`.
+  - The current doc already has these blocks, so it passes unchanged. That the runs really happened stays an accepted risk of the review bar.
+  - Proof: with the `sh` block of either section removed in a scratch edit of the doc, that section's scenario check exits non-zero. Revert it.
+
+Refuted findings: none. All ten were checked against the code at `b23027fb` and the designer's measurements above, and each meets the rule it names.
