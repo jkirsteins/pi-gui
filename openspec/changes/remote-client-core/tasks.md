@@ -45,3 +45,59 @@ All paths are relative to the repository root. Read `design.md` first; it explai
 ## 8. Whole-repository checks
 
 - [x] 8.1 Verify: `pnpm check:rust` passes (fmt, clippy with `-D warnings`, all workspace tests), and every `Verified by` command of `specs/remote-client-core/spec.md` and `specs/remote-protocol/spec.md` passes. Review the diff for unused code, duplicate paths and comments that only repeat the code.
+
+## Review fix round 1
+
+Findings from the review of PR #137 at head `467a06f7`. Each fix below was tried in a scratch copy outside the worktree. With all of them applied, every existing `pi-remote-core` and `pi-remote-protocol` test passed, the reviewer's regressions passed, and clippy with `-D warnings` was clean. Write each regression step first, run the scenario's `Verified by` command and see it fail, then make the fix and see it pass. Run Rust commands with `~/.cargo/bin` on `PATH`. Commit and push once after all tasks, with `pnpm check:rust` passing.
+
+- [x] R1.0 Test harness (needed by R1.1). In `crates/pi-remote-core/tests/common/mod.rs`, give `Shell` two new public fields: `pub defer_writes: bool` (initialized `false` in `with_store`) and `pub writes: Vec<Request<StoreOperation>>` (initialized empty). In `run`, in the `Effect::Store(mut request)` arm, right after `let operation = request.operation.clone();`, add: `if self.defer_writes && !matches!(operation, StoreOperation::Load) { self.writes.push(request); continue; }`. Add the method `pub fn finish_write(&mut self, i: usize)`: it removes `self.writes[i]`, sets `self.store` to `Some(value.clone())` for `Save { value }` and to `None` for `Delete` (panic with "a write was expected" for `Load`), pushes the operation to `self.log.stores`, then resolves the request with `StoreOutput::Done` and passes the returned effects to `self.run`. Import `crux_core::Request` if the file does not have it yet.
+
+- [x] R1.1 (finding 1, rule 1: a failing test showed that an old Delete can erase a new pairing's Save) Write the storage slot one operation at a time in the core, so the order is right whatever the shell does.
+  - `src/app.rs`, `Model`: add `pub(crate) store_busy: bool` and `pub(crate) store_next: Option<StoreOperation>`.
+  - `src/connection.rs`, in `impl Model`, add:
+    - `pub(crate) fn write_store(&mut self, operation: StoreOperation) -> Cmd`: if `store_busy`, set `store_next = Some(operation)` (a newer write replaces an older waiting one, because the slot only keeps the last value) and return `Command::done()`. Otherwise set `store_busy = true` and return `Command::request_from_shell(operation).then_send(|_| Event::StoreDone)`.
+    - `pub(crate) fn on_store_done(&mut self) -> Cmd`: set `store_busy = false`; if `store_next.take()` is `Some(operation)`, return `self.write_store(operation)`, else `Command::done()`.
+  - In `on_reply`, replace both direct storage requests with `self.write_store(...)`: the `Save { value: creds.encode() }` on an accepted pairing, and the `Delete` on `Refused` with stored credentials.
+  - In `handle` in `src/app.rs`, add the arm `Event::StoreDone => self.on_store_done(),`. `Event::StoreDone` stays in the `quiet` list of `update` (no render).
+  - Regression step in `tests/pairing.rs` `ending_answers_stop_retrying`, case (d): set `shell.defer_writes = true` on the paired shell before the revoke. After the core reaches `Revoked`, assert `shell.writes.len() == 1` and that it is `Delete`. Then do the existing new pairing with a new code, and after it is online assert `shell.writes.len() == 1` (the Save waits). Call `shell.finish_write(0)` (the Delete), then assert `shell.writes.len() == 1` and that it is `Save { .. }`, then `shell.finish_write(0)`. Then start a new `Shell::with_store(shell.store.clone())`, send `Start`, and assert its state is `Connecting`. Adjust the existing assertions of case (d) that read `shell.log.stores` or `shell.store` so they read them after the `finish_write` calls. Why it fails before the fix: the core requests the Save while the Delete is still open, so `writes.len()` is 2.
+  - Verify: `node scripts/check-cargo-test.mjs pi-remote-core pairing ending_answers_stop_retrying`.
+
+- [x] R1.2 (finding 2, rule 1: a failing test showed that a heartbeat drop of the one try after 4409 changes the state with no render) In `src/connection.rs` `on_heartbeat`, change `return self.drop_socket();` to `return self.drop_socket().and(render());`, with `use crux_core::render::render;`. Only this path of the quiet `HeartbeatDue` event changes the view, so the other paths keep their quiet behaviour.
+  - Regression step in `tests/pairing.rs` `ending_answers_stop_retrying`, case (e): at the end, after the core is `Online` again, close the socket with `shell.closed(4409)`, send `Foreground`, resolve `SocketEvent::Opened`, assert the state is `Reconnecting { attempt: 0 }`, save `let renders = shell.log.renders;`, then `shell.advance(15_000)`. Assert the last entry of `shell.log.closes` is that socket's `conn`, the state is `InUseElsewhere { retrying: false }`, and `shell.log.renders > renders`. Why it fails before the fix: the drop runs inside the quiet heartbeat event and nothing after it renders.
+  - Verify: `node scripts/check-cargo-test.mjs pi-remote-core pairing ending_answers_stop_retrying`.
+
+- [x] R1.3 (finding 3, rule 1: a failing test showed that a change matching the old `seq` applies after a gap) In `src/mirror.rs` `apply_change`, check `resync_sent` first: `if self.resync_sent { return ChangeOutcome::Ignored; }`, then `if !self.fresh || change.base != self.seq { self.resync_sent = true; return ChangeOutcome::NeedsResync; }`. This is design.md Decision 7: after a gap, ignore every change until a snapshot.
+  - Regression step in `tests/mirror.rs` `thread_list_follows_snapshot_and_changes_and_recovers_from_a_gap`: right after the change 6 on 5, deliver a change 4 on 3 that renames a thread to "Do not apply yet". Assert the thread list is unchanged (no row has that title) and the desktop reads no further `subscribe` (still exactly one for the gap). Then continue with the snapshot 7 as before. Why it fails before the fix: `base` 3 equals the last applied `seq`, so the change applies.
+  - Verify: `node scripts/check-cargo-test.mjs pi-remote-core mirror thread_list_follows_snapshot_and_changes_and_recovers_from_a_gap`.
+
+- [x] R1.4 (finding 4, rule 1: a failing test showed that paging stays stuck when a push moves `start` while a page request is open) In `src/mirror.rs` replace the body of `apply_page` with:
+  1. If `self.open` is not `page.thread`, return.
+  2. Set `self.loading_older = false`. Only one older-page request is open at a time, so any page for the open thread answers it.
+  3. If `page.start >= self.start`, or `page.start + page.entries.len() as u32 < self.start` (the page would leave a hole), return without changing entries.
+  4. Otherwise keep only the page entries with `index < self.start`, put them in front of `self.entries`, and set `self.start = page.start`.
+  - Regression step in `tests/mirror.rs` `open_thread_streams_and_pages_older_entries`: at the end of the test, run a second part with a new shell and desktop from `online_with_thread()`. Send `OpenThread { thread: "t" }`, read its `subscribe` with `desktop.read`, and deliver a snapshot with `seq` 1, the same project and threads, and the transcript page of `t` from 40 with entries 40 to 59. Send `LoadOlder` and read one `page_request` before 40. Deliver a change 2 on 1 whose transcript is the page of `t` from 39 with entries 39 to 59. Then deliver the transcript page of `t` from 20 with entries 20 to 39. Assert `loading_older` is false, `indexes(&shell)` is `(20..=59)`, and a new `LoadOlder` sends one `page_request` before 20. Why it fails before the fix: the page ends at 39 but `start` is 39, so it does not adjoin, is dropped, and `loading_older` stays true.
+  - Verify: `node scripts/check-cargo-test.mjs pi-remote-core mirror open_thread_streams_and_pages_older_entries`.
+
+- [x] R1.5 (finding 5, rule 1: a failing test showed that a refusal for thread T appears in U's composer) Tie the composer error to its thread.
+  - `src/app.rs`, `Model`: change `composer_error` to `Option<(String, String)>`, which holds the thread id and the text.
+  - `handle_message`, `CommandResult { id, ok, error }`:
+    - Find the pending entry with that id. If there is none, return `Command::done()` and change nothing.
+    - Otherwise remove the entry and take its thread. If `ok` is false, set `composer_error = Some((thread, error or "The desktop refused the command."))`. If `ok` is true, clear `composer_error` only when its thread is that thread.
+  - `act`, `TooLarge`: set `Some((thread, "Too long to send.".into()))`.
+  - `session_end` in `src/connection.rs`: when a pending command belongs to the open thread (`self.mirror.open`), set `Some((open, NOT_CONFIRMED.into()))`. Then clear `commands` as before.
+  - `view`: the composer shows the error text only when its thread is the open thread. `OpenThread` and `CloseThread` keep setting `composer_error = None`.
+  - Regression step in `tests/mirror.rs` `composer_sends_steers_queues_and_stops`: at the end of the test, run a second part with a new shell from `paired_online`. Deliver a snapshot with idle threads `t` and `u`. Open `t` and deliver a snapshot whose transcript is an empty page of `t`. Send "hello". Open `u` and deliver a snapshot whose transcript is an empty page of `u`. Then deliver `CommandResult { id: "c1", ok: false, error: Some("T is busy") }`. Assert that the open thread is `u` and its composer error is `None`. Why it fails before the fix: the error is global, so `u` shows "T is busy".
+  - Verify: `node scripts/check-cargo-test.mjs pi-remote-core mirror composer_sends_steers_queues_and_stops`, and `node scripts/check-cargo-test.mjs pi-remote-core mirror unreachable_desktop_keeps_a_stale_read_only_view` still passes.
+
+- [x] R1.6 (finding 6, rule 1: a failing test showed that a demo command stays pending after its result) In `src/app.rs` `act`, record the command before it goes out. The demo host answers inside `transmit`.
+  1. Push `(id.clone(), thread.clone())` to `self.commands`.
+  2. Call `transmit`.
+  3. On `Ok`, raise `command_counter`. On `Err`, remove that id from `self.commands` again, then handle `TooLarge` as in R1.5.
+  - Regression step in `tests/demo.rs` `demo_host_simulates_a_desktop_inside_the_core`: after the existing send to an idle thread, assert `shell.view().thread.unwrap().composer.pending` is false. Why it fails before the fix: the demo result is handled before the command is recorded, so the record never goes away.
+  - Verify: `node scripts/check-cargo-test.mjs pi-remote-core demo demo_host_simulates_a_desktop_inside_the_core`.
+
+- [x] R1.7 (finding 7, rule 3: the README check passed for a Projection section that names `command_result` but not `command`, which the review bar covers) In `crates/pi-remote-protocol/tests/readme.rs` `check_readme`, match whole words instead of substrings. A name counts only when `text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))` yields a word equal to it. This also stops `sequence` counting as `seq`.
+  - Regression step in `readme_check_ignores_headings_inside_code_fences`: add `assert!(check_readme(&valid.replace("transcript_page command ", "transcript_page request ")).is_err());`. Why it fails before the fix: `command_result` contains `command`.
+  - Verify: `node scripts/check-cargo-test.mjs pi-remote-protocol readme readme_documents_the_protocol_and_threat_model` passes on the real README. It exits 1 on a copy of the README whose `### Projection` section has every `` `command` `` changed to `` `request` `` (restore the file afterwards).
+
+Refuted findings: none.

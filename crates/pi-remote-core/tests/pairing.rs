@@ -156,14 +156,15 @@ fn ending_answers_stop_retrying() {
     desktop.registry.revoke(&desktop.device.unwrap());
     let stored = paired.store.take();
     let mut shell = Shell::with_store(stored);
+    shell.defer_writes = true;
     shell.send(Event::Start);
     assert_eq!(
         shell.connect_and_handshake(&mut desktop),
         Err(Refusal::RevokedDevice(desktop.device.unwrap()))
     );
     assert_eq!(shell.state(), ConnectionView::Revoked);
-    assert!(shell.store.is_none());
-    assert!(shell.log.stores.contains(&StoreOperation::Delete));
+    assert_eq!(shell.writes.len(), 1);
+    assert_eq!(shell.writes[0].operation, StoreOperation::Delete);
     assert_eq!(shell.log.closes, vec![1]);
     no_retry_after_foreground(&mut shell);
     let randoms = shell.log.randoms.len();
@@ -179,6 +180,21 @@ fn ending_answers_stop_retrying() {
     let new_id = phone_id(&shell.log.connects[1].1).to_owned();
     assert!(is_phone_id(&new_id));
     assert_ne!(new_id, first_id);
+    assert_eq!(shell.connect_and_handshake(&mut desktop), Ok(true));
+    assert_eq!(shell.state(), ConnectionView::Online);
+    assert_eq!(shell.writes.len(), 1, "the Save waits for the Delete");
+    shell.finish_write(0);
+    assert!(shell.log.stores.contains(&StoreOperation::Delete));
+    assert_eq!(shell.writes.len(), 1);
+    assert!(matches!(
+        shell.writes[0].operation,
+        StoreOperation::Save { .. }
+    ));
+    shell.finish_write(0);
+    assert!(shell.store.is_some());
+    let mut relaunched = Shell::with_store(shell.store.clone());
+    relaunched.send(Event::Start);
+    assert_eq!(relaunched.state(), ConnectionView::Connecting);
 
     // (e) replaced
     let mut desktop = FakeDesktop::new();
@@ -240,4 +256,18 @@ fn ending_answers_stop_retrying() {
     assert_eq!(shell.connect_and_handshake(&mut desktop), Ok(false));
     assert_eq!(shell.state(), ConnectionView::Online);
     assert_eq!(shell.saves(), saves);
+
+    shell.closed(4409);
+    shell.send(Event::Foreground);
+    shell.socket(SocketEvent::Opened);
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 0 });
+    let conn = shell.log.connects.last().unwrap().0;
+    let renders = shell.log.renders;
+    shell.advance(15_000);
+    assert_eq!(*shell.log.closes.last().unwrap(), conn);
+    assert_eq!(
+        shell.state(),
+        ConnectionView::InUseElsewhere { retrying: false }
+    );
+    assert!(shell.log.renders > renders, "the drop renders");
 }

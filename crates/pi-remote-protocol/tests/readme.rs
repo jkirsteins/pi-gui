@@ -47,6 +47,11 @@ fn sections(readme: &str) -> Vec<(HeadingLevel, String, String)> {
     sections
 }
 
+fn has_word(text: &str, word: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|w| w == word)
+}
+
 fn check_readme(readme: &str) -> Result<(), String> {
     let sections = sections(readme);
     for (level, title) in HEADINGS {
@@ -58,7 +63,7 @@ fn check_readme(readme: &str) -> Result<(), String> {
             return Err(format!("no text under {title}"));
         }
         if title == "Projection"
-            && let Some(name) = PROJECTION_NAMES.iter().find(|n| !text.contains(**n))
+            && let Some(name) = PROJECTION_NAMES.iter().find(|n| !has_word(text, n))
         {
             return Err(format!("Projection does not name {name}"));
         }
@@ -84,6 +89,10 @@ fn readme_check_ignores_headings_inside_code_fences() {
             ""
         ))
         .is_err()
+    );
+    assert!(
+        check_readme(&valid.replace("transcript_page command ", "transcript_page request "))
+            .is_err()
     );
     let hide = |before: &str, after: &str| {
         valid.replace(

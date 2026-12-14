@@ -59,10 +59,10 @@ impl Mirror {
     }
 
     pub fn apply_change(&mut self, change: StateChange) -> ChangeOutcome {
+        if self.resync_sent {
+            return ChangeOutcome::Ignored;
+        }
         if !self.fresh || change.base != self.seq {
-            if self.resync_sent {
-                return ChangeOutcome::Ignored;
-            }
             self.resync_sent = true;
             return ChangeOutcome::NeedsResync;
         }
@@ -114,16 +114,21 @@ impl Mirror {
     }
 
     pub fn apply_page(&mut self, page: TranscriptPage) {
-        let adjoins = self.open.as_deref() == Some(page.thread.as_str())
-            && !page.entries.is_empty()
-            && page.start + page.entries.len() as u32 == self.start;
-        if adjoins {
-            self.start = page.start;
-            let mut entries = page.entries;
-            entries.append(&mut self.entries);
-            self.entries = entries;
-            self.loading_older = false;
+        if self.open.as_deref() != Some(page.thread.as_str()) {
+            return;
         }
+        self.loading_older = false;
+        if page.start >= self.start || page.start + (page.entries.len() as u32) < self.start {
+            return;
+        }
+        let mut entries: Vec<_> = page
+            .entries
+            .into_iter()
+            .filter(|e| e.index < self.start)
+            .collect();
+        entries.append(&mut self.entries);
+        self.entries = entries;
+        self.start = page.start;
     }
 
     pub fn has_thread(&self, id: &str) -> bool {

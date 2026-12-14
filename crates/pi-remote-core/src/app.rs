@@ -33,7 +33,9 @@ pub struct Model {
     pub(crate) mirror: Mirror,
     pub(crate) commands: Vec<(String, String)>,
     pub(crate) command_counter: u32,
-    pub(crate) composer_error: Option<String>,
+    pub(crate) composer_error: Option<(String, String)>,
+    pub(crate) store_busy: bool,
+    pub(crate) store_next: Option<StoreOperation>,
     pub(crate) demo: Option<DemoHost>,
     pub(crate) demo_gen: u32,
 }
@@ -79,10 +81,21 @@ impl Model {
             Message::StateChange(change) => return self.on_change(change),
             Message::TranscriptPage(page) => self.mirror.apply_page(page),
             Message::CommandResult { id, ok, error } => {
-                self.commands.retain(|(pending, _)| *pending != id);
-                self.composer_error = (!ok).then(|| {
-                    error.unwrap_or_else(|| "The desktop refused the command.".to_owned())
-                });
+                let Some(at) = self.commands.iter().position(|(pending, _)| *pending == id) else {
+                    return Command::done();
+                };
+                let (_, thread) = self.commands.remove(at);
+                if !ok {
+                    let text =
+                        error.unwrap_or_else(|| "The desktop refused the command.".to_owned());
+                    self.composer_error = Some((thread, text));
+                } else if self
+                    .composer_error
+                    .as_ref()
+                    .is_some_and(|(t, _)| *t == thread)
+                {
+                    self.composer_error = None;
+                }
             }
             _ => {}
         }
@@ -114,6 +127,7 @@ impl Model {
             return Command::done();
         }
         let id = format!("c{}", self.command_counter + 1);
+        self.commands.push((id.clone(), thread.clone()));
         match self.transmit(Message::Command {
             id: id.clone(),
             thread: thread.clone(),
@@ -121,14 +135,15 @@ impl Model {
         }) {
             Ok(send) => {
                 self.command_counter += 1;
-                self.commands.push((id, thread));
                 send
             }
-            Err(FrameError::TooLarge) => {
-                self.composer_error = Some("Too long to send.".into());
+            Err(error) => {
+                self.commands.retain(|(pending, _)| *pending != id);
+                if error == FrameError::TooLarge {
+                    self.composer_error = Some((thread, "Too long to send.".into()));
+                }
                 Command::done()
             }
-            Err(_) => Command::done(),
         }
     }
 
@@ -276,6 +291,7 @@ impl Model {
             Event::Steer { text } => self.act(ThreadAction::Steer { text }),
             Event::Queue { text } => self.act(ThreadAction::Queue { text }),
             Event::Stop => self.act(ThreadAction::Stop),
+            Event::StoreDone => self.on_store_done(),
             _ => Command::done(),
         }
     }
@@ -315,7 +331,11 @@ impl App for RemoteCore {
                     can_queue,
                     can_stop,
                     pending: model.commands.iter().any(|(_, t)| t == open),
-                    error: model.composer_error.clone(),
+                    error: model
+                        .composer_error
+                        .as_ref()
+                        .filter(|(t, _)| t == open)
+                        .map(|(_, text)| text.clone()),
                 },
             }
         });

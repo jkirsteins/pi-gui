@@ -144,6 +144,19 @@ fn thread_list_follows_snapshot_and_changes_and_recovers_from_a_gap() {
     shell.deliver(&mut desktop, &Message::StateChange(six));
     assert_eq!(rows(&shell), before);
     assert!(desktop.read(&shell).is_empty(), "one subscribe for both");
+    let mut four = change(4, 3);
+    four.threads = vec![thread("e", "p1", "Do not apply yet", ThreadStatus::Idle)];
+    shell.deliver(&mut desktop, &Message::StateChange(four));
+    assert_eq!(rows(&shell), before);
+    assert!(
+        shell
+            .view()
+            .projects
+            .iter()
+            .flat_map(|p| &p.threads)
+            .all(|t| t.title != "Do not apply yet")
+    );
+    assert!(desktop.read(&shell).is_empty(), "still one subscribe");
 
     shell.deliver(
         &mut desktop,
@@ -303,6 +316,48 @@ fn open_thread_streams_and_pages_older_entries() {
     assert!(!shell.view().thread.unwrap().has_older);
     shell.send(Event::LoadOlder);
     assert!(desktop.read(&shell).is_empty());
+
+    // a push that moves the start while a page request is open
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            1,
+            vec![project("p", "P")],
+            vec![
+                thread("t", "p", "T", ThreadStatus::Idle),
+                thread("u", "p", "U", ThreadStatus::Idle),
+            ],
+            Some(page("t", 40, entries(40..60))),
+        ),
+    );
+    shell.send(Event::LoadOlder);
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::PageRequest {
+            thread: "t".into(),
+            before: 40
+        }]
+    );
+    let mut two = change(2, 1);
+    two.transcript = Some(page("t", 39, entries(39..60)));
+    shell.deliver(&mut desktop, &Message::StateChange(two));
+    shell.deliver(
+        &mut desktop,
+        &Message::TranscriptPage(page("t", 20, entries(20..40))),
+    );
+    assert!(!shell.view().thread.unwrap().loading_older);
+    assert_eq!(indexes(&shell), (20..60).collect::<Vec<_>>());
+    shell.send(Event::LoadOlder);
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::PageRequest {
+            thread: "t".into(),
+            before: 20
+        }]
+    );
 }
 
 fn allows(shell: &Shell) -> [bool; 4] {
@@ -402,6 +457,47 @@ fn composer_sends_steers_queues_and_stops() {
     let composer = shell.view().thread.unwrap().composer;
     assert!(!composer.pending);
     assert_eq!(composer.error.as_deref(), Some("Thread busy"));
+
+    // an error belongs to its thread
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    let both = || {
+        vec![
+            thread("t", "p", "T", ThreadStatus::Idle),
+            thread("u", "p", "U", ThreadStatus::Idle),
+        ]
+    };
+    shell.deliver(
+        &mut desktop,
+        &snapshot(0, vec![project("p", "P")], both(), None),
+    );
+    shell.send(Event::OpenThread { thread: "t".into() });
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            1,
+            vec![project("p", "P")],
+            both(),
+            Some(page("t", 0, vec![])),
+        ),
+    );
+    shell.send(Event::Send {
+        text: "hello".into(),
+    });
+    shell.send(Event::OpenThread { thread: "u".into() });
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            2,
+            vec![project("p", "P")],
+            both(),
+            Some(page("u", 0, vec![])),
+        ),
+    );
+    shell.deliver(&mut desktop, &result("c1", false, Some("T is busy")));
+    let thread_view = shell.view().thread.unwrap();
+    assert_eq!(thread_view.id, "u");
+    assert_eq!(thread_view.composer.error, None);
 }
 
 #[test]

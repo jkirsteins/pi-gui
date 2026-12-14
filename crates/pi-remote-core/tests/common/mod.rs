@@ -35,6 +35,8 @@ pub struct Shell {
     pub jitter: VecDeque<u32>,
     pub store: Option<Vec<u8>>,
     pub log: Log,
+    pub defer_writes: bool,
+    pub writes: Vec<Request<StoreOperation>>,
 }
 
 impl Shell {
@@ -53,6 +55,8 @@ impl Shell {
             jitter: VecDeque::new(),
             store,
             log: Log::default(),
+            defer_writes: false,
+            writes: Vec::new(),
         }
     }
 
@@ -160,6 +164,10 @@ impl Shell {
                 },
                 Effect::Store(mut request) => {
                     let operation = request.operation.clone();
+                    if self.defer_writes && !matches!(operation, StoreOperation::Load) {
+                        self.writes.push(request);
+                        continue;
+                    }
                     let output = match &operation {
                         StoreOperation::Load => StoreOutput::Loaded {
                             value: self.store.clone(),
@@ -197,6 +205,22 @@ impl Shell {
 
     pub fn socket_connect_check(&self, url: &str) {
         assert_eq!(self.log.connects.last().expect("a connect").1, url);
+    }
+
+    pub fn finish_write(&mut self, i: usize) {
+        let mut request = self.writes.remove(i);
+        let operation = request.operation.clone();
+        match &operation {
+            StoreOperation::Save { value } => self.store = Some(value.clone()),
+            StoreOperation::Delete => self.store = None,
+            StoreOperation::Load => panic!("a write was expected"),
+        }
+        self.log.stores.push(operation);
+        let effects = self
+            .core
+            .resolve(&mut request, StoreOutput::Done)
+            .expect("resolves");
+        self.run(effects);
     }
 
     pub fn saves(&self) -> usize {

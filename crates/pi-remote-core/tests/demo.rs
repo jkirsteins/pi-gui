@@ -89,6 +89,10 @@ fn demo_host_simulates_a_desktop_inside_the_core() {
     assert!(sent.entries[before + 1].streaming);
     assert_eq!(sent.status, ThreadStatusView::Running);
     assert!(sent.composer.can_stop && !sent.composer.can_send);
+    assert!(
+        !sent.composer.pending,
+        "the demo result cleared the command"
+    );
     while thread_view(&shell).status == ThreadStatusView::Running {
         shell.advance(400);
     }
