@@ -32,6 +32,8 @@ export interface WorkflowRecord {
   readonly parentTask: string;
   readonly parentTitle: string;
   readonly concurrency: number;
+  /** Index i names step i + 1; absent in workflows stored before milestones. */
+  readonly milestones?: readonly string[];
   readonly nodes: readonly WorkflowNode[];
 }
 
@@ -89,6 +91,8 @@ export interface PlanChange {
   readonly add?: readonly AddedNode[];
   /** The full new edges of the subtasks that have not started; undefined keeps the current ones. */
   readonly edges?: readonly PlanEdge[];
+  /** The cleaned milestone names the call gave, one per step. */
+  readonly milestones?: readonly string[];
   /** Each subtask's status as the card showed it. */
   readonly seen: Readonly<Record<string, WorkflowNodeStatus>>;
 }

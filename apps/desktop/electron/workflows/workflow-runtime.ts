@@ -8,6 +8,7 @@ import type {
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList } from "../../contracts/backlog";
 import type { AnswerResult } from "./app-store-workflows";
+import { checkMilestones, nextMilestones, workflowSteps } from "../../contracts/workflow-order";
 import { workflowAgentInstructions } from "./workflow-agent-prompt";
 import {
   changePlan,
@@ -76,7 +77,8 @@ function parseEdges(value: unknown): PlanEdge[] | string {
 
 function cardMessage(
   concurrency: number,
-  nodes: readonly Pick<WorkflowNode, "taskId" | "title" | "status" | "waitsOn">[],
+  nodes: readonly Pick<WorkflowNode, "taskId" | "title" | "status" | "waitsOn" | "ordinal">[],
+  milestones: readonly string[] | undefined,
 ): string {
   const open = nodes.filter((node) => node.status !== "merged");
   const done = nodes.filter((node) => node.status === "merged");
@@ -84,6 +86,17 @@ function cardMessage(
   return [
     `Concurrency: ${concurrency}`,
     "",
+    ...(milestones
+      ? [
+          "Milestones:",
+          "",
+          ...workflowSteps(nodes as WorkflowNode[]).map(
+            (step, index) =>
+              `${index + 1}. ${milestones[index]}: ${step.map((node) => node.taskId).join(", ")}`,
+          ),
+          "",
+        ]
+      : []),
     "| Subtask | Waits on |",
     "| --- | --- |",
     ...open.map((node) => `| ${node.taskId} | ${node.waitsOn.join(", ") || "-"} |`),
@@ -101,7 +114,7 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
     name: proposeEpicPlanToolName,
     label: "Propose epic plan",
     description:
-      "Propose running a Backlog.md parent task as a workflow: pi-gui starts a task lead for each subtask once every subtask it waits on is merged. Use it when the user asks to run an epic as a workflow. Start from each subtask's backlog dependencies as edges. Add an edge when a subtask needs another's code or touches the same files. Use concurrency 3 unless the user says otherwise. The user approves the plan on one card.",
+      "Propose running a Backlog.md parent task as a workflow: pi-gui starts a task lead for each subtask once every subtask it waits on is merged. Use it when the user asks to run an epic as a workflow. Start from each subtask's backlog dependencies as edges. Add an edge when a subtask needs another's code or touches the same files. Use concurrency 3 unless the user says otherwise. Name each milestone (step) by its outcome, what the group delivers, for example \"Reusable Rust libraries\", never by a step number or task IDs. The user approves the plan on one card.",
     promptSnippet:
       "propose_epic_plan: show the user one card to run a backlog parent task as a workflow.",
     parameters: {
@@ -123,6 +136,12 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
             },
             required: ["task", "waits_on"],
           },
+        },
+        milestones: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            'One name per step, in step order. Step 1 holds the subtasks that wait on nothing; each later step follows the deepest dependency of its subtasks. Name each by its outcome, what the step delivers, for example "Reusable Rust libraries", not by a step number or task IDs.',
         },
       },
       required: ["parent_task"],
@@ -170,9 +189,11 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
         waitsOn: edges.filter((edge) => edge.task === task.id).map((edge) => edge.waitsOn),
         status: task.status === doneStatus ? "merged" : "waiting",
       }));
+      const milestones = checkMilestones(nodes, input.milestones);
+      if (typeof milestones === "string") return reply(`${milestones}\nNo plan was stored.`);
       const approved = await ctx.ui.confirm(
         `Run ${parent.id} as a workflow?`,
-        cardMessage(concurrency, nodes),
+        cardMessage(concurrency, nodes, milestones),
         { signal },
       );
       if (!approved)
@@ -186,6 +207,7 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
           parentTask: parent.id,
           parentTitle: parent.title,
           concurrency,
+          milestones,
           nodes,
         },
         ctx,
@@ -213,7 +235,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
     name: updateEpicPlanToolName,
     label: "Update epic plan",
     description:
-      "Change the epic workflow this thread runs: count failed subtasks as done, drop waiting subtasks, add subtasks filed under the parent after the plan was approved, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. Always ask the user with ask_user first and do what they chose; never call it on your own. The user approves the change on one card. Merged and running subtasks keep their state.",
+      "Change the epic workflow this thread runs: count failed subtasks as done, drop waiting subtasks, add subtasks filed under the parent after the plan was approved, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. Always ask the user with ask_user first and do what they chose; never call it on your own. The user approves the change on one card. Merged and running subtasks keep their state. milestones renames the steps; a change that moves subtasks between steps must give milestones again, named by outcome.",
     promptSnippet:
       "update_epic_plan: change this thread's epic workflow after the user decided how.",
     parameters: {
@@ -249,6 +271,12 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
             },
             required: ["task", "waits_on"],
           },
+        },
+        milestones: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "The full new list of milestone names, one per step in step order, named by outcome, not by a step number or task IDs. Required when the change moves subtasks between steps.",
         },
       },
     },
@@ -309,11 +337,15 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
       };
       const nodes = changePlan(workflow.nodes, change);
       if (typeof nodes === "string") return reply(`${nodes} Nothing was changed.`);
+      const next = nextMilestones(workflow.nodes, nodes, workflow.milestones, input.milestones);
+      if (typeof next === "string") return reply(`${next} Nothing was changed.`);
+      if (input.milestones !== undefined && next.milestones)
+        Object.assign(change, { milestones: next.milestones });
       const list = (ids: readonly string[]) => ids.join(", ") || "-";
       const approved = await ctx.ui.confirm(
         `Change the ${workflow.parentTask} workflow?`,
         [
-          cardMessage(workflow.concurrency, nodes),
+          cardMessage(workflow.concurrency, nodes, next.milestones),
           "",
           `Count as done: ${list(satisfied)}.`,
           `Drop: ${list(drop)}.`,

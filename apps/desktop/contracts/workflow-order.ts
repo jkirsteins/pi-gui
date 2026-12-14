@@ -78,3 +78,47 @@ export function relatedTasks(
     ),
   };
 }
+
+export function milestoneName(milestones: readonly string[] | undefined, index: number): string {
+  return milestones?.[index] ?? `Step ${index + 1}`;
+}
+
+const stepLines = (nodes: Nodes) =>
+  workflowSteps(nodes).map(
+    (step, index) => `- Step ${index + 1}: ${step.map((node) => node.taskId).join(", ")}`,
+  );
+
+/** The cleaned names, or why they are refused. */
+export function checkMilestones(nodes: Nodes, value: unknown): readonly string[] | string {
+  const steps = workflowSteps(nodes);
+  const fit =
+    Array.isArray(value) &&
+    value.length === steps.length &&
+    value.every((name) => typeof name === "string" && name.trim() !== "");
+  if (!fit)
+    return [
+      `milestones must give one name per step, in step order, named by what the step delivers. The plan has ${steps.length} steps:`,
+      ...stepLines(nodes),
+    ].join("\n");
+  return (value as string[]).map((name) => name.trim().replace(/\s+/g, " "));
+}
+
+/** The names a change would save, or why it is refused. */
+export function nextMilestones(
+  before: Nodes,
+  after: Nodes,
+  stored: readonly string[] | undefined,
+  given: unknown,
+): { readonly milestones?: readonly string[] } | string {
+  if (given !== undefined) {
+    const checked = checkMilestones(after, given);
+    return typeof checked === "string" ? checked : { milestones: checked };
+  }
+  if (!stored) return {};
+  const ids = (nodes: Nodes) => workflowSteps(nodes).map((step) => step.map((n) => n.taskId));
+  if (JSON.stringify(ids(before)) === JSON.stringify(ids(after))) return { milestones: stored };
+  return [
+    `This change moves subtasks between steps, so give milestones again, one per step. The new plan has ${workflowSteps(after).length} steps:`,
+    ...stepLines(after),
+  ].join("\n");
+}

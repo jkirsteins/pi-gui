@@ -145,6 +145,7 @@ async function setup(
     readonly questionGate?: Promise<void>;
     readonly notificationLogPath?: string;
     readonly steps?: boolean;
+    readonly milestones?: readonly string[];
   } = {},
 ) {
   const fixture = await createBacklogFixture();
@@ -206,6 +207,13 @@ async function setup(
     : options.noEdges
       ? []
       : [{ task: "TASK-1.3", waits_on: "TASK-1.2" }];
+  const milestones =
+    options.milestones ??
+    (options.steps
+      ? ["Groundwork", "Core", "Extras", "Finish"]
+      : options.noEdges
+        ? ["Everything"]
+        : ["Shared base", "Second layer"]);
   const server = await startScriptedOpenAiServer(async (request) => {
     const last = [...request.messages]
       .reverse()
@@ -248,12 +256,13 @@ async function setup(
             { task: "TASK-1.3", waits_on: "TASK-1.2" },
             { task: "TASK-1.4", waits_on: "TASK-1.2" },
           ],
+          milestones,
         },
       };
     if (last?.role === "user" && last.content.includes("as a workflow") && options.twice) {
       const call = {
         tool: "propose_epic_plan",
-        args: { parent_task: "TASK-1", concurrency: 2, edges },
+        args: { parent_task: "TASK-1", concurrency: 2, edges, milestones },
       };
       return { tools: [call, call] };
     }
@@ -264,6 +273,7 @@ async function setup(
           parent_task: "TASK-1",
           concurrency: options.steps ? 1 : options.noEdges ? 3 : 2,
           edges,
+          milestones,
         },
       };
     return { text: "Noted." };
@@ -472,6 +482,45 @@ test("dependents start after the merge, also after a restart", async () => {
       .split("\n")
       .filter((line) => line.startsWith("worktree "));
     expect(worktrees).toHaveLength(3);
+  } finally {
+    await harness.close();
+    await s.server.close();
+  }
+});
+
+test("milestone names show on the plan card and the board, also after a restart", async () => {
+  test.setTimeout(180_000);
+  const s = await setup();
+  let harness = s.harness;
+  try {
+    await createNamedThread(s.window, "Epic workflow");
+    const composer = s.window.getByTestId("composer");
+    await composer.fill("Run TASK-1 as a workflow");
+    await composer.press("Enter");
+    const card = s.window.locator("[data-question-card]");
+    await expect(card).toContainText("Run TASK-1 as a workflow?");
+    await expect(card).toContainText("Shared base: TASK-1.1, TASK-1.2");
+    await expect(card).toContainText("Second layer: TASK-1.3");
+    await card.getByTestId("extension-dialog-confirm").click();
+    await expect(s.window.getByTestId("workflow-board")).toBeVisible();
+    const workflow = (await getDesktopState(s.window)).workflows[0]!;
+    expect(workflow.milestones).toEqual(["Shared base", "Second layer"]);
+    const check = async (window: Page) => {
+      await expect(stepToggle(window, 1)).toContainText("Shared base");
+      await expect(stepToggle(window, 1)).not.toContainText("Step 1");
+      await expect(stepToggle(window, 2)).toContainText("Second layer");
+      await expect(stepToggle(window, 2)).not.toContainText("Step 2");
+    };
+    await check(s.window);
+    await expect(stepEl(s.window, 1).getByTestId("workflow-step-marker")).toHaveText("1");
+    await expect(stepEl(s.window, 2).getByTestId("workflow-step-marker")).toHaveText("2");
+    await harness.close();
+
+    const relaunched = await launchBacklogFixture(s.fixture, { repositories: [s.project] });
+    harness = relaunched.harness;
+    await relaunched.window.locator(`[data-session-id="${workflow.sessionId}"]`).click();
+    await expect(relaunched.window.getByTestId("workflow-board")).toBeVisible();
+    await check(relaunched.window);
   } finally {
     await harness.close();
     await s.server.close();
