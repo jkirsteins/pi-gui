@@ -72,10 +72,7 @@ test("a fully used limit is reported as reached", () => {
 
 test("a faster recent pace sets the run-out time", () => {
   const reportedAt = resetsAtMs - 3 * HOUR - 16 * 60_000;
-  const limit = {
-    ...weekly(99),
-    earlier: { usedPercent: 96, reportedAt: new Date(reportedAt - HOUR).toISOString() },
-  };
+  const limit = { ...weekly(99), earlier: { usedPercent: 96, reportedAt: new Date(reportedAt - HOUR).toISOString() } };
   expect(estimatePlanLimit(limit, reportedAt, reportedAt)).toEqual({
     kind: "runs-out",
     runsOutAt: reportedAt + 30 * 60_000,
@@ -85,10 +82,7 @@ test("a faster recent pace sets the run-out time", () => {
 
 test("a one-point rise keeps the average pace", () => {
   const reportedAt = resetsAtMs - 3 * HOUR - 16 * 60_000;
-  const limit = {
-    ...weekly(99),
-    earlier: { usedPercent: 98, reportedAt: new Date(reportedAt - HOUR).toISOString() },
-  };
+  const limit = { ...weekly(99), earlier: { usedPercent: 98, reportedAt: new Date(reportedAt - HOUR).toISOString() } };
   expect(estimatePlanLimit(limit, reportedAt, reportedAt)).toEqual(
     estimatePlanLimit(weekly(99), reportedAt, reportedAt),
   );
