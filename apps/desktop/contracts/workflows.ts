@@ -93,8 +93,8 @@ export interface PlanChange {
   readonly edges?: readonly PlanEdge[];
   /** The cleaned milestone names the call gave, one per step. */
   readonly milestones?: readonly string[];
-  /** The subtask IDs of each step as the card showed them next to `milestones`. */
-  readonly milestoneSteps?: readonly (readonly string[])[];
+  /** `planShape` of the plan the card showed; saving refuses when the plan to save differs. */
+  readonly shown: string;
   /** Each subtask's status as the card showed it. */
   readonly seen: Readonly<Record<string, WorkflowNodeStatus>>;
 }
@@ -105,7 +105,7 @@ export type PlanChangeResult =
 /** The nodes after the change, or why the change is refused. */
 export function changePlan<N extends WorkflowNodeView>(
   nodes: readonly N[],
-  change: PlanChange,
+  change: Omit<PlanChange, "shown">,
 ): N[] | string {
   const added = change.add ?? [];
   const addedIds = new Set(added.map((entry) => entry.taskId));

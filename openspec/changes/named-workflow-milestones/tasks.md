@@ -53,3 +53,40 @@ No scenario text and no `Verified by` command changes in this round. Each fix ke
 - [x] R1.4 (finding 4, accepted under rule 3) The test never checks the card of call 5, which regroups the steps with new names. The review bar covers the card text for plan changes, and the requirement says the card lists the names the change saves. After call 5 in the same test, assert that the last card's message contains "1. Base: TASK-1.1, TASK-1.2", "2. Core: TASK-1.3" and "3. Extras: TASK-1.4".
 
 - [x] R1.5 Run the change's `Verified by` commands for `workflow-plan.spec.ts` and `workflow-order.spec.ts`, the new test from R1.2, `tests/unit/runtime-bridges.spec.ts`, and the desktop typecheck. Commit the code and this section together, then push.
+
+## Review fix round 2
+
+No scenario text and no `Verified by` command changes in this round.
+
+- [x] R2.1 (finding: a count-as-done card is saved on a regrouped plan, accepted under rule 1, reproduced by the reviewer) The round 1 guard compares steps only when the change gives new names. Every update card also shows steps, statuses, dependencies and names. So any card can be saved on a plan that differs from what it showed, for example after a regrouping or a rename approved on another card. Fix for the whole class: every change carries a fingerprint of the plan its card showed, and saving refuses when the plan it would save has another fingerprint. This replaces the round 1 `milestoneSteps` guard.
+  - `apps/desktop/contracts/workflow-order.ts`: below `stepIds`, add:
+    ```ts
+    /** Everything a plan card shows that a change can alter: steps, statuses, dependencies and names. */
+    export function planShape(nodes: Nodes, milestones: readonly string[] | undefined): string {
+      return JSON.stringify({
+        steps: stepIds(nodes),
+        nodes: nodes.map((node) => [node.taskId, node.status, node.waitsOn]),
+        milestones: milestones ?? null,
+      });
+    }
+    ```
+  - `apps/desktop/contracts/workflows.ts`: in `PlanChange`, delete `milestoneSteps` and its comment. Add the required field `readonly shown: string;` with the comment `/** \`planShape\` of the plan the card showed; saving refuses when the plan to save differs. */`. Change the `change` parameter of `changePlan` to `change: Omit<PlanChange, "shown">`.
+  - `apps/desktop/electron/workflows/workflow-runtime.ts` (`update_epic_plan`): import `planShape` instead of `stepIds`. Rename the object built from `satisfied`, `drop`, `seen`, `add` and `edges` to `const plan: Omit<PlanChange, "shown">`, and pass `plan` to `changePlan`. Delete the `Object.assign(change, ...)` line. After the `nextMilestones` refusal, build:
+    ```ts
+    const change: PlanChange = {
+      ...plan,
+      ...(input.milestones !== undefined && next.milestones ? { milestones: next.milestones } : {}),
+      shown: planShape(nodes, next.milestones),
+    };
+    ```
+    Keep passing `change` to `deps.changeWorkflow` and `nodes` and `next.milestones` to `cardMessage`.
+  - `apps/desktop/electron/workflows/app-store-workflows.ts` (`changeWorkflow`): import `planShape` instead of `stepIds`. Replace the `change.milestones && ... milestoneSteps` block with: if `planShape(nodes, next.milestones) !== change.shown`, return `Promise.resolve({ saved: false, reason: "The plan changed while the card was open." })`. It stays after the `nextMilestones` refusal.
+  - `apps/desktop/tests/unit/workflow-plan.spec.ts`:
+    - Import `planShape` from `../../contracts/workflow-order`, and `changePlan` and the type `PlanChange` from `../../contracts/workflows`.
+    - In "milestone names in plan changes", the last direct call (`drop` TASK-1.4) gets `shown: ""`. `nextMilestones` refuses it first, so the reason still contains "give milestones again".
+    - In the round 1 stale-rename block, the inner `owner.changeWorkflow` call drops `milestoneSteps` and gets `shown: planShape(changePlan(saved().nodes, { satisfied: [], drop: [], seen: current, edges: [{ task: "TASK-1.3", waitsOn: "TASK-1.2" }] }) as WorkflowNode[], ["One x", "Two x"])`. The expected reply text becomes "The plan changed while the card was open".
+    - Regression test, added at the end of "milestone names in plan changes" so the scenario's command runs it. For each of two changes saved while the card is open: set `state.workflows` to one TASK-1 workflow with `milestones: ["One", "Two"]` and the nodes TASK-1.1 merged, TASK-1.2 failed, TASK-1.3 waiting on TASK-1.2 and TASK-1.4 waiting on TASK-1.2 (ordinal = last digit). With `setAnswer`, save the change directly through `owner.changeWorkflow`, with `seen` from the saved statuses and `shown` = `planShape(changePlan(<saved nodes>, <change>) as WorkflowNode[], <its names>)`. Assert that it returns `{ saved: true }`, then return true. Call `run({ satisfied: ["TASK-1.2"] })`. The two changes are: (a) the edges "TASK-1.3 waits on TASK-1.2" only, with `milestones` ["One x", "Two x"]; (b) only `milestones` ["A", "B"]. After each, assert the reply contains "The plan changed while the card was open" and "Nothing was changed", TASK-1.2 is still failed, and the saved names are ["One x", "Two x"] for (a) and ["A", "B"] for (b). Reset `setAnswer(() => true)` afterwards. Before the fix, (a) and (b) both reply that the user approved, and TASK-1.2 becomes merged.
+  - `apps/desktop/tests/unit/workflow-runner.spec.ts` ("an added subtask starts once its dependencies are merged"): build the change as `const plan: Omit<PlanChange, "shown"> = { ...the current fields... }`. Call `owner.changeWorkflow(ref("wf"), { ...plan, shown: planShape(changePlan(fake.host.workflows()[0]!.nodes, plan) as WorkflowNode[], undefined) })`. Import `changePlan` and the type `PlanChange` from `../../contracts/workflows`, and `planShape` from `../../contracts/workflow-order`.
+  - A spike of exactly these code and test edits ran in a scratch copy of head 47db5ce6 (`/tmp/milestone-review2`; code diff in `/tmp/milestone-round2-code.diff`). Both new cases were refused. `workflow-plan`, `workflow-order`, `runtime-bridges` and `workflow-runner` unit specs passed (27 tests), and `tsc -p tsconfig.json` and `tsconfig.electron.json` were clean.
+
+- [x] R2.2 Run the change's `Verified by` commands for `workflow-plan.spec.ts` and `workflow-order.spec.ts`, plus `tests/unit/workflow-runner.spec.ts`, `tests/unit/runtime-bridges.spec.ts` and `pnpm --dir apps/desktop typecheck`. Commit the code and this section together, then push.

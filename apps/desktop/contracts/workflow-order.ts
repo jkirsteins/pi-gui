@@ -86,6 +86,15 @@ export function milestoneName(milestones: readonly string[] | undefined, index: 
 export const stepIds = (nodes: Nodes): string[][] =>
   workflowSteps(nodes).map((step) => step.map((node) => node.taskId));
 
+/** Everything a plan card shows that a change can alter: steps, statuses, dependencies and names. */
+export function planShape(nodes: Nodes, milestones: readonly string[] | undefined): string {
+  return JSON.stringify({
+    steps: stepIds(nodes),
+    nodes: nodes.map((node) => [node.taskId, node.status, node.waitsOn]),
+    milestones: milestones ?? null,
+  });
+}
+
 const stepLines = (nodes: Nodes) =>
   workflowSteps(nodes).map(
     (step, index) => `- Step ${index + 1}: ${step.map((node) => node.taskId).join(", ")}`,

@@ -4,11 +4,14 @@ import { createElement } from "react";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList, BacklogTaskSummary } from "../../contracts/backlog";
 import {
+  changePlan,
   workflowView,
+  type PlanChange,
   type WorkflowNode,
   type WorkflowRecord,
   type WorkflowView,
 } from "../../contracts/workflows";
+import { planShape } from "../../contracts/workflow-order";
 import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
 import { workflowAgentInstructions } from "../../electron/workflows/workflow-agent-prompt";
 import {
@@ -567,7 +570,7 @@ test("milestone names in plan changes", async () => {
   const kept = structuredClone(saved());
   const direct = await owner.changeWorkflow(
     { workspaceId: "ws", sessionId: "wf" },
-    { satisfied: [], drop: ["TASK-1.4"], seen },
+    { satisfied: [], drop: ["TASK-1.4"], seen, shown: "" },
   );
   expect(direct.saved).toBe(false);
   expect(direct.saved === false && direct.reason).toContain("give milestones again");
@@ -597,17 +600,79 @@ test("milestone names in plan changes", async () => {
         seen: current,
         edges: [{ task: "TASK-1.3", waitsOn: "TASK-1.2" }],
         milestones: ["One x", "Two x"],
-        milestoneSteps: [["TASK-1.1", "TASK-1.2", "TASK-1.4"], ["TASK-1.3"]],
+        shown: planShape(
+          changePlan(saved().nodes, {
+            satisfied: [],
+            drop: [],
+            seen: current,
+            edges: [{ task: "TASK-1.3", waitsOn: "TASK-1.2" }],
+          }) as WorkflowNode[],
+          ["One x", "Two x"],
+        ),
       },
     );
     expect(result).toEqual({ saved: true });
     return true;
   });
   const stale = await run({ milestones: ["One", "Two renamed"] });
-  expect(stale).toContain("The steps changed while the card was open");
+  expect(stale).toContain("The plan changed while the card was open");
   expect(stale).toContain("Nothing was changed");
   expect(saved().milestones).toEqual(["One x", "Two x"]);
   expect(saved().nodes.find((n) => n.taskId === "TASK-1.4")?.waitsOn).toEqual([]);
+  setAnswer(() => true);
+
+  const fresh = () => {
+    const mk = (taskId: string, status: WorkflowNode["status"], waitsOn: string[] = []) =>
+      node(taskId, status, waitsOn);
+    state.workflows = [
+      {
+        ...state.workflows[0]!,
+        milestones: ["One", "Two"],
+        nodes: [
+          mk("TASK-1.1", "merged"),
+          mk("TASK-1.2", "failed"),
+          mk("TASK-1.3", "waiting", ["TASK-1.2"]),
+          mk("TASK-1.4", "waiting", ["TASK-1.2"]),
+        ],
+      },
+    ];
+  };
+  const cases: { change: Omit<PlanChange, "shown" | "seen">; names: string[] }[] = [
+    {
+      change: {
+        satisfied: [],
+        drop: [],
+        edges: [{ task: "TASK-1.3", waitsOn: "TASK-1.2" }],
+        milestones: ["One x", "Two x"],
+      },
+      names: ["One x", "Two x"],
+    },
+    { change: { satisfied: [], drop: [], milestones: ["A", "B"] }, names: ["A", "B"] },
+  ];
+  for (const { change, names } of cases) {
+    fresh();
+    setAnswer(async () => {
+      const seenNow = Object.fromEntries(saved().nodes.map((n) => [n.taskId, n.status]));
+      const result = await owner.changeWorkflow(
+        { workspaceId: "ws", sessionId: "wf" },
+        {
+          ...change,
+          seen: seenNow,
+          shown: planShape(
+            changePlan(saved().nodes, { ...change, seen: seenNow }) as WorkflowNode[],
+            names,
+          ),
+        },
+      );
+      expect(result).toEqual({ saved: true });
+      return true;
+    });
+    const reply = await run({ satisfied: ["TASK-1.2"] });
+    expect(reply).toContain("The plan changed while the card was open");
+    expect(reply).toContain("Nothing was changed");
+    expect(saved().nodes.find((n) => n.taskId === "TASK-1.2")?.status).toBe("failed");
+    expect(saved().milestones).toEqual(names);
+  }
   setAnswer(() => true);
 });
 

@@ -4,7 +4,7 @@ import type { HostUiResponse, SessionRef } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
 import { splitQuestionTitle } from "../../contracts/question-dialogs";
 import { isWorkflowQuestion } from "../../contracts/workflow-cards";
-import { nextMilestones, stepIds } from "../../contracts/workflow-order";
+import { nextMilestones, planShape } from "../../contracts/workflow-order";
 import {
   changePlan,
   type PlanChange,
@@ -408,13 +408,10 @@ export function createWorkflowOwner(
       if (typeof nodes === "string") return Promise.resolve({ saved: false, reason: nodes });
       const next = nextMilestones(workflow.nodes, nodes, workflow.milestones, change.milestones);
       if (typeof next === "string") return Promise.resolve({ saved: false, reason: next });
-      if (
-        change.milestones &&
-        JSON.stringify(stepIds(nodes)) !== JSON.stringify(change.milestoneSteps)
-      )
+      if (planShape(nodes, next.milestones) !== change.shown)
         return Promise.resolve({
           saved: false,
-          reason: "The steps changed while the card was open.",
+          reason: "The plan changed while the card was open.",
         });
       const { milestones: _old, ...rest } = workflow;
       return host

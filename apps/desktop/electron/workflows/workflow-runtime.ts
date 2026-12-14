@@ -11,7 +11,7 @@ import type { AnswerResult } from "./app-store-workflows";
 import {
   checkMilestones,
   nextMilestones,
-  stepIds,
+  planShape,
   workflowSteps,
 } from "../../contracts/workflow-order";
 import { workflowAgentInstructions } from "./workflow-agent-prompt";
@@ -336,19 +336,24 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           });
         }
       }
-      const change: PlanChange = {
+      const plan: Omit<PlanChange, "shown"> = {
         satisfied,
         drop,
         seen,
         ...(added.length ? { add: added } : {}),
         ...(edges ? { edges } : {}),
       };
-      const nodes = changePlan(workflow.nodes, change);
+      const nodes = changePlan(workflow.nodes, plan);
       if (typeof nodes === "string") return reply(`${nodes} Nothing was changed.`);
       const next = nextMilestones(workflow.nodes, nodes, workflow.milestones, input.milestones);
       if (typeof next === "string") return reply(`${next} Nothing was changed.`);
-      if (input.milestones !== undefined && next.milestones)
-        Object.assign(change, { milestones: next.milestones, milestoneSteps: stepIds(nodes) });
+      const change: PlanChange = {
+        ...plan,
+        ...(input.milestones !== undefined && next.milestones
+          ? { milestones: next.milestones }
+          : {}),
+        shown: planShape(nodes, next.milestones),
+      };
       const list = (ids: readonly string[]) => ids.join(", ") || "-";
       const approved = await ctx.ui.confirm(
         `Change the ${workflow.parentTask} workflow?`,
