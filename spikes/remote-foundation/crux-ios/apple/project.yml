@@ -1,0 +1,26 @@
+name: SpikeApp
+packages:
+  SpikeCore:
+    path: ./generated/SpikeCore
+  SpikeTypes:
+    path: ./generated/SpikeTypes
+options:
+  bundleIdPrefix: me.kirsteins
+targets:
+  SpikeApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: SpikeApp
+        excludes:
+          - Info.plist
+    dependencies:
+      - package: SpikeCore
+      - package: SpikeTypes
+    info:
+      path: SpikeApp/Info.plist
+      properties:
+        UILaunchScreen: {}
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi

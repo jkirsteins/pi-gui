@@ -141,6 +141,8 @@ Desktop packaging and its test fixtures stay under `apps/desktop`; the marketing
 
 The root commands make that ownership explicit: `marketing:media` records the README and website media, `marketing:capture` produces showcase captures through the desktop app, and `marketing:render` renders the Remotion showcase. Generated historical media and user artifacts must not be removed as dependency cleanup. Packaging dependencies also require packaged-runtime verification before removal because bundling and pnpm staging can need packages that have no direct source import.
 
+The iOS companion app, its relay and the Rust crates have their own decisions, repository layout and proofs in the [remote access architecture](remote-architecture.md).
+
 ## Proof
 
 Use [baseline checks](ci-baseline.md), [desktop lane commands](../apps/desktop/README.md), and the [verification skill](../.agents/skills/verify-pi-gui/SKILL.md). `check:architecture` enforces renderer, contract-authority, and host dependency rules. `test:guards` includes rejected fixtures for those boundaries and state-owner access.

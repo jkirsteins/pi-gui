@@ -1,0 +1,8 @@
+{
+  "name": "pi-remote-relay-spike",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}
