@@ -324,3 +324,45 @@ test("an amendment that changes only the review bar shows its diff and records i
   assert.equal(copyFp(h.root), h.state()!.approvedSpec);
   assert.equal(h.state()!.stage, "review");
 });
+
+test("a Plan task amendment card carries the plan change as a Changes tab", async () => {
+  const h = harness({
+    state: { stage: "design", taskName: "Fix flaky tests", kind: "plan" },
+    plan: goodPlan(),
+  });
+  assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
+  writeState(h.root, { ...h.state()!, stage: "review" });
+  const planFile = join(h.root, ".pi-gui/bundled-plugins/lifecycle/plan.md");
+  writeFileSync(
+    planFile,
+    `${readFileSync(planFile, "utf8").replace("Parallelise the slow files.", "Split the slow files into shards.")}\n## Review fix round 1\n\n- [ ] RF1.1 Fix the retry.\n`,
+  );
+  await h.call("amend_contract", { reason: "Shard the files" });
+  const card = h.asked.at(-1)!;
+  type Group = {
+    title: string;
+    markdown: string;
+    change?: { before: string; after: string };
+    items: unknown[];
+  };
+  const tabs = (
+    card.options as { tabs: { label: string; markdown: string; outline: { groups: Group[] } }[] }
+  ).tabs;
+  assert.equal(tabs.length, 1);
+  assert.equal(tabs[0]!.label, "Changes");
+  assert.equal(tabs[0]!.markdown, card.message);
+  const [why, plan] = tabs[0]!.outline.groups;
+  assert.equal(tabs[0]!.outline.groups.length, 2);
+  assert.equal(why!.title, "Why it changes");
+  assert.equal(why!.markdown, "Shard the files");
+  assert.deepEqual(why!.items, []);
+  assert.equal(plan!.title, "Plan");
+  assert.deepEqual(plan!.items, []);
+  assert.match(plan!.markdown, /^`{3,}diff\n/);
+  assert.ok(plan!.markdown.split("\n").includes("-Parallelise the slow files."));
+  assert.ok(plan!.markdown.split("\n").includes("+Split the slow files into shards."));
+  assert.ok(plan!.change!.before.includes("Parallelise the slow files."));
+  assert.ok(plan!.change!.after.includes("Split the slow files into shards."));
+  for (const text of [plan!.change!.before, plan!.change!.after])
+    assert.ok(!text.includes("Review fix round"));
+});
