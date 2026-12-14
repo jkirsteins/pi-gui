@@ -76,3 +76,4 @@ patches/
 # Hand-written expected output, compared byte for byte.
 /apps/desktop/tests/fixtures/lag-compare/compare.expected.md
 /apps/relay/worker-configuration.d.ts
+/apps/relay/wrangler.jsonc
