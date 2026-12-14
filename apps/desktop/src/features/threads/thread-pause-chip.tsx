@@ -32,10 +32,6 @@ export function ThreadPauseChip({
   const statuses = useActionStatuses([key]);
   if (!session || !workspaceId) return null;
   const target = { workspaceId, sessionId: session.id };
-  const run = (label: string, action: () => ReturnType<PiDesktopApi["pauseThread"]>) => {
-    void runStateAction({ key, label, run: action }).catch(logUnexpectedActionError);
-  };
-
   if (!session.pause) {
     if (!session.pauseAvailable) return null;
     return (
@@ -44,7 +40,13 @@ export function ThreadPauseChip({
           className="thread-pause__button"
           data-testid="thread-pause-button"
           type="button"
-          onClick={() => run(t("threadPause.pause"), () => api.pauseThread(target))}
+          onClick={() => {
+            runStateAction({
+              key,
+              label: t("threadPause.pause"),
+              run: () => api.pauseThread(target),
+            }).catch(logUnexpectedActionError);
+          }}
         >
           {t("threadPause.pause")}
         </button>
@@ -75,7 +77,13 @@ export function ThreadPauseChip({
             className="thread-pause__button"
             data-testid="thread-stop-now"
             type="button"
-            onClick={() => run(t("threadPause.stopNow"), () => api.stopPausingThread(target))}
+            onClick={() => {
+              runStateAction({
+                key,
+                label: t("threadPause.stopNow"),
+                run: () => api.stopPausingThread(target),
+              }).catch(logUnexpectedActionError);
+            }}
           >
             {t("threadPause.stopNow")}
           </button>
@@ -84,7 +92,13 @@ export function ThreadPauseChip({
             className="thread-pause__button"
             data-testid="thread-resume"
             type="button"
-            onClick={() => run(t("threadPause.resume"), () => api.resumeThread(target))}
+            onClick={() => {
+              runStateAction({
+                key,
+                label: t("threadPause.resume"),
+                run: () => api.resumeThread(target),
+              }).catch(logUnexpectedActionError);
+            }}
           >
             {t("threadPause.resume")}
           </button>

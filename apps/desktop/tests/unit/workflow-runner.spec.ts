@@ -87,6 +87,7 @@ function fakeHost(
     },
     workspacePath: () => project,
     isArchived: () => state.archived,
+    isPaused: () => false,
     isRunning: () => false,
     archiveLead: async () => undefined,
     pendingDialogs: () => [],
