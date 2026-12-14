@@ -4,7 +4,7 @@ title: TestFlight build reaches the user's iPhone and dogfooding starts
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:39Z'
-updated_date: '2026-12-13T19:31:59Z'
+updated_date: '2026-12-14T09:25:28Z'
 labels:
   - remote
   - ios
@@ -35,3 +35,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #4 The user's iPhone, installed from TestFlight, pairs with that desktop over mobile data and can follow, steer and answer cards, as confirmed by the user in the task notes
 - [ ] #5 Signing material and API keys live only in the publisher's keychain, never in the repository, and docs list each one
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decided by the user on 2026-12-14: the iOS app's bundle id is `me.kirsteins.pi` (team FN5YR78T7X). TASK-360.1 registers this App ID with Push. Never register temporary App IDs.
+<!-- SECTION:NOTES:END -->

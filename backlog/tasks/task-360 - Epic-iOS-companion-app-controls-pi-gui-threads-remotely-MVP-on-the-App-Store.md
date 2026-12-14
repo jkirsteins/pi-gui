@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:16Z'
-updated_date: '2026-12-13T19:32:09Z'
+updated_date: '2026-12-14T09:25:21Z'
 labels:
   - ios
   - remote
@@ -67,4 +67,6 @@ Foundation -> protocol crate and relay -> desktop bridge -> desktop remote API a
 
 <!-- SECTION:NOTES:BEGIN -->
 Scope change by the user, 2026-12-13: no CI work in this epic (every check runs locally through documented commands) and no non-macOS builds (the desktop addon and phone access are macOS-only for now). Subtasks 360.1, .2, .3, .4, .7, .8 and .10 were updated. CI work moved to TASK-367.
+
+Decided by the user on 2026-12-14: the iOS app's bundle id is `me.kirsteins.pi` (team FN5YR78T7X). TASK-360.1 registers this App ID with Push. Never register temporary App IDs.
 <!-- SECTION:NOTES:END -->

@@ -1,10 +1,10 @@
 ---
 id: TASK-281.2
 title: 'Driver: coalesce sessionUpdated for thinking and tool-call argument deltas'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-10T10:04:37Z'
-updated_date: '2026-12-13T19:31:41Z'
+updated_date: '2026-12-13T23:53:34Z'
 labels:
   - desktop
   - performance
@@ -45,3 +45,9 @@ The runtime-status push coalescing (old TASK-281.4) that the 2026-12-13 backlog 
 
 Picked up as Spec task, OpenSpec change: coalesce-delta-session-updates
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #126: https://github.com/jkirsteins/pi-gui/pull/126
+<!-- SECTION:FINAL_SUMMARY:END -->

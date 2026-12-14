@@ -27,10 +27,15 @@ export type ScriptedReply =
   | {
       readonly stream: readonly string[];
       readonly intervalMs: number;
+      readonly reasoning?: readonly string[];
       /** When set, the reply stays open after its last chunk until this settles. */
       readonly finish?: Promise<void>;
     }
-  | { readonly tool: string; readonly args: Readonly<Record<string, unknown>> }
+  | {
+      readonly tool: string;
+      readonly args: Readonly<Record<string, unknown>>;
+      readonly argumentChunkSize?: number;
+    }
   | {
       readonly tools: readonly {
         readonly tool: string;
@@ -45,6 +50,8 @@ export interface ScriptedOpenAiServer {
   readonly pendingRequestCount: () => number;
   /** Chunks sent so far by `stream` replies. */
   readonly streamedChunkCount: () => number;
+  readonly streamedReasoningChunkCount: () => number;
+  readonly streamedToolArgumentChunkCount: () => number;
   /** Client connections to the server that are open now, including idle keep-alive ones. */
   readonly openConnectionCount: () => number;
   readonly close: () => Promise<void>;
@@ -60,6 +67,8 @@ export async function startScriptedOpenAiServer(
   const requests: ScriptedChatRequest[] = [];
   let calls = 0;
   let streamedChunks = 0;
+  let reasoningChunks = 0;
+  let toolArgumentChunks = 0;
   const pending = new Set<ServerResponse>();
   const server = createServer((request, response) => {
     let body = "";
@@ -118,6 +127,11 @@ export async function startScriptedOpenAiServer(
         );
       if ("stream" in next) {
         chunk({ role: "assistant", content: "" }, null);
+        for (const piece of next.reasoning ?? []) {
+          if (response.destroyed) return;
+          chunk({ reasoning_content: piece }, null);
+          reasoningChunks += 1;
+        }
         for (const piece of next.stream) {
           if (response.destroyed) return;
           chunk({ content: piece }, null);
@@ -126,6 +140,35 @@ export async function startScriptedOpenAiServer(
         }
         await next.finish;
         chunk({}, "stop");
+      } else if ("tool" in next && next.argumentChunkSize) {
+        calls += 1;
+        chunk(
+          {
+            role: "assistant",
+            tool_calls: [
+              {
+                index: 0,
+                id: `scripted-call-${calls}`,
+                type: "function",
+                function: { name: next.tool, arguments: "" },
+              },
+            ],
+          },
+          null,
+        );
+        const json = JSON.stringify(next.args);
+        for (let i = 0; i < json.length; i += next.argumentChunkSize) {
+          chunk(
+            {
+              tool_calls: [
+                { index: 0, function: { arguments: json.slice(i, i + next.argumentChunkSize) } },
+              ],
+            },
+            null,
+          );
+          toolArgumentChunks += 1;
+        }
+        chunk({}, "tool_calls");
       } else if ("tool" in next) {
         calls += 1;
         chunk(
@@ -184,6 +227,8 @@ export async function startScriptedOpenAiServer(
     requests,
     pendingRequestCount: () => pending.size,
     streamedChunkCount: () => streamedChunks,
+    streamedReasoningChunkCount: () => reasoningChunks,
+    streamedToolArgumentChunkCount: () => toolArgumentChunks,
     openConnectionCount: () => sockets.size,
     close: async () => {
       server.closeAllConnections();

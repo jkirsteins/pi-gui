@@ -158,9 +158,11 @@ import {
   buildWorkspaceRecords,
   cloneComposerAttachment,
   cloneComposerAttachments,
+  copyStateSharingChildren,
   latestSessionActivityAt,
   mergeQueuedComposerMessages,
   mapToRecord,
+  orchestrationStateView,
   previewFromTranscript,
   toSessionQueuedMessages,
   toSessionRef,
@@ -272,6 +274,8 @@ export interface DesktopAppStoreOptions {
   readonly shouldKeepSessionDialogs?: (sessionRef: SessionRef) => boolean;
   /** A built-in extension was switched on or off in Settings. */
   readonly onBuiltinExtensionToggled?: (name: string, enabled: boolean) => void;
+  /** Tests hold the background startup refresh after it reads the session list. */
+  readonly holdStartupRefresh?: () => Promise<void>;
   /** How main reaches the runtime processes that run pi. */
   readonly runtime: DesktopRuntimeOptions;
   /** Milliseconds between machine load readings; undefined takes none (tests feed them). */
@@ -419,6 +423,7 @@ export class DesktopAppStore {
   /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
   private readonly bundledMcpServerSwitches = new Map<string, boolean>();
   private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
+  private readonly holdStartupRefresh: DesktopAppStoreOptions["holdStartupRefresh"];
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
   private readonly extensionFlagsByWorkspace = new Map<string, ExtensionFlagValues>();
   /** Decides when an agent-started turn may begin; reads this store's state and never writes it. */
@@ -627,6 +632,7 @@ export class DesktopAppStore {
     this.getWindow = options.getWindow ?? (() => null);
     this.shouldKeepSessionDialogs = options.shouldKeepSessionDialogs ?? (() => false);
     this.onBuiltinExtensionToggled = options.onBuiltinExtensionToggled;
+    this.holdStartupRefresh = options.holdStartupRefresh;
 
     this.mcpCards = new McpThreadCards(
       {
@@ -788,6 +794,7 @@ export class DesktopAppStore {
         };
       },
       seedSession: (snapshot) => {
+        this.noteSessionCreated(snapshot.ref);
         const key = sessionKey(snapshot.ref);
         this.sessionState.transcriptCache.set(key, []);
         this.sessionState.loadedTranscriptKeys.add(key);
@@ -824,6 +831,7 @@ export class DesktopAppStore {
         this.scheduledTaskOwner.deleteScheduledTasksOfThreads(threads),
       clearPendingAutoTitle: (sessionRef) => this.clearPendingAutoTitle(sessionRef),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
+      noteSessionCreated: (sessionRef) => this.noteSessionCreated(sessionRef),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
       resolveExtensionFlags: (workspaceId, requested) =>
         this.resolveExtensionFlags(workspaceId, requested),
@@ -841,12 +849,7 @@ export class DesktopAppStore {
     this.orchestrationOwner = createOrchestrationOwner({
       driver: this.driver,
       initialize: () => this.initialize(),
-      orchestrationState: () => ({
-        selectedWorkspaceId: this.state.selectedWorkspaceId,
-        selectedSessionId: this.state.selectedSessionId,
-        workspaces: structuredClone(this.state.workspaces),
-        orchestrationChildren: structuredClone(this.state.orchestrationChildren),
-      }),
+      orchestrationState: () => orchestrationStateView(this.state),
       lastRunOutcome: (ref) => this.sessionState.lastRunOutcomeBySession.get(sessionKey(ref)),
       archiveIdleSession: async (ref) => {
         await this.workspaceOwner.archiveIdleSession(ref);
@@ -872,6 +875,7 @@ export class DesktopAppStore {
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
       seedSession: (snapshot) => {
+        this.noteSessionCreated(snapshot.ref);
         const key = sessionKey(snapshot.ref);
         this.sessionState.transcriptCache.set(key, []);
         this.sessionState.loadedTranscriptKeys.add(key);
@@ -925,6 +929,7 @@ export class DesktopAppStore {
       sessionFromState: (sessionRef) => this.sessionFromState(sessionRef),
       createForegroundSession: (input) => this.workspaceOwner.createSession(input),
       seedSession: (snapshot) => {
+        this.noteSessionCreated(snapshot.ref);
         const key = sessionKey(snapshot.ref);
         this.sessionState.transcriptCache.set(key, []);
         this.sessionState.loadedTranscriptKeys.add(key);
@@ -1022,7 +1027,7 @@ export class DesktopAppStore {
 
   async getState(): Promise<DesktopAppState> {
     await this.initialize();
-    return structuredClone(this.state);
+    return copyStateSharingChildren(this.state);
   }
 
   async getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null> {
@@ -1071,12 +1076,12 @@ export class DesktopAppStore {
   }
 
   snapshot(): DesktopAppState {
-    return structuredClone(this.state);
+    return copyStateSharingChildren(this.state);
   }
 
   applyView(view: DesktopAppViewState): DesktopAppState {
     this.state = this.projectStateForView(view, undefined);
-    return structuredClone(this.state);
+    return copyStateSharingChildren(this.state);
   }
 
   findSessionRefByCwdAndSessionId(cwd: string, sessionId: string): SessionRef | undefined {
@@ -1489,7 +1494,7 @@ export class DesktopAppStore {
       this.applyFastSessionSelection(sessionRef);
       // Not awaited: the load waits for the thread's pi, and the caller holds the window's action queue.
       this.startSelectedSessionHydration(sessionRef);
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     });
   }
 
@@ -1512,7 +1517,7 @@ export class DesktopAppStore {
       return this.withError(`Unknown session: ${target.workspaceId}:${target.sessionId}`);
     }
     if (!this.markSessionViewed(sessionRef)) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -1543,7 +1548,7 @@ export class DesktopAppStore {
     const currentPinnedAt = this.sessionState.pinnedAtBySession.get(key);
     const nextPinnedAt = pinned ? (currentPinnedAt ?? new Date().toISOString()) : undefined;
     if (currentPinnedAt === nextPinnedAt && session.pinnedAt === nextPinnedAt) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
 
     if (nextPinnedAt) {
@@ -1753,7 +1758,7 @@ export class DesktopAppStore {
     }
 
     return {
-      state: structuredClone(this.state),
+      state: copyStateSharingChildren(this.state),
       result,
     };
   }
@@ -2023,19 +2028,19 @@ export class DesktopAppStore {
       throw new Error(`Unknown script: ${scriptId}`);
     }
     await this.scriptRuns.start(workspaceId, workspace.path, script);
-    return structuredClone(this.state);
+    return copyStateSharingChildren(this.state);
   }
 
   async stopScriptRun(runId: string): Promise<DesktopAppState> {
     await this.initialize();
     this.scriptRuns.stop(runId);
-    return structuredClone(this.state);
+    return copyStateSharingChildren(this.state);
   }
 
   async setScriptRunArchived(runId: string, archived: boolean): Promise<DesktopAppState> {
     await this.initialize();
     this.scriptRuns.setArchived(runId, archived);
-    return structuredClone(this.state);
+    return copyStateSharingChildren(this.state);
   }
 
   async setProjectScriptPinned(
@@ -2095,7 +2100,7 @@ export class DesktopAppStore {
   async setSidebarCollapsed(sidebarCollapsed: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.sidebarCollapsed === sidebarCollapsed) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -2110,7 +2115,7 @@ export class DesktopAppStore {
   async setThreadGrouping(threadGrouping: ThreadGrouping): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.threadGrouping === threadGrouping) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -2126,7 +2131,7 @@ export class DesktopAppStore {
     await this.initialize();
     const collapsedWorkspaceIds = new Set(this.state.collapsedWorkspaceIds);
     if (collapsedWorkspaceIds.has(workspaceId) === collapsed) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     if (collapsed) collapsedWorkspaceIds.add(workspaceId);
     else collapsedWorkspaceIds.delete(workspaceId);
@@ -2219,7 +2224,7 @@ export class DesktopAppStore {
     await this.initialize();
     const normalizedShell = integratedTerminalShell.trim();
     if (this.state.integratedTerminalShell === normalizedShell) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -2234,7 +2239,7 @@ export class DesktopAppStore {
   async setEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.enableTransparency === enabled) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -2252,7 +2257,7 @@ export class DesktopAppStore {
       throw new Error(`Unsupported theme mode: ${String(themeMode)}`);
     }
     if (this.state.themeMode === themeMode) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -2270,7 +2275,7 @@ export class DesktopAppStore {
       throw new Error(`Unsupported theme preset: ${String(themePresetId)}`);
     }
     if (this.state.themePresetId === themePresetId) {
-      return structuredClone(this.state);
+      return copyStateSharingChildren(this.state);
     }
     this.state = {
       ...this.state,
@@ -3516,15 +3521,17 @@ export class DesktopAppStore {
         workspaceId: this.state.selectedWorkspaceId,
         sessionId: this.state.selectedSessionId,
       };
+      const catalogRead = ++this.catalogReadCount;
       const [workspacesSnapshot, sessionsSnapshot] = await Promise.all([
         this.driver.listWorkspaces(),
         this.driver.listSessions(),
       ]);
+      if (options.startupSelection) await this.holdStartupRefresh?.();
       const worktreeEntries = options.refreshWorktrees
         ? await this.workspaceOwner.syncAndListWorktrees(workspacesSnapshot.workspaces)
         : (await this.catalogStore.worktrees.listWorktrees()).worktrees;
 
-      await this.pruneStaleSessionSubscriptions(sessionsSnapshot.sessions);
+      await this.pruneStaleSessionSubscriptions(sessionsSnapshot.sessions, catalogRead);
 
       const selectedWorkspaceId = resolveSelectedWorkspaceIdFromCatalog(
         options.selectedWorkspaceId ?? this.state.selectedWorkspaceId,
@@ -3756,7 +3763,8 @@ export class DesktopAppStore {
       if (options.persistState ?? true) {
         this.schedulePersistUiState();
       }
-      const snapshot = options.emitState === false ? structuredClone(this.state) : this.emit();
+      const snapshot =
+        options.emitState === false ? copyStateSharingChildren(this.state) : this.emit();
       if (
         (options.publishSelectedTranscript ?? true) &&
         this.currentSelectedSessionKey() !== previousSelectedKey
@@ -3769,10 +3777,23 @@ export class DesktopAppStore {
     }
   }
 
+  private catalogReadCount = 0;
+  private readonly sessionCreatedAtRead = new Map<string, number>();
+
+  private noteSessionCreated(sessionRef: SessionRef): void {
+    this.sessionCreatedAtRead.set(sessionKey(sessionRef), this.catalogReadCount);
+  }
+
   private async pruneStaleSessionSubscriptions(
     sessions: readonly SessionCatalogEntry[],
+    catalogRead: number,
   ): Promise<void> {
     const activeKeys = new Set(sessions.map((session) => sessionKey(session.sessionRef)));
+    // A session created after this list was read is not in it, but it is not gone.
+    for (const [key, createdAt] of this.sessionCreatedAtRead) {
+      if (createdAt >= catalogRead) activeKeys.add(key);
+      else this.sessionCreatedAtRead.delete(key);
+    }
     const persistedUiChanged = this.sessionState.prune(activeKeys);
     for (const key of this.sessionSchemaInfoCache.keys()) {
       if (!activeKeys.has(key)) {
@@ -5645,6 +5666,14 @@ export class DesktopAppStore {
   /** Test hook: drops every later scheduled save, so only quit or another immediate save writes. */
   holdScheduledUiStateSavesForTest(): void {
     this.uiStatePersistence.holdScheduledSavesForTest();
+  }
+
+  extensionFlagSessionCountForTest(): number {
+    return this.sessionState.extensionFlagsBySession.size;
+  }
+
+  pendingAutoTitleCountForTest(): number {
+    return this.sessionState.pendingAutoTitleBySession.size;
   }
 
   /** Test mode: holds handling of session events until the returned function is called. */

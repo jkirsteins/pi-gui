@@ -9,9 +9,11 @@ import {
   makeWorkspace,
   openNewThread,
   readMainIpcCalls,
+  releaseMainIpc,
   seedAgentDir,
   slowMainIpc,
   startThreadFromSurface,
+  waitForMainIpcCalls,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
@@ -177,5 +179,54 @@ test("startThreadFromSurface reports a rejected start as a failed start", async 
   } finally {
     await harness.close();
     await server.close();
+  }
+});
+
+test("a start that fails after New thread was reopened shows no error on the new draft", async () => {
+  test.setTimeout(120_000);
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  await seedAgentDir(agentDir);
+  const workspace = await makeWorkspace("new-thread-late-failure");
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspace],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await openNewThread(window);
+    await waitForWorkspaceByPath(window, workspace);
+    await window.getByRole("button", { name: "Local", exact: true }).click();
+    await slowMainIpc(harness, {
+      channels: [desktopIpc.startThread],
+      hold: true,
+      failWith: "late start failure",
+    });
+    const prompt = window.getByLabel("New thread prompt");
+    await prompt.fill("old draft");
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    await waitForMainIpcCalls(harness, desktopIpc.startThread, 1);
+
+    await window
+      .locator(".sidebar")
+      .getByRole("button", { name: "New thread", exact: true })
+      .click();
+    await expect(prompt).toHaveValue("");
+    await prompt.fill("new draft");
+    await releaseMainIpc(harness, desktopIpc.startThread);
+
+    // Main's answer reaches the renderer before this ping's answer; two frames let React commit.
+    await window.evaluate(() => globalThis.window.piApp?.ping());
+    await window.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expect(window.getByTestId("composer-error-banner")).toHaveCount(0);
+    await expect(prompt).toHaveValue("new draft");
+  } finally {
+    await harness.close();
   }
 });

@@ -376,6 +376,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
         if (outcome.kind === "failed") {
           // The thread did not open: keep what the user typed and show why next to it.
           dismissAction(key);
+          if (surfaceGenerationRef.current !== generation) return;
           setComposerError(outcome.error);
           return;
         }

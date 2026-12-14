@@ -3,10 +3,10 @@ id: TASK-281.5
 title: >-
   Main: stop structuredClone of all orchestration children on every state
   projection
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-10T10:26:17Z'
-updated_date: '2026-12-13T23:07:44Z'
+updated_date: '2026-12-13T23:57:00Z'
 labels:
   - desktop
   - performance
@@ -44,3 +44,9 @@ Direction: share unchanged child objects (immutable updates) instead of deep-clo
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-14: picked up as a Spec task, OpenSpec change share-orchestration-children-in-state-copies. Scope widened by the user to every whole-state copy (see description).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #130: https://github.com/jkirsteins/pi-gui/pull/130
+<!-- SECTION:FINAL_SUMMARY:END -->

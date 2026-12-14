@@ -4,6 +4,7 @@ title: iOS app released on the App Store
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:50Z'
+updated_date: '2026-12-14T09:25:32Z'
 labels:
   - remote
   - ios
@@ -34,3 +35,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #5 App Review notes explain the demo mode, and the app passes review and is live on the App Store
 - [ ] #6 The desktop's Phone access section links to the App Store listing
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decided by the user on 2026-12-14: the iOS app's bundle id is `me.kirsteins.pi` (team FN5YR78T7X). TASK-360.1 registers this App ID with Push. Never register temporary App IDs.
+<!-- SECTION:NOTES:END -->

@@ -296,9 +296,12 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
     setComposerDraftState("");
   }, []);
 
+  const readComposerEditCount = useCallback(() => localEditGenerationRef.current, []);
+
   return {
     composerDraft,
     setComposerDraft,
+    readComposerEditCount,
     composerDraftRef,
     flushComposerDraft,
     flushComposerDraftAsync,

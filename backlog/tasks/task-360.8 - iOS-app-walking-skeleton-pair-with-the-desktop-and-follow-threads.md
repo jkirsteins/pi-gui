@@ -4,7 +4,7 @@ title: 'iOS app walking skeleton: pair with the desktop and follow threads'
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:34Z'
-updated_date: '2026-12-13T19:31:55Z'
+updated_date: '2026-12-14T09:25:24Z'
 labels:
   - remote
   - ios
@@ -38,3 +38,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #6 Try demo runs the app against the core's demo host without pairing
 - [ ] #7 UI tests cover these flows against the demo host, and one end-to-end test runs the simulator app against a local relay and a test desktop
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decided by the user on 2026-12-14: the iOS app's bundle id is `me.kirsteins.pi` (team FN5YR78T7X). TASK-360.1 registers this App ID with Push. Never register temporary App IDs.
+<!-- SECTION:NOTES:END -->
