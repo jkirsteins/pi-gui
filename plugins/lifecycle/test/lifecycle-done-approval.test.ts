@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -150,22 +157,47 @@ async function setUp(
   const oldPath = process.env.PATH;
   process.env.PATH = `${bin}${delimiter}${oldPath}`;
   lifecycle(fakePi as never);
-  const fire = async (event: string) => {
-    for (const handler of handlers.get(event) ?? []) await handler({ aborted: false }, ctx);
+  const fire = async (event: string, leadHandlers = handlers, leadCtx = ctx) => {
+    for (const handler of leadHandlers.get(event) ?? []) await handler({ aborted: false }, leadCtx);
     await tick();
   };
   await fire("session_start");
   if (options.push !== false)
     fakePi.events.emit("pi-gui:pull-requests", { sessionId: "s", pullRequests: PULL_REQUESTS });
-  const call = async (params: Record<string, unknown>): Promise<string> => {
-    const result = (await tools
+  const call = async (
+    params: Record<string, unknown>,
+    leadTools = tools,
+    leadCtx = ctx,
+  ): Promise<string> => {
+    const result = (await leadTools
       .get("set_stage")
-      ?.execute("c", params, new AbortController().signal, undefined, ctx)) as {
+      ?.execute("c", params, new AbortController().signal, undefined, leadCtx)) as {
       content: { text: string }[];
     };
     return result.content.map((c) => c.text).join("\n");
   };
   return {
+    /** A second lead thread of the same task, as another session of the same worktree. */
+    async secondLead() {
+      const leadTools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
+      const leadHandlers = new Map<string, Handler[]>();
+      lifecycle({
+        ...fakePi,
+        on: (event: string, handler: Handler) =>
+          leadHandlers.set(event, [...(leadHandlers.get(event) ?? []), handler]),
+        registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
+          leadTools.set(tool.name, tool),
+      } as never);
+      const leadCtx = {
+        ...ctx,
+        sessionManager: { ...ctx.sessionManager, getSessionId: () => "s-other" },
+      };
+      await fire("session_start", leadHandlers, leadCtx);
+      return {
+        call: (params: Record<string, unknown>) => call(params, leadTools, leadCtx),
+        fire: (event: string) => fire(event, leadHandlers, leadCtx),
+      };
+    },
     wt,
     initial,
     selects,
@@ -335,5 +367,99 @@ test("a workflow lead's automatic merge approves Done and its other endings ask 
     assert.equal(other.archives().length, 0);
   } finally {
     other.restore();
+  }
+});
+
+const waitFor = async (file: string) => {
+  for (let i = 0; i < 100 && !existsSync(file); i++)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(existsSync(file));
+};
+
+test("a merge approval revoked while set_stage runs is not used", { timeout: 10000 }, async () => {
+  const t = await setUp({ reply: prJson("OPEN", 21) });
+  const entered = join(t.wt, "gate-entered");
+  const release = join(t.wt, "gate-release");
+  let stale: Promise<string> | undefined;
+  try {
+    await t.fire("agent_settled");
+    t.selects[0]?.answer("Merge and archive");
+    await tick();
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
+    const other = await t.secondLead();
+    await other.fire("agent_settled");
+    assert.equal(t.selects.length, 2);
+    const gh = join(process.env.PATH!.split(delimiter)[0]!, "gh");
+    writeFileSync(
+      gh,
+      `#!/bin/sh
+  touch '${entered}'
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    [ -e '${release}' ] && break
+    sleep 0.1
+  done
+printf '%s\n' '{"state":"MERGED","number":21}'
+`,
+    );
+    stale = t.call({ stage: "done", summary: "Ships it." });
+    await waitFor(entered);
+    t.selects[1]?.answer("Not yet");
+    await tick();
+    assert.equal(readState(t.wt)?.mergeApproval, undefined);
+    writeFileSync(release, "go");
+    const reply = await stale;
+    await t.fire("agent_settled");
+    assert.equal(readState(t.wt)?.stage, "monitor", `stale call's reply: ${reply}`);
+    assert.match(reply, /The task changed while this call was running/);
+    assert.equal(t.archives().length, 0);
+  } finally {
+    writeFileSync(release, "go");
+    await stale?.catch(() => undefined);
+    t.restore();
+  }
+});
+
+test("an ending changed while a recap runs is not undone", { timeout: 10000 }, async () => {
+  const t = await setUp({ stage: "build", reply: "none", answerDone: "Done, keep open" });
+  const gh = join(process.env.PATH!.split(delimiter)[0]!, "gh");
+  const entered = join(t.wt, "gate-entered");
+  const release = join(t.wt, "gate-release");
+  let stale: Promise<string> | undefined;
+  try {
+    await t.call({ stage: "done", outcome: "closed", reason: "dropped", summary: "Closed." });
+    assert.equal(readState(t.wt)?.outcome, "closed");
+    writeFileSync(
+      gh,
+      `#!/bin/sh
+if [ ! -e '${entered}' ]; then
+  touch '${entered}'
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    [ -e '${release}' ] && break
+    sleep 0.1
+  done
+fi
+printf '%s\n' '{"state":"CLOSED"}'
+`,
+    );
+    const other = await t.secondLead();
+    stale = other.call({
+      stage: "done",
+      outcome: "closed",
+      reason: "old ending",
+      summary: "Recap only.",
+    });
+    await waitFor(entered);
+    t.setAnswerDone("Change ending");
+    await t.call({ stage: "done", outcome: "completed", reason: "finished" });
+    assert.equal(readState(t.wt)?.outcome, "completed");
+    writeFileSync(release, "go");
+    const reply = await stale;
+    assert.equal(t.selects.length, 2, "initial Done card and one Change ending card");
+    assert.equal(readState(t.wt)?.outcome, "completed", `stale recap's reply: ${reply}`);
+    assert.match(reply, /The task changed while this call was running/);
+  } finally {
+    writeFileSync(release, "go");
+    await stale?.catch(() => undefined);
+    t.restore();
   }
 });

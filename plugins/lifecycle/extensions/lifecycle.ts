@@ -1807,7 +1807,11 @@ function lifecycle(
       latest.kind !== current.kind ||
       latest.change !== current.change ||
       latest.backlogTask !== current.backlogTask ||
-      latest.approvedSpec !== current.approvedSpec
+      latest.approvedSpec !== current.approvedSpec ||
+      (target === "done" &&
+        (latest.outcome !== current.outcome ||
+          latest.mergeApproval?.pr !== current.mergeApproval?.pr ||
+          latest.mergeApproval?.archive !== current.mergeApproval?.archive))
     )
       return text(
         `The task changed while this call was running (stage ${latest.stage}, kind ${kindLabel(latest)}). Nothing was written. Stage stays ${latest.stage}. Read Task state and call set_stage again if it is still needed.`,
