@@ -4,6 +4,7 @@ title: Push notifications when a thread needs the user or finishes
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:44Z'
+updated_date: '2026-12-14T16:48:13Z'
 labels:
   - remote
   - ios
@@ -36,3 +37,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #5 The APNs key is a Worker secret and never in the repository, and sandbox or production is selectable by configuration
 - [ ] #6 Tests cover the relay against a mocked APNs endpoint, the desktop sending the right push requests, and tap handling with a simulated push in the simulator
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decided by the user on 2026-12-14: agents deploy the relay through the Cloudflare MCP tools, uploading the bundle built by wrangler with no login. They never ask the user for `wrangler login`. `pnpm relay:deploy` (wrangler) is the documented one-command deploy for self-hosters only, and its check is a dry run.
+<!-- SECTION:NOTES:END -->
