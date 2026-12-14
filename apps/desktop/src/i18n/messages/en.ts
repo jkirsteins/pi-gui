@@ -258,6 +258,8 @@ export const en = {
     "Seconds the load must stay low before held starts resume.",
   "turnSlots.waitingForSlot": "Waiting for a free slot",
   "turnSlots.pausedHighLoad": "Paused - high load",
+  "turnSlots.childWaitingForSlot": "A child thread is waiting for a free slot",
+  "turnSlots.childPausedHighLoad": "A child thread is paused - high load",
   "turnSlots.resumeAnyway": "Resume anyway",
   "settings.section.shortcuts.description": "Shortcuts available across the app.",
   "settings.section.providers.description": "Connect providers and manage auth for {workspace}.",
