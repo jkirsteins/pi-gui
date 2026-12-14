@@ -221,6 +221,33 @@
   box-shadow: var(--focus-ring);
 }
 
+.workflow-board__done-fold {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 28px;
+  padding: 2px 8px 2px 8px;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.workflow-board__done-fold:hover,
+.workflow-board__done-fold:focus-visible {
+  background: var(--overlay-hover);
+}
+
+.workflow-board__done-fold:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .workflow-board__id {
   flex: none;
   min-width: 78px;
