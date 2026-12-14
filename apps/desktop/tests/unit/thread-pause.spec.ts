@@ -110,6 +110,30 @@ const savedTrees = async (dir: string) =>
   };
 
 test("a pausing tree records which runs to continue and how", async () => {
+  // Pause asks the running steps to end before it waits for any save.
+  {
+    const slowDir = await userDataDir();
+    const slow = new FakeHost();
+    slow.topologyValue = { childLinks: [link("R1", "X1"), link("R2", "X2")], workflows: [] };
+    for (const name of ["R1", "R2"]) slow.running.add(key(ref(name)));
+    const slowStore = new ThreadPauseStore(slowDir);
+    const originalSave = slowStore.saveTrees.bind(slowStore);
+    let releaseWrite!: () => void;
+    const writeHeld = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+    slowStore.saveTrees = async (trees) => {
+      await writeHeld;
+      return originalSave(trees);
+    };
+    const slowOwner = new ThreadPauseOwner(slow, slowStore);
+    await slowOwner.load();
+    const pausing = slowOwner.pauseAll();
+    expect([...slow.requested].sort()).toEqual(["R1", "R2"]);
+    releaseWrite();
+    await pausing;
+  }
+
   const dir = await userDataDir();
   const host = new FakeHost();
   const names = ["T1", "T2", "T3", "T4", "T5"];

@@ -208,16 +208,18 @@ export class ThreadPauseOwner {
     const running = pauseTreeOf(topology, root).filter((ref) => this.host.isRunning(ref));
     for (const ref of running) tree.threads.set(sessionKey(ref), { ref, cut: true });
     this.trees.set(sessionKey(root), tree);
+    // The requests go out before anything is awaited, so a slow save cannot delay the pause.
+    const asking = Promise.all(running.map((ref) => this.requestPause(ref)));
     await this.saveTrees();
     await this.saveQueues(tree);
     this.host.changed();
-    await Promise.all(running.map((ref) => this.requestPause(ref)));
+    await asking;
   }
 
   /** Pauses every top-level tree that runs and is not paused; returns the trees it paused. */
   async pauseAll(): Promise<ThreadRef[]> {
     const roots = this.pausableRoots();
-    for (const root of roots) await this.pause(root);
+    await Promise.all(roots.map((root) => this.pause(root)));
     return roots;
   }
 
