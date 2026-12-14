@@ -49,7 +49,8 @@ fn wrongly_keyed_frames_and_replies_are_refused() {
     let frame = phone_a.encrypt(&msg(1)).unwrap();
     assert_eq!(desktop_b.decrypt(&frame), Err(FrameError::Refused));
 
-    let (init, _) = initiate(&phone_key, &desktop_key.public, ALL, None, [5; 32]);
+    let (init, _) =
+        initiate(&phone_key, &desktop_key.public, ALL, None, [5; 32]).expect("initiate");
     let mut other_registry = DeviceRegistry::new();
     other_registry.add_pairing(secret(4), 61_000);
     let (_, first_other) = initiate(
@@ -58,7 +59,8 @@ fn wrongly_keyed_frames_and_replies_are_refused() {
         ALL,
         Some(&secret(4)),
         [6; 32],
-    );
+    )
+    .expect("initiate");
     let response = respond(
         &other_key,
         ALL,

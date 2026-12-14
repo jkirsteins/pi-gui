@@ -66,13 +66,13 @@ pub fn initiate(
     versions: VersionRange,
     pairing_secret: Option<&PairingSecret>,
     seed: [u8; 32],
-) -> (Initiator, Vec<u8>) {
+) -> Result<(Initiator, Vec<u8>), InitiatorError> {
     let mut state = builder(seed)
         .local_private_key(&keypair.private_bytes())
         .and_then(|b| b.remote_public_key(&desktop.0))
         .and_then(|b| b.prologue(PROLOGUE))
         .and_then(|b| b.build_initiator())
-        .expect("valid 32-byte keys and parameters");
+        .map_err(|_| InitiatorError::Handshake)?;
     let hello = Hello {
         versions,
         pairing_secret: pairing_secret.map(|s| BASE64URL_NOPAD.encode(&s.0)),
@@ -81,9 +81,9 @@ pub fn initiate(
     let mut out = vec![0u8; BUF];
     let n = state
         .write_message(&payload, &mut out)
-        .expect("a small payload fits in the first message");
+        .map_err(|_| InitiatorError::Handshake)?;
     out.truncate(n);
-    (Initiator { state, versions }, out)
+    Ok((Initiator { state, versions }, out))
 }
 
 impl Initiator {

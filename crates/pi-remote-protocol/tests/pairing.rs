@@ -12,7 +12,8 @@ fn run_pairing() -> (Vec<u8>, Vec<u8>, DeviceRegistry, Response, Session) {
     let secret = secret(3);
     let mut registry = DeviceRegistry::new();
     registry.add_pairing(secret, 61_000);
-    let (init, first) = initiate(&phone, &desktop.public, ALL, Some(&secret), [7; 32]);
+    let (init, first) =
+        initiate(&phone, &desktop.public, ALL, Some(&secret), [7; 32]).expect("initiate");
     let response = respond(&desktop, ALL, &mut registry, 1_000, [8; 32], &first);
     let reply = response.reply.clone().expect("a reply");
     let session = init.finish(&reply).expect("phone accepts");
@@ -45,7 +46,7 @@ fn paired_phone_reconnects_without_the_secret() {
     let mut registry = DeviceRegistry::new();
     pair(&phone, &desktop, &mut registry, &secret(3));
 
-    let (init, first) = initiate(&phone, &desktop.public, ALL, None, [17; 32]);
+    let (init, first) = initiate(&phone, &desktop.public, ALL, None, [17; 32]).expect("initiate");
     let response = respond(&desktop, ALL, &mut registry, 2_000, [18; 32], &first);
     let accepted = response.outcome.expect("accepted");
     assert!(!accepted.paired);
@@ -66,7 +67,7 @@ fn expect_refused(
     secret: Option<&PairingSecret>,
     expected: Refusal,
 ) {
-    let (init, first) = initiate(phone, &desktop.public, ALL, secret, [27; 32]);
+    let (init, first) = initiate(phone, &desktop.public, ALL, secret, [27; 32]).expect("initiate");
     let response = respond(desktop, ALL, registry, now_ms, [28; 32], &first);
     assert_eq!(response.outcome.err(), Some(expected));
     let reply = response.reply.expect("a refused phone still gets a reply");
@@ -132,7 +133,27 @@ fn unknown_or_revoked_device_is_refused() {
             Refusal::RevokedDevice(paired.public),
         );
     }
-    let (_, first) = initiate(&keypair(8), &desktop.public, ALL, Some(&secret(9)), [1; 32]);
+    let (_, first) =
+        initiate(&keypair(8), &desktop.public, ALL, Some(&secret(9)), [1; 32]).expect("initiate");
     let response = respond(&desktop, ALL, &mut registry, 2_000, [2; 32], &first);
     assert!(response.outcome.expect("secret 9 still works").paired);
+}
+
+#[test]
+fn a_secret_added_twice_is_still_single_use() {
+    let desktop = keypair(2);
+    let mut registry = DeviceRegistry::new();
+    registry.add_pairing(secret(9), 61_000);
+    registry.add_pairing(secret(9), 61_000);
+    pair(&keypair(7), &desktop, &mut registry, &secret(9));
+
+    let second = keypair(8);
+    let (_, first) =
+        initiate(&second, &desktop.public, ALL, Some(&secret(9)), [40; 32]).expect("initiate");
+    let response = respond(&desktop, ALL, &mut registry, 1_000, [41; 32], &first);
+    assert_eq!(
+        response.outcome.err(),
+        Some(Refusal::InvalidPairingSecret(second.public))
+    );
+    assert!(!registry.is_known(&second.public));
 }

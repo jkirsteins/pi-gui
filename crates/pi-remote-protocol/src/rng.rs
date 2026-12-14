@@ -17,6 +17,41 @@ impl Random for SeedRng {
     }
 }
 
+struct CheckedDh(Box<dyn Dh>);
+
+impl Dh for CheckedDh {
+    fn name(&self) -> &'static str {
+        self.0.name()
+    }
+    fn pub_len(&self) -> usize {
+        self.0.pub_len()
+    }
+    fn priv_len(&self) -> usize {
+        self.0.priv_len()
+    }
+    fn set(&mut self, privkey: &[u8]) {
+        self.0.set(privkey);
+    }
+    fn generate(&mut self, rng: &mut dyn Random) -> Result<(), Error> {
+        self.0.generate(rng)
+    }
+    fn pubkey(&self) -> &[u8] {
+        self.0.pubkey()
+    }
+    fn privkey(&self) -> &[u8] {
+        self.0.privkey()
+    }
+    fn dh(&self, pubkey: &[u8], out: &mut [u8]) -> Result<(), Error> {
+        if !pubkey
+            .get(..32)
+            .is_some_and(crate::keys::is_valid_public_key)
+        {
+            return Err(Error::Dh);
+        }
+        self.0.dh(pubkey, out)
+    }
+}
+
 struct SeedResolver([u8; 32]);
 
 impl CryptoResolver for SeedResolver {
@@ -24,7 +59,9 @@ impl CryptoResolver for SeedResolver {
         Some(Box::new(SeedRng(ChaCha20Rng::from_seed(self.0))))
     }
     fn resolve_dh(&self, choice: &DHChoice) -> Option<Box<dyn Dh>> {
-        DefaultResolver.resolve_dh(choice)
+        DefaultResolver
+            .resolve_dh(choice)
+            .map(|dh| Box::new(CheckedDh(dh)) as Box<dyn Dh>)
     }
     fn resolve_hash(&self, choice: &HashChoice) -> Option<Box<dyn Hash>> {
         DefaultResolver.resolve_hash(choice)

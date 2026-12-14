@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 use pi_remote_protocol::*;
 
+pub mod forged;
+
 use std::sync::atomic::{AtomicU8, Ordering};
 
 static NEXT_SEED: AtomicU8 = AtomicU8::new(100);
@@ -33,7 +35,8 @@ pub fn connect(
     secret: Option<&PairingSecret>,
 ) -> (Session, Session) {
     let seed = NEXT_SEED.fetch_add(2, Ordering::Relaxed);
-    let (init, first) = initiate(phone, &desktop.public, ALL, secret, [seed; 32]);
+    let (init, first) =
+        initiate(phone, &desktop.public, ALL, secret, [seed; 32]).expect("initiate");
     let response = respond(desktop, ALL, registry, 1_000, [seed + 1; 32], &first);
     let accepted = response.outcome.expect("handshake accepted");
     let session = init

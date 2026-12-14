@@ -1615,6 +1615,7 @@ dependencies = [
 name = "pi-remote-protocol"
 version = "0.1.0"
 dependencies = [
+ "curve25519-dalek",
  "data-encoding",
  "qrcode",
  "rand_chacha",

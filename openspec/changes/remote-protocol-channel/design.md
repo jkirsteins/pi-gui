@@ -184,3 +184,23 @@ What they leave out (accepted risks):
 - The cryptographic strength of Noise IK and of snow is taken as given, not tested.
 - Decoding of malformed pairing payload text is implemented but has no scenario of its own.
 - `scripts/check-cargo-test.mjs` is check tooling and has no scenario of its own. Task 2.3 runs it once against a missing test name to show it fails.
+
+## Review fix round 1
+
+Decisions for the five BLOCKING findings of the first review. The tasks are in tasks.md, section "Review fix round 1". All five findings were reproduced first, in a scratch copy of the PR head under `/tmp/pr-review1/`.
+
+- **Low-order and twin keys (findings 1 and 2).**
+  - snow 0.10.3 does not check X25519 inputs. curve25519-dalek 5.1.0 ignores bit 255 and does not reduce mod p. In the scratch copy, a forged first message with the all-zero static key paired with a valid secret. Afterwards a second party without the secret reconnected as that key.
+  - Twins of a revoked key also paired again with a new secret. Two twins were tried: the key with bit 255 set, and the key plus the order-2 point. The second twin is a canonical encoding, so a canonical check alone is not enough.
+  - The fix checks every remote key at one place, the `Dh` that snow uses. It accepts only the canonical encoding of a point in the prime-order subgroup, and returns snow's `Dh` error for any other key.
+  - Every key an honest snow peer sends is clamped scalar times the base point, so it passes. Each identity then has exactly one accepted encoding, and no low-order key gets through.
+  - `initiate` now returns a `Result`, so a bad desktop key from a payload or from storage gives `InitiatorError::Handshake` instead of a panic.
+  - New dependency: `curve25519-dalek` 5.1, already in the tree through snow, with no default features. getrandom stays out of the tree.
+- **Duplicate secrets (finding 3).** `take_pairing` removes every entry with the secret. This keeps a secret single use whether it was added twice or loaded twice from JSON.
+- **Replay of the first IK message (finding 4).**
+  - Noise IK gives no replay protection for the first message. A replayed reconnect message gets `Accepted`, but the session is useless without the phone's ephemeral key.
+  - The fix is documentation. The README limits the replay claim to transport frames. It says the desktop has proof that the phone is there only after the first frame from the phone decrypts.
+  - A protocol change, such as a third message or a challenge, was not chosen. The proof already arrives with the phone's first frame, and TASK-360.4 can wait for that frame before it shows the phone as connected.
+- **README check (finding 5).** The check ignores lines inside fenced code and fails on an unclosed fence.
+
+Contract: no scenario text and no `Verified by` command changes. The new tests are regression tests that `pnpm check:rust` runs. They are outside the review bar.

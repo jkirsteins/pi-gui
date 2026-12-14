@@ -47,17 +47,10 @@ impl DeviceRegistry {
     }
 
     pub(crate) fn take_pairing(&mut self, secret: &PairingSecret) -> bool {
-        let found = self
-            .pairings
-            .iter()
-            .position(|p| bool::from(p.secret.0.ct_eq(&secret.0)));
-        match found {
-            Some(index) => {
-                self.pairings.remove(index);
-                true
-            }
-            None => false,
-        }
+        let before = self.pairings.len();
+        self.pairings
+            .retain(|p| !bool::from(p.secret.0.ct_eq(&secret.0)));
+        self.pairings.len() < before
     }
 
     pub(crate) fn add_known(&mut self, key: PublicKey) {

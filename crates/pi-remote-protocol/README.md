@@ -36,6 +36,8 @@ The desktop checks in this order and stops at the first failure:
 
 A refused phone learns nothing beyond "refused". The same handshake serves pairing and reconnect; a reconnect has no secret.
 
+The first message can be replayed. A copy of a phone's earlier reconnect message is accepted again, and `respond` returns `Accepted` with a session. That session is useless to the attacker: only the real phone holds the ephemeral private key, so nobody else can read the reply or send a valid frame. A replayed pairing message is refused, because its secret is already used up. So `Accepted` does not prove that the phone is there now. The desktop has that proof only when the first frame from the phone decrypts with `Session::decrypt`. Treat the phone as connected only from that point.
+
 ### Version negotiation
 
 The phone sends its range. The desktop replies with the highest version both support, and both sessions report it with `Session::version()`. When the ranges do not overlap, both sides get an incompatible-version result that names both ranges. This crate supports version 1 only (`SUPPORTED_VERSIONS`).
@@ -82,10 +84,11 @@ Limits:
 - Frame sizes and timing.
 - The cleartext ephemeral key of each handshake.
 - It can drop, delay, replay or reorder frames.
+- It can replay a phone's first handshake message. The desktop then opens a session that nobody can use (see Handshake).
 
 ### What the relay cannot see
 
 - Any message content.
 - The pairing secret and the version ranges.
 - The static key of the phone.
-- It cannot forge, change or replay a frame without the receiver refusing it, and it cannot impersonate either side.
+- It cannot forge or change any frame, or replay or reorder a transport frame, without the receiver refusing it. It cannot impersonate either side.

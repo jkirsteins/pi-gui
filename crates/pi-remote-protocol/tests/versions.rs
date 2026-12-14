@@ -17,7 +17,8 @@ fn overlapping_ranges_agree_on_the_highest_common_version() {
         range(1, 3),
         Some(&secret(3)),
         [7; 32],
-    );
+    )
+    .expect("initiate");
     let response = respond(&desktop, range(2, 4), &mut registry, 1_000, [8; 32], &first);
     let accepted = response.outcome.expect("accepted");
     let phone_session = init.finish(&response.reply.unwrap()).unwrap();
@@ -46,7 +47,8 @@ fn disjoint_ranges_give_incompatible_version_naming_both_ranges() {
         range(1, 1),
         Some(&secret(3)),
         [7; 32],
-    );
+    )
+    .expect("initiate");
     let response = respond(&desktop, range(2, 3), &mut registry, 1_000, [8; 32], &first);
     let expected = |local, remote| Incompatible { local, remote };
     assert_eq!(
@@ -68,7 +70,8 @@ fn disjoint_ranges_give_incompatible_version_naming_both_ranges() {
         range(1, 2),
         Some(&secret(3)),
         [7; 32],
-    );
+    )
+    .expect("initiate");
     let response = respond(&desktop, range(2, 3), &mut registry, 1_000, [8; 32], &first);
     assert!(response.outcome.expect("secret still usable").paired);
     init.finish(&response.reply.unwrap()).unwrap();
