@@ -782,7 +782,7 @@ const C5_BRIEF = "CHILD: C5 work";
 
 test("pause and quit waits for the step, and the tree comes back paused with its queue", async () => {
   test.setTimeout(240_000);
-  const holds = { a: deferred(), c: deferred() };
+  const holds = { a: deferred(), c: deferred(), e: deferred() };
   const rig = await startRig({
     reply: (request) => {
       const first = firstUser(request);
@@ -798,12 +798,14 @@ test("pause and quit waits for the step, and the tree comes back paused with its
         if (last === C4_BRIEF) return heldTool(holds.c.promise);
         return { text: "C ok" };
       }
+      if (first === "unrelated 6") return heldTool(holds.e.promise);
       return undefined;
     },
   });
   try {
     const a = await newThread(rig, "Thread A");
     const b = await newThread(rig, "Thread B");
+    const e = await newThread(rig, "Thread E");
     await userSend(rig, a, "Ask A");
     await expect
       .poll(
@@ -847,6 +849,11 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     });
     expect(sent.details?.status).toBe("queued");
 
+    // A tree that starts after the choice is not waited for.
+    await userSend(rig, e, "unrelated 6");
+    await expect.poll(() => requestsOf(rig, "unrelated 6").length).toBe(1);
+    await expect.poll(async () => (await sessionOf(rig, e))?.status).toBe("running");
+
     const counts = () => requestsOf(rig, "Ask A").length + requestsOf(rig, C4_BRIEF).length;
     const before = counts();
     const exited = exitCodeOf(rig);
@@ -860,6 +867,7 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     for (const ref of [a, c]) {
       await expect(row(rig, ref)).toHaveAttribute("data-sidebar-indicator", "user-paused");
     }
+    await expect(row(rig, e)).not.toHaveAttribute("data-sidebar-indicator", /paused|pausing/);
     await expect(rig.window.getByTestId("paused-threads")).toContainText("1 paused thread");
     await select(rig, a);
     await expect(queuedRows(rig).filter({ hasText: "while waiting 4" })).toHaveCount(1);
@@ -922,6 +930,7 @@ test("pause and quit waits for the step, and the tree comes back paused with its
   } finally {
     holds.a.resolve();
     holds.c.resolve();
+    holds.e.resolve();
     await rig.close();
   }
 });

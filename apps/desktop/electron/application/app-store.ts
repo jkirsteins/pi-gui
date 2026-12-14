@@ -423,7 +423,7 @@ export class DesktopAppStore {
   /** Which top-level trees are pausing or paused; the turn gate holds every start in them. */
   private readonly threadPauses: ThreadPauseOwner;
   /** Set while quit waits for running threads to finish their step. */
-  private quitWait: true | undefined;
+  private quitWait: ReadonlySet<string> | undefined;
   private projectedThreadPause = false;
   /** App-wide: built-in pi-gui extensions the user switched off in Settings. */
   private readonly disabledBuiltinExtensions = new Set<string>();
@@ -2303,13 +2303,35 @@ export class DesktopAppStore {
   async pauseForQuit(): Promise<void> {
     await this.initialize();
     await this.threadPauses.pauseAll();
-    this.quitWait = true;
+    // Only the threads that ran when the user chose are waited for; a tree started later is not.
+    this.quitWait = new Set(
+      this.state.workspaces.flatMap((workspace) =>
+        workspace.sessions
+          .filter((session) => session.status === "running")
+          .map((session) => sessionKey({ workspaceId: workspace.id, sessionId: session.id })),
+      ),
+    );
     this.emit();
+  }
+
+  private quitWaitRemaining(): number {
+    const waiting = this.quitWait;
+    if (!waiting) return 0;
+    return this.state.workspaces.reduce(
+      (count, workspace) =>
+        count +
+        workspace.sessions.filter(
+          (session) =>
+            session.status === "running" &&
+            waiting.has(sessionKey({ workspaceId: workspace.id, sessionId: session.id })),
+        ).length,
+      0,
+    );
   }
 
   /** True while quit has paused trees whose threads still finish their step. */
   quitWaitDone(): boolean {
-    return this.quitWait !== undefined && this.runningThreadCount() === 0;
+    return this.quitWait !== undefined && this.quitWaitRemaining() === 0;
   }
 
   clearQuitWait(): void {
@@ -5682,7 +5704,7 @@ export class DesktopAppStore {
       ...(changed ? { workspaces } : {}),
       pausedThreadCount: pausedCount,
       pauseAllAvailable: pausable.size > 0,
-      ...(this.quitWait ? { quitWait: { threads: this.runningThreadCount() } } : {}),
+      ...(this.quitWait ? { quitWait: { threads: this.quitWaitRemaining() } } : {}),
     };
   }
 
