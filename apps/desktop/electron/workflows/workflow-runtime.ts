@@ -8,7 +8,12 @@ import type {
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList } from "../../contracts/backlog";
 import type { AnswerResult } from "./app-store-workflows";
-import { checkMilestones, nextMilestones, workflowSteps } from "../../contracts/workflow-order";
+import {
+  checkMilestones,
+  nextMilestones,
+  stepIds,
+  workflowSteps,
+} from "../../contracts/workflow-order";
 import { workflowAgentInstructions } from "./workflow-agent-prompt";
 import {
   changePlan,
@@ -75,6 +80,9 @@ function parseEdges(value: unknown): PlanEdge[] | string {
   return edges;
 }
 
+/** Backslash-escapes every ASCII punctuation mark, so Markdown shows the text as typed. */
+const markdownLiteral = (text: string) => text.replace(/[!-/:-@[-`{-~]/g, "\\$&");
+
 function cardMessage(
   concurrency: number,
   nodes: readonly Pick<WorkflowNode, "taskId" | "title" | "status" | "waitsOn" | "ordinal">[],
@@ -92,7 +100,7 @@ function cardMessage(
           "",
           ...workflowSteps(nodes as WorkflowNode[]).map(
             (step, index) =>
-              `${index + 1}. ${milestones[index]}: ${step.map((node) => node.taskId).join(", ")}`,
+              `${index + 1}. ${markdownLiteral(milestones[index]!)}: ${step.map((node) => node.taskId).join(", ")}`,
           ),
           "",
         ]
@@ -340,7 +348,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
       const next = nextMilestones(workflow.nodes, nodes, workflow.milestones, input.milestones);
       if (typeof next === "string") return reply(`${next} Nothing was changed.`);
       if (input.milestones !== undefined && next.milestones)
-        Object.assign(change, { milestones: next.milestones });
+        Object.assign(change, { milestones: next.milestones, milestoneSteps: stepIds(nodes) });
       const list = (ids: readonly string[]) => ids.join(", ") || "-";
       const approved = await ctx.ui.confirm(
         `Change the ${workflow.parentTask} workflow?`,

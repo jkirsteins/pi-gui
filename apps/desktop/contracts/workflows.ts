@@ -93,6 +93,8 @@ export interface PlanChange {
   readonly edges?: readonly PlanEdge[];
   /** The cleaned milestone names the call gave, one per step. */
   readonly milestones?: readonly string[];
+  /** The subtask IDs of each step as the card showed them next to `milestones`. */
+  readonly milestoneSteps?: readonly (readonly string[])[];
   /** Each subtask's status as the card showed it. */
   readonly seen: Readonly<Record<string, WorkflowNodeStatus>>;
 }

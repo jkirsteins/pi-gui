@@ -83,6 +83,9 @@ export function milestoneName(milestones: readonly string[] | undefined, index: 
   return milestones?.[index] ?? `Step ${index + 1}`;
 }
 
+export const stepIds = (nodes: Nodes): string[][] =>
+  workflowSteps(nodes).map((step) => step.map((node) => node.taskId));
+
 const stepLines = (nodes: Nodes) =>
   workflowSteps(nodes).map(
     (step, index) => `- Step ${index + 1}: ${step.map((node) => node.taskId).join(", ")}`,
@@ -115,8 +118,8 @@ export function nextMilestones(
     return typeof checked === "string" ? checked : { milestones: checked };
   }
   if (!stored) return {};
-  const ids = (nodes: Nodes) => workflowSteps(nodes).map((step) => step.map((n) => n.taskId));
-  if (JSON.stringify(ids(before)) === JSON.stringify(ids(after))) return { milestones: stored };
+  if (JSON.stringify(stepIds(before)) === JSON.stringify(stepIds(after)))
+    return { milestones: stored };
   return [
     `This change moves subtasks between steps, so give milestones again, one per step. The new plan has ${workflowSteps(after).length} steps:`,
     ...stepLines(after),

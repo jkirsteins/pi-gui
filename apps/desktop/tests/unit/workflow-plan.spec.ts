@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { createJiti } from "jiti";
+import { createElement } from "react";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList, BacklogTaskSummary } from "../../contracts/backlog";
 import {
@@ -505,7 +507,7 @@ test("adds that are refused, declined or out of date change nothing", async () =
 });
 
 test("milestone names in plan changes", async () => {
-  const { owner, state, cards, run } = changeSetup();
+  const { owner, state, cards, run, setAnswer } = changeSetup();
   const node = (
     taskId: string,
     status: WorkflowNode["status"],
@@ -548,13 +550,16 @@ test("milestone names in plan changes", async () => {
   expect(r3).toContain("give milestones again");
   expect(r3).toContain("Step 2: TASK-1.3");
   const edges = [edge("TASK-1.3", "TASK-1.2"), edge("TASK-1.4", "TASK-1.3")];
-  const r4 = await run({ edges });
-  expect(r4).toContain("give milestones again");
+  const r4 = await run({ edges, milestones: ["Base", "Features"] });
+  expect(r4).toContain("one name per step");
   expect(r4).toContain("Step 3: TASK-1.4");
   expect(cards).toHaveLength(cardCount);
   expect(saved()).toEqual(before);
 
   await run({ edges, milestones: ["Base", "Core", "Extras"] });
+  const lastCard = cards[cards.length - 1]!.message;
+  for (const line of ["1. Base: TASK-1.1, TASK-1.2", "2. Core: TASK-1.3", "3. Extras: TASK-1.4"])
+    expect(lastCard).toContain(line);
   expect(saved().milestones).toEqual(["Base", "Core", "Extras"]);
   expect(saved().nodes.find((n) => n.taskId === "TASK-1.4")?.waitsOn).toEqual(["TASK-1.3"]);
 
@@ -567,4 +572,75 @@ test("milestone names in plan changes", async () => {
   expect(direct.saved).toBe(false);
   expect(direct.saved === false && direct.reason).toContain("give milestones again");
   expect(saved()).toEqual(kept);
+
+  const mk = (taskId: string, status: WorkflowNode["status"], waitsOn: string[] = []) =>
+    node(taskId, status, waitsOn);
+  state.workflows = [
+    {
+      ...state.workflows[0]!,
+      milestones: ["One", "Two"],
+      nodes: [
+        mk("TASK-1.1", "merged"),
+        mk("TASK-1.2", "waiting"),
+        mk("TASK-1.3", "waiting", ["TASK-1.2"]),
+        mk("TASK-1.4", "waiting", ["TASK-1.2"]),
+      ],
+    },
+  ];
+  setAnswer(async () => {
+    const current = Object.fromEntries(saved().nodes.map((n) => [n.taskId, n.status]));
+    const result = await owner.changeWorkflow(
+      { workspaceId: "ws", sessionId: "wf" },
+      {
+        satisfied: [],
+        drop: [],
+        seen: current,
+        edges: [{ task: "TASK-1.3", waitsOn: "TASK-1.2" }],
+        milestones: ["One x", "Two x"],
+        milestoneSteps: [["TASK-1.1", "TASK-1.2", "TASK-1.4"], ["TASK-1.3"]],
+      },
+    );
+    expect(result).toEqual({ saved: true });
+    return true;
+  });
+  const stale = await run({ milestones: ["One", "Two renamed"] });
+  expect(stale).toContain("The steps changed while the card was open");
+  expect(stale).toContain("Nothing was changed");
+  expect(saved().milestones).toEqual(["One x", "Two x"]);
+  expect(saved().nodes.find((n) => n.taskId === "TASK-1.4")?.waitsOn).toEqual([]);
+  setAnswer(() => true);
+});
+
+test.describe("card markdown", () => {
+  let ReactMarkdown: typeof import("react-markdown").default;
+  let remarkGfm: typeof import("remark-gfm").default;
+  let renderToStaticMarkup: typeof import("react-dom/server").renderToStaticMarkup;
+  test.beforeAll(async () => {
+    const jiti = createJiti(__filename);
+    ReactMarkdown = (await jiti.import<typeof import("react-markdown")>("react-markdown")).default;
+    remarkGfm = (await jiti.import<typeof import("remark-gfm")>("remark-gfm")).default;
+    ({ renderToStaticMarkup } =
+      await jiti.import<typeof import("react-dom/server")>("react-dom/server"));
+  });
+
+  test("milestone names show as literal text on the card", async () => {
+    const { state, cards, run } = changeSetup();
+    state.workflows = [
+      {
+        ...state.workflows[0]!,
+        nodes: [
+          { taskId: "TASK-1.1", title: "a", ordinal: 1, waitsOn: [], status: "merged" },
+          { taskId: "TASK-1.2", title: "b", ordinal: 2, waitsOn: [], status: "waiting" },
+          { taskId: "TASK-1.3", title: "c", ordinal: 3, waitsOn: ["TASK-1.2"], status: "waiting" },
+        ],
+      },
+    ];
+    await run({ milestones: ["[x] Release checks", "2. *Next* <b>"] });
+    const html = renderToStaticMarkup(
+      createElement(ReactMarkdown, { remarkPlugins: [remarkGfm] }, cards[0]!.message),
+    );
+    expect(html).toContain("<li>[x] Release checks: TASK-1.1, TASK-1.2</li>");
+    expect(html).toContain("<li>2. *Next* &lt;b&gt;: TASK-1.3</li>");
+    expect(html).not.toContain("<input");
+  });
 });
