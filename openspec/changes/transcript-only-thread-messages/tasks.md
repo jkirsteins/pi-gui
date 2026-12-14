@@ -4,8 +4,8 @@ Write each scenario's test first, see it fail, then make it pass. Commit and pus
 
 ## 1. App senders (D1, D2)
 
-- [ ] 1.1 In `apps/desktop/tests/unit/thread-message.spec.ts`, add the test "a message pi-gui sent names the app as its sender" exactly as the scenario in `specs/thread-message-rows/spec.md` says. Import `readThreadMessageDetails` from `@pi-gui/session-driver` and the new `senderThreadId` from `apps/desktop/contracts/thread-message.ts`. Run it and see it fail.
-- [ ] 1.2 Implement D1 in `packages/session-driver/src/thread-message.ts` and export `AppSender` from `packages/session-driver/src/index.ts`. Implement D2 in `apps/desktop/contracts/thread-message.ts`, `apps/desktop/src/features/conversation/thread-message-row.tsx` and `apps/desktop/src/features/conversation/timeline-item.tsx`. Fix the type errors that the optional fields cause; do not add fallbacks for fields that the thread path always sets. Verify: the new test passes, and `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-message.spec.ts` passes as a whole.
+- [x] 1.1 In `apps/desktop/tests/unit/thread-message.spec.ts`, add the test "a message pi-gui sent names the app as its sender" exactly as the scenario in `specs/thread-message-rows/spec.md` says. Import `readThreadMessageDetails` from `@pi-gui/session-driver` and the new `senderThreadId` from `apps/desktop/contracts/thread-message.ts`. Run it and see it fail.
+- [x] 1.2 Implement D1 in `packages/session-driver/src/thread-message.ts` and export `AppSender` from `packages/session-driver/src/index.ts`. Implement D2 in `apps/desktop/contracts/thread-message.ts`, `apps/desktop/src/features/conversation/thread-message-row.tsx` and `apps/desktop/src/features/conversation/timeline-item.tsx`. Fix the type errors that the optional fields cause; do not add fallbacks for fields that the thread path always sets. Verify: the new test passes, and `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-message.spec.ts` passes as a whole.
 
 ## 2. Every thread message steers and shows only in the transcript (D3, D4)
 
