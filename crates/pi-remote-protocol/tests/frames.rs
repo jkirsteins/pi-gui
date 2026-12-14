@@ -3,7 +3,15 @@ use common::*;
 use pi_remote_protocol::*;
 
 fn msg(seq: u32) -> Message {
-    Message::StateChange { seq }
+    Message::StateChange(StateChange {
+        seq,
+        base: seq.saturating_sub(1),
+        projects: None,
+        threads: vec![],
+        removed_threads: vec![],
+        thread_order: None,
+        transcript: None,
+    })
 }
 
 fn sessions() -> (Session, Session) {

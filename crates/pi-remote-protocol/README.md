@@ -15,7 +15,7 @@ Two peers pair once with a QR code, then talk through Noise-encrypted JSON frame
 
 ### Pairing payload
 
-The desktop shows a pairing payload in a QR code: relay URL (1 to 200 bytes), room id (1 to 64 characters from `A-Z a-z 0-9 - _`), the desktop public key (32 bytes) and the pairing secret (16 bytes). The room id is an opaque string chosen by the desktop. The text form is `PIR:` plus unpadded RFC 4648 base32 of this layout: format byte `1`, key, secret, room id length (1 byte), room id, relay URL length (1 byte), relay URL. Nothing may follow. Every character is in the QR alphanumeric set. The payload has no expiry; the desktop keeps the expiry of the secret in its device registry.
+The desktop shows a pairing payload in a QR code: relay URL (1 to 200 bytes), room id (1 to 64 characters from `A-Z a-z 0-9 - _`), the desktop public key (32 bytes) and the pairing secret (16 bytes). The room id is an opaque string chosen by the desktop. The text form is `PIR:` plus unpadded RFC 4648 base32 of this layout: format byte `1`, key, secret, room id length (1 byte), room id, relay URL length (1 byte), relay URL. Nothing may follow. Every character is in the QR alphanumeric set. The relay URL is the relay's base URL. The phone connects to `<relay URL without a trailing slash>/v1/rooms/<room id>/phone/<phone id>`, where the phone id is the phone's own random 16-byte id (unpadded base64url, 22 characters). The phone makes it once per pairing and it is not part of the payload. The payload has no expiry; the desktop keeps the expiry of the secret in its device registry.
 
 ### Handshake
 
@@ -50,7 +50,7 @@ The largest plaintext is 65519 bytes. `encrypt` returns `TooLarge` for a longer 
 
 ### Envelope
 
-Every handshake payload and message is JSON. Enums are adjacently tagged, for example `{"type":"command","content":{"id":"c1"}}`, with snake_case names. The messages are presence, state snapshot, state change, command, command result and push registration. They are defined once in `src/envelope.rs`. The generated types are committed in `generated/`: `pi-remote-protocol.ts` for the desktop and `PiRemoteProtocol.swift` for Swift code that reads envelope JSON. A test fails when they are stale. To regenerate them:
+Every handshake payload and message is JSON. Enums are adjacently tagged, for example `{"type":"command","content":{"id":"c1"}}`, with snake_case names. The messages are presence, subscribe, state snapshot, state change, page request, transcript page, command, command result and push registration. They are defined once in `src/envelope.rs`. The generated types are committed in `generated/`: `pi-remote-protocol.ts` for the desktop and `PiRemoteProtocol.swift` for Swift code that reads envelope JSON. A test fails when they are stale. To regenerate them:
 
 ```
 PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated
@@ -61,6 +61,24 @@ How the envelope grows:
 - Decoders ignore unknown fields.
 - A new field on an existing variant is optional or has a default.
 - A new variant comes only with a new protocol version. A sender checks `Session::version()` before it sends one.
+
+### Projection
+
+The desktop is the source of truth. The phone mirrors a projection of it and sends commands. The messages are `subscribe`, `state_snapshot`, `state_change`, `page_request`, `transcript_page`, `command` and `command_result`. These variants are part of protocol version 1: no peer of version 1 is released yet.
+
+- Phone to desktop: `subscribe`, `page_request`, `command`. Desktop to phone: `state_snapshot`, `state_change`, `transcript_page`, `command_result`.
+- The phone's first frame of every session is `subscribe`. The desktop answers every `subscribe` with a full `state_snapshot`. It includes `transcript`, the latest page of the subscribed thread, when `thread` is set. After that, changes carry a `transcript` part only for that thread.
+- Every push has a `seq`. A change's `base` is the `seq` of the desktop's last push to this phone. The phone applies a change only when `base` equals the `seq` of its last applied push. Otherwise it ignores the change and sends one `subscribe`, and ignores further changes until a snapshot arrives. A snapshot is always applied.
+- Applying a change: `projects`, when present, replaces the project list. Each entry of `threads` replaces the thread with the same id in place, or is appended. Ids in `removed_threads` are removed. `thread_order`, when present, is the full new order; threads it does not name keep their relative order after the named ones. `transcript`, when its `thread` is the open thread, replaces every entry with `index >= start` by its `entries`; for any other thread it is ignored.
+- Transcript entries are numbered from 0. In a page, `entries[i].index == start + i`. `page_request { thread, before }` asks for entries just before `before`; the desktop chooses the page size and answers `transcript_page` with entries up to `before - 1`. `start == 0` means there are no older entries.
+- `command` carries an id chosen by the phone. The desktop answers each one with `command_result`; `error` is a short text for the user when `ok` is false.
+- Every message must fit the 65519-byte plaintext limit. The desktop trims what it sends.
+- The desktop sends at most one push per 50 ms per phone. The relay closes a socket above 50 messages per second.
+
+```json
+{"type":"state_snapshot","content":{"seq":1,"projects":[{"id":"p1","name":"pi-gui"}],"threads":[{"id":"t1","project_id":"p1","title":"Add a banner","status":"running","stage":"build","needs_you":false}]}}
+{"type":"state_change","content":{"seq":2,"base":1,"threads":[{"id":"t1","project_id":"p1","title":"Add a banner","status":"idle","needs_you":true}]}}
+```
 
 ### Device registry
 
