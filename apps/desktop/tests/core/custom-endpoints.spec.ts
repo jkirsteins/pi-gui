@@ -269,7 +269,10 @@ test("a custom endpoint reaches a project opened later", async () => {
     await expect.poll(() => providerIds(workspaceARecord.id)).toContain("ollama-local");
     expect((await getDesktopState(window)).runtimeByWorkspace[workspaceBRecord.id]).toBeUndefined();
 
-    await window.evaluate((id) => window.piApp.selectWorkspace(id), workspaceBRecord.id);
+    await window.evaluate(
+      (id) => globalThis.window.piApp!.selectWorkspace(id),
+      workspaceBRecord.id,
+    );
     await expect.poll(() => providerIds(workspaceBRecord.id)).toContain("ollama-local");
 
     await openProvidersSettings(window);

@@ -124,7 +124,7 @@ async function selectThread(window: Page, workspaceId: string, title: string): P
     .find((entry) => entry.id === workspaceId)
     ?.sessions.find((entry) => entry.title === title);
   if (!session) throw new Error(`Thread "${title}" is not listed`);
-  await window.evaluate((target) => window.piApp.selectSession(target), {
+  await window.evaluate((target) => globalThis.window.piApp!.selectSession(target), {
     workspaceId,
     sessionId: session.id,
   });
@@ -160,7 +160,7 @@ test("launch with many saved workspaces touches only the selected one", async ()
     );
     expect(Object.keys(launched.runtimeByWorkspace)).toEqual([A.id]);
 
-    await window.evaluate((id) => window.piApp.selectWorkspace(id), B.id);
+    await window.evaluate((id) => globalThis.window.piApp!.selectWorkspace(id), B.id);
     const opened = await pollState(window, (state) =>
       state.selectedWorkspaceId === B.id ? state : undefined,
     );
@@ -169,7 +169,7 @@ test("launch with many saved workspaces touches only the selected one", async ()
     const known = await getDesktopState(window);
     const cPath = known.workspaces.find((entry) => entry.id === C.id)?.path;
     expect(cPath).toBeTruthy();
-    await window.evaluate((path) => window.piApp.addWorkspacePath(path), cPath!);
+    await window.evaluate((path) => globalThis.window.piApp!.addWorkspacePath(path), cPath!);
     await pollState(window, (state) => (state.selectedWorkspaceId === C.id ? state : undefined));
     await selectThread(window, C.id, C.threadTitle);
     const cState = await getDesktopState(window);
