@@ -318,6 +318,7 @@ export const desktopIpc = {
   runMcpCardAction: "pi-gui:run-mcp-card-action",
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
+  answerQuestionCard: "pi-gui:answer-question-card",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
   setTurnSlotSettings: "pi-gui:set-turn-slot-settings",
   resumeThreadTurn: "pi-gui:resume-thread-turn",
@@ -1039,6 +1040,12 @@ export interface PiDesktopApi {
       | { readonly requestId: string; readonly value: string }
       | { readonly requestId: string; readonly confirmed: boolean }
       | { readonly requestId: string; readonly cancelled: true },
+  ): Promise<DesktopAppState>;
+  /** Sends a question card: its ticked option, its typed text, or both. */
+  answerQuestionCard(
+    workspaceId: string,
+    sessionId: string,
+    answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
   ): Promise<DesktopAppState>;
   setNotificationPreferences(
     preferences: Partial<NotificationPreferences>,

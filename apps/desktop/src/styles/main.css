@@ -3399,10 +3399,8 @@
 
 .question-card__options {
   max-height: min(38vh, 360px);
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: 8px;
+  display: grid;
+  gap: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 4px;
@@ -3410,12 +3408,16 @@
 
 .question-card__answer {
   display: flex;
+  align-items: flex-end;
   gap: 8px;
 }
 
 .question-card__answer-input {
   flex: 1;
   min-width: 0;
+  resize: none;
+  max-height: 120px;
+  field-sizing: content;
 }
 
 .question-card__actions {
@@ -3426,7 +3428,50 @@
 }
 
 .question-card__option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control, 8px);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.question-card__option:hover:not(:disabled),
+.question-card__option:focus-visible {
+  background: var(--surface-hover, color-mix(in srgb, var(--text) 6%, transparent));
+}
+
+.question-card__option--ticked {
   border-color: var(--line);
+}
+
+.question-card__mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--muted);
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+}
+
+.question-card__option--ticked .question-card__mark {
+  border-color: var(--text-strong);
+  background: var(--text-strong);
+}
+
+.question-card__option--ticked .question-card__mark::after {
+  content: "";
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid var(--surface);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 
 .question-card__dismiss {

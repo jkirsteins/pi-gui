@@ -46,6 +46,7 @@ import {
   expectCustomProviderConfig,
   expectCustomProviderProbeInput,
   expectForkThreadInput,
+  expectCardAnswer,
   expectHostUiResponse,
   expectMcpCardActionRequest,
   expectMcpRefreshMode,
@@ -138,6 +139,7 @@ type ConversationOwner = Pick<
   | "getSessionTree"
   | "navigateSessionTree"
   | "respondToHostUiRequest"
+  | "answerQuestionCard"
   | "setSessionModel"
   | "setSessionThinkingLevel"
   | "withError"
@@ -866,6 +868,19 @@ export function registerDesktopIpc({
             sessionId: expectNonEmptyString(rawSessionId, "sessionId"),
           },
           expectHostUiResponse(rawResponse),
+        ),
+      ),
+  );
+  ipcMain.handle(
+    desktopIpc.answerQuestionCard,
+    (event, rawWorkspaceId: unknown, rawSessionId: unknown, rawAnswer: unknown) =>
+      immediate(event, () =>
+        owners.conversation.answerQuestionCard(
+          {
+            workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+            sessionId: expectNonEmptyString(rawSessionId, "sessionId"),
+          },
+          expectCardAnswer(rawAnswer),
         ),
       ),
   );

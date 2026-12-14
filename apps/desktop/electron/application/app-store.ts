@@ -668,6 +668,12 @@ export class DesktopAppStore {
         pendingQuestion(
           this.sessionState.extensionUiBySession.get(sessionKey(sessionRef))?.pendingDialogs,
         ) !== undefined,
+      pendingDialog: (sessionRef, requestId) =>
+        this.sessionState.extensionUiBySession
+          .get(sessionKey(sessionRef))
+          ?.pendingDialogs.find((dialog) => dialog.requestId === requestId),
+      respondToHostUiRequest: (sessionRef, response) =>
+        this.respondToHostUiRequest(sessionRef, response),
       mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
       runtimeAcceptsCommands: (sessionRef) => this.runtimeRouter.acceptsCommands(sessionRef),
       closePendingQuestions: (sessionRef) =>
@@ -1650,6 +1656,13 @@ export class DesktopAppStore {
 
   async runExtensionCommand(sessionRef: SessionRef, command: string): Promise<DesktopAppState> {
     return this.conversationOwner.runExtensionCommand(sessionRef, command);
+  }
+
+  async answerQuestionCard(
+    sessionRef: SessionRef,
+    answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.answerQuestionCard(sessionRef, answer);
   }
 
   /** Shows why a card button did nothing, as the same toast an extension's notify uses. */

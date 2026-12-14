@@ -475,6 +475,22 @@ export function expectHostUiResponse(value: unknown): HostUiResponse {
   return { requestId, cancelled: true };
 }
 
+export function expectCardAnswer(value: unknown): {
+  readonly requestId: string;
+  readonly option?: string;
+  readonly text?: string;
+} {
+  const record = expectRecord(value, "answer");
+  const requestId = expectNonEmptyString(record.requestId, "answer.requestId");
+  const option =
+    record.option === undefined ? undefined : expectNonEmptyString(record.option, "answer.option");
+  const text = expectOptionalString(record.text, "answer.text")?.trim() || undefined;
+  if (option === undefined && text === undefined) {
+    throw new TypeError("answer must contain an option or text");
+  }
+  return { requestId, ...(option !== undefined ? { option } : {}), ...(text ? { text } : {}) };
+}
+
 export function expectNavigateSessionTreeOptions(value: unknown): NavigateSessionTreeOptions {
   const record = expectRecord(value, "options");
   return {
