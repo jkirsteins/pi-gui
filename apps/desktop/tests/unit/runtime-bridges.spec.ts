@@ -236,7 +236,7 @@ test("two plans proposed at once through the runtime bridge store one workflow",
     ui: { confirm: () => new Promise<boolean>((resolve) => cards.push(resolve)) },
   } as unknown as ExtensionContext;
   const calls = [1, 2].map(() =>
-    tool.execute("call", { parent_task: "TASK-1" }, undefined, undefined, ctx),
+    tool.execute("call", { parent_task: "TASK-1", milestones: ["All"] }, undefined, undefined, ctx),
   );
   await expect.poll(() => cards.length).toBe(2);
   for (const answer of cards) answer(true);

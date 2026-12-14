@@ -12,7 +12,14 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { createEmptyDesktopAppState } from "../../contracts/desktop-state";
-import type { WorkflowNode, WorkflowRecord, WorkflowView } from "../../contracts/workflows";
+import {
+  changePlan,
+  type PlanChange,
+  type WorkflowNode,
+  type WorkflowRecord,
+  type WorkflowView,
+} from "../../contracts/workflows";
+import { planShape } from "../../contracts/workflow-order";
 import { notificationTarget, threadCards } from "../../contracts/workflow-cards";
 import {
   createWorkflowOwner,
@@ -448,7 +455,7 @@ test("an added subtask starts once its dependencies are merged", async () => {
     },
   );
   const owner = createWorkflowOwner(fake.host);
-  const result = await owner.changeWorkflow(ref("wf"), {
+  const plan: Omit<PlanChange, "shown"> = {
     satisfied: [],
     drop: [],
     add: [
@@ -460,6 +467,10 @@ test("an added subtask starts once its dependencies are merged", async () => {
       { task: "TASK-1.4", waitsOn: "TASK-1.2" },
     ],
     seen: { "TASK-1.1": "merged", "TASK-1.2": "running" },
+  };
+  const result = await owner.changeWorkflow(ref("wf"), {
+    ...plan,
+    shown: planShape(changePlan(fake.state.workflows[0]!.nodes, plan) as WorkflowNode[], undefined),
   });
   expect(result).toEqual({ saved: true });
   await owner.tick();

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   directBlockers,
   isQueued,
+  milestoneName,
   relatedTasks,
   sharedBlockers,
   workflowSteps,
@@ -65,4 +66,10 @@ test("invalid stored graphs do not throw", () => {
   expect(directBlockers(of("TASK-2"), stored)).toEqual(["TASK-3"]);
   expect(directBlockers(of("TASK-3"), stored)).toEqual(["TASK-2"]);
   for (const entry of stored) expect(isQueued(entry, stored)).toBe(false);
+});
+
+test("a step without a milestone name falls back to its number", () => {
+  expect(milestoneName(["Base", "Features"], 0)).toBe("Base");
+  expect(milestoneName(["Base", "Features"], 1)).toBe("Features");
+  expect(milestoneName(undefined, 1)).toBe("Step 2");
 });
