@@ -24,7 +24,7 @@ Scope change by the user on 2026-12-13: no CI work in this epic (every check run
 | Path                         | What                                                                                    | Subtask    |
 | ---------------------------- | --------------------------------------------------------------------------------------- | ---------- |
 | `Cargo.toml`, `Cargo.lock`   | The one Cargo workspace, resolver 3, edition 2024                                       | TASK-360.1 |
-| `crates/pi-remote-protocol/` | Wire types, Noise handshake, framing, version negotiation. A placeholder for now.       | TASK-360.2 |
+| `crates/pi-remote-protocol/` | Wire types, Noise handshake, framing, version negotiation. See its README.              | TASK-360.2 |
 | `crates/pi-remote-node/`     | napi-rs addon that the desktop loads in its own utility process                         | TASK-360.4 |
 | `crates/pi-remote-core/`     | Crux client core with BoltFFI bindings                                                  | TASK-360.7 |
 | `apps/relay/`                | Cloudflare Worker and Durable Object, a pnpm workspace member with a `typecheck` script | TASK-360.3 |
