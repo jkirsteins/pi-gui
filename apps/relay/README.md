@@ -1,0 +1,90 @@
+# pi-gui relay
+
+A Cloudflare Worker with one SQLite-backed Durable Object per room. It forwards opaque binary frames between one desktop and one phone. It reads no frame, stores nothing, and logs nothing. The architecture is in [docs/remote-architecture.md](../../docs/remote-architecture.md).
+
+## Protocol
+
+Version 1. URLs:
+
+- Desktop: `wss://<host>/v1/rooms/<room id>/desktop`
+- Phone: `wss://<host>/v1/rooms/<room id>/phone/<phone id>`
+
+The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 relay key (43 characters, `^[A-Za-z0-9_-]{43}$`). The phone id is 16 random bytes as unpadded base64url (22 characters), made once per pairing. Other paths get HTTP 404, and a request without `Upgrade: websocket` gets HTTP 426.
+
+**Frames.** Binary frames are data: one Noise message each, forwarded unchanged and with no header, in both directions. Text frames are control: the relay sends JSON objects with a `type` field, and clients send only `ping` and, from a desktop, one `auth` message. Any other text from a client is ignored (it still counts toward the rate limit), except that a desktop's first message must be `auth`.
+
+**Heartbeat.** Every client sends the text `ping` as soon as its socket opens, and then every 5 seconds. The runtime answers `pong`, which clients ignore. The first `ping` matters: a socket that the relay closes before the client sent anything may not see the close code. A client with no `ping` for 15 seconds is closed with 4408.
+
+**Desktop connection.**
+
+1. Relay to desktop: `{"type":"challenge","nonce":"<43 base64url characters>"}`.
+2. Desktop to relay, as its first message (a `ping` before it is fine): `{"type":"auth","key":"<base64url of the 32-byte public key>","signature":"<base64url of the 64-byte signature>"}`. The signature is Ed25519 over the UTF-8 bytes of `pi-relay-auth-v1\n<room id>\n<nonce>`. The key must hash to the room id. Anything else closes the socket with 4401.
+3. Relay to desktop: `{"type":"ready","phone":true}` or `{"type":"ready","phone":false}`. The desktop waits for `ready` before it sends data.
+4. Relay to desktop: `{"type":"phone-joined"}` each time a phone socket joins, also when it replaces the same phone's old socket. `{"type":"phone-left"}` when the phone leaves and no new socket replaced it.
+5. On `ready` with `phone: true`, on each `phone-joined` and on each `phone-left`, the desktop drops its Noise session with the phone. The phone's next frame starts a new handshake.
+6. A desktop frame while no phone is connected is dropped. A new authenticated desktop replaces the old one, which is closed with 4409. A room has at most one desktop waiting for auth: a newer connection closes an older unauthenticated one with 4401.
+
+**Phone connection.**
+
+1. Relay to phone, as its first message: `{"type":"presence","desktop":"online"}` or `{"type":"presence","desktop":"offline"}`.
+2. Relay to phone: `{"type":"presence","desktop":"online"}` each time a desktop authenticates, including a replacement. The phone starts a new Noise handshake after each `online`.
+3. Relay to phone: `{"type":"presence","desktop":"offline"}` when the authenticated desktop leaves and no other one is in the room.
+4. Phone to relay: binary data, forwarded to the authenticated desktop or dropped when there is none.
+5. A room holds one phone. A connection with the same phone id replaces the old socket (closed with 4409). A connection with another phone id is refused with 4403 while a phone socket is open. The phone id is not a credential: the phone is proven by its Noise session.
+6. Close codes on the phone side: 4409 is final (do not reconnect). 4403 is final for automatic retries: show it, and try again only when the app comes to the foreground. 4408, 4413 and 4429: reconnect with backoff.
+
+A phone holds the room while its app is connected, so the old phone's app must be closed or revoked before a new phone can pair.
+
+## Limits
+
+| Name                   | Value | Meaning                                                     |
+| ---------------------- | ----- | ----------------------------------------------------------- |
+| `MAX_FRAME_BYTES`      | 65535 | Largest frame in bytes, in both directions                  |
+| `RATE_BURST`           | 100   | Messages a client may send at once (token bucket size)      |
+| `RATE_PER_SECOND`      | 50    | Messages per second that refill the bucket                  |
+| `PING_INTERVAL_MS`     | 5000  | How often a client sends `ping`                             |
+| `HEARTBEAT_TIMEOUT_MS` | 15000 | A client with no `ping` for this long is closed             |
+| `HEARTBEAT_CHECK_MS`   | 10000 | How often the relay checks while a desktop and phone are in |
+
+## Close codes
+
+| Code | Reason                    | When                                                             |
+| ---- | ------------------------- | ---------------------------------------------------------------- |
+| 4401 | `auth failed`             | A desktop failed the challenge, or a newer desktop pushed it off |
+| 4403 | `another phone connected` | A phone with another phone id tried to join                      |
+| 4408 | `heartbeat timeout`       | No `ping` for 15 seconds                                         |
+| 4409 | `replaced`                | A newer socket of the same desktop key or phone id took over     |
+| 4413 | `frame too large`         | A frame was over 65535 bytes                                     |
+| 4429 | `rate limited`            | A client sent messages faster than its rate limit                |
+
+## Develop and test
+
+```sh
+pnpm install
+pnpm --filter @pi-gui/relay run dev
+pnpm --filter @pi-gui/relay test
+node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "<test name>"
+pnpm --filter @pi-gui/relay run types   # after a wrangler.jsonc change
+```
+
+The tests run the Worker in the local Workers runtime through `wrangler dev`. They need no login and never deploy.
+
+## Deploy
+
+`pnpm relay:deploy` runs `wrangler deploy` in `apps/relay`. It creates the Worker `pi-relay`, the Durable Object namespace for `Room` (migration `v1`), and the custom domain `pi-relay.kirsteins.me` with its DNS record and certificate. There is no `workers.dev` URL.
+
+## Self-hosting
+
+On another Cloudflare account:
+
+1. `pnpm install`
+2. `pnpm --filter @pi-gui/relay exec wrangler login` (set `CLOUDFLARE_ACCOUNT_ID` when the login has several accounts)
+3. In `apps/relay/wrangler.jsonc`, change the `routes` pattern to a domain in a zone on that account, or set `workers_dev` to `true` and remove `routes`.
+4. `pnpm --filter @pi-gui/relay run types`
+5. `pnpm relay:deploy`
+
+Then point the desktop's relay URL at the new host.
+
+## Deployed run
+
+Not run yet.
