@@ -1,0 +1,29 @@
+[package]
+name = "pi-remote-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[features]
+facet_typegen = ["crux_core/facet_typegen"]
+
+[dependencies]
+boltffi = "=0.32.1"
+crux_core = "=0.20.0"
+facet = "=0.46.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+data-encoding = "2"
+pi-remote-protocol = { path = "../pi-remote-protocol" }
+
+[dev-dependencies]
+bincode = "=1.3"
+
+[[test]]
+name = "typegen"
+required-features = ["facet_typegen"]
