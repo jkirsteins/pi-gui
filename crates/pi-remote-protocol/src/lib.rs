@@ -6,7 +6,10 @@ mod registry;
 mod rng;
 mod session;
 
-pub use envelope::{Hello, HelloReply, Message, VersionRange};
+pub use envelope::{
+    EntryKind, Hello, HelloReply, Message, Project, StateChange, StateSnapshot, ThreadAction,
+    ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage, VersionRange,
+};
 pub use handshake::{
     Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate, respond,
 };

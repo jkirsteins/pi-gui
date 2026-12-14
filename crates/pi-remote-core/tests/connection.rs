@@ -1,0 +1,206 @@
+mod common;
+use common::*;
+use pi_remote_core::*;
+use pi_remote_protocol::*;
+
+fn one_thread() -> Message {
+    snapshot(
+        0,
+        vec![project("p", "P")],
+        vec![thread("t", "p", "Old title", ThreadStatus::Idle)],
+        None,
+    )
+}
+
+fn online() -> (Shell, FakeDesktop) {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &one_thread());
+    (shell, desktop)
+}
+
+#[test]
+fn desktop_offline_and_back_resyncs_without_pairing() {
+    let (mut shell, desktop) = online();
+    let saves = shell.saves();
+    let closes = shell.log.closes.len();
+    shell.presence(false);
+    let view = shell.view();
+    assert_eq!(view.connection, ConnectionView::DesktopOffline);
+    assert!(view.stale);
+    assert_eq!(view.projects[0].threads[0].title, "Old title");
+    assert_eq!(shell.log.closes.len(), closes, "the socket stays open");
+
+    let mut restarted = desktop.restarted();
+    shell.presence(true);
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 0 });
+    assert_eq!(
+        shell.handshake(&mut restarted),
+        Ok(false),
+        "no pairing secret"
+    );
+    assert_eq!(shell.state(), ConnectionView::Online);
+    assert_eq!(
+        restarted.read(&shell),
+        vec![Message::Subscribe { thread: None }]
+    );
+    shell.deliver(
+        &mut restarted,
+        &snapshot(
+            1,
+            vec![project("p", "P")],
+            vec![thread("t", "p", "New title", ThreadStatus::Idle)],
+            None,
+        ),
+    );
+    let view = shell.view();
+    assert!(!view.stale);
+    assert_eq!(view.projects[0].threads[0].title, "New title");
+    assert_eq!(shell.saves(), saves);
+}
+
+/// The ms of the one timer requested since `before`.
+fn new_wait(shell: &Shell, before: usize) -> u32 {
+    let new = &shell.log.timers[before..];
+    assert_eq!(new.len(), 1, "one new timer: {new:?}");
+    new[0]
+}
+
+/// Closes the current attempt with code 1006 (no heartbeat started) and returns the wait that follows.
+fn fail_attempt(shell: &mut Shell) -> u32 {
+    let before = shell.log.timers.len();
+    shell.closed(1006);
+    new_wait(shell, before)
+}
+
+#[test]
+fn lost_silent_or_refused_socket_retries_with_backoff_and_jitter() {
+    // waits 1 to 7, state names the attempt, retries reconnect
+    let (mut shell, desktop) = online();
+    let mut waits = Vec::new();
+    let before = shell.log.timers.len();
+    shell.closed(1006);
+    waits.push(new_wait(&shell, before));
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 1 });
+    for attempt in 2..=7 {
+        let connects = shell.log.connects.len();
+        shell.advance(u64::from(*waits.last().unwrap()));
+        assert_eq!(shell.log.connects.len(), connects + 1);
+        waits.push(fail_attempt(&mut shell));
+        assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt });
+    }
+    assert_eq!(waits, vec![500, 1000, 2000, 4000, 8000, 15000, 15000]);
+
+    // after an accepted handshake a new loss waits 500 ms again
+    shell.advance(15000);
+    shell.socket(SocketEvent::Opened);
+    shell.presence(true);
+    assert_eq!(shell.handshake(&mut desktop.restarted()), Ok(false));
+    assert_eq!(shell.state(), ConnectionView::Online);
+    assert_eq!(fail_attempt(&mut shell), 500);
+
+    // jitter 250 gives 750 ms
+    let (mut shell, _) = online();
+    shell.jitter.push_back(250);
+    assert_eq!(fail_attempt(&mut shell), 750);
+
+    // foreground and a network change connect at once, and the old timer does nothing
+    for event in [Event::Foreground, Event::NetworkChanged] {
+        let (mut shell, _) = online();
+        let wait = fail_attempt(&mut shell);
+        let connects = shell.log.connects.len();
+        shell.send(event);
+        assert_eq!(shell.log.connects.len(), connects + 1, "connects at once");
+        shell.socket(SocketEvent::Opened);
+        shell.advance(u64::from(wait));
+        assert_eq!(
+            shell.log.connects.len(),
+            connects + 1,
+            "the old timer starts nothing"
+        );
+    }
+
+    // heartbeat: ping on open, at 5 and 10 s, and the socket is dropped at 15 s
+    let (mut shell, _) = online();
+    let pings = shell.log.texts.len();
+    shell.closed(1006);
+    shell.advance(500);
+    shell.socket(SocketEvent::Opened);
+    let conn = shell.log.connects.last().unwrap().0;
+    let ping_count = |shell: &Shell| {
+        shell.log.texts[pings..]
+            .iter()
+            .filter(|t| *t == "ping")
+            .count()
+    };
+    assert_eq!(ping_count(&shell), 1, "ping at once");
+    let closes = shell.log.closes.len();
+    shell.advance(4999);
+    assert_eq!(ping_count(&shell), 1);
+    shell.advance(1);
+    assert_eq!(ping_count(&shell), 2, "ping at 5 s");
+    shell.advance(5000);
+    assert_eq!(ping_count(&shell), 3, "ping at 10 s");
+    shell.advance(4999);
+    assert_eq!(shell.log.closes.len(), closes);
+    let timers = shell.log.timers.len();
+    shell.advance(1);
+    assert_eq!(shell.log.closes[closes..], [conn], "closed at 15 s");
+    assert_eq!(ping_count(&shell), 3);
+    assert_eq!(
+        new_wait(&shell, timers),
+        1000,
+        "waits as after a lost socket"
+    );
+    assert!(matches!(shell.state(), ConnectionView::Reconnecting { .. }));
+
+    // another phone holds the room (4403): in use elsewhere, keep retrying with backoff
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            1,
+            vec![project("p", "P")],
+            vec![thread("t", "p", "T", ThreadStatus::Idle)],
+            Some(page(
+                "t",
+                0,
+                vec![entry(0, EntryKind::User, "hello", false)],
+            )),
+        ),
+    );
+    assert_eq!(fail_attempt(&mut shell), 500);
+    shell.advance(500);
+    shell.socket(SocketEvent::Opened);
+    let before = shell.log.timers.len();
+    shell.closed(4403);
+    let in_use = ConnectionView::InUseElsewhere { retrying: true };
+    let view = shell.view();
+    assert_eq!(view.connection, in_use);
+    assert!(view.stale);
+    assert_eq!(view.projects[0].threads.len(), 1);
+    let thread_view = view.thread.expect("the thread stays visible");
+    assert_eq!(thread_view.entries.len(), 1);
+    let c = thread_view.composer;
+    assert!(!(c.can_send || c.can_steer || c.can_queue || c.can_stop));
+    assert_eq!(new_wait(&shell, before), 1000);
+    let connects = shell.log.connects.len();
+    shell.advance(1000);
+    assert_eq!(shell.log.connects.len(), connects + 1);
+    assert_eq!(shell.state(), in_use, "stays while the attempt connects");
+    shell.socket(SocketEvent::Opened);
+    let before = shell.log.timers.len();
+    shell.closed(4403);
+    assert_eq!(shell.state(), in_use);
+    assert_eq!(new_wait(&shell, before), 2000);
+    shell.send(Event::NetworkChanged);
+    assert_eq!(shell.log.connects.len(), connects + 2, "connects at once");
+    let mut desktop = desktop.restarted();
+    let saves = shell.saves();
+    assert_eq!(shell.connect_and_handshake(&mut desktop), Ok(false));
+    assert_eq!(shell.state(), ConnectionView::Online);
+    assert_eq!(shell.saves(), saves);
+}
