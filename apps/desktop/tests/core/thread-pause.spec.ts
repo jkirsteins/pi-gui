@@ -3,9 +3,9 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
-import { DEFAULT_TURN_SLOT_SETTINGS } from "../../contracts/desktop-state";
 import { parseThreadMessage } from "../../contracts/thread-message";
 import {
+  clickSession,
   createNamedThread,
   fireDueScheduledTasks,
   getDesktopState,
@@ -153,11 +153,31 @@ async function sessionOf(rig: Rig, ref: SessionRef) {
     .find((session) => session.id === ref.sessionId);
 }
 
+/** Clicks the thread's row in the sidebar, opening the collapsed rows above it first. */
 async function select(rig: Rig, ref: SessionRef): Promise<void> {
-  await rig.window.evaluate(async (target) => {
-    await globalThis.window.piApp?.selectSession(target);
-  }, ref);
-  const title = (await sessionOf(rig, ref))?.title ?? "";
+  const state = await getDesktopState(rig.window);
+  const sessions = state.workspaces.flatMap((workspace) => workspace.sessions);
+  const titleOf = (sessionId: string) =>
+    sessions.find((session) => session.id === sessionId)?.title;
+  const parentOf = (sessionId: string): string | undefined =>
+    state.orchestrationChildren.find((child) => child.childSessionId === sessionId)
+      ?.parentSessionId ??
+    state.workflows.find((workflow) =>
+      workflow.nodes.some((node) => node.lead?.sessionId === sessionId),
+    )?.sessionId;
+  const ancestors: string[] = [];
+  for (let up = parentOf(ref.sessionId); up && !ancestors.includes(up); up = parentOf(up)) {
+    ancestors.unshift(up);
+  }
+  for (const ancestor of ancestors) {
+    const expand = rig.window.getByRole("button", {
+      name: `Expand children of ${titleOf(ancestor)}`,
+      exact: true,
+    });
+    if (await expand.count()) await expand.click();
+  }
+  const title = titleOf(ref.sessionId) ?? "";
+  await clickSession(rig.window, title);
   await expect(rig.window.locator(".chat-header__title")).toHaveText(title);
 }
 
@@ -214,13 +234,22 @@ function tool(rig: Rig, toolName: string, sessionRef: SessionRef, params: unknow
   });
 }
 
-async function setSettings(rig: Rig, settings: Partial<typeof DEFAULT_TURN_SLOT_SETTINGS>) {
-  await rig.window.evaluate(
-    async (next) => {
-      await globalThis.window.piApp?.setTurnSlotSettings(next);
-    },
-    { ...DEFAULT_TURN_SLOT_SETTINGS, ...settings },
-  );
+/** Turns the limit on and sets it in Settings > Agent turns. */
+async function setTurnLimit(rig: Rig, cap: number): Promise<void> {
+  const settings = rig.window.getByRole("button", { name: "Settings", exact: true });
+  if (await settings.count()) await settings.click();
+  await rig.window.getByRole("button", { name: "Agent turns", exact: true }).click();
+  const surface = rig.window.getByTestId("settings-surface");
+  const limit = surface.getByLabel("Limit turns at once", { exact: true });
+  if (!(await limit.isChecked())) await limit.click();
+  const field = surface.getByLabel("Turns at once", { exact: true });
+  await field.fill(String(cap));
+  await field.press("Enter");
+  await expect(field).toHaveValue(String(cap));
+  await expect
+    .poll(async () => (await getDesktopState(rig.window)).turnSlotSettings)
+    .toMatchObject({ capEnabled: true, cap });
+  await rig.window.getByRole("button", { name: "Back to app" }).click();
 }
 
 const queuedRows = (rig: Rig) => rig.window.getByTestId("queued-composer-message");
@@ -486,7 +515,7 @@ test("a parent and its child pause together and resume together", async () => {
     expect(await noticesIn(rig, a)).toHaveLength(0);
 
     // Resume starts the continued runs at once, though the only slot is taken.
-    await setSettings(rig, { capEnabled: true, cap: 1 });
+    await setTurnLimit(rig, 1);
     await userSend(rig, d, "Ask D");
     await expect.poll(() => requestsOf(rig, "Ask D").length).toBe(1);
     await select(rig, a);
