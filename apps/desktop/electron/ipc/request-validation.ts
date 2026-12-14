@@ -483,7 +483,8 @@ export function expectCardAnswer(value: unknown): {
   const record = expectRecord(value, "answer");
   const requestId = expectNonEmptyString(record.requestId, "answer.requestId");
   const option =
-    record.option === undefined ? undefined : expectNonEmptyString(record.option, "answer.option");
+    record.option === undefined ? undefined : expectString(record.option, "answer.option");
+  if (option === "") throw new TypeError("answer.option must not be empty");
   const text = expectOptionalString(record.text, "answer.text")?.trim() || undefined;
   if (option === undefined && text === undefined) {
     throw new TypeError("answer must contain an option or text");
