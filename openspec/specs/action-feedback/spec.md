@@ -741,3 +741,14 @@ With every main IPC handler slowed by 2 seconds, each step of the main flows SHA
 - **AND** Settings shows the settings surface before main answered the view change, and the Dark choice is checked with its group busy and a status "Saving theme..." before main answered the theme change
 - **AND** after the restart the composer shows the draft typed before it, the theme is Dark, and a thread switch shows the new title before main answered it
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/slow-main-walkthrough.spec.ts -g "the main flows react at once and show pending states while main is slow"`
+
+### Requirement: A late failed start shows no error on a newer New thread screen
+
+A failed New thread start SHALL show its error only when its answer belongs to the New thread screen it was started from. When the user reopened New thread before the answer came, the newer screen SHALL show no error from that start and SHALL keep its own prompt.
+
+#### Scenario: A start that fails after New thread was reopened shows no error on the new draft
+
+- **WHEN** main's start handler is held and set to fail with "late start failure", the user types "old draft" on the New thread screen and clicks Start thread, then clicks New thread in the sidebar and the prompt is empty, then types "new draft", and the start handler is released
+- **THEN** after main's answer has reached the window, the New thread screen shows no composer error banner
+- **AND** the prompt still holds "new draft"
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts -g "a start that fails after New thread was reopened shows no error on the new draft"`

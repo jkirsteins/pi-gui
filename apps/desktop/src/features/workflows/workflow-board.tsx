@@ -254,16 +254,25 @@ function WorkflowBoard({
   );
   const approving = isActionBusy(approvalStatuses);
   const [toggled, setToggled] = useState<ReadonlyMap<number, boolean>>(new Map());
+  const [unfolded, setUnfolded] = useState<ReadonlyMap<number, boolean>>(new Map());
   const [hoveredTask, setHoveredTask] = useState<string | null>(null);
   const [focusedTask, setFocusedTask] = useState<string | null>(null);
   const { nodes } = workflow;
   const steps = workflowSteps(nodes);
   const isExpanded = (step: readonly WorkflowNodeView[], number: number) =>
     toggled.get(number) ?? !step.every((node) => node.status === "merged");
+  const doneCount = (step: readonly WorkflowNodeView[]) =>
+    step.filter((node) => node.status === "merged").length;
+  const hasFold = (step: readonly WorkflowNodeView[]) =>
+    doneCount(step) > 0 && doneCount(step) < step.length;
+  const visibleNodes = (step: readonly WorkflowNodeView[], number: number) =>
+    !isExpanded(step, number)
+      ? []
+      : hasFold(step) && !unfolded.get(number)
+        ? step.filter((node) => node.status !== "merged")
+        : step;
   const shownTasks = new Set(
-    steps.flatMap((step, index) =>
-      isExpanded(step, index + 1) ? step.map((node) => node.taskId) : [],
-    ),
+    steps.flatMap((step, index) => visibleNodes(step, index + 1).map((node) => node.taskId)),
   );
   // A row that unmounts (its step collapsed) gets no blur or mouse leave.
   const activeTask =
@@ -346,7 +355,7 @@ function WorkflowBoard({
       <ol className="workflow-board__steps">
         {steps.map((step, index) => {
           const number = index + 1;
-          const done = step.filter((node) => node.status === "merged").length;
+          const done = doneCount(step);
           const complete = done === step.length;
           const expanded = isExpanded(step, number);
           const shared = sharedBlockers(step, nodes);
@@ -387,7 +396,22 @@ function WorkflowBoard({
               </button>
               {expanded ? (
                 <ul className="workflow-board__rows">
-                  {step.map((node) => {
+                  {hasFold(step) ? (
+                    <li>
+                      <button
+                        type="button"
+                        className="workflow-board__done-fold"
+                        data-testid="workflow-done-fold"
+                        aria-expanded={unfolded.get(number) === true}
+                        onClick={() =>
+                          setUnfolded(new Map(unfolded).set(number, !unfolded.get(number)))
+                        }
+                      >
+                        {done} done
+                      </button>
+                    </li>
+                  ) : null}
+                  {visibleNodes(step, number).map((node) => {
                     const state = nodeState(node, workflow, sessionExtensionUiBySession, shared);
                     return (
                       <li key={node.taskId}>
