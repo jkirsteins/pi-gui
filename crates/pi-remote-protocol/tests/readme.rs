@@ -1,29 +1,43 @@
 use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 
-const HEADINGS: [(HeadingLevel, &str); 4] = [
+const PROJECTION_NAMES: [&str; 9] = [
+    "subscribe",
+    "state_snapshot",
+    "state_change",
+    "page_request",
+    "transcript_page",
+    "command",
+    "command_result",
+    "seq",
+    "base",
+];
+
+const HEADINGS: [(HeadingLevel, &str); 5] = [
     (HeadingLevel::H2, "Protocol"),
+    (HeadingLevel::H3, "Projection"),
     (HeadingLevel::H2, "Threat model"),
     (HeadingLevel::H3, "What the relay can see"),
     (HeadingLevel::H3, "What the relay cannot see"),
 ];
 
-/// Each heading of the README as Markdown renders it, with whether text follows it before the next heading.
-fn sections(readme: &str) -> Vec<(HeadingLevel, String, bool)> {
-    let mut sections: Vec<(HeadingLevel, String, bool)> = Vec::new();
+/// Each heading of the README as Markdown renders it, with the text that follows it before the next heading.
+fn sections(readme: &str) -> Vec<(HeadingLevel, String, String)> {
+    let mut sections: Vec<(HeadingLevel, String, String)> = Vec::new();
     let mut in_heading = false;
     for event in Parser::new(readme) {
         match event {
             Event::Start(Tag::Heading { level, .. }) => {
                 in_heading = true;
-                sections.push((level, String::new(), false));
+                sections.push((level, String::new(), String::new()));
             }
             Event::End(TagEnd::Heading(_)) => in_heading = false,
             Event::Text(text) | Event::Code(text) => {
                 if let Some(last) = sections.last_mut() {
                     if in_heading {
                         last.1.push_str(&text);
-                    } else if !text.trim().is_empty() {
-                        last.2 = true;
+                    } else {
+                        last.2.push_str(&text);
+                        last.2.push(' ');
                     }
                 }
             }
@@ -36,12 +50,17 @@ fn sections(readme: &str) -> Vec<(HeadingLevel, String, bool)> {
 fn check_readme(readme: &str) -> Result<(), String> {
     let sections = sections(readme);
     for (level, title) in HEADINGS {
-        let (_, _, has_text) = sections
+        let (_, _, text) = sections
             .iter()
             .find(|(l, t, _)| *l == level && t == title)
             .ok_or_else(|| format!("missing heading {title}"))?;
-        if !has_text {
+        if text.trim().is_empty() {
             return Err(format!("no text under {title}"));
+        }
+        if title == "Projection"
+            && let Some(name) = PROJECTION_NAMES.iter().find(|n| !text.contains(**n))
+        {
+            return Err(format!("Projection does not name {name}"));
         }
     }
     Ok(())
@@ -56,8 +75,16 @@ fn readme_documents_the_protocol_and_threat_model() {
 
 #[test]
 fn readme_check_ignores_headings_inside_code_fences() {
-    let valid = "## Protocol\n\ntext\n\n## Threat model\n\ntext\n\n### What the relay can see\n\ntext\n\n### What the relay cannot see\n\ntext\n";
+    let valid = "## Protocol\n\ntext\n\n### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page command command_result seq base\n\n## Threat model\n\ntext\n\n### What the relay can see\n\ntext\n\n### What the relay cannot see\n\ntext\n";
     assert_eq!(check_readme(valid), Ok(()));
+    assert!(check_readme(&valid.replace("base", "bas")).is_err());
+    assert!(
+        check_readme(&valid.replace(
+            "### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page command command_result seq base\n\n",
+            ""
+        ))
+        .is_err()
+    );
     let hide = |before: &str, after: &str| {
         valid.replace(
             "## Threat model\n",
