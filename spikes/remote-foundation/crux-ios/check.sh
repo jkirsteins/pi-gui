@@ -67,7 +67,8 @@ fi
 
 xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
 xcrun simctl delete "$UDID"
-if xcrun simctl list devices -j | grep -q "$UDID"; then
+DEVICES="$(xcrun simctl list devices -j)"
+if grep -qF "$UDID" <<<"$DEVICES"; then
   echo "FAIL: simulator $UDID was not deleted" >&2
   exit 1
 fi

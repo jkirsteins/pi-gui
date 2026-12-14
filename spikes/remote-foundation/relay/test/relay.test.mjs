@@ -72,16 +72,17 @@ async function startRelay({ vars } = {}) {
   });
   let output = "";
   let earlyExitReject;
+  let readyTimer;
   const ready = new Promise((resolve, reject) => {
     earlyExitReject = reject;
-    const timer = setTimeout(
+    readyTimer = setTimeout(
       () => reject(new Error(`wrangler dev not ready in 60 s:\n${output}`)),
       60_000,
     );
     const onData = (chunk) => {
       output += chunk;
       if (output.includes("Ready on")) {
-        clearTimeout(timer);
+        clearTimeout(readyTimer);
         resolve();
       }
     };
@@ -90,9 +91,11 @@ async function startRelay({ vars } = {}) {
     child.once("exit", onEarlyExit);
   });
   function onEarlyExit(code) {
+    clearTimeout(readyTimer);
     earlyExitReject(new Error(`wrangler dev exited with ${code}:\n${output}`));
   }
   const stop = async () => {
+    clearTimeout(readyTimer);
     child.off("exit", onEarlyExit);
     try {
       process.kill(-child.pid, "SIGTERM");

@@ -186,3 +186,28 @@ Fixes for the BLOCKING findings of the review at `b23027fb`. The scenarios in `s
   - Proof: with the `sh` block of either section removed in a scratch edit of the doc, that section's scenario check exits non-zero. Revert it.
 
 Refuted findings: none. All ten were checked against the code at `b23027fb` and the designer's measurements above, and each meets the rule it names.
+
+## Review fix round 2
+
+Fixes for the two BLOCKING findings of the review at `91312891`. The scenarios in `specs/` and their `Verified by` lines do not change. Nothing is deployed again and no push is sent to APNs again. After both tasks, run the scenario checks of spike (a) and of the three relay scenarios, `pnpm format:check` and `pnpm lint`, and expect `git status --porcelain` to be empty. Commit and push after each task that passes.
+
+- [x] R2.1 (finding 1, rule 3: with `pipefail`, `simctl list ... | grep -q` reports "not found" when grep stops early and the listing gets a broken pipe) `spikes/remote-foundation/crux-ios/check.sh`, the deletion postcondition after `xcrun simctl delete "$UDID"`. Replace the piped `if` with:
+
+  ```bash
+  DEVICES="$(xcrun simctl list devices -j)"
+  if grep -qF "$UDID" <<<"$DEVICES"; then
+    echo "FAIL: simulator $UDID was not deleted" >&2
+    exit 1
+  fi
+  ```
+  - The command substitution reads the whole listing, and with `set -e` a failing `simctl list` fails the check on its own. The here-string has no pipe, so an early grep exit cannot change the result. The designer reproduced the bug in bash with `set -euo pipefail` and a listing of the UDID followed by 20000 lines: the piped form said "not found", and this form said "found".
+  - Leave the other piped `grep -q` alone: line 13, the BoltFFI version check. Its input is one short line, so grep cannot stop before the writer finishes, and a wrong answer there only reinstalls the pinned CLI. Check with `grep -rn --exclude-dir=node_modules '| grep -q' spikes/remote-foundation` and expect only line 13 of `crux-ios/check.sh`.
+  - Proof: run `bash spikes/remote-foundation/crux-ios/check.sh` and expect exit 0, then `xcrun simctl list devices | grep pi-remote-spike-check-` prints nothing. In a scratch copy (`git worktree add /tmp/rf-r21 HEAD`, removed afterwards with `git worktree remove --force /tmp/rf-r21`), replace `xcrun simctl delete "$UDID"` on the success path with `true` and expect exit non-zero with `was not deleted`. Delete that left-over simulator by hand.
+
+- [x] R2.2 (finding 2, rule 1: after an early wrangler exit the 60 s readiness timer keeps the test process alive, reproduced by the reviewer) `spikes/remote-foundation/relay/test/relay.test.mjs`, `startRelay`.
+  - Declare `let readyTimer;` next to `let earlyExitReject;`. Inside the `ready` promise, assign `readyTimer = setTimeout(...)` instead of `const timer = ...`, and in `onData` call `clearTimeout(readyTimer)`.
+  - In `onEarlyExit`, call `clearTimeout(readyTimer)` before `earlyExitReject(...)`.
+  - At the start of `stop`, also call `clearTimeout(readyTimer)`, so every path that ends the relay clears it: ready, early exit, the 60 s timeout itself, and stop.
+  - Proof: in a scratch copy of the relay folder's `node_modules/.bin/wrangler`, replace the launcher with a script that runs `exit 42` (keep the original and put it back afterwards). Run `time node plugins/lifecycle/bin/check.mjs spikes/remote-foundation/relay/test/relay.test.mjs "two clients exchange text and binary frames and the other learns of a disconnect"` and expect exit 1 in under 10 s. Restore the launcher, run the three relay scenario checks and expect all three to pass.
+
+Refuted findings: none.
