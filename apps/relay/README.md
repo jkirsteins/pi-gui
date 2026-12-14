@@ -87,9 +87,7 @@ Then point the desktop's relay URL at the new host.
 
 ## Deployed run
 
-Date: 2026-12-14.
-
-The relay was deployed through the Cloudflare API (Cloudflare MCP tools), not `wrangler deploy`, with the bundle that `wrangler deploy --dry-run --outdir /tmp/pi-relay-bundle` builds without a login. SHA-256 of that `worker.js`: `2042fe6772cc017824a7210c47dc83cd5c8f0ed4e0c34eb74dac264f50ec61b6`.
+First deploy, 2026-12-14: the relay was deployed through the Cloudflare API (Cloudflare MCP tools), not `wrangler deploy`, with the bundle that `wrangler deploy --dry-run --outdir /tmp/pi-relay-bundle` builds without a login. SHA-256 of that `worker.js`: `2042fe6772cc017824a7210c47dc83cd5c8f0ed4e0c34eb74dac264f50ec61b6`.
 
 Steps:
 
@@ -102,7 +100,9 @@ Steps:
 
 Only the Worker `pi-relay` and its Durable Object namespace were added to the account. Nothing that existed was changed.
 
-Smoke run:
+Update, 2026-12-15: the relay now answers a client's own close, so a close ends in milliseconds with code 1000. This was a script update through the Cloudflare API with a new bundle from `wrangler deploy --dry-run --outdir`. SHA-256 of that `worker.js`: `37217ef03eea3d59534de84ec0b7d822a2186630fb01026043b5899d5de9440d`. The upload had the same `ROOM` binding and no migration, because `v1` was already applied. `workers.dev` stayed off and the custom domain was not touched.
+
+Smoke run (after the update):
 
 ```sh
 node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20
