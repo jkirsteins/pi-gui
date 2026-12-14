@@ -1,9 +1,10 @@
 ---
 id: TASK-360.6
-title: 'Desktop Settings: pair, approve and revoke phones'
+title: 'Desktop Settings: pair, approve and revoke the phone'
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:30Z'
+updated_date: '2026-12-14T12:37:39Z'
 labels:
   - remote
   - desktop
@@ -30,8 +31,15 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #1 Settings has a Phone access section with an on/off switch that is off for new and existing users
 - [ ] #2 Pair a phone shows a QR code with the pairing payload and its expiry, and the code stops working after one use or after 5 minutes
 - [ ] #3 A phone that completes pairing appears in a desktop confirmation prompt with its name, and gets access only after the user confirms
-- [ ] #4 Settings lists paired phones with name, pairing date and last seen, and Revoke cuts a phone off at once and for good
-- [ ] #5 The relay URL defaults to the hosted relay and can be changed to a self-hosted one, and an unreachable relay shows an error in the section
-- [ ] #6 Paired phones persist across restarts through the app's validated atomic persistence, and a corrupt file is never overwritten
-- [ ] #7 Electron end-to-end tests cover every criterion above
+- [ ] #4 Settings shows the paired phone with name, pairing date and last seen, and Revoke cuts it off at once and for good
+- [ ] #5 Pairing a new phone, once confirmed, replaces and revokes the previously paired phone, and the confirmation prompt says so
+- [ ] #6 The relay URL defaults to the hosted relay and can be changed to a self-hosted one, and an unreachable relay shows an error in the section
+- [ ] #7 Paired phones persist across restarts through the app's validated atomic persistence, and a corrupt file is never overwritten
+- [ ] #8 Electron end-to-end tests cover every criterion above
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decided by the user on 2026-12-14: a desktop pairs with exactly one phone. A room holds at most one desktop and one phone, and pairing a new phone replaces and revokes the old one.
+<!-- SECTION:NOTES:END -->
