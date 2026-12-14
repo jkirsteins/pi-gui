@@ -233,7 +233,6 @@ export interface ConversationOwner {
     text: string,
     options?: {
       readonly rollbackOnError?: boolean;
-      readonly deliverAs?: "steer" | "followUp";
       /** Queue the message even when the thread is idle; it then starts it. */
       readonly alwaysQueue?: boolean;
       /** Set when another thread sent the text; it is then delivered as a thread message. */
@@ -931,7 +930,6 @@ async function deliverBackgroundInstruction(
   text: string,
   options: {
     readonly rollbackOnError?: boolean;
-    readonly deliverAs?: "steer" | "followUp";
     readonly alwaysQueue?: boolean;
     readonly threadMessage?: ThreadMessageDetails;
     readonly startedBy?: "agent" | "schedule";
@@ -972,7 +970,7 @@ async function deliverBackgroundInstruction(
       const nextMessage = buildQueuedComposerMessage({
         text: instruction,
         attachments: [],
-        mode: options.deliverAs ?? "followUp",
+        mode: options.threadMessage ? "steer" : "followUp",
         ...(options.threadMessage ? { threadMessage: options.threadMessage } : {}),
       });
       const nextQueuedMessages = [...store.getQueuedComposerMessages(sessionRef), nextMessage];

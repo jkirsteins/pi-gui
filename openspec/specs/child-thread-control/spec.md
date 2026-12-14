@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Gives a parent thread direct control over a child that must not keep working: stopping it outright, or getting an urgent message to it before its current run ends.
+Gives a parent thread direct control over a child that must not keep working: stopping it outright, or getting a message to it before its current run ends.
 
 ## Requirements
 

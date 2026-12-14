@@ -1803,7 +1803,7 @@ export class DesktopAppStore {
 
   async sendMessageToThreadToolResult(
     parentRef: SessionRef,
-    input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
+    input: { readonly threadId: string; readonly message: string },
   ) {
     await this.initialize();
     return this.orchestrationOwner.sendMessageToThreadToolResult(parentRef, input);
@@ -6170,7 +6170,7 @@ export class DesktopAppStore {
     return (
       this.sessionState.queuedComposerMessagesBySession
         .get(sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }))
-        ?.filter((message) => message.mode === "followUp")
+        ?.filter((message) => message.mode === "followUp" && !message.threadMessage)
         .map((message) => ({
           ...message,
           attachments: cloneComposerAttachments(message.attachments),

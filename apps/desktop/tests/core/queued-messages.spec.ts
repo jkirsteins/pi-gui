@@ -570,7 +570,9 @@ async function expectMainPaneFits(window: Parameters<typeof getDesktopState>[0])
       textScroll: text.scrollWidth,
       textClient: text.clientWidth,
       textRight: text.getBoundingClientRect().right,
-      actionsLeft: q(".queued-composer-message--thread .queued-composer-message__actions").getBoundingClientRect().left,
+      actionsLeft: q(
+        ".queued-composer-message--thread .queued-composer-message__actions",
+      ).getBoundingClientRect().left,
     };
   });
   expect(m.mainScroll).toBeLessThanOrEqual(m.mainClient);
@@ -580,48 +582,3 @@ async function expectMainPaneFits(window: Parameters<typeof getDesktopState>[0])
   expect(m.textScroll).toBeGreaterThan(m.textClient);
   expect(m.textRight).toBeLessThanOrEqual(m.actionsLeft + 0.5);
 }
-
-test("a long queued thread message is truncated and the main pane fits the window", async () => {
-  test.setTimeout(60_000);
-  const userDataDir = await makeUserDataDir();
-  const workspacePath = await makeWorkspace("queued-messages-long-thread-message");
-  const harness = await launchDesktop(userDataDir, {
-    initialWorkspaces: [workspacePath],
-    testMode: "background",
-  });
-
-  try {
-    const window = await harness.firstWindow();
-    await createNamedThread(window, "Queued long thread message");
-
-    const state = await getDesktopState(window);
-    const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
-    if (!workspace) throw new Error("Expected a selected workspace");
-    const now = new Date().toISOString();
-    await emitRunningSnapshot(harness, window, [
-      {
-        id: "queued-long-thread-message",
-        mode: "followUp",
-        text: "Marked review-log lines 44 and 45 closed with the user's exact reason. ".repeat(12),
-        createdAt: now,
-        updatedAt: now,
-        threadMessage: {
-          id: "thread-message-long",
-          kind: "message",
-          senderWorkspaceId: workspace.id,
-          senderSessionId: "other-session",
-          project: workspace.name,
-          title: "Reviewer: pi-gui landing page",
-        },
-      },
-    ]);
-    await expect(window.locator(".queued-composer-message--thread")).toHaveCount(1);
-
-    await expectMainPaneFits(window);
-    await window.getByTestId("toggle-side-panel").click();
-    await expect(window.locator(".main.main--with-side-panel")).toHaveCount(1);
-    await expectMainPaneFits(window);
-  } finally {
-    await harness.close();
-  }
-});
