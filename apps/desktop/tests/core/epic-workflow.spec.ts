@@ -69,7 +69,8 @@ const cards = [
 ];
 export default function askCards(pi) {
   pi.on("before_agent_start", async (event, ctx) => {
-    const card = cards.find(([id]) => (event.prompt ?? "").includes("Work on backlog task " + id));
+    const text = event.prompt ?? event.message?.content ?? "";
+    const card = cards.find(([id]) => text.includes("Work on backlog task " + id));
     if (!card) return;
     void ctx.ui.confirm(card[1], card[2]).then((confirmed) =>
       appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ title: card[1], confirmed }) + "\\n"),
@@ -84,7 +85,7 @@ import { appendFileSync } from "node:fs";
 const log = (entry) => appendFileSync(${JSON.stringify(logPath)}, JSON.stringify(entry) + "\\n");
 export default function mixedCards(pi) {
   pi.on("before_agent_start", async (event, ctx) => {
-    const prompt = event.prompt ?? "";
+    const prompt = event.prompt ?? event.message?.content ?? "";
     if (prompt.includes("Work on backlog task TASK-1.2"))
       void ctx.ui.confirm("Approve design: A", "Design A is ready.").then((answer) => log({ title: "Approve design: A", answer }));
     if (prompt.includes("Work on backlog task TASK-1.3"))
@@ -436,7 +437,7 @@ test("leads start in their own worktrees and nest under the workflow", async () 
     await expect
       .poll(async () => {
         const transcript = (await getSelectedTranscript(s.window))?.transcript ?? [];
-        const first = transcript.find((m) => (m as { role?: string }).role === "user");
+        const first = transcript.find((m) => (m as { threadMessage?: unknown }).threadMessage);
         return (first as { text?: string } | undefined)?.text ?? "";
       })
       .toContain("Work on backlog task TASK-1.2");
@@ -564,6 +565,60 @@ test("board statuses", async () => {
     expect(leadOf(await getDesktopState(s.window), "TASK-1.3")).toBeUndefined();
 
     await row(s.window, "TASK-1.2").click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(lead.sessionId);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("workflow messages show as rows from the epic workflow", async () => {
+  test.setTimeout(180_000);
+  const s = await setup();
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    const lead = leadOf(await getDesktopState(s.window), "TASK-1.2")!;
+    await row(s.window, "TASK-1.2").click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(lead.sessionId);
+    const transcript = s.window.getByTestId("transcript");
+    const brief = transcript.getByTestId("thread-message-row");
+    await expect(brief).toHaveCount(1, { timeout: 60_000 });
+    await expect(brief.getByTestId("message-project-origin")).toHaveText(
+      "From epic workflow TASK-1",
+    );
+    await expect(brief.getByTestId("thread-message-preview")).toHaveText(
+      /^Work on backlog task TASK-1\.2/,
+    );
+    await expect(
+      transcript.locator(".timeline-item__bubble", { hasText: "Work on backlog task" }),
+    ).toHaveCount(0);
+    await brief.getByTestId("thread-message-toggle").click();
+    await brief.getByTestId("thread-message-open").click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(workflowRef.sessionId);
+
+    await finishLead(s, "TASK-1.2", "closed");
+    await tickWorkflows(s.harness);
+    const ended = s.window
+      .getByTestId("transcript")
+      .getByTestId("thread-message-row")
+      .filter({ hasText: "ended without a merge" });
+    await expect(ended).toHaveCount(1, { timeout: 60_000 });
+    await expect(ended.getByTestId("message-project-origin")).toHaveText(
+      "From epic workflow TASK-1, subtask TASK-1.2",
+    );
+    await expect(
+      s.window.locator(".timeline-item__bubble", { hasText: "ended without a merge" }),
+    ).toHaveCount(0);
+    await expect(s.window.getByTestId("queued-composer-message")).toHaveCount(0);
+    await ended.getByTestId("thread-message-toggle").click();
+    await ended.getByTestId("thread-message-open").click();
     await expect
       .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
       .toBe(lead.sessionId);
@@ -822,10 +877,11 @@ test("a lead's question is answered through the workflow thread", async () => {
         role?: string;
         customType?: string;
         text?: string;
+        threadMessage?: unknown;
       }[];
     await expect
       .poll(async () =>
-        (await transcriptOf()).some((m) => m.role === "user" && m.text?.includes("Question id:")),
+        (await transcriptOf()).some((m) => m.threadMessage && m.text?.includes("Question id:")),
       )
       .toBe(true);
 
@@ -848,7 +904,7 @@ test("a lead's question is answered through the workflow thread", async () => {
       .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
       .toBe(workflowRef.sessionId);
     const asked = (await transcriptOf()).find(
-      (m) => m.role === "user" && m.text?.includes("Question id:"),
+      (m) => m.threadMessage && m.text?.includes("Question id:"),
     )!;
     for (const text of [
       "TASK-1.2",
@@ -857,9 +913,33 @@ test("a lead's question is answered through the workflow thread", async () => {
       "Both work.",
       "Postgres",
       "SQLite",
+      "Question id:",
       "answer_subtask_question",
     ])
       expect(asked.text).toContain(text);
+    const transcript = s.window.getByTestId("transcript");
+    const rows = transcript.getByTestId("thread-message-row");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.getByTestId("message-project-origin")).toHaveText(
+      "From epic workflow TASK-1, subtask TASK-1.2",
+    );
+    await expect(rows.getByTestId("thread-message-preview")).toHaveText(
+      "Question: Which database?",
+    );
+    await expect(
+      transcript.locator(".timeline-item__bubble", { hasText: "Which database?" }),
+    ).toHaveCount(0);
+    await expect(s.window.getByTestId("queued-composer-message")).toHaveCount(0);
+
+    await rows.getByTestId("thread-message-toggle").click();
+    await rows.getByTestId("thread-message-open").click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(lead.sessionId);
+    await workflowRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(workflowRef.sessionId);
 
     release();
     await expect

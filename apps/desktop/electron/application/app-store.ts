@@ -978,8 +978,21 @@ export class DesktopAppStore {
           ...(appFlags ? { appFlags } : {}),
         });
       },
-      deliver: (ref, text) =>
-        this.conversationOwner.deliverBackgroundInstruction(ref, text, { alwaysQueue: true }),
+      deliver: (ref, text, sender) =>
+        this.conversationOwner.deliverBackgroundInstruction(ref, text, {
+          alwaysQueue: true,
+          threadMessage: {
+            id: randomUUID(),
+            kind: "message",
+            appSender: sender.appSender,
+            ...(sender.thread
+              ? {
+                  senderWorkspaceId: sender.thread.workspaceId,
+                  senderSessionId: sender.thread.sessionId,
+                }
+              : {}),
+          },
+        }),
     });
   }
 
@@ -3847,6 +3860,11 @@ export class DesktopAppStore {
             cutOffQuestionsNotice(picked),
             {
               alwaysQueue: true,
+              threadMessage: {
+                id: randomUUID(),
+                kind: "message",
+                appSender: { kind: "pi-gui" },
+              },
               stillWanted: () =>
                 cutOffQuestions(
                   this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
