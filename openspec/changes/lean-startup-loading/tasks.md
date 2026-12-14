@@ -6,15 +6,15 @@
 
 ## 2. Worktree refresh inspects owner folders only
 
-- [ ] 2.1 Create `apps/desktop/tests/unit/worktree-sync.spec.ts` with the test "task worktrees are not inspected". Import `syncAndListWorktrees` from `apps/desktop/electron/workspace/app-store-worktree.ts`. Pass a fake store cast with `as never`:
+- [x] 2.1 Create `apps/desktop/tests/unit/worktree-sync.spec.ts` with the test "task worktrees are not inspected". Import `syncAndListWorktrees` from `apps/desktop/electron/workspace/app-store-worktree.ts`. Pass a fake store cast with `as never`:
   - `worktreeManager.inspectWorkspace` and `worktreeManager.refreshWorktrees` record the path they get. `inspectWorkspace` resolves `{ canonicalPath: path, commonDir: join(path, ".git") }`.
   - `isAppWorktreePath(path)` resolves `path.startsWith("/wt/")`.
   - `catalogStore.worktrees.replaceWorkspaceWorktrees` resolves `undefined`, and `catalogStore.worktrees.listWorktrees` resolves `{ worktrees: [] }`.
   - The folder list is `/repo` plus `/wt/a` to `/wt/e`, each with `workspaceId` equal to its path, `displayName`, `sortOrder` (0 to 5) and `lastOpenedAt`.
 
   Assert that `inspectWorkspace` and `refreshWorktrees` were each called with only `/repo`. It fails before 2.2 because every folder is inspected.
-- [ ] 2.2 In `syncAndListWorktrees` (`apps/desktop/electron/workspace/app-store-worktree.ts`): in the `inspected` map, first compute `isAppWorktree = await store.isAppWorktreePath(workspace.path)`. Call `store.worktreeManager.inspectWorkspace(workspace)` only when `isAppWorktree` is false. For an app worktree, set `isMainCheckout: false` without inspecting. Leave the rest of the function unchanged.
-- [ ] 2.3 Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/worktree-sync.spec.ts -g "task worktrees are not inspected"`. Commit and push.
+- [x] 2.2 In `syncAndListWorktrees` (`apps/desktop/electron/workspace/app-store-worktree.ts`): in the `inspected` map, first compute `isAppWorktree = await store.isAppWorktreePath(workspace.path)`. Call `store.worktreeManager.inspectWorkspace(workspace)` only when `isAppWorktree` is false. For an app worktree, set `isMainCheckout: false` without inspecting. Leave the rest of the function unchanged.
+- [x] 2.3 Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/worktree-sync.spec.ts -g "task worktrees are not inspected"`. Commit and push.
 
 ## 3. Launch and open read no session files
 
