@@ -588,6 +588,7 @@ export default function App() {
   const transcriptAnnotations = useTranscriptAnnotations(selectedSessionKey);
   const {
     composerAttachments,
+    windowComposerError,
     submitComposerDraft,
     stopCurrentRun,
     handlePickAttachments,
@@ -1210,7 +1211,10 @@ export default function App() {
                 onSubmit={submitComposerDraft}
                 onStop={stopCurrentRun}
                 selectedSession={selectedSession}
-                lastError={snapshot.lastErrorShownInline ? undefined : snapshot.lastError}
+                lastError={
+                  windowComposerError ??
+                  (snapshot.lastErrorShownInline ? undefined : snapshot.lastError)
+                }
                 selectedSlashCommand={
                   slashMenu.activeSlashOptionCommand ?? slashMenu.selectedSlashCommand
                 }

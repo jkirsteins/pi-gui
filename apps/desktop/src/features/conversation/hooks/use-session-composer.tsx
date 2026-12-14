@@ -96,7 +96,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     onNewThreadComposerError,
     annotations,
   } = params;
-  const { snapshot, setSnapshot } = desktop;
+  const { snapshot } = desktop;
   const runStateAction = useStateActionRunner(desktop);
 
   // Attachments optimistically hidden while their submit is in flight. Scoped to the
@@ -125,7 +125,49 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   useLayoutEffect(() => {
     latestTargetRef.current =
       workspaceId && selectedSessionId ? { workspaceId, sessionId: selectedSessionId } : undefined;
+    setWindowError(undefined);
   }, [workspaceId, selectedSessionId]);
+
+  // Errors the window sets itself live here, not in the pushed snapshot, so a push cannot clear them.
+  const [windowError, setWindowError] = useState<
+    { readonly sessionKey: string; readonly message: string } | undefined
+  >(undefined);
+  const targetKey = (sessionTarget: WorkspaceSessionTarget) =>
+    `${sessionTarget.workspaceId}:${sessionTarget.sessionId}`;
+  const showWindowError = (sessionTarget: WorkspaceSessionTarget | undefined, message: string) => {
+    if (!sessionTarget) return;
+    setWindowError({ sessionKey: targetKey(sessionTarget), message });
+  };
+  const clearWindowError = (sessionTarget: WorkspaceSessionTarget) => {
+    setWindowError((current) =>
+      current?.sessionKey === targetKey(sessionTarget) ? undefined : current,
+    );
+  };
+  const windowComposerError =
+    windowError &&
+    workspaceId &&
+    selectedSessionId &&
+    windowError.sessionKey === `${workspaceId}:${selectedSessionId}`
+      ? windowError.message
+      : undefined;
+
+  const sendSeqRef = useRef(0);
+  const rollbackRef = useRef<{ sessionKey: string; seq: number; text: string } | undefined>(
+    undefined,
+  );
+  const restoreSentText = (sessionKey: string, seq: number, text: string) => {
+    if (text === "") return;
+    const current = composerDraftRef.current;
+    const last = rollbackRef.current;
+    const olderRollback =
+      last !== undefined &&
+      last.sessionKey === sessionKey &&
+      last.seq < seq &&
+      current === last.text;
+    if (current !== "" && !olderRollback) return;
+    rollbackRef.current = { sessionKey, seq, text };
+    setComposerDraft(text);
+  };
 
   // Sends to a thread that was not running, until the thread shows running (then the send ends
   // its pending state early, so follow-ups and Stop work while the turn runs).
@@ -184,17 +226,10 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       return;
     }
 
+    clearWindowError(sessionTarget);
     const treeCommand = parseTreeComposerCommand(composerDraft);
     if (treeCommand?.type === "error") {
-      setSnapshot((current) =>
-        current
-          ? {
-              ...current,
-              lastError: treeCommand.message,
-              lastErrorShownInline: undefined,
-            }
-          : current,
-      );
+      showWindowError(sessionTarget, treeCommand.message);
       return;
     }
     if (treeCommand?.type === "tree") {
@@ -209,6 +244,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     }
 
     const previousDraft = composerDraft;
+    const sendSeq = ++sendSeqRef.current;
+    const sendSessionKey = targetKey(sessionTarget);
     const startedRunning = selectedSession.status === "running";
     const sendAttachments = composerAttachments;
     let sentAnnotations: ReturnType<TranscriptAnnotations["take"]> | null = null;
@@ -254,9 +291,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
         }
         const nextState = outcome.state;
         if (!nextState) {
-          if (composerDraftRef.current === "") {
-            setComposerDraft(previousDraft);
-          }
+          restoreSentText(sendSessionKey, sendSeq, previousDraft);
           sentAnnotations?.undo();
           clearSubmittedAttachmentIds(submittedIds);
           return;
@@ -266,11 +301,12 @@ export function useSessionComposer(params: UseSessionComposerParams) {
         const returnedToComposer =
           sentAnnotations?.taken.length && nextState.composerDraft === text;
         if (returnedToComposer) sentAnnotations?.undo();
-        // Only apply the resolved draft if the user hasn't typed into the composer during the
-        // in-flight submit; otherwise their new input would be clobbered.
-        if (composerDraftRef.current === "") {
-          setComposerDraft(returnedToComposer ? previousDraft : nextState.composerDraft);
-        }
+        // Puts the text back unless the user typed meanwhile or a newer send's text is back.
+        restoreSentText(
+          sendSessionKey,
+          sendSeq,
+          returnedToComposer ? previousDraft : nextState.composerDraft,
+        );
         clearSubmittedAttachmentIds(submittedIds);
       })
       .catch(logUnexpectedActionError);
@@ -281,11 +317,21 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (!api || !sessionTarget) {
       return;
     }
+    const before = new Set(snapshotAttachments.map((attachment) => attachment.id));
     void runStateAction({
       key: composerPickAttachmentsKey(sessionTarget.workspaceId, sessionTarget.sessionId),
       label: "Adding attachments...",
       run: () => api.pickComposerAttachments(),
-    }).catch(logUnexpectedActionError);
+    })
+      .then((outcome) => {
+        if (
+          outcome.kind === "succeeded" &&
+          outcome.state.composerAttachments.some((attachment) => !before.has(attachment.id))
+        ) {
+          clearWindowError(sessionTarget);
+        }
+      })
+      .catch(logUnexpectedActionError);
   };
 
   const handleRemoveAttachment = (attachmentId: string) => {
@@ -380,7 +426,11 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       label: "Adding attachments...",
       replacePending: true,
       run: () => api.addComposerAttachments(attachments),
-    }).catch(logUnexpectedActionError);
+    })
+      .then((outcome) => {
+        if (outcome.kind === "succeeded") clearWindowError(sessionTarget);
+      })
+      .catch(logUnexpectedActionError);
   };
 
   const handleImagePaste = (
@@ -441,9 +491,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
 
   function setComposerLimitError(error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
-    setSnapshot((current) =>
-      current ? { ...current, lastError: message, lastErrorShownInline: undefined } : current,
-    );
+    showWindowError(latestTargetRef.current, message);
   }
 
   function handlePastedClipboardImage(clipboardImage: ClipboardImageRead) {
@@ -523,6 +571,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
 
   return {
     composerAttachments,
+    windowComposerError,
     submitComposerDraft,
     stopCurrentRun,
     handlePickAttachments,
