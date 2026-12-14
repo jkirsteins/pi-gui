@@ -31,6 +31,7 @@ function idleHost(replace: (messages: readonly unknown[]) => Promise<void>) {
     getQueuedComposerMessages: () => [],
     passTurnGate: () => Promise.resolve(),
     releaseTurn: () => undefined,
+    consumeInterruptedRun: () => false,
     noteQueuedTurn: () => undefined,
     refreshState: async () => ({}) as never,
   };

@@ -527,6 +527,7 @@ export class DesktopAppStore {
             this.transcriptsToReload.add(sessionKey(sessionRef));
             this.moveQueuedMessagesToDraft(sessionRef);
             if (this.sessionFromState(sessionRef)?.status === "running") {
+              this.interruptedRuns.add(sessionKey(sessionRef));
               this.markSessionInterrupted(sessionRef);
             }
           }
@@ -688,6 +689,7 @@ export class DesktopAppStore {
         return ready;
       },
       releaseTurn: (sessionRef) => this.turnGate.release(sessionKey(sessionRef)),
+      consumeInterruptedRun: (sessionRef) => this.interruptedRuns.delete(sessionKey(sessionRef)),
       noteQueuedTurn: (messageId, starter) => this.turnGate.noteQueued(messageId, starter),
       describeSession: (sessionRef) => {
         const workspaceEntry = this.state.workspaces.find(
@@ -3888,6 +3890,9 @@ export class DesktopAppStore {
       await this.catalogStore.sessions.upsertSession({ ...entry, status: "idle" });
     }
   }
+
+  /** Threads whose run a lost process cut off; the send that started it must not hand its text back. */
+  private readonly interruptedRuns = new Set<string>();
 
   /** Threads of a lost process: their next use reloads the transcript the new process wrote. */
   private readonly transcriptsToReload = new Set<string>();

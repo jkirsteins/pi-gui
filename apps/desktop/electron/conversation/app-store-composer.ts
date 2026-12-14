@@ -154,6 +154,8 @@ interface ConversationOwnerHost {
   ): Promise<void>;
   /** A granted start that did not start a turn. */
   releaseTurn(sessionRef: SessionRef): void;
+  /** True once, when the thread's run was cut off by its process being lost. */
+  consumeInterruptedRun(sessionRef: SessionRef): boolean;
   /** Tells the gate who queued a message, for when the driver asks about it. */
   noteQueuedTurn(messageId: string, starter: "user" | "agent" | "schedule"): void;
 }
@@ -630,6 +632,7 @@ async function submitComposerToSession(
     }
   }
 
+  store.consumeInterruptedRun(sessionRef);
   const selectedSession = store.sessionFromState(sessionRef);
   // Only the user's own submit brings an archived thread back. The driver refuses the rest too,
   // for an archive that lands after this check.
@@ -788,6 +791,9 @@ async function submitComposerToSession(
     if (resolvedRuntimeSlashCommand) {
       store.finishRuntimeCommandExecution(sessionRef);
     }
+    // The message was taken and its run was cut off with the process. The crash handler already
+    // moved the queue into the composer, so handing the sent text back would replace that draft.
+    if (store.consumeInterruptedRun(sessionRef)) return store.emit();
     if (resolvedRuntimeSlashCommand?.source === "extension") {
       // The command path cleared the shown draft before sending, so hand the text back there too.
       store.setComposerDraftForSession(sessionRef, textInput, "command");
