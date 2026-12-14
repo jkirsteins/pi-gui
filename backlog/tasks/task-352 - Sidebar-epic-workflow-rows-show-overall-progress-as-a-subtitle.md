@@ -1,9 +1,10 @@
 ---
 id: TASK-352
 title: 'Sidebar: epic workflow rows show overall progress as a subtitle'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T11:43:56Z'
+updated_date: '2026-12-14T23:02:49Z'
 labels:
   - desktop
   - ux
@@ -43,3 +44,9 @@ Related: TASK-219 (epic workflow and its board), TASK-244.3 (workflow board move
 - [ ] #5 Whether project folder rows also get a summary is decided in the design and recorded in this task
 - [ ] #6 An end-to-end test on the Electron app checks the subtitle for a workflow with merged, running and waiting subtasks, and that it updates after a state change
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-15: Built in the same OpenSpec change as TASK-244.3 (workflow-board-side-panel). Decision for AC #5: only epic workflow rows get the progress subtitle; project folder rows get no summary in this change (user decision).
+<!-- SECTION:NOTES:END -->
