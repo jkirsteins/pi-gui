@@ -314,6 +314,11 @@ interface ManagedSessionRecord {
    * run settles, so a continue pi starts on its own ends after one step too.
    */
   pauseRequested: boolean;
+  /**
+   * The app queue is kept out of pi from a pause request until it is handed over again, so
+   * nothing in it counts as delivered.
+   */
+  queueHeldFromPi: boolean;
   /** The step that the pause ended had tool results (see requestPause). */
   pauseEndedStep: boolean;
   /** A Resume run started: once pi's run is active, its queue is handed to pi. */
@@ -1586,7 +1591,7 @@ export class SessionSupervisor {
           record.queuedMessages = [...record.queuedMessages, entry];
           try {
             // A shell command, and what is queued behind it, waits in the app (see queueWithPi).
-            if (!record.pauseRequested && heldByPi(record.queuedMessages).includes(entry)) {
+            if (!record.queueHeldFromPi && heldByPi(record.queuedMessages).includes(entry)) {
               await this.queueMessageWithPi(current, entry);
             }
           } catch (error) {
@@ -1788,7 +1793,7 @@ export class SessionSupervisor {
       if (update(session) === false) return;
       session.clearQueue();
       // A pause keeps pi's queue empty: pi would continue the run to deliver from it.
-      if (record.pauseRequested) return;
+      if (record.queueHeldFromPi) return;
       await this.queueWithPi(session, record.queuedMessages, refuse);
     });
   }
@@ -1893,6 +1898,7 @@ export class SessionSupervisor {
             return false;
           }
           const starting = first;
+          record.queueHeldFromPi = false;
           record.queuedMessages = pending.filter((message) => message !== starting);
           // Shown in the transcript when pi starts it (see takeStartingQueuedMessage).
           record.startingQueuedMessage = starting;
@@ -1973,6 +1979,7 @@ export class SessionSupervisor {
     if (!record?.session || record.closed) return;
     if (!record.runAwaitingSettle && !record.promptStarting && !record.session.isStreaming) return;
     record.pauseRequested = true;
+    record.queueHeldFromPi = true;
     await this.queueStep(record, async (session) => {
       session.clearQueue();
     });
@@ -1998,6 +2005,7 @@ export class SessionSupervisor {
       record.queuedStartFailed = false;
       this.abortQueuedStartWait(record);
       record.handQueueOnRunStart = () => {
+        record.queueHeldFromPi = false;
         record.handQueueOnRunStart = undefined;
         this.changeQueue(record).catch((error: unknown) => {
           console.warn(
@@ -2054,6 +2062,7 @@ export class SessionSupervisor {
     // the SDK's own "clear the queue when the user aborts" convention.
     record.session?.clearQueue();
     if (!options.keepQueue) {
+      record.queueHeldFromPi = false;
       record.queuedMessages = [];
       // Again after queue changes already on their way, so none of them refills it.
       this.changeQueue(record, () => {
@@ -2472,6 +2481,7 @@ export class SessionSupervisor {
       runAwaitingSettle: false,
       stopBeforeSettle: false,
       pauseRequested: false,
+      queueHeldFromPi: false,
       pauseEndedStep: false,
       handQueueOnRunStart: undefined,
       queuedMessages: [],
@@ -4664,6 +4674,8 @@ function forgetDeliveredQueuedMessages(
   record: ManagedSessionRecord,
   session: AgentSession,
 ): SessionQueuedMessage[] {
+  // Nothing reaches pi while the queue is held, so nothing was delivered.
+  if (record.queueHeldFromPi) return record.queuedMessages;
   // pi holds only the messages before the first shell command; the rest wait in the app.
   const inPi = heldByPi(record.queuedMessages);
   const waiting = record.queuedMessages.slice(inPi.length);

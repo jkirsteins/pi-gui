@@ -179,3 +179,13 @@ The change has 15 new scenarios, so it is larger than the usual change. It touch
 
 - Queued messages of a paused tree are saved, attachments included, and delivered on Resume after a restart. A crash keeps them queued too.
 - One change and one pull request.
+
+## Review fix round 1
+
+The fix plan is in `tasks.md`, section "Review fix round 1" (RF1.1 to RF1.11). No scenario text or check command changes. These design decisions change with it:
+
+- Driver (decision 1): a new flag `queueHeldFromPi` keeps the app queue out of pi from `requestPause` until the queue is handed to pi again. While the flag is set, no queued message counts as delivered (RF1.1).
+- Owner (decision 2): `pause()` sends the pause requests before it saves, and `pauseAll()` pauses every tree at once (RF1.6). Resume opens every listed thread (RF1.4). If any continuation fails, Resume keeps the tree and every queue file. It asks the threads that did resume to pause again, then throws (RF1.3). Saved queues load for every thread of a saved tree, found through the topology (RF1.2).
+- Saved queues (decision 2a): a queue file whose primary is corrupt is an error even when its `.bak` is valid. It is never written or removed (RF1.5).
+- Workflows (decision 5): the runner checks the pause again after the awaits of a lead start (RF1.7).
+- Quit (decision 6): Pause and quit waits only for the threads that ran when the user chose it (RF1.9).

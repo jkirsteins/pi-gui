@@ -307,7 +307,8 @@ await test(
     const sending = first.driver.sendUserMessage(first.ref, { text: "go" });
     await first.until(() => first.requests.length === 1);
     await first.driver.requestPause(first.ref);
-    await first.driver.replaceQueuedMessages(first.ref, [queued("queued while pausing")]);
+    await first.driver.replaceQueuedMessages(first.ref, [queued("first")]);
+    await first.driver.replaceQueuedMessages(first.ref, [queued("first"), queued("second")]);
     heldReply.release();
     await sending;
     await first.until(() => first.completions().length === 1);
@@ -324,8 +325,17 @@ await test(
     const afterFirst = await first.driver.openSession(first.ref);
     assert.deepEqual(
       afterFirst.queuedMessages?.map((message) => message.text),
-      ["queued while pausing"],
-      "the queued message stays queued",
+      ["first", "second"],
+      "the queued messages stay queued",
+    );
+    await first.driver.replaceQueuedMessages(first.ref, [
+      queued("first"),
+      queued("second"),
+      queued("third"),
+    ]);
+    assert.deepEqual(
+      (await first.driver.openSession(first.ref)).queuedMessages?.map((message) => message.text),
+      ["first", "second", "third"],
     );
 
     // A batch of two tool calls running when the pause arrives.
