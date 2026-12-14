@@ -53,6 +53,7 @@ export interface SnapshotSource {
   readonly config: SessionConfig | undefined;
   readonly runningRunId: string | undefined;
   readonly queuedMessages: readonly SessionQueuedMessage[];
+  readonly heldThreadMessages?: readonly SessionQueuedMessage[];
   readonly usage?: SessionUsageSnapshot | undefined;
   readonly session?:
     | {
@@ -150,6 +151,14 @@ export function snapshotQueuedMessages(messages: readonly SessionQueuedMessage[]
     : {};
 }
 
+/** The `heldThreadMessages` field of a snapshot: copies, and absent when none are held. */
+export function snapshotHeldThreadMessages(messages: readonly SessionQueuedMessage[] | undefined): {
+  heldThreadMessages?: SessionQueuedMessage[];
+} {
+  const { queuedMessages } = snapshotQueuedMessages(messages ?? []);
+  return queuedMessages ? { heldThreadMessages: queuedMessages } : {};
+}
+
 export function buildSnapshot(source: SnapshotSource): SessionSnapshot {
   const outcome = source.session
     ? sessionRunOutcome({ session: source.session, stoppedReplyId: source.stoppedReplyId })
@@ -167,6 +176,7 @@ export function buildSnapshot(source: SnapshotSource): SessionSnapshot {
     ...(source.usage ? { usage: source.usage } : {}),
     ...(outcome ? { lastRunOutcome: outcome } : {}),
     ...snapshotQueuedMessages(source.queuedMessages),
+    ...snapshotHeldThreadMessages(source.heldThreadMessages),
   };
 }
 

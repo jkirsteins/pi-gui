@@ -57,6 +57,8 @@ export interface SessionSnapshot {
   readonly config?: SessionConfig;
   readonly runningRunId?: RunId;
   readonly queuedMessages?: readonly SessionQueuedMessage[];
+  /** Thread messages held for the next run; never shown. */
+  readonly heldThreadMessages?: readonly SessionQueuedMessage[];
   readonly usage?: SessionUsageSnapshot;
   /** Absent until the session has an assistant reply. */
   readonly lastRunOutcome?: SessionRunOutcome;

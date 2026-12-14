@@ -446,3 +446,74 @@ await test("a thread message a stopped run did not take reaches the next run", a
   assert.equal(held[0]!.customType, "pi-gui.thread-message");
   assert.deepEqual(held[0]!.threadMessage, threadMessage);
 });
+
+await test("two overlapping Stops hold a thread message only once", async (t) => {
+  requests.length = 0;
+  const app = await setUp(t);
+  let open!: () => void;
+  modelGate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  t.after(() => {
+    modelGate = undefined;
+  });
+  const sending = app.driver.sendUserMessage(app.ref, { text: "first" });
+  sending.catch(() => undefined);
+  const deadline = Date.now() + 5_000;
+  while (requests.length === 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(requests.length, 1);
+  const content = textOf("Twice stopped 6T");
+  const now = new Date().toISOString();
+  await app.driver.replaceQueuedMessages(app.ref, [
+    {
+      id: "twice",
+      mode: "steer",
+      text: content,
+      threadMessage: details("twice"),
+      createdAt: now,
+      updatedAt: now,
+    },
+  ]);
+  const firstStop = app.driver.cancelCurrentRun(app.ref);
+  const secondStop = app.driver.cancelCurrentRun(app.ref);
+  modelGate = undefined;
+  open();
+  await Promise.all([firstStop, secondStop, sending.catch(() => undefined)]);
+  await app.driver.sendUserMessage(app.ref, { text: "next" });
+  const next = requests.find((request) => request.some((message) => message.text === "next"));
+  assert.equal(
+    next?.filter((message) => message.text === content).length,
+    1,
+    JSON.stringify(next),
+  );
+});
+
+await test("a hand-over skips a thread message the session already has", async (t) => {
+  requests.length = 0;
+  const app = await setUp(t);
+  const content = textOf("Already taken 7K");
+  const threadMessage = details("taken");
+  await app.driver.sendUserMessage(app.ref, { text: content, attachments: [], threadMessage });
+  await app.waitForRuns(1);
+  const now = new Date().toISOString();
+  const queued = {
+    id: "taken",
+    mode: "steer" as const,
+    text: content,
+    threadMessage,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await app.driver.holdThreadMessagesForNextRun(app.ref, [queued, queued]);
+  await app.driver.sendUserMessage(app.ref, { text: "next" });
+  await app.waitForRuns(2);
+  const next = requests.find((request) => request.some((message) => message.text === "next"));
+  assert.equal(
+    next?.filter((message) => message.text === content).length,
+    1,
+    JSON.stringify(next),
+  );
+  assert.equal(app.lastSnapshot()?.heldThreadMessages, undefined);
+});

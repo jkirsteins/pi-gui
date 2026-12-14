@@ -109,6 +109,7 @@ import { normalizeRuntimeCommandName, skillCommandName } from "./runtime-command
 import {
   buildSnapshot,
   snapshotQueuedMessages,
+  snapshotHeldThreadMessages,
   chainRecoveringEventQueue,
   createWorkspaceRef,
   deriveSessionConfig,
@@ -307,6 +308,8 @@ interface ManagedSessionRecord {
   /** The user stopped the run in runAwaitingSettle; only its agent_settled clears this. */
   stopBeforeSettle: boolean;
   queuedMessages: SessionQueuedMessage[];
+  /** Thread messages handed to pi for its next run; reported to main so a crash keeps them. */
+  heldThreadMessages: SessionQueuedMessage[];
   /** Taken off the queue to start a turn; shown in the transcript when pi starts it. */
   startingQueuedMessage: SessionQueuedMessage | undefined;
   queuedStartScheduled: boolean;
@@ -1954,13 +1957,27 @@ export class SessionSupervisor {
     );
   }
 
-  private async holdUnstartedThreadMessages(
+  /**
+   * Hands thread messages to pi for the thread's next run. A message already held, or already in
+   * the session, is skipped; the held list is updated before any await so overlapping calls
+   * cannot hold one twice.
+   */
+  private async holdForNextRun(
     record: ManagedSessionRecord,
     session: AgentSession,
+    messages: readonly SessionQueuedMessage[],
   ): Promise<void> {
-    for (const message of record.queuedMessages) {
-      if (!message.threadMessage || record.startedQueuedMessageIds.has(message.id)) continue;
-      await session.sendCustomMessage(threadCustomMessage(message.text, message.threadMessage), {
+    for (const message of messages) {
+      const details = message.threadMessage;
+      if (!details) continue;
+      if (
+        record.heldThreadMessages.some((held) => held.threadMessage?.id === details.id) ||
+        sessionHasThreadMessage(session, details.id)
+      ) {
+        continue;
+      }
+      record.heldThreadMessages.push(message);
+      await session.sendCustomMessage(threadCustomMessage(message.text, details), {
         deliverAs: "nextTurn",
       });
     }
@@ -1995,12 +2012,10 @@ export class SessionSupervisor {
     record.session?.clearQueue();
     // A thread message the stopped run did not take is not the user's to retype: it waits for
     // the thread's next run.
-    await this.holdUnstartedThreadMessages(record, record.session);
-    record.queuedMessages = [];
+    await this.holdForNextRun(record, record.session, takeUnstartedThreadMessages(record));
     // Again after queue changes already on their way, so none of them refills it.
     this.queueStep(record, async (session) => {
-      await this.holdUnstartedThreadMessages(record, session);
-      record.queuedMessages = [];
+      await this.holdForNextRun(record, session, takeUnstartedThreadMessages(record));
       session.clearQueue();
     }).catch(() => undefined);
     record.runningRunId = undefined;
@@ -2036,12 +2051,9 @@ export class SessionSupervisor {
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = this.requireSession(record);
-    for (const message of messages) {
-      if (!message.threadMessage) continue;
-      await session.sendCustomMessage(threadCustomMessage(message.text, message.threadMessage), {
-        deliverAs: "nextTurn",
-      });
-    }
+    await this.holdForNextRun(record, session, messages);
+    record.updatedAt = nowIso();
+    await this.emit(record, sessionUpdatedEvent(record));
   }
 
   async setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
@@ -2433,6 +2445,7 @@ export class SessionSupervisor {
       runAwaitingSettle: false,
       stopBeforeSettle: false,
       queuedMessages: [],
+      heldThreadMessages: [],
       startingQueuedMessage: undefined,
       queuedStartScheduled: false,
       piQueueSync: Promise.resolve(),
@@ -3529,6 +3542,12 @@ export class SessionSupervisor {
           const queuedMessage = details
             ? takeStartedThreadMessage(record, details.id, timestamp)
             : undefined;
+          if (details && record.heldThreadMessages.some((m) => m.threadMessage?.id === details.id)) {
+            record.heldThreadMessages = record.heldThreadMessages.filter(
+              (m) => m.threadMessage?.id !== details.id,
+            );
+            record.updatedAt = timestamp;
+          }
           if (queuedMessage) {
             record.startedQueuedMessageIds.add(queuedMessage.id);
             this.updatePreviewFromMessage(record, event.message);
@@ -4666,6 +4685,26 @@ function takeStartedThreadMessage(
   return queued;
 }
 
+/** The queued thread messages the run has not taken; the queue is emptied in the same step. */
+function takeUnstartedThreadMessages(record: ManagedSessionRecord): SessionQueuedMessage[] {
+  const taken = record.queuedMessages.filter(
+    (message) => message.threadMessage && !record.startedQueuedMessageIds.has(message.id),
+  );
+  record.queuedMessages = [];
+  return taken;
+}
+
+function sessionHasThreadMessage(session: AgentSession, id: string): boolean {
+  return session.sessionManager.getEntries().some((entry) => {
+    const custom = entry as { type?: string; customType?: string; details?: unknown };
+    return (
+      custom.type === "custom_message" &&
+      custom.customType === THREAD_MESSAGE_CUSTOM_TYPE &&
+      readThreadMessageDetails(custom.details)?.id === id
+    );
+  });
+}
+
 function threadCustomMessage(text: string, details: ThreadMessageDetails) {
   return { customType: THREAD_MESSAGE_CUSTOM_TYPE, content: text, display: true, details };
 }
@@ -4746,10 +4785,14 @@ function withCurrentQueue(
   ) {
     return event;
   }
-  const { queuedMessages: _built, ...rest } = event.snapshot;
+  const { queuedMessages: _built, heldThreadMessages: _held, ...rest } = event.snapshot;
   return {
     ...event,
-    snapshot: { ...rest, ...snapshotQueuedMessages(record.queuedMessages) },
+    snapshot: {
+      ...rest,
+      ...snapshotQueuedMessages(record.queuedMessages),
+      ...snapshotHeldThreadMessages(record.heldThreadMessages),
+    },
   };
 }
 
