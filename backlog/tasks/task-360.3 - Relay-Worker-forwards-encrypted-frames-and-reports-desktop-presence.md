@@ -1,10 +1,10 @@
 ---
 id: TASK-360.3
 title: Relay Worker forwards encrypted frames and reports desktop presence
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:23Z'
-updated_date: '2026-12-13T19:31:45Z'
+updated_date: '2026-12-14T11:06:41Z'
 labels:
   - remote
   - relay
@@ -37,3 +37,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #7 Tests running in the Workers runtime cover every criterion above
 - [ ] #8 One command deploys the relay to the configured custom domain, and docs explain how to self-host it on another Cloudflare account
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: relay-worker
+<!-- SECTION:NOTES:END -->
