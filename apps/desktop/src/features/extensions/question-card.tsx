@@ -4,7 +4,7 @@ import type { SessionExtensionDialogRecord } from "../../../contracts/desktop-st
 import { isQuestionDialog, splitQuestionTitle } from "../../../contracts/question-dialogs";
 import type { ThreadCard } from "../../../contracts/workflow-cards";
 import { MessageMarkdown } from "../conversation/message-markdown";
-import { FoldedOutline, OutlinePanes, useShowsPanes } from "./tab-outline";
+import { FoldedOutline, hasTextChange, OutlinePanes, useShowsPanes } from "./tab-outline";
 import { ExtensionDialog } from "./extension-session-ui";
 import { hostUiResponseKey } from "../../app/actions/action-keys";
 import {
@@ -203,6 +203,7 @@ function TypedAnswerForm({
 function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) {
   const baseId = useId();
   const [selected, setSelected] = useState(0);
+  const [source, setSource] = useState(false);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const outline = tabs[selected]?.outline;
   const { bodyRef, panes } = useShowsPanes(outline !== undefined);
@@ -229,26 +230,38 @@ function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) {
 
   return (
     <>
-      <div className="question-card__tabs" role="tablist">
-        {tabs.map((tab, index) => (
+      <div className="question-card__tab-row">
+        <div className="question-card__tabs" role="tablist">
+          {tabs.map((tab, index) => (
+            <button
+              aria-controls={`${baseId}-panel`}
+              aria-selected={index === selected}
+              className={`question-card__tab${index === selected ? " question-card__tab--active" : ""}`}
+              id={`${baseId}-tab-${index}`}
+              key={index}
+              onClick={() => select(index)}
+              onKeyDown={(event) => onKeyDown(event, index)}
+              ref={(button) => {
+                tabRefs.current[index] = button;
+              }}
+              role="tab"
+              tabIndex={index === selected ? 0 : -1}
+              type="button"
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        {outline && hasTextChange(outline) ? (
           <button
-            aria-controls={`${baseId}-panel`}
-            aria-selected={index === selected}
-            className={`question-card__tab${index === selected ? " question-card__tab--active" : ""}`}
-            id={`${baseId}-tab-${index}`}
-            key={index}
-            onClick={() => select(index)}
-            onKeyDown={(event) => onKeyDown(event, index)}
-            ref={(button) => {
-              tabRefs.current[index] = button;
-            }}
-            role="tab"
-            tabIndex={index === selected ? 0 : -1}
+            aria-pressed={source}
+            className="question-card__source-toggle"
             type="button"
+            onClick={() => setSource(!source)}
           >
-            {tab.label}
+            Source diff
           </button>
-        ))}
+        ) : null}
       </div>
       <div
         aria-labelledby={`${baseId}-tab-${selected}`}
@@ -261,9 +274,9 @@ function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) {
       >
         {outline ? (
           panes ? (
-            <OutlinePanes outline={outline} />
+            <OutlinePanes outline={outline} source={source} />
           ) : (
-            <FoldedOutline outline={outline} />
+            <FoldedOutline outline={outline} source={source} />
           )
         ) : (
           <MessageMarkdown text={tabs[selected]?.markdown ?? ""} />

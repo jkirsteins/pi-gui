@@ -56,7 +56,7 @@ function anyNested(
 /**
  * The one status mark a thread's row shows. First match wins: own question, nested
  * question (not for a "[Done]", "[Merged]" or "[Closed]" row), own run, a start waiting at the
- * turn gate, a "[Ready]" title, nested run, own failure, own unseen update.
+ * turn gate, a "[Ready]" title, nested run, nested turn-gate wait, own failure, own unseen update.
  */
 export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   const stage = splitStageTitle(thread.session.title).stage;
@@ -69,6 +69,8 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   if (thread.session.turnWait) return thread.session.turnWait === "load" ? "paused" : "slot";
   if (stage === "Ready") return "ready";
   if (anyNested(thread, (entry) => entry.session.status === "running")) return "running";
+  if (anyNested(thread, (entry) => entry.session.turnWait === "load")) return "paused";
+  if (anyNested(thread, (entry) => Boolean(entry.session.turnWait))) return "slot";
   if (thread.session.status === "failed") return "failed";
   if (thread.session.hasUnseenUpdate) return "unseen";
   return "none";
