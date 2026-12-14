@@ -139,7 +139,7 @@ impl Model {
         if let Some(open) = self.mirror.open.clone()
             && self.commands.iter().any(|(_, thread)| *thread == open)
         {
-            self.composer_error = Some((open, NOT_CONFIRMED.into()));
+            self.composer_error = Some(NOT_CONFIRMED.into());
         }
         self.commands.clear();
     }

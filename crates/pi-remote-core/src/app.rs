@@ -33,7 +33,8 @@ pub struct Model {
     pub(crate) mirror: Mirror,
     pub(crate) commands: Vec<(String, String)>,
     pub(crate) command_counter: u32,
-    pub(crate) composer_error: Option<(String, String)>,
+    /// The open thread's composer error; opening or closing a thread clears it.
+    pub(crate) composer_error: Option<String>,
     pub(crate) store_busy: bool,
     pub(crate) store_next: Option<StoreOperation>,
     pub(crate) demo: Option<DemoHost>,
@@ -85,17 +86,12 @@ impl Model {
                     return Command::done();
                 };
                 let (_, thread) = self.commands.remove(at);
-                if !ok {
-                    let text =
-                        error.unwrap_or_else(|| "The desktop refused the command.".to_owned());
-                    self.composer_error = Some((thread, text));
-                } else if self
-                    .composer_error
-                    .as_ref()
-                    .is_some_and(|(t, _)| *t == thread)
-                {
-                    self.composer_error = None;
+                if self.mirror.open.as_ref() != Some(&thread) {
+                    return Command::done();
                 }
+                self.composer_error = (!ok).then(|| {
+                    error.unwrap_or_else(|| "The desktop refused the command.".to_owned())
+                });
             }
             _ => {}
         }
@@ -140,7 +136,7 @@ impl Model {
             Err(error) => {
                 self.commands.retain(|(pending, _)| *pending != id);
                 if error == FrameError::TooLarge {
-                    self.composer_error = Some((thread, "Too long to send.".into()));
+                    self.composer_error = Some("Too long to send.".into());
                 }
                 Command::done()
             }
@@ -324,18 +320,14 @@ impl App for RemoteCore {
                 status: status_view(summary.status),
                 entries: model.mirror.entries_view(),
                 has_older: model.mirror.start > 0,
-                loading_older: model.mirror.loading_older,
+                loading_older: model.mirror.older_in_flight.is_some(),
                 composer: ComposerView {
                     can_send,
                     can_steer,
                     can_queue,
                     can_stop,
                     pending: model.commands.iter().any(|(_, t)| t == open),
-                    error: model
-                        .composer_error
-                        .as_ref()
-                        .filter(|(t, _)| t == open)
-                        .map(|(_, text)| text.clone()),
+                    error: model.composer_error.clone(),
                 },
             }
         });

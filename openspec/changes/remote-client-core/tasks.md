@@ -101,3 +101,37 @@ Findings from the review of PR #137 at head `467a06f7`. Each fix below was tried
   - Verify: `node scripts/check-cargo-test.mjs pi-remote-protocol readme readme_documents_the_protocol_and_threat_model` passes on the real README. It exits 1 on a copy of the README whose `### Projection` section has every `` `command` `` changed to `` `request` `` (restore the file afterwards).
 
 Refuted findings: none.
+
+## Review fix round 2
+
+Findings from the review of PR #137 at head `7a262af2`, both on lines of round 1. Both fixes were tried in a scratch copy outside the worktree. With them, every `pi-remote-core` test passed, the reviewer's 8 regressions passed, and clippy with `-D warnings` was clean. Each regression step below failed on `7a262af2` and passed with its fix. Write each regression step first and see it fail, then make the fix. Run `cargo fmt -p pi-remote-core` and `pnpm check:rust`, then commit and push once.
+
+- [x] R2.1 (finding 1, rule 1: a failing test showed that a late refusal for thread T erases the refusal U already shows) Keep only the open thread's composer error. A result for any other thread changes no error. Opening or closing a thread already clears the error, so an error stored for a background thread could never be shown anyway. With this rule, every write to the error is for the open thread, so no other thread can overwrite it.
+  - `src/app.rs`, `Model`: change `composer_error` back to `Option<String>`, with the doc comment `/// The open thread's composer error; opening or closing a thread clears it.`
+  - `handle_message`, `CommandResult`: keep the lookup and removal of the pending entry. After the removal, if `self.mirror.open.as_ref() != Some(&thread)`, return `Command::done()`. Otherwise set `self.composer_error = (!ok).then(|| error.unwrap_or_else(|| "The desktop refused the command.".to_owned()));`. This replaces both the tagged `Some((thread, text))` and the tagged clear.
+  - `act`, `TooLarge`: `Some("Too long to send.".into())`.
+  - `session_end` in `src/connection.rs`: keep the condition (a pending command belongs to the open thread), and set `Some(NOT_CONFIRMED.into())`.
+  - `view`: `error: model.composer_error.clone()`, with no thread filter.
+  - Regression step in `tests/mirror.rs` `composer_sends_steers_queues_and_stops`, in its second part (threads `t` and `u`):
+    1. Right after the existing send of "hello" in `t`, also send "again" in `t` (this is `c2`).
+    2. Keep the existing `c1` refusal and its assertion that `u` shows no error.
+    3. Then send "hello U" in `u` (this is `c3`) and deliver `result("c3", false, Some("U is busy"))`. Assert `u` shows "U is busy".
+    4. Deliver `result("c2", false, Some("T is busy"))`, and assert `u` still shows "U is busy".
+    5. Why it fails before the fix: the one slot takes `(t, "T is busy")`, and the view filters it out for `u`, so `u` shows `None`.
+  - Verify: `node scripts/check-cargo-test.mjs pi-remote-core mirror composer_sends_steers_queues_and_stops`, and `node scripts/check-cargo-test.mjs pi-remote-core mirror unreachable_desktop_keeps_a_stale_read_only_view` still passes.
+
+- [x] R2.2 (finding 2, rule 1: a failing test showed that a page for an older request unlocks a different request in flight for the same thread, so the next tap sends a duplicate request) At most one older-page request is in flight per open thread, and only its own answer ends it. An answer to a request with `before = b` ends at index `b - 1` (design.md Decision 7). So a page answers the request when `page.start + page.entries.len() == b`.
+  - `src/mirror.rs`, `Mirror`: replace `loading_older: bool` with `pub older_in_flight: Option<u32>`, with the doc comment `/// The \`before\` value of the one older-page request in flight.` Every place that sets `loading_older = false` sets `older_in_flight = None`: `begin_session`, `end_session`, `open_thread` and `apply_snapshot`.
+  - `older_request`: refuse when `older_in_flight.is_some()` (instead of `loading_older`). On success, set `older_in_flight = Some(self.start)` and return `(thread, self.start)` as now.
+  - `apply_page`, the first check: compute `let end = page.start + page.entries.len() as u32;`, and return without any change unless the page is for the open thread and `self.older_in_flight == Some(end)`. Then set `older_in_flight = None` and keep the round 1 merge rules unchanged (no merge when `page.start >= self.start` or the page leaves a hole; otherwise put the entries below `start` in front and set `start`). A page while no request is in flight now changes nothing.
+  - `src/app.rs` `view`: `loading_older: model.mirror.older_in_flight.is_some()`. `ThreadView.loading_older` stays a `bool`.
+  - Regression step in `tests/mirror.rs` `open_thread_streams_and_pages_older_entries`, at the end of its last part (after the `page_request` before 20 is read):
+    1. Send `OpenThread { thread: "t" }` and read its `subscribe`.
+    2. Deliver a snapshot with `seq` 3, the same project and threads, and the page of `t` from 60 with entries 60 to 79.
+    3. Send `LoadOlder` and read one `page_request` before 60.
+    4. Deliver the late page of `t` from 0 with entries 0 to 19 (the answer to the earlier request before 20). Assert `loading_older` is still true, and that a new `LoadOlder` sends nothing.
+    5. Deliver the page of `t` from 40 with entries 40 to 59. Assert `loading_older` is false and `indexes(&shell)` is `(40..80)`.
+    6. Why it fails before the fix: any page for the open thread clears `loading_older`, even when it is dropped as disjoint.
+  - Verify: `node scripts/check-cargo-test.mjs pi-remote-core mirror open_thread_streams_and_pages_older_entries`.
+
+Refuted findings: none.

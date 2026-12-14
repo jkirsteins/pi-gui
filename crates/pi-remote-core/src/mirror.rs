@@ -14,7 +14,8 @@ pub(crate) struct Mirror {
     pub open: Option<String>,
     pub start: u32,
     pub entries: Vec<TranscriptEntry>,
-    pub loading_older: bool,
+    /// The `before` value of the one older-page request in flight.
+    pub older_in_flight: Option<u32>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -29,19 +30,19 @@ impl Mirror {
     pub fn begin_session(&mut self) {
         self.fresh = false;
         self.resync_sent = true;
-        self.loading_older = false;
+        self.older_in_flight = None;
     }
 
     pub fn end_session(&mut self) {
         self.fresh = false;
-        self.loading_older = false;
+        self.older_in_flight = None;
     }
 
     pub fn open_thread(&mut self, thread: Option<String>) {
         self.open = thread;
         self.start = 0;
         self.entries.clear();
-        self.loading_older = false;
+        self.older_in_flight = None;
     }
 
     pub fn apply_snapshot(&mut self, snapshot: StateSnapshot) {
@@ -50,7 +51,7 @@ impl Mirror {
         self.seq = snapshot.seq;
         self.fresh = true;
         self.resync_sent = false;
-        self.loading_older = false;
+        self.older_in_flight = None;
         self.start = 0;
         self.entries.clear();
         if let Some(page) = snapshot.transcript {
@@ -106,18 +107,23 @@ impl Mirror {
     /// The `before` index to ask for, when older entries can be requested now.
     pub fn older_request(&mut self, can_ask: bool) -> Option<(String, u32)> {
         let thread = self.open.clone()?;
-        if !can_ask || self.start == 0 || self.loading_older || !self.has_thread(&thread) {
+        if !can_ask
+            || self.start == 0
+            || self.older_in_flight.is_some()
+            || !self.has_thread(&thread)
+        {
             return None;
         }
-        self.loading_older = true;
+        self.older_in_flight = Some(self.start);
         Some((thread, self.start))
     }
 
     pub fn apply_page(&mut self, page: TranscriptPage) {
-        if self.open.as_deref() != Some(page.thread.as_str()) {
+        let end = page.start + page.entries.len() as u32;
+        if self.open.as_deref() != Some(page.thread.as_str()) || self.older_in_flight != Some(end) {
             return;
         }
-        self.loading_older = false;
+        self.older_in_flight = None;
         if page.start >= self.start || page.start + (page.entries.len() as u32) < self.start {
             return;
         }

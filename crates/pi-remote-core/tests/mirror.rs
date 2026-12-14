@@ -358,6 +358,43 @@ fn open_thread_streams_and_pages_older_entries() {
             before: 20
         }]
     );
+
+    // a late page of an older request does not end the request in flight
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            3,
+            vec![project("p", "P")],
+            vec![
+                thread("t", "p", "T", ThreadStatus::Idle),
+                thread("u", "p", "U", ThreadStatus::Idle),
+            ],
+            Some(page("t", 60, entries(60..80))),
+        ),
+    );
+    shell.send(Event::LoadOlder);
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::PageRequest {
+            thread: "t".into(),
+            before: 60
+        }]
+    );
+    shell.deliver(
+        &mut desktop,
+        &Message::TranscriptPage(page("t", 0, entries(0..20))),
+    );
+    assert!(shell.view().thread.unwrap().loading_older);
+    shell.send(Event::LoadOlder);
+    assert!(desktop.read(&shell).is_empty());
+    shell.deliver(
+        &mut desktop,
+        &Message::TranscriptPage(page("t", 40, entries(40..60))),
+    );
+    assert!(!shell.view().thread.unwrap().loading_older);
+    assert_eq!(indexes(&shell), (40..80).collect::<Vec<_>>());
 }
 
 fn allows(shell: &Shell) -> [bool; 4] {
@@ -484,6 +521,9 @@ fn composer_sends_steers_queues_and_stops() {
     shell.send(Event::Send {
         text: "hello".into(),
     });
+    shell.send(Event::Send {
+        text: "again".into(),
+    });
     shell.send(Event::OpenThread { thread: "u".into() });
     shell.deliver(
         &mut desktop,
@@ -498,6 +538,14 @@ fn composer_sends_steers_queues_and_stops() {
     let thread_view = shell.view().thread.unwrap();
     assert_eq!(thread_view.id, "u");
     assert_eq!(thread_view.composer.error, None);
+    shell.send(Event::Send {
+        text: "hello U".into(),
+    });
+    shell.deliver(&mut desktop, &result("c3", false, Some("U is busy")));
+    let error = |shell: &Shell| shell.view().thread.unwrap().composer.error;
+    assert_eq!(error(&shell).as_deref(), Some("U is busy"));
+    shell.deliver(&mut desktop, &result("c2", false, Some("T is busy")));
+    assert_eq!(error(&shell).as_deref(), Some("U is busy"));
 }
 
 #[test]
