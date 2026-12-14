@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:27Z'
-updated_date: '2026-12-14T12:33:33Z'
+updated_date: '2026-12-14T12:37:43Z'
 labels:
   - remote
   - desktop
@@ -44,4 +44,6 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 
 <!-- SECTION:NOTES:BEGIN -->
 Decided by the user on 2026-12-14: TASK-360.7 (phone Rust core) defines the MVP thread-projection wire types in `crates/pi-remote-protocol`. That covers the snapshot of projects and threads, numbered changes, transcript pages, streaming entries, and the send/steer/queue/stop commands and their results. The shapes are documented in the crate README. Build the desktop side against those types. Adjust fields in this task's own change if the desktop needs it. Do not define a second copy. If TASK-360.7 has not merged when this task starts, coordinate with its lead, because both edit the protocol crate.
+
+Decided by the user on 2026-12-14: a desktop pairs with exactly one phone. A room holds at most one desktop and one phone, and pairing a new phone replaces and revokes the old one. The desktop serves one phone view at a time.
 <!-- SECTION:NOTES:END -->
