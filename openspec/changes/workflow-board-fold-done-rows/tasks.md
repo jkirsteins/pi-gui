@@ -10,3 +10,13 @@
 ## 2. Checks
 
 - [x] 2.1 Run `openspec validate workflow-board-fold-done-rows --strict` and `pnpm check`, and verify both pass
+
+## Review fix round 1
+
+- [x] RF1.1 (rule 3: the fold absence check ran only while the fully merged Step 1 was collapsed, so a fold button on an open fully merged step passed every test) In `apps/desktop/tests/core/epic-workflow.spec.ts`, test "merged rows fold inside an open step": replace the line `await expect(w.getByTestId("workflow-done-fold")).toHaveCount(0);` with these lines, in this order:
+  - `await stepToggle(w, 1).click();`
+  - `await expect(stepToggle(w, 1)).toHaveAttribute("aria-expanded", "true");`
+  - `await expect(stepEl(w, 1).getByTestId("workflow-row")).toHaveCount(1);`
+  - `await expect(row(w, "TASK-1.1")).toBeVisible();`
+  - `await expect(w.getByTestId("workflow-done-fold")).toHaveCount(0);`
+  Leave the rest of the test as it is. Do not change product code: `hasFold` in `workflow-board.tsx` already returns false for a fully merged step. Prove the test: in a scratch edit, change the fold-button guard in `workflow-board.tsx` (line ~398) from `hasFold(step)` to `hasFold(step) || complete`, run the scenario's Verified by command, and see it fail with "expected 0, received 1"; then revert the scratch edit and see it pass. Commit this test change together with the spec, design and tasks edits under `openspec/changes/workflow-board-fold-done-rows/`.

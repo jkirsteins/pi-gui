@@ -1367,6 +1367,10 @@ test("merged rows fold inside an open step", async () => {
       stepEl(w, 2)
         .getByTestId("workflow-row")
         .evaluateAll((els) => els.map((el) => el.getAttribute("data-task-id")));
+    await stepToggle(w, 1).click();
+    await expect(stepToggle(w, 1)).toHaveAttribute("aria-expanded", "true");
+    await expect(stepEl(w, 1).getByTestId("workflow-row")).toHaveCount(1);
+    await expect(row(w, "TASK-1.1")).toBeVisible();
     await expect(w.getByTestId("workflow-done-fold")).toHaveCount(0);
     await stepToggle(w, 2).focus();
     await w.keyboard.press("Tab");

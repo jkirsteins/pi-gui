@@ -50,7 +50,7 @@ The e2e fixture "Board steps" already shows that after TASK-1.2 merges, TASK-1.3
 ## Existing scenarios
 
 - "Board statuses" uses the default fixture. There TASK-1.1 (Done) and TASK-1.2 (Running) share Step 1, so TASK-1.1 is now folded. The scenario drops its first check of TASK-1.1 "Done". The "Done" text stays covered by "Board steps", which opens the fully merged Step 1 and reads TASK-1.1 "Done".
-- "Board steps" and "Highlight clears when its row's step collapses" open fully merged steps and expect their merged rows. They still pass and also cover "a fully merged step shows no fold".
+- "Board steps" and "Highlight clears when its row's step collapses" open fully merged steps and expect their merged rows. They still pass. They do not count fold buttons, so the fold scenario itself opens the fully merged Step 1 and checks that no fold button shows (review fix round 1).
 - No other test reads a merged row of a step that is not fully merged.
 
 ## Review bar

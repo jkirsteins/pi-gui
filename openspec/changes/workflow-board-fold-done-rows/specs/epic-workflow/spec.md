@@ -6,8 +6,9 @@ An open step with both merged rows and rows that are not merged SHALL fold its m
 
 #### Scenario: Merged rows fold inside an open step
 
-- **WHEN** the workflow from "Board steps" is shown; the user focuses the Step 2 toggle, presses Tab and moves the pointer over the TASK-1.2 row; then TASK-1.2 merges and TASK-1.3's lead starts; then the pointer moves to the board heading; then the user clicks Step 2's `workflow-done-fold`; then the user clicks it again
-- **THEN** at first the board has no `workflow-done-fold`, and the TASK-1.2 row has keyboard focus and `data-relation="self"`
+- **WHEN** the workflow from "Board steps" is shown; the user clicks the Step 1 toggle; then the user focuses the Step 2 toggle, presses Tab and moves the pointer over the TASK-1.2 row; then TASK-1.2 merges and TASK-1.3's lead starts; then the pointer moves to the board heading; then the user clicks Step 2's `workflow-done-fold`; then the user clicks it again
+- **THEN** after the Step 1 click, Step 1's toggle has `aria-expanded="true"`, Step 1's rows are [TASK-1.1], and the board has no `workflow-done-fold`
+- **AND** the TASK-1.2 row has keyboard focus and `data-relation="self"`
 - **AND** after the merge and the pointer move, Step 2's toggle has `aria-expanded="true"` and reads "1 of 2 done"; Step 2 holds exactly one `workflow-done-fold`, with `aria-expanded="false"` and the text "1 done", placed above the TASK-1.4 row; Step 2's rows are [TASK-1.4]; no row has `data-relation`, and the board has no `data-highlighting`
 - **AND** after the first click, the fold has `aria-expanded="true"`, Step 2's rows are [TASK-1.2, TASK-1.4], and the TASK-1.2 row reads "Done"
 - **AND** after the second click, the fold has `aria-expanded="false"` and Step 2's rows are [TASK-1.4]
