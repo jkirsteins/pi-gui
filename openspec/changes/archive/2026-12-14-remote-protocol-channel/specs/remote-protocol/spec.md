@@ -1,0 +1,119 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: A phone pairs once with a one-time secret and then reconnects with its stored keys
+
+The `pi-remote-protocol` crate SHALL let a phone open an encrypted session with the desktop using the desktop's public key from a pairing payload. The first connection SHALL carry the one-time pairing secret, and the desktop SHALL then add the phone's key to its device registry and report the new device with its key. Later connections SHALL use the stored keys and no secret. All randomness and time SHALL come from the caller, so the same inputs give byte-identical frames.
+
+#### Scenario: First pairing with the secret opens a session and reports the new device
+
+- **WHEN** the desktop creates a pairing secret in a fresh registry, and the phone starts a handshake with the desktop's public key and that secret, and the desktop answers it
+- **THEN** both sides get an open session, and the desktop's result says this handshake paired a device and names the phone's public key
+- **AND** the registry now knows the phone's key, and a message encrypted by either side is decrypted unchanged by the other
+- **AND** running the same pairing again with the same seeds, keys and time gives byte-identical handshake frames
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing first_pairing_opens_a_session_and_reports_the_new_device`
+
+#### Scenario: A paired phone reconnects without the secret
+
+- **WHEN** a phone that paired earlier starts a new handshake with its stored key pair and no pairing secret
+- **THEN** both sides get an open session, and the desktop's result says this was a known device, not a new pairing, and names the phone's key
+- **AND** messages pass both ways in the new session
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing paired_phone_reconnects_without_the_secret`
+
+### Requirement: The desktop refuses used or expired secrets and unknown or revoked devices
+
+The desktop SHALL refuse a pairing secret that is unknown, used or expired, a device key it does not know when no secret is given, and a revoked device key even with a valid secret. A refused handshake SHALL open no session. The desktop SHALL get the reason, and the phone SHALL get a refused result. The registry SHALL keep its state through a round trip of its JSON form.
+
+#### Scenario: A pairing secret is refused after one use or after it expires
+
+- **WHEN** a secret has paired one phone, the registry is saved to JSON and loaded again, and a second phone presents the same secret
+- **AND** separately, a phone presents a different secret at or after that secret's expiry time
+- **THEN** the desktop refuses both handshakes with an invalid-pairing-secret result, the phone gets a refused result each time, and no session opens
+- **AND** neither phone's key is added to the registry
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing pairing_secret_is_refused_after_one_use_or_expiry`
+
+#### Scenario: An unknown or revoked device key is refused
+
+- **WHEN** a phone whose key the registry does not know connects without a secret
+- **AND** a paired phone whose key the desktop has revoked connects, once without a secret and once with a new valid secret
+- **THEN** the desktop refuses the first with an unknown-device result and both others with a revoked-device result, the phone gets a refused result each time, and no session opens
+- **AND** the valid secret presented by the revoked phone is not used up
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing unknown_or_revoked_device_is_refused`
+
+### Requirement: Frames that are tampered, replayed, reordered or wrongly keyed are refused
+
+A session SHALL refuse every frame that fails Noise authentication: a changed byte, a repeated frame, an out-of-order frame or a frame made with other keys. A refused frame SHALL never be returned as a message, and it SHALL close the session. Each side SHALL refuse a handshake message that was not made for or by the key it expects.
+
+#### Scenario: A tampered frame is refused and closes the session
+
+- **WHEN** one byte of a valid frame is changed before the receiving session decrypts it
+- **THEN** decrypting returns a refused-frame error and no message
+- **AND** the original, unchanged frame is then refused too, because the session is closed
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol frames tampered_frame_is_refused_and_closes_the_session`
+
+#### Scenario: Replayed and reordered frames are refused
+
+- **WHEN** a receiving session decrypts frame 1 and then gets frame 1 again
+- **AND** in a second session the receiver gets frame 2 before frame 1
+- **THEN** the repeated frame 1 and the early frame 2 are refused and no message is returned for them
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol frames replayed_and_reordered_frames_are_refused`
+
+#### Scenario: Frames and replies made with the wrong keys are refused
+
+- **WHEN** a session gets a valid frame from a different session between the same two devices
+- **AND** a phone that expects one desktop key gets a handshake reply from a responder with another key
+- **AND** a desktop gets a first handshake message that a phone made for another desktop key
+- **THEN** the frame is refused with no message, the phone's handshake fails with no session, and the desktop's result is a handshake failure with no reply and no change to its registry
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol frames wrongly_keyed_frames_and_replies_are_refused`
+
+### Requirement: Peers agree on a protocol version in the handshake
+
+The phone SHALL send its supported version range in the first handshake message. The desktop SHALL reply with the highest version both support, and both sessions SHALL report it. When the ranges do not overlap, both sides SHALL get an incompatible-version result naming both ranges, no session SHALL open, and no pairing secret SHALL be used up. The crate SHALL support version 1 only.
+
+#### Scenario: Overlapping ranges agree on the highest common version
+
+- **WHEN** a phone supporting versions 1 to 3 connects to a desktop supporting versions 2 to 4
+- **AND** separately, a phone and a desktop that both use the crate's own supported range connect
+- **THEN** both sessions of the first pair report version 3
+- **AND** the crate's own supported range is 1 to 1, and both sessions of the second pair report version 1
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol versions overlapping_ranges_agree_on_the_highest_common_version`
+
+#### Scenario: Disjoint ranges give an incompatible-version result naming both ranges
+
+- **WHEN** a phone supporting versions 1 to 1 presents a valid pairing secret to a desktop supporting versions 2 to 3
+- **THEN** the desktop's result is incompatible-version with its own range 2 to 3 and the phone's range 1 to 1, and the phone's result is incompatible-version with its own range 1 to 1 and the desktop's range 2 to 3
+- **AND** no session opens, and the pairing secret can still be used afterwards
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol versions disjoint_ranges_give_incompatible_version_naming_both_ranges`
+
+### Requirement: The pairing payload has a stable text form that fits in a QR code
+
+A pairing payload SHALL hold the relay URL (1 to 200 bytes), the room id (1 to 64 characters from `A-Z`, `a-z`, `0-9`, `-` and `_`), the desktop's 32-byte public key and the 16-byte pairing secret. Its text form SHALL be `PIR:` followed by unpadded RFC 4648 base32 of a binary layout that starts with a format byte of value 1. The text SHALL use only characters of the QR alphanumeric mode. Decoding the text SHALL give back the same payload.
+
+#### Scenario: The payload round-trips and fits in a small QR code
+
+- **WHEN** a payload with the relay URL `wss://pi-relay.kirsteins.me` and a 43-character room id is encoded, and a payload with a 200-byte relay URL and a 64-character room id is encoded
+- **THEN** decoding each text gives back an equal payload
+- **AND** encoded as a QR code at error correction level M, the first fits in version 8 or lower and the second in version 14 or lower
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol payload pairing_payload_round_trips_and_fits_in_a_qr_code`
+
+### Requirement: The message envelope is defined once in Rust and its TypeScript and Swift types are generated
+
+The crate SHALL define the handshake messages and the message envelope in one Rust source file. The envelope SHALL have the variants presence, state snapshot, state change, command, command result and push registration. TypeScript and Swift types generated from that file SHALL be committed in the crate. A test SHALL fail when the committed files differ from what the generator produces from the current Rust types.
+
+#### Scenario: The committed generated types match the Rust types
+
+- **WHEN** the test generates TypeScript and Swift from the envelope source file
+- **THEN** the output equals the committed TypeScript file and the committed Swift file byte for byte
+- **AND** the TypeScript output names every envelope variant and both handshake message types
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol generated generated_types_match_the_rust_envelope`
+
+### Requirement: The crate README documents the protocol and the threat model
+
+The crate SHALL have a `README.md` that documents the protocol (pairing payload, handshake, version negotiation, frames, envelope and how it grows) and the threat model, with one section on what the relay can see and one on what it cannot see.
+
+#### Scenario: The README has the protocol and threat model sections
+
+- **WHEN** the test reads the crate's `README.md`
+- **THEN** it has the headings `## Protocol`, `## Threat model`, `### What the relay can see` and `### What the relay cannot see`, and each has text under it
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol readme readme_documents_the_protocol_and_threat_model`
