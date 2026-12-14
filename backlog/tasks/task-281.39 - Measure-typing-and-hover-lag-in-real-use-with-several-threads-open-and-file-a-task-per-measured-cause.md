@@ -3,9 +3,10 @@ id: TASK-281.39
 title: >-
   Measure typing and hover lag in real use with several threads open, and file a
   task per measured cause
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T23:16:12Z'
+updated_date: '2026-12-14T08:16:02Z'
 labels:
   - desktop
   - performance
@@ -55,3 +56,9 @@ Related tasks: TASK-246 (first lag measurement), TASK-275 (renderer push fix), T
 - [ ] #3 Every cause that takes more than 10% of the slow-interaction time has a TASK-281 subtask with its numbers, or is mapped to an existing subtask
 - [ ] #4 The notes state for each open TASK-281 subtask whether the recording shows it matters for typing or hover lag
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-14: started as a Spec task, OpenSpec change `lag-probe-hover-interactions`. User decision: record real use from a packaged build of this task's branch (current jk plus the hover probe) before merge; 20 to 30 minutes, several threads open, some streaming, typing and hovering; machine load recorded with the session. Analysis and subtask filing happen before the merge.
+<!-- SECTION:NOTES:END -->
