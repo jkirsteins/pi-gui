@@ -269,3 +269,37 @@ test("a long identifier in a changed row wraps inside the card", async () => {
     await harness.close();
   }
 });
+
+test("a changed task item shows checkbox states, not raw markers", async () => {
+  test.setTimeout(60_000);
+  const { harness, window } = await launchWithThread();
+  try {
+    await ask(harness, await selectedSessionRef(window), {
+      kind: "confirm",
+      requestId: "approve-task-item",
+      title: "Approve design change",
+      message: "The fallback summary",
+      tabs: [
+        changesTab(
+          { before: "- [ ] Run tests", after: "- [x] Run tests" },
+          diffBlock(["-- [ ] Run tests", "+- [x] Run tests"]),
+        ),
+      ],
+    });
+    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    await panel.getByRole("button", { name: "Expand all" }).click();
+    const row = panel.locator(".tab-outline__detail [data-row='changed']");
+    await expect(row).toHaveCount(1);
+    expect((await row.innerText()).trim()).toBe("Run tests");
+    const open = row.locator("del input[type='checkbox']");
+    const done = row.locator("ins input[type='checkbox']");
+    await expect(open).toHaveCount(1);
+    await expect(open).not.toBeChecked();
+    await expect(open).toBeDisabled();
+    await expect(done).toHaveCount(1);
+    await expect(done).toBeChecked();
+    await expect(done).toBeDisabled();
+  } finally {
+    await harness.close();
+  }
+});

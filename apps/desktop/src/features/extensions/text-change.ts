@@ -11,6 +11,8 @@ export interface Atom {
   readonly emphasis?: true;
   readonly strike?: true;
   readonly code?: true;
+  /** A task list checkbox. Its text is empty. */
+  readonly task?: "open" | "done";
 }
 
 export interface Part {
@@ -111,7 +113,7 @@ function lineUnit(line: string): Unit {
     phrasing = paragraph?.children;
     shape = { ...shape, list: first.ordered ? (first.start ?? 1) : "bullet" };
     if (item?.checked !== null && item?.checked !== undefined)
-      prefix = [{ text: item.checked ? "[x]" : "[ ]", space: false }];
+      prefix = [{ text: "", space: false, task: item.checked ? "done" : "open" }];
   } else if (first.type === "heading") {
     phrasing = first.children;
     shape = { ...shape, heading: first.depth ?? 1 };
@@ -122,7 +124,9 @@ function lineUnit(line: string): Unit {
     phrasing = first.children;
   }
   if (!phrasing) return block;
-  const atoms = [...prefix, ...atomsOf(phrasing, text)];
+  const label = atomsOf(phrasing, text);
+  if (prefix.length && label.length) label[0] = { ...label[0]!, space: true };
+  const atoms = [...prefix, ...label];
   if (!atoms.length) return block;
   return { type: "line", shape, atoms, lines: 1 };
 }
@@ -177,6 +181,7 @@ function atomsOf(nodes: Node[], source: string): Atom[] {
 
 const equalAtoms = (a: Atom, b: Atom) =>
   a.text === b.text &&
+  a.task === b.task &&
   a.strong === b.strong &&
   a.emphasis === b.emphasis &&
   a.strike === b.strike &&

@@ -21,7 +21,19 @@ function PartView({ part, first }: { readonly part: Part; readonly first: boolea
       return (
         <Fragment key={seen}>
           {lead}
-          {atom.code ? <code>{atom.text}</code> : atom.text}
+          {atom.task ? (
+            <input
+              aria-label={atom.task === "done" ? "Done" : "Open"}
+              checked={atom.task === "done"}
+              disabled
+              readOnly
+              type="checkbox"
+            />
+          ) : atom.code ? (
+            <code>{atom.text}</code>
+          ) : (
+            atom.text
+          )}
         </Fragment>
       );
     });
