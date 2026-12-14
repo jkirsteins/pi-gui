@@ -361,8 +361,9 @@ test("a Plan task amendment card carries the plan change as a Changes tab", asyn
   assert.match(plan!.markdown, /^`{3,}diff\n/);
   assert.ok(plan!.markdown.split("\n").includes("-Parallelise the slow files."));
   assert.ok(plan!.markdown.split("\n").includes("+Split the slow files into shards."));
-  assert.ok(plan!.change!.before.includes("Parallelise the slow files."));
-  assert.ok(plan!.change!.after.includes("Split the slow files into shards."));
-  for (const text of [plan!.change!.before, plan!.change!.after])
-    assert.ok(!text.includes("Review fix round"));
+  assert.equal(plan!.change!.before, goodPlan());
+  assert.equal(
+    plan!.change!.after,
+    goodPlan().replace("Parallelise the slow files.", "Split the slow files into shards."),
+  );
 });
