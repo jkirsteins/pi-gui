@@ -418,6 +418,46 @@ test("an older failed send and a newer rejected send", async () => {
   }
 });
 
+test("a newer rejected send does not replace text the user retyped", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await launchThread("composer-rollback-retype");
+  try {
+    await installControlledDriver(harness, window);
+    const composer = window.getByTestId("composer");
+
+    await composer.fill("first attempt");
+    await sendButton(window).click();
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Stop run");
+
+    await hold(harness, desktopIpc.submitComposer, "forced send failure");
+    await composer.fill("second attempt");
+    await composer.press("Enter");
+    await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1);
+    await expect(composer).toHaveValue("");
+
+    await harness.electronApp.evaluate(() =>
+      (globalThis as { __failPendingTestSend?: () => void }).__failPendingTestSend?.(),
+    );
+    await expect(composer).toHaveValue("first attempt");
+    await composer.fill("editing first attempt");
+    await composer.fill("first attempt");
+
+    await releaseMainIpc(harness, desktopIpc.submitComposer);
+    await expect(actionErrors(window).getByRole("alert")).toContainText("forced send failure");
+    // Main's answer reaches the renderer before this ping's answer; two frames let React commit.
+    await ping(window);
+    await window.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expect(composer).toHaveValue("first attempt");
+  } finally {
+    await harness.close();
+  }
+});
+
 test("picking and removing attachments show progress and errors in the composer", async () => {
   test.setTimeout(90_000);
   const { harness, window, workspacePath } = await launchThread("composer-attachments");

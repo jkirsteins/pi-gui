@@ -67,3 +67,17 @@
 - [x] 3.1 Run each scenario's `Verified by` command. Run the four new tests with `--repeat-each=5` once; all must pass.
 - [x] 3.2 Run `composer-image-limits.spec.ts`, `composer-error-owner.spec.ts`, `composer-responsive-actions.spec.ts`, `composer-draft-sync.spec.ts`, `new-thread-start.spec.ts`, `tree-command.spec.ts` and `composer-drag-drop.spec.ts` under `tests/core`; all must pass.
 - [x] 3.3 Run `pnpm check` from the repository root; it must pass.
+
+## Review fix round 1
+
+- [x] R1.1 Accepted, rule 1 (demonstrated defect, data loss): the rollback rule treats a user edit as rollback-owned when the text matches. The reviewer's Electron run on unmodified product code ended with "second attempt" after the user edited and retyped "first attempt". Fix: a rollback owns the composer only while no window change of the composer text happened after it.
+  - `apps/desktop/src/features/conversation/hooks/use-composer-draft-sync.ts`: before the `return`, add `const readComposerEditCount = useCallback(() => localEditGenerationRef.current, []);` and return `readComposerEditCount` next to `setComposerDraft`.
+  - `apps/desktop/src/features/conversation/hooks/use-session-composer.tsx`:
+    - Add to `UseSessionComposerParams`, after `composerDraftRef`: `/** Rises on every change of the composer text made in the window, typing included. */` and `readonly readComposerEditCount: () => number;`. Destructure it after `composerDraftRef`.
+    - Change the `rollbackRef` type to `{ sessionKey: string; seq: number; text: string; editCount: number } | undefined`.
+    - In `restoreSentText`, add `last.editCount === readComposerEditCount() &&` to `olderRollback`, before `current === last.text`. Keep the text check.
+    - Swap the last two lines so the count is read after the edit: `setComposerDraft(text);` then `rollbackRef.current = { sessionKey, seq, text, editCount: readComposerEditCount() };`. `setComposerDraft` raises the count when the text changes, so reading it first would make the next check fail.
+  - `apps/desktop/src/app/App.tsx`: take `readComposerEditCount` from `useComposerDraftSync(...)` and pass it to `useSessionComposer({ ... })` after `composerDraftRef`.
+  - Test, in `apps/desktop/tests/core/composer-responsive-actions.spec.ts` right after "an older failed send and a newer rejected send": "a newer rejected send does not replace text the user retyped". Copy that test with `launchThread("composer-rollback-retype")`. After `await expect(composer).toHaveValue("first attempt");` add `await composer.fill("editing first attempt");` and `await composer.fill("first attempt");`. Keep the release and the alert check. Replace the last two checks with: `await ping(window);`, the two-`requestAnimationFrame` `window.evaluate` wait from "a held send shows progress and a second send runs nothing" (with its comment), then `await expect(composer).toHaveValue("first attempt");`. Do not check main's saved draft: main saves the rejected text as the draft, as before this change (design.md, review bar). It fails before the fix: the composer shows "second attempt".
+  - Commit the spec edits under `openspec/changes/window-owned-composer-errors/` (new scenario in `specs/composer-send/spec.md`, design.md, this section) with the fix.
+  - Run both scenario commands of `composer-send` with `--repeat-each=4`, then `composer-responsive-actions.spec.ts` and `composer-draft-sync.spec.ts` in full.

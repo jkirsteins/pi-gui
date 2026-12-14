@@ -35,7 +35,8 @@ Written against `jk` at d2fc16eb. The specs state behaviour. Paths and names app
 - `rollbackRef: { sessionKey: string; seq: number; text: string } | undefined` remembers the last text a send's answer put into the composer.
 - New helper `restoreSentText(sessionKey, seq, text)` replaces both `composerDraftRef.current === ""` checks:
   - `text === ""`: do nothing. This keeps the success path from wiping text that an older send's rollback put back. Today that path only ever wrote "" into an empty composer, so nothing else changes.
-  - Restore when the composer is empty, or when it equals `rollbackRef.current.text` of the same thread key with a smaller `seq`. Then set `rollbackRef.current = { sessionKey, seq, text }` and call `setComposerDraft(text)`.
+  - Restore when the composer is empty, or when it still holds an older send's rollback: `rollbackRef.current` has the same thread key, a smaller `seq`, the same text, and the same composer edit count. Then call `setComposerDraft(text)` and set `rollbackRef.current = { sessionKey, seq, text, editCount }`.
+  - **Edit count, not text, decides who owns the composer** (review fix round 1). Equal text alone is not proof: a user who edits the restored text and types it back has the same string. `useComposerDraftSync` already counts every window change of the composer text in `localEditGenerationRef` (`setComposerDraft` and `clearComposerDraftForSubmit` raise it; typing, the slash and mention menus all go through `setComposerDraft`). It exposes the count as `readComposerEditCount()`. Any change after a rollback raises the count, so the rollback is no longer the owner. The text check stays, because a draft main pushes (extension editor text) changes the composer without raising the count.
   - Otherwise do nothing: the composer holds text the user typed, or a newer send's rollback.
 - **Newer send wins.** The older text is replaced, not joined. A second send can only start once the first send's thread shows running, so pi has already taken the older message and shows it in the thread. The newer rejected text exists nowhere else. Text the user typed is never replaced. When the newer send fails first and the older one fails later, the older rollback keeps out too.
 - Main is not changed. The spike showed that main stores the failed text as the saved draft without a draft sync, so the window's rollback is the only writer of the composer here. The draft autosave then saves the restored "second attempt" as main's draft.
@@ -52,6 +53,7 @@ All spikes ran in `/tmp/spike-281-17`, a `git archive` copy of d2fc16eb with its
 6. **The image-limits workaround is not needed.** With `recordPushedRevision` and `waitForThreadViewedPush` removed, the first test of `composer-image-limits.spec.ts` passed 6 of 6 runs on the prototype. The backlog task records that it failed 7 of 20 runs before TASK-204.6 added the wait. Its `attachTinyAndClear` helper expects no banner after a pick, so it also checks the picker clear.
 7. **Which checks fail on the current code.** The probes for scenarios 1 (at the push), 3 and 4 failed on d2fc16eb. The probe for scenario 2 also failed on d2fc16eb, but at its first step: the "thread viewed" push erased the first banner. Its clear steps would pass on the current code, because today a push clears everything. They guard the new code against an error that never clears or follows the user to another thread.
 8. **Main's error under a window error.** Probe on the prototype: a `runFailed` event for "Main" shows "Provider rejected the request" in the banner. A too-large drop then shows the image error, and `getState().lastError` is still "Provider rejected the request". The rename push, typing and the accepted drop then behaved as in scenario 1, and the banner stayed gone for 1 s after the accepted drop. This passed 8 of 8 runs. On d2fc16eb the same probe failed at the push: the banner showed "Provider rejected the request". A second probe switched to "Other" and back to "Main". Main's `lastError` was undefined after the return in 8 of 8 runs, so main clears that error itself.
+9. **Review fix round 1: retyped text.** Spike copy `/tmp/spike-281-17-r1` of the PR head cd1fe91b. The new test "a newer rejected send does not replace text the user retyped" failed on cd1fe91b (composer "second attempt", expected "first attempt"), as in the reviewer's log. With the edit count check it passed 4 of 4, and "an older failed send and a newer rejected send" passed 4 of 4. `tsc --noEmit` for `apps/desktop` was clean. 35 of 35 passed in `composer-responsive-actions`, `composer-draft-sync`, `composer-window-errors`, `composer-error-owner` and `transcript-annotations` under `tests/core`.
 
 ## Review bar
 
@@ -60,12 +62,14 @@ The checks prove, in the real Electron app:
 - a window error shows in the banner instead of main's error while main still holds that error, and it survives an unrelated state push and typing (scenario 1);
 - it clears on an accepted drop (scenario 1), on a send (scenario 2) and on a thread switch, and does not come back on return (scenario 2); the picker clear is checked by the existing `composer-image-limits.spec.ts` test;
 - a late failed New thread start shows no error on a newer screen (scenario 3);
-- the composer ends with the newer send's text in the older-fails-then-newer-rejected order, and main saves it as the draft (scenario 4).
+- the composer ends with the newer send's text in the older-fails-then-newer-rejected order, and main saves it as the draft (scenario 4);
+- a newer rejected send does not replace text the user retyped to equal the older rollback text (scenario 5).
 
 They leave out, as accepted risks:
 
 - the paste and clipboard-image error paths and the `/tree` error path surviving a push; they use the same state and setter as the drop path;
 - the reverse rollback order (newer send fails first);
+- main's saved draft after a newer rejected send whose text was kept out because the user typed; main saves the rejected text as the draft, as before this change, and the window does not overwrite it;
 - main's error showing again after a window error clears; main clears its own error on every clear action today (spike 8), so the contract does not promise it;
 - a window error on a second window; the state is per window by construction;
 - the banner's look and any animation.

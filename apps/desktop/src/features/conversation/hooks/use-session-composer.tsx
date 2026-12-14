@@ -53,6 +53,8 @@ interface UseSessionComposerParams {
   readonly composerDraft: string;
   readonly setComposerDraft: Dispatch<SetStateAction<string>>;
   readonly composerDraftRef: MutableRefObject<string>;
+  /** Rises on every change of the composer text made in the window, typing included. */
+  readonly readComposerEditCount: () => number;
   /** Sends a debounced draft write now, so it cannot land after a host action that replaces the draft. */
   readonly flushComposerDraft: () => void;
   /** Empties the composer for a send without saving the empty draft; main clears it on accept. */
@@ -82,6 +84,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     composerDraft,
     setComposerDraft,
     composerDraftRef,
+    readComposerEditCount,
     flushComposerDraft,
     clearComposerDraftForSubmit,
     composerRef,
@@ -152,9 +155,9 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       : undefined;
 
   const sendSeqRef = useRef(0);
-  const rollbackRef = useRef<{ sessionKey: string; seq: number; text: string } | undefined>(
-    undefined,
-  );
+  const rollbackRef = useRef<
+    { sessionKey: string; seq: number; text: string; editCount: number } | undefined
+  >(undefined);
   const restoreSentText = (sessionKey: string, seq: number, text: string) => {
     if (text === "") return;
     const current = composerDraftRef.current;
@@ -163,10 +166,11 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       last !== undefined &&
       last.sessionKey === sessionKey &&
       last.seq < seq &&
+      last.editCount === readComposerEditCount() &&
       current === last.text;
     if (current !== "" && !olderRollback) return;
-    rollbackRef.current = { sessionKey, seq, text };
     setComposerDraft(text);
+    rollbackRef.current = { sessionKey, seq, text, editCount: readComposerEditCount() };
   };
 
   // Sends to a thread that was not running, until the thread shows running (then the send ends
