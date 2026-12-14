@@ -187,7 +187,6 @@ const threadId = (ref: SessionRef) => `${ref.workspaceId}:${ref.sessionId}`;
 const requestsOf = (rig: Rig, first: string) =>
   rig.server.requests.filter((request) => firstUser(request) === first);
 
-
 async function expandAll(rig: Rig): Promise<void> {
   for (let guard = 0; guard < 6; guard += 1) {
     const toggles = rig.window.getByRole("button", { name: /^Expand children of / });
@@ -245,7 +244,6 @@ async function stillFor(rig: Rig, ms: number, count: () => number): Promise<void
   await rig.window.waitForTimeout(ms);
   expect(count()).toBe(before);
 }
-
 
 test("stop now pauses at once and Resume says the step was cut off", async () => {
   test.setTimeout(120_000);
@@ -890,15 +888,37 @@ test("pause and quit waits for the step, and the tree comes back paused with its
       for (const request of requestsOf(rig, first)) expect(mentions(request)).toBeLessThan(2);
     }
 
-    await expect.poll(async () => (await sessionOf(rig, a))?.status).toBe("idle");
-    await expect.poll(async () => (await sessionOf(rig, c))?.status).toBe("idle");
-    const promptsBefore = (await quitPrompts(rig)).length;
+    // Every run the queued messages and notices start has ended.
+    await expect
+      .poll(async () => {
+        const before = rig.server.requests.length;
+        await rig.window.waitForTimeout(1_500);
+        const quiet =
+          rig.server.requests.length === before && rig.server.pendingRequestCount() === 0;
+        const idle = (await Promise.all([a, c].map((ref) => sessionOf(rig, ref)))).every(
+          (session) => session?.status === "idle",
+        );
+        const queued = (await getDesktopState(rig.window)).queuedComposerMessages.length;
+        return quiet && idle && queued === 0;
+      })
+      .toBe(true);
+    // With nothing running, a quit asks nothing and exits within 5 seconds.
+    const promptLog = join(rig.fixtureDir, "quit-prompts.log");
+    await rig.harness.electronApp.evaluate(({ dialog }, file) => {
+      const fs = process.getBuiltinModule("node:fs");
+      const state = globalThis as { __piQuitPromptAnswered?: boolean };
+      state.__piQuitPromptAnswered = true;
+      dialog.showMessageBox = (async () => {
+        fs.appendFileSync(file, "prompt\n");
+        return { response: 1, checkboxChecked: false };
+      }) as never;
+    }, promptLog);
     const quitStart = Date.now();
     const exitedAgain = exitCodeOf(rig);
     await askToQuit(rig);
     expect(await exitedAgain).toBe(0);
     expect(Date.now() - quitStart).toBeLessThan(5_000);
-    expect(promptsBefore).toBe(0);
+    expect(existsSync(promptLog)).toBe(false);
   } finally {
     holds.a.resolve();
     holds.c.resolve();
