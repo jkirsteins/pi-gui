@@ -408,10 +408,10 @@ test("changed texts carry their old and new text beside the diff block", () => {
   const cases = byName("Cases");
   assert.equal("change" in cases, false);
   const edited = cases.details.find((d) => d.title === "Edited")!;
-  assert.ok(edited.change);
-  assert.ok(edited.change.before.includes("it says hello"));
-  assert.ok(edited.change.after.includes("it says hello, Ann"));
-  assert.ok(!edited.change.before.includes("hello, Ann"));
+  assert.deepEqual(edited.change, {
+    before: "- **WHEN** Ann opens the app\n- **THEN** it says hello",
+    after: "- **WHEN** Ann opens the app\n- **THEN** it says hello, Ann",
+  });
   assert.equal("change" in cases.details.find((d) => d.title === "New")!, false);
   assert.deepEqual(byName("Reworded").change, {
     note: "Moved from MODIFIED to ADDED.",
@@ -469,5 +469,10 @@ test("an edit to a capability's text outside requirements is listed", () => {
   const g = gate.indexOf("**greeting**");
   assert.ok(g >= 0);
   assert.equal(gate[g + 2], "- Changed text outside requirements");
-  assert.ok(gate[g + 4]!.startsWith("```diff"));
+  assert.deepEqual(gate.slice(g + 4, g + 8), [
+    "```diff",
+    "-Greets people.",
+    "+Greets people warmly.",
+    "```",
+  ]);
 });
