@@ -82,6 +82,6 @@
 
 ## 6. Regression runs
 
-- [ ] 6.1 Run `pnpm check`.
-- [ ] 6.2 Run `pnpm --dir apps/desktop run test:e2e:core` (the whole core suite; the `runtime-processes` spec requires it to pass).
-- [ ] 6.3 Fix a test that fails only because it read the runtime of a workspace it never showed: make it select that workspace or open its picker first. Fix a test that fails only because it wrote a session file after launch and expected the app to find it: seed the file before launch and give its folder at launch. Delete a test whose subject is discovering threads made outside pi-gui. Do not change product code to bring preloading or rescans back. Report any other failure to the designer before changing code. Commit and push.
+- [x] 6.1 Run `pnpm check`.
+- [x] 6.2 Run `pnpm --dir apps/desktop run test:e2e:core` (the whole core suite; the `runtime-processes` spec requires it to pass).
+- [x] 6.3 Fix a test that fails only because it read the runtime of a workspace it never showed: make it select that workspace or open its picker first. Fix a test that fails only because it wrote a session file after launch and expected the app to find it: seed the file before launch and give its folder at launch. Delete a test whose subject is discovering threads made outside pi-gui. Do not change product code to bring preloading or rescans back. Report any other failure to the designer before changing code. Commit and push.
