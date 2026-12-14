@@ -1,0 +1,50 @@
+---
+id: TASK-376
+title: >-
+  Epic workflow messages show who sent them, not as the user's own queued
+  message
+status: To Do
+assignee: []
+created_date: '2026-12-14T12:40:39Z'
+labels:
+  - desktop
+  - ux
+  - composer
+  - workflow
+dependencies: []
+references:
+  - apps/desktop/electron/workflows/app-store-workflows.ts
+  - apps/desktop/electron/application/app-store.ts
+  - apps/desktop/electron/conversation/app-store-composer.ts
+  - apps/desktop/src/features/conversation/queued-composer-messages.tsx
+  - apps/desktop/src/features/conversation/thread-message-row.tsx
+  - openspec/specs/thread-message-rows/spec.md
+  - openspec/specs/epic-workflow/spec.md
+  - https://github.com/jkirsteins/pi-gui/pull/86
+priority: medium
+type: bug
+ordinal: 456000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: in an epic workflow thread, pi-gui sends the workflow thread a message when a subtask lead asks a question with ask_user ("Subtask TASK-360.3 (...) of the epic workflow for TASK-360 asks a question with ask_user. Its lead waits for the answer. Question: ... Question id: ..."). It also sends one when a subtask ends without a merge. These messages show above the composer as an ordinary queued message, with Steer, Edit and Delete, and after delivery as the user's own chat bubble. So the user sees a long message they never wrote, as if they had sent it. That is confusing, and they can edit text the workflow depends on (for example the question id).
+
+Seen on 2026-12-14 in the "Implement epic TASK-360" workflow thread: the TASK-360.3 relay Worker lead's question ("the design was not approved. What should change?") sat in the composer queue as a user message with Steer / Edit / Delete.
+
+Cause found while filing: messages that one thread sends another with send_message_to_thread already carry thread-message metadata (`threadMessage`). The queue shows them as one muted "From thread ..." line without Edit, and the transcript shows them as collapsed rows (spec openspec/specs/thread-message-rows, PR #86, change collapse-thread-messages). The workflow owner does not use that path. `createWorkflowOwner` in apps/desktop/electron/application/app-store.ts wires `deliver` to `conversationOwner.deliverBackgroundInstruction(ref, text, { alwaysQueue: true })`, which queues plain text with no sender. `questionNotice` and `endingNotice` in apps/desktop/electron/workflows/app-store-workflows.ts go through it, so the renderer cannot tell them from what the user typed. The thread-message-rows spec already requires that the app decide the sender only from how it recorded the message, never from its text.
+
+Scope: only the messages pi-gui sends to the epic workflow thread (subtask questions and subtask-ended notices). Other app-sent messages that also look like the user's own are out of scope here: the brief sent to a new subtask lead and the "pi-gui stopped while this thread waited for an answer" notice (cutOffQuestionsNotice).
+
+Related tasks: TASK-349 (composer keeps showing a delivered queued message as pending; same queue component), TASK-219 (epic workflow, done), TASK-351 (sidebar quick answers).
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A subtask question that the workflow sends to a running workflow thread shows in the queued message list as one muted row that names its sender (the workflow and the subtask), not as the user's own queued message, and has no Edit button
+- [ ] #2 After delivery, the subtask question shows in the workflow thread's transcript as a collapsed thread-message row with that sender, not as a user bubble, and expanding it shows the full text including the question id
+- [ ] #3 A subtask-ended-without-merge notice to the workflow thread shows the same way in the queue and the transcript
+- [ ] #4 The workflow lead still receives the full message text, and answer_subtask_question still works with the question id in it
+- [ ] #5 A message the user types into the workflow thread still shows as the user's own queued row and bubble
+<!-- AC:END -->
