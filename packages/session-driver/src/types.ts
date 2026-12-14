@@ -298,10 +298,13 @@ export type HostUiResponse =
   | {
       readonly requestId: string;
       readonly value: string;
+      /** Text the user typed with the answer, for a question that takes a note. */
+      readonly note?: string;
     }
   | {
       readonly requestId: string;
       readonly confirmed: boolean;
+      readonly note?: string;
     }
   | {
       readonly requestId: string;
@@ -371,6 +374,8 @@ export type HostUiRequest =
       readonly allowMultiple?: boolean;
       /** The sender marked the card safe to answer from the thread's sidebar row. */
       readonly quickAnswer?: boolean;
+      /** The sender takes the text typed with the answer (`onNote`). */
+      readonly takesNote?: boolean;
       /** The lifecycle's ask_user question. */
       readonly askUser?: boolean;
       readonly timeoutMs?: number;

@@ -465,11 +465,12 @@ export function expectHostUiResponse(value: unknown): HostUiResponse {
   if (variants !== 1) {
     throw new TypeError("response must contain exactly one of value, confirmed, or cancelled");
   }
+  const note = expectOptionalString(record.note, "response.note");
   if (typeof record.value === "string") {
-    return { requestId, value: record.value };
+    return { requestId, value: record.value, ...(note ? { note } : {}) };
   }
   if (typeof record.confirmed === "boolean") {
-    return { requestId, confirmed: record.confirmed };
+    return { requestId, confirmed: record.confirmed, ...(note ? { note } : {}) };
   }
   return { requestId, cancelled: true };
 }

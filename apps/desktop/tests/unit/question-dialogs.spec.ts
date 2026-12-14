@@ -85,19 +85,23 @@ test("a question's first line is its heading and the lines after it are its cont
   });
 });
 
-test("only a lone marked two-option select is a quick answer", () => {
+test("only a lone marked select with two or three options is a quick answer", () => {
   const merge: SessionExtensionDialogRecord = {
     kind: "select",
     requestId: "m",
     title: "PR #1 is ready. Merge it?",
-    options: ["Merge", "Not yet"],
+    options: ["Merge and archive", "Merge, keep open", "Not yet"],
     quickAnswer: true,
   };
-  const threeOptions: SessionExtensionDialogRecord = { ...merge, options: ["A", "B", "C"] };
+  const yesNo: SessionExtensionDialogRecord = { ...merge, options: ["Yes", "No"] };
+  const unmarked: SessionExtensionDialogRecord = { ...select, options: ["One", "Two"] };
+  const fourOptions: SessionExtensionDialogRecord = { ...merge, options: ["A", "B", "C", "D"] };
+  const withConfirm = [yesNo, confirm];
   expect(quickAnswerDialog([merge])).toBe(merge);
-  expect(quickAnswerDialog([select])).toBeUndefined();
-  expect(quickAnswerDialog([threeOptions])).toBeUndefined();
-  expect(quickAnswerDialog([merge, confirm])).toBeUndefined();
+  expect(quickAnswerDialog([yesNo])).toBe(yesNo);
+  expect(quickAnswerDialog([unmarked])).toBeUndefined();
+  expect(quickAnswerDialog([fourOptions])).toBeUndefined();
+  expect(quickAnswerDialog(withConfirm)).toBeUndefined();
   expect(quickAnswerDialog([confirm])).toBeUndefined();
   expect(quickAnswerDialog([input])).toBeUndefined();
   expect(quickAnswerDialog([])).toBeUndefined();

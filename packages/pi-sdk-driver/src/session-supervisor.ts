@@ -2827,8 +2827,11 @@ export class SessionSupervisor {
     };
 
     return {
-      select: (title, options, opts) =>
-        createDialogPromise(
+      select: (title, options, opts) => {
+        const onNote = (opts as { readonly onNote?: unknown } | undefined)?.onNote as
+          | ((note: string) => void)
+          | undefined;
+        return createDialogPromise(
           opts,
           undefined,
           (requestId) => ({
@@ -2842,15 +2845,23 @@ export class SessionSupervisor {
             ...((opts as { askUser?: unknown } | undefined)?.askUser === true
               ? { askUser: true }
               : {}),
+            ...(typeof onNote === "function" ? { takesNote: true } : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
-          (response) =>
-            "cancelled" in response && response.cancelled
-              ? undefined
-              : "value" in response
-                ? response.value
-                : undefined,
-        ),
+          (response) => {
+            if ("cancelled" in response && response.cancelled) return undefined;
+            if (!("value" in response)) return undefined;
+            if (typeof onNote === "function" && response.note) {
+              try {
+                onNote(response.note);
+              } catch (error) {
+                console.error("A question's onNote failed", error);
+              }
+            }
+            return response.value;
+          },
+        );
+      },
       confirm: (title, message, opts) => {
         const tabs = confirmTabs(opts);
         return createDialogPromise(
