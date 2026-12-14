@@ -67,10 +67,10 @@ function reply(model: Model, content: Content, hold?: Promise<void>) {
     timestamp: Date.now(),
   };
   stream.push({ type: "start", partial: { ...message, content: [] } });
-  void (async () => {
+  (async () => {
     await hold;
     stream.push({ type: "done", reason: stopReason, message });
-  })();
+  })().catch(() => undefined);
   return stream;
 }
 
@@ -169,7 +169,7 @@ async function fixture(
         toolsStarted += 1;
         notify();
         await new Promise<void>((resolve, reject) => {
-          void toolGate.promise.then(resolve);
+          toolGate.promise.then(resolve, reject);
           signal?.addEventListener("abort", () => reject(new Error("aborted by stop")));
         });
         return {

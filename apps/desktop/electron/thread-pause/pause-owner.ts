@@ -216,9 +216,9 @@ export class ThreadPauseOwner {
     const key = sessionKey(ref);
     if (!tree.threads.has(key)) {
       tree.threads.set(key, { ref, cut: true });
-      void this.saveTrees();
+      this.saveTrees().catch(() => undefined);
     }
-    void this.requestPause(ref);
+    this.requestPause(ref).catch(() => undefined);
   }
 
   /** A run ended. `endedByPause` says the pause ended it after its step. */
@@ -229,7 +229,7 @@ export class ThreadPauseOwner {
     if (!tree || !listed) return;
     if (outcome.endedByPause) listed.cut = false;
     else if (!tree.stopping) tree.threads.delete(key);
-    void this.saveTrees();
+    this.saveTrees().catch(() => undefined);
     this.host.changed();
   }
 

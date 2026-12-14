@@ -18,7 +18,7 @@ export function QuitWaitNotice({
         data-testid="quit-wait-now"
         type="button"
         onClick={() => {
-          void api.quitNow();
+          api.quitNow().catch(() => undefined);
         }}
       >
         {t("threadPause.quitNow")}

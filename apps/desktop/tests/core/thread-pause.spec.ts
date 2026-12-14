@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { DEFAULT_TURN_SLOT_SETTINGS } from "../../contracts/desktop-state";
 import { parseThreadMessage } from "../../contracts/thread-message";
@@ -187,7 +187,6 @@ const threadId = (ref: SessionRef) => `${ref.workspaceId}:${ref.sessionId}`;
 const requestsOf = (rig: Rig, first: string) =>
   rig.server.requests.filter((request) => firstUser(request) === first);
 
-const header = (rig: Rig) => rig.window.locator(".chat-header, header").first();
 
 async function expandAll(rig: Rig): Promise<void> {
   for (let guard = 0; guard < 6; guard += 1) {
@@ -247,8 +246,6 @@ async function stillFor(rig: Rig, ms: number, count: () => number): Promise<void
   expect(count()).toBe(before);
 }
 
-void [fireDueScheduledTasks, runScheduledTaskRuntimeTool, pasteTinyPng, writeFile, join];
-void ({} as Locator);
 
 test("stop now pauses at once and Resume says the step was cut off", async () => {
   test.setTimeout(120_000);
@@ -597,7 +594,9 @@ test("messages to a paused tree wait in the queue and arrive once on Resume", as
     await select(rig, a);
     await expect(rig.window.getByTestId("thread-resume")).toBeVisible();
 
-    void fireDueScheduledTasks(rig.harness, new Date(Date.now() + 20 * 60_000).toISOString());
+    fireDueScheduledTasks(rig.harness, new Date(Date.now() + 20 * 60_000).toISOString()).catch(
+      () => undefined,
+    );
     await expectQueued(rig, c, "Ping SCHED 3");
 
     await userSend(rig, a, "user note 1");
