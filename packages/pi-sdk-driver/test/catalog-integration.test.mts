@@ -234,39 +234,6 @@ await test("explicit registration can add a workspace again after removal", asyn
   });
 });
 
-await test("reconcile preserves the persisted workspace display name", async () => {
-  await withTempDir(async (dir) => {
-    const workspacePath = join(dir, "workspace");
-    await mkdir(workspacePath);
-    const store = new JsonCatalogStore({ catalogFilePath: join(dir, "catalogs.json") });
-    const supervisor = new SessionSupervisor({ catalogStorage: store });
-    const workspace = await supervisor.registerWorkspace(workspacePath, "Workspace");
-    await supervisor.renameWorkspace(workspace.workspaceId, "Renamed workspace");
-
-    const reconciled = await supervisor.reconcileWorkspace(workspace.workspaceId);
-
-    assert.equal(reconciled?.workspace.displayName, "Renamed workspace");
-    assert.equal(
-      (await store.workspaces.getWorkspace(workspace.workspaceId))?.displayName,
-      "Renamed workspace",
-    );
-  });
-});
-
-await test("reconcile does not register a workspace that was already removed", async () => {
-  await withTempDir(async (dir) => {
-    const workspacePath = join(dir, "workspace");
-    await mkdir(workspacePath);
-    const store = new JsonCatalogStore({ catalogFilePath: join(dir, "catalogs.json") });
-    const supervisor = new SessionSupervisor({ catalogStorage: store });
-    const workspace = await supervisor.registerWorkspace(workspacePath, "Workspace");
-    await supervisor.removeWorkspace(workspace.workspaceId);
-
-    assert.equal(await supervisor.reconcileWorkspace(workspace.workspaceId), undefined);
-    assert.equal(await store.workspaces.getWorkspace(workspace.workspaceId), undefined);
-  });
-});
-
 await test("workspace removal waits for an older full sync transaction", async () => {
   await withTempDir(async (dir) => {
     const workspacePath = join(dir, "workspace");

@@ -221,10 +221,6 @@ export class RuntimeDriver {
     return this.router.requestWorkspace("syncWorkspace", [path, displayName]);
   }
 
-  reconcileWorkspace(workspaceId: WorkspaceId): Promise<SyncWorkspaceResult | undefined> {
-    return this.router.requestWorkspace("reconcileWorkspace", [workspaceId]);
-  }
-
   getSessionFilePath(ref: SessionRef): Promise<string | undefined> {
     return this.router.requestWorkspace("getSessionFilePath", [ref]);
   }
