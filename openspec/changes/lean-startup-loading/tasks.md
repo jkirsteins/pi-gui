@@ -46,26 +46,26 @@
 
 ## 4. A workspace's runtime loads when it is first shown
 
-- [ ] 4.1 In `lean-startup.spec.ts`, add the test "selecting a thread in another workspace loads its runtime". Use `launchFromSavedCatalog()`, then `selectSession` on D's thread. Poll until `state.runtimeByWorkspace[D.id]` exists, its `skills` include one named `d-skill`, and its `models` are not empty. Then assert the composer does not contain the text "Starting pi...". This uses the existing hydration path, so it passes once group 3 is done. It guards that path now that nothing preloads.
-- [ ] 4.2 In `lean-startup.spec.ts`, add the test "the settings, skills, extensions and new thread screens load the project they show". Use `launchFromSavedCatalog()`. Then, in order:
+- [x] 4.1 In `lean-startup.spec.ts`, add the test "selecting a thread in another workspace loads its runtime". Use `launchFromSavedCatalog()`, then `selectSession` on D's thread. Poll until `state.runtimeByWorkspace[D.id]` exists, its `skills` include one named `d-skill`, and its `models` are not empty. Then assert the composer does not contain the text "Starting pi...". This uses the existing hydration path, so it passes once group 3 is done. It guards that path now that nothing preloads.
+- [x] 4.2 In `lean-startup.spec.ts`, add the test "the settings, skills, extensions and new thread screens load the project they show". Use `launchFromSavedCatalog()`. Then, in order:
   - Open the Skills screen and pick E in its project picker, using the same steps as `tests/core/skills-settings.spec.ts`. Assert that the Skills screen lists `e-skill`, and poll until `state.runtimeByWorkspace[E.id].models.length > 0`.
   - Open the Extensions screen (test id `extensions-surface`, opened as in `tests/core/extensions.spec.ts`) and pick H in its project picker. Poll until `state.runtimeByWorkspace[H.id].models.length > 0`.
   - Open Settings, switch to "Per repo" in Settings > General, open Settings > Models and pick G in the workspace picker, using the helpers `openSettings`, `openSettingsSection` and `settingsWorkspacePicker` of `tests/core/model-scope-toggle.spec.ts` (copy them into the new file). Poll until `state.runtimeByWorkspace[G.id].models.length > 0`.
   - Open New thread and pick F in the project picker (test id `new-thread-project-picker`), using the steps of `tests/core/new-thread-project-picker.spec.ts`. Poll until `state.runtimeByWorkspace[F.id].models.length > 0`, and assert that the New thread composer does not contain "Starting pi...".
 
   Before each pick, assert that the picked project has no `runtimeByWorkspace` entry yet. It fails before 4.3 to 4.5.
-- [ ] 4.3 Main: in `apps/desktop/electron/application/app-store.ts`, add `async loadWorkspaceRuntime(workspaceId: string): Promise<void>`. It awaits `this.initialize()`, then `this.ensureRuntimeLoaded(workspaceId)`, and returns if `this.runtimeByWorkspace` still has no entry for the id (unknown workspace). Then it sets `this.state = { ...this.state, runtimeByWorkspace: await this.serializeRuntimeStateForCurrentWorkspaces(), revision: this.state.revision + 1 }` and calls `this.emit()`.
-- [ ] 4.4 IPC:
+- [x] 4.3 Main: in `apps/desktop/electron/application/app-store.ts`, add `async loadWorkspaceRuntime(workspaceId: string): Promise<void>`. It awaits `this.initialize()`, then `this.ensureRuntimeLoaded(workspaceId)`, and returns if `this.runtimeByWorkspace` still has no entry for the id (unknown workspace). Then it sets `this.state = { ...this.state, runtimeByWorkspace: await this.serializeRuntimeStateForCurrentWorkspaces(), revision: this.state.revision + 1 }` and calls `this.emit()`.
+- [x] 4.4 IPC:
   - In `apps/desktop/contracts/ipc.ts`, add `loadWorkspaceRuntime: "pi-gui:load-workspace-runtime"` to `desktopIpc`, and `loadWorkspaceRuntime(workspaceId: string): Promise<void>;` to the API interface next to `refreshRuntime`.
   - In `apps/desktop/electron/preload.ts`, add `loadWorkspaceRuntime: (workspaceId: string) => ipcRenderer.invoke(desktopIpc.loadWorkspaceRuntime, workspaceId) as Promise<void>`.
   - In `apps/desktop/electron/ipc/register-desktop-ipc.ts`, add `"loadWorkspaceRuntime"` to `SettingsOwner`. Register `ipcMain.handle(desktopIpc.loadWorkspaceRuntime, (event, rawWorkspaceId: unknown) => { requireWorkspacePath(event, rawWorkspaceId); return owners.settings.loadWorkspaceRuntime(expectNonEmptyString(rawWorkspaceId, "workspaceId")); })`.
-- [ ] 4.5 Renderer: in `apps/desktop/src/app/App.tsx`, right after the `useNewThreadController({ ... })` call, add:
+- [x] 4.5 Renderer: in `apps/desktop/src/app/App.tsx`, right after the `useNewThreadController({ ... })` call, add:
   - `const shownWorkspaceId` = `newThread.workspace?.id` when `snapshot?.activeView` is `"new-thread"`, `settingsWorkspaceId` when it is `"settings"`, `skillsWorkspaceId` when it is `"skills"`, `extensionsWorkspaceId` when it is `"extensions"`, and `undefined` otherwise (an empty id counts as `undefined`).
   - `const shownRuntimeLoaded = Boolean(shownWorkspaceId && snapshot?.runtimeByWorkspace[shownWorkspaceId]);`
   - A `useEffect` with deps `[shownWorkspaceId, shownRuntimeLoaded]`. It returns when `shownWorkspaceId` is undefined or `shownRuntimeLoaded` is true. Otherwise it calls `window.piApp?.loadWorkspaceRuntime(shownWorkspaceId)` and logs a rejection with `console.error("[renderer] loading the workspace runtime failed", error)`.
 
   Only the active view's project is loaded. This matters because the New thread controller is always mounted.
-- [ ] 4.6 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lean-startup.spec.ts`. All three tests must pass. Commit and push.
+- [x] 4.6 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lean-startup.spec.ts`. All three tests must pass. Commit and push.
 
 ## 5. A change for every workspace refreshes only loaded runtimes
 

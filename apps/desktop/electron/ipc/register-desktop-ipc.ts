@@ -169,6 +169,7 @@ type ScheduledTaskOwner = Pick<
 type SettingsOwner = Pick<
   DesktopAppStore,
   | "refreshRuntime"
+  | "loadWorkspaceRuntime"
   | "setModelSettingsScopeMode"
   | "setDefaultModel"
   | "setDefaultThinkingLevel"
@@ -582,6 +583,12 @@ export function registerDesktopIpc({
       owners.settings.refreshRuntime(expectOptionalString(rawWorkspaceId, "workspaceId")),
     ),
   );
+  ipcMain.handle(desktopIpc.loadWorkspaceRuntime, (event, rawWorkspaceId: unknown) => {
+    requireWorkspacePath(event, rawWorkspaceId);
+    return owners.settings.loadWorkspaceRuntime(
+      expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+    );
+  });
   ipcMain.handle(desktopIpc.setModelSettingsScopeMode, (event, rawMode: unknown) => {
     const mode = expectModelSettingsScopeMode(rawMode);
     return run(event, () => owners.settings.setModelSettingsScopeMode(mode));

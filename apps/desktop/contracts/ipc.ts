@@ -284,6 +284,7 @@ export const desktopIpc = {
   setThreadGrouping: "pi-gui:set-thread-grouping",
   setWorkspaceCollapsed: "pi-gui:set-workspace-collapsed",
   refreshRuntime: "pi-gui:refresh-runtime",
+  loadWorkspaceRuntime: "pi-gui:load-workspace-runtime",
   setModelSettingsScopeMode: "pi-gui:set-model-settings-scope-mode",
   setDefaultModel: "pi-gui:set-default-model",
   setDefaultThinkingLevel: "pi-gui:set-default-thinking-level",
@@ -949,6 +950,7 @@ export interface PiDesktopApi {
   setThreadGrouping(grouping: ThreadGrouping): Promise<DesktopAppState>;
   setWorkspaceCollapsed(workspaceId: string, collapsed: boolean): Promise<DesktopAppState>;
   refreshRuntime(workspaceId?: string): Promise<DesktopAppState>;
+  loadWorkspaceRuntime(workspaceId: string): Promise<void>;
   setModelSettingsScopeMode(mode: ModelSettingsScopeMode): Promise<DesktopAppState>;
   setDefaultModel(workspaceId: string, provider: string, modelId: string): Promise<DesktopAppState>;
   setDefaultThinkingLevel(

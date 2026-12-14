@@ -2302,6 +2302,18 @@ export class DesktopAppStore {
 
   /* ── Runtime / model / provider settings ───────────────── */
 
+  async loadWorkspaceRuntime(workspaceId: string): Promise<void> {
+    await this.initialize();
+    await this.ensureRuntimeLoaded(workspaceId);
+    if (!this.runtimeByWorkspace.has(workspaceId)) return;
+    this.state = {
+      ...this.state,
+      runtimeByWorkspace: await this.serializeRuntimeStateForCurrentWorkspaces(),
+      revision: this.state.revision + 1,
+    };
+    this.emit();
+  }
+
   async refreshRuntime(workspaceId?: string): Promise<DesktopAppState> {
     await this.initialize();
     const resolvedWorkspaceId = workspaceId || this.state.selectedWorkspaceId;

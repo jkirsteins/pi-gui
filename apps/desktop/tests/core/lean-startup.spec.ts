@@ -5,9 +5,13 @@ import type { DesktopAppState } from "../../contracts/desktop-state";
 import type { LagSummaryRecord } from "../../electron/diagnostics/lag-probe-format";
 import {
   getDesktopState,
+  desktopShortcut,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  openExtensionsViaPalette,
+  openNewThread,
+  openSkillsViaPalette,
   seedAgentDir,
   seedLongSessionFixture,
   triggerWindowActivation,
@@ -192,5 +196,82 @@ test("launch with many saved workspaces touches only the selected one", async ()
     expect(calls("driver:reconcileWorkspace")).toBe(0);
   } finally {
     if (!closed) await harness.close();
+  }
+});
+
+async function expectNotLoaded(window: Page, workspaceId: string): Promise<void> {
+  expect((await getDesktopState(window)).runtimeByWorkspace[workspaceId]).toBeUndefined();
+}
+
+async function expectLoadedWithModels(window: Page, workspaceId: string): Promise<void> {
+  await pollState(window, (state) =>
+    (state.runtimeByWorkspace[workspaceId]?.models.length ?? 0) > 0 ? state : undefined,
+  );
+}
+
+function surfaceWorkspacePicker(window: Page, surface: "skills" | "extensions" | "settings") {
+  return window.getByTestId(`${surface}-surface`).getByLabel("Workspace", { exact: true });
+}
+
+test("selecting a thread in another workspace loads its runtime", async () => {
+  test.setTimeout(240_000);
+  const { harness, window, folders } = await launchFromSavedCatalog();
+  const { D } = folders;
+  try {
+    await expectNotLoaded(window, D.id);
+    await selectThread(window, D.id, D.threadTitle);
+    const state = await pollState(window, (next) => {
+      const runtime = next.runtimeByWorkspace[D.id];
+      return runtime &&
+        runtime.models.length > 0 &&
+        runtime.skills.some((skill) => skill.name === "d-skill")
+        ? next
+        : undefined;
+    });
+    expect(state.runtimeByWorkspace[D.id]).toBeDefined();
+    await expect(window.getByTestId("composer")).not.toContainText("Starting pi...");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("the settings, skills, extensions and new thread screens load the project they show", async () => {
+  test.setTimeout(240_000);
+  const { harness, window, folders } = await launchFromSavedCatalog();
+  const { E, F, G, H } = folders;
+  try {
+    await expectNotLoaded(window, E.id);
+    await openSkillsViaPalette(window);
+    await surfaceWorkspacePicker(window, "skills").selectOption({ label: E.name });
+    await expect(window.getByTestId("skills-list")).toContainText(/e[-\s]skill/i);
+    await expectLoadedWithModels(window, E.id);
+
+    await expectNotLoaded(window, H.id);
+    await openExtensionsViaPalette(window);
+    await surfaceWorkspacePicker(window, "extensions").selectOption({ label: H.name });
+    await expectLoadedWithModels(window, H.id);
+
+    await window.keyboard.press(desktopShortcut(","));
+    await expect(window.getByTestId("settings-surface")).toBeVisible();
+    await window.getByRole("button", { name: "General", exact: true }).click();
+    await window.getByRole("button", { name: "Per repo" }).click();
+    await window.getByRole("button", { name: "Models", exact: true }).click();
+    await expect(window.locator(".view-header__title")).toContainText("Models");
+    await expectNotLoaded(window, G.id);
+    await surfaceWorkspacePicker(window, "settings").selectOption({ label: G.name });
+    await expectLoadedWithModels(window, G.id);
+    await window.getByRole("button", { name: "Back to app", exact: true }).click();
+
+    await openNewThread(window);
+    await expectNotLoaded(window, F.id);
+    await window.getByTestId("new-thread-project-picker").click();
+    await window
+      .getByRole("menu", { name: "Project" })
+      .getByRole("menuitemradio", { name: basename(F.path) })
+      .click();
+    await expectLoadedWithModels(window, F.id);
+    await expect(window.getByTestId("new-thread-composer")).not.toContainText("Starting pi...");
+  } finally {
+    await harness.close();
   }
 });
