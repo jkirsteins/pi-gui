@@ -13,7 +13,7 @@ The loop, in order, every time you wake:
 5. Review feedback. `gh pr view --comments` and the review threads. Sort each new comment:
    - apply now: mechanical, unambiguous, inside the task's scope;
    - needs a decision: collect these and put them to the user as one question, never guess;
-   - out of scope: create a backlog task.
+   - out of scope: report it to the lead with `send_message_to_thread`, which offers it to the user.
      Reply on each comment with what you did.
 6. Ready. When checks are green, the branch is up to date and nothing is open, tell the user the pull request is ready to merge. Keep the scheduled wake-up, at a slower interval.
 

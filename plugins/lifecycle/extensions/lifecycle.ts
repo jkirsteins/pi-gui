@@ -808,6 +808,10 @@ function lifecycle(
       if (place.noOpenSpec) add("no-lifecycle");
       add(backlogPrompt);
     }
+    const parentSession = pi.getFlag(PARENT_FLAG);
+    const isChildThread = typeof parentSession === "string" && parentSession !== "";
+    if (ctx.hasUI && !isChildThread && mayAskUser(place.active, assignment))
+      add(place.hasBacklog ? "out-of-scope" : "out-of-scope-no-backlog");
     if (setupNotice) message = message ? `${setupNotice}\n\n${message}` : setupNotice;
     if (sections.length === 0) return;
     return {

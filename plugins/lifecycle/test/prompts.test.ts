@@ -658,6 +658,72 @@ test("the lead gives a reason when it takes an approved spec back to design", ()
   );
 });
 
+test("only threads that talk to the user get the out-of-scope instructions", async () => {
+  const withBacklog = read("out-of-scope.md");
+  const without = read("out-of-scope-no-backlog.md");
+  assert.equal(withBacklog.split("\n")[0], "# Out-of-scope findings");
+  assert.equal(without.split("\n")[0], "# Out-of-scope findings");
+  for (const word of [
+    "ask_user",
+    "one card per finding",
+    "File a backlog task",
+    "Start a new thread",
+    "task_create",
+    "start_thread",
+  ])
+    assert.ok(withBacklog.includes(word), `out-of-scope.md lacks ${word}`);
+  for (const word of [
+    "ask_user",
+    "one card per finding",
+    "Start a new thread",
+    "Not now",
+    "start_thread",
+  ])
+    assert.ok(without.includes(word), `out-of-scope-no-backlog.md lacks ${word}`);
+  assert.ok(!without.includes("File a backlog task"));
+
+  const { harness } = await import("./support/harness.ts");
+  const systemPrompt = async (
+    options: Parameters<typeof harness>[0],
+    backlog: boolean,
+    first = false,
+  ) => {
+    const h = harness(options);
+    if (backlog) {
+      mkdirSync(join(h.main, "backlog"), { recursive: true });
+      writeFileSync(join(h.main, "backlog", "config.yml"), "project_name: x\n");
+    }
+    if (first) await h.input();
+    return (await h.beforeAgentStart()).systemPrompt ?? "";
+  };
+  const has = (text: string) => text.split("\n").includes("# Out-of-scope findings");
+  const parent = { "pi-gui-parent-session": "parent" };
+  const a = await systemPrompt({ role: "lead", state: { stage: "discuss" } }, true);
+  const b = await systemPrompt({ role: "lead", state: { stage: "discuss" } }, false);
+  const c = await systemPrompt({ role: "none", inPrimary: true }, true);
+  const d = await systemPrompt({ role: "implementer", state: { stage: "build" } }, true);
+  const e = await systemPrompt(
+    { role: "none", flags: parent, state: { stage: "build" } },
+    true,
+    true,
+  );
+  const f = await systemPrompt({ role: "none", inPrimary: true, flags: parent }, true);
+  assert.ok(a.includes(withBacklog.trim()), "lead with a backlog");
+  assert.ok(b.includes(without.trim()), "lead without a backlog");
+  assert.ok(c.includes(withBacklog.trim()), "thread with no parent in the primary checkout");
+  assert.ok(!has(d), "implementer");
+  assert.ok(!has(e), "helper");
+  assert.ok(!has(f), "child in the primary checkout");
+});
+
+test("the babysitter reports out-of-scope comments to the lead", () => {
+  const text = read("babysitter.md");
+  const line = text.split("\n").find((l) => l.startsWith("   - out of scope:"));
+  assert.ok(line, "out-of-scope line");
+  assert.ok(line.includes("report it to the lead with `send_message_to_thread`"));
+  assert.ok(!text.includes("create a backlog task"));
+});
+
 test("the lead keeps the backlog in step with the task", async () => {
   const upkeep = read("lead-backlog.md");
   assert.equal(upkeep.split("\n")[0], "# Backlog upkeep");
@@ -665,7 +731,7 @@ test("the lead keeps the backlog in step with the task", async () => {
     "task_search",
     "backlog_task",
     "In Progress",
-    "ask the user when you find it",
+    "Out-of-scope findings",
     "Done",
     "finalSummary",
     "Duplicate of",
@@ -681,6 +747,7 @@ test("the lead keeps the backlog in step with the task", async () => {
     .find((line) => line.startsWith("- When the task ends as `closed`"));
   assert.ok(closedLine, "closed-ending line");
   assert.doesNotMatch(closedLine, /\bask\b/i);
+  assert.ok(!upkeep.includes("ask the user when you find it"));
 
   const lead = read("lead.md");
   assert.ok(!lead.includes("\n## Backlog\n"), "lead.md has no Backlog section");
