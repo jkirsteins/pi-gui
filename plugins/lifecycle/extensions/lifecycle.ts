@@ -1222,7 +1222,7 @@ function lifecycle(
     name: "set_stage",
     label: "Set stage",
     description:
-      "Move the task to another lifecycle stage. Runs that step's gate first and refuses when the gate fails. Only the task lead may call it.",
+      "Move the task to another lifecycle stage. Runs that step's gate first and refuses when the gate fails. Only the task lead may call it. Moving to done asks the user on a Done card, unless the user already approved it with a Merge option on the merge card.",
     parameters: {
       type: "object",
       properties: {
@@ -1256,7 +1256,7 @@ function lifecycle(
         summary: {
           type: "string",
           description:
-            'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the archive card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
+            'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the Done card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
         },
       },
       required: ["stage"],

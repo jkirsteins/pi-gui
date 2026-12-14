@@ -105,7 +105,9 @@ test("the lead's Done step leaves archiving to the app", () => {
   assert.doesNotMatch(done, /archive_child_threads/);
   assert.doesNotMatch(done, /worker threads/i);
   assert.doesNotMatch(done, /sidebar/i);
-  assert.match(done, /the app offers (the user )?to archive the task/i);
+  for (const phrase of ["Done card", "merge card", "Done and archive"])
+    assert.ok(done.includes(phrase), `Done step lacks ${phrase}`);
+  assert.match(done, /the app archives the task when your turn ends/i);
   assert.match(done, /do not ask (the user )?about archiving/i);
 });
 
@@ -306,13 +308,17 @@ test("the lead stops the babysitter before merging", () => {
   assert.ok(merge > stop, "the babysitter must be stopped before gh pr merge");
 });
 
-test("the lead picks one of three endings and moves to done without asking", async () => {
+test("the lead proposes how a task ends and the user approves it on the Done card", async () => {
   const lead = read("lead.md");
   assert.match(lead, /outcome: "completed"/);
   assert.match(lead, /outcome: "closed"/);
   assert.match(lead, /gh pr close/);
   assert.match(lead, /without asking/);
   assert.match(lead, /never to get past a failing gate/);
+  const ending = section(lead, "Ending without merging");
+  for (const phrase of ["only a proposal", "Done card", "merge card", "never treat the task as done"])
+    assert.ok(ending.includes(phrase), `Ending step lacks ${phrase}`);
+  assert.ok(!ending.includes("no card is shown"));
   const tools = new Map<string, { description: string; parameters: any }>();
   const fakePi = new Proxy(
     {
@@ -327,6 +333,7 @@ test("the lead picks one of three endings and moves to done without asking", asy
   assert.ok(setStage, "set_stage is registered");
   const props = setStage.parameters.properties;
   assert.deepEqual(props.outcome.enum, ["completed", "closed"]);
+  assert.match(setStage.description, /Done card/);
   for (const text of [
     section(lead, "Ending without merging"),
     section(lead, "Done"),
