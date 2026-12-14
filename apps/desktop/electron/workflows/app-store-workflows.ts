@@ -4,6 +4,7 @@ import type { HostUiResponse, SessionRef } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
 import { splitQuestionTitle } from "../../contracts/question-dialogs";
 import { isWorkflowQuestion } from "../../contracts/workflow-cards";
+import { nextMilestones, planShape } from "../../contracts/workflow-order";
 import {
   changePlan,
   type PlanChange,
@@ -405,9 +406,19 @@ export function createWorkflowOwner(
         });
       const nodes = changePlan(workflow.nodes, change);
       if (typeof nodes === "string") return Promise.resolve({ saved: false, reason: nodes });
+      const next = nextMilestones(workflow.nodes, nodes, workflow.milestones, change.milestones);
+      if (typeof next === "string") return Promise.resolve({ saved: false, reason: next });
+      if (planShape(nodes, next.milestones) !== change.shown)
+        return Promise.resolve({
+          saved: false,
+          reason: "The plan changed while the card was open.",
+        });
+      const { milestones: _old, ...rest } = workflow;
       return host
         .saveWorkflows(
-          host.workflows().map((entry) => (entry === workflow ? { ...entry, nodes } : entry)),
+          host
+            .workflows()
+            .map((entry) => (entry === workflow ? { ...rest, nodes, ...next } : entry)),
         )
         .then(() => ({ saved: true as const }));
     },

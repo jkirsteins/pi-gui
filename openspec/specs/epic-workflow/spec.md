@@ -109,7 +109,7 @@ When `propose_epic_plan` runs in a thread whose workspace is a worktree of a pro
 
 ### Requirement: The board groups subtasks into steps by dependency order
 
-The board SHALL group subtasks into numbered steps. A subtask SHALL be in Step 1 if it waits on nothing, else in the step after the latest step of what it waits on. Rows in a step SHALL be in ordinal order. A line SHALL join each step marker to the next. Each step header SHALL be a button with `aria-expanded` showing "Step <N>", "<K> of <M> done", a progress bar, and "after <IDs>" for blockers shared by 2+ waiting rows. A fully merged step SHALL show a check in its marker and start collapsed.
+The board SHALL group subtasks into numbered steps: Step 1 waits on nothing, any other subtask sits one step after the latest step it waits on. Rows SHALL go in ordinal order. A line SHALL join each step marker to the next. Each step header SHALL be an `aria-expanded` button with the milestone name (else "Step <N>"), "<K> of <M> done", a progress bar, and "after <IDs>" for blockers shared by 2+ waiting rows. The marker SHALL show N, or a check when fully merged, and then start collapsed.
 
 #### Scenario: Step, blocker and relation logic
 
@@ -390,6 +390,45 @@ pi-gui SHALL treat a thread as a workflow lead, for its cards, its notifications
 - **THEN** the thread shows a card that contains "Change the TASK-1 workflow?", "Add: TASK-1.4." and a table row with the cells "TASK-1.4" and "TASK-1.2"
 - **AND** after the user clicks confirm, the board shows a row for TASK-1.4, and the saved workflow has TASK-1.4 with title "Late", status waiting and waiting on TASK-1.2
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "the add card is shown and approved in the app"`
+
+### Requirement: The plan names each step as a milestone
+
+`propose_epic_plan` SHALL take `milestones`: one name per step, in step order. It SHALL refuse, with no card and nothing stored, a plan whose names are missing, empty, or not one per step, and the refusal SHALL list each step's subtask IDs. Its description SHALL say to name each milestone by its outcome, not by a step number or task IDs. The plan card SHALL list each name with its subtask IDs. Approved names SHALL be stored and survive a restart.
+
+#### Scenario: Milestone names that do not fit the steps are refused
+
+- **WHEN** the tool runs with a fake Backlog.md list where TASK-1 has the subtasks TASK-1.1 (Done), TASK-1.2 and TASK-1.3, a fake card, and the edge "TASK-1.3 waits on TASK-1.2", once each with: no `milestones`; `milestones` ["Base"]; `milestones` ["Base", " "]; and `milestones` ["Base", "Next", "Extra"]
+- **THEN** each reply contains "Step 1: TASK-1.1, TASK-1.2", "Step 2: TASK-1.3" and "No plan was stored", no card is shown, and nothing is stored
+- **AND** the tool's description contains "outcome", and the description of its `milestones` parameter contains "outcome" and "task IDs"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "milestone names that do not fit the steps are refused"`
+
+#### Scenario: Milestone names show on the plan card and the board, also after a restart
+
+- **WHEN** in the desktop app the epic TASK-1 has the subtasks TASK-1.1 (Done), TASK-1.2 and TASK-1.3, the scripted model calls `propose_epic_plan` with the edge "TASK-1.3 waits on TASK-1.2" and `milestones` ["Shared base", "Second layer"], and the user confirms the card
+- **THEN** the card "Run TASK-1 as a workflow?" contains "Shared base: TASK-1.1, TASK-1.2" and "Second layer: TASK-1.3"
+- **AND** the app state's workflow has `milestones` ["Shared base", "Second layer"]; the Step 1 toggle contains "Shared base" and not "Step 1"; the Step 2 toggle contains "Second layer" and not "Step 2"; the two `workflow-step-marker` elements read "1" and "2"
+- **AND** after the app is closed and launched again and the user selects the workflow thread, the Step 1 toggle contains "Shared base" and the Step 2 toggle contains "Second layer"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "milestone names show on the plan card and the board, also after a restart"`
+
+### Requirement: Plan changes keep milestone names on the right subtasks
+
+`update_epic_plan` SHALL take `milestones`, the full new list, checked against the steps after the change. A call with only `milestones` SHALL rename. Without new names, stored names SHALL be kept only if every step keeps the same subtasks; otherwise the change SHALL be refused with no card, saying to give milestones again and listing the new steps. The card SHALL list the names to be saved. Saving SHALL check the names again.
+
+#### Scenario: Milestone names in plan changes
+
+- **WHEN** a workflow of TASK-1 is stored without milestone names, with TASK-1.1 merged, TASK-1.2 failed, TASK-1.3 waiting on TASK-1.2 and TASK-1.4 waiting on TASK-1.2; and `update_epic_plan` is called in its thread, the user confirming every card, in this order: (1) with only `milestones` ["Base", "Features"]; (2) with `satisfied` TASK-1.2; (3) with `drop` TASK-1.4; (4) with the edges "TASK-1.3 waits on TASK-1.2" and "TASK-1.4 waits on TASK-1.3" and `milestones` ["Base", "Features"]; (5) with the same edges and `milestones` ["Base", "Core", "Extras"]
+- **THEN** call 1's card contains "Base: TASK-1.1, TASK-1.2" and "Features: TASK-1.3, TASK-1.4", and afterwards the saved workflow has `milestones` ["Base", "Features"] and the same nodes as before
+- **AND** after call 2 the saved workflow has TASK-1.2 merged and still has `milestones` ["Base", "Features"]
+- **AND** call 3's reply contains "give milestones again" and "Step 2: TASK-1.3"; call 4's reply contains "Step 3: TASK-1.4"; neither shows a card, and neither changes the saved workflow
+- **AND** after call 5 the saved workflow has `milestones` ["Base", "Core", "Extras"] and TASK-1.4 waits on TASK-1.3
+- **AND** a change with `drop` TASK-1.4, no milestones and `seen` matching the saved statuses, saved directly through the workflow owner's `changeWorkflow`, returns `saved` false with a reason that contains "give milestones again", and the saved workflow does not change
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "milestone names in plan changes"`
+
+#### Scenario: A step without a milestone name falls back to its number
+
+- **WHEN** `milestoneName` gets the names ["Base", "Features"] with the step indexes 0 and 1, and no names with the step index 1
+- **THEN** it returns "Base", "Features" and "Step 2"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-order.spec.ts -g "a step without a milestone name falls back to its number"`
 
 ### Requirement: Merged rows fold inside an open step
 
