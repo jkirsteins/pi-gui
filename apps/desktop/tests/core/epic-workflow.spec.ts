@@ -353,7 +353,12 @@ test("the plan card makes the thread a workflow thread", async () => {
       "TASK-1.3",
       "TASK-1.2",
     ]);
-    await expect(card.getByRole("listitem")).toHaveText(["TASK-1.2: Second", "TASK-1.3: Third"]);
+    await expect(card.getByRole("listitem")).toHaveText([
+      "Shared base: TASK-1.1, TASK-1.2",
+      "Second layer: TASK-1.3",
+      "TASK-1.2: Second",
+      "TASK-1.3: Third",
+    ]);
     await expect(card).toContainText("Done already: TASK-1.1.");
     await card.getByTestId("extension-dialog-confirm").click();
 
@@ -776,6 +781,8 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
     await expect(card).toContainText("Run TASK-1 as a workflow?");
     await expect(card.locator("tbody tr")).toHaveCount(2);
     await expect(card.getByRole("listitem")).toHaveText([
+      "Shared base: TASK-1.1, TASK-1.2",
+      "Second layer: TASK-1.3",
       `TASK-1.2: ${primaryTitle}`,
       "TASK-1.3: Third",
     ]);
