@@ -1084,6 +1084,8 @@ app
       app.dock?.setIcon(appIcon);
     }
 
+    let startupRefreshHeld = false;
+    let releaseStartupRefresh: (() => void) | undefined;
     let generateThreadTitleOverride:
       | ((
           workspace: WorkspaceRef,
@@ -1257,6 +1259,15 @@ app
           claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
       },
       ...(appTestMode ? {} : { turnLoadSampleMs: 5000 }),
+      ...(appTestMode && process.env.PI_APP_TEST_HOLD_STARTUP_REFRESH === "1"
+        ? {
+            holdStartupRefresh: () =>
+              new Promise<void>((resolve) => {
+                releaseStartupRefresh = resolve;
+                startupRefreshHeld = true;
+              }),
+          }
+        : {}),
       generateThreadTitleOverride: async (workspace, options) =>
         generateThreadTitleOverride?.(workspace, options),
       pickWorkspaceIconOverride: async (workspace, options) =>
@@ -1361,6 +1372,10 @@ app
     if (appTestMode) {
       Object.assign(globalThis, {
         __PI_APP_TEST_HOOKS: {
+          startupRefreshHeld: () => startupRefreshHeld,
+          releaseStartupRefresh: () => releaseStartupRefresh?.(),
+          pendingAutoTitleCount: () => store.pendingAutoTitleCountForTest(),
+          extensionFlagSessionCount: () => store.extensionFlagSessionCountForTest(),
           mcpServers: () => sharedMcp.copies(),
           expireIdleMcpServers: () => sharedMcp.expireIdle(),
           mcpHub: () => sharedMcp.hubInfo(),
