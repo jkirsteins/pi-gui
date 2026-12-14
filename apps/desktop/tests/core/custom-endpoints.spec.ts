@@ -153,19 +153,17 @@ test("settings lets the user add, edit, and delete an OpenAI-compatible custom e
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeWorkspace("custom-endpoints-add-workspace");
-  const otherWorkspacePath = await makeWorkspace("custom-endpoints-other-workspace");
   await seedAgentDir(agentDir, { enabledModels: [] });
 
   const harness = await launchDesktop(userDataDir, {
     agentDir,
-    initialWorkspaces: [workspacePath, otherWorkspacePath],
+    initialWorkspaces: [workspacePath],
     scrubProviderEnv: true,
     testMode: "background",
   });
 
   try {
     const window = await harness.firstWindow();
-    const otherWorkspace = await waitForWorkspaceByPath(window, otherWorkspacePath);
     await openProvidersSettings(window);
 
     const customEndpoints = window.locator(".settings-section", {
@@ -200,17 +198,6 @@ test("settings lets the user add, edit, and delete an OpenAI-compatible custom e
       piGuiCustomEndpoint: true,
       models: [{ id: "llama3.1" }],
     });
-    await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        return (
-          state.runtimeByWorkspace[otherWorkspace.id]?.providers.some(
-            (provider) => provider.id === "ollama-local",
-          ) ?? false
-        );
-      })
-      .toBe(true);
-
     // Edit flow: change base URL.
     await entryRow.getByRole("button", { name: "Edit", exact: true }).click();
     const editDialog = window.getByTestId("custom-endpoint-dialog");
@@ -235,16 +222,74 @@ test("settings lets the user add, edit, and delete an OpenAI-compatible custom e
     const afterDelete = await readModelsJson(agentDir);
     const afterDeleteProviders = (afterDelete.providers as Record<string, unknown>) ?? {};
     expect(afterDeleteProviders["ollama-local"]).toBeUndefined();
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a custom endpoint reaches a project opened later", async () => {
+  test.setTimeout(90_000);
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  const workspaceA = await makeWorkspace("custom-endpoints-later-a");
+  const workspaceB = await makeWorkspace("custom-endpoints-later-b");
+  await seedAgentDir(agentDir, { enabledModels: [] });
+
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspaceA, workspaceB],
+    scrubProviderEnv: true,
+    testMode: "background",
+  });
+
+  const providerIds = async (workspaceId: string) =>
+    (await getDesktopState(window)).runtimeByWorkspace[workspaceId]?.providers.map(
+      (provider) => provider.id,
+    );
+  let window!: Page;
+
+  try {
+    window = await harness.firstWindow();
+    const workspaceBRecord = await waitForWorkspaceByPath(window, workspaceB);
+    const workspaceARecord = await waitForWorkspaceByPath(window, workspaceA);
+    await expect.poll(() => providerIds(workspaceARecord.id)).toBeDefined();
+    await openProvidersSettings(window);
+
+    const customEndpoints = window.locator(".settings-section", {
+      has: window.locator(".settings-section__title", { hasText: "Custom endpoints" }),
+    });
+    await customEndpoints.getByRole("button", { name: "Add endpoint", exact: true }).click();
+    const dialog = window.getByTestId("custom-endpoint-dialog");
+    await dialog.getByLabel("Provider ID").fill("ollama-local");
+    await dialog.getByLabel("Base URL").fill("http://localhost:11434/v1");
+    await dialog.getByLabel("Add model ID manually").fill("llama3.1");
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await dialog.getByRole("button", { name: "Add endpoint", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => providerIds(workspaceARecord.id)).toContain("ollama-local");
+    expect((await getDesktopState(window)).runtimeByWorkspace[workspaceBRecord.id]).toBeUndefined();
+
+    await window.evaluate(
+      (id) => globalThis.window.piApp!.selectWorkspace(id),
+      workspaceBRecord.id,
+    );
+    await expect.poll(() => providerIds(workspaceBRecord.id)).toContain("ollama-local");
+
+    await window.evaluate(
+      (id) => globalThis.window.piApp!.selectWorkspace(id),
+      workspaceARecord.id,
+    );
     await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        return (
-          state.runtimeByWorkspace[otherWorkspace.id]?.providers.some(
-            (provider) => provider.id === "ollama-local",
-          ) ?? false
-        );
-      })
-      .toBe(false);
+      .poll(async () => (await getDesktopState(window)).selectedWorkspaceId)
+      .toBe(workspaceARecord.id);
+    await openProvidersSettings(window);
+    const entryRow = customEndpoints.locator(".settings-row", {
+      has: window.locator(".settings-row__title", { hasText: /^ollama-local$/ }),
+    });
+    await entryRow.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(customEndpoints).toContainText("No custom endpoints yet.");
+    await expect.poll(() => providerIds(workspaceARecord.id)).not.toContain("ollama-local");
+    await expect.poll(() => providerIds(workspaceBRecord.id)).not.toContain("ollama-local");
   } finally {
     await harness.close();
   }

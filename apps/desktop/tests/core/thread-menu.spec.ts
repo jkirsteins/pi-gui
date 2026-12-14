@@ -74,7 +74,10 @@ test("right-click thread menu supports rename, archive/restore, mark read, and c
     "utf8",
   );
 
-  const harness = await launchDesktop(userDataDir, { testMode: "background" });
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
   try {
     const window = await harness.firstWindow();
     let row = window.locator(".session-row", { hasText: targetTitle }).first();
