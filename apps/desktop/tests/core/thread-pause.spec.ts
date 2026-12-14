@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -33,6 +34,7 @@ process.env.PI_APP_TEST_MODE ??= "background";
 const RESUMED = "Resumed after a pause.";
 const CUT = "Paused: the current step was stopped before it finished.";
 const PAUSING = "Pausing - finishing current step";
+const INTERRUPTED = "Interrupted: the pi runtime stopped unexpectedly";
 
 type Reply = ScriptedReply | Promise<ScriptedReply>;
 type Script = (request: ScriptedChatRequest) => Reply | undefined;
@@ -634,6 +636,104 @@ test("messages to a paused tree wait in the queue and arrive once on Resume", as
       expect(countOf(request, "user note 1")).toBeLessThan(2);
   } finally {
     for (const hold of Object.values(holds)) hold.resolve();
+    await rig.close();
+  }
+});
+
+const C3_BRIEF = "CHILD: C3 work";
+
+test("a crash during a pause keeps the queue and Resume delivers it once", async () => {
+  test.setTimeout(180_000);
+  const hold = deferred();
+  const files = { started: "", go: "" };
+  const rig = await startRig({
+    fixture: true,
+    reply: (request) => {
+      const first = firstUser(request);
+      const last = lastUser(request);
+      if (first === "Ask A") {
+        if (last === CUT) return { text: "A resumed" };
+        if (last === "Ask A" && toolResults(request) === 0) {
+          return { tool: "create_child_thread", args: { prompt: C3_BRIEF } };
+        }
+        if (last === "Ask A") {
+          return { tool: "crash_on_signal", args: { started: files.started, go: files.go } };
+        }
+        return { text: "A ok" };
+      }
+      if (first === C3_BRIEF) {
+        if (last === C3_BRIEF) return heldTool(hold.promise);
+        if (last === RESUMED) return { text: "C resumed" };
+        return { text: "C ok" };
+      }
+      return undefined;
+    },
+  });
+  files.started = join(rig.fixtureDir, "started");
+  files.go = join(rig.fixtureDir, "go");
+  try {
+    const a = await newThread(rig, "Thread A");
+    const b = await newThread(rig, "Thread B");
+    await userSend(rig, a, "Ask A");
+    await expect
+      .poll(() => existsSync(files.started) && requestsOf(rig, C3_BRIEF).length > 0)
+      .toBe(true);
+    const c = await childOf(rig, a, C3_BRIEF);
+
+    await select(rig, a);
+    await rig.window.getByTestId("thread-pause-button").click();
+    await expandAll(rig);
+    hold.resolve();
+    await expect(row(rig, c)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    await expect(row(rig, a)).toHaveAttribute("data-sidebar-indicator", "pausing");
+
+    const sent = await tool(rig, "send_message_to_thread", b, {
+      thread_id: threadId(c),
+      message: "queued C 5",
+    });
+    expect(sent.details?.status).toBe("queued");
+    await userSend(rig, a, "queued 9");
+    await expectQueued(rig, a, "queued 9");
+
+    await writeFile(files.go, "");
+    await expect(row(rig, a)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    await expect(row(rig, c)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    await expectQueued(rig, a, "queued 9");
+    await expectQueued(rig, c, "queued C 5");
+    expect((await getDesktopState(rig.window)).composerDraft).not.toContain("queued");
+    await select(rig, c);
+    expect((await getDesktopState(rig.window)).composerDraft).not.toContain("queued");
+
+    await select(rig, a);
+    await rig.window.getByTestId("thread-resume").click();
+    await expect.poll(() => requestsOf(rig, "Ask A").some((r) => lastUser(r) === CUT)).toBe(true);
+    const resumedA = requestsOf(rig, "Ask A").find((r) => lastUser(r) === CUT)!;
+    expect(countOf(resumedA, INTERRUPTED)).toBe(1);
+    expect(countOf(resumedA, CUT)).toBe(1);
+    await expect
+      .poll(() => requestsOf(rig, "Ask A").some((r) => countOf(r, "queued 9") === 1))
+      .toBe(true);
+    for (const request of requestsOf(rig, "Ask A")) {
+      expect(countOf(request, "queued 9")).toBeLessThan(2);
+    }
+
+    await expect
+      .poll(() => requestsOf(rig, C3_BRIEF).some((r) => lastUser(r) === RESUMED))
+      .toBe(true);
+    await expect
+      .poll(() => requestsOf(rig, C3_BRIEF).some((r) => countOf(r, "queued C 5") === 1))
+      .toBe(true);
+    for (const request of requestsOf(rig, C3_BRIEF)) {
+      expect(countOf(request, INTERRUPTED)).toBe(0);
+      expect(countOf(request, "queued C 5")).toBeLessThan(2);
+      expect(countOf(request, RESUMED)).toBeLessThan(2);
+    }
+    const lastC = requestsOf(rig, C3_BRIEF).at(-1)!;
+    const users = userMessages(lastC);
+    expect(users.indexOf(RESUMED)).toBeLessThan(users.indexOf("queued C 5"));
+  } finally {
+    hold.resolve();
+    await writeFile(files.go, "").catch(() => undefined);
     await rig.close();
   }
 });

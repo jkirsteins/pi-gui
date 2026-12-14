@@ -125,7 +125,10 @@ export class ThreadPauseOwner {
     if (!tree) return undefined;
     const isRoot = sessionKey(tree.root) === sessionKey(ref);
     if (!isRoot && !tree.threads.has(sessionKey(ref))) return undefined;
-    const state = this.isTreeRunning(tree) ? "pausing" : "paused";
+    // The top-level thread is pausing while any thread of its tree runs; another thread is
+    // paused as soon as its own run has ended.
+    const running = isRoot ? this.isTreeRunning(tree) : this.host.isRunning(ref);
+    const state = running ? "pausing" : "paused";
     return isRoot ? { state } : { state, root: tree.root };
   }
 
@@ -230,15 +233,12 @@ export class ThreadPauseOwner {
     this.host.changed();
   }
 
-  /** Runtime processes ended: their threads stay in the tree, cut off, and need their queue again. */
+  /** Runtime processes ended: their threads stay in the tree as they were, and need their queue again. */
   processLost(refs: readonly ThreadRef[]): void {
     for (const ref of refs) {
-      const tree = this.treeOf(ref);
-      if (!tree) continue;
+      if (!this.treeOf(ref)) continue;
       const key = sessionKey(ref);
       if (this.host.queueOf(ref).length > 0) this.unhanded.add(key);
-      const listed = tree.threads.get(key);
-      if (listed) listed.cut = true;
     }
     this.host.changed();
   }
