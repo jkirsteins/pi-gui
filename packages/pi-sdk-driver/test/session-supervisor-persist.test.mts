@@ -11,11 +11,14 @@ import { SessionSupervisor } from "../dist/session-supervisor.js";
 
 function makeCountingCatalog() {
   const calls: string[] = [];
+  const entries: Array<{ title: string; provider?: string }> = [];
   return {
     calls,
+    entries,
     sessions: {
-      upsertSession: async (entry: { title: string }) => {
+      upsertSession: async (entry: { title: string; provider?: string }) => {
         calls.push(entry.title);
+        entries.push(entry);
       },
     },
     setSessionFile: async () => undefined,
@@ -56,7 +59,7 @@ function makeRecord() {
   return { record, emitted };
 }
 
-async function drive(event: unknown) {
+async function drive(event: unknown, config?: { provider: string; modelId: string }) {
   const catalog = makeCountingCatalog();
   const supervisor = new SessionSupervisor({
     catalogStorage: catalog as never,
@@ -64,9 +67,10 @@ async function drive(event: unknown) {
     handleAgentEvent: (record: unknown, event: unknown) => void;
   };
   const { record, emitted } = makeRecord();
+  if (config) (record as { config?: unknown }).config = config;
   supervisor.handleAgentEvent(record, event);
   await record.eventQueue;
-  return { catalogWrites: catalog.calls.length, emitted };
+  return { catalogWrites: catalog.calls.length, emitted, entries: catalog.entries };
 }
 
 const assistantDelta = {
@@ -97,4 +101,18 @@ await test("a discrete agent event still writes the catalog", async () => {
 
   assert.ok(emitted.length > 0, "expected the discrete event to emit");
   assert.equal(catalogWrites, 1);
+});
+
+await test("a saved live thread keeps its provider", async () => {
+  const event = {
+    type: "message_end",
+    message: { role: "assistant", content: [{ type: "text", text: "done" }] },
+  };
+  const withModel = await drive(event, { provider: "openai", modelId: "gpt-5" });
+  const withoutModel = await drive(event);
+
+  assert.equal(withModel.entries.length, 1);
+  assert.equal(withoutModel.entries.length, 1);
+  assert.equal(withModel.entries[0]?.provider, "openai");
+  assert.ok(!("provider" in withoutModel.entries[0]!));
 });

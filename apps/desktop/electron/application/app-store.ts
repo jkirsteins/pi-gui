@@ -388,6 +388,8 @@ export class DesktopAppStore {
     Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn"> | undefined;
   private readonly taskWorkbenchTemplatesBySession = new Map<string, TaskWorkbenchTemplate>();
   private readonly runtimeByWorkspace = new Map<string, RuntimeSnapshot>();
+  /** Raised by every change to all workspaces' runtimes, so a first load in flight reloads. */
+  private runtimeGeneration = 0;
   private readonly extensionCommandCompatibilityByWorkspace = new Map<
     string,
     Map<string, ExtensionCommandCompatibilityRecord>
@@ -774,10 +776,6 @@ export class DesktopAppStore {
       worktreeManager: this.worktreeManager,
       worktreeRoot: this.worktreeRoot,
       isAppWorktreePath: this.isAppWorktreePath,
-      setRuntimeSnapshot: (workspaceId, snapshot) => {
-        this.runtimeByWorkspace.set(workspaceId, snapshot);
-      },
-      refreshRuntime: (workspaceRef) => this.driver.runtimeSupervisor.refreshRuntime(workspaceRef),
       initialize: () => this.initialize(),
       workspaceState: () => ({
         selectedWorkspaceId: this.state.selectedWorkspaceId,
@@ -1595,10 +1593,6 @@ export class DesktopAppStore {
     return this.emit();
   }
 
-  async syncCurrentWorkspace(): Promise<DesktopAppState> {
-    return this.workspaceOwner.syncCurrentWorkspace();
-  }
-
   /* ── Worktree methods (delegated) ──────────────────────── */
 
   async createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState> {
@@ -2309,6 +2303,15 @@ export class DesktopAppStore {
 
   /* ── Runtime / model / provider settings ───────────────── */
 
+  async loadWorkspaceRuntime(workspaceId: string): Promise<void> {
+    await this.initialize();
+    await this.ensureRuntimeLoaded(workspaceId);
+    if (!this.runtimeByWorkspace.has(workspaceId)) return;
+    const runtimeByWorkspace = await this.serializeRuntimeStateForCurrentWorkspaces();
+    this.state = { ...this.state, runtimeByWorkspace, revision: this.state.revision + 1 };
+    this.emit();
+  }
+
   async refreshRuntime(workspaceId?: string): Promise<DesktopAppState> {
     await this.initialize();
     const resolvedWorkspaceId = workspaceId || this.state.selectedWorkspaceId;
@@ -3015,28 +3018,24 @@ export class DesktopAppStore {
     updatedWorkspaceId: string,
     updatedSnapshot: RuntimeSnapshot,
   ): Promise<void> {
+    this.runtimeGeneration += 1;
     this.runtimeByWorkspace.set(updatedWorkspaceId, updatedSnapshot);
-    const workspacesToRefresh = this.state.workspaces.filter(
-      (workspace) => workspace.id !== updatedWorkspaceId,
-    );
+    const workspacesToRefresh = [...this.runtimeByWorkspace.values()]
+      .map((runtime) => runtime.workspace)
+      .filter((workspace) => workspace.workspaceId !== updatedWorkspaceId);
     const snapshots = await Promise.allSettled(
-      workspacesToRefresh.map(async (workspace) => {
-        const runtime = await this.driver.runtimeSupervisor.refreshRuntime({
-          workspaceId: workspace.id,
-          path: workspace.path,
-          displayName: workspace.name,
-        });
-        return [workspace, runtime] as const;
-      }),
+      workspacesToRefresh.map((workspace) =>
+        this.driver.runtimeSupervisor.refreshRuntime(workspace),
+      ),
     );
     snapshots.forEach((result, index) => {
-      const workspace = workspacesToRefresh[index];
+      const workspace = workspacesToRefresh[index]!;
       if (result.status === "fulfilled") {
-        this.runtimeByWorkspace.set(result.value[0].id, result.value[1]);
+        this.runtimeByWorkspace.set(workspace.workspaceId, result.value);
         return;
       }
       console.warn(
-        `[pi-gui] Failed to refresh runtime for ${workspace?.path ?? "unknown workspace"} after custom provider update: ${
+        `[pi-gui] Failed to refresh runtime for ${workspace.path} after custom provider update: ${
           result.reason instanceof Error ? result.reason.message : String(result.reason)
         }`,
       );
@@ -3228,12 +3227,16 @@ export class DesktopAppStore {
           pinned: false,
         });
       }
-      // An unavailable folder is reported at once; only the scan waits for the runtime.
+      // An unavailable folder is reported at once. Only folders given at launch are scanned;
+      // the saved catalog is the thread list for the rest.
+      const givenAtLaunch = new Set(initialWorkspacePaths);
       this.startupSyncTargets = [];
       for (const [workspacePath, displayName] of workspacesToSync) {
         const unavailable = await this.unavailableStartupWorkspace(workspacePath);
         if (unavailable) startupDiagnostics.push(unavailable);
-        else this.startupSyncTargets.push([workspacePath, displayName]);
+        else if (givenAtLaunch.has(workspacePath)) {
+          this.startupSyncTargets.push([workspacePath, displayName]);
+        }
       }
       this.startupSelection = {
         workspaceId: persisted.selectedWorkspaceId,
@@ -3609,26 +3612,6 @@ export class DesktopAppStore {
       ) {
         await this.ensureRuntimeLoaded(selectedWorkspaceId, workspacesSnapshot.workspaces);
       }
-      const secondaryWorkspacesToLoad = workspacesSnapshot.workspaces
-        .filter(() => loadRuntimes)
-        .filter((workspace) => workspace.workspaceId !== selectedWorkspaceId)
-        .filter((workspace) => !this.runtimeByWorkspace.has(workspace.workspaceId));
-      const secondaryRuntimeLoads = await Promise.allSettled(
-        secondaryWorkspacesToLoad.map((workspace) =>
-          this.ensureRuntimeLoaded(workspace.workspaceId, workspacesSnapshot.workspaces),
-        ),
-      );
-      secondaryRuntimeLoads.forEach((result, index) => {
-        if (result.status === "fulfilled") {
-          return;
-        }
-        const failedWorkspace = secondaryWorkspacesToLoad[index];
-        console.warn(
-          `[pi-gui] Failed to preload runtime for ${failedWorkspace?.path ?? "unknown workspace"}: ${
-            result.reason instanceof Error ? result.reason.message : String(result.reason)
-          }`,
-        );
-      });
       for (const runtime of this.runtimeByWorkspace.values()) {
         pruneCompatibilityForRuntimeSnapshot(
           this.extensionCommandCompatibilityByWorkspace,
@@ -3932,7 +3915,7 @@ export class DesktopAppStore {
     this.publishSelectedTranscriptFor(sessionRef);
   }
 
-  /* ── CLI ↔ GUI reconcile (startup / workspace switch / window focus) ─────── */
+  /* ── Window focus: settings edits and the selected transcript ─────── */
 
   /**
    * Reconcile the active workspace against pi's on-disk state when the window
@@ -3962,12 +3945,6 @@ export class DesktopAppStore {
   }
 
   private async reconcileWorkspaceFromDisk(workspaceId: string): Promise<void> {
-    // Re-scan the pi session dir into the catalog so a CLI-created session appears.
-    // We deliberately do NOT call reloadOpenSessions here: reloadSession
-    // resets a session's live extension UI (dropping pending dialogs, including
-    // ones shared across windows). The catalog resync updates the session list,
-    // and the selected session's transcript is refreshed non-destructively below.
-    await this.driver.reconcileWorkspace(workspaceId);
     // An out-of-band file replacement can change the schema version, so drop
     // cached schema info for this workspace; it is re-read on the next publish.
     this.invalidateSessionSchemaInfoForWorkspace(workspaceId);
@@ -4132,11 +4109,13 @@ export class DesktopAppStore {
       return;
     }
 
-    const snapshot = await this.driver.runtimeSupervisor.getRuntimeSnapshot({
-      workspaceId: ws.workspaceId,
-      path: ws.path,
-      displayName: ws.displayName,
-    });
+    const ref = { workspaceId: ws.workspaceId, path: ws.path, displayName: ws.displayName };
+    let generation = this.runtimeGeneration;
+    let snapshot = await this.driver.runtimeSupervisor.getRuntimeSnapshot(ref);
+    while (generation !== this.runtimeGeneration) {
+      generation = this.runtimeGeneration;
+      snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ref);
+    }
     this.runtimeByWorkspace.set(workspaceId, snapshot);
     // Seed the settings-file baseline so an external edit made before the first
     // focus is still detected as changed rather than swallowed by that first check.

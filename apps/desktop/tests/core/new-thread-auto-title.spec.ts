@@ -321,7 +321,10 @@ test("reopen heals a stale placeholder catalog title after auto-title finished",
   );
   await writeFile(catalogsPath, `${JSON.stringify(catalogs, null, 2)}\n`, "utf8");
 
-  const secondRun = await launchDesktop(userDataDir, { testMode: "background" });
+  const secondRun = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
   try {
     const window = await secondRun.firstWindow();
     await waitForWorkspaceByPath(window, workspacePath);

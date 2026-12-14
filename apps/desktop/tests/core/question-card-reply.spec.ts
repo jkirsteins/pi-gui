@@ -10,7 +10,6 @@ import {
   makeWorkspace,
   type DesktopHarness,
 } from "../helpers/electron-app";
-import { createSessionFileBeside, sessionFilePathFromCatalog } from "../helpers/session-file";
 import { installRuntimeFixtureExtension } from "../helpers/runtime-process-fixture";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import {
@@ -119,39 +118,6 @@ async function replyGreen(rig: Rig): Promise<void> {
   expect(messages.at(-2)?.role).toBe("tool");
   expect(messages.at(-1)).toMatchObject({ role: "user", content: "green please" });
 }
-
-test("a thread waiting on a question stays running when the window regains focus", async () => {
-  test.setTimeout(120_000);
-  const rig = await setUp();
-  try {
-    const { harness, window } = rig;
-    await openCard(rig);
-    const state = await getDesktopState(window);
-    const askingFile = await sessionFilePathFromCatalog(rig.userDataDir, {
-      workspaceId: state.selectedWorkspaceId,
-      sessionId: state.selectedSessionId,
-    });
-    await createSessionFileBeside(askingFile, "cli-created-session.jsonl", [
-      { role: "user", text: "hello from the pi CLI" },
-    ]);
-    await harness.electronApp.evaluate(({ BrowserWindow }) => {
-      for (const win of BrowserWindow.getAllWindows()) win.emit("focus");
-    });
-    // The focus sync is the only thing that lists the file written outside the app.
-    await expect
-      .poll(async () => {
-        const next = await getDesktopState(window);
-        return next.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)?.sessions
-          .length;
-      })
-      .toBe(2);
-    expect(await selectedThreadStatus(window)).toBe("running");
-    await expect(window.locator("[data-question-card]")).toContainText("or type a reply below");
-    await replyGreen(rig);
-  } finally {
-    await tearDown(rig);
-  }
-});
 
 test("a reply answers the question when the app shows the thread idle", async () => {
   test.setTimeout(120_000);
