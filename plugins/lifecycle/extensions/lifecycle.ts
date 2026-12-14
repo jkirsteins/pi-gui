@@ -134,6 +134,7 @@ const ROLE_ENTRY = "lifecycle-role";
 const PARENT_FLAG = "pi-gui-parent-session";
 const TASK_KIND_FLAG = "pi-gui-task-kind";
 const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
+const THREAD_MESSAGE_TYPE = "pi-gui.thread-message";
 
 interface Place {
   checkout: Checkout;
@@ -712,6 +713,10 @@ function lifecycle(
   pi.on("before_agent_start", async (event, ctx) => {
     place ??= await locate(ctx);
     if (!place) return;
+    // pi raises no input event for a run that starts on a thread message.
+    if (event.messageType === "custom" && event.message.customType === THREAD_MESSAGE_TYPE) {
+      await assignRole(ctx, place, firstUserText(ctx) ?? customMessageText(event.message.content));
+    }
     const sections: string[] = [];
     const files: string[] = [];
     const add = (name: string) => {
@@ -1841,6 +1846,14 @@ export function createLifecycle(root: string, options: LifecycleOptions = {}) {
   const base = options.setupExec ?? nodeExec;
   const exec = options.tools ? withTools(base, options.tools) : base;
   return (pi: ExtensionAPI) => lifecycle(pi, loadAssets(root), exec, options.tools);
+}
+
+function customMessageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => (part?.type === "text" && typeof part.text === "string" ? part.text : ""))
+    .join("");
 }
 
 // The root comes from the file's own location, so this works when pi loads the plugin as a package.
