@@ -22,6 +22,7 @@ import {
   writeProjectExtension,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 import { existsSync } from "node:fs";
 import { readOptionalLog } from "../helpers/notification-events";
 import { setSessionVisibilityOverride } from "../helpers/session-event-test-helpers";
@@ -296,7 +297,7 @@ async function approveWorkflow(window: Page): Promise<SessionRef> {
   await composer.press("Enter");
   const card = window.locator("[data-question-card]");
   await expect(card).toContainText("Run TASK-1 as a workflow?");
-  await card.getByTestId("extension-dialog-confirm").click();
+  await answerCard(window, "Confirm", undefined, card);
   await expect(window.getByTestId("workflow-board")).toBeVisible();
   const workflow = (await getDesktopState(window)).workflows[0]!;
   return { workspaceId: workflow.workspaceId, sessionId: workflow.sessionId };
@@ -360,7 +361,7 @@ test("the plan card makes the thread a workflow thread", async () => {
       "TASK-1.3: Third",
     ]);
     await expect(card).toContainText("Done already: TASK-1.1.");
-    await card.getByTestId("extension-dialog-confirm").click();
+    await answerCard(s.window, "Confirm", undefined, card);
 
     const badges = s.window.locator(".session-row__workflow");
     await expect(badges).toHaveCount(1);
@@ -393,7 +394,7 @@ test("the add card is shown and approved in the app", async () => {
     await expect(card.locator("tbody tr").filter({ hasText: "TASK-1.4" }).locator("td")).toHaveText(
       ["TASK-1.4", "TASK-1.2"],
     );
-    await card.getByTestId("extension-dialog-confirm").click();
+    await answerCard(s.window, "Confirm", undefined, card);
     await expect(row(s.window, "TASK-1.4")).toBeVisible();
     await expect
       .poll(async () =>
@@ -506,7 +507,7 @@ test("milestone names show on the plan card and the board, also after a restart"
     await expect(card).toContainText("Run TASK-1 as a workflow?");
     await expect(card).toContainText("Shared base: TASK-1.1, TASK-1.2");
     await expect(card).toContainText("Second layer: TASK-1.3");
-    await card.getByTestId("extension-dialog-confirm").click();
+    await answerCard(s.window, "Confirm", undefined, card);
     await expect(s.window.getByTestId("workflow-board")).toBeVisible();
     const workflow = (await getDesktopState(s.window)).workflows[0]!;
     expect(workflow.milestones).toEqual(["Shared base", "Second layer"]);
@@ -785,7 +786,7 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
       `TASK-1.2: ${primaryTitle}`,
       "TASK-1.3: Third",
     ]);
-    await card.getByTestId("extension-dialog-confirm").click();
+    await answerCard(s.window, "Confirm", undefined, card);
     await expect(s.window.getByRole("heading", { name: "Workflow: TASK-1" })).toBeVisible();
     await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
     const state = await getDesktopState(s.window);
@@ -917,13 +918,13 @@ test("a lead's cards are answered in the workflow thread", async () => {
     await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
     await expect(card).toContainText("Approve design: A");
     await expect(s.window.getByRole("dialog")).toHaveCount(0);
-    await card.getByTestId("extension-dialog-confirm").click();
+    await answerCard(s.window, "Confirm", undefined, card);
 
     await expect(card).toHaveCount(1);
     await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.3 Third");
     await expect(card).toContainText("Which store?");
     await expect(s.window.getByRole("dialog")).toHaveCount(0);
-    await card.getByRole("button", { name: "Disk", exact: true }).click();
+    await answerCard(s.window, "Disk", undefined, card);
 
     await expect(card).toHaveCount(0);
     const dialog = s.window.getByRole("dialog", { name: "Which region?" });
@@ -1035,7 +1036,7 @@ test("a lead thread shows no card and no waiting mark", async () => {
 
     const card = s.window.locator("[data-question-card]");
     await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
-    await card.getByTestId("extension-dialog-confirm").click();
+    await answerCard(s.window, "Confirm", undefined, card);
     const dialog = s.window.getByRole("dialog", { name: "Which region?" });
     await dialog.getByRole("textbox").fill("eu");
     await dialog.getByTestId("extension-dialog-submit").click();
@@ -1055,7 +1056,7 @@ async function startWorkflowFromSurface(window: Page): Promise<SessionRef> {
   const card = window.locator("[data-question-card]").filter({
     hasText: "Run TASK-1 as a workflow?",
   });
-  await card.getByTestId("extension-dialog-confirm").click();
+  await answerCard(window, "Confirm", undefined, card);
   await expect(window.getByTestId("workflow-board")).toBeVisible();
   const state = await getDesktopState(window);
   const workflow = state.workflows.find((entry) => entry.sessionId === state.selectedSessionId)!;
@@ -1317,7 +1318,7 @@ test("board summary and attention banner", async () => {
     await w.locator(`[data-session-id="${s.workflowRef.sessionId}"]`).click();
     const card = w.locator("[data-question-card]");
     await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
-    await card.getByRole("button", { name: "The first", exact: true }).click();
+    await answerCard(w, "The first", undefined, card);
 
     await finishLead(s, "TASK-1.2", "closed");
     await tickWorkflows(s.harness);

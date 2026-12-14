@@ -85,7 +85,11 @@ await test("a note reaches the extension before the answer", async (t) => {
   const first = await next(0);
   await driver.respondToHostUiRequest(ref, { requestId: first.requestId, value: "B", note: "why" });
   const second = await next(1);
-  await driver.respondToHostUiRequest(ref, { requestId: second.requestId, value: "A", note: "ignored" });
+  await driver.respondToHostUiRequest(ref, {
+    requestId: second.requestId,
+    value: "A",
+    note: "ignored",
+  });
   const third = await next(2);
   await driver.respondToHostUiRequest(ref, { requestId: third.requestId, confirmed: true });
   await command;

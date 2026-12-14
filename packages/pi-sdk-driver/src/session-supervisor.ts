@@ -2829,8 +2829,7 @@ export class SessionSupervisor {
     return {
       select: (title, options, opts) => {
         const onNote = (opts as { readonly onNote?: unknown } | undefined)?.onNote as
-          | ((note: string) => void)
-          | undefined;
+          ((note: string) => void) | undefined;
         return createDialogPromise(
           opts,
           undefined,

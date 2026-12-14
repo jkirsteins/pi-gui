@@ -10,6 +10,7 @@ import {
   waitForWorkspaceByPath,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 
 const PROVIDER_ID = "continuation-test";
 const MODEL_ID = "scripted";
@@ -130,7 +131,7 @@ test("keeps no-tool continuation replies separate and completes only after settl
       (await getSelectedTranscript(window))?.transcript.filter((item) => item.kind === "summary"),
     ).toHaveLength(0);
 
-    await confirmation.getByTestId("extension-dialog-confirm").click();
+    await answerCard(window, "Confirm", undefined, confirmation);
     await expect(confirmation).toHaveCount(0);
     const settlement = window.getByRole("region", { name: "Finish the run?" });
     await expect(settlement).toBeVisible();
@@ -140,7 +141,7 @@ test("keeps no-tool continuation replies separate and completes only after settl
       (await getSelectedTranscript(window))?.transcript.filter((item) => item.kind === "summary"),
     ).toHaveLength(0);
 
-    await settlement.getByTestId("extension-dialog-confirm").click();
+    await answerCard(window, "Confirm", undefined, settlement);
     await expect(settlement).toHaveCount(0);
     await expect(assistantRows).toHaveText(["First response", "Continued response"]);
     await expect(window.locator(".session-row--active")).toHaveAttribute(

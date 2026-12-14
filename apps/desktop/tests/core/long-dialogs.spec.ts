@@ -9,6 +9,7 @@ import {
   makeWorkspace,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
 type HostUiRequest = Extract<SessionDriverEvent, { type: "hostUiRequest" }>["request"];
@@ -73,7 +74,9 @@ test("a very long confirmation keeps its buttons and the message box on screen",
   });
   try {
     const card = window.locator("[data-question-card]");
-    await expectInsideWindow(window, card.getByTestId("extension-dialog-confirm"));
+    await expectInsideWindow(window, card.getByRole("checkbox", { name: "Confirm", exact: true }));
+    await expectInsideWindow(window, card.getByTestId("question-card-text"));
+    await expectInsideWindow(window, card.getByTestId("question-card-send"));
     await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
     await expectInsideWindow(window, window.getByTestId("composer"));
 
@@ -83,7 +86,7 @@ test("a very long confirmation keeps its buttons and the message box on screen",
     });
     await expect(body.getByText("Line 150 of the plan")).toBeInViewport();
 
-    await card.getByTestId("extension-dialog-confirm").click();
+    await answerCard(window, "Confirm", undefined, card);
     await expect(card).toHaveCount(0);
     await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
   } finally {
@@ -110,7 +113,9 @@ test("a very long tab keeps the tabs, buttons and message box on screen", async 
     await specsTab.click();
     await expectInsideWindow(window, card.getByRole("tab", { name: "Proposal" }));
     await expectInsideWindow(window, specsTab);
-    await expectInsideWindow(window, card.getByTestId("extension-dialog-confirm"));
+    await expectInsideWindow(window, card.getByRole("checkbox", { name: "Confirm", exact: true }));
+    await expectInsideWindow(window, card.getByTestId("question-card-text"));
+    await expectInsideWindow(window, card.getByTestId("question-card-send"));
     await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
     await expectInsideWindow(window, window.getByTestId("composer"));
 
@@ -121,7 +126,7 @@ test("a very long tab keeps the tabs, buttons and message box on screen", async 
     await expect(body.getByText("Spec line 300", { exact: true })).toBeInViewport();
     await expectInsideWindow(window, specsTab);
 
-    await card.getByTestId("extension-dialog-confirm").click();
+    await answerCard(window, "Confirm", undefined, card);
     await expect(card).toHaveCount(0);
     await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
   } finally {
@@ -143,11 +148,13 @@ test("a choice with many options keeps Dismiss and the message box on screen", a
     await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
     await expectInsideWindow(window, window.getByTestId("composer"));
 
-    const last = card.getByRole("button", { name: "Option 80", exact: true });
+    const last = card.getByRole("checkbox", { name: "Option 80", exact: true });
     await last.scrollIntoViewIfNeeded();
     await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
+    await expectInsideWindow(window, card.getByTestId("question-card-text"));
+    await expectInsideWindow(window, card.getByTestId("question-card-send"));
     await expectInsideWindow(window, last);
-    await last.click();
+    await answerCard(window, "Option 80", undefined, card);
     await expect(card).toHaveCount(0);
     await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
   } finally {

@@ -79,8 +79,14 @@ interface ConversationOwnerHost {
   initialize(): Promise<void>;
   hasPendingQuestion(sessionRef: SessionRef): boolean;
   /** An open card of the thread, by request id. */
-  pendingDialog(sessionRef: SessionRef, requestId: string): SessionExtensionDialogRecord | undefined;
-  respondToHostUiRequest(sessionRef: SessionRef, response: HostUiResponse): Promise<DesktopAppState>;
+  pendingDialog(
+    sessionRef: SessionRef,
+    requestId: string,
+  ): SessionExtensionDialogRecord | undefined;
+  respondToHostUiRequest(
+    sessionRef: SessionRef,
+    response: HostUiResponse,
+  ): Promise<DesktopAppState>;
   /** Why the thread's MCP card keeps its composer from sending, if it does. */
   mcpSendBlock(sessionRef: SessionRef): string | undefined;
   runtimeAcceptsCommands(sessionRef: SessionRef): boolean;

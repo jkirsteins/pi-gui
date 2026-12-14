@@ -3149,7 +3149,7 @@
 }
 
 .question-card__body {
-  max-height: min(45vh, 480px);
+  max-height: min(36vh, 480px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 4px;
@@ -3187,7 +3187,7 @@
 }
 
 .question-card__body--panes {
-  height: min(45vh, 480px);
+  height: min(36vh, 480px);
   overflow: hidden;
   padding-right: 0;
 }

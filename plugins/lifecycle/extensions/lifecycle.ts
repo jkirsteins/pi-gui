@@ -1126,7 +1126,7 @@ function lifecycle(
     name: "ask_user",
     label: "Ask the user",
     description:
-      "Ask the user to decide between 2 to 4 concrete options. The question appears as a card above their message box, with your context as scrollable markdown and one button per option; they can also type their own reply instead. The user has not read your tool calls or reasoning: the context is all they see. Use it whenever you need a decision from the user before you can go on. Do not use it for open questions that have no natural options.",
+      "Ask the user to decide between 2 to 4 concrete options. The question appears as a card above their message box, with your context as scrollable markdown and one row per option; the user can tick one and add text, or answer with text alone. The user has not read your tool calls or reasoning: the context is all they see. Use it whenever you need a decision from the user before you can go on. Do not use it for open questions that have no natural options.",
     parameters: {
       type: "object",
       properties: {
