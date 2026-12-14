@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:16Z'
+updated_date: '2026-12-13T19:32:09Z'
 labels:
   - ios
   - remote
@@ -61,3 +62,9 @@ Foundation -> protocol crate and relay -> desktop bridge -> desktop remote API a
 - [ ] #5 Relay, iOS app and desktop release each deploy from the repository with one command on the publisher's own accounts, with docs for self-hosting the relay
 - [ ] #6 A full pi-gui task from discuss to merged pull request was run using only the phone
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Scope change by the user, 2026-12-13: no CI work in this epic (every check runs locally through documented commands) and no non-macOS builds (the desktop addon and phone access are macOS-only for now). Subtasks 360.1, .2, .3, .4, .7, .8 and .10 were updated. CI work moved to TASK-367.
+<!-- SECTION:NOTES:END -->

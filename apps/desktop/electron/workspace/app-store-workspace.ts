@@ -96,6 +96,7 @@ export interface WorkspaceOwnerHost {
   deleteScheduledTasksOfThreads(threads: readonly SessionRef[]): Promise<void>;
   clearPendingAutoTitle(sessionRef: SessionRef): void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
+  noteSessionCreated(sessionRef: SessionRef): void;
   buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
   /** Check a new thread's flag choices against the flags this workspace's extensions registered. */
   resolveExtensionFlags(

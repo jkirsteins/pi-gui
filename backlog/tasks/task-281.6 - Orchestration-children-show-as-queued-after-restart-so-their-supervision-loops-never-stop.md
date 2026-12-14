@@ -3,10 +3,10 @@ id: TASK-281.6
 title: >-
   Orchestration children show as queued after restart, so their supervision
   loops never stop
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-10T10:26:17Z'
-updated_date: '2026-12-13T19:30:38Z'
+updated_date: '2026-12-13T21:57:24Z'
 labels:
   - desktop
   - performance
@@ -49,3 +49,9 @@ Fix direction: derive status from durable data (evidence, catalog run state) whe
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: fix-child-status-after-restart
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #125: https://github.com/jkirsteins/pi-gui/pull/125
+<!-- SECTION:FINAL_SUMMARY:END -->

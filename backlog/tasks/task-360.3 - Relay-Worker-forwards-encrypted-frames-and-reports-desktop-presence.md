@@ -4,6 +4,7 @@ title: Relay Worker forwards encrypted frames and reports desktop presence
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:23Z'
+updated_date: '2026-12-13T19:31:45Z'
 labels:
   - remote
   - relay
@@ -33,6 +34,6 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #4 A phone that connects while the desktop is away is told at once that the desktop is offline
 - [ ] #5 Oversized frames, connections over the per-room limit and clients over the message-rate limit are refused with distinct close reasons, and the limits are documented
 - [ ] #6 The relay stores no frame contents and keeps no state beyond what live sockets need
-- [ ] #7 Tests running in the Workers runtime cover every criterion above and run in CI
+- [ ] #7 Tests running in the Workers runtime cover every criterion above
 - [ ] #8 One command deploys the relay to the configured custom domain, and docs explain how to self-host it on another Cloudflare account
 <!-- AC:END -->

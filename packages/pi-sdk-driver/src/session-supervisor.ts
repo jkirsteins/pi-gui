@@ -3506,7 +3506,8 @@ export class SessionSupervisor {
           );
         }
         return [sessionUpdatedEvent(record)];
-      case "message_update":
+      case "message_update": {
+        const previewBefore = record.preview;
         this.updatePreviewFromMessage(record, event.message);
         if (
           event.message.role === "assistant" &&
@@ -3522,7 +3523,8 @@ export class SessionSupervisor {
             record,
           );
         }
-        return [sessionUpdatedEvent(record)];
+        return record.preview === previewBefore ? [] : [sessionUpdatedEvent(record)];
+      }
       case "tool_execution_start":
         record.status = "running";
         return toDriverEvents(
