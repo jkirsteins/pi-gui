@@ -133,6 +133,7 @@ function loadAssets(root: string): Assets {
 
 const ROLE_ENTRY = "lifecycle-role";
 const PARENT_FLAG = "pi-gui-parent-session";
+const THREAD_MESSAGE_TYPE = "pi-gui.thread-message";
 const TASK_KIND_FLAG = "pi-gui-task-kind";
 const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
 
@@ -713,6 +714,17 @@ function lifecycle(
   pi.on("before_agent_start", async (event, ctx) => {
     place ??= await locate(ctx);
     if (!place) return;
+    // A first message from another thread arrives as a custom message, so no input event fires.
+    if (event.messageType === "custom" && event.message.customType === THREAD_MESSAGE_TYPE) {
+      const { content } = event.message;
+      const text =
+        typeof content === "string"
+          ? content
+          : content.map((part) => (part.type === "text" ? part.text : "")).join("");
+      const parent = pi.getFlag(PARENT_FLAG);
+      if (assignment.kind === "none" && !(typeof parent === "string" && parent !== ""))
+        await assignRole(ctx, place, text);
+    }
     const sections: string[] = [];
     const files: string[] = [];
     const add = (name: string) => {

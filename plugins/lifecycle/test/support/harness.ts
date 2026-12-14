@@ -258,6 +258,26 @@ export function harness(options: Options = {}) {
       await start();
       for (const handler of handlers.get("input") ?? []) await handler({ text }, ctx);
     },
+    /** The run another thread's message starts: no input event, a custom message instead. */
+    async beforeAgentStartFromThread(content: string): Promise<{
+      systemPrompt?: string;
+      message?: { content: string };
+    }> {
+      await start();
+      let result: { systemPrompt?: string; message?: { content: string } } = {};
+      for (const handler of handlers.get("before_agent_start") ?? []) {
+        result =
+          ((await handler(
+            {
+              systemPrompt: "",
+              messageType: "custom",
+              message: { role: "custom", customType: "pi-gui.thread-message", content },
+            },
+            ctx,
+          )) as typeof result) ?? result;
+      }
+      return result;
+    },
     async beforeAgentStart(prompt = "hello"): Promise<{
       systemPrompt?: string;
       message?: { content: string };

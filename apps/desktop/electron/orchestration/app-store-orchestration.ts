@@ -39,6 +39,7 @@ import {
   createChildThreadAction,
   createChildThreadPromptFromToolOutput,
   createChildThreadToolName,
+  startThreadAction,
   listThreadsAction,
   listThreadsRequestedFromToolOutput,
   listThreadsToolName,
@@ -53,6 +54,7 @@ import {
 import type {
   ArchiveChildThreadsToolDetails,
   CreateChildThreadToolDetails,
+  StartThreadToolDetails,
   ListThreadsToolDetails,
   OrchestrationThreadListEntry,
   ReadThreadToolDetails,
@@ -130,6 +132,13 @@ interface OrchestrationOwnerHost {
   ): () => void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
   buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
+  /** Starts an unselected thread of the project, in a new worktree or in its folder. */
+  startThread(input: {
+    readonly rootWorkspaceId: string;
+    readonly environment: "worktree" | "local";
+    readonly title: string;
+    readonly kind?: "plan";
+  }): Promise<{ readonly ref: SessionRef }>;
   isBuiltinExtensionEnabled(name: string): boolean;
   getQueuedComposerMessages(
     sessionRef: SessionRef,
@@ -206,6 +215,10 @@ export interface OrchestrationOwner {
     parentRef: SessionRef,
     input: { readonly prompt: string; readonly toolCallId: string },
   ): Promise<AgentToolResult<CreateChildThreadToolDetails>>;
+  startThreadToolResult(
+    callerRef: SessionRef,
+    input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+  ): Promise<AgentToolResult<StartThreadToolDetails>>;
   listThreadsToolResult(
     parentRef: SessionRef,
     workspace?: string,
@@ -253,6 +266,7 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
       hasOrchestrationParentSession(store.orchestrationChildren(), sessionRef),
     createChildThreadToolResult: (parentRef, input) =>
       createChildThreadToolResult(store, parentRef, input),
+    startThreadToolResult: (callerRef, input) => startThreadToolResult(store, callerRef, input),
     listThreadsToolResult: (parentRef, workspace) =>
       listThreadsToolResult(store, parentRef, workspace),
     readThreadToolResult: (parentRef, threadId) => readThreadToolResult(store, parentRef, threadId),
@@ -963,6 +977,81 @@ async function readThreadToolResult(
   return {
     content: [
       { type: "text", text: formatThreadReadResult({ ...details, title, status, messages }) },
+    ],
+    details,
+  };
+}
+
+async function startThreadToolResult(
+  store: OrchestrationOwnerHost,
+  callerRef: SessionRef,
+  input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+): Promise<AgentToolResult<StartThreadToolDetails>> {
+  const fail = (
+    error: string,
+    extra: Partial<StartThreadToolDetails> = {},
+  ): AgentToolResult<StartThreadToolDetails> => ({
+    content: [{ type: "text", text: error }],
+    details: {
+      action: startThreadAction,
+      title: input.title,
+      prompt: input.prompt,
+      error,
+      ...extra,
+    },
+  });
+  // These checks run before anything is created, so a refused call leaves no worktree or session.
+  if (hasOrchestrationChildSession(store.orchestrationChildren(), callerRef)) {
+    return fail(
+      "A child thread cannot start threads. Report the finding to your parent thread with send_message_to_thread.",
+    );
+  }
+  if (parseThreadMessage(input.prompt)) {
+    return fail(
+      "The prompt cannot start with a [Message from project ...] header; the app adds it.",
+    );
+  }
+  if (shellDraftMode(input.prompt.trim()) !== undefined) return fail(SHELL_FROM_AGENT_ERROR);
+  const project = projectOf(store.orchestrationState().workspaces, callerRef.workspaceId);
+  if (!project) return fail("Unknown project for this thread.");
+  const environment = project.isGitRepository ? "worktree" : "local";
+  let started: { readonly ref: SessionRef };
+  try {
+    started = await store.startThread({
+      rootWorkspaceId: project.id,
+      environment,
+      title: input.title,
+      ...(input.kind === "plan" ? { kind: "plan" as const } : {}),
+    });
+  } catch (error) {
+    return fail(errorMessage(error));
+  }
+  const threadId = sessionKey(started.ref);
+  const ids = { threadId, workspaceId: started.ref.workspaceId, sessionId: started.ref.sessionId };
+  const sent = await sendMessageToThreadToolResult(store, callerRef, {
+    threadId,
+    message: input.prompt,
+  });
+  if (sent.details?.error) {
+    return fail(
+      `The thread ${threadId} started, but its prompt was not delivered: ${sent.details.error}`,
+      ids,
+    );
+  }
+  const details: StartThreadToolDetails = {
+    action: startThreadAction,
+    title: input.title,
+    prompt: input.prompt,
+    ...ids,
+    environment,
+    ...(sent.details?.status ? { deliveryStatus: sent.details.status } : {}),
+  };
+  return {
+    content: [
+      {
+        type: "text",
+        text: `Started thread "${input.title}" (${threadId}) in ${environment === "worktree" ? "a new worktree" : "this folder"}. It runs on its own and does not report back.`,
+      },
     ],
     details,
   };

@@ -211,7 +211,11 @@ import {
   createConversationOwner,
   type ConversationOwner,
 } from "../conversation/app-store-composer";
-import { flagsForOpening, workflowLeadFlag } from "../orchestration/child-parent-flag";
+import {
+  flagsForOpening,
+  taskKindFlag,
+  workflowLeadFlag,
+} from "../orchestration/child-parent-flag";
 import { workflowLeadOf } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import {
@@ -870,6 +874,18 @@ export class DesktopAppStore {
       subscribeToSessionEvents: (listener) => this.subscribeToSessionEvents(listener),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
+      startThread: (input) => {
+        const appFlags =
+          input.kind === "plan"
+            ? taskKindFlag((name) => !this.disabledBuiltinExtensions.has(name))
+            : undefined;
+        return this.workspaceOwner.startWorktreeThread({
+          rootWorkspaceId: input.rootWorkspaceId,
+          environment: input.environment,
+          title: input.title,
+          ...(appFlags ? { appFlags } : {}),
+        });
+      },
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
       seedSession: (snapshot) => {
@@ -1779,6 +1795,14 @@ export class DesktopAppStore {
   ) {
     await this.initialize();
     return this.orchestrationOwner.createChildThreadToolResult(parentRef, input);
+  }
+
+  async startThreadToolResult(
+    callerRef: SessionRef,
+    input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+  ) {
+    await this.initialize();
+    return this.orchestrationOwner.startThreadToolResult(callerRef, input);
   }
 
   listThreadsToolResult(parentRef: SessionRef, workspace?: string) {

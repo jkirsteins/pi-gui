@@ -202,28 +202,30 @@ async function createThreadSession(
   return { session, targetWorkspace, initialModel, initialThinkingLevel };
 }
 
-/** Starts a thread in a new worktree branched from `startPoint`, without selecting it. */
+/** Starts a thread in a new worktree branched from `startPoint` (HEAD by default), or locally, without selecting it. */
 export async function startWorktreeThread(
   store: WorkspaceOwnerHost,
   input: {
     readonly rootWorkspaceId: string;
     readonly title: string;
-    readonly startPoint: string;
+    readonly environment?: "worktree" | "local";
+    readonly startPoint?: string;
     readonly appFlags?: ExtensionFlagValues;
   },
 ): Promise<{ readonly ref: SessionRef; readonly path: string }> {
   await store.initialize();
   const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
   if (!rootWorkspace) throw new Error(`Unknown workspace: ${input.rootWorkspaceId}`);
+  const environment = input.environment ?? "worktree";
   const { session, targetWorkspace } = await createThreadSession(store, rootWorkspace, {
     rootWorkspaceId: input.rootWorkspaceId,
-    environment: "worktree",
+    environment,
     prompt: input.title,
-    startPoint: input.startPoint,
+    ...(input.startPoint ? { startPoint: input.startPoint } : {}),
     sessionTitle: input.title,
     ...(input.appFlags ? { appFlags: input.appFlags } : {}),
   });
-  await store.refreshState({ refreshWorktrees: true });
+  await store.refreshState({ refreshWorktrees: environment === "worktree" });
   return { ref: session.ref, path: targetWorkspace.path };
 }
 

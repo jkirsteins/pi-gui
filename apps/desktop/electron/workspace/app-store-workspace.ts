@@ -147,7 +147,8 @@ export interface WorkspaceOwner {
   startWorktreeThread: (input: {
     readonly rootWorkspaceId: string;
     readonly title: string;
-    readonly startPoint: string;
+    readonly environment?: "worktree" | "local";
+    readonly startPoint?: string;
     readonly appFlags?: ExtensionFlagValues;
   }) => Promise<{ readonly ref: SessionRef; readonly path: string }>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
