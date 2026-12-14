@@ -1,10 +1,10 @@
 ---
 id: TASK-360.1
 title: 'Remote foundation: Rust workspace and the risky building blocks proven'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:18Z'
-updated_date: '2026-12-13T21:51:32Z'
+updated_date: '2026-12-14T10:55:59Z'
 labels:
   - remote
   - rust
@@ -40,3 +40,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 <!-- SECTION:NOTES:BEGIN -->
 Picked up as Spec task, OpenSpec change `remote-foundation`. Decisions: hybrid proof model (spikes committed; checks re-run (a), (b), (c)/(e) against local Workers runtime; deployed Free-plan run and real APNs sandbox push run once with evidence in the doc; gates need no cloud login, APNs key or deploy). APNs: simulator push, key J8ZGU3RXT4, team FN5YR78T7X, one App ID registration approved; stop if APNs rejects the key. Cloudflare: account is on Workers Free; deploy spike Worker pi-remote-spike + its DO through the Cloudflare MCP tools only, touch nothing else.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #128: https://github.com/jkirsteins/pi-gui/pull/128
+<!-- SECTION:FINAL_SUMMARY:END -->

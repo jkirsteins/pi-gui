@@ -1,10 +1,10 @@
 ---
 id: TASK-360.2
 title: 'Shared remote protocol crate: one end-to-end encrypted, versioned channel'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:20Z'
-updated_date: '2026-12-13T19:31:39Z'
+updated_date: '2026-12-14T10:57:18Z'
 labels:
   - remote
   - rust
@@ -36,3 +36,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #6 The message envelope (handshake, presence, state snapshot, state change, command, command result, push registration) is defined once in Rust, and TypeScript and Swift types are generated from it
 - [ ] #7 All criteria above are covered by cargo test, and the crate README documents the protocol and threat model, including what the relay can and cannot see
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Picked up as Spec task, OpenSpec change `remote-protocol-channel`.
+<!-- SECTION:NOTES:END -->

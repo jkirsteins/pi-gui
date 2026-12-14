@@ -16,6 +16,7 @@ import {
   relatedTasks,
   sharedBlockers,
   workflowSteps,
+  milestoneName,
 } from "../../../contracts/workflow-order";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../../../../../plugins/lifecycle/src/approval-title";
 import type { PiDesktopApi } from "../../../contracts/ipc";
@@ -384,7 +385,7 @@ function WorkflowBoard({
                 aria-expanded={expanded}
                 onClick={() => setToggled(new Map(toggled).set(number, !expanded))}
               >
-                <strong>Step {number}</strong>
+                <strong>{milestoneName(workflow.milestones, index)}</strong>
                 {shared.length > 0 ? (
                   <span className="workflow-board__hint">after {shared.join(", ")}</span>
                 ) : null}

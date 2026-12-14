@@ -1,12 +1,17 @@
 import { expect, test } from "@playwright/test";
+import { createJiti } from "jiti";
+import { createElement } from "react";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList, BacklogTaskSummary } from "../../contracts/backlog";
 import {
+  changePlan,
   workflowView,
+  type PlanChange,
   type WorkflowNode,
   type WorkflowRecord,
   type WorkflowView,
 } from "../../contracts/workflows";
+import { planShape } from "../../contracts/workflow-order";
 import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
 import { workflowAgentInstructions } from "../../electron/workflows/workflow-agent-prompt";
 import {
@@ -71,7 +76,12 @@ test("plans that are refused or declined store nothing", async () => {
   };
   const edge = (task: string, waits_on: string) => ({ task, waits_on });
 
-  const valid = { parent_task: "TASK-1", edges: [edge("TASK-1.3", "TASK-1.2")], concurrency: 2 };
+  const valid = {
+    parent_task: "TASK-1",
+    edges: [edge("TASK-1.3", "TASK-1.2")],
+    concurrency: 2,
+    milestones: ["Base", "Next"],
+  };
   expect(await run("a", valid)).toContain("approved");
   expect(cards).toHaveLength(1);
   expect(cards[0]?.title).toBe("Run TASK-1 as a workflow?");
@@ -81,12 +91,17 @@ test("plans that are refused or declined store nothing", async () => {
   expect(saved).toHaveLength(1);
 
   const replies = [
-    await run("b", { parent_task: "TASK-1", edges: [edge("TASK-1.3", "TASK-9")] }),
+    await run("b", {
+      parent_task: "TASK-1",
+      edges: [edge("TASK-1.3", "TASK-9")],
+      milestones: ["Base", "Next"],
+    }),
     await run("b", {
       parent_task: "TASK-1",
       edges: [edge("TASK-1.2", "TASK-1.3"), edge("TASK-1.3", "TASK-1.2")],
+      milestones: ["Base", "Next"],
     }),
-    await run("b", { parent_task: "TASK-1", concurrency: 0 }),
+    await run("b", { parent_task: "TASK-1", concurrency: 0, milestones: ["Base", "Next"] }),
     await run("a", valid),
   ];
   expect(replies[0]).toContain("TASK-9");
@@ -100,6 +115,58 @@ test("plans that are refused or declined store nothing", async () => {
   expect(await run("b", valid)).toContain("did not approve");
   expect(cards).toHaveLength(2);
   expect(saved).toHaveLength(1);
+});
+
+test("milestone names that do not fit the steps are refused", async () => {
+  const saved: unknown[] = [];
+  const cards: string[] = [];
+  const tool = createProposeEpicPlanTool({
+    callerOf: (ctx) => (ctx as unknown as { ref: SessionRef }).ref,
+    loadBacklog: async () => backlog,
+    workflowOf: () => null,
+    changeWorkflow: async () => ({ saved: false, reason: "not expected" }),
+    answerQuestion: async () => ({ answered: false, reason: "not expected" }),
+    approve: async (_caller, workflow) => {
+      saved.push(workflow);
+      return true;
+    },
+  });
+  const run = async (sessionId: string, milestones?: unknown) => {
+    const ctx = {
+      ref: { workspaceId: "ws", sessionId },
+      ui: {
+        confirm: async (_title: string, message: string) => {
+          cards.push(message);
+          return true;
+        },
+      },
+    };
+    const params = {
+      parent_task: "TASK-1",
+      edges: [{ task: "TASK-1.3", waits_on: "TASK-1.2" }],
+      ...(milestones === undefined ? {} : { milestones }),
+    };
+    const result = await tool.execute("id", params, undefined, undefined, ctx as never);
+    return (result.content[0] as { text: string }).text;
+  };
+  const replies = [
+    await run("a"),
+    await run("b", ["Base"]),
+    await run("c", ["Base", " "]),
+    await run("d", ["Base", "Next", "Extra"]),
+  ];
+  for (const reply of replies) {
+    expect(reply).toContain("Step 1: TASK-1.1, TASK-1.2");
+    expect(reply).toContain("Step 2: TASK-1.3");
+    expect(reply).toContain("No plan was stored");
+  }
+  expect(cards).toHaveLength(0);
+  expect(saved).toHaveLength(0);
+  expect(tool.description).toContain("outcome");
+  const properties = (tool.parameters as { properties: Record<string, { description: string }> })
+    .properties;
+  expect(properties.milestones?.description).toContain("outcome");
+  expect(properties.milestones?.description).toContain("task IDs");
 });
 
 test("a title cannot change the card's table or list", async () => {
@@ -132,7 +199,11 @@ test("a title cannot change the card's table or list", async () => {
   };
   await tool.execute(
     "id",
-    { parent_task: "TASK-1", edges: [{ task: "TASK-1.2", waits_on: "TASK-1.3" }] },
+    {
+      parent_task: "TASK-1",
+      edges: [{ task: "TASK-1.2", waits_on: "TASK-1.3" }],
+      milestones: ["First", "Second"],
+    },
     undefined,
     undefined,
     ctx as never,
@@ -140,6 +211,11 @@ test("a title cannot change the card's table or list", async () => {
   expect(cards[0]).toBe(
     [
       "Concurrency: 3",
+      "",
+      "Milestones:",
+      "",
+      "1. First: TASK-1.3",
+      "2. Second: TASK-1.2",
       "",
       "| Subtask | Waits on |",
       "| --- | --- |",
@@ -243,6 +319,7 @@ function changeSetup() {
   };
   return {
     tool,
+    owner,
     state,
     cards,
     run,
@@ -430,4 +507,205 @@ test("adds that are refused, declined or out of date change nothing", async () =
   });
   expect(state.workflows).toEqual(expected);
   expect(state.workflows[0]!.nodes.filter((entry) => entry.taskId === "TASK-1.8")).toHaveLength(1);
+});
+
+test("milestone names in plan changes", async () => {
+  const { owner, state, cards, run, setAnswer } = changeSetup();
+  const node = (
+    taskId: string,
+    status: WorkflowNode["status"],
+    waitsOn: string[] = [],
+  ): WorkflowNode => ({
+    taskId,
+    title: taskId,
+    ordinal: Number(taskId.slice(-1)),
+    waitsOn,
+    status,
+  });
+  state.workflows = [
+    {
+      ...state.workflows[0]!,
+      nodes: [
+        node("TASK-1.1", "merged"),
+        node("TASK-1.2", "failed"),
+        node("TASK-1.3", "waiting", ["TASK-1.2"]),
+        node("TASK-1.4", "waiting", ["TASK-1.2"]),
+      ],
+    },
+  ];
+  const saved = () => state.workflows[0]!;
+  const nodesBefore = structuredClone(saved().nodes);
+
+  const r1 = await run({ milestones: ["Base", "Features"] });
+  expect(r1).toContain("approved the change");
+  expect(cards[0]?.message).toContain("Base: TASK-1.1, TASK-1.2");
+  expect(cards[0]?.message).toContain("Features: TASK-1.3, TASK-1.4");
+  expect(saved().milestones).toEqual(["Base", "Features"]);
+  expect(saved().nodes).toEqual(nodesBefore);
+
+  await run({ satisfied: ["TASK-1.2"] });
+  expect(saved().nodes.find((n) => n.taskId === "TASK-1.2")?.status).toBe("merged");
+  expect(saved().milestones).toEqual(["Base", "Features"]);
+
+  const before = structuredClone(saved());
+  const cardCount = cards.length;
+  const r3 = await run({ drop: ["TASK-1.4"] });
+  expect(r3).toContain("give milestones again");
+  expect(r3).toContain("Step 2: TASK-1.3");
+  const edges = [edge("TASK-1.3", "TASK-1.2"), edge("TASK-1.4", "TASK-1.3")];
+  const r4 = await run({ edges, milestones: ["Base", "Features"] });
+  expect(r4).toContain("one name per step");
+  expect(r4).toContain("Step 3: TASK-1.4");
+  expect(cards).toHaveLength(cardCount);
+  expect(saved()).toEqual(before);
+
+  await run({ edges, milestones: ["Base", "Core", "Extras"] });
+  const lastCard = cards[cards.length - 1]!.message;
+  for (const line of ["1. Base: TASK-1.1, TASK-1.2", "2. Core: TASK-1.3", "3. Extras: TASK-1.4"])
+    expect(lastCard).toContain(line);
+  expect(saved().milestones).toEqual(["Base", "Core", "Extras"]);
+  expect(saved().nodes.find((n) => n.taskId === "TASK-1.4")?.waitsOn).toEqual(["TASK-1.3"]);
+
+  const seen = Object.fromEntries(saved().nodes.map((n) => [n.taskId, n.status]));
+  const kept = structuredClone(saved());
+  const direct = await owner.changeWorkflow(
+    { workspaceId: "ws", sessionId: "wf" },
+    { satisfied: [], drop: ["TASK-1.4"], seen, shown: "" },
+  );
+  expect(direct.saved).toBe(false);
+  expect(direct.saved === false && direct.reason).toContain("give milestones again");
+  expect(saved()).toEqual(kept);
+
+  const mk = (taskId: string, status: WorkflowNode["status"], waitsOn: string[] = []) =>
+    node(taskId, status, waitsOn);
+  state.workflows = [
+    {
+      ...state.workflows[0]!,
+      milestones: ["One", "Two"],
+      nodes: [
+        mk("TASK-1.1", "merged"),
+        mk("TASK-1.2", "waiting"),
+        mk("TASK-1.3", "waiting", ["TASK-1.2"]),
+        mk("TASK-1.4", "waiting", ["TASK-1.2"]),
+      ],
+    },
+  ];
+  setAnswer(async () => {
+    const current = Object.fromEntries(saved().nodes.map((n) => [n.taskId, n.status]));
+    const result = await owner.changeWorkflow(
+      { workspaceId: "ws", sessionId: "wf" },
+      {
+        satisfied: [],
+        drop: [],
+        seen: current,
+        edges: [{ task: "TASK-1.3", waitsOn: "TASK-1.2" }],
+        milestones: ["One x", "Two x"],
+        shown: planShape(
+          changePlan(saved().nodes, {
+            satisfied: [],
+            drop: [],
+            seen: current,
+            edges: [{ task: "TASK-1.3", waitsOn: "TASK-1.2" }],
+          }) as WorkflowNode[],
+          ["One x", "Two x"],
+        ),
+      },
+    );
+    expect(result).toEqual({ saved: true });
+    return true;
+  });
+  const stale = await run({ milestones: ["One", "Two renamed"] });
+  expect(stale).toContain("The plan changed while the card was open");
+  expect(stale).toContain("Nothing was changed");
+  expect(saved().milestones).toEqual(["One x", "Two x"]);
+  expect(saved().nodes.find((n) => n.taskId === "TASK-1.4")?.waitsOn).toEqual([]);
+  setAnswer(() => true);
+
+  const fresh = () => {
+    const mk = (taskId: string, status: WorkflowNode["status"], waitsOn: string[] = []) =>
+      node(taskId, status, waitsOn);
+    state.workflows = [
+      {
+        ...state.workflows[0]!,
+        milestones: ["One", "Two"],
+        nodes: [
+          mk("TASK-1.1", "merged"),
+          mk("TASK-1.2", "failed"),
+          mk("TASK-1.3", "waiting", ["TASK-1.2"]),
+          mk("TASK-1.4", "waiting", ["TASK-1.2"]),
+        ],
+      },
+    ];
+  };
+  const cases: { change: Omit<PlanChange, "shown" | "seen">; names: string[] }[] = [
+    {
+      change: {
+        satisfied: [],
+        drop: [],
+        edges: [{ task: "TASK-1.3", waitsOn: "TASK-1.2" }],
+        milestones: ["One x", "Two x"],
+      },
+      names: ["One x", "Two x"],
+    },
+    { change: { satisfied: [], drop: [], milestones: ["A", "B"] }, names: ["A", "B"] },
+  ];
+  for (const { change, names } of cases) {
+    fresh();
+    setAnswer(async () => {
+      const seenNow = Object.fromEntries(saved().nodes.map((n) => [n.taskId, n.status]));
+      const result = await owner.changeWorkflow(
+        { workspaceId: "ws", sessionId: "wf" },
+        {
+          ...change,
+          seen: seenNow,
+          shown: planShape(
+            changePlan(saved().nodes, { ...change, seen: seenNow }) as WorkflowNode[],
+            names,
+          ),
+        },
+      );
+      expect(result).toEqual({ saved: true });
+      return true;
+    });
+    const reply = await run({ satisfied: ["TASK-1.2"] });
+    expect(reply).toContain("The plan changed while the card was open");
+    expect(reply).toContain("Nothing was changed");
+    expect(saved().nodes.find((n) => n.taskId === "TASK-1.2")?.status).toBe("failed");
+    expect(saved().milestones).toEqual(names);
+  }
+  setAnswer(() => true);
+});
+
+test.describe("card markdown", () => {
+  let ReactMarkdown: typeof import("react-markdown").default;
+  let remarkGfm: typeof import("remark-gfm").default;
+  let renderToStaticMarkup: typeof import("react-dom/server").renderToStaticMarkup;
+  test.beforeAll(async () => {
+    const jiti = createJiti(__filename);
+    ReactMarkdown = (await jiti.import<typeof import("react-markdown")>("react-markdown")).default;
+    remarkGfm = (await jiti.import<typeof import("remark-gfm")>("remark-gfm")).default;
+    ({ renderToStaticMarkup } =
+      await jiti.import<typeof import("react-dom/server")>("react-dom/server"));
+  });
+
+  test("milestone names show as literal text on the card", async () => {
+    const { state, cards, run } = changeSetup();
+    state.workflows = [
+      {
+        ...state.workflows[0]!,
+        nodes: [
+          { taskId: "TASK-1.1", title: "a", ordinal: 1, waitsOn: [], status: "merged" },
+          { taskId: "TASK-1.2", title: "b", ordinal: 2, waitsOn: [], status: "waiting" },
+          { taskId: "TASK-1.3", title: "c", ordinal: 3, waitsOn: ["TASK-1.2"], status: "waiting" },
+        ],
+      },
+    ];
+    await run({ milestones: ["[x] Release checks", "2. *Next* <b>"] });
+    const html = renderToStaticMarkup(
+      createElement(ReactMarkdown, { remarkPlugins: [remarkGfm] }, cards[0]!.message),
+    );
+    expect(html).toContain("<li>[x] Release checks: TASK-1.1, TASK-1.2</li>");
+    expect(html).toContain("<li>2. *Next* &lt;b&gt;: TASK-1.3</li>");
+    expect(html).not.toContain("<input");
+  });
 });

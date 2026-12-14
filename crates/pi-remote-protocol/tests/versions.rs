@@ -1,0 +1,78 @@
+mod common;
+use common::*;
+use pi_remote_protocol::*;
+
+fn range(min: u16, max: u16) -> VersionRange {
+    VersionRange { min, max }
+}
+
+#[test]
+fn overlapping_ranges_agree_on_the_highest_common_version() {
+    let (phone, desktop) = (keypair(1), keypair(2));
+    let mut registry = DeviceRegistry::new();
+    registry.add_pairing(secret(3), 61_000);
+    let (init, first) = initiate(
+        &phone,
+        &desktop.public,
+        range(1, 3),
+        Some(&secret(3)),
+        [7; 32],
+    )
+    .expect("initiate");
+    let response = respond(&desktop, range(2, 4), &mut registry, 1_000, [8; 32], &first);
+    let accepted = response.outcome.expect("accepted");
+    let phone_session = init.finish(&response.reply.unwrap()).unwrap();
+    assert_eq!(phone_session.version(), 3);
+    assert_eq!(accepted.session.version(), 3);
+
+    assert_eq!(SUPPORTED_VERSIONS, range(1, 1));
+    let (phone_session, desktop_session) = pair(
+        &keypair(4),
+        &desktop,
+        &mut DeviceRegistry::new(),
+        &secret(5),
+    );
+    assert_eq!(phone_session.version(), 1);
+    assert_eq!(desktop_session.version(), 1);
+}
+
+#[test]
+fn disjoint_ranges_give_incompatible_version_naming_both_ranges() {
+    let (phone, desktop) = (keypair(1), keypair(2));
+    let mut registry = DeviceRegistry::new();
+    registry.add_pairing(secret(3), 61_000);
+    let (init, first) = initiate(
+        &phone,
+        &desktop.public,
+        range(1, 1),
+        Some(&secret(3)),
+        [7; 32],
+    )
+    .expect("initiate");
+    let response = respond(&desktop, range(2, 3), &mut registry, 1_000, [8; 32], &first);
+    let expected = |local, remote| Incompatible { local, remote };
+    assert_eq!(
+        response.outcome.err(),
+        Some(Refusal::Incompatible(expected(range(2, 3), range(1, 1))))
+    );
+    assert_eq!(
+        init.finish(&response.reply.unwrap()).err(),
+        Some(InitiatorError::Incompatible(expected(
+            range(1, 1),
+            range(2, 3)
+        )))
+    );
+    assert!(!registry.is_known(&phone.public));
+
+    let (init, first) = initiate(
+        &phone,
+        &desktop.public,
+        range(1, 2),
+        Some(&secret(3)),
+        [7; 32],
+    )
+    .expect("initiate");
+    let response = respond(&desktop, range(2, 3), &mut registry, 1_000, [8; 32], &first);
+    assert!(response.outcome.expect("secret still usable").paired);
+    init.finish(&response.reply.unwrap()).unwrap();
+}

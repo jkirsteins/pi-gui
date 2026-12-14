@@ -24,6 +24,10 @@ export default [
   {
     ignores: [
       "**/node_modules/**",
+      "target/**",
+      "**/.wrangler/**",
+      "spikes/remote-foundation/crux-ios/apple/generated/**",
+      "crates/pi-remote-protocol/generated/**",
       "examples/desktop-extensions/*/dist/**",
       // Generated output lives at repository/workspace roots, never anywhere
       // named "release" or "build" inside product source.
