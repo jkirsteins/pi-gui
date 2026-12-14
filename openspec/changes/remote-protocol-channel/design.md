@@ -204,3 +204,12 @@ Decisions for the five BLOCKING findings of the first review. The tasks are in t
 - **README check (finding 5).** The check ignores lines inside fenced code and fails on an unclosed fence.
 
 Contract: no scenario text and no `Verified by` command changes. The new tests are regression tests that `pnpm check:rust` runs. They are outside the review bar.
+
+## Review fix round 2
+
+- **Finding (rule 3):** the round-1 README check knew only backtick fences. A tilde fence, which is valid CommonMark, hid the threat model sections and the check still passed. Reproduced at 9c63d9ab.
+- **Decision:** the test reads the README with `pulldown-cmark` 0.13, a dev dependency with no default features. It takes headings and their text from the parser's events instead of scanning lines.
+  - The check then sees the same headings that Markdown renders. This closes every way of hiding a heading at once: backtick or tilde fences, closed or unclosed, indented code blocks and HTML blocks.
+  - The regression test tries each of these. In the spike under `/tmp/pr-review2/`, each was refused and the real README passed.
+- **Alternative:** add tilde fences to the line scanner. This was not chosen, because indented code and HTML comments would still need their own special cases.
+- **Contract:** no scenario text and no `Verified by` command changes. The scenario already says the README "has the headings"; the parser reads that the way Markdown renders it.

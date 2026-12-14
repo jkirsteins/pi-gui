@@ -1,34 +1,47 @@
-const HEADINGS: [&str; 4] = [
-    "## Protocol",
-    "## Threat model",
-    "### What the relay can see",
-    "### What the relay cannot see",
+use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
+
+const HEADINGS: [(HeadingLevel, &str); 4] = [
+    (HeadingLevel::H2, "Protocol"),
+    (HeadingLevel::H2, "Threat model"),
+    (HeadingLevel::H3, "What the relay can see"),
+    (HeadingLevel::H3, "What the relay cannot see"),
 ];
 
-fn check_readme(readme: &str) -> Result<(), String> {
-    let mut in_fence = false;
-    let mut outside = Vec::new();
-    for line in readme.lines() {
-        if line.trim_start().starts_with("```") {
-            in_fence = !in_fence;
-        } else if !in_fence {
-            outside.push(line);
+/// Each heading of the README as Markdown renders it, with whether text follows it before the next heading.
+fn sections(readme: &str) -> Vec<(HeadingLevel, String, bool)> {
+    let mut sections: Vec<(HeadingLevel, String, bool)> = Vec::new();
+    let mut in_heading = false;
+    for event in Parser::new(readme) {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                in_heading = true;
+                sections.push((level, String::new(), false));
+            }
+            Event::End(TagEnd::Heading(_)) => in_heading = false,
+            Event::Text(text) | Event::Code(text) => {
+                if let Some(last) = sections.last_mut() {
+                    if in_heading {
+                        last.1.push_str(&text);
+                    } else if !text.trim().is_empty() {
+                        last.2 = true;
+                    }
+                }
+            }
+            _ => {}
         }
     }
-    if in_fence {
-        return Err("README.md has an unclosed code fence".into());
-    }
-    for heading in HEADINGS {
-        let at = outside
+    sections
+}
+
+fn check_readme(readme: &str) -> Result<(), String> {
+    let sections = sections(readme);
+    for (level, title) in HEADINGS {
+        let (_, _, has_text) = sections
             .iter()
-            .position(|l| *l == heading)
-            .ok_or_else(|| format!("missing heading {heading}"))?;
-        let has_text = outside[at + 1..]
-            .iter()
-            .take_while(|l| !l.starts_with('#'))
-            .any(|l| !l.trim().is_empty());
+            .find(|(l, t, _)| *l == level && t == title)
+            .ok_or_else(|| format!("missing heading {title}"))?;
         if !has_text {
-            return Err(format!("no text under {heading}"));
+            return Err(format!("no text under {title}"));
         }
     }
     Ok(())
@@ -43,16 +56,28 @@ fn readme_documents_the_protocol_and_threat_model() {
 
 #[test]
 fn readme_check_ignores_headings_inside_code_fences() {
-    let valid: String = HEADINGS
-        .iter()
-        .map(|h| format!("{h}\n\ntext\n\n"))
-        .collect();
-    assert_eq!(check_readme(&valid), Ok(()));
-
-    let open = "```text\n## Threat model\n";
-    let unclosed = valid.replace("## Threat model\n", open);
-    assert!(check_readme(&unclosed).is_err());
-
-    let hidden = valid.replace("## Threat model\n\ntext\n", &format!("{open}\ntext\n```\n"));
-    assert!(check_readme(&hidden).is_err());
+    let valid = "## Protocol\n\ntext\n\n## Threat model\n\ntext\n\n### What the relay can see\n\ntext\n\n### What the relay cannot see\n\ntext\n";
+    assert_eq!(check_readme(valid), Ok(()));
+    let hide = |before: &str, after: &str| {
+        valid.replace(
+            "## Threat model\n",
+            &format!("{before}## Threat model\n{after}"),
+        )
+    };
+    for (name, text) in [
+        ("unclosed backtick fence", hide("```text\n", "")),
+        ("closed backtick fence", hide("```text\n", "```\n")),
+        (
+            "tilde fence to the end",
+            format!("{}~~~\n", hide("~~~text\n", "")),
+        ),
+        ("indented code block", hide("\n    ", "")),
+        ("HTML comment", hide("<!--\n", "-->\n")),
+        (
+            "no text under a heading",
+            valid.replace("can see\n\ntext\n", "can see\n"),
+        ),
+    ] {
+        assert!(check_readme(&text).is_err(), "{name} was accepted");
+    }
 }

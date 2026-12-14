@@ -20,3 +20,4 @@ curve25519-dalek = { version = "5.1", default-features = false }
 [dev-dependencies]
 typeshare-core = "=1.13.4"
 qrcode = { version = "0.14", default-features = false }
+pulldown-cmark = { version = "0.13", default-features = false }
