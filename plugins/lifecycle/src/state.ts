@@ -34,7 +34,7 @@ export interface TaskState {
   backlogOffer?: "declined";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
   mergeReady?: boolean;
-  /** The lead's recap for the merge and archive cards. */
+  /** The lead's recap for the merge and Done cards. */
   summary?: string;
   /** PR number the workflow's standing merge approval was sent for, while that pull request stays ready. */
   autoMergeSent?: number;

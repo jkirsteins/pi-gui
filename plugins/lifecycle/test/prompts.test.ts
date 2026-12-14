@@ -316,7 +316,12 @@ test("the lead proposes how a task ends and the user approves it on the Done car
   assert.match(lead, /without asking/);
   assert.match(lead, /never to get past a failing gate/);
   const ending = section(lead, "Ending without merging");
-  for (const phrase of ["only a proposal", "Done card", "merge card", "never treat the task as done"])
+  for (const phrase of [
+    "only a proposal",
+    "Done card",
+    "merge card",
+    "never treat the task as done",
+  ])
     assert.ok(ending.includes(phrase), `Ending step lacks ${phrase}`);
   assert.ok(!ending.includes("no card is shown"));
   const tools = new Map<string, { description: string; parameters: any }>();

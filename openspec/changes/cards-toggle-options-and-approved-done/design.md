@@ -137,6 +137,7 @@ Delete `plugins/lifecycle/src/archive-offer.ts`, its `agent_settled` handler and
 - task-archive: the archive card requirements are removed; "Archive task" now uses "Done and archive".
 - task-recap: the archive card scenario is removed.
 - role-instructions: the Done and ending prompt checks.
+- desktop-notifications: "A finished task notifies once through its archive offer" becomes "A finished task notifies once through its Done card". The requirement is removed and added again under a new name, because OpenSpec refuses a renamed scenario in a modified requirement. Its other four scenarios are copied unchanged. The Done card is a lead dialog, so the existing dialog notification covers it with no code change.
 
 Other tests change only in how they answer cards, with no scenario text change:
 
