@@ -768,10 +768,6 @@ export class DesktopAppStore {
       worktreeManager: this.worktreeManager,
       worktreeRoot: this.worktreeRoot,
       isAppWorktreePath: this.isAppWorktreePath,
-      setRuntimeSnapshot: (workspaceId, snapshot) => {
-        this.runtimeByWorkspace.set(workspaceId, snapshot);
-      },
-      refreshRuntime: (workspaceRef) => this.driver.runtimeSupervisor.refreshRuntime(workspaceRef),
       initialize: () => this.initialize(),
       workspaceState: () => ({
         selectedWorkspaceId: this.state.selectedWorkspaceId,
@@ -1594,10 +1590,6 @@ export class DesktopAppStore {
     };
     this.schedulePersistUiState();
     return this.emit();
-  }
-
-  async syncCurrentWorkspace(): Promise<DesktopAppState> {
-    return this.workspaceOwner.syncCurrentWorkspace();
   }
 
   /* ── Worktree methods (delegated) ──────────────────────── */
@@ -3229,12 +3221,16 @@ export class DesktopAppStore {
           pinned: false,
         });
       }
-      // An unavailable folder is reported at once; only the scan waits for the runtime.
+      // An unavailable folder is reported at once. Only folders given at launch are scanned;
+      // the saved catalog is the thread list for the rest.
+      const givenAtLaunch = new Set(initialWorkspacePaths);
       this.startupSyncTargets = [];
       for (const [workspacePath, displayName] of workspacesToSync) {
         const unavailable = await this.unavailableStartupWorkspace(workspacePath);
         if (unavailable) startupDiagnostics.push(unavailable);
-        else this.startupSyncTargets.push([workspacePath, displayName]);
+        else if (givenAtLaunch.has(workspacePath)) {
+          this.startupSyncTargets.push([workspacePath, displayName]);
+        }
       }
       this.startupSelection = {
         workspaceId: persisted.selectedWorkspaceId,
@@ -3608,26 +3604,6 @@ export class DesktopAppStore {
       ) {
         await this.ensureRuntimeLoaded(selectedWorkspaceId, workspacesSnapshot.workspaces);
       }
-      const secondaryWorkspacesToLoad = workspacesSnapshot.workspaces
-        .filter(() => loadRuntimes)
-        .filter((workspace) => workspace.workspaceId !== selectedWorkspaceId)
-        .filter((workspace) => !this.runtimeByWorkspace.has(workspace.workspaceId));
-      const secondaryRuntimeLoads = await Promise.allSettled(
-        secondaryWorkspacesToLoad.map((workspace) =>
-          this.ensureRuntimeLoaded(workspace.workspaceId, workspacesSnapshot.workspaces),
-        ),
-      );
-      secondaryRuntimeLoads.forEach((result, index) => {
-        if (result.status === "fulfilled") {
-          return;
-        }
-        const failedWorkspace = secondaryWorkspacesToLoad[index];
-        console.warn(
-          `[pi-gui] Failed to preload runtime for ${failedWorkspace?.path ?? "unknown workspace"}: ${
-            result.reason instanceof Error ? result.reason.message : String(result.reason)
-          }`,
-        );
-      });
       for (const runtime of this.runtimeByWorkspace.values()) {
         pruneCompatibilityForRuntimeSnapshot(
           this.extensionCommandCompatibilityByWorkspace,
@@ -3917,7 +3893,7 @@ export class DesktopAppStore {
     this.publishSelectedTranscriptFor(sessionRef);
   }
 
-  /* ── CLI ↔ GUI reconcile (startup / workspace switch / window focus) ─────── */
+  /* ── Window focus: settings edits and the selected transcript ─────── */
 
   /**
    * Reconcile the active workspace against pi's on-disk state when the window
@@ -3947,12 +3923,6 @@ export class DesktopAppStore {
   }
 
   private async reconcileWorkspaceFromDisk(workspaceId: string): Promise<void> {
-    // Re-scan the pi session dir into the catalog so a CLI-created session appears.
-    // We deliberately do NOT call reloadOpenSessions here: reloadSession
-    // resets a session's live extension UI (dropping pending dialogs, including
-    // ones shared across windows). The catalog resync updates the session list,
-    // and the selected session's transcript is refreshed non-destructively below.
-    await this.driver.reconcileWorkspace(workspaceId);
     // An out-of-band file replacement can change the schema version, so drop
     // cached schema info for this workspace; it is re-read on the next publish.
     this.invalidateSessionSchemaInfoForWorkspace(workspaceId);

@@ -104,7 +104,6 @@ type WorkspaceOwner = Pick<
   | "reorderWorkspaces"
   | "createWorktree"
   | "removeWorktree"
-  | "syncCurrentWorkspace"
   | "getWorkspacePath"
   | "getWorkspaceRecords"
 >;
@@ -485,9 +484,6 @@ export function registerDesktopIpc({
   );
   ipcMain.handle(desktopIpc.removeWorktree, (event, rawInput: unknown) =>
     run(event, () => owners.workspace.removeWorktree(expectRemoveWorktreeInput(rawInput))),
-  );
-  ipcMain.handle(desktopIpc.syncCurrentWorkspace, (event) =>
-    run(event, () => owners.workspace.syncCurrentWorkspace()),
   );
 
   ipcMain.handle(desktopIpc.selectSession, (event, rawTarget: unknown) => {

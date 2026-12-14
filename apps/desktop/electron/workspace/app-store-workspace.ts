@@ -10,7 +10,6 @@ import type {
   SessionSnapshot,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
-import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type {
   CreateSessionInput,
   CreateWorktreeInput,
@@ -59,8 +58,6 @@ export interface WorkspaceOwnerHost {
   readonly worktreeManager: GitWorktreeManager;
   readonly worktreeRoot: string;
   readonly isAppWorktreePath: (path: string) => Promise<boolean>;
-  setRuntimeSnapshot(workspaceId: string, snapshot: RuntimeSnapshot): void;
-  refreshRuntime(workspace: WorkspaceRef): Promise<RuntimeSnapshot>;
   initialize(): Promise<void>;
   workspaceState(): WorkspaceStateView;
   setActiveSession(sessionRef: SessionRef): void;
@@ -141,7 +138,6 @@ export interface WorkspaceOwner {
   archiveIdleSession(sessionRef: SessionRef): Promise<DesktopAppState>;
   unarchiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   createSession(input: CreateSessionInput): Promise<DesktopAppState>;
-  syncCurrentWorkspace(): Promise<DesktopAppState>;
   createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState>;
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
   startThread(input: StartThreadInput): Promise<DesktopAppState>;
@@ -179,7 +175,6 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     archiveIdleSession: (sessionRef) => archiveIdleSession(store, sessionRef),
     unarchiveSession: (target) => unarchiveSession(store, target),
     createSession: (input) => createSession(store, input),
-    syncCurrentWorkspace: () => section("workspace.sync", () => syncCurrentWorkspace(store)),
     createWorktree: (input) => worktree.createWorktree(store, input),
     removeWorktree: (input) => worktree.removeWorktree(store, input),
     startThread: (input) => worktree.startThread(store, input),
@@ -212,11 +207,10 @@ async function addWorkspace(store: WorkspaceOwnerHost, path: string): Promise<De
     return store.emit();
   }
   const state = store.workspaceState();
-  const hadNoWorkspaces = state.workspaces.length === 0;
 
   const existing = state.workspaces.find((workspace) => workspace.path === normalizedPath);
   if (existing) {
-    return syncWorkspace(store, existing.id, {
+    return store.refreshState({
       selectedWorkspaceId: existing.id,
       selectedSessionId: state.selectedSessionId,
       clearLastError: true,
@@ -229,10 +223,6 @@ async function addWorkspace(store: WorkspaceOwnerHost, path: string): Promise<De
     const firstSession = synced.sessions[0];
     if (firstSession) {
       await store.ensureSessionReady(firstSession.sessionRef);
-    }
-    if (hadNoWorkspaces) {
-      const snapshot = await store.refreshRuntime(synced.workspace);
-      store.setRuntimeSnapshot(synced.workspace.workspaceId, snapshot);
     }
 
     return store.refreshState({
@@ -309,7 +299,7 @@ async function selectWorkspace(
     await store.cancelPendingDialogsForSession(currentSessionRef);
   }
 
-  return syncWorkspace(store, workspaceId, {
+  return store.refreshState({
     selectedWorkspaceId: workspaceId,
     selectedSessionId: state.selectedWorkspaceId === workspaceId ? state.selectedSessionId : "",
     clearLastError: true,
@@ -556,36 +546,5 @@ async function createSession(
       clearLastError: true,
       activeView: "threads",
     });
-  });
-}
-
-async function syncCurrentWorkspace(store: WorkspaceOwnerHost): Promise<DesktopAppState> {
-  await store.initialize();
-  const state = store.workspaceState();
-  if (!state.selectedWorkspaceId) {
-    return store.refreshState({ clearLastError: true, refreshWorktrees: true });
-  }
-
-  return syncWorkspace(store, state.selectedWorkspaceId, {
-    selectedWorkspaceId: state.selectedWorkspaceId,
-    selectedSessionId: state.selectedSessionId,
-    clearLastError: true,
-    refreshWorktrees: true,
-  });
-}
-
-async function syncWorkspace(
-  store: WorkspaceOwnerHost,
-  workspaceId: string,
-  refreshOptions: RefreshStateOptions,
-): Promise<DesktopAppState> {
-  const workspace = store.workspaceState().workspaces.find((entry) => entry.id === workspaceId);
-  if (!workspace) {
-    return store.emit();
-  }
-
-  return store.withErrorHandling(async () => {
-    await store.driver.syncWorkspace(workspace.path, workspace.name);
-    return store.refreshState(refreshOptions);
   });
 }
