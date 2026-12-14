@@ -4110,9 +4110,10 @@ export class DesktopAppStore {
     }
 
     const ref = { workspaceId: ws.workspaceId, path: ws.path, displayName: ws.displayName };
-    const generation = this.runtimeGeneration;
+    let generation = this.runtimeGeneration;
     let snapshot = await this.driver.runtimeSupervisor.getRuntimeSnapshot(ref);
-    if (generation !== this.runtimeGeneration) {
+    while (generation !== this.runtimeGeneration) {
+      generation = this.runtimeGeneration;
       snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ref);
     }
     this.runtimeByWorkspace.set(workspaceId, snapshot);

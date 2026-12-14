@@ -77,3 +77,55 @@ test("a global runtime change reaches a first load in flight", async () => {
   const loaded = (stub.runtimeByWorkspace as Map<string, { tag: string }>).get("B");
   expect(loaded?.tag).toBe("new");
 });
+
+test("two global runtime changes reach a first load in flight", async () => {
+  const prototype = await storePrototype();
+  const ref = (id: string) => ({ workspaceId: id, path: `/tmp/${id}`, displayName: id });
+  let config = "v0";
+  let releaseLoad: (() => void) | undefined;
+  let releaseRetry: (() => void) | undefined;
+  let refreshCalls = 0;
+  const stub: Record<string, unknown> = {
+    runtimeByWorkspace: new Map([["A", { workspace: ref("A"), tag: "v0" }]]),
+    runtimeGeneration: 0,
+    workspaceRefFromState: ref,
+    seedSettingsMtimeBaseline: async () => {},
+    driver: {
+      runtimeSupervisor: {
+        getRuntimeSnapshot: (workspace: unknown) => {
+          const tag = config;
+          return new Promise((done) => {
+            releaseLoad = () => done({ workspace, tag });
+          });
+        },
+        refreshRuntime: (workspace: unknown) => {
+          const tag = config;
+          refreshCalls += 1;
+          if (refreshCalls > 1) return Promise.resolve({ workspace, tag });
+          return new Promise((done) => {
+            releaseRetry = () => done({ workspace, tag });
+          });
+        },
+      },
+    },
+  };
+  const globalChange = async (tag: string) => {
+    config = tag;
+    await prototype.refreshRuntimeForAllWorkspaces!.call(stub, "A", {
+      workspace: ref("A"),
+      tag,
+    });
+  };
+
+  const load = prototype.ensureRuntimeLoaded!.call(stub, "B");
+  await until(() => typeof releaseLoad === "function");
+  await globalChange("v1");
+  releaseLoad!();
+  await until(() => typeof releaseRetry === "function");
+  await globalChange("v2");
+  releaseRetry!();
+  await load;
+
+  const loaded = (stub.runtimeByWorkspace as Map<string, { tag: string }>).get("B");
+  expect(loaded?.tag).toBe("v2");
+});

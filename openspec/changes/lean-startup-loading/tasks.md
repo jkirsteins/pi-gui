@@ -131,3 +131,39 @@ Shared test harness for 7.1 and 7.2: `app-store.ts` cannot be imported by a Play
   Commit and push.
 
 Refuted: none. All five findings meet a blocking rule. The two NOTE findings go to the backlog through the lead.
+
+## Review fix round 2
+
+- [x] 8.1 Rule 2 (reviewer finding, `app-store.ts:4115`): the counter is checked once, so a second change for every workspace that lands during the retry's `await` is missed, and the retry's old snapshot is stored.
+  - Test first. In `apps/desktop/tests/unit/workspace-runtime-loads.spec.ts`, add the test "two global runtime changes reach a first load in flight". Use the same `storePrototype`, `until` and `ref` helpers as the test before it.
+    - A variable `config` starts as `"v0"`.
+    - The stub `this` has `runtimeByWorkspace: new Map([["A", { workspace: ref("A"), tag: "v0" }]])`, `runtimeGeneration: 0`, `workspaceRefFromState: ref` and `seedSettingsMtimeBaseline: async () => {}`.
+    - `driver.runtimeSupervisor.getRuntimeSnapshot(workspace)` captures `const tag = config` when it is called. It returns a promise that resolves `{ workspace, tag }` when the test calls `releaseLoad()`.
+    - `driver.runtimeSupervisor.refreshRuntime(workspace)` also captures `config` when it is called and counts its calls. The first call waits for `releaseRetry()`. Every later call resolves at once with `{ workspace, tag }`.
+    - `globalChange(tag)` sets `config = tag`, then awaits `refreshRuntimeForAllWorkspaces` on the stub with `"A"` and `{ workspace: ref("A"), tag }`.
+    - Steps:
+      1. Call `ensureRuntimeLoaded` with `"B"` and do not await it. Wait until `releaseLoad` is set.
+      2. `await globalChange("v1")`, then `releaseLoad()`. Wait until `releaseRetry` is set.
+      3. `await globalChange("v2")`, then `releaseRetry()`, then await the load.
+    - Assert `runtimeByWorkspace.get("B").tag === "v2"`.
+    - Spiked in `/tmp/lean-fix-spike/copy2`. On b7063cef it fails with Received "v1". With the fix it passes, and so do the two existing tests in the file.
+  - Fix, in `ensureRuntimeLoaded` (`apps/desktop/electron/application/app-store.ts`): replace the `if` with a loop.
+    ```ts
+    let generation = this.runtimeGeneration;
+    let snapshot = await this.driver.runtimeSupervisor.getRuntimeSnapshot(ref);
+    while (generation !== this.runtimeGeneration) {
+      generation = this.runtimeGeneration;
+      snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ref);
+    }
+    this.runtimeByWorkspace.set(workspaceId, snapshot);
+    ```
+    Leave `refreshRuntimeForAllWorkspaces` as it is.
+  - Why this closes the class, for any number of changes and any interleaving:
+    - A change for every workspace finishes its settings write before it calls `refreshRuntimeForAllWorkspaces`.
+    - That method raises the counter and lists the stored runtimes in the same synchronous step.
+    - The load stores a snapshot only when the counter did not move during the request that built it, and there is no `await` between that check and the store. So the stored snapshot came from a request that started after every earlier change was written.
+    - A change that raises the counter after the store finds B in the map, and its fan-out refreshes B.
+    - The loop ends, because each extra turn needs one more change for every workspace while the request is in flight.
+- [x] 8.2 Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workspace-runtime-loads.spec.ts` and `pnpm check`. Commit and push.
+
+Refuted: none.
