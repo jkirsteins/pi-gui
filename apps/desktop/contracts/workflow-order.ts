@@ -78,3 +78,59 @@ export function relatedTasks(
     ),
   };
 }
+
+export function milestoneName(milestones: readonly string[] | undefined, index: number): string {
+  return milestones?.[index] ?? `Step ${index + 1}`;
+}
+
+export const stepIds = (nodes: Nodes): string[][] =>
+  workflowSteps(nodes).map((step) => step.map((node) => node.taskId));
+
+/** Everything a plan card shows that a change can alter: steps, statuses, dependencies and names. */
+export function planShape(nodes: Nodes, milestones: readonly string[] | undefined): string {
+  return JSON.stringify({
+    steps: stepIds(nodes),
+    nodes: nodes.map((node) => [node.taskId, node.status, node.waitsOn]),
+    milestones: milestones ?? null,
+  });
+}
+
+const stepLines = (nodes: Nodes) =>
+  workflowSteps(nodes).map(
+    (step, index) => `- Step ${index + 1}: ${step.map((node) => node.taskId).join(", ")}`,
+  );
+
+/** The cleaned names, or why they are refused. */
+export function checkMilestones(nodes: Nodes, value: unknown): readonly string[] | string {
+  const steps = workflowSteps(nodes);
+  const fit =
+    Array.isArray(value) &&
+    value.length === steps.length &&
+    value.every((name) => typeof name === "string" && name.trim() !== "");
+  if (!fit)
+    return [
+      `milestones must give one name per step, in step order, named by what the step delivers. The plan has ${steps.length} steps:`,
+      ...stepLines(nodes),
+    ].join("\n");
+  return (value as string[]).map((name) => name.trim().replace(/\s+/g, " "));
+}
+
+/** The names a change would save, or why it is refused. */
+export function nextMilestones(
+  before: Nodes,
+  after: Nodes,
+  stored: readonly string[] | undefined,
+  given: unknown,
+): { readonly milestones?: readonly string[] } | string {
+  if (given !== undefined) {
+    const checked = checkMilestones(after, given);
+    return typeof checked === "string" ? checked : { milestones: checked };
+  }
+  if (!stored) return {};
+  if (JSON.stringify(stepIds(before)) === JSON.stringify(stepIds(after)))
+    return { milestones: stored };
+  return [
+    `This change moves subtasks between steps, so give milestones again, one per step. The new plan has ${workflowSteps(after).length} steps:`,
+    ...stepLines(after),
+  ].join("\n");
+}

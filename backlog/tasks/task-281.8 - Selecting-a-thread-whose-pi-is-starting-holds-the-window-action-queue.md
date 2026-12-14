@@ -1,10 +1,10 @@
 ---
 id: TASK-281.8
 title: Selecting a thread whose pi is starting holds the window action queue
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-10T14:04:27Z'
-updated_date: '2026-12-13T19:30:35Z'
+updated_date: '2026-12-13T22:16:04Z'
 labels:
   - desktop
   - runtime
@@ -48,3 +48,9 @@ Direction: load the selected thread's history outside the window queue once its 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: select-thread-loads-outside-window-queue
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #127: https://github.com/jkirsteins/pi-gui/pull/127
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -3,10 +3,10 @@ id: TASK-281.17
 title: >-
   Window error and rollback state survives state pushes and never lands on a
   newer draft
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T04:27:40Z'
-updated_date: '2026-12-13T17:45:30Z'
+updated_date: '2026-12-14T09:56:11Z'
 labels:
   - desktop
   - renderer
@@ -66,4 +66,12 @@ The cause is the "only restore if the user did not type meanwhile" rule in use-s
 Acceptance criteria of TASK-281.18:
 - [ ] #1 When an older send fails and a newer send is then rejected, the composer shows the newer send's text and nothing the user typed is lost
 - [ ] #2 A core e2e test reproduces the sequence and fails on the current code
+
+OpenSpec change: window-owned-composer-errors (lead thread, epic workflow). User decision 2026-12-14: a window-set error clears when the user sends, adds an accepted attachment, or switches thread; typing does not clear it; a state push from main never clears it; no close button.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #133: https://github.com/jkirsteins/pi-gui/pull/133
+<!-- SECTION:FINAL_SUMMARY:END -->
