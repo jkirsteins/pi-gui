@@ -3,9 +3,10 @@ id: TASK-351
 title: >-
   Sidebar quick answers: question and controls inside the thread row, with a
   visible "answer received" state until the row settles
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T11:43:56Z'
+updated_date: '2026-12-14T22:53:38Z'
 labels:
   - desktop
   - ux
@@ -48,3 +49,9 @@ Fits with: TASK-204.11 (progress text next to the action spinner on thread rows;
 - [ ] #6 The pending row has an accessible name that says what is happening
 - [ ] #7 The sidebar-quick-answers spec is updated, and end-to-end tests on the Electron app cover archive, keep open, merge, and a failed action, including the in-progress state
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: sidebar-quick-answers-in-row. Decided 2026-12-14: after Merge, the row shows 'Merging...' until the lead's turn after the merge-approved message ends; then it settles (Merged badge) or returns to normal if the lead did not merge.
+<!-- SECTION:NOTES:END -->
