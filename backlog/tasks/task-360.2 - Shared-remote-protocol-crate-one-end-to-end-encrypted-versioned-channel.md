@@ -1,10 +1,10 @@
 ---
 id: TASK-360.2
 title: 'Shared remote protocol crate: one end-to-end encrypted, versioned channel'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:20Z'
-updated_date: '2026-12-14T10:57:18Z'
+updated_date: '2026-12-14T12:06:45Z'
 labels:
   - remote
   - rust
@@ -42,3 +42,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 <!-- SECTION:NOTES:BEGIN -->
 Picked up as Spec task, OpenSpec change `remote-protocol-channel`.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #136: https://github.com/jkirsteins/pi-gui/pull/136
+<!-- SECTION:FINAL_SUMMARY:END -->
