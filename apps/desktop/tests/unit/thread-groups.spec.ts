@@ -696,6 +696,48 @@ test("status mark priority with nested threads", () => {
   expect(actual).toEqual(cases.map((entry) => entry.expected));
 });
 
+test("nested turn-gate waits mark the parent", () => {
+  const slot: Partial<SessionRecord> = { turnWait: "slot" };
+  const load: Partial<SessionRecord> = { turnWait: "load" };
+  const cases: ReadonlyArray<{
+    title?: string;
+    parent: Partial<SessionRecord>;
+    children: ReadonlyArray<Partial<SessionRecord>>;
+    asks?: boolean;
+    grandchild?: boolean;
+    expected: string;
+  }> = [
+    { parent: {}, children: [slot], expected: "slot" },
+    { parent: {}, children: [load], expected: "paused" },
+    { parent: {}, children: [slot, load], expected: "paused" },
+    { parent: {}, children: [{}], grandchild: true, expected: "slot" },
+    { parent: { status: "running" }, children: [slot], expected: "running" },
+    { parent: {}, children: [slot, { status: "running" }], expected: "running" },
+    { parent: {}, children: [slot, {}], asks: true, expected: "waiting" },
+    { parent: slot, children: [load], expected: "slot" },
+    { title: "[Ready] Parent", parent: {}, children: [slot], expected: "ready" },
+    { parent: { status: "failed" }, children: [slot], expected: "slot" },
+    { parent: { hasUnseenUpdate: true }, children: [slot], expected: "slot" },
+  ];
+  const actual = cases.map(({ title, parent, children, asks, grandchild }) => {
+    const sessions = [
+      session("parent", title ?? "Parent", { updatedAt: isoDaysAgo(0), ...parent }),
+      ...children.map((child, index) =>
+        session(`child${index}`, `Child ${index}`, { updatedAt: isoDaysAgo(0), ...child }),
+      ),
+      ...(grandchild ? [session("grand", "Grand", { updatedAt: isoDaysAgo(0), ...slot })] : []),
+    ];
+    const links = [
+      ...children.map((_, index) => link(`a${index}`, "parent", `child${index}`)),
+      ...(grandchild ? [link("g", "child0", "grand")] : []),
+    ];
+    const indicators = indicatorsFor(sessions, links, asks ? [`child${children.length - 1}`] : []);
+    if (grandchild) expect(indicators.child0).toBe("slot");
+    return indicators.parent;
+  });
+  expect(actual).toEqual(cases.map((entry) => entry.expected));
+});
+
 test("ready mark priority", () => {
   const cases: ReadonlyArray<{
     parent: Partial<SessionRecord>;
