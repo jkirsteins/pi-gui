@@ -53,6 +53,7 @@ class FakeHost implements ThreadPauseHost {
   readonly stopped: { id: string; queueBefore: number; queueAfter: number }[] = [];
   readonly resumed: { id: string; text: string }[] = [];
   readonly prepared: string[] = [];
+  readonly failResume = new Map<string, Error>();
   /** prepare and resume calls in the order they happened. */
   readonly events: string[] = [];
   changes = 0;
@@ -88,6 +89,8 @@ class FakeHost implements ThreadPauseHost {
     return Promise.resolve();
   }
   resumeAfterPause(thread: ThreadRef, note: { customType: string; text: string }) {
+    const failure = this.failResume.get(thread.sessionId);
+    if (failure) return Promise.reject(failure);
     this.resumed.push({ id: thread.sessionId, text: note.text });
     this.events.push(`resume:${thread.sessionId}`);
     return Promise.resolve();
@@ -282,6 +285,35 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
         : after.events.findIndex((entry) => entry.startsWith("resume:")),
     );
     expect((await new ThreadPauseStore(idleDir).load()).queues.has(key(ref("C")))).toBe(false);
+  }
+
+  // A Resume that fails for one thread keeps the tree and every queue.
+  {
+    const failDir = await userDataDir();
+    const failing = new FakeHost();
+    failing.topologyValue = { childLinks: [link("R", "C")], workflows: [] };
+    for (const name of ["R", "C"]) {
+      failing.running.add(key(ref(name)));
+      failing.queues.set(key(ref(name)), [message(`m-${name}`, `queued ${name}`)]);
+    }
+    const owner2 = new ThreadPauseOwner(failing, new ThreadPauseStore(failDir));
+    await owner2.load();
+    await owner2.pause(ref("R"));
+    for (const name of ["R", "C"]) {
+      failing.running.delete(key(ref(name)));
+      owner2.runEnded(ref(name), { endedByPause: true });
+    }
+    failing.failResume.set("C", new Error("pi-gui is quitting"));
+    failing.requested.length = 0;
+    await expect(owner2.resume(ref("R"))).rejects.toThrow("pi-gui is quitting");
+    expect(failing.requested.at(-1)).toBe("R");
+    await owner2.flush();
+    const kept = await new ThreadPauseStore(failDir).load();
+    expect(kept.trees).toHaveLength(1);
+    expect(
+      Object.fromEntries(kept.trees[0]!.threads.map((thread) => [thread.sessionId, thread.cut])),
+    ).toEqual({ R: true, C: false });
+    expect([...kept.queues.keys()].sort()).toEqual([key(ref("C")), key(ref("R"))]);
   }
 
   host.topologyValue = {

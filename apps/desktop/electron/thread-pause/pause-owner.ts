@@ -311,33 +311,45 @@ export class ThreadPauseOwner {
     tree.resuming = true;
     try {
       for (const ref of threads) {
-        if (this.host.queueOf(ref).length > 0) await this.host.prepareSession(ref);
+        if (tree.threads.has(sessionKey(ref)) || this.host.queueOf(ref).length > 0) {
+          await this.host.prepareSession(ref);
+        }
       }
     } catch (error) {
       tree.resuming = false;
       throw error;
     }
     let firstError: unknown;
-    try {
-      for (const listed of tree.threads.values()) {
-        try {
-          await this.host.resumeAfterPause(listed.ref, listed.cut ? CUT_NOTE : RESUMED_NOTE);
-        } catch (error) {
-          firstError ??= error;
-        }
+    const resumed: ThreadRef[] = [];
+    for (const listed of tree.threads.values()) {
+      try {
+        await this.host.resumeAfterPause(listed.ref, listed.cut ? CUT_NOTE : RESUMED_NOTE);
+        resumed.push(listed.ref);
+      } catch (error) {
+        firstError ??= error;
       }
+    }
+    if (firstError === undefined) {
       for (const ref of threads) {
         this.unhanded.delete(sessionKey(ref));
         await this.store.writeQueue(sessionKey(ref), []).catch((error: unknown) => {
           console.warn("[thread-pause] removing a saved queue failed", error);
         });
       }
-    } finally {
       this.trees.delete(sessionKey(root));
-      await this.saveTrees();
-      this.host.changed();
+    } else {
+      // Keep the tree and every queue file. The threads that did resume stop after their first
+      // step, so the tree is paused again and the failed ones can be resumed next time.
+      tree.resuming = false;
+      for (const ref of resumed) {
+        const listed = tree.threads.get(sessionKey(ref));
+        if (listed) listed.cut = true;
+        await this.requestPause(ref);
+      }
     }
-    if (firstError) throw firstError;
+    await this.saveTrees();
+    this.host.changed();
+    if (firstError !== undefined) throw firstError;
   }
 
   /** The thread's queue changed: a pausing or paused tree saves it at once. */
