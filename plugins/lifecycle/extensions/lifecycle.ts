@@ -30,6 +30,7 @@ import {
   amendmentChanges,
   amendmentFiles,
   approvedPlanPath,
+  planChangesTab,
   planDiff,
   snapshotApprovedCopy,
   saveApprovedPlan,
@@ -1339,10 +1340,14 @@ function lifecycle(
       const after = `${withoutFixRounds(now).trimEnd()}\n`;
       if (before === after) return text("The plan matches the approved one: nothing to amend.");
       const diff = await planDiff(before, after, exec);
+      const planOptions: ExtensionUIDialogOptions & { tabs: unknown } = {
+        signal,
+        tabs: [planChangesTab(reason, before, after, diff)],
+      };
       const approvedChange = await ctx.ui.confirm(
         `Approve plan change: ${taskName}?`,
         `${reason}\n\n${diff}`,
-        { signal },
+        planOptions,
       );
       if (!approvedChange)
         return text(
