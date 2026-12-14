@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change remote-client-core. Update Purpose after archive.
+The phone-side Crux core (`pi-remote-core`): pairing, connection recovery, the mirror of the desktop projection with its view models, a demo host, and the FFI object that native shells drive.
 
 ## Requirements
 
