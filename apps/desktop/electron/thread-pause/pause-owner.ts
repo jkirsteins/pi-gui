@@ -132,13 +132,6 @@ export class ThreadPauseOwner {
     return isRoot ? { state } : { state, root: tree.root };
   }
 
-  /** Pause is offered on a top-level thread whose tree runs and is not paused. */
-  pauseAvailable(ref: ThreadRef): boolean {
-    const topology = this.host.topology();
-    if (!isTopLevel(topology, ref) || this.trees.has(sessionKey(ref))) return false;
-    return pauseTreeOf(topology, ref).some((entry) => this.host.isRunning(entry));
-  }
-
   /** The top-level threads whose tree runs and is not paused. */
   private pausableRoots(): ThreadRef[] {
     const topology = this.host.topology();
