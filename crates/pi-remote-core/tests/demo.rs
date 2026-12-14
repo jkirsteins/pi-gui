@@ -106,6 +106,17 @@ fn demo_host_simulates_a_desktop_inside_the_core() {
     shell.advance(4_000);
     assert_eq!(last_text(&shell), partial);
 
+    // answering the thread that needs the user clears the mark
+    let needs_you = |shell: &Shell| shell.view().projects[0].threads[1].needs_you;
+    assert!(needs_you(&shell));
+    shell.send(Event::OpenThread {
+        thread: "demo-2".into(),
+    });
+    shell.send(Event::Send {
+        text: "Approved".into(),
+    });
+    assert!(!needs_you(&shell));
+
     assert!(!shell.view().stale);
     assert!(shell.log.connects.is_empty());
     assert_eq!(shell.log.stores.len(), stores);
