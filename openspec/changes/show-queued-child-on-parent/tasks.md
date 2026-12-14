@@ -1,0 +1,16 @@
+# Tasks
+
+## 1. Status logic
+
+- [x] 1.1 In `apps/desktop/tests/unit/thread-groups.spec.ts`, write the test "nested turn-gate waits mark the parent" exactly as in the scenario "Nested turn-gate waits in the status logic". Use `indicatorsFor`, `session` and `link` as "status mark priority with nested threads" does. Set a wait with `turnWait: "slot"` or `turnWait: "load"` on the session, an open question with the `askingIds` argument, and the "[Ready]" case with the title "[Ready] Parent". Run it and see it fail
+- [x] 1.2 In `apps/desktop/src/features/threads/thread-groups.ts`, change `threadIndicator()` as in design.md decision 1. Run the new test and every test in `thread-groups.spec.ts`, and verify they pass
+
+## 2. Sidebar tooltip
+
+- [x] 2.1 In `apps/desktop/tests/core/turn-gate.spec.ts`, write the test "a parent shows its queued child's mark" after "a child started over the limit waits visibly and starts when a slot frees". Copy its setup: `startRig` with `{ settings: { cap: 1 } }`; "Ask A" held on `releaseA` (a notice gets "Noted."); "Ask C" held on `releaseC`; the brief gets "Child reply". Steps: create "Thread A" and "Thread C"; `userSend` "Ask A" and poll A running; `create_child_thread` from A and expect `deliveryStatus` "waiting"; `userSend` "Ask C" and poll C running; resolve `releaseA` and poll A idle; poll the child's `turnWaitOf` to be "slot". Then check the scenario's THEN lines on `sidebarRow(rig, "Thread A")` before and after `expandChildren(rig, "Thread A")`, and the child row with `sidebarRow(rig, child.title)`. Then resolve `releaseC`, poll until the child has an assistant message, and expect the A row `not.toHaveAttribute("data-sidebar-indicator", "slot")`. Resolve both deferreds and close the rig in `finally`. Run it and see it fail
+- [x] 2.2 In `apps/desktop/tests/core/turn-gate.spec.ts`, write the test "a parent shows its child's high-load pause" after "a busy machine pauses a scheduled run and a reviewer, then resumes them". Copy its setup: `startRig` with `{ settings: { loadPauseEnabled: true } }`; "Ask A" held on `releaseA` (a notice gets "Noted."); the brief `"Role: reviewer | Effort: high | Task: Check"` gets "Reviewer reply". Steps: create "Thread A"; `userSend` "Ask A" and poll A running; `feedLoad(rig, 2.5, 0)`; `create_child_thread` from A with the reviewer brief and expect `deliveryStatus` "waiting"; poll the child's `turnWaitOf` to be "load"; resolve `releaseA` and poll A idle. Then check the scenario's THEN line on `sidebarRow(rig, "Thread A")`. Then `feedLoad(rig, 1.0, 100)` and `feedLoad(rig, 1.0, 160)`, poll until the child has an assistant message containing "Reviewer reply", and expect the A row `not.toHaveAttribute("data-sidebar-indicator", "paused")`. Resolve `releaseA` and close the rig in `finally`. Run it and see it fail
+- [x] 2.3 Add the two keys to `apps/desktop/src/i18n/messages/en.ts` and pick the tooltip in `apps/desktop/src/features/threads/sidebar.tsx` as in design.md decision 2. Run both new e2e tests, "a child started over the limit waits visibly and starts when a slot frees" and "a busy machine pauses a scheduled run and a reviewer, then resumes them", and verify all four pass
+
+## 3. Checks
+
+- [x] 3.1 Run `openspec validate show-queued-child-on-parent --strict` and `pnpm check`, and verify both pass
