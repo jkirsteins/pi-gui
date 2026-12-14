@@ -56,7 +56,10 @@ fn demo_host_simulates_a_desktop_inside_the_core() {
         ticks += 1;
         assert!(ticks < 100, "the reply never finishes");
         let now = last_text(&shell);
-        assert!(now.len() > text.len(), "the reply grows with each tick");
+        assert!(
+            now.split_whitespace().count() > text.split_whitespace().count(),
+            "the reply grows with each tick"
+        );
         text = now;
     }
     assert_eq!(thread_view(&shell).status, ThreadStatusView::Idle);
