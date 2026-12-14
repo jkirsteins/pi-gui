@@ -1375,6 +1375,7 @@ app
           startupRefreshHeld: () => startupRefreshHeld,
           releaseStartupRefresh: () => releaseStartupRefresh?.(),
           pendingAutoTitleCount: () => store.pendingAutoTitleCountForTest(),
+          extensionFlagSessionCount: () => store.extensionFlagSessionCountForTest(),
           mcpServers: () => sharedMcp.copies(),
           expireIdleMcpServers: () => sharedMcp.expireIdle(),
           mcpHub: () => sharedMcp.hubInfo(),

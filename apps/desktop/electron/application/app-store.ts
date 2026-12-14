@@ -829,6 +829,7 @@ export class DesktopAppStore {
         this.scheduledTaskOwner.deleteScheduledTasksOfThreads(threads),
       clearPendingAutoTitle: (sessionRef) => this.clearPendingAutoTitle(sessionRef),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
+      noteSessionCreated: (sessionRef) => this.noteSessionCreated(sessionRef),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
       resolveExtensionFlags: (workspaceId, requested) =>
         this.resolveExtensionFlags(workspaceId, requested),
@@ -5667,6 +5668,10 @@ export class DesktopAppStore {
   /** Test hook: drops every later scheduled save, so only quit or another immediate save writes. */
   holdScheduledUiStateSavesForTest(): void {
     this.uiStatePersistence.holdScheduledSavesForTest();
+  }
+
+  extensionFlagSessionCountForTest(): number {
+    return this.sessionState.extensionFlagsBySession.size;
   }
 
   pendingAutoTitleCountForTest(): number {

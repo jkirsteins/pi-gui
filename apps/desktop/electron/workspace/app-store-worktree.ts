@@ -361,6 +361,7 @@ export async function forkThread(
       }
       throw error;
     }
+    store.noteSessionCreated(session.ref);
     store.updateSessionConfig(session.ref, session.config);
     store.recordExtensionFlags(session.ref, extensionFlagValues);
 
