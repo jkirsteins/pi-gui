@@ -274,6 +274,8 @@ export interface DesktopAppStoreOptions {
   readonly shouldKeepSessionDialogs?: (sessionRef: SessionRef) => boolean;
   /** A built-in extension was switched on or off in Settings. */
   readonly onBuiltinExtensionToggled?: (name: string, enabled: boolean) => void;
+  /** Tests hold the background startup refresh after it reads the session list. */
+  readonly holdStartupRefresh?: () => Promise<void>;
   /** How main reaches the runtime processes that run pi. */
   readonly runtime: DesktopRuntimeOptions;
   /** Milliseconds between machine load readings; undefined takes none (tests feed them). */
@@ -421,6 +423,7 @@ export class DesktopAppStore {
   /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
   private readonly bundledMcpServerSwitches = new Map<string, boolean>();
   private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
+  private readonly holdStartupRefresh: DesktopAppStoreOptions["holdStartupRefresh"];
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
   private readonly extensionFlagsByWorkspace = new Map<string, ExtensionFlagValues>();
   /** Decides when an agent-started turn may begin; reads this store's state and never writes it. */
@@ -629,6 +632,7 @@ export class DesktopAppStore {
     this.getWindow = options.getWindow ?? (() => null);
     this.shouldKeepSessionDialogs = options.shouldKeepSessionDialogs ?? (() => false);
     this.onBuiltinExtensionToggled = options.onBuiltinExtensionToggled;
+    this.holdStartupRefresh = options.holdStartupRefresh;
 
     this.mcpCards = new McpThreadCards(
       {
@@ -790,6 +794,7 @@ export class DesktopAppStore {
         };
       },
       seedSession: (snapshot) => {
+        this.noteSessionCreated(snapshot.ref);
         const key = sessionKey(snapshot.ref);
         this.sessionState.transcriptCache.set(key, []);
         this.sessionState.loadedTranscriptKeys.add(key);
@@ -826,6 +831,7 @@ export class DesktopAppStore {
         this.scheduledTaskOwner.deleteScheduledTasksOfThreads(threads),
       clearPendingAutoTitle: (sessionRef) => this.clearPendingAutoTitle(sessionRef),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
+      noteSessionCreated: (sessionRef) => this.noteSessionCreated(sessionRef),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
       resolveExtensionFlags: (workspaceId, requested) =>
         this.resolveExtensionFlags(workspaceId, requested),
@@ -869,6 +875,7 @@ export class DesktopAppStore {
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
       seedSession: (snapshot) => {
+        this.noteSessionCreated(snapshot.ref);
         const key = sessionKey(snapshot.ref);
         this.sessionState.transcriptCache.set(key, []);
         this.sessionState.loadedTranscriptKeys.add(key);
@@ -922,6 +929,7 @@ export class DesktopAppStore {
       sessionFromState: (sessionRef) => this.sessionFromState(sessionRef),
       createForegroundSession: (input) => this.workspaceOwner.createSession(input),
       seedSession: (snapshot) => {
+        this.noteSessionCreated(snapshot.ref);
         const key = sessionKey(snapshot.ref);
         this.sessionState.transcriptCache.set(key, []);
         this.sessionState.loadedTranscriptKeys.add(key);
@@ -3513,15 +3521,17 @@ export class DesktopAppStore {
         workspaceId: this.state.selectedWorkspaceId,
         sessionId: this.state.selectedSessionId,
       };
+      const catalogRead = ++this.catalogReadCount;
       const [workspacesSnapshot, sessionsSnapshot] = await Promise.all([
         this.driver.listWorkspaces(),
         this.driver.listSessions(),
       ]);
+      if (options.startupSelection) await this.holdStartupRefresh?.();
       const worktreeEntries = options.refreshWorktrees
         ? await this.workspaceOwner.syncAndListWorktrees(workspacesSnapshot.workspaces)
         : (await this.catalogStore.worktrees.listWorktrees()).worktrees;
 
-      await this.pruneStaleSessionSubscriptions(sessionsSnapshot.sessions);
+      await this.pruneStaleSessionSubscriptions(sessionsSnapshot.sessions, catalogRead);
 
       const selectedWorkspaceId = resolveSelectedWorkspaceIdFromCatalog(
         options.selectedWorkspaceId ?? this.state.selectedWorkspaceId,
@@ -3767,10 +3777,23 @@ export class DesktopAppStore {
     }
   }
 
+  private catalogReadCount = 0;
+  private readonly sessionCreatedAtRead = new Map<string, number>();
+
+  private noteSessionCreated(sessionRef: SessionRef): void {
+    this.sessionCreatedAtRead.set(sessionKey(sessionRef), this.catalogReadCount);
+  }
+
   private async pruneStaleSessionSubscriptions(
     sessions: readonly SessionCatalogEntry[],
+    catalogRead: number,
   ): Promise<void> {
     const activeKeys = new Set(sessions.map((session) => sessionKey(session.sessionRef)));
+    // A session created after this list was read is not in it, but it is not gone.
+    for (const [key, createdAt] of this.sessionCreatedAtRead) {
+      if (createdAt >= catalogRead) activeKeys.add(key);
+      else this.sessionCreatedAtRead.delete(key);
+    }
     const persistedUiChanged = this.sessionState.prune(activeKeys);
     for (const key of this.sessionSchemaInfoCache.keys()) {
       if (!activeKeys.has(key)) {
@@ -5643,6 +5666,14 @@ export class DesktopAppStore {
   /** Test hook: drops every later scheduled save, so only quit or another immediate save writes. */
   holdScheduledUiStateSavesForTest(): void {
     this.uiStatePersistence.holdScheduledSavesForTest();
+  }
+
+  extensionFlagSessionCountForTest(): number {
+    return this.sessionState.extensionFlagsBySession.size;
+  }
+
+  pendingAutoTitleCountForTest(): number {
+    return this.sessionState.pendingAutoTitleBySession.size;
   }
 
   /** Test mode: holds handling of session events until the returned function is called. */
