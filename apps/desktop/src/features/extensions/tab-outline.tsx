@@ -4,10 +4,12 @@ import type {
   HostUiOutline,
   HostUiOutlineGroup,
   HostUiOutlineItem,
+  HostUiTextChange,
 } from "@pi-gui/session-driver";
 import { ChevronRightIcon } from "../../ui/icons";
 import { MessageMarkdown } from "../conversation/message-markdown";
 import { useSpecLayout } from "./spec-layout-preference";
+import { TextChangeView } from "./text-change-view";
 
 /** Below this card body width the two panes are too cramped, so the folded layout shows. */
 const PANES_MIN_WIDTH = 640;
@@ -30,6 +32,28 @@ export function useShowsPanes(outlined: boolean): {
   return { bodyRef: setBody, panes: outlined && layout === "outline" && width >= PANES_MIN_WIDTH };
 }
 
+/** True when any group, item or detail of the outline carries a text change. */
+export function hasTextChange(outline: HostUiOutline): boolean {
+  return outline.groups.some(
+    (group) =>
+      group.change !== undefined ||
+      group.items.some(
+        (item) => item.change !== undefined || item.details.some((d) => d.change !== undefined),
+      ),
+  );
+}
+
+function EntryText({
+  entry,
+  source,
+}: {
+  readonly entry: { readonly markdown: string; readonly change?: HostUiTextChange };
+  readonly source: boolean;
+}) {
+  if (entry.change && !source) return <TextChangeView change={entry.change} />;
+  return entry.markdown ? <MessageMarkdown text={entry.markdown} /> : null;
+}
+
 function countLabel(outline: HostUiOutline, count: number): string {
   return `${count} ${count === 1 ? outline.detailNoun.one : outline.detailNoun.other}`;
 }
@@ -44,7 +68,13 @@ function Badge({
   return <span className={`tab-outline__badge${tone}`}>{item.badge}</span>;
 }
 
-export function FoldedOutline({ outline }: { readonly outline: HostUiOutline }) {
+export function FoldedOutline({
+  outline,
+  source,
+}: {
+  readonly outline: HostUiOutline;
+  readonly source: boolean;
+}) {
   const baseId = useId();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const foldable = outline.groups.flatMap((group, g) =>
@@ -74,9 +104,9 @@ export function FoldedOutline({ outline }: { readonly outline: HostUiOutline }) 
       {outline.groups.map((group, g) => (
         <section className="tab-outline__group" key={g}>
           <h3>{group.title}</h3>
-          {group.markdown ? (
+          {group.markdown || group.change ? (
             <div className="tab-outline__group-text">
-              <MessageMarkdown text={group.markdown} />
+              <EntryText entry={group} source={source} />
             </div>
           ) : null}
           {group.items.map((item, i) => {
@@ -88,7 +118,7 @@ export function FoldedOutline({ outline }: { readonly outline: HostUiOutline }) 
                 <h4>
                   {item.title} <Badge item={item} />
                 </h4>
-                {item.markdown ? <MessageMarkdown text={item.markdown} /> : null}
+                <EntryText entry={item} source={source} />
                 {item.details.length ? (
                   <>
                     <button
@@ -111,7 +141,7 @@ export function FoldedOutline({ outline }: { readonly outline: HostUiOutline }) 
                           <h5>
                             {detail.title} <Badge item={detail} />
                           </h5>
-                          <MessageMarkdown text={detail.markdown} />
+                          <EntryText entry={detail} source={source} />
                         </div>
                       ))}
                     </div>
@@ -126,7 +156,13 @@ export function FoldedOutline({ outline }: { readonly outline: HostUiOutline }) 
   );
 }
 
-export function OutlinePanes({ outline }: { readonly outline: HostUiOutline }) {
+export function OutlinePanes({
+  outline,
+  source,
+}: {
+  readonly outline: HostUiOutline;
+  readonly source: boolean;
+}) {
   const baseId = useId();
   const entries = outline.groups.flatMap((group) =>
     group.items.length
@@ -136,12 +172,7 @@ export function OutlinePanes({ outline }: { readonly outline: HostUiOutline }) {
         }))
       : [{ group }],
   );
-  const [selected, setSelected] = useState(() =>
-    Math.max(
-      0,
-      entries.findIndex((entry) => entry.item),
-    ),
-  );
+  const [selected, setSelected] = useState(0);
   const current = entries[selected];
 
   const select = (index: number) => {
@@ -217,15 +248,15 @@ export function OutlinePanes({ outline }: { readonly outline: HostUiOutline }) {
           {current.item ? (
             <>
               <div className="tab-outline__pane-group">{current.group.title}</div>
-              {current.group.markdown ? (
+              {current.group.markdown || current.group.change ? (
                 <div className="tab-outline__group-text">
-                  <MessageMarkdown text={current.group.markdown} />
+                  <EntryText entry={current.group} source={source} />
                 </div>
               ) : null}
               <h4 id={`${baseId}-title-${selected}`}>
                 {current.item.title} <Badge item={current.item} />
               </h4>
-              {current.item.markdown ? <MessageMarkdown text={current.item.markdown} /> : null}
+              <EntryText entry={current.item} source={source} />
               {current.item.details.length ? (
                 <div className="tab-outline__pane-group">
                   {countLabel(outline, current.item.details.length)}
@@ -236,16 +267,16 @@ export function OutlinePanes({ outline }: { readonly outline: HostUiOutline }) {
                   <h5>
                     {detail.title} <Badge item={detail} />
                   </h5>
-                  <MessageMarkdown text={detail.markdown} />
+                  <EntryText entry={detail} source={source} />
                 </div>
               ))}
             </>
           ) : (
             <>
               <h4 id={`${baseId}-title-${selected}`}>{current.group.title}</h4>
-              {current.group.markdown ? (
+              {current.group.markdown || current.group.change ? (
                 <div className="tab-outline__group-text">
-                  <MessageMarkdown text={current.group.markdown} />
+                  <EntryText entry={current.group} source={source} />
                 </div>
               ) : null}
             </>
