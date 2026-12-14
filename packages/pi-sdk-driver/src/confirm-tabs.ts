@@ -5,6 +5,7 @@ import type {
   HostUiOutlineGroup,
   HostUiOutlineItem,
   HostUiTab,
+  HostUiTextChange,
 } from "@pi-gui/session-driver";
 
 const MAX_TABS = 8;
@@ -42,6 +43,17 @@ const isText = (value: unknown): value is string =>
 const toneOf = (value: unknown): HostUiBadgeTone | undefined =>
   value === "added" || value === "removed" || value === "changed" ? value : undefined;
 
+function changeOf(value: unknown): HostUiTextChange | undefined {
+  if (!isRec(value) || typeof value.before !== "string" || typeof value.after !== "string")
+    return undefined;
+  if (value.note !== undefined && !isText(value.note)) return undefined;
+  return {
+    ...(value.note === undefined ? {} : { note: value.note }),
+    before: value.before,
+    after: value.after,
+  };
+}
+
 /** A malformed outline is dropped alone: the tab's markdown is a full fallback. */
 function outlineOf(value: unknown): HostUiOutline | undefined {
   if (!isRec(value) || !isRec(value.detailNoun)) return undefined;
@@ -66,7 +78,8 @@ function groupOf(value: unknown): HostUiOutlineGroup | undefined {
     if (!checked) return undefined;
     items.push(checked);
   }
-  return { title: value.title, markdown: value.markdown, items };
+  const change = changeOf(value.change);
+  return { title: value.title, markdown: value.markdown, ...(change ? { change } : {}), items };
 }
 
 function itemOf(value: unknown): HostUiOutlineItem | undefined {
@@ -80,9 +93,11 @@ function itemOf(value: unknown): HostUiOutlineItem | undefined {
     details.push(checked);
   }
   const tone = toneOf(value.badgeTone);
+  const change = changeOf(value.change);
   return {
     title: value.title,
     markdown: value.markdown,
+    ...(change ? { change } : {}),
     details,
     ...(value.badge === undefined ? {} : { badge: value.badge }),
     ...(tone ? { badgeTone: tone } : {}),
@@ -93,9 +108,11 @@ function detailOf(value: unknown): HostUiOutlineDetail | undefined {
   if (!isRec(value) || !isText(value.title) || typeof value.markdown !== "string") return undefined;
   if (value.badge !== undefined && !isText(value.badge)) return undefined;
   const tone = toneOf(value.badgeTone);
+  const change = changeOf(value.change);
   return {
     title: value.title,
     markdown: value.markdown,
+    ...(change ? { change } : {}),
     ...(value.badge === undefined ? {} : { badge: value.badge }),
     ...(tone ? { badgeTone: tone } : {}),
   };

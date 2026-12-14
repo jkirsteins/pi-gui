@@ -186,3 +186,50 @@ await test("a badge tone reaches the question and an unknown tone is dropped alo
   assert.deepEqual(got, rest);
   assert.equal("badgeTone" in (got ?? {}), false);
 });
+
+await test("a text change reaches the question and a malformed one is dropped alone", async (t) => {
+  const { ask } = await setup(t);
+  const detail = {
+    title: "Scenario",
+    markdown: "d",
+    badge: "Changed",
+    change: { before: "old", after: "new" },
+  };
+  const item = {
+    title: "Requirement",
+    markdown: "i",
+    badge: "Changed",
+    change: { note: "Moved from ADDED to MODIFIED.", before: "a", after: "b" },
+    details: [detail],
+  };
+  const group = { title: "g", markdown: "", change: { before: "", after: "Greets people." } };
+  const tabOf = (g: unknown) => [
+    {
+      label: "Changes",
+      markdown: "x",
+      outline: { detailNoun: { one: "scenario", other: "scenarios" }, groups: [g] },
+    },
+  ];
+  const whole = { ...group, items: [item] };
+  assert.deepEqual((await ask(tabOf(whole))).tabs, tabOf(whole));
+
+  const bad = {
+    ...group,
+    items: [
+      {
+        ...item,
+        change: { ...item.change, note: "" },
+        details: [{ ...detail, change: { before: 3, after: "new" } }],
+      },
+    ],
+  };
+  const got = (await ask(tabOf(bad))).tabs?.[0]?.outline?.groups[0];
+  assert.deepEqual(got?.change, group.change);
+  const gotItem = got?.items[0];
+  const gotDetail = gotItem?.details[0];
+  assert.equal("change" in (gotItem ?? {}), false);
+  assert.equal("change" in (gotDetail ?? {}), false);
+  const { change: _c, ...itemRest } = item;
+  const { change: _d, ...detailRest } = detail;
+  assert.deepEqual(gotItem, { ...itemRest, details: [detailRest] });
+});
