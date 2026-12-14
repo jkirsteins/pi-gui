@@ -76,6 +76,8 @@ interface Rig {
   agentDir: string;
   fixtureDir: string;
   relaunch(): Promise<void>;
+  /** Starts the app again on the same data, after it has quit on its own. */
+  reopen(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -122,6 +124,10 @@ async function startRig(options: RigOptions): Promise<Rig> {
     fixtureDir,
     async relaunch() {
       await rig.harness.close();
+      rig.harness = await launch();
+      rig.window = await rig.harness.firstWindow();
+    },
+    async reopen() {
       rig.harness = await launch();
       rig.window = await rig.harness.firstWindow();
     },
@@ -734,6 +740,248 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
   } finally {
     hold.resolve();
     await writeFile(files.go, "").catch(() => undefined);
+    await rig.close();
+  }
+});
+
+interface QuitPrompt {
+  readonly message?: string;
+  readonly detail?: string;
+  readonly buttons?: readonly string[];
+  readonly defaultId?: number;
+}
+
+/** Answers the quit prompt from `answers` (an index into its buttons) and records it. */
+async function mockQuitPrompt(rig: Rig, answers: number[]): Promise<void> {
+  await rig.harness.electronApp.evaluate(({ dialog }, queued) => {
+    const state = globalThis as { __piQuitPromptAnswered?: boolean; __quitPrompts?: unknown[] };
+    state.__piQuitPromptAnswered = true;
+    state.__quitPrompts = [];
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      state.__quitPrompts?.push(args.length > 1 ? args[1] : args[0]);
+      return { response: queued.shift() ?? 1, checkboxChecked: false };
+    }) as never;
+  }, answers);
+}
+
+const quitPrompts = (rig: Rig) =>
+  rig.harness.electronApp.evaluate(
+    () => ((globalThis as { __quitPrompts?: unknown[] }).__quitPrompts ?? []) as QuitPrompt[],
+  );
+
+const askToQuit = (rig: Rig) =>
+  rig.harness.electronApp.evaluate(({ app }) => app.quit()).catch(() => undefined);
+
+function exitCodeOf(rig: Rig): Promise<number | null> {
+  const appProcess = rig.harness.electronApp.process();
+  if (appProcess.exitCode !== null || appProcess.signalCode !== null) {
+    return Promise.resolve(appProcess.exitCode);
+  }
+  return new Promise((resolve) => appProcess.once("exit", (code) => resolve(code)));
+}
+
+const C4_BRIEF = "CHILD: C4 work";
+const C5_BRIEF = "CHILD: C5 work";
+
+test("pause and quit waits for the step, and the tree comes back paused with its queue", async () => {
+  test.setTimeout(240_000);
+  const holds = { a: deferred(), c: deferred() };
+  const rig = await startRig({
+    reply: (request) => {
+      const first = firstUser(request);
+      const last = lastUser(request);
+      if (first === "Ask A") {
+        if (last === "Ask A" && toolResults(request) === 0) {
+          return { tool: "create_child_thread", args: { prompt: C4_BRIEF } };
+        }
+        if (last === "Ask A") return heldTool(holds.a.promise);
+        return { text: "A ok" };
+      }
+      if (first === C4_BRIEF) {
+        if (last === C4_BRIEF) return heldTool(holds.c.promise);
+        return { text: "C ok" };
+      }
+      return undefined;
+    },
+  });
+  try {
+    const a = await newThread(rig, "Thread A");
+    const b = await newThread(rig, "Thread B");
+    await userSend(rig, a, "Ask A");
+    await expect
+      .poll(
+        () =>
+          requestsOf(rig, "Ask A").some((r) => toolResults(r) === 1) &&
+          requestsOf(rig, C4_BRIEF).length > 0,
+      )
+      .toBe(true);
+    const c = await childOf(rig, a, C4_BRIEF);
+
+    await mockQuitPrompt(rig, [2, 0]);
+    await askToQuit(rig);
+    await expect.poll(async () => (await quitPrompts(rig)).length).toBe(1);
+    const [first] = await quitPrompts(rig);
+    expect(first).toMatchObject({
+      message: "2 threads are running",
+      detail:
+        "Running threads will finish their current step and be paused. You can resume them after restart.",
+      buttons: ["Pause and quit", "Quit now", "Cancel"],
+      defaultId: 0,
+    });
+    expect(await rig.harness.electronApp.evaluate(({ app }) => app.isReady())).toBe(true);
+    expect(await sessionOf(rig, a)).toMatchObject({ status: "running" });
+    expect(await sessionOf(rig, c)).toMatchObject({ status: "running" });
+
+    await askToQuit(rig);
+    await expect(rig.window.getByTestId("quit-wait")).toContainText(
+      "Waiting for 2 threads to finish their step...",
+    );
+    await expect(rig.window.getByTestId("quit-wait-now")).toHaveText("Quit now");
+
+    await select(rig, a);
+    await pasteTinyPng(rig.window, "queued.png");
+    await expect(rig.window.locator(".composer-attachment--image")).toHaveCount(1);
+    await rig.window.getByTestId("composer").fill("while waiting 4");
+    await rig.window.getByTestId("composer").press("Enter");
+    await expectQueued(rig, a, "while waiting 4");
+    const sent = await tool(rig, "send_message_to_thread", b, {
+      thread_id: threadId(c),
+      message: "agent note 7",
+    });
+    expect(sent.details?.status).toBe("queued");
+
+    const counts = () => requestsOf(rig, "Ask A").length + requestsOf(rig, C4_BRIEF).length;
+    const before = counts();
+    const exited = exitCodeOf(rig);
+    holds.a.resolve();
+    holds.c.resolve();
+    expect(await exited).toBe(0);
+    expect(counts()).toBe(before);
+
+    await rig.reopen();
+    await expandAll(rig);
+    for (const ref of [a, c]) {
+      await expect(row(rig, ref)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    }
+    await expect(rig.window.getByTestId("paused-threads")).toContainText("1 paused thread");
+    await select(rig, a);
+    await expect(queuedRows(rig).filter({ hasText: "while waiting 4" })).toHaveCount(1);
+    await expect(queuedRows(rig).locator(".queued-composer-attachment--image")).toHaveCount(1);
+    expect((await getDesktopState(rig.window)).composerDraft).toBe("");
+    await expectQueued(rig, c, "agent note 7");
+    await stillFor(rig, 3_000, counts);
+
+    await select(rig, a);
+    await rig.window.getByTestId("thread-resume").click();
+    for (const [first, queuedText, tools] of [
+      ["Ask A", "while waiting 4", 2],
+      [C4_BRIEF, "agent note 7", 1],
+    ] as const) {
+      // An image the model cannot take is noted after the text, so the text is matched by prefix.
+      const mentions = (request: ScriptedChatRequest) =>
+        userMessages(request).filter((message) => message.startsWith(queuedText)).length;
+      await expect.poll(() => requestsOf(rig, first).some((r) => mentions(r) === 1)).toBe(true);
+      const last = requestsOf(rig, first).at(-1)!;
+      const users = userMessages(last);
+      expect(users.filter((message) => message === RESUMED)).toHaveLength(1);
+      expect(users.indexOf(RESUMED)).toBeLessThan(
+        users.findIndex((message) => message.startsWith(queuedText)),
+      );
+      expect(last.messages.filter((m) => m.role === "tool")).toHaveLength(tools);
+      for (const request of requestsOf(rig, first)) expect(mentions(request)).toBeLessThan(2);
+    }
+
+    await expect.poll(async () => (await sessionOf(rig, a))?.status).toBe("idle");
+    await expect.poll(async () => (await sessionOf(rig, c))?.status).toBe("idle");
+    const promptsBefore = (await quitPrompts(rig)).length;
+    const quitStart = Date.now();
+    const exitedAgain = exitCodeOf(rig);
+    await askToQuit(rig);
+    expect(await exitedAgain).toBe(0);
+    expect(Date.now() - quitStart).toBeLessThan(5_000);
+    expect(promptsBefore).toBe(0);
+  } finally {
+    holds.a.resolve();
+    holds.c.resolve();
+    await rig.close();
+  }
+});
+
+test("quit now during the wait leaves the tree paused and cut off", async () => {
+  test.setTimeout(240_000);
+  const holds = { a: deferred(), c: deferred() };
+  const rig = await startRig({
+    reply: (request) => {
+      const first = firstUser(request);
+      const last = lastUser(request);
+      if (first === "Ask A") {
+        if (last === CUT) return { text: "A back" };
+        if (last.startsWith("[Worker run ended]")) return { text: "Noted." };
+        if (last === "Ask A" && toolResults(request) === 0) {
+          return { tool: "create_child_thread", args: { prompt: C5_BRIEF } };
+        }
+        if (last === "Ask A") return heldTool(holds.a.promise);
+        return { text: "A ok" };
+      }
+      if (first === C5_BRIEF) {
+        if (last === CUT) return { text: "C back 8T" };
+        if (last === C5_BRIEF) return heldTool(holds.c.promise);
+        return { text: "C ok" };
+      }
+      return undefined;
+    },
+  });
+  try {
+    const a = await newThread(rig, "Thread A");
+    await userSend(rig, a, "Ask A");
+    await expect
+      .poll(
+        () =>
+          requestsOf(rig, "Ask A").some((r) => toolResults(r) === 1) &&
+          requestsOf(rig, C5_BRIEF).length > 0,
+      )
+      .toBe(true);
+    const c = await childOf(rig, a, C5_BRIEF);
+
+    await mockQuitPrompt(rig, [0]);
+    await askToQuit(rig);
+    await expect(rig.window.getByTestId("quit-wait-now")).toBeVisible();
+    const exited = exitCodeOf(rig);
+    const clicked = Date.now();
+    await rig.window.getByTestId("quit-wait-now").click();
+    expect(await exited).toBe(0);
+    expect(Date.now() - clicked).toBeLessThan(5_000);
+
+    await rig.reopen();
+    await expandAll(rig);
+    for (const ref of [a, c]) {
+      await expect(row(rig, ref)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    }
+    await rig.window.waitForTimeout(5_000);
+    expect(await noticesIn(rig, a)).toHaveLength(0);
+
+    await select(rig, a);
+    await rig.window.getByTestId("thread-resume").click();
+    for (const first of ["Ask A", C5_BRIEF]) {
+      await expect
+        .poll(() => requestsOf(rig, first).filter((r) => lastUser(r) === CUT).length)
+        .toBe(1);
+      expect(
+        countOf(
+          requestsOf(rig, first).find((r) => lastUser(r) === CUT)!,
+          CUT,
+        ),
+      ).toBe(1);
+    }
+    await expect.poll(async () => (await noticesIn(rig, a)).length, { timeout: 30_000 }).toBe(1);
+    const [notice] = await noticesIn(rig, a);
+    expect(notice).toContain("Status: completed");
+    expect(notice).toContain("C back 8T");
+    await rig.window.waitForTimeout(2_000);
+    expect(await noticesIn(rig, a)).toHaveLength(1);
+  } finally {
+    holds.a.resolve();
+    holds.c.resolve();
     await rig.close();
   }
 });

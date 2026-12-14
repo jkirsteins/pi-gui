@@ -103,3 +103,84 @@ test("quitting leaves no DIPS bounce-tracking database", async () => {
   expectNormalQuit();
   expect((await readdir(userDataDir)).filter((name) => name.startsWith("DIPS"))).toEqual([]);
 });
+
+test("quit now in the quit prompt exits within 5 s and pauses nothing", async () => {
+  test.setTimeout(120_000);
+  // The first request is the thread's reply, which the server never answers.
+  const server = await startScriptedOpenAiServer((request) =>
+    request.toolNames.includes("send_message_to_thread")
+      ? { hang: true }
+      : { text: "Thread title" },
+  );
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  const workspace = await makeWorkspace("app-quit-prompt-workspace");
+  await seedAgentDir(agentDir, {
+    withOpenAiAuth: false,
+    withDefaultModel: false,
+    enabledModels: ["scripted-test/scripted"],
+  });
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "scripted-test",
+      defaultModel: "scripted",
+      enabledModels: ["scripted-test/scripted"],
+    }),
+  );
+  await writeFile(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: {
+        "scripted-test": {
+          baseUrl: server.baseUrl,
+          api: "openai-completions",
+          apiKey: "unused",
+          models: [{ id: "scripted" }],
+        },
+      },
+    }),
+  );
+  const launch = () =>
+    launchDesktop(userDataDir, {
+      agentDir,
+      initialWorkspaces: [workspace],
+      scrubProviderEnv: true,
+      testMode: "background",
+    });
+  let harness = await launch();
+  try {
+    const window = await harness.firstWindow();
+    await startThreadFromSurface(window, { prompt: "Hold this reply" });
+    await expect.poll(() => server.pendingRequestCount()).toBeGreaterThan(0);
+
+    const expectNormalQuit = watchQuit(harness);
+    await harness.electronApp.evaluate(({ app, dialog }, marker) => {
+      const state = globalThis as { __piQuitPromptAnswered?: boolean };
+      state.__piQuitPromptAnswered = true;
+      app.once("will-quit", () => process.stderr.write(`${marker}\n`));
+      dialog.showMessageBox = (async (...args: unknown[]) => {
+        const options = (args.length > 1 ? args[1] : args[0]) as { buttons?: string[] };
+        return { response: options.buttons?.indexOf("Quit now") ?? 1, checkboxChecked: false };
+      }) as never;
+    }, WILL_QUIT_MARKER);
+    const appProcess = harness.electronApp.process();
+    const exited = new Promise<void>((resolve) => appProcess.once("exit", () => resolve()));
+    const asked = Date.now();
+    await harness.electronApp.evaluate(({ app }) => app.quit()).catch(() => undefined);
+    await exited;
+    expect(Date.now() - asked).toBeLessThan(5_000);
+    expectNormalQuit();
+
+    harness = await launch();
+    const reopened = await harness.firstWindow();
+    await expect(reopened.locator("[data-sidebar-indicator]").first()).toBeVisible();
+    await expect(reopened.locator('[data-sidebar-indicator="user-paused"]')).toHaveCount(0);
+    await expect(reopened.locator('[data-sidebar-indicator="pausing"]')).toHaveCount(0);
+    await expect(reopened.getByTestId("paused-threads")).toHaveCount(0);
+    await expect(reopened.getByText("paused thread")).toHaveCount(0);
+  } finally {
+    await harness.close().catch(() => undefined);
+    await server.close();
+  }
+});
