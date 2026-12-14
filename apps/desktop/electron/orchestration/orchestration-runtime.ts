@@ -125,6 +125,8 @@ export interface SendMessageToThreadToolDetails {
 
 /** Event on pi's extension event bus: an extension asks for the thread it runs in to be archived. */
 export const archiveTaskEvent = "pi-gui:archive-task";
+/** Emitted when the app could not archive the task, so the plugin can offer the archive card again. */
+export const archiveTaskFailedEvent = "pi-gui:archive-task-failed";
 
 /** Event on the bus: an extension says the thread it runs in must send no notifications. */
 export const notificationsMutedEvent = "pi-gui:notifications-muted";
@@ -509,6 +511,7 @@ export function createOrchestrationRuntimeExtension(
       if (!ctx) return;
       bridge.archiveTask(ctx).catch((error: unknown) => {
         console.error("[orchestration] archive request failed:", error);
+        pi.events.emit(archiveTaskFailedEvent, { sessionId: ctx.sessionManager.getSessionId() });
       });
     });
     pi.events.on(notificationsMutedEvent, (data) => {

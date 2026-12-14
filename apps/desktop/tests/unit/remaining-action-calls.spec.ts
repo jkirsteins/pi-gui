@@ -19,6 +19,7 @@ const METHODS = [
   "createScheduledTask",
   "beginScheduledTaskInterview",
   "respondToHostUiRequest",
+  "answerQuickQuestion",
   "pickWorkspace",
 ];
 
@@ -51,7 +52,7 @@ const FILES: Record<string, readonly string[]> = {
     "setExtensionEnabled",
   ],
   "app/use-desktop-commands.ts": ["pickWorkspace"],
-  "features/threads/sidebar.tsx": ["respondToHostUiRequest", "pickWorkspace"],
+  "features/threads/sidebar.tsx": ["answerQuickQuestion", "pickWorkspace"],
   "app/App.tsx": [],
 };
 

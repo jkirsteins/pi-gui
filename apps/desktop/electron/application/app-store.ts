@@ -362,6 +362,11 @@ export class DesktopAppStore {
   private readonly sessionSchemaInfoCache = new Map<string, SessionSchemaInfo>();
   private readonly sessionSchemaInfoInFlight = new Set<string>();
   private readonly driver: RuntimeDriver;
+  /** The sidebar answers that wait for their outcome, one per session. */
+  private readonly quickAnswerWaiters = new Map<
+    string,
+    { sawRunning: boolean; settle(error?: string): void }
+  >();
   private readonly runtimeRouter: RuntimeRouter;
   private readonly builtinNames: readonly { name: string; extensionPath?: string }[];
   private projectedRuntimeStatus = false;
@@ -828,6 +833,7 @@ export class DesktopAppStore {
       deleteScheduledTasksOfThreads: (threads) =>
         this.scheduledTaskOwner.deleteScheduledTasksOfThreads(threads),
       clearPendingAutoTitle: (sessionRef) => this.clearPendingAutoTitle(sessionRef),
+      settleQuickAnswer: (sessionRef) => this.settleQuickAnswer(sessionRef),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       noteSessionCreated: (sessionRef) => this.noteSessionCreated(sessionRef),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
@@ -4290,6 +4296,63 @@ export class DesktopAppStore {
     this.removePendingExtensionDialog(sessionRef, response.requestId);
   }
 
+  /**
+   * Answers a sidebar quick answer. The runtime takes the answer first, so a failure keeps the
+   * card. When the option has progress text, this returns only when the outcome lands: the
+   * thread's next run ends, it is archived, or its task archive fails.
+   */
+  async answerQuickQuestion(
+    sessionRef: SessionRef,
+    response: HostUiResponse,
+  ): Promise<DesktopAppState> {
+    const key = sessionKey(sessionRef);
+    const dialog = this.sessionState.extensionUiBySession
+      .get(key)
+      ?.pendingDialogs.find((entry) => entry.requestId === response.requestId);
+    const option = "value" in response ? response.value : undefined;
+    const waits =
+      dialog?.kind === "select" &&
+      option !== undefined &&
+      dialog.quickAnswerProgress?.[option] !== undefined;
+    let outcome: Promise<string | undefined> | undefined;
+    let waiter: { sawRunning: boolean; settle(error?: string): void } | undefined;
+    if (waits) {
+      this.quickAnswerWaiters.get(key)?.settle();
+      outcome = new Promise<string | undefined>((resolve) => {
+        waiter = {
+          sawRunning: false,
+          settle: (error) => {
+            if (this.quickAnswerWaiters.get(key) === waiter) this.quickAnswerWaiters.delete(key);
+            resolve(error);
+          },
+        };
+      });
+      this.quickAnswerWaiters.set(key, waiter!);
+    }
+    try {
+      await this.answerDialog(sessionRef, response);
+    } catch (error) {
+      waiter?.settle();
+      return this.withError(error);
+    }
+    const failure = await outcome;
+    return failure === undefined
+      ? this.refreshState({ clearLastError: true })
+      : this.withError(failure);
+  }
+
+  /** Ends the wait of a sidebar answer: with its error, or as done when `error` is unset. */
+  settleQuickAnswer(sessionRef: SessionRef, error?: string): void {
+    this.quickAnswerWaiters.get(sessionKey(sessionRef))?.settle(error);
+  }
+
+  private noteQuickAnswerStatus(sessionRef: SessionRef, status: string): void {
+    const waiter = this.quickAnswerWaiters.get(sessionKey(sessionRef));
+    if (!waiter) return;
+    if (status === "running") waiter.sawRunning = true;
+    else if (waiter.sawRunning) waiter.settle();
+  }
+
   async respondToHostUiRequest(
     sessionRef: SessionRef,
     response: HostUiResponse,
@@ -4719,6 +4782,7 @@ export class DesktopAppStore {
           break;
         case "sessionOpened":
         case "runCompleted":
+          this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
@@ -4726,6 +4790,7 @@ export class DesktopAppStore {
           await this.refreshSessionCommands(event.sessionRef);
           break;
         case "sessionUpdated":
+          this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
@@ -5649,6 +5714,15 @@ export class DesktopAppStore {
 
   extensionFlagSessionCountForTest(): number {
     return this.sessionState.extensionFlagsBySession.size;
+  }
+
+  /** Test mode: the next runtime call that answers a card fails with this message. */
+  failNextRuntimeAnswerForTest(message: string): void {
+    const driver = this.driver;
+    driver.respondToHostUiRequest = () => {
+      delete (driver as { respondToHostUiRequest?: unknown }).respondToHostUiRequest;
+      return Promise.reject(new Error(message));
+    };
   }
 
   pendingAutoTitleCountForTest(): number {

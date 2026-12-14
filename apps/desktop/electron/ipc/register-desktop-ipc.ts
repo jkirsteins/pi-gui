@@ -137,6 +137,7 @@ type ConversationOwner = Pick<
   | "getSessionTree"
   | "navigateSessionTree"
   | "respondToHostUiRequest"
+  | "answerQuickQuestion"
   | "setSessionModel"
   | "setSessionThinkingLevel"
   | "withError"
@@ -864,6 +865,19 @@ export function registerDesktopIpc({
     (event, rawWorkspaceId: unknown, rawSessionId: unknown, rawResponse: unknown) =>
       immediate(event, () =>
         owners.conversation.respondToHostUiRequest(
+          {
+            workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+            sessionId: expectNonEmptyString(rawSessionId, "sessionId"),
+          },
+          expectHostUiResponse(rawResponse),
+        ),
+      ),
+  );
+  ipcMain.handle(
+    desktopIpc.answerQuickQuestion,
+    (event, rawWorkspaceId: unknown, rawSessionId: unknown, rawResponse: unknown) =>
+      immediate(event, () =>
+        owners.conversation.answerQuickQuestion(
           {
             workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
             sessionId: expectNonEmptyString(rawSessionId, "sessionId"),

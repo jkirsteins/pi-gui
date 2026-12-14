@@ -119,7 +119,7 @@ import {
   isActionBusy,
 } from "../../app/actions/action-feedback";
 import {
-  hostUiResponseKey,
+  quickAnswerKey,
   threadActionKeys,
   PICK_WORKSPACE_KEY,
   SIDEBAR_REORDER_KEY,
@@ -214,15 +214,22 @@ const NO_SHORTCUT_KEYS: readonly string[] = [];
 
 type SessionTarget = { workspaceId: string; sessionId: string };
 
+/** A sidebar answer that was sent and has no outcome yet: the row keeps showing it. */
+interface AnsweringQuickAnswer {
+  readonly dialog: QuickAnswerDialog;
+  readonly option: string;
+}
+
 const ThreadListContext = createContext<
   | {
       readonly shortcuts: ReadonlyMap<string, ThreadShortcutBadge> | undefined;
       readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
       readonly threadsViewActive: boolean;
+      readonly answering: ReadonlyMap<string, AnsweringQuickAnswer>;
       readonly answerQuickQuestion: (
         thread: ThreadListEntry,
-        requestId: string,
+        dialog: QuickAnswerDialog,
         option: string,
       ) => void;
       readonly backlogWorkspaceIds: ReadonlySet<string>;
@@ -411,17 +418,30 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     [commandHeld, shortcutKeys, api.platform],
   );
   const selectedKey = `${selectedWorkspace?.id}:${selectedSession?.id}`;
+  const [answering, setAnswering] = useState<ReadonlyMap<string, AnsweringQuickAnswer>>(
+    () => new Map(),
+  );
   const answerQuickQuestion = useCallback(
-    (thread: ThreadListEntry, requestId: string, option: string) => {
+    (thread: ThreadListEntry, dialog: QuickAnswerDialog, option: string) => {
+      const threadKey = sessionThreadKey(thread);
+      setAnswering((current) => new Map(current).set(threadKey, { dialog, option }));
       void runStateAction({
-        key: hostUiResponseKey(thread.workspaceId, thread.session.id, requestId),
-        label: "Answering...",
+        key: quickAnswerKey(thread.workspaceId, thread.session.id),
+        label: dialog.quickAnswerProgress?.[option] ?? "Answering...",
         run: () =>
-          api.respondToHostUiRequest(thread.workspaceId, thread.session.id, {
-            requestId,
+          api.answerQuickQuestion(thread.workspaceId, thread.session.id, {
+            requestId: dialog.requestId,
             value: option,
           }),
-      }).catch(logUnexpectedActionError);
+      })
+        .catch(logUnexpectedActionError)
+        .finally(() =>
+          setAnswering((current) => {
+            const next = new Map(current);
+            next.delete(threadKey);
+            return next;
+          }),
+        );
     },
     [api, runStateAction],
   );
@@ -431,6 +451,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       expanded: expandedThreads,
       toggle: toggleThread,
       threadsViewActive: activeView === "threads",
+      answering,
       answerQuickQuestion,
       backlogWorkspaceIds: backlog.workspaceIds,
       openBacklogTask: backlog.openTask,
@@ -445,6 +466,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       expandedThreads,
       toggleThread,
       activeView,
+      answering,
       answerQuickQuestion,
       backlog.workspaceIds,
       backlog.openTask,
@@ -1923,14 +1945,21 @@ const ThreadSessionRow = memo(
     const showActionFeedback = !overlay;
     const stageTitle = splitStageTitle(thread.session.title);
     const quickAnswersOn = useQuickAnswers();
-    const quickAnswer =
+    const quickAnswerShown =
       quickAnswersOn &&
       !overlay &&
       !archived &&
       !hideQuickAnswer &&
-      !(tree?.threadsViewActive && active)
-        ? thread.quickAnswer
-        : undefined;
+      !(tree?.threadsViewActive && active);
+    const answeringEntry = quickAnswerShown
+      ? tree?.answering.get(sessionThreadKey(thread))
+      : undefined;
+    const quickAnswer = quickAnswerShown
+      ? (answeringEntry?.dialog ?? thread.quickAnswer)
+      : undefined;
+    const quickAnswerStatuses = useActionStatuses([
+      quickAnswerKey(thread.workspaceId, thread.session.id),
+    ]);
     const backlogLinked = Boolean(tree?.backlogWorkspaceIds.has(thread.workspaceId));
     const backlogAnchorStyle = {
       "--backlog-anchor": `--backlog-${thread.session.id.replace(/[^\w-]/g, "_")}`,
@@ -2167,10 +2196,21 @@ const ThreadSessionRow = memo(
               </div>
             ) : null}
           </span>
+          {quickAnswer ? (
+            <QuickAnswer
+              key={quickAnswer.requestId}
+              thread={thread}
+              dialog={quickAnswer}
+              answering={answeringEntry}
+            />
+          ) : null}
+          {quickAnswerShown ? (
+            <ActionErrorAlert
+              statuses={quickAnswerStatuses}
+              className="session-row__quick-answer-alert"
+            />
+          ) : null}
         </div>
-        {quickAnswer ? (
-          <QuickAnswer key={quickAnswer.requestId} thread={thread} dialog={quickAnswer} />
-        ) : null}
         {threadMenu?.renameSessionId === thread.session.id ? (
           <form
             className="workspace-rename session-rename"
@@ -2244,48 +2284,59 @@ const ThreadSessionRow = memo(
 function QuickAnswer({
   thread,
   dialog,
+  answering,
 }: {
   readonly thread: ThreadListEntry;
   readonly dialog: QuickAnswerDialog;
+  readonly answering: AnsweringQuickAnswer | undefined;
 }) {
   const tree = useContext(ThreadListContext);
   const { heading } = splitQuestionTitle(dialog.title);
-  const statuses = useActionStatuses([
-    hostUiResponseKey(thread.workspaceId, thread.session.id, dialog.requestId),
-  ]);
-  const busy = isActionBusy(statuses);
+  const label = answering
+    ? (answering.dialog.quickAnswerProgress?.[answering.option] ?? "Answering...")
+    : undefined;
   return (
-    <>
-      <div
-        className="session-row__quick-answer"
-        role="group"
-        aria-label={heading}
-        aria-busy={busy || undefined}
-        data-request-id={dialog.requestId}
-      >
-        <span className="session-row__quick-answer-question" title={dialog.title}>
-          {heading}
-        </span>
-        <span className="session-row__quick-answer-options">
-          {dialog.options.map((option) => (
-            <button
-              key={option}
-              type="button"
-              className="button button--secondary session-row__quick-answer-option"
-              disabled={busy}
-              onClick={(event) => {
-                event.stopPropagation();
-                tree?.answerQuickQuestion(thread, dialog.requestId, option);
-              }}
-            >
-              {option}
-            </button>
-          ))}
-          <ActionPendingIndicator statuses={statuses} />
-        </span>
-      </div>
-      <ActionErrorAlert statuses={statuses} />
-    </>
+    <div
+      className="session-row__quick-answer"
+      role="group"
+      aria-label={label ? `${heading} ${label}` : heading}
+      aria-busy={label ? true : undefined}
+      data-request-id={dialog.requestId}
+    >
+      <span className="session-row__quick-answer-question" title={dialog.title}>
+        {heading}
+      </span>
+      <span className="session-row__quick-answer-options">
+        {dialog.options.map((option) => (
+          <button
+            key={option}
+            type="button"
+            className="button button--secondary session-row__quick-answer-option"
+            disabled={answering !== undefined}
+            aria-pressed={answering ? answering.option === option : undefined}
+            onClick={(event) => {
+              event.stopPropagation();
+              tree?.answerQuickQuestion(thread, dialog, option);
+            }}
+          >
+            {option}
+          </button>
+        ))}
+        {label ? (
+          <span
+            className="action-indicator action-indicator--labelled"
+            role="status"
+            aria-label={label}
+            title={label}
+          >
+            <span className="action-indicator__spinner" aria-hidden="true" />
+            <span className="action-indicator__label" aria-hidden="true">
+              {label}
+            </span>
+          </span>
+        ) : null}
+      </span>
+    </div>
   );
 }
 

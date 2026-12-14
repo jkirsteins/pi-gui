@@ -457,9 +457,13 @@ function lifecycle(
     const heading = `PR #${number} is ready. Merge it?`;
     const card = new AbortController();
     mergeCard = card;
-    const options: ExtensionUIDialogOptions & { quickAnswer: true } = {
+    const options: ExtensionUIDialogOptions & {
+      quickAnswer: true;
+      quickAnswerProgress: Record<string, string>;
+    } = {
       signal: card.signal,
       quickAnswer: true,
+      quickAnswerProgress: { Merge: "Merging..." },
     };
     void ctx.ui
       .select(body ? questionTitle(heading, body) : heading, ["Merge", "Not yet"], options)
@@ -818,14 +822,17 @@ function lifecycle(
 
   let archiveCardOpen = false;
 
+  let archiveCtx: ExtensionContext | undefined;
+
   // The card is not awaited here: waiting would keep the run going while the user decides.
-  pi.on("agent_settled", async (event, ctx) => {
-    if (event.aborted || !ctx.hasUI || archiveCardOpen) return;
+  async function offerArchive(ctx: ExtensionContext, aborted: boolean): Promise<void> {
+    archiveCtx = ctx;
+    if (aborted || !ctx.hasUI || archiveCardOpen) return;
     place ??= await locate(ctx);
     if (!place) return;
     const state = stateOf(place);
     const offer = shouldOfferArchive({
-      aborted: event.aborted,
+      aborted,
       hasUI: ctx.hasUI,
       active: place.active,
       assignment,
@@ -837,7 +844,10 @@ function lifecycle(
     archiveCardOpen = true;
     const root = place.checkout.root;
     const sessionId = ctx.sessionManager.getSessionId();
-    const archiveOptions: ExtensionUIDialogOptions & { quickAnswer: true } = { quickAnswer: true };
+    const archiveOptions: ExtensionUIDialogOptions & {
+      quickAnswer: true;
+      quickAnswerProgress: Record<string, string>;
+    } = { quickAnswer: true, quickAnswerProgress: { [ARCHIVE_OPTION]: "Archiving..." } };
     const body = cardBody(pushedPrs, state.summary);
     void ctx.ui
       .select(
@@ -857,6 +867,16 @@ function lifecycle(
       .finally(() => {
         archiveCardOpen = false;
       });
+  }
+
+  pi.on("agent_settled", (event, ctx) => offerArchive(ctx, event.aborted));
+
+  // The app could not archive the task: ask again.
+  pi.events.on("pi-gui:archive-task-failed", (data) => {
+    const ctx = archiveCtx;
+    const sessionId = (data as { sessionId?: unknown } | null)?.sessionId;
+    if (!ctx || sessionId !== ctx.sessionManager.getSessionId()) return;
+    void offerArchive(ctx, false);
   });
 
   function workersLine(root: string): string {

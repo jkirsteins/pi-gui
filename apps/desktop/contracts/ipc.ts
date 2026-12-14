@@ -318,6 +318,7 @@ export const desktopIpc = {
   runMcpCardAction: "pi-gui:run-mcp-card-action",
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
+  answerQuickQuestion: "pi-gui:answer-quick-question",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
   setTurnSlotSettings: "pi-gui:set-turn-slot-settings",
   resumeThreadTurn: "pi-gui:resume-thread-turn",
@@ -1039,6 +1040,12 @@ export interface PiDesktopApi {
       | { readonly requestId: string; readonly value: string }
       | { readonly requestId: string; readonly confirmed: boolean }
       | { readonly requestId: string; readonly cancelled: true },
+  ): Promise<DesktopAppState>;
+  /** Answers a sidebar quick answer. Resolves when the outcome of the answer lands. */
+  answerQuickQuestion(
+    workspaceId: string,
+    sessionId: string,
+    response: { readonly requestId: string; readonly value: string },
   ): Promise<DesktopAppState>;
   setNotificationPreferences(
     preferences: Partial<NotificationPreferences>,
