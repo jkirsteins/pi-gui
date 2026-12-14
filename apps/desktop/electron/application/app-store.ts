@@ -3924,6 +3924,7 @@ export class DesktopAppStore {
       this.updateSessionConfig(sessionRef, snapshot.config);
       this.updateLastRunOutcome(snapshot);
       this.updateQueuedComposerMessages(sessionRef, snapshot.queuedMessages);
+      this.updateHeldThreadMessages(sessionRef, snapshot.heldThreadMessages);
     }
     await this.ensureSessionSubscribed(sessionRef);
   }
@@ -4767,6 +4768,7 @@ export class DesktopAppStore {
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
           this.updateQueuedComposerMessages(event.sessionRef, event.snapshot.queuedMessages);
+          this.updateHeldThreadMessages(event.sessionRef, event.snapshot.heldThreadMessages);
           await this.refreshSessionCommands(event.sessionRef);
           break;
         case "sessionUpdated":
@@ -4774,6 +4776,7 @@ export class DesktopAppStore {
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
           this.updateQueuedComposerMessages(event.sessionRef, event.snapshot.queuedMessages);
+          this.updateHeldThreadMessages(event.sessionRef, event.snapshot.heldThreadMessages);
           if (event.snapshot.status !== "running") {
             this.refreshSessionCommandsCoalesced(event.sessionRef);
           }
@@ -4795,6 +4798,7 @@ export class DesktopAppStore {
           this.sessionState.sessionCommandsBySession.delete(key);
           this.sessionState.sessionUsageBySession.delete(key);
           this.sessionState.queuedComposerMessagesBySession.delete(key);
+          this.sessionState.heldThreadMessagesBySession.delete(key);
           this.sessionState.queuedComposerEditsBySession.delete(key);
           this.clearPendingAutoTitle(event.sessionRef);
           this.pendingRuntimeCommandsBySession.delete(key);
@@ -5722,15 +5726,27 @@ export class DesktopAppStore {
    */
   private moveQueuedMessagesToDraft(sessionRef: SessionRef): void {
     const all = this.getQueuedComposerMessages(sessionRef);
-    if (all.length === 0) return;
-    // A thread message is not the user's: it never goes into the composer. It is held out of
-    // sight and goes to the model with the thread's next run.
-    const threadMessages = all.filter((message) => message.threadMessage);
-    if (threadMessages.length > 0) {
-      this.runtimeRouter.holdThreadMessages(sessionRef, toSessionQueuedMessages(threadMessages));
-    }
-    const queued = all.filter((message) => !message.threadMessage);
     const key = sessionKey(sessionRef);
+    const held = this.sessionState.heldThreadMessagesBySession.get(key) ?? [];
+    if (all.length === 0 && held.length === 0) return;
+    // A thread message is not the user's: it never goes into the composer. It is held out of
+    // sight and goes to the model with the thread's next run. Messages the driver already held
+    // come first; each id is kept once.
+    const seen = new Set<string>();
+    const threadMessages = [
+      ...held,
+      ...toSessionQueuedMessages(all.filter((message) => message.threadMessage)),
+    ].filter((message) => {
+      const id = message.threadMessage?.id;
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    if (threadMessages.length > 0) {
+      this.runtimeRouter.holdThreadMessages(sessionRef, threadMessages);
+    }
+    this.sessionState.heldThreadMessagesBySession.delete(key);
+    const queued = all.filter((message) => !message.threadMessage);
     if (queued.length > 0) {
       const draft = [
         this.sessionState.composerDraftsBySession.get(key) ?? "",
@@ -6289,6 +6305,18 @@ export class DesktopAppStore {
     const editState = this.sessionState.queuedComposerEditsBySession.get(key);
     if (editState && !next.some((message) => message.id === editState.messageId)) {
       this.sessionState.queuedComposerEditsBySession.delete(key);
+    }
+  }
+
+  private updateHeldThreadMessages(
+    sessionRef: SessionRef,
+    held: readonly SessionQueuedMessage[] | undefined,
+  ): void {
+    const key = sessionKey(sessionRef);
+    if (held && held.length > 0) {
+      this.sessionState.heldThreadMessagesBySession.set(key, [...held]);
+    } else {
+      this.sessionState.heldThreadMessagesBySession.delete(key);
     }
   }
 

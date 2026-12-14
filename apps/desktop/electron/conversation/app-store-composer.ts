@@ -659,6 +659,7 @@ async function submitComposerToSession(
   }
   const editingState = store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
+  let sentAsPrompt = false;
   try {
     if (resolvedRuntimeSlashCommand) {
       const learnedCompatibility = store.getLearnedRuntimeCommandCompatibility(
@@ -761,6 +762,7 @@ async function submitComposerToSession(
       await sendExtensionCommand(store, sessionRef, text);
     } else {
       try {
+        sentAsPrompt = true;
         await sendMessageToSession(store, sessionRef, text, attachments, {
           restoresArchived: options.userSubmit === true,
         });
@@ -771,6 +773,7 @@ async function submitComposerToSession(
           !resolvedRuntimeSlashCommand &&
           isSessionBusyError(error)
         ) {
+          sentAsPrompt = false;
           return await queueForRunningTurn();
         }
         throw error;
@@ -793,7 +796,7 @@ async function submitComposerToSession(
     }
     // The message was taken and its run was cut off with the process. The crash handler already
     // moved the queue into the composer, so handing the sent text back would replace that draft.
-    if (store.consumeInterruptedRun(sessionRef)) return store.emit();
+    if (sentAsPrompt && store.consumeInterruptedRun(sessionRef)) return store.emit();
     if (resolvedRuntimeSlashCommand?.source === "extension") {
       // The command path cleared the shown draft before sending, so hand the text back there too.
       store.setComposerDraftForSession(sessionRef, textInput, "command");
@@ -979,7 +982,15 @@ async function deliverBackgroundInstruction(
         mode: options.threadMessage ? "steer" : "followUp",
         ...(options.threadMessage ? { threadMessage: options.threadMessage } : {}),
       });
-      const nextQueuedMessages = [...store.getQueuedComposerMessages(sessionRef), nextMessage];
+      const current = store.getQueuedComposerMessages(sessionRef);
+      // A shell command runs after the turn, so a steer goes ahead of it.
+      const shellAt = options.threadMessage
+        ? current.findIndex((message) => Boolean(parseShellCommand(message.text)))
+        : -1;
+      const nextQueuedMessages =
+        shellAt === -1
+          ? [...current, nextMessage]
+          : [...current.slice(0, shellAt), nextMessage, ...current.slice(shellAt)];
       store.noteQueuedTurn(nextMessage.id, startedBy);
       try {
         await store.driver.replaceQueuedMessages(

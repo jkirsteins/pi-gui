@@ -180,20 +180,22 @@ The checks prove:
 - the cut-off notice shows as a row "From pi-gui" with no open button and no bubble, and still reaches the model (e2e, reask-after-restart);
 - after a crash, and after Restart pi, a thread message is not in the composer or the queue, is not sent on its own, and goes with the next run (e2e, runtime-process, one test each);
 - a run-ended notice steers a running parent: it reaches the parent's first model request after its current tool call, not only after the run's final reply (e2e, child-completion-notice);
-- after Stop a thread message is not dropped, starts nothing, and goes with the next run (driver test);
+- after Stop a thread message is not dropped, starts nothing, and goes with the next run (driver test), also when the process crashes before that run (e2e, runtime-process);
+- a thread message goes to pi once: two overlapping Stops, and a hand-over of a message the session already has, add no copy (driver tests, review fix round 1);
+- a thread message steers past a queued user shell command, and a follow-up that Restart pi cut off goes back to the composer (e2e, runtime-process, review fix round 1);
 - a thread started by a thread message becomes the lead (plugin test);
 - a person's own message is still a bubble and a queued row with Edit (existing scenario "A person's own message that starts with the origin line stays a bubble", unchanged).
 
 They leave out, as accepted risks:
 
-- A second crash after the hand-over and before the next run, and the hand-over's non-exit error branch.
-- A queue change that is already on its way when Stop lands (the second hold in D8).
+- A second crash after the hand-over and before the next run. Since review fix round 1 the same held mirror covers it (D11), but no test checks it. The hand-over's non-exit error branch.
+- A queue change that is already on its way when Stop lands (the second hold in D8). It uses the same take-then-hold step as the first hold (D10).
 - The styling of the rows and the removed queued-row CSS.
 - A thread message that reaches the router after the family's process is already blocked. The request cannot reach a blocked process, so `send_message_to_thread` fails once Restart pi ends it, and nothing is held. The Restart pi scenario queues the message before the block.
 
 ## Size
 
-The change has 15 new or changed scenarios (more than 12), plus unchanged copies inside MODIFIED blocks. We keep it as one change:
+The change has 16 new or changed scenarios (more than 12), plus unchanged copies inside MODIFIED blocks. We keep it as one change:
 
 - It applies one rule ("a thread message shows only in the transcript and steers") across eight capabilities. Shipping part of it would leave some thread messages editable in the composer and others not, which is the confusion the task removes.
 - The app-sender model (D1, D2) is needed by all four app-sent messages, and hiding thread messages from the queue (D4) is only safe together with steering (D3) and holding (D7, D8), or they would vanish.
@@ -203,3 +205,26 @@ The change has 15 new or changed scenarios (more than 12), plus unchanged copies
 
 - Stop holds a thread message for the next run, like a crash (D8).
 - Run-ended notices steer a running parent at once (D3).
+
+## Review fix round 1
+
+The reviewer of PR #142 (commit 5fb8cd15) raised 5 blocking findings. Each one reproduced with the reviewer's scripts (2 driver tests, 4 Electron tests, all failing on 5fb8cd15), and each is on lines this pull request changed. All 5 are accepted under rule 1 (demonstrated defect). The tasks are in `tasks.md`, section "Review fix round 1". These decisions extend D7 and D8.
+
+### D10. One hold step, taken synchronously and once per id (findings 2 and 3)
+
+The driver gets one private helper, `holdForNextRun(record, session, messages)`, used by Stop (both holds in `cancelCurrentRun`) and by the crash hand-over (`holdThreadMessagesForNextRun`). For each thread message it skips the message when its id is already in `record.heldThreadMessages`, or when the session's entries already hold a `pi-gui.thread-message` custom message with that id. Otherwise it adds the message to `record.heldThreadMessages` before any await, then hands it to pi with `deliverAs: "nextTurn"`.
+
+Stop takes the unstarted thread messages out of `record.queuedMessages` and sets the queue to `[]` in the same synchronous step, before it awaits the hold. A second Stop then finds nothing to hold. The check against the session's entries covers the stale main mirror (finding 2). The new process opens the session file, which already holds the message pi took before the crash, so the hand-over skips it.
+
+### D11. Held messages are reported to main (finding 4)
+
+After Stop, pi was the only holder of a held message, so a crash of that process lost it. Now the driver keeps `record.heldThreadMessages` and reports it in every snapshot as `heldThreadMessages`, next to `queuedMessages`. When pi starts a held message (`message_start` of a custom message with that id), the driver removes it from the list and emits `sessionUpdated`. Main keeps a mirror, `heldThreadMessagesBySession`. When a process is lost, main hands its held mirror plus its queued thread messages to the router, as one list without duplicate ids. D10 drops any message the new process already has. The same mirror also carries messages that a crash hand-over held, so a second crash keeps them too.
+
+### D12. A thread message steers past a queued shell command (finding 5)
+
+`deliverBackgroundInstruction` puts a new thread message right before the first queued message that is a shell command, instead of at the end. A shell command runs only after the turn, and the driver hands pi only what comes before the first shell command. So a steer queued behind one would wait for the turn to end. The user's own queued messages keep their order.
+
+### D13. Only the send that started the cut-off run skips the hand-back (finding 1)
+
+The `interruptedRuns` mark from 5fb8cd15 is right only for a submit whose own prompt started the run that the lost process cut off. A submit that queued a follow-up, or one whose queue write never reached the process, must hand its text back as before. `submitComposerToSession` records `sentAsPrompt` when it sends the message as a new prompt, and its catch skips the hand-back only when `sentAsPrompt` is true and the mark was set.
+

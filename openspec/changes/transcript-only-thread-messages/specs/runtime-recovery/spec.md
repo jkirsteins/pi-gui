@@ -2,7 +2,7 @@
 
 ### Requirement: A thread message waiting at a crash goes with the next run
 
-When a family's process crashes or is restarted by the user, a queued thread message SHALL NOT go into the composer. It SHALL be held out of sight and reach the model with the thread's next run, after that run's first message. It SHALL never be sent on its own.
+When a family's process crashes or is restarted by the user, a thread message that is queued, or that a Stop held for the next run, SHALL NOT go into the composer. It SHALL be held out of sight and reach the model with the thread's next run, after that run's first message. It SHALL never be sent on its own.
 
 Why: a thread message shows only in the transcript, and the user did not write it, so it must not land in their draft.
 
@@ -13,6 +13,13 @@ Why: a thread message shows only in the transcript, and the user did not write i
 - **AND** 2 seconds after the crash, the scripted model has received no request since the crash that contains "Held hand-over 7H"
 - **AND** after the composer is cleared and the message "say barrier" is sent in A, the scripted model has received exactly one request for A since the crash; in it the user message "say barrier" is followed by a user message that contains "Held hand-over 7H"; and A's transcript shows a `thread-message-row` element whose `thread-message-preview` reads "Held hand-over 7H", and no `.timeline-item__bubble` element that contains "Held hand-over 7H"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a thread message waiting at a crash goes with the next run and never into the composer"`
+
+#### Scenario: A thread message held by Stop goes with the next run after a crash
+
+- **WHEN** thread A runs a turn whose model never answers, thread B sends A the message "Held through stop 4S" with `send_message_to_thread` and the tool result's status is "queued", the user clicks Stop, and then, before A's next run, A's runtime process is killed
+- **THEN** A's composer is empty, A's view has no `queued-composer-message` row, and 2 seconds after the kill the scripted model has received no request since the Stop that contains "Held through stop 4S"
+- **AND** after the message "say after stop" is sent in A, the scripted model's request for it holds the user message "say after stop" followed by exactly one user message that contains "Held through stop 4S"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a thread message held by Stop goes with the next run after a crash"`
 
 #### Scenario: A thread message waiting at Restart pi goes with the next run
 

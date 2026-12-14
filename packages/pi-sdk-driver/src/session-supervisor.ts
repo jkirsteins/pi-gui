@@ -3542,7 +3542,10 @@ export class SessionSupervisor {
           const queuedMessage = details
             ? takeStartedThreadMessage(record, details.id, timestamp)
             : undefined;
-          if (details && record.heldThreadMessages.some((m) => m.threadMessage?.id === details.id)) {
+          if (
+            details &&
+            record.heldThreadMessages.some((m) => m.threadMessage?.id === details.id)
+          ) {
             record.heldThreadMessages = record.heldThreadMessages.filter(
               (m) => m.threadMessage?.id !== details.id,
             );
