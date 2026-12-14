@@ -760,6 +760,10 @@
   display: block;
 }
 
+.session-row__status[title] {
+  pointer-events: auto;
+}
+
 .session-row__status--running {
   width: 11px;
   height: 11px;

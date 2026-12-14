@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import {
   createNamedThread,
@@ -207,6 +207,14 @@ function sidebarRow(rig: Rig, title: string) {
   return rig.window.locator("[data-sidebar-indicator]").filter({ hasText: title });
 }
 
+async function titleUnderPointer(row: Locator, markClass: string): Promise<string | null> {
+  return row.locator(`.session-row__leading .${markClass}`).evaluate((mark) => {
+    const box = mark.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return hit === mark ? mark.getAttribute("title") : null;
+  });
+}
+
 test("a child started over the limit waits visibly and starts when a slot frees", async () => {
   test.setTimeout(120_000);
   const releaseA = deferred();
@@ -324,6 +332,73 @@ export default function askPick(pi) {
 `;
 
 const threadIdOf = (ref: SessionRef) => `${ref.workspaceId}:${ref.sessionId}`;
+
+test("a parent shows its queued child's mark", async () => {
+  test.setTimeout(120_000);
+  const releaseA = deferred();
+  const releaseC = deferred();
+  const brief = "CHILD: survey 7Q";
+  const rig = await startRig(
+    (request) => {
+      const first = firstUser(request);
+      if (first === "Ask A") {
+        if (lastUser(request).startsWith(NOTICE)) return { text: "Noted." };
+        return held(releaseA.promise, "Reply A");
+      }
+      if (first === "Ask C") return held(releaseC.promise, "Reply C");
+      if (first === brief) return { text: "Child reply" };
+      return undefined;
+    },
+    { settings: { cap: 1 } },
+  );
+  try {
+    const a = await newThread(rig, "Thread A");
+    const c = await newThread(rig, "Thread C");
+
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => statusOf(rig, a)).toBe("running");
+    const created = await tool(rig, "create_child_thread", a, { prompt: brief });
+    expect(created.details?.deliveryStatus).toBe("waiting");
+    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const childRef = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
+
+    await userSend(rig, c, "Ask C");
+    await expect.poll(() => statusOf(rig, c)).toBe("running");
+    releaseA.resolve();
+    await expect.poll(() => statusOf(rig, a)).toBe("idle");
+    await expect.poll(() => turnWaitOf(rig, childRef)).toBe("slot");
+
+    const parentRow = sidebarRow(rig, "Thread A");
+    const checkParent = async () => {
+      await expect(parentRow).toHaveAttribute("data-sidebar-indicator", "slot");
+      await expect(
+        parentRow.locator('[title="A child thread is waiting for a free slot"]'),
+      ).toHaveCount(1);
+      await expect(parentRow.locator('[title="Waiting for a free slot"]')).toHaveCount(0);
+      await expect
+        .poll(() => titleUnderPointer(parentRow, "session-row__status--slot"))
+        .toBe("A child thread is waiting for a free slot");
+    };
+    await checkParent();
+    await expandChildren(rig, "Thread A");
+    await checkParent();
+    const childRow = sidebarRow(rig, child.title);
+    await expect(childRow).toHaveAttribute("data-sidebar-indicator", "slot");
+    await expect
+      .poll(() => titleUnderPointer(childRow, "session-row__status--slot"))
+      .toBe("Waiting for a free slot");
+
+    releaseC.resolve();
+    await expect
+      .poll(async () => (await messagesOf(rig, childRef, "assistant")).length, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    await expect(parentRow).not.toHaveAttribute("data-sidebar-indicator", "slot");
+  } finally {
+    releaseA.resolve();
+    releaseC.resolve();
+    await rig.close();
+  }
+});
 
 test("a turn with an open question frees its slot", async () => {
   test.setTimeout(120_000);
@@ -543,6 +618,60 @@ test("a busy machine pauses a scheduled run and a reviewer, then resumes them", 
     }
     await expect(rig.window.locator('[data-sidebar-indicator="paused"]')).toHaveCount(0);
     await fired;
+  } finally {
+    releaseA.resolve();
+    await rig.close();
+  }
+});
+
+test("a parent shows its child's high-load pause", async () => {
+  test.setTimeout(120_000);
+  const releaseA = deferred();
+  const reviewerBrief = "Role: reviewer | Effort: high | Task: Check";
+  const rig = await startRig(
+    (request) => {
+      const first = firstUser(request);
+      if (first === "Ask A") {
+        return lastUser(request).startsWith(NOTICE)
+          ? { text: "Noted." }
+          : held(releaseA.promise, "Reply A");
+      }
+      if (first === reviewerBrief) return { text: "Reviewer reply" };
+      return undefined;
+    },
+    { settings: { loadPauseEnabled: true } },
+  );
+  try {
+    const a = await newThread(rig, "Thread A");
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => statusOf(rig, a)).toBe("running");
+    await feedLoad(rig, 2.5, 0);
+    const created = await tool(rig, "create_child_thread", a, { prompt: reviewerBrief });
+    expect(created.details?.deliveryStatus).toBe("waiting");
+    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const childRef = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
+    await expect.poll(() => turnWaitOf(rig, childRef)).toBe("load");
+    releaseA.resolve();
+    await expect.poll(() => statusOf(rig, a)).toBe("idle");
+
+    const parentRow = sidebarRow(rig, "Thread A");
+    await expect(parentRow).toHaveAttribute("data-sidebar-indicator", "paused");
+    await expect(parentRow.locator('[title="A child thread is paused - high load"]')).toHaveCount(
+      1,
+    );
+    await expect(parentRow.locator('[title="Paused - high load"]')).toHaveCount(0);
+    await expect
+      .poll(() => titleUnderPointer(parentRow, "session-row__status--paused"))
+      .toBe("A child thread is paused - high load");
+
+    await feedLoad(rig, 1.0, 100);
+    await feedLoad(rig, 1.0, 160);
+    await expect
+      .poll(async () => (await messagesOf(rig, childRef, "assistant")).join("|"), {
+        timeout: 30_000,
+      })
+      .toContain("Reviewer reply");
+    await expect(parentRow).not.toHaveAttribute("data-sidebar-indicator", "paused");
   } finally {
     releaseA.resolve();
     await rig.close();
