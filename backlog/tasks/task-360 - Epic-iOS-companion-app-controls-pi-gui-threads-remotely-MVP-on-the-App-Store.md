@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:16Z'
-updated_date: '2026-12-14T09:25:21Z'
+updated_date: '2026-12-14T12:37:46Z'
 labels:
   - ios
   - remote
@@ -69,4 +69,6 @@ Foundation -> protocol crate and relay -> desktop bridge -> desktop remote API a
 Scope change by the user, 2026-12-13: no CI work in this epic (every check runs locally through documented commands) and no non-macOS builds (the desktop addon and phone access are macOS-only for now). Subtasks 360.1, .2, .3, .4, .7, .8 and .10 were updated. CI work moved to TASK-367.
 
 Decided by the user on 2026-12-14: the iOS app's bundle id is `me.kirsteins.pi` (team FN5YR78T7X). TASK-360.1 registers this App ID with Push. Never register temporary App IDs.
+
+Decided by the user on 2026-12-14: a desktop pairs with exactly one phone. A room holds at most one desktop and one phone, and pairing a new phone replaces and revokes the old one. Several phones per desktop is out of scope for the MVP.
 <!-- SECTION:NOTES:END -->
