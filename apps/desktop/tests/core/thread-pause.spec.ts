@@ -928,7 +928,7 @@ test("pause and quit waits for the step, and the tree comes back paused with its
 
 test("quit now during the wait leaves the tree paused and cut off", async () => {
   test.setTimeout(240_000);
-  const holds = { a: deferred(), c: deferred() };
+  const holds = { a: deferred(), c: deferred(), cBack: deferred() };
   const rig = await startRig({
     reply: (request) => {
       const first = firstUser(request);
@@ -943,7 +943,7 @@ test("quit now during the wait leaves the tree paused and cut off", async () => 
         return { text: "A ok" };
       }
       if (first === C5_BRIEF) {
-        if (last === CUT) return { text: "C back 8T" };
+        if (last === CUT) return heldText(holds.cBack.promise, "C back 8T");
         if (last === C5_BRIEF) return heldTool(holds.c.promise);
         return { text: "C ok" };
       }
@@ -981,6 +981,10 @@ test("quit now during the wait leaves the tree paused and cut off", async () => 
 
     await select(rig, a);
     await rig.window.getByTestId("thread-resume").click();
+    // Main opened C when it resumed it, so it shows as running while its reply is held.
+    await expandAll(rig);
+    await expect(row(rig, c)).toHaveAttribute("data-sidebar-indicator", "running");
+    holds.cBack.resolve();
     for (const first of ["Ask A", C5_BRIEF]) {
       await expect
         .poll(() => requestsOf(rig, first).filter((r) => lastUser(r) === CUT).length)
@@ -1001,6 +1005,7 @@ test("quit now during the wait leaves the tree paused and cut off", async () => 
   } finally {
     holds.a.resolve();
     holds.c.resolve();
+    holds.cBack.resolve();
     await rig.close();
   }
 });
