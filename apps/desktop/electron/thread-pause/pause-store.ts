@@ -22,7 +22,7 @@ export interface SavedPauseTree {
 
 export interface LoadedPauses {
   readonly trees: readonly SavedPauseTree[];
-  /** Saved queues by thread key, only for threads of a saved tree. */
+  /** Saved queues by thread key, of every queue file. */
   readonly queues: ReadonlyMap<string, readonly QueuedComposerMessage[]>;
   /** A queue file that did not decode, by thread key: "<file> could not be read: <reason>". */
   readonly queueErrors: ReadonlyMap<string, string>;
@@ -170,9 +170,6 @@ export class ThreadPauseStore {
       this.readError = new Error(`${THREAD_PAUSES_FILE} could not be read: ${reason(error)}`);
       throw this.readError;
     }
-    const wanted = new Set(
-      trees.flatMap((tree) => [tree.root, ...tree.threads].map((ref) => sessionKey(ref))),
-    );
     const queues = new Map<string, readonly QueuedComposerMessage[]>();
     const queueErrors = new Map<string, string>();
     for (const name of await this.queueFileNames()) {
@@ -181,10 +178,6 @@ export class ThreadPauseStore {
         key = decodeURIComponent(name.slice(0, -".json".length));
       } catch {
         console.warn(`[thread-pause] skipping malformed queue file name ${name}`);
-        continue;
-      }
-      if (!wanted.has(key)) {
-        console.warn(`[thread-pause] ${name} belongs to no saved pause; left alone`);
         continue;
       }
       try {

@@ -73,7 +73,6 @@ export class ThreadPauseOwner {
   /** Loads saved trees; every one of them comes back paused. Returns the saved queues. */
   async load(): Promise<LoadedPauses> {
     const loaded = await this.store.load();
-    this.queueErrors = loaded.queueErrors;
     this.trees.clear();
     for (const saved of loaded.trees) {
       this.trees.set(sessionKey(saved.root), {
@@ -92,8 +91,28 @@ export class ThreadPauseOwner {
         ),
       });
     }
-    for (const key of loaded.queues.keys()) this.unhanded.add(key);
-    return loaded;
+    const members = new Set<string>();
+    for (const tree of this.trees.values()) {
+      for (const ref of this.threadsOf(tree)) members.add(sessionKey(ref));
+    }
+    const queues = new Map<
+      string,
+      typeof loaded.queues extends ReadonlyMap<string, infer V> ? V : never
+    >();
+    const queueErrors = new Map<string, string>();
+    const drop = (key: string) =>
+      console.warn(`[thread-pause] ${key} belongs to no saved pause; left alone`);
+    for (const [key, messages] of loaded.queues) {
+      if (members.has(key)) queues.set(key, messages);
+      else drop(key);
+    }
+    for (const [key, error] of loaded.queueErrors) {
+      if (members.has(key)) queueErrors.set(key, error);
+      else drop(key);
+    }
+    this.queueErrors = queueErrors;
+    for (const key of queues.keys()) this.unhanded.add(key);
+    return { trees: loaded.trees, queues, queueErrors };
   }
 
   private treeOf(ref: ThreadRef): PausedTree | undefined {

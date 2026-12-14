@@ -53,6 +53,8 @@ class FakeHost implements ThreadPauseHost {
   readonly stopped: { id: string; queueBefore: number; queueAfter: number }[] = [];
   readonly resumed: { id: string; text: string }[] = [];
   readonly prepared: string[] = [];
+  /** prepare and resume calls in the order they happened. */
+  readonly events: string[] = [];
   changes = 0;
   topology() {
     return this.topologyValue;
@@ -82,10 +84,12 @@ class FakeHost implements ThreadPauseHost {
   }
   prepareSession(thread: ThreadRef) {
     this.prepared.push(thread.sessionId);
+    this.events.push(`prepare:${thread.sessionId}`);
     return Promise.resolve();
   }
   resumeAfterPause(thread: ThreadRef, note: { customType: string; text: string }) {
     this.resumed.push({ id: thread.sessionId, text: note.text });
+    this.events.push(`resume:${thread.sessionId}`);
     return Promise.resolve();
   }
   changed() {
@@ -247,6 +251,38 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
   );
   expect(await readFile(queuePath, "utf8")).toBe(badContents);
   expect(host.resumed).toEqual([]);
+
+  // An idle member of a paused tree keeps its saved queue across a restart.
+  {
+    const idleDir = await userDataDir();
+    const before = new FakeHost();
+    before.topologyValue = { childLinks: [link("R", "C")], workflows: [] };
+    before.running.add(key(ref("R")));
+    before.queues.set(key(ref("C")), [message("idle-1", "to idle child")]);
+    const first = new ThreadPauseOwner(before, new ThreadPauseStore(idleDir));
+    await first.load();
+    await first.pause(ref("R"));
+    before.running.delete(key(ref("R")));
+    first.runEnded(ref("R"), { endedByPause: true });
+    await first.flush();
+
+    const after = new FakeHost();
+    after.topologyValue = before.topologyValue;
+    const second = new ThreadPauseOwner(after, new ThreadPauseStore(idleDir));
+    const restored = await second.load();
+    expect(restored.queues.get(key(ref("C")))?.map((entry) => entry.text)).toEqual([
+      "to idle child",
+    ]);
+    after.queues.set(key(ref("C")), restored.queues.get(key(ref("C")))!);
+    await second.resume(ref("R"));
+    expect(after.events.indexOf("prepare:C")).toBeGreaterThanOrEqual(0);
+    expect(after.events.indexOf("prepare:C")).toBeLessThan(
+      after.events.findIndex((entry) => entry.startsWith("resume:")) === -1
+        ? Infinity
+        : after.events.findIndex((entry) => entry.startsWith("resume:")),
+    );
+    expect((await new ThreadPauseStore(idleDir).load()).queues.has(key(ref("C")))).toBe(false);
+  }
 
   host.topologyValue = {
     childLinks: [...host.topologyValue.childLinks, link("U", "V")],
