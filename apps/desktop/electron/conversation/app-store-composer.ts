@@ -798,7 +798,8 @@ async function submitComposerToSession(
     if (resolvedRuntimeSlashCommand?.source === "extension") {
       // The command path cleared the shown draft before sending, so hand the text back there too.
       store.setComposerDraftForSession(sessionRef, textInput, "command");
-    } else if (textInput) {
+    } else if (textInput && !store.conversationState.composerDraftsBySession.get(key)) {
+      // A draft saved meanwhile is newer: a crash hands the thread's queue back to it.
       store.conversationState.composerDraftsBySession.set(key, textInput);
     }
     if (attachments.length > 0) {
