@@ -1,0 +1,328 @@
+import { expect, test } from "@playwright/test";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { QueuedComposerMessage } from "../../contracts/desktop-state";
+import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
+import {
+  CUT_NOTE,
+  RESUMED_NOTE,
+  ThreadPauseOwner,
+  type ThreadPauseHost,
+} from "../../electron/thread-pause/pause-owner";
+import { ThreadPauseStore } from "../../electron/thread-pause/pause-store";
+import {
+  isTopLevel,
+  pauseRootOf,
+  pauseTreeOf,
+  type PauseTopology,
+  type ThreadRef,
+} from "../../electron/thread-pause/pause-tree";
+import { nextStarts } from "../../electron/workflows/workflow-scheduler";
+
+const ref = (sessionId: string): ThreadRef => ({ workspaceId: "w", sessionId });
+const key = (thread: ThreadRef) => `${thread.workspaceId}:${thread.sessionId}`;
+const ids = (refs: readonly ThreadRef[]) => refs.map((entry) => entry.sessionId);
+
+function message(id: string, text: string, extra: Partial<QueuedComposerMessage> = {}) {
+  return {
+    id,
+    mode: "followUp" as const,
+    text,
+    attachments: [],
+    createdAt: "2026-12-14T10:00:00.000Z",
+    updatedAt: "2026-12-14T10:00:00.000Z",
+    ...extra,
+  } satisfies QueuedComposerMessage;
+}
+
+function link(parent: string, child: string) {
+  return {
+    parentWorkspaceId: "w",
+    parentSessionId: parent,
+    childWorkspaceId: "w",
+    childSessionId: child,
+  };
+}
+
+class FakeHost implements ThreadPauseHost {
+  topologyValue: PauseTopology = { childLinks: [], workflows: [] };
+  readonly running = new Set<string>();
+  readonly queues = new Map<string, readonly QueuedComposerMessage[]>();
+  readonly requested: string[] = [];
+  readonly stopped: { id: string; queueBefore: number; queueAfter: number }[] = [];
+  readonly resumed: { id: string; text: string }[] = [];
+  readonly prepared: string[] = [];
+  changes = 0;
+  topology() {
+    return this.topologyValue;
+  }
+  runningThreads() {
+    return [...this.running].map((entry) => ref(entry.slice(entry.indexOf(":") + 1)));
+  }
+  isRunning(thread: ThreadRef) {
+    return this.running.has(key(thread));
+  }
+  queueOf(thread: ThreadRef) {
+    return this.queues.get(key(thread)) ?? [];
+  }
+  requestPause(thread: ThreadRef) {
+    this.requested.push(thread.sessionId);
+    return Promise.resolve();
+  }
+  stopRun(thread: ThreadRef) {
+    const before = this.queueOf(thread).length;
+    this.running.delete(key(thread));
+    this.stopped.push({
+      id: thread.sessionId,
+      queueBefore: before,
+      queueAfter: this.queueOf(thread).length,
+    });
+    return Promise.resolve();
+  }
+  prepareSession(thread: ThreadRef) {
+    this.prepared.push(thread.sessionId);
+    return Promise.resolve();
+  }
+  resumeAfterPause(thread: ThreadRef, note: { customType: string; text: string }) {
+    this.resumed.push({ id: thread.sessionId, text: note.text });
+    return Promise.resolve();
+  }
+  changed() {
+    this.changes += 1;
+  }
+}
+
+async function userDataDir() {
+  return mkdtemp(join(tmpdir(), "pi-gui-thread-pause-unit-"));
+}
+
+const savedTrees = async (dir: string) =>
+  JSON.parse(await readFile(join(dir, "thread-pauses.json"), "utf8")) as {
+    trees: { threads: { sessionId: string; cut: boolean }[] }[];
+  };
+
+test("a pausing tree records which runs to continue and how", async () => {
+  const dir = await userDataDir();
+  const host = new FakeHost();
+  const names = ["T1", "T2", "T3", "T4", "T5"];
+  host.topologyValue = {
+    childLinks: [...names, "T6"].map((name) => link("R", name)),
+    workflows: [],
+  };
+  for (const name of names) {
+    host.running.add(key(ref(name)));
+    host.queues.set(key(ref(name)), [message(`m-${name}`, `queued ${name}`)]);
+  }
+  const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+  await owner.load();
+
+  await owner.pause(ref("R"));
+  expect([...host.requested].sort()).toEqual(names);
+  expect(owner.viewOf(ref("R"))?.state).toBe("pausing");
+
+  host.running.delete(key(ref("T1")));
+  owner.runEnded(ref("T1"), { endedByPause: true });
+  host.running.delete(key(ref("T2")));
+  owner.runEnded(ref("T2"), { endedByPause: false });
+  host.running.delete(key(ref("T4")));
+  owner.processLost([ref("T4")]);
+
+  await owner.stopNow(ref("R"));
+  expect(host.stopped.map((entry) => entry.id).sort()).toEqual(["T3", "T5"]);
+  expect(host.stopped.every((entry) => entry.queueBefore === 1 && entry.queueAfter === 1)).toBe(
+    true,
+  );
+  for (const name of ["T3", "T5"]) expect(host.queueOf(ref(name))).toHaveLength(1);
+
+  host.requested.length = 0;
+  host.running.add(key(ref("T6")));
+  owner.runStarted(ref("T6"));
+  expect(host.requested).toEqual(["T6"]);
+  expect(owner.viewOf(ref("R"))?.state).toBe("pausing");
+
+  host.running.delete(key(ref("T6")));
+  owner.runEnded(ref("T6"), { endedByPause: true });
+  expect(owner.viewOf(ref("R"))?.state).toBe("paused");
+  await owner.flush();
+  const saved = (await savedTrees(dir)).trees[0]!.threads;
+  expect(Object.fromEntries(saved.map((thread) => [thread.sessionId, thread.cut]))).toEqual({
+    T1: false,
+    T3: true,
+    T4: true,
+    T5: true,
+    T6: false,
+  });
+
+  // A file saved while T1 still ran gives a paused tree with T1 cut off.
+  const dir2 = await userDataDir();
+  const host2 = new FakeHost();
+  host2.topologyValue = { childLinks: [link("R", "T1")], workflows: [] };
+  host2.running.add(key(ref("T1")));
+  const first = new ThreadPauseOwner(host2, new ThreadPauseStore(dir2));
+  await first.load();
+  await first.pause(ref("R"));
+  await first.flush();
+  const host3 = new FakeHost();
+  host3.topologyValue = host2.topologyValue;
+  const second = new ThreadPauseOwner(host3, new ThreadPauseStore(dir2));
+  await second.load();
+  expect(second.viewOf(ref("R"))?.state).toBe("paused");
+  await second.resume(ref("R"));
+  expect(host3.resumed).toEqual([{ id: "T1", text: CUT_NOTE.text }]);
+});
+
+test("the pause file decodes strictly and is never overwritten when bad", async () => {
+  const dir = await userDataDir();
+  const tree = {
+    root: ref("R"),
+    pausedAt: "2026-12-14T10:00:00.000Z",
+    threads: [{ ...ref("C"), cut: true }],
+  };
+  await new ThreadPauseStore(dir).saveTrees([tree]);
+  const loaded = await new ThreadPauseStore(dir).load();
+  expect(loaded.trees).toEqual([tree]);
+
+  const path = join(dir, "thread-pauses.json");
+  const bad = [
+    JSON.stringify({ version: 1, trees: [{ ...tree, extra: true }] }),
+    JSON.stringify({ version: 2, trees: [tree] }),
+  ];
+  for (const contents of bad) {
+    await writeFile(path, contents);
+    await expect(new ThreadPauseStore(dir).load()).rejects.toThrow(/thread-pauses\.json/);
+    const host = new FakeHost();
+    host.topologyValue = { childLinks: [link("R", "C")], workflows: [] };
+    const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+    await expect(owner.load()).rejects.toThrow(/thread-pauses\.json/);
+    await expect(owner.pause(ref("R"))).rejects.toThrow(/thread-pauses\.json could not be read/);
+    expect(await readFile(path, "utf8")).toBe(contents);
+  }
+});
+
+test("a saved queue keeps its attachments and is never overwritten when bad", async () => {
+  const dir = await userDataDir();
+  const tree = { root: ref("R"), pausedAt: "2026-12-14T10:00:00.000Z", threads: [] };
+  const other = { root: ref("S"), pausedAt: "2026-12-14T10:00:00.000Z", threads: [] };
+  const queue = [
+    message("first-id", "first", {
+      attachments: [
+        { id: "a1", kind: "image", name: "p.png", mimeType: "image/png", data: "AAAA" },
+      ],
+    }),
+    message("second-id", "second", {
+      mode: "steer",
+      threadMessage: {
+        id: "tm1",
+        kind: "message",
+        senderWorkspaceId: "w",
+        senderSessionId: "B",
+        project: "proj",
+        title: "B",
+      },
+    }),
+  ];
+  const store = new ThreadPauseStore(dir);
+  await store.saveTrees([tree, other]);
+  await store.writeQueue(key(ref("R")), queue);
+  const loaded = await new ThreadPauseStore(dir).load();
+  expect(loaded.queues.get(key(ref("R")))).toEqual(queue);
+
+  await store.writeQueue(key(ref("R")), []);
+  expect((await new ThreadPauseStore(dir).load()).queues.has(key(ref("R")))).toBe(false);
+
+  const queuePath = join(dir, "thread-pause-queues", `${encodeURIComponent(key(ref("R")))}.json`);
+  const badContents = JSON.stringify({
+    version: 1,
+    messages: [{ ...queue[0], surprise: true }],
+  });
+  await writeFile(queuePath, badContents);
+  const host = new FakeHost();
+  host.topologyValue = { childLinks: [link("R", "C"), link("S", "D")], workflows: [] };
+  const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+  const reloaded = await owner.load();
+  expect(reloaded.trees).toHaveLength(2);
+  await expect(owner.resume(ref("R"))).rejects.toThrow(
+    new RegExp(`${encodeURIComponent(key(ref("R"))).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
+  );
+  expect(await readFile(queuePath, "utf8")).toBe(badContents);
+  expect(host.resumed).toEqual([]);
+
+  host.topologyValue = {
+    childLinks: [...host.topologyValue.childLinks, link("U", "V")],
+    workflows: [],
+  };
+  host.running.add(key(ref("V")));
+  await owner.pause(ref("U"));
+  expect(host.requested).toEqual(["V"]);
+  host.running.delete(key(ref("V")));
+  owner.runEnded(ref("V"), { endedByPause: true });
+  await owner.resume(ref("U"));
+  expect(host.resumed).toEqual([{ id: "V", text: RESUMED_NOTE.text }]);
+});
+
+function node(taskId: string, ordinal: number, extra: Partial<WorkflowNode> = {}): WorkflowNode {
+  return {
+    taskId,
+    title: taskId,
+    ordinal,
+    waitsOn: [],
+    status: "waiting",
+    ...extra,
+  };
+}
+
+test("a pause on a workflow thread covers its running leads and starts no new lead", async () => {
+  const dir = await userDataDir();
+  const host = new FakeHost();
+  const workflow: WorkflowRecord = {
+    id: "wf",
+    workspaceId: "w",
+    sessionId: "W",
+    projectWorkspaceId: "p",
+    parentTask: "TASK-1",
+    parentTitle: "Epic",
+    concurrency: 3,
+    nodes: [
+      node("TASK-1.1", 1, {
+        status: "running",
+        lead: { workspaceId: "w", sessionId: "L", path: "/tmp/l" },
+      }),
+      node("TASK-1.2", 2),
+      node("TASK-1.3", 3),
+    ],
+  };
+  host.topologyValue = {
+    childLinks: [link("L", "M")],
+    workflows: [{ ...workflow, nodes: workflow.nodes }],
+  };
+  host.running.add(key(ref("L")));
+  host.running.add(key(ref("M")));
+  const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+  await owner.load();
+
+  expect(ids(pauseTreeOf(host.topologyValue, ref("W")))).toEqual(["W", "L", "M"]);
+  expect(pauseRootOf(host.topologyValue, ref("L")).sessionId).toBe("W");
+  expect(pauseRootOf(host.topologyValue, ref("M")).sessionId).toBe("W");
+  expect(isTopLevel(host.topologyValue, ref("L"))).toBe(false);
+  await expect(owner.pause(ref("L"))).rejects.toThrow(/top-level/);
+
+  await owner.pause(ref("W"));
+  expect([...host.requested].sort()).toEqual(["L", "M"]);
+  expect(owner.viewOf(ref("L"))?.state).toBe("pausing");
+  expect(owner.viewOf(ref("M"))?.state).toBe("pausing");
+  expect(nextStarts(workflow, owner.isPaused(ref("W")))).toEqual([]);
+
+  for (const name of ["L", "M"]) {
+    host.running.delete(key(ref(name)));
+    owner.runEnded(ref(name), { endedByPause: true });
+  }
+  expect(owner.viewOf(ref("L"))?.state).toBe("paused");
+  expect(owner.viewOf(ref("M"))?.state).toBe("paused");
+
+  await owner.resume(ref("W"));
+  expect(host.resumed.map((entry) => entry.id).sort()).toEqual(["L", "M"]);
+  expect(host.resumed.every((entry) => entry.text === RESUMED_NOTE.text)).toBe(true);
+  expect(owner.isPaused(ref("W"))).toBe(false);
+  expect(nextStarts(workflow, owner.isPaused(ref("W")))).toEqual(["TASK-1.2", "TASK-1.3"]);
+});

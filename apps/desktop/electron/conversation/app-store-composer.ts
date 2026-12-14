@@ -40,7 +40,7 @@ import {
   toSessionQueuedMessages,
   toTranscriptAttachments,
 } from "../application/app-store-utils";
-import { isTurnStartWithdrawn } from "../turn-gate/turn-gate";
+import { isTurnStartPaused, isTurnStartWithdrawn } from "../turn-gate/turn-gate";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import type { PendingRuntimeCommandExecution } from "./extension-command-compatibility";
 import type { QueuedComposerEditState, SessionStateMap } from "./session-state-map";
@@ -152,6 +152,8 @@ interface ConversationOwnerHost {
     starter: "agent" | "schedule",
     onHeld?: () => void,
   ): Promise<void>;
+  /** The thread is in a pausing or paused tree: no message starts a run in it before Resume. */
+  isThreadPaused(sessionRef: SessionRef): boolean;
   /** A granted start that did not start a turn. */
   releaseTurn(sessionRef: SessionRef): void;
   /** Tells the gate who queued a message, for when the driver asks about it. */
@@ -638,22 +640,26 @@ async function submitComposerToSession(
     throw new Error(ARCHIVED_THREAD_ERROR);
   }
   let isRunning = selectedSession?.status === "running";
+  // A paused tree starts nothing before Resume: every message waits in the queue.
+  let paused = store.isThreadPaused(sessionRef);
   // An agent's start of an idle thread waits for its turn at the gate; the thread is untouched meanwhile.
   let passedTurnGate = false;
   if (
     options.userSubmit !== true &&
     options.startedBy !== "user" &&
     !isRunning &&
+    !paused &&
     !resolvedRuntimeSlashCommand
   ) {
     try {
       await store.passTurnGate(sessionRef, "agent", options.onHeld);
+      passedTurnGate = true;
+      isRunning = store.sessionFromState(sessionRef)?.status === "running";
     } catch (error) {
       if (isTurnStartWithdrawn(error)) return store.emit();
-      throw error;
+      if (!isTurnStartPaused(error)) throw error;
+      paused = true;
     }
-    passedTurnGate = true;
-    isRunning = store.sessionFromState(sessionRef)?.status === "running";
   }
   const editingState = store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
@@ -748,7 +754,7 @@ async function submitComposerToSession(
       });
     };
 
-    if (isRunning && !resolvedRuntimeSlashCommand) {
+    if ((isRunning || paused) && !resolvedRuntimeSlashCommand) {
       return await queueForRunningTurn();
     }
 
@@ -955,10 +961,17 @@ async function deliverBackgroundInstruction(
   }
   const startedBy = options.startedBy ?? "agent";
   let passedTurnGate = false;
-  if (session.status !== "running" && !options.alwaysQueue) {
-    await store.passTurnGate(sessionRef, startedBy, options.onHeld);
-    passedTurnGate = true;
-    session = store.sessionFromState(sessionRef) ?? session;
+  // A paused tree starts nothing before Resume: the message waits in the thread's queue.
+  let queueOnly = options.alwaysQueue === true || store.isThreadPaused(sessionRef);
+  if (session.status !== "running" && !queueOnly) {
+    try {
+      await store.passTurnGate(sessionRef, startedBy, options.onHeld);
+      passedTurnGate = true;
+      session = store.sessionFromState(sessionRef) ?? session;
+    } catch (error) {
+      if (!isTurnStartPaused(error)) throw error;
+      queueOnly = true;
+    }
   }
   if (options.stillWanted && !options.stillWanted()) {
     if (passedTurnGate) store.releaseTurn(sessionRef);
@@ -967,7 +980,7 @@ async function deliverBackgroundInstruction(
 
   store.recordUserMessageRecency(sessionRef);
 
-  if (session.status === "running" || options.alwaysQueue) {
+  if (session.status === "running" || queueOnly) {
     await serializeQueueWrite(store, sessionRef, async () => {
       const nextMessage = buildQueuedComposerMessage({
         text: instruction,

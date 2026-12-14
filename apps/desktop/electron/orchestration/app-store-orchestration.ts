@@ -124,6 +124,8 @@ interface OrchestrationOwnerHost {
   ): Promise<boolean>;
   /** A note shown in the thread's transcript and read by its model, starting no turn. */
   appendThreadNote(sessionRef: SessionRef, text: string): Promise<void>;
+  /** The thread is listed in a pausing or paused tree: its run is not over until it continues. */
+  isHeldByPause(sessionRef: SessionRef): boolean;
   ensureSessionSubscription(sessionRef: SessionRef): Promise<void>;
   subscribeToSessionEvents(
     listener: (event: SessionDriverEvent, state: DesktopAppState) => void | Promise<void>,
@@ -1323,6 +1325,8 @@ function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChi
     return;
   }
   if (!due.runSeen) return;
+  // A run a pause ended is not over: its notice comes when the continued run ends.
+  if (store.isHeldByPause(ref)) return;
   const status: ChildRunStatus =
     session.status === "failed" ? "failed" : (store.lastRunOutcome(ref) ?? "incomplete");
   void sendChildNotice(store, child.id, () => Promise.resolve(status)).catch(() => undefined);
@@ -1335,7 +1339,9 @@ async function reportInterruptedChildRuns(store: OrchestrationOwnerHost): Promis
       .orchestrationChildren()
       .filter(
         (child) =>
-          child.noticeDue && store.sessionFromState(childSessionRef(child))?.status !== "running",
+          child.noticeDue &&
+          store.sessionFromState(childSessionRef(child))?.status !== "running" &&
+          !store.isHeldByPause(childSessionRef(child)),
       )
       .map((child) =>
         sendChildNotice(store, child.id, async (current) => {

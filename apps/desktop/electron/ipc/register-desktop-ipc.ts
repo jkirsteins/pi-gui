@@ -113,6 +113,11 @@ type ConversationOwner = Pick<
   DesktopAppStore,
   | "reorderPinnedSessions"
   | "resumeThreadTurn"
+  | "pauseThread"
+  | "stopPausingThread"
+  | "resumeThread"
+  | "pauseAllThreads"
+  | "resumeAllThreads"
   | "selectSession"
   | "renameSession"
   | "archiveSession"
@@ -881,6 +886,24 @@ export function registerDesktopIpc({
     const target = expectSessionTarget(rawTarget);
     return run(event, () => owners.conversation.resumeThreadTurn(target));
   });
+  ipcMain.handle(desktopIpc.pauseThread, (event, rawTarget: unknown) => {
+    const target = expectSessionTarget(rawTarget);
+    return run(event, () => owners.conversation.pauseThread(target));
+  });
+  ipcMain.handle(desktopIpc.stopPausingThread, (event, rawTarget: unknown) => {
+    const target = expectSessionTarget(rawTarget);
+    return run(event, () => owners.conversation.stopPausingThread(target));
+  });
+  ipcMain.handle(desktopIpc.resumeThread, (event, rawTarget: unknown) => {
+    const target = expectSessionTarget(rawTarget);
+    return run(event, () => owners.conversation.resumeThread(target));
+  });
+  ipcMain.handle(desktopIpc.pauseAllThreads, (event) =>
+    run(event, () => owners.conversation.pauseAllThreads()),
+  );
+  ipcMain.handle(desktopIpc.resumeAllThreads, (event) =>
+    run(event, () => owners.conversation.resumeAllThreads()),
+  );
   ipcMain.handle(desktopIpc.setIntegratedTerminalShell, (event, rawShellPath: unknown) =>
     run(event, () =>
       owners.settings.setIntegratedTerminalShell(expectString(rawShellPath, "shellPath")),

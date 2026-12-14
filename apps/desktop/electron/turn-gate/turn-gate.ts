@@ -11,6 +11,8 @@ export interface TurnGateFacts {
   isViewed(key: string): boolean;
   isLowPriorityChild(key: string): boolean;
   runningKeys(): Iterable<string>;
+  /** The thread is in a pausing or paused tree: nothing starts in it before Resume. */
+  isPaused(key: string): boolean;
 }
 
 interface StartRequest {
@@ -216,7 +218,8 @@ export class TurnGate {
       return;
     }
     for (const key of [...this.reservations.keys()]) {
-      if (this.facts.isRunning(key)) {
+      // A paused thread holds no slot, also one granted just before the pause.
+      if (this.facts.isRunning(key) || this.facts.isPaused(key)) {
         this.reservations.delete(key);
       }
     }
@@ -224,6 +227,16 @@ export class TurnGate {
     const seen = new Set<string>();
     let used = this.used();
     for (const request of [...this.requests].sort((a, b) => a.order - b.order)) {
+      // A paused tree starts nothing, not even the user's own start, and shows no wait reason.
+      if (this.facts.isPaused(request.key)) {
+        if (request.source === "main") {
+          this.requests = this.requests.filter((candidate) => candidate !== request);
+          const error = new Error("The thread is paused. Resume it to start a turn.");
+          error.name = "TurnStartPaused";
+          request.reject(error);
+        }
+        continue;
+      }
       // Later requests of a thread wait behind its first, except the user's own start.
       if (seen.has(request.key) && request.priority !== "user") {
         continue;
@@ -259,6 +272,10 @@ export class TurnGate {
 
 export function isTurnStartWithdrawn(error: unknown): boolean {
   return error instanceof Error && error.name === "TurnStartWithdrawn";
+}
+
+export function isTurnStartPaused(error: unknown): boolean {
+  return error instanceof Error && error.name === "TurnStartPaused";
 }
 
 function abortError(): Error {
