@@ -5,6 +5,7 @@ boltffi::scaffolding!();
 mod app;
 mod connection;
 mod credentials;
+mod demo;
 mod effects;
 pub mod ffi;
 mod mirror;

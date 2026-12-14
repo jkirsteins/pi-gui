@@ -1,5 +1,6 @@
 use crate::connection::PendingPairing;
 use crate::credentials::Credentials;
+use crate::demo::DemoHost;
 use crate::effects::*;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
 use crate::view::*;
@@ -33,6 +34,8 @@ pub struct Model {
     pub(crate) commands: Vec<(String, String)>,
     pub(crate) command_counter: u32,
     pub(crate) composer_error: Option<String>,
+    pub(crate) demo: Option<DemoHost>,
+    pub(crate) demo_gen: u32,
 }
 
 #[derive(Default)]
@@ -41,6 +44,7 @@ pub struct RemoteCore;
 impl Model {
     fn stale(&self) -> bool {
         match self.state {
+            ConnectionView::Demo => false,
             ConnectionView::Online => !self.mirror.fresh,
             _ => true,
         }
@@ -58,6 +62,11 @@ impl Model {
     }
 
     pub(crate) fn transmit(&mut self, message: Message) -> Result<Cmd, FrameError> {
+        if let Some(demo) = self.demo.as_mut() {
+            let replies = demo.handle(message);
+            let commands = replies.into_iter().map(|m| self.handle_message(m));
+            return Ok(Command::all(commands.collect::<Vec<_>>()));
+        }
         let conn = self.conn;
         let session = self.session.as_mut().ok_or(FrameError::Closed)?;
         let bytes = session.encrypt(&message)?;
@@ -126,7 +135,7 @@ impl Model {
     fn start_pairing(&mut self, code: &str) -> Cmd {
         if !matches!(
             self.state,
-            ConnectionView::Unpaired | ConnectionView::Revoked
+            ConnectionView::Unpaired | ConnectionView::Revoked | ConnectionView::Demo
         ) {
             return Command::done();
         }
@@ -135,6 +144,7 @@ impl Model {
             return Command::done();
         };
         self.pairing_error = None;
+        self.demo = None;
         self.mirror = Mirror::default();
         self.pending = Some(PendingPairing {
             payload,
@@ -145,6 +155,43 @@ impl Model {
         self.fresh_start = true;
         self.failed = 0;
         Command::request_from_shell(RandomOperation { len: 32 }).then_send(Event::PhoneKey)
+    }
+
+    fn start_demo(&mut self) -> Cmd {
+        if !matches!(
+            self.state,
+            ConnectionView::Unpaired | ConnectionView::Revoked
+        ) {
+            return Command::done();
+        }
+        self.state = ConnectionView::Demo;
+        self.pairing_error = None;
+        self.mirror = Mirror::default();
+        self.demo = Some(DemoHost::new());
+        self.demo_gen += 1;
+        let subscribe = self
+            .transmit(Message::Subscribe { thread: None })
+            .unwrap_or_else(|_| Command::done());
+        subscribe.and(self.demo_timer())
+    }
+
+    fn demo_timer(&self) -> Cmd {
+        let generation = self.demo_gen;
+        Command::request_from_shell(TimerOperation { ms: 400 })
+            .then_send(move |()| Event::DemoTick(generation))
+    }
+
+    fn on_demo_tick(&mut self, generation: u32) -> Cmd {
+        let Some(demo) = self.demo.as_mut().filter(|_| generation == self.demo_gen) else {
+            return Command::done();
+        };
+        let messages = demo.tick();
+        let mut commands: Vec<_> = messages
+            .into_iter()
+            .map(|m| self.handle_message(m))
+            .collect();
+        commands.push(self.demo_timer());
+        Command::all(commands)
     }
 
     fn pairing_failed(&mut self) -> Cmd {
@@ -178,6 +225,8 @@ impl Model {
                 }
             }
             Event::Pair { code } => self.start_pairing(&code),
+            Event::StartDemo => self.start_demo(),
+            Event::DemoTick(generation) => self.on_demo_tick(generation),
             Event::PhoneKey(bytes) => match (self.pending.as_mut(), <[u8; 32]>::try_from(bytes)) {
                 (Some(pending), Ok(key)) if pending.key.is_none() => {
                     pending.key = Some(key);
