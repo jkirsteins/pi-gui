@@ -6,7 +6,8 @@ See `proposal.md` for why. The epic's decisions are in `docs/remote-architecture
 - Room ownership must be provable without stored accounts.
 - A desktop pairs with exactly one phone (2026-12-14). A room holds at most one desktop and one phone. Pairing a new phone revokes the old one on the desktop (TASK-360.6). The relay does not know about pairing.
 - No push route (TASK-360.12 adds it). No App Attest (TASK-360.16 adds it). No CI work. macOS-only development is fine.
-- Deploy now, once, with one live smoke run. The deploy command is `wrangler deploy` behind one pnpm script, to `pi-relay.kirsteins.me`. Gate checks use only the local Workers runtime and never deploy. Only the relay Worker, its Durable Object namespace and the custom domain are added to the account. If the wrangler login has expired and does not refresh, the implementer stops and asks the user to run `wrangler login`. No other deploy route (no Cloudflare MCP tools).
+- Deploy now, once, with one live smoke run. The deploy command is `wrangler deploy` behind one pnpm script, to `pi-relay.kirsteins.me`. Gate checks use only the local Workers runtime and never deploy. Only the relay Worker, its Durable Object namespace and the custom domain are added to the account.
+- The hosted relay is deployed through the Cloudflare MCP tools, not with `wrangler deploy` (user, 2026-12-14). The wrangler login on this Mac has expired and does not refresh. The implementer builds the bundle with `wrangler deploy --dry-run --outdir <dir>`, which needs no login, and uploads exactly that bundle through the Cloudflare API, as the foundation spike was deployed. Later deploys of the hosted relay (TASK-360.12, TASK-360.16) go the same way. `pnpm relay:deploy` (`wrangler deploy`) stays the documented one-command deploy for self-hosters, and its check is the dry run.
 
 The protocol crate of TASK-360.2 (change `remote-protocol-channel`, in progress in parallel) shapes two things here:
 
@@ -273,7 +274,24 @@ Base64url helpers (encode bytes, decode text) are small local functions in the s
   6. The desktop closes; the phone must get `offline`. Prints `phone got offline`.
   7. Prints `RELAY_SMOKE_OK` and exits 0. Any failure prints `RELAY_SMOKE_FAILED <message>` and exits 1.
 - The deploy test runs the smoke client against the local relay with `--idle 0`.
-- The one live run, by the implementer, in this order: `pnpm --filter @pi-gui/relay exec wrangler whoami`. If it is not logged in and does not refresh, stop and ask the user to run `wrangler login`. If wrangler asks for an account or reports that `pi-relay.kirsteins.me` already has a DNS record or a Worker, stop and ask; never pass an override. Then `pnpm relay:deploy`, then `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20`. The 20 s idle is longer than the roughly 10 s after which an idle Durable Object may hibernate. The date, both commands and the smoke output go into the readme's `## Deployed run`.
+- The one live run, by the implementer, through the Cloudflare MCP tools. `mcp__cloudflare__search` finds endpoints; `mcp__cloudflare__execute` calls them with `cloudflare.request()`. Do these steps in order. Stop and ask the lead at any refusal, permission error or surprise. Never delete, overwrite or change anything that already exists.
+  1. **Build.** In `apps/relay`, run `node_modules/.bin/wrangler deploy --dry-run --outdir /tmp/pi-relay-bundle`. The output folder is outside the worktree. It holds `worker.js` (one ES module that imports only `cloudflare:workers`), `worker.js.map` and a `README.md`. Only `worker.js` is uploaded. Write down its SHA-256 (`shasum -a 256 /tmp/pi-relay-bundle/worker.js`).
+  2. **Find the account and zone.** `GET /zones?name=kirsteins.me` gives the zone id and its `account.id`. Use that account for every later call.
+  3. **Check that nothing exists yet.** Every one of these must hold, or stop and ask:
+     - `GET /accounts/{account_id}/workers/scripts` lists no Worker named `pi-relay`.
+     - `GET /zones/{zone_id}/dns_records?name.exact=pi-relay.kirsteins.me` returns no record.
+     - `GET /accounts/{account_id}/workers/domains?hostname=pi-relay.kirsteins.me` returns no domain.
+  4. **Record the before state.** Save the names from `GET /accounts/{account_id}/workers/scripts` and `GET /accounts/{account_id}/workers/durable_objects/namespaces`.
+  5. **Upload.** `PUT /accounts/{account_id}/workers/scripts/pi-relay` with a `multipart/form-data` body of two parts:
+     - part `metadata` (JSON): `{"main_module": "worker.js", "compatibility_date": "2026-12-01", "bindings": [{"type": "durable_object_namespace", "name": "ROOM", "class_name": "Room"}], "migrations": {"new_tag": "v1", "new_sqlite_classes": ["Room"]}}`;
+     - part `worker.js`, file name `worker.js`, content type `application/javascript+module`, with the exact text of `/tmp/pi-relay-bundle/worker.js`.
+       These values are the ones in `wrangler.jsonc`. The response must have `success: true`.
+  6. **No workers.dev URL.** `POST /accounts/{account_id}/workers/scripts/pi-relay/subdomain` with `{"enabled": false, "previews_enabled": false}`, as `workers_dev: false` and `preview_urls: false` in `wrangler.jsonc`. Then `GET` the same path must show `enabled: false`.
+  7. **Attach the custom domain.** `PUT /accounts/{account_id}/workers/domains` with `{"hostname": "pi-relay.kirsteins.me", "service": "pi-relay", "zone_id": "<zone id>"}`. Cloudflare creates the DNS record and the certificate for this hostname itself. Do not create a DNS record by hand.
+  8. **Record the after state.** Read the same two lists as in step 4. Only `pi-relay` and its Durable Object namespace may be new. Check `GET /accounts/{account_id}/workers/domains?hostname=pi-relay.kirsteins.me` shows the domain with service `pi-relay`.
+  9. **Wait for the domain.** Call `https://pi-relay.kirsteins.me/` with `curl -s -o /dev/null -w '%{http_code}'` every 15 s, for at most 10 minutes, until it answers 404 (the Worker's answer for an unknown path). If it never does, stop and ask.
+  10. **Smoke run.** `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20`. The 20 s idle is longer than the roughly 10 s after which an idle Durable Object may hibernate.
+- The readme's `## Deployed run` gets: the date; that the relay was deployed through the Cloudflare API (MCP tools) with the bundle built by `wrangler deploy --dry-run`, and the SHA-256 of that `worker.js`; the build command; the API steps in short (upload with the `ROOM` binding and migration `v1`, workers.dev off, custom domain attached); that only `pi-relay` and its Durable Object namespace were added; the smoke command; and its output. No account id, zone id or token goes into the readme.
 
 ### 11. The relay spike stays
 
@@ -306,7 +324,8 @@ Base64url helpers (encode bytes, decode text) are small local functions in the s
 - [50 messages per second may be too few for live streaming] -> The value is in one file. TASK-360.5 batches updates. TASK-360.13 revisits it.
 - [Hibernation, the ping timestamp after hibernation, and the close code of a replaced socket on Cloudflare's edge are proven only by the one live smoke run] -> The local runtime does not show hibernation. The smoke run's 20 s idle and its phone replacement cover them once.
 - [The storage test reads internal runtime tables (`_cf_ALARM`)] -> wrangler is pinned exactly, so the layout cannot change under the test without a version bump.
-- [The deploy may meet an existing DNS record or an expired login] -> The implementer stops and asks (Decision 10).
+- [The deploy may meet an existing Worker, DNS record or custom domain for `pi-relay`, or the MCP connection may lack write permission] -> The implementer checks first and stops and asks (Decision 10, steps 3 and 5). The deploy does not depend on the expired wrangler login.
+- [The hosted relay is deployed through the API, not with `pnpm relay:deploy`, so the bundle and its metadata are set by hand once] -> The bundle is the exact output of `wrangler deploy --dry-run`, and the metadata copies `wrangler.jsonc`. The smoke run proves the result. The dry run in the deploy scenario keeps `pnpm relay:deploy` building for self-hosters.
 
 ## Review bar
 
