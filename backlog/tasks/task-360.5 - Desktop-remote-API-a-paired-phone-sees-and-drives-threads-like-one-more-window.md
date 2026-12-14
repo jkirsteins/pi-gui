@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:27Z'
+updated_date: '2026-12-14T12:33:33Z'
 labels:
   - remote
   - desktop
@@ -38,3 +39,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #7 Payload types come from the shared protocol crate, not hand-written copies
 - [ ] #8 Unit and Electron end-to-end tests with a fake phone cover every criterion above
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decided by the user on 2026-12-14: TASK-360.7 (phone Rust core) defines the MVP thread-projection wire types in `crates/pi-remote-protocol`. That covers the snapshot of projects and threads, numbered changes, transcript pages, streaming entries, and the send/steer/queue/stop commands and their results. The shapes are documented in the crate README. Build the desktop side against those types. Adjust fields in this task's own change if the desktop needs it. Do not define a second copy. If TASK-360.7 has not merged when this task starts, coordinate with its lead, because both edit the protocol crate.
+<!-- SECTION:NOTES:END -->
