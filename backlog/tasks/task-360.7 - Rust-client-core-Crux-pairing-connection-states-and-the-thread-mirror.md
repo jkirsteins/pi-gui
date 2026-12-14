@@ -1,10 +1,10 @@
 ---
 id: TASK-360.7
 title: 'Rust client core (Crux): pairing, connection states and the thread mirror'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:32Z'
-updated_date: '2026-12-13T19:31:52Z'
+updated_date: '2026-12-14T12:33:40Z'
 labels:
   - remote
   - rust
@@ -37,3 +37,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #6 Every effect (socket, secure storage, time, randomness) goes through Crux effects or middleware, and cargo tests drive every state above with deterministic time and randomness
 - [ ] #7 The core has no dependency on iOS APIs
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: remote-client-core
+<!-- SECTION:NOTES:END -->
