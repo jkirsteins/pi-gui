@@ -302,3 +302,14 @@ test("the relay stores no frame contents and no state after everyone leaves", as
     rmSync(persistDir, { recursive: true, force: true });
   }
 });
+
+test("a client's own close ends within a few seconds with code 1000", async () => {
+  await withRelay(async ({ url }) => {
+    const { desktop, phone } = await pair(url);
+    phone.close();
+    assert.deepEqual((await phone.closedWithin(3000)).code, 1000);
+    assert.deepEqual(await desktop.nextJson(1000), { type: "phone-left" });
+    desktop.close();
+    assert.deepEqual((await desktop.closedWithin(3000)).code, 1000);
+  });
+});

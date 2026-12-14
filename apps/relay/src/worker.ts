@@ -210,8 +210,13 @@ export class Room extends DurableObject<Env> {
     await this.updateAlarm();
   }
 
-  override async webSocketClose(ws: WebSocket): Promise<void> {
+  override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
     await this.left(ws);
+    try {
+      ws.close(code === 1005 ? 1000 : code, "closing");
+    } catch {
+      // the socket is already closed
+    }
   }
 
   override async webSocketError(ws: WebSocket): Promise<void> {
