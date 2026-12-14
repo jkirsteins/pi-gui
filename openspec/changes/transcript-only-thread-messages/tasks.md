@@ -36,6 +36,6 @@ Write each scenario's test first, see it fail, then make it pass. Commit and pus
 
 ## 6. Integration
 
-- [ ] 6.1 Run every `Verified by` command in this change's specs, the typecheck, lint and test commands in `docs/ci-baseline.md`, and report each result.
-- [ ] 6.2 Verify on the real Electron app with the checked-in skill `.agents/skills/verify-pi-gui/SKILL.md`: a `send_message_to_thread` message to a running thread shows no queued row and appears as a collapsed row after the tool call; a typed message while running is still a queued row with Edit and then a bubble. Report what you ran and saw.
-- [ ] 6.3 Review the diff for dead code left by the removed queued thread row and `urgent` (helpers, CSS, test helpers) and remove it. Rerun the affected checks.
+- [x] 6.1 Run every `Verified by` command in this change's specs, the typecheck, lint and test commands in `docs/ci-baseline.md`, and report each result.
+- [x] 6.2 Verify on the real Electron app with the checked-in skill `.agents/skills/verify-pi-gui/SKILL.md`: a `send_message_to_thread` message to a running thread shows no queued row and appears as a collapsed row after the tool call; a typed message while running is still a queued row with Edit and then a bubble. Report what you ran and saw.
+- [x] 6.3 Review the diff for dead code left by the removed queued thread row and `urgent` (helpers, CSS, test helpers) and remove it. Rerun the affected checks.
