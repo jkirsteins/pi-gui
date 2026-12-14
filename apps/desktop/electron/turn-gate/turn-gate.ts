@@ -148,6 +148,11 @@ export class TurnGate {
     return this.requests.some((request) => request.key === key);
   }
 
+  /** A start was granted for the thread and its turn has not begun running yet. */
+  granted(key: string): boolean {
+    return this.reservations.has(key);
+  }
+
   hasWaiting(): boolean {
     return this.reasons.size > 0;
   }

@@ -124,6 +124,8 @@ interface OrchestrationOwnerHost {
   ): Promise<boolean>;
   /** A note shown in the thread's transcript and read by its model, starting no turn. */
   appendThreadNote(sessionRef: SessionRef, text: string): Promise<void>;
+  /** A start was granted for the thread and its turn is not running yet. */
+  turnStartGranted(sessionRef: SessionRef): boolean;
   /** The thread is listed in a pausing or paused tree: its run is not over until it continues. */
   isHeldByPause(sessionRef: SessionRef): boolean;
   /** The thread's tree is pausing or paused: a message to it waits in its queue until Resume. */
@@ -1324,7 +1326,8 @@ function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChi
   if (
     session.status === "running" ||
     store.getQueuedComposerMessages(ref).length > 0 ||
-    store.turnStartPending(ref)
+    store.turnStartPending(ref) ||
+    store.turnStartGranted(ref)
   ) {
     if (!due.runSeen) setNoticeDue(store, child.id, { ...due, runSeen: true });
     return;

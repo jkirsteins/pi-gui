@@ -916,6 +916,7 @@ export class DesktopAppStore {
       deliverBackgroundInstruction: (sessionRef, text, options) =>
         this.conversationOwner.deliverBackgroundInstruction(sessionRef, text, options),
       turnStartPending: (sessionRef) => this.turnStartPending(sessionRef),
+      turnStartGranted: (sessionRef) => this.turnStartGranted(sessionRef),
       withdrawTurnStart: (sessionRef) => this.turnGate.withdraw(sessionKey(sessionRef)),
     });
 
@@ -2219,6 +2220,11 @@ export class DesktopAppStore {
   /** True while an agent start for the thread waits at the turn gate. */
   turnStartPending(sessionRef: SessionRef): boolean {
     return this.turnGate.pending(sessionKey(sessionRef));
+  }
+
+  /** True between a granted turn start and the thread's turn running. */
+  turnStartGranted(sessionRef: SessionRef): boolean {
+    return this.turnGate.granted(sessionKey(sessionRef));
   }
 
   setViewedThreads(viewed: () => ReadonlySet<string>): void {
