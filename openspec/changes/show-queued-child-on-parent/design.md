@@ -39,4 +39,4 @@ Add both keys to `apps/desktop/src/i18n/messages/en.ts` next to the existing `tu
 
 ## Review bar
 
-The scenario checks prove: which mark a row shows for every own and nested turn-gate wait combination named in the unit scenario, that the parent row on the real Electron sidebar shows the slot mark and the paused mark, each with its child tooltip, while its child waits, and that each mark clears when the child runs. They do not prove the mark's look. These are accepted risks.
+The scenario checks prove: which mark a row shows for every own and nested turn-gate wait combination named in the unit scenario, that the parent row on the real Electron sidebar shows the slot mark and the paused mark, each with its child tooltip on the mark itself and with the mark receiving the pointer at its center, while its child waits, and that each mark clears when the child runs. They do not prove the mark's look, or that the system draws the native tooltip after the hover delay; the hit test at the mark's center stands in for the hover. These are accepted risks.

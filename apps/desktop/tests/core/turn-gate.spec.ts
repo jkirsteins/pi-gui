@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import {
   createNamedThread,
@@ -207,6 +207,14 @@ function sidebarRow(rig: Rig, title: string) {
   return rig.window.locator("[data-sidebar-indicator]").filter({ hasText: title });
 }
 
+async function titleUnderPointer(row: Locator, markClass: string): Promise<string | null> {
+  return row.locator(`.session-row__leading .${markClass}`).evaluate((mark) => {
+    const box = mark.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return hit === mark ? mark.getAttribute("title") : null;
+  });
+}
+
 test("a child started over the limit waits visibly and starts when a slot frees", async () => {
   test.setTimeout(120_000);
   const releaseA = deferred();
@@ -363,17 +371,18 @@ test("a parent shows its queued child's mark", async () => {
     const parentRow = sidebarRow(rig, "Thread A");
     const checkParent = async () => {
       await expect(parentRow).toHaveAttribute("data-sidebar-indicator", "slot");
-      await expect(
-        parentRow.locator('[title="A child thread is waiting for a free slot"]'),
-      ).toHaveCount(1);
-      await expect(parentRow.locator('[title="Waiting for a free slot"]')).toHaveCount(0);
+      await expect
+        .poll(() => titleUnderPointer(parentRow, "session-row__status--slot"))
+        .toBe("A child thread is waiting for a free slot");
     };
     await checkParent();
     await expandChildren(rig, "Thread A");
     await checkParent();
     const childRow = sidebarRow(rig, child.title);
     await expect(childRow).toHaveAttribute("data-sidebar-indicator", "slot");
-    await expect(childRow.locator('[title="Waiting for a free slot"]')).toHaveCount(1);
+    await expect
+      .poll(() => titleUnderPointer(childRow, "session-row__status--slot"))
+      .toBe("Waiting for a free slot");
 
     releaseC.resolve();
     await expect
@@ -643,10 +652,9 @@ test("a parent shows its child's high-load pause", async () => {
 
     const parentRow = sidebarRow(rig, "Thread A");
     await expect(parentRow).toHaveAttribute("data-sidebar-indicator", "paused");
-    await expect(parentRow.locator('[title="A child thread is paused - high load"]')).toHaveCount(
-      1,
-    );
-    await expect(parentRow.locator('[title="Paused - high load"]')).toHaveCount(0);
+    await expect
+      .poll(() => titleUnderPointer(parentRow, "session-row__status--paused"))
+      .toBe("A child thread is paused - high load");
 
     await feedLoad(rig, 1.0, 100);
     await feedLoad(rig, 1.0, 160);
