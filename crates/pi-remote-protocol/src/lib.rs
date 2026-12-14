@@ -1,11 +1,18 @@
-pub const PROTOCOL_VERSION: u32 = 0;
+mod envelope;
+mod handshake;
+mod keys;
+mod payload;
+mod registry;
+mod rng;
+mod session;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub use envelope::{Hello, HelloReply, Message, VersionRange};
+pub use handshake::{
+    Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate, respond,
+};
+pub use keys::{PairingSecret, PublicKey, StaticKeypair};
+pub use payload::{PairingPayload, PayloadError};
+pub use registry::DeviceRegistry;
+pub use session::{FrameError, Session};
 
-    #[test]
-    fn protocol_version_starts_at_zero() {
-        assert_eq!(PROTOCOL_VERSION, 0);
-    }
-}
+pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 1 };
