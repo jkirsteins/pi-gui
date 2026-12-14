@@ -83,14 +83,17 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
         }
       }
       const previous = generations.get(runtime.generation)?.declarations;
-      const previousIds = new Map([...(previous ?? [])].map(([id, declaration]) => [declaration, id]));
+      const previousIds = new Map(
+        [...(previous ?? [])].map(([id, declaration]) => [declaration, id]),
+      );
       const current = new Map<string, DesktopViewDeclaration>();
       for (const declaration of runtime.declarations) {
         current.set(previousIds.get(declaration) ?? randomUUID(), declaration);
       }
       const wireIds = new Map([...current].map(([id, declaration]) => [declaration, id]));
       for (const id of previous?.keys() ?? []) {
-        if (!current.has(id)) void disposeHost(hostKeyOf(runtime.generation, id)).catch(() => undefined);
+        if (!current.has(id))
+          void disposeHost(hostKeyOf(runtime.generation, id)).catch(() => undefined);
       }
       generations.set(runtime.generation, { target: runtime.target, declarations: current });
       const payload: WireDesktopExtensionRuntime = {
@@ -143,7 +146,8 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
       const key = hostKeyOf(generation as string, id as string);
       const pending = hosts.get(key);
       const host = await pending;
-      if (!host || hosts.get(key) !== pending) throw new Error("Desktop view backend is unavailable");
+      if (!host || hosts.get(key) !== pending)
+        throw new Error("Desktop view backend is unavailable");
       const transport = createChordServerConnection({
         provider: host.services,
         send: (message) => services.notifyMain("views.message", [connectionId, message]),

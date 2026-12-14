@@ -1954,6 +1954,18 @@ export class SessionSupervisor {
     );
   }
 
+  private async holdUnstartedThreadMessages(
+    record: ManagedSessionRecord,
+    session: AgentSession,
+  ): Promise<void> {
+    for (const message of record.queuedMessages) {
+      if (!message.threadMessage || record.startedQueuedMessageIds.has(message.id)) continue;
+      await session.sendCustomMessage(threadCustomMessage(message.text, message.threadMessage), {
+        deliverAs: "nextTurn",
+      });
+    }
+  }
+
   async cancelCurrentRun(sessionRef: SessionRef): Promise<void> {
     const record = this.records.get(sessionKey(sessionRef));
     if (!record?.session) {
@@ -1981,10 +1993,15 @@ export class SessionSupervisor {
     // mirror so the composer stops showing orphaned pending messages — matching
     // the SDK's own "clear the queue when the user aborts" convention.
     record.session?.clearQueue();
+    // A thread message the stopped run did not take is not the user's to retype: it waits for
+    // the thread's next run.
+    await this.holdUnstartedThreadMessages(record, record.session);
     record.queuedMessages = [];
     // Again after queue changes already on their way, so none of them refills it.
-    this.changeQueue(record, () => {
+    this.queueStep(record, async (session) => {
+      await this.holdUnstartedThreadMessages(record, session);
       record.queuedMessages = [];
+      session.clearQueue();
     }).catch(() => undefined);
     record.runningRunId = undefined;
     record.status = "idle";

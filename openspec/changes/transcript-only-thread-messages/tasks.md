@@ -31,8 +31,8 @@ Write each scenario's test first, see it fail, then make it pass. Commit and pus
 
 ## 5. Stop holds thread messages (D8)
 
-- [ ] 5.1 In `packages/pi-sdk-driver/test/thread-messages.test.mts`, add "a thread message a stopped run did not take reaches the next run" as the scenario says. Set `modelGate` before "first", queue S with `driver.replaceQueuedMessages` (mode `steer`, with `threadMessage`), start `driver.cancelCurrentRun(ref)`, then release the gate so the held stream ends, and await the cancel. See it fail (today S is dropped).
-- [ ] 5.2 Implement D8 in `session-supervisor.ts`. Verify: `pnpm build:shared && node --test packages/pi-sdk-driver/test/thread-messages.test.mts packages/pi-sdk-driver/test/cancelled-run.test.mts packages/pi-sdk-driver/test/stop-before-run-start.test.mts` passes.
+- [x] 5.1 In `packages/pi-sdk-driver/test/thread-messages.test.mts`, add "a thread message a stopped run did not take reaches the next run" as the scenario says. Set `modelGate` before "first", queue S with `driver.replaceQueuedMessages` (mode `steer`, with `threadMessage`), start `driver.cancelCurrentRun(ref)`, then release the gate so the held stream ends, and await the cancel. See it fail (today S is dropped).
+- [x] 5.2 Implement D8 in `session-supervisor.ts`. Verify: `pnpm build:shared && node --test packages/pi-sdk-driver/test/thread-messages.test.mts packages/pi-sdk-driver/test/cancelled-run.test.mts packages/pi-sdk-driver/test/stop-before-run-start.test.mts` passes.
 
 ## 6. Integration
 

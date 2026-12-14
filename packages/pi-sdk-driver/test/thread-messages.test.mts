@@ -20,7 +20,7 @@ let modelGate: Promise<void> | undefined;
 
 const requests: { role: string; text: string }[][] = [];
 
-const streamFunction: StreamFunction = (model, context) => {
+const streamFunction: StreamFunction = (model, context, options) => {
   requests.push(
     context.messages.map((message) => ({
       role: message.role,
@@ -51,6 +51,13 @@ const streamFunction: StreamFunction = (model, context) => {
   (modelGate ?? Promise.resolve())
     .then(() =>
       setTimeout(() => {
+        // Like a real provider, a reply that was stopped ends as aborted.
+        if (options?.signal?.aborted) {
+          const aborted = { ...message, content: [], stopReason: "aborted" as const };
+          stream.push({ type: "start", partial: aborted });
+          stream.push({ type: "error", reason: "aborted", error: aborted });
+          return;
+        }
         stream.push({ type: "start", partial: { ...message, content: [] } });
         stream.push({ type: "done", reason: "stop", message });
       }, 10),
@@ -378,4 +385,64 @@ await test("a running thread takes thread messages as steer and follow-up, each 
     ),
     false,
   );
+});
+
+await test("a thread message a stopped run did not take reaches the next run", async (t) => {
+  requests.length = 0;
+  const app = await setUp(t);
+  let open!: () => void;
+  modelGate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  t.after(() => {
+    modelGate = undefined;
+  });
+  const sending = app.driver.sendUserMessage(app.ref, { text: "first" });
+  sending.catch(() => undefined);
+  const deadline = Date.now() + 5_000;
+  while (!app.runtime().session.isStreaming && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(app.runtime().session.isStreaming, true);
+
+  const now = new Date().toISOString();
+  const content = textOf("Stopped steer 5K");
+  const threadMessage = details("stopped");
+  await app.driver.replaceQueuedMessages(app.ref, [
+    { id: "stopped", mode: "steer", text: content, threadMessage, createdAt: now, updatedAt: now },
+  ]);
+  const stopping = app.driver.cancelCurrentRun(app.ref);
+  open();
+  modelGate = undefined;
+  await stopping;
+  await sending.catch(() => undefined);
+
+  const requestsAtStop = requests.length;
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(requests.length, requestsAtStop, "no new model request after the stop");
+  assert.equal(app.runtime().session.isStreaming, false);
+  assert.equal(app.lastSnapshot()?.status, "idle");
+  assert.deepEqual(app.lastSnapshot()?.queuedMessages ?? [], []);
+  assert.equal(
+    (await app.driver.getTranscript(app.ref)).some(
+      (item) => "text" in item && String(item.text).includes("Stopped steer 5K"),
+    ),
+    false,
+    "the held message is not in the transcript",
+  );
+
+  await app.driver.sendUserMessage(app.ref, { text: "next" });
+  await app.waitForRuns(2);
+  const first = requests[requestsAtStop]!;
+  assert.deepEqual(
+    first.slice(-2).map((message) => message.text),
+    ["next", content],
+  );
+  assert.equal(first.filter((message) => message.text === content).length, 1);
+  const held = messagesOf(await app.driver.getTranscript(app.ref)).filter(
+    (item) => item.text === content,
+  );
+  assert.equal(held.length, 1);
+  assert.equal(held[0]!.customType, "pi-gui.thread-message");
+  assert.deepEqual(held[0]!.threadMessage, threadMessage);
 });
