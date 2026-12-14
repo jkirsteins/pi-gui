@@ -5,3 +5,17 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[dependencies]
+snow = { version = "=0.10.3", default-features = false, features = ["std", "default-resolver", "use-chacha20poly1305", "use-blake2", "use-curve25519"] }
+rand_chacha = "0.9"
+rand_core = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+data-encoding = "2"
+typeshare = "=1.0.5"
+subtle = "2.4"
+
+[dev-dependencies]
+typeshare-core = "=1.13.4"
+qrcode = { version = "0.14", default-features = false }
