@@ -720,6 +720,41 @@ test("the agent turns settings default, refuse a bad value and survive a restart
   }
 });
 
+test("the load floor setting defaults to 1, refuses a bad value and survives a restart", async () => {
+  test.setTimeout(120_000);
+  const rig = await startRig(() => undefined);
+  const open = async () => {
+    const settings = rig.window.getByRole("button", { name: "Settings", exact: true });
+    if (await settings.count()) await settings.click();
+    await rig.window.getByRole("button", { name: "Agent turns", exact: true }).click();
+    return rig.window.getByTestId("settings-surface");
+  };
+  const floor = (surface: ReturnType<Page["locator"]>) =>
+    surface.getByLabel("Always allow at least", { exact: true });
+  try {
+    let surface = await open();
+    await expect(floor(surface)).toHaveValue("1");
+
+    await floor(surface).fill("0");
+    await floor(surface).press("Enter");
+    await expect(surface).toContainText(
+      "Always allow at least must be a whole number from 1 to 50",
+    );
+
+    await floor(surface).fill("2");
+    await floor(surface).press("Enter");
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).turnSlotSettings.loadFloor)
+      .toBe(2);
+
+    await rig.relaunch();
+    surface = await open();
+    await expect(floor(surface)).toHaveValue("2");
+  } finally {
+    await rig.close();
+  }
+});
+
 test("a model's send_message_to_thread that waits is delivered once", async () => {
   test.setTimeout(120_000);
   const releaseC = deferred();

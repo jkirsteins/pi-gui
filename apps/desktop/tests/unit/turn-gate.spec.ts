@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEFAULT_TURN_SLOT_SETTINGS, type TurnSlotSettings } from "../../contracts/desktop-state";
+import { decodePersistedUiState } from "../../electron/persistence/app-store-persistence";
 import { LoadMonitor } from "../../electron/turn-gate/load-monitor";
 import { TurnGate } from "../../electron/turn-gate/turn-gate";
 import { formatLoadMark } from "../../src/features/settings/load-mark";
@@ -9,12 +10,26 @@ function makeGate(settings: Partial<TurnSlotSettings>) {
   const dialogs = new Set<string>();
   const viewed = new Set<string>();
   const low = new Set<string>();
+  const queued = new Set<string>();
+  const parent = new Map<string, string>();
+  const clock = { seconds: 0 };
   const facts = Object.freeze({
     isRunning: (key: string) => running.has(key),
     hasOpenDialog: (key: string) => dialogs.has(key),
     isViewed: (key: string) => viewed.has(key),
     isLowPriorityChild: (key: string) => low.has(key),
     runningKeys: () => [...running],
+    taskOf: (key: string) => {
+      let top = key;
+      const seen = new Set<string>();
+      while (parent.has(top) && !seen.has(top)) {
+        seen.add(top);
+        top = parent.get(top) as string;
+      }
+      return top;
+    },
+    queuedKeys: () => [...queued],
+    now: () => clock.seconds * 1000,
   });
   const onChange = { calls: 0 };
   const gate = new TurnGate(facts, () => {
@@ -31,7 +46,23 @@ function makeGate(settings: Partial<TurnSlotSettings>) {
     return result;
   };
   const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-  return { gate, running, dialogs, viewed, low, granted, request, flush, onChange };
+  const at = (seconds: number) => {
+    clock.seconds = seconds;
+  };
+  return {
+    gate,
+    running,
+    dialogs,
+    viewed,
+    low,
+    queued,
+    parent,
+    granted,
+    request,
+    flush,
+    onChange,
+    at,
+  };
 }
 
 test("the gate counts running turns without an open question and grants held starts in order", async () => {
@@ -133,10 +164,12 @@ test("a user start passes an older held start of its thread", async () => {
 });
 
 test("high load holds scheduled runs, reviewers and babysitters only", async () => {
-  const { gate, viewed, low, granted, request, flush } = makeGate({
+  const { gate, running, viewed, low, granted, request, flush } = makeGate({
     cap: 10,
     loadPauseEnabled: true,
+    loadFloor: 1,
   });
+  running.add("X");
   gate.setLoadHigh(true);
   low.add("R");
   low.add("Y");
@@ -174,6 +207,194 @@ test("high load holds scheduled runs, reviewers and babysitters only", async () 
   gate.setLoadHigh(false);
   await flush();
   expect(granted).toEqual(["S", "Y"]);
+});
+
+test("waiting starts go to the oldest started task first", async () => {
+  const { gate, running, parent, granted, request, flush } = makeGate({ cap: 2 });
+  parent.set("A1", "A");
+  parent.set("A11", "A1");
+  parent.set("B1", "B");
+  running.add("A");
+  gate.update();
+  running.add("B");
+  gate.update();
+
+  request("B1");
+  request("A11");
+  request("N");
+  request("M");
+  await flush();
+  for (const key of ["B1", "A11", "N", "M"]) expect(gate.waitReason(key)).toBe("slot");
+
+  running.delete("A");
+  gate.update();
+  await flush();
+  expect(granted).toEqual(["A11"]);
+
+  running.add("A11");
+  running.delete("B");
+  gate.update();
+  await flush();
+  expect(granted).toEqual(["A11", "B1"]);
+
+  running.add("B1");
+  running.delete("A11");
+  gate.update();
+  await flush();
+  expect(granted).toEqual(["A11", "B1", "N"]);
+  expect(gate.waitReason("M")).toBe("slot");
+});
+
+test("a task keeps its place until its whole tree has been idle for 30 seconds", async () => {
+  const { gate, running, dialogs, parent, queued, granted, request, flush, at } = makeGate({
+    cap: 1,
+  });
+  for (const [child, top] of [
+    ["A1", "A"],
+    ["A2", "A"],
+    ["A3", "A"],
+    ["A4", "A"],
+    ["B1", "B"],
+    ["B2", "B"],
+    ["B3", "B"],
+    ["C1", "C"],
+  ] as const) {
+    parent.set(child, top);
+  }
+  const step = async () => {
+    gate.update();
+    await flush();
+  };
+  at(0);
+  running.add("A");
+  await step();
+  running.add("B");
+  await step();
+  running.delete("A");
+  await step();
+
+  at(20);
+  request("B1");
+  request("A1");
+  await flush();
+  expect(gate.waitReason("B1")).toBe("slot");
+  expect(gate.waitReason("A1")).toBe("slot");
+  at(21);
+  running.delete("B");
+  await step();
+  expect(granted).toEqual(["A1"]);
+
+  running.add("A1");
+  await step();
+  at(22);
+  dialogs.add("A1");
+  await step();
+  expect(granted).toEqual(["A1", "B1"]);
+  running.add("B1");
+  await step();
+  at(100);
+  request("B2");
+  request("A2");
+  await flush();
+  running.delete("B1");
+  await step();
+  expect(granted).toEqual(["A1", "B1", "A2"]);
+
+  running.add("A2");
+  await step();
+  dialogs.delete("A1");
+  running.delete("A1");
+  await step();
+  at(110);
+  queued.add("A2");
+  running.delete("A2");
+  await step();
+  expect(granted).toEqual(["A1", "B1", "A2", "B2"]);
+  running.add("B2");
+  await step();
+  at(150);
+  request("B3");
+  request("A3");
+  await flush();
+  running.delete("B2");
+  await step();
+  expect(granted).toEqual(["A1", "B1", "A2", "B2", "A3"]);
+
+  running.add("A3");
+  await step();
+  at(155);
+  queued.delete("A2");
+  running.delete("A3");
+  await step();
+  expect(granted).toEqual(["A1", "B1", "A2", "B2", "A3", "B3"]);
+  running.add("B3");
+  await step();
+  at(156);
+  running.delete("B3");
+  await step();
+
+  at(160);
+  running.add("C");
+  await step();
+  at(186);
+  request("A4");
+  request("C1");
+  await flush();
+  running.delete("C");
+  await step();
+  expect(granted.at(-1)).toBe("C1");
+  expect(gate.waitReason("A4")).toBe("slot");
+});
+
+test("under high load a held start still starts while fewer turns than the floor run", async () => {
+  const { gate, running, low, parent, granted, request, flush } = makeGate({
+    cap: 5,
+    loadPauseEnabled: true,
+    loadFloor: 2,
+  });
+  parent.set("R", "A");
+  low.add("R");
+  running.add("A");
+  gate.update();
+  running.delete("A");
+  running.add("X");
+  running.add("Y");
+  gate.update();
+  gate.setLoadHigh(true);
+
+  request("S", "schedule");
+  request("R");
+  await flush();
+  expect(gate.waitReason("S")).toBe("load");
+  expect(gate.waitReason("R")).toBe("load");
+
+  running.delete("Y");
+  gate.update();
+  await flush();
+  expect(granted).toEqual(["R"]);
+  expect(gate.waitReason("S")).toBe("load");
+
+  running.add("R");
+  gate.update();
+  running.delete("X");
+  gate.update();
+  await flush();
+  expect(granted).toEqual(["R", "S"]);
+
+  const limited = makeGate({ cap: 1, loadPauseEnabled: true, loadFloor: 2 });
+  limited.running.add("X");
+  limited.gate.setLoadHigh(true);
+  limited.request("S", "schedule");
+  await limited.flush();
+  expect(limited.gate.waitReason("S")).toBe("slot");
+});
+
+test("saved turn settings without the load floor load with the floor 1", () => {
+  const decode = (turnSlots: object) => decodePersistedUiState({ version: 19, turnSlots });
+  expect(decode({ cap: 3 }).turnSlots).toEqual({ ...DEFAULT_TURN_SLOT_SETTINGS, cap: 3 });
+  expect(decode({ cap: 3 }).turnSlots?.loadFloor).toBe(1);
+  expect(decode({ loadFloor: 4 }).turnSlots?.loadFloor).toBe(4);
+  for (const loadFloor of [0, 51, 2.5]) expect(() => decode({ loadFloor })).toThrow(/turnSlots/);
 });
 
 test("the load turns high at once and normal only after the resume delay", () => {
