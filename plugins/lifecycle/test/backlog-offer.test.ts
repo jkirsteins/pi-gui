@@ -191,7 +191,7 @@ test("no backlog task card when a task is passed, recorded, or the task ends", a
   assert.equal(state(endingWt).outcome, "closed");
   assert.deepEqual(
     ending.cards.map((card) => card.title.split("\n")[0]),
-    ["Close the task?"],
+    ["Close Fix pnpm check?"],
   );
 });
 
