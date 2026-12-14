@@ -5,7 +5,7 @@ packages:
   SpikeTypes:
     path: ./generated/SpikeTypes
 options:
-  bundleIdPrefix: me.kirsteins.pi-remote
+  bundleIdPrefix: me.kirsteins
 targets:
   SpikeApp:
     type: application
@@ -23,4 +23,4 @@ targets:
       properties:
         UILaunchScreen: {}
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi-remote.spike
+      PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi

@@ -31,5 +31,5 @@ None.
 - Changed: root `package.json` (one script), `.gitignore`, `eslint.config.mjs` (ignores for generated output), `docs/architecture.md` (one link).
 - No change to shipped pi-gui behaviour. The napi spike stages its files into a separate package output only while its check runs.
 - Machine needs: Rust 1.95 with the `aarch64-apple-ios-sim` target (the check adds it with rustup), Xcode 27, xcodegen, an iOS simulator runtime, Node and pnpm. The BoltFFI CLI is installed into `target/tools` by the check.
-- Cloud: one spike Worker `pi-remote-spike` and its Durable Object namespace on the publisher's Cloudflare account, deployed once through the Cloudflare MCP tools. One App ID `me.kirsteins.pi-remote.spike` may be registered under Apple team `FN5YR78T7X`.
+- Cloud: one spike Worker `pi-remote-spike` and its Durable Object namespace on the publisher's Cloudflare account, deployed once through the Cloudflare MCP tools. One App ID `me.kirsteins.pi` may be registered under Apple team `FN5YR78T7X`.
 - Out of scope: the real protocol crate (TASK-360.2), the real relay (TASK-360.3), the desktop bridge (TASK-360.4), the Crux client core (TASK-360.7), the iOS app (TASK-360.8), CI (TASK-367) and non-macOS builds.

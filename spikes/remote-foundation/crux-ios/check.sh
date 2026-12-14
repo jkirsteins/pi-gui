@@ -6,7 +6,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 REPO="$(pwd)"
 SPIKE=spikes/remote-foundation/crux-ios
-BUNDLE_ID=me.kirsteins.pi-remote.spike
+BUNDLE_ID=me.kirsteins.pi
 
 rustup target add aarch64-apple-ios-sim
 

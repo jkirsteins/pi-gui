@@ -102,11 +102,11 @@ node plugins/lifecycle/bin/check.mjs spikes/remote-foundation/relay/test/relay.t
 
 ### (d) The push route signs an ES256 JWT with WebCrypto and calls APNs with fetch
 
-**Result:** Pending (the mock proof holds, the real APNs proof is blocked, see "APNs sandbox push")
+**Result:** Holds
 
 **Versions:** wrangler 4.173.1, workerd 1.20261208.1, APNs HTTP/2 provider API (sandbox host `api.sandbox.push.apple.com`).
 
-The route imports a PKCS#8 P-256 key with `crypto.subtle.importKey`, signs `header.claims` with ECDSA SHA-256 (WebCrypto already returns the raw r and s form that JWS needs), and posts to `/3/device/<token>` with `apns-topic`, `apns-push-type: alert` and `apns-priority: 10`. The APNs origin comes only from the Worker environment, never from the request. The route answers 401 unless the request carries `Authorization: Bearer <PUSH_BEARER>`, and always answers 401 when the Worker has no `PUSH_BEARER`. The APNs key is never a Worker secret: `push-once.mjs` reads it locally and sends it in the one request.
+The route imports a PKCS#8 P-256 key with `crypto.subtle.importKey`, signs `header.claims` with ECDSA SHA-256 (WebCrypto already returns the raw r and s form that JWS needs), and posts to `/3/device/<token>` with `apns-topic`, `apns-push-type: alert` and `apns-priority: 10`. The APNs origin comes only from the Worker environment, never from the request. The route answers 401 unless the request carries `Authorization: Bearer <PUSH_BEARER>`, and always answers 401 when the Worker has no `PUSH_BEARER`. The APNs key is never a Worker secret: `push-once.mjs` reads it locally and sends it in the one request. The real push to the iOS simulator returned `status: 200` (see "APNs sandbox push"). Two earlier real attempts failed because of the key and the topic; they are kept there as history.
 
 **Commands:**
 
@@ -157,20 +157,27 @@ The Worker stays deployed, without secrets, as a record of the run. TASK-360.3 d
 
 ## APNs sandbox push
 
-Attempted on 2026-12-14 against `api.sandbox.push.apple.com` through the deployed spike Worker. The spike app (bundle id `me.kirsteins.pi-remote.spike`, Apple team `FN5YR78T7X`, `aps-environment` entitlement, ad-hoc signed) registered for remote notifications in a new iOS 26.3 simulator and received a real device token. No App ID was registered.
+**iOS app bundle id: `me.kirsteins.pi`.** The user chose it as the final bundle id of the iOS app, so TASK-360.8, TASK-360.10 and TASK-360.14 use it. The spike app uses the same id, and the App ID `me.kirsteins.pi` with the Push capability is registered under Apple team `FN5YR78T7X`. It was registered by Xcode automatic signing (`boltffi pack apple --overlay boltffi-device.toml`, then `xcodebuild` for `generic/platform=iOS` with `DEVELOPMENT_TEAM=FN5YR78T7X CODE_SIGN_STYLE=Automatic -allowProvisioningUpdates`). No other App ID was registered.
+
+Succeeded on 2026-12-14 against `api.sandbox.push.apple.com`, through the deployed spike Worker. The spike app (bundle id `me.kirsteins.pi`, key id `A73TG8U67Y`, team `FN5YR78T7X`, `aps-environment` entitlement) registered for remote notifications in a new iOS 26.3 simulator and received a real device token. The key is read from the login keychain and piped into `push-once.mjs`. It is never written to a file, and it is not a Worker secret.
 
 ```sh
-PUSH_BEARER=$(cat /tmp/pi-remote-spike-bearer) node spikes/remote-foundation/relay/push-once.mjs --url https://pi-remote-spike.janis-kirsteins.workers.dev --key-file ~/Downloads/AuthKey_J8ZGU3RXT4.p8 --key-id J8ZGU3RXT4 --team-id FN5YR78T7X --topic me.kirsteins.pi-remote.spike --device-token-file /tmp/pi-remote-spike-token
+PUSH_BEARER=$(cat /tmp/pi-remote-spike-bearer) node spikes/remote-foundation/relay/push-once.mjs --url https://pi-remote-spike.janis-kirsteins.workers.dev --key-file <(security find-generic-password -s apns-authkey -a A73TG8U67Y -w | base64 -d) --key-id A73TG8U67Y --team-id FN5YR78T7X --topic me.kirsteins.pi --device-token-file /tmp/pi-remote-spike-token
 ```
 
-Output of the attempt (blocked, no push was delivered):
+Output:
 
 ```text
-status: 403
-apns-id: 0979830B-6601-984E-3B40-24764D5ED8BC
-body: {"reason":"InvalidProviderToken"}
+status: 200
+apns-id: D8816FDE-ECA6-7553-5677-7AB910F5B222
+body:
 ```
 
-APNs rejected the provider token, so the push was stopped. History: a second attempt on 2026-12-14 with key id `A73TG8U67Y` (team `FN5YR78T7X`, key read from the login keychain and piped into `push-once.mjs`, never written to a file) was refused with `status: 400`, `apns-id: 35C13DB4-9B6C-FB7B-7A26-5740D6AEA7F1` and `{"reason":"TopicDisallowed"}`. No App ID was registered and no other key was tried. The real push proof is still open.
+History of failed attempts, all on 2026-12-14:
 
-The bearer secret `PUSH_BEARER` was deleted from the Worker after the attempt. The Worker's secret list is empty. Secrets left on the Worker: none
+1. Key id `J8ZGU3RXT4`, topic `me.kirsteins.pi-remote.spike`: `status: 403`, `apns-id: 0979830B-6601-984E-3B40-24764D5ED8BC`, `{"reason":"InvalidProviderToken"}`. APNs did not accept that key.
+2. Key id `A73TG8U67Y`, topic `me.kirsteins.pi-remote.spike` (no App ID registered): `status: 400`, `apns-id: 35C13DB4-9B6C-FB7B-7A26-5740D6AEA7F1`, `{"reason":"TopicDisallowed"}`.
+
+The bearer secret `PUSH_BEARER` was deleted from the Worker after the run, and the Worker's secret list was read back from the API as empty. The device token and bearer files and the simulator were deleted.
+
+Secrets left on the Worker: none

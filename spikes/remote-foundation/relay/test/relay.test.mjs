@@ -148,7 +148,7 @@ test("the push route needs the bearer secret and sends a signed APNs request", a
   const keyPem = privateKey.export({ type: "pkcs8", format: "pem" });
   const payload = {
     deviceToken: "abcd",
-    topic: "me.kirsteins.pi-remote.spike",
+    topic: "me.kirsteins.pi",
     keyId: "TESTKEY123",
     teamId: "TEAM123456",
     keyPem,
@@ -179,7 +179,7 @@ test("the push route needs the bearer secret and sends a signed APNs request", a
     const seen = mock.requests[0];
     assert.equal(seen.method, "POST");
     assert.equal(seen.path, "/3/device/abcd");
-    assert.equal(seen.headers["apns-topic"], "me.kirsteins.pi-remote.spike");
+    assert.equal(seen.headers["apns-topic"], "me.kirsteins.pi");
     assert.equal(seen.headers["apns-push-type"], "alert");
     const [scheme, jwt] = seen.headers.authorization.split(" ");
     assert.equal(scheme, "bearer");
