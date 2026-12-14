@@ -3808,6 +3808,7 @@ export class SessionSupervisor {
       ...(snapshot.archivedAt !== undefined ? { archivedAt: snapshot.archivedAt } : {}),
       ...(snapshot.preview !== undefined ? { previewSnippet: snapshot.preview } : {}),
       ...(record.sessionFile ? { sessionFilePath: record.sessionFile } : {}),
+      ...(snapshot.config?.provider ? { provider: snapshot.config.provider } : {}),
     });
   }
 
