@@ -13,4 +13,4 @@
 
 ## 3. Checks
 
-- [x] 3.1 Run `openspec validate show-queued-child-on-parent --strict` and `pnpm check`, and verify both pass
+- [x] 3.1 Run `openspec validate show-queued-child-on-parent --strict`, `pnpm typecheck`, and eslint and prettier on the changed files, and verify they pass. `pnpm check` as a whole fails on files this change does not touch (format:check, lint in epic-workflow, lag-workload and workflow-plan specs, and the json-catalog-store baseline test)
