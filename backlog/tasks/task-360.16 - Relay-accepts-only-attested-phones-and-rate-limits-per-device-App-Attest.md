@@ -1,0 +1,48 @@
+---
+id: TASK-360.16
+title: Relay accepts only attested phones and rate-limits per device (App Attest)
+status: To Do
+assignee: []
+created_date: '2026-12-14T12:41:08Z'
+labels:
+  - remote
+  - relay
+  - ios
+  - security
+dependencies:
+  - TASK-360.3
+  - TASK-360.8
+references:
+  - >-
+    https://developer.apple.com/documentation/devicecheck/establishing-your-app-s-integrity
+  - >-
+    https://developer.apple.com/documentation/devicecheck/validating-apps-that-connect-to-your-server
+parent_task_id: TASK-360
+priority: medium
+type: feature
+ordinal: 457000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+The hosted relay is shared by every App Store user. Anyone can open a WebSocket to it, so its abuse limits need an identity that is hard to fake. The user asked (2026-12-14) to tie abuse prevention to Apple. Sign in with Apple was rejected because it brings back user accounts (epic decision 2: no accounts), and the desktop, which opens rooms, cannot sign in. Apple App Attest (DeviceCheck framework) gives a hardware-backed key per app install, which Apple attests as a genuine copy of the app `me.kirsteins.pi` (team FN5YR78T7X) on a genuine device. It involves no account and no personal data.
+
+Decisions: a desktop pairs with exactly one phone, and a room holds at most one desktop and one phone (user, 2026-12-14). The relay stays stateless apart from what live sockets need and what a room's Durable Object must remember to know its attested phone. It never sees plaintext.
+
+Needs: the relay Worker (TASK-360.3) and the iOS app skeleton (TASK-360.8). Must land before the App Store release (TASK-360.14). It runs before hardening (TASK-360.13).
+
+Part of TASK-360 (read its "Confirmed decisions" before starting).
+
+Related tasks: TASK-360.3, TASK-360.6, TASK-360.8, TASK-360.13, TASK-360.14
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 The phone creates an App Attest key and the relay verifies its attestation (certificate chain to Apple's App Attest root, app id me.kirsteins.pi, counter) before the phone can pair with a room
+- [ ] #2 Each later phone connection carries an App Attest assertion that the relay verifies, and a connection with a missing, invalid or replayed assertion is refused with a distinct close reason
+- [ ] #3 The relay forwards no frames in a room until an attested phone has paired with it, so a desktop without an attested phone gets no relaying
+- [ ] #4 Message-rate and connection limits count per attested device, and the limits are documented
+- [ ] #5 Simulator, tests and demo mode use a bypass that only a relay configured for development accepts, and the production relay refuses it
+- [ ] #6 The self-hosting docs explain the App Attest setting, and tests in the Workers runtime cover every criterion above with recorded attestation fixtures
+<!-- AC:END -->
