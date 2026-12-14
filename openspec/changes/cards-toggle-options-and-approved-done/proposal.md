@@ -40,7 +40,7 @@ None.
 - `task-archive`: the archive card is removed; "Done and archive" archives the task.
 - `task-recap`: the Done card shows the pull request and the summary, in place of the archive card.
 - `role-instructions`: the lead's Done and ending instructions say `set_stage` done asks the user.
-- `desktop-notifications`: a finished task notifies once through its Done card, not the archive offer card.
+- `desktop-notifications`: the lead's notification rule names the Done cards instead of the archive offer card; the archive offer scenario is removed.
 
 ## Impact
 

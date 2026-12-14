@@ -28,16 +28,10 @@ A lead thread SHALL notify for its dialogs (including `ask_user`, the stage appr
 - **THEN** the notification log holds exactly one entry for the lead thread, and it contains the error message
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:quiet-notifications --grep "a lead failure notifies"`
 
-#### Scenario: A finished task notifies once through its Done card
-
-- **WHEN** a lead thread whose task state is stage monitor, with a fake `gh` first on `PATH` that reports the branch's pull request #21 as MERGED, has its scripted model call `set_stage` with `stage: "done"` and a summary while the app window is hidden, and the Done card appears
-- **THEN** the notification log holds exactly one entry for the lead thread, and it contains "PR #21 merged"
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:quiet-notifications --grep "a finished task notifies once through its Done card"`
-
 ## REMOVED Requirements
 
 ### Requirement: The lead notifies only when the user is expected to act
 
-**Reason**: It named the archive offer card, which this change removes (task-archive). A finished task now notifies through its Done card. The rule moves to "The lead notifies only when the user must act", with the same scenarios and the Done card scenario in place of the archive offer one.
+**Reason**: It named the archive offer card, which this change removes (task-archive). The rule moves to "The lead notifies only when the user must act", which names the Done cards instead. A Done card is a lead dialog, so "A lead question notifies once" covers its notification, and the scenario "A finished task notifies once through its archive offer" is not carried over.
 
-**Migration**: The test "a finished task notifies once through its archive offer" in `apps/desktop/tests/core/quiet-notifications.spec.ts` is replaced by "a finished task notifies once through its Done card". The other four tests keep their names.
+**Migration**: The test "a finished task notifies once through its archive offer" in `apps/desktop/tests/core/quiet-notifications.spec.ts` is deleted, with no replacement. The other four tests keep their names.

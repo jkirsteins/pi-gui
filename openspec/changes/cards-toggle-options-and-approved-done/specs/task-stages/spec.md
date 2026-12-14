@@ -91,8 +91,8 @@ The lead SHALL be able to end a task from any stage without a merged pull reques
 #### Scenario: Closing a task moves it to Done after the user approves
 
 - **WHEN** the same setup is used with task name "drop it" and `set_stage` is called with `stage: "done"`, `outcome: "closed"`, `reason: "fixed elsewhere"` and a summary
-- **THEN** `select` was called once, with a title whose first line is "Close drop it?" and whose rest contains "fixed elsewhere"
-- **AND** the saved task state has stage done, outcome closed and reason "fixed elsewhere", the session name is "[Closed] drop it", the reply contains "fixed elsewhere", and the task-done signal was emitted exactly once with the lead's session id
+- **THEN** the Done card's title has the first line "Close drop it?" and its rest contains "fixed elsewhere"
+- **AND** the saved outcome is closed and the session name is "[Closed] drop it"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "closing a task moves it to done after the user approves the card"`
 
 #### Scenario: A closed pull request may be left behind

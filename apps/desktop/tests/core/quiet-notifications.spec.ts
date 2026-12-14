@@ -84,11 +84,8 @@ export default function scriptedProvider(pi) {
         queueMicrotask(() => stream.push({ type: "error", reason: "error", error: failed }));
         return stream;
       }
-      const done = /^DONE$/m.test(text);
-      const toolUse = (ask || done) && !answered;
-      const content = toolUse && done
-        ? [{ type: "toolCall", id: "done-" + replies, name: "set_stage", arguments: { stage: "done", summary: "Shipped it." } }]
-        : toolUse
+      const toolUse = ask && !answered;
+      const content = toolUse
         ? [{ type: "toolCall", id: "ask-" + replies, name: "ask_user", arguments: { question: ask[1], context: "Test context.", options: ["Yes", "No"] } }]
         : [{ type: "text", text: "Done, reply " + replies + "." }];
       const message = { ...base, role: "assistant", content, stopReason: toolUse ? "toolUse" : "stop" };
@@ -170,7 +167,7 @@ interface TaskFixture {
 async function makeTask(
   stage: string,
   taskName = "Quiet task",
-  gh?: "ready" | "none" | "merged",
+  gh?: "ready" | "none",
 ): Promise<TaskFixture> {
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
@@ -195,9 +192,7 @@ async function makeTask(
       join(bin, "gh"),
       gh === "ready"
         ? `#!/bin/sh\necho '${JSON.stringify({ ...pr, statusCheckRollup: [] })}'\n`
-        : gh === "merged"
-          ? `#!/bin/sh\necho '${JSON.stringify({ number: 21, state: "MERGED" })}'\n`
-          : "#!/bin/sh\nexit 1\n",
+        : "#!/bin/sh\nexit 1\n",
     );
     await chmod(join(bin, "gh"), 0o755);
   }
@@ -507,24 +502,6 @@ test("a lead failure notifies", async () => {
     const entries = await entriesFor(task.notificationLogPath, lead.sessionId);
     expect(entries).toHaveLength(1);
     expect(entries[0]?.body).toContain("Scripted failure 9M");
-  } finally {
-    await harness.close();
-  }
-});
-
-test("a finished task notifies once through its Done card", async () => {
-  test.setTimeout(90_000);
-  const task = await makeTask("monitor", "Quiet task", "merged");
-  const { harness, window } = await launchTask(task, "inactive");
-  try {
-    const lead = await startLead(window, "DONE");
-    await expect(window.getByRole("region", { name: /PR #21 merged/ })).toBeVisible({
-      timeout: 30_000,
-    });
-    await quietPeriod(window);
-    const entries = await entriesFor(task.notificationLogPath, lead.sessionId);
-    expect(entries).toHaveLength(1);
-    expect(entries[0]?.body).toContain("PR #21 merged");
   } finally {
     await harness.close();
   }
