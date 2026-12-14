@@ -55,6 +55,7 @@ import type { RuntimeCommandRecord } from "@pi-gui/session-driver/runtime-types"
 import { isMissingFileError, JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
 import {
+  isShellMessage,
   parseShellCommand,
   QUESTION_RECORD_CUSTOM_TYPE,
   questionOf,
@@ -1247,7 +1248,8 @@ export class SessionSupervisor {
   /** Synchronous until the session counts as busy (promptStarting, or a command running). */
   private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<void> {
     const session = this.requireSession(record);
-    const isExtensionCommand = !input.threadMessage && this.isExtensionCommand(session, input.text);
+    const isExtensionCommand =
+      !input.threadMessage && !input.literal && this.isExtensionCommand(session, input.text);
     // Checked here, with no await since the send's last one, so an archive that landed
     // meanwhile is never undone by a message that is not the user's.
     if (refusedWhileArchived(record, input)) {
@@ -1256,7 +1258,7 @@ export class SessionSupervisor {
     if (input.extensionCommandOnly && !isExtensionCommand) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is not an extension command`);
     }
-    const shell = input.threadMessage ? undefined : parseShellCommand(input.text);
+    const shell = input.threadMessage || input.literal ? undefined : parseShellCommand(input.text);
     if (shell && !session.isStreaming) return this.sendShellCommand(record, session, input, shell);
     if (session.isStreaming && !isExtensionCommand && !input.deliverAs) {
       throw Object.assign(
@@ -1570,7 +1572,12 @@ export class SessionSupervisor {
           );
         if (!session.isStreaming) throw finished();
         // Added to pi's queue as it is, in a queue step so it can't interleave with a change.
-        if (input.deliverAs === "steer" && !input.threadMessage && parseShellCommand(input.text)) {
+        if (
+          input.deliverAs === "steer" &&
+          !input.threadMessage &&
+          !input.literal &&
+          parseShellCommand(input.text)
+        ) {
           throw new Error("A shell command cannot steer a running turn. Queue it as a follow-up.");
         }
         const entry = queuedMessageFromInput(input, record.updatedAt);
@@ -1623,6 +1630,7 @@ export class SessionSupervisor {
           } else {
             await session.prompt(promptText, {
               ...(images && images.length > 0 ? { images } : {}),
+              ...(input.literal ? { expandPromptTemplates: false } : {}),
               source: "interactive",
             });
           }
@@ -1706,7 +1714,7 @@ export class SessionSupervisor {
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     this.requireSession(record);
-    if (messages.some((message) => message.mode === "steer" && parseShellCommand(message.text))) {
+    if (messages.some((message) => message.mode === "steer" && isShellMessage(message))) {
       throw new Error("A shell command cannot steer a running turn. Queue it as a follow-up.");
     }
     // Messages new to the queue that are not the user's. Each is checked again, with nothing
@@ -1896,6 +1904,7 @@ export class SessionSupervisor {
             text: starting.text,
             ...(starting.attachments ? { attachments: starting.attachments } : {}),
             ...(starting.threadMessage ? { threadMessage: starting.threadMessage } : {}),
+            ...(starting.literal ? { literal: true } : {}),
             refusesArchived: true,
           });
           sent.catch(() => undefined);
@@ -3037,6 +3046,16 @@ export class SessionSupervisor {
           : [],
     );
     const text = injectFileAttachmentPreamble(message.text, message.attachments);
+    if (message.literal) {
+      if (!session.isStreaming) return;
+      await session.prompt(text, {
+        expandPromptTemplates: false,
+        streamingBehavior: message.mode,
+        source: "interactive",
+        ...(images ? { images: [...images] } : {}),
+      });
+      return;
+    }
     if (message.mode === "steer") {
       await session.steer(text, images ? [...images] : undefined);
       return;
@@ -4568,6 +4587,7 @@ function queuedMessageFromInput(
         }
       : {}),
     ...(input.threadMessage ? { threadMessage: input.threadMessage } : {}),
+    ...(input.literal ? { literal: true } : {}),
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -4606,7 +4626,7 @@ function forgetDeliveredQueuedMessages(
 
 /** The messages pi's own queue holds: those before the first queued shell command. */
 function heldByPi(messages: readonly SessionQueuedMessage[]): SessionQueuedMessage[] {
-  const shell = messages.findIndex((message) => parseShellCommand(message.text));
+  const shell = messages.findIndex(isShellMessage);
   return shell === -1 ? [...messages] : messages.slice(0, shell);
 }
 

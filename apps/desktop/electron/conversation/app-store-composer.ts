@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   isSessionBusyError,
+  isShellMessage,
   parseShellCommand,
   sessionKey,
   shellDraftMode,
@@ -723,6 +724,7 @@ async function submitComposerToSession(
           text,
           attachments: shell ? [] : attachments,
           mode: deliverAs,
+          ...(cardText ? { literal: true } : {}),
         });
         const nextQueuedMessages = editingState
           ? replaceQueuedComposerMessage(
@@ -730,7 +732,9 @@ async function submitComposerToSession(
               editingState.messageId,
               nextMessage,
             )
-          : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
+          : cardText
+            ? insertBeforeShell(store.getQueuedComposerMessages(sessionRef), nextMessage)
+            : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
 
         if (!cardText) {
           store.conversationState.composerDraftsBySession.delete(key);
@@ -788,6 +792,7 @@ async function submitComposerToSession(
         await sendMessageToSession(store, sessionRef, text, attachments, {
           restoresArchived: options.userSubmit === true,
           keepsComposer: cardText !== undefined,
+          literal: cardText !== undefined,
         });
       } catch (error) {
         // The app showed the thread idle while pi still runs its turn: queue like a running thread.
@@ -837,6 +842,7 @@ async function submitComposerToSession(
     if (optimisticSteerMessage) {
       removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
     }
+    if (cardText) throw error;
     return store.withSessionError(sessionRef, error);
   }
 }
@@ -885,11 +891,16 @@ async function answerQuestionCard(
       return store.respondToHostUiRequest(sessionRef, { ...pick, note: text });
     }
     if (running) {
-      await deliverCardText(store, sessionRef, text, { closesQuestions: false });
+      // The card is answered only once its text is in the turn, so a refused write leaves it open.
+      const failed = await tryDeliverCardText(store, sessionRef, text, false);
+      if (failed) return failed;
       return store.respondToHostUiRequest(sessionRef, pick);
     }
     await store.respondToHostUiRequest(sessionRef, pick);
-    return deliverCardText(store, sessionRef, text, { closesQuestions: false });
+    return (
+      (await tryDeliverCardText(store, sessionRef, text, false)) ??
+      store.refreshState({ clearLastError: true })
+    );
   }
 
   if (!text) return store.refreshState({ clearLastError: true });
@@ -898,11 +909,30 @@ async function answerQuestionCard(
       ? store.respondToHostUiRequest(sessionRef, { requestId, cancelled: true })
       : store.refreshState({ clearLastError: true });
   if (running) {
-    await deliverCardText(store, sessionRef, text, { closesQuestions: true });
+    const failed = await tryDeliverCardText(store, sessionRef, text, true);
+    if (failed) return failed;
     return close();
   }
   await close();
-  return deliverCardText(store, sessionRef, text, { closesQuestions: false });
+  return (
+    (await tryDeliverCardText(store, sessionRef, text, false)) ??
+    store.refreshState({ clearLastError: true })
+  );
+}
+
+/** Delivers a card's text; a failure becomes the thread's error and is returned, else undefined. */
+async function tryDeliverCardText(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  text: string,
+  closesQuestions: boolean,
+): Promise<DesktopAppState | undefined> {
+  try {
+    await deliverCardText(store, sessionRef, text, { closesQuestions });
+    return undefined;
+  } catch (error) {
+    return store.withSessionError(sessionRef, error);
+  }
 }
 
 async function runExtensionCommand(
@@ -1143,6 +1173,8 @@ async function sendMessageToSession(
     readonly restoresArchived?: boolean;
     /** The text is not from the composer, so its draft and attachments stay. */
     readonly keepsComposer?: boolean;
+    /** The text is never run as a shell or extension command. */
+    readonly literal?: boolean;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -1190,6 +1222,7 @@ async function sendMessageToSession(
       text,
       attachments: shell ? [] : toSessionAttachments(attachments),
       ...(options.restoresArchived === true ? { restoresArchived: true } : {}),
+      ...(options.literal === true ? { literal: true } : {}),
     });
   } catch (error) {
     if (rollbackOptimisticMessageOnError && optimisticMessageId) {
@@ -1209,6 +1242,7 @@ function buildQueuedComposerMessage(options: {
   readonly attachments: readonly ComposerAttachment[];
   readonly mode: "steer" | "followUp";
   readonly threadMessage?: ThreadMessageDetails;
+  readonly literal?: boolean;
   readonly existing?: QueuedComposerMessage;
 }): QueuedComposerMessage {
   const timestamp = new Date().toISOString();
@@ -1218,9 +1252,21 @@ function buildQueuedComposerMessage(options: {
     mode: options.mode,
     attachments: cloneComposerAttachments(options.attachments),
     ...(options.threadMessage ? { threadMessage: options.threadMessage } : {}),
+    ...(options.literal ? { literal: true } : {}),
     createdAt: options.existing?.createdAt ?? timestamp,
     updatedAt: timestamp,
   };
+}
+
+/** Card text goes ahead of the first queued shell command, which holds back what follows it. */
+function insertBeforeShell(
+  queue: readonly QueuedComposerMessage[],
+  message: QueuedComposerMessage,
+): QueuedComposerMessage[] {
+  const shell = queue.findIndex((entry) => isShellMessage(toSessionQueuedMessages([entry])[0]!));
+  return shell === -1
+    ? [...queue, message]
+    : [...queue.slice(0, shell), message, ...queue.slice(shell)];
 }
 
 function replaceQueuedComposerMessage(

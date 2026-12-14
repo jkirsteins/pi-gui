@@ -35,6 +35,8 @@ export interface SessionQueuedMessage {
   readonly attachments?: readonly SessionAttachment[];
   /** Set when another thread sent this message; it is then delivered as a thread message. */
   readonly threadMessage?: ThreadMessageDetails;
+  /** The user's own text from a question card: never a shell command, an extension command or a prompt template. */
+  readonly literal?: boolean;
   readonly createdAt: Timestamp;
   readonly updatedAt: Timestamp;
 }
@@ -154,6 +156,8 @@ export interface SessionMessageInput {
    * refused; this one brings the session back from the archive.
    */
   readonly restoresArchived?: boolean;
+  /** The user's own text from a question card: never a shell command, an extension command or a prompt template. */
+  readonly literal?: boolean;
 }
 
 export interface CreateSessionOptions {
