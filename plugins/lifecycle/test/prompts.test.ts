@@ -767,3 +767,28 @@ test("the shared rules point to helper threads and forbid other agent CLIs throu
   ])
     assert.ok(always.includes(text), text);
 });
+
+test("the lead writes an understanding summary and the user confirms it on a card", () => {
+  const lead = read("lead.md");
+  const discuss = section(lead, "Discuss");
+  for (const phrase of [
+    "**Here's my understanding of what you want:**",
+    "Not changing:",
+    "Why:",
+    "mermaid",
+    "**Validation**",
+    "3 to 5",
+    "2 to 4",
+    "no commands, file paths or scenario syntax",
+    "`understanding`",
+    "Spec and Plan",
+    "Does this capture what you want?",
+    "Yes, that's right",
+    "No, needs changes",
+    "File a backlog task",
+    "call `set_stage` again",
+  ])
+    assert.ok(discuss.includes(phrase), phrase);
+  assert.ok(section(lead, "Design").includes("word for word"));
+  assert.ok(read("workflow-lead.md").includes("Does this capture what you want?"));
+});

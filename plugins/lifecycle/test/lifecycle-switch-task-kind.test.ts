@@ -158,11 +158,11 @@ test("switches past design, by a worker, without a UI, to the current kind or to
 
 test("set_stage ignores a kind parameter", async () => {
   const spec = harness({ state: { stage: "discuss" } });
-  await spec.call("set_stage", { stage: "design", task_name: "Greeting", kind: "plan" });
+  await spec.call("set_stage", { stage: "design", task_name: "Greeting", kind: "plan", understanding: "U" });
   assert.equal(spec.state()?.stage, "design");
   assert.equal(spec.state()?.kind, undefined);
   const plan = harness({ state: { stage: "discuss", kind: "plan" } });
-  await plan.call("set_stage", { stage: "design", task_name: "Speed", kind: "spec" });
+  await plan.call("set_stage", { stage: "design", task_name: "Speed", kind: "spec", understanding: "U" });
   assert.equal(plan.state()?.stage, "design");
   assert.equal(plan.state()?.kind, "plan");
 });
@@ -194,7 +194,7 @@ test("a design-stage Plan task with a plan written switches to Spec and reaches 
   assert.match(first, /No OpenSpec change is set/);
   assert.equal(h.state()?.stage, "design");
 
-  await h.call("set_stage", { stage: "design", change: "greeting" });
+  await h.call("set_stage", { stage: "design", change: "greeting", understanding: "U" });
   assert.equal(h.state()?.change, "greeting");
 
   const dir = join(h.root, "openspec", "changes", "greeting");
