@@ -219,9 +219,18 @@ async function setSettings(rig: Rig, settings: Partial<typeof DEFAULT_TURN_SLOT_
 
 const queuedRows = (rig: Rig) => rig.window.getByTestId("queued-composer-message");
 
-async function expectQueued(rig: Rig, ref: SessionRef, text: string): Promise<void> {
+/** The texts queued for `ref`, as the composer's queue holds them. */
+async function queuedTexts(rig: Rig, ref: SessionRef): Promise<string[]> {
   await select(rig, ref);
-  await expect(queuedRows(rig).filter({ hasText: text })).toHaveCount(1);
+  const state = await getDesktopState(rig.window);
+  return state.queuedComposerMessages.map((message) => message.text);
+}
+
+async function expectQueued(rig: Rig, ref: SessionRef, text: string): Promise<void> {
+  await expect
+    .poll(async () => (await queuedTexts(rig, ref)).filter((entry) => entry.includes(text)).length)
+    .toBe(1);
+  await expect(queuedRows(rig)).not.toHaveCount(0);
 }
 
 async function stillFor(rig: Rig, ms: number, count: () => number): Promise<void> {
@@ -344,6 +353,287 @@ test("pause all pauses running trees only and resume all resumes them", async ()
   } finally {
     holdA.resolve();
     holdB.resolve();
+    await rig.close();
+  }
+});
+
+const C_BRIEF = "CHILD: C work";
+const G_BRIEF = "CHILD: G work";
+
+async function childOf(rig: Rig, parent: SessionRef, brief: string): Promise<SessionRef> {
+  const state = await getDesktopState(rig.window);
+  const child = state.orchestrationChildren.find(
+    (entry) => entry.parentSessionId === parent.sessionId && entry.goal.startsWith(brief),
+  );
+  if (!child) throw new Error(`No child with the brief ${brief}`);
+  return { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
+}
+
+/** The resolved colour of a CSS variable, as a computed `color` reads it. */
+async function resolvedVariable(rig: Rig, name: string): Promise<string> {
+  return rig.window.evaluate((variable) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${variable})`;
+    document.documentElement.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, name);
+}
+
+test("a parent and its child pause together and resume together", async () => {
+  test.setTimeout(180_000);
+  const holds = { a: deferred(), c: deferred(), g: deferred(), d: deferred() };
+  const rig = await startRig({
+    reply: (request) => {
+      const first = firstUser(request);
+      const last = lastUser(request);
+      if (first === "Ask A") {
+        if (last === RESUMED) return { text: "A done" };
+        if (last.startsWith("[Worker run ended]")) return { text: "Noted." };
+        if (toolResults(request) === 0) {
+          return { tool: "create_child_thread", args: { prompt: C_BRIEF } };
+        }
+        return heldTool(holds.a.promise);
+      }
+      if (first === C_BRIEF) {
+        if (last === RESUMED) return { text: "C done 5R" };
+        if (toolResults(request) === 0) {
+          return { tool: "create_child_thread", args: { prompt: G_BRIEF } };
+        }
+        return heldTool(holds.c.promise);
+      }
+      if (first === G_BRIEF) {
+        if (last === RESUMED) return { text: "G done" };
+        return heldTool(holds.g.promise);
+      }
+      if (first === "Ask D") return heldText(holds.d.promise, "Reply D");
+      return undefined;
+    },
+  });
+  try {
+    const a = await newThread(rig, "Thread A");
+    const d = await newThread(rig, "Thread D");
+    await userSend(rig, a, "Ask A");
+    await expect
+      .poll(() =>
+        [
+          requestsOf(rig, "Ask A").some((r) => toolResults(r) === 1),
+          requestsOf(rig, C_BRIEF).some((r) => toolResults(r) === 1),
+          requestsOf(rig, G_BRIEF).length > 0,
+        ].every(Boolean),
+      )
+      .toBe(true);
+    const c = await childOf(rig, a, C_BRIEF);
+    const g = await childOf(rig, c, G_BRIEF);
+
+    await select(rig, a);
+    await rig.window.getByTestId("thread-pause-button").click();
+    await expandAll(rig);
+    for (const ref of [a, c, g]) {
+      await expect(row(rig, ref)).toHaveAttribute("data-sidebar-indicator", "pausing");
+      await expect(row(rig, ref).locator(`[title="${PAUSING}"]`)).toHaveCount(1);
+    }
+    await expect(chip(rig)).toContainText(PAUSING);
+    await expect(rig.window.getByTestId("thread-stop-now")).toBeVisible();
+    await select(rig, g);
+    await expect(chip(rig)).toContainText(PAUSING);
+    await expect(rig.window.getByTestId("thread-stop-now")).toHaveCount(0);
+
+    holds.a.resolve();
+    holds.c.resolve();
+    holds.g.resolve();
+    for (const ref of [a, c, g]) {
+      await expect(row(rig, ref)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+      await expect(row(rig, ref).locator('[title="Paused"]')).toHaveCount(1);
+    }
+    await select(rig, a);
+    await expect(chip(rig)).toContainText("Paused");
+    await expect(rig.window.getByTestId("thread-resume")).toBeVisible();
+    const counts = () =>
+      requestsOf(rig, "Ask A").length +
+      requestsOf(rig, C_BRIEF).length +
+      requestsOf(rig, G_BRIEF).length;
+    await stillFor(rig, 3_000, counts);
+
+    // The Paused mark and chip use the muted tone, never the error colour.
+    const mark = row(rig, a).locator('[title="Paused"]');
+    const muted = await resolvedVariable(rig, "--muted-strong");
+    const error = await resolvedVariable(rig, "--status-error");
+    const markStyle = await mark.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { border: style.borderTopColor, background: style.backgroundColor };
+    });
+    const chipColor = await chip(rig).evaluate((element) => getComputedStyle(element).color);
+    expect(markStyle.border).toBe(muted);
+    expect([markStyle.border, markStyle.background, chipColor]).not.toContain(error);
+
+    // A child's header names the paused top-level thread and links to it.
+    const aTitle = (await sessionOf(rig, a))!.title;
+    for (const child of [c, g]) {
+      await select(rig, child);
+      await expect(chip(rig)).toContainText("Paused");
+      await expect(rig.window.getByTestId("thread-pause-root")).toHaveText(aTitle);
+      for (const id of ["thread-pause-button", "thread-stop-now", "thread-resume"]) {
+        await expect(rig.window.getByTestId(id)).toHaveCount(0);
+      }
+    }
+    await rig.window.getByTestId("thread-pause-root").click();
+    await expect(rig.window.locator(".chat-header__title")).toHaveText(aTitle);
+    expect(await noticesIn(rig, a)).toHaveLength(0);
+
+    // Resume starts the continued runs at once, though the only slot is taken.
+    await setSettings(rig, { capEnabled: true, cap: 1 });
+    await userSend(rig, d, "Ask D");
+    await expect.poll(() => requestsOf(rig, "Ask D").length).toBe(1);
+    await select(rig, a);
+    await rig.window.getByTestId("thread-resume").click();
+    for (const [first, results] of [
+      ["Ask A", 2],
+      [C_BRIEF, 2],
+      [G_BRIEF, 1],
+    ] as const) {
+      await expect
+        .poll(() => requestsOf(rig, first).filter((r) => lastUser(r) === RESUMED).length)
+        .toBe(1);
+      const resumed = requestsOf(rig, first).find((r) => lastUser(r) === RESUMED)!;
+      expect(toolResults(resumed)).toBe(results);
+      expect(countOf(resumed, RESUMED)).toBe(1);
+      expect(resumed.messages.at(-1)?.content).toBe(RESUMED);
+    }
+    expect(await sessionOf(rig, d)).toMatchObject({ status: "running" });
+
+    // C's notice reaches A once its continued run ends.
+    holds.d.resolve();
+    await expect.poll(async () => (await noticesIn(rig, a)).length, { timeout: 30_000 }).toBe(1);
+    expect((await noticesIn(rig, a))[0]).toContain("C done 5R");
+    await rig.window.waitForTimeout(2_000);
+    expect(await noticesIn(rig, a)).toHaveLength(1);
+  } finally {
+    for (const hold of Object.values(holds)) hold.resolve();
+    await rig.close();
+  }
+});
+
+const C2_BRIEF = "CHILD: C2 work";
+const G2_BRIEF = "CHILD: G2 work";
+
+test("messages to a paused tree wait in the queue and arrive once on Resume", async () => {
+  test.setTimeout(180_000);
+  const holds = { c: deferred(), g: deferred() };
+  const rig = await startRig({
+    reply: (request) => {
+      const first = firstUser(request);
+      const last = lastUser(request);
+      if (first === "Ask A") {
+        if (toolResults(request) === 0 && last === "Ask A") {
+          return { tool: "create_child_thread", args: { prompt: C2_BRIEF } };
+        }
+        return { text: "A ok" };
+      }
+      if (first === C2_BRIEF) {
+        if (last === C2_BRIEF && toolResults(request) === 0) {
+          return { tool: "create_child_thread", args: { prompt: G2_BRIEF } };
+        }
+        if (last === C2_BRIEF) return heldTool(holds.c.promise);
+        return { text: "C ok" };
+      }
+      if (first === G2_BRIEF) return { chunks: ["G done 2W"], pause: holds.g.promise };
+      return undefined;
+    },
+  });
+  try {
+    const a = await newThread(rig, "Thread A");
+    const b = await newThread(rig, "Thread B");
+    await userSend(rig, a, "Ask A");
+    await expect
+      .poll(
+        () =>
+          requestsOf(rig, C2_BRIEF).some((r) => toolResults(r) === 1) &&
+          requestsOf(rig, G2_BRIEF).length > 0,
+      )
+      .toBe(true);
+    await expect.poll(async () => (await sessionOf(rig, a))?.status).toBe("idle");
+    const c = await childOf(rig, a, C2_BRIEF);
+    const g = await childOf(rig, c, G2_BRIEF);
+    const created = await runScheduledTaskRuntimeTool(rig.harness, {
+      toolName: "create_scheduled_task",
+      sessionRef: c,
+      params: {
+        title: "Sched ping",
+        instruction: "Ping SCHED 3",
+        repeat: "interval",
+        every_minutes: 15,
+        session_id: "current",
+      },
+    });
+    expect(created.details?.error).toBeUndefined();
+
+    await select(rig, a);
+    await expect(rig.window.getByTestId("thread-pause-button")).toBeVisible();
+    await rig.window.getByTestId("thread-pause-button").click();
+    await expandAll(rig);
+    await expect(row(rig, c)).toHaveAttribute("data-sidebar-indicator", "pausing");
+    await expect(rig.window.getByTestId("thread-stop-now")).toBeVisible();
+
+    // G's final reply ends its run: it holds no pause state, and its notice waits in C's queue.
+    holds.g.resolve();
+    await expect.poll(async () => (await sessionOf(rig, g))?.status).toBe("idle");
+    expect((await sessionOf(rig, g))?.pause).toBeUndefined();
+    await select(rig, c);
+    await expectQueued(rig, c, "G done 2W");
+
+    holds.c.resolve();
+    await expect(row(rig, a)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    await expect(row(rig, c)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    await select(rig, a);
+    await expect(rig.window.getByTestId("thread-resume")).toBeVisible();
+
+    void fireDueScheduledTasks(rig.harness, new Date(Date.now() + 20 * 60_000).toISOString());
+    await expectQueued(rig, c, "Ping SCHED 3");
+
+    await userSend(rig, a, "user note 1");
+    const sent = await tool(rig, "send_message_to_thread", b, {
+      thread_id: threadId(c),
+      message: "agent note 2",
+    });
+    expect(sent.details?.status).toBe("queued");
+    await expectQueued(rig, a, "user note 1");
+    await expectQueued(rig, c, "agent note 2");
+    await stillFor(
+      rig,
+      3_000,
+      () => requestsOf(rig, "Ask A").length + requestsOf(rig, C2_BRIEF).length,
+    );
+
+    await select(rig, a);
+    await rig.window.getByTestId("thread-resume").click();
+    await expect
+      .poll(() =>
+        requestsOf(rig, C2_BRIEF).some((r) =>
+          ["agent note 2", "Ping SCHED 3", "G done 2W"].every((text) =>
+            userMessages(r).some((message) => message.includes(text)),
+          ),
+        ),
+      )
+      .toBe(true);
+    await expect
+      .poll(() => requestsOf(rig, "Ask A").some((r) => countOf(r, "user note 1") === 1))
+      .toBe(true);
+    const lastC = requestsOf(rig, C2_BRIEF).at(-1)!;
+    const users = userMessages(lastC);
+    const at = (text: string) => users.findIndex((message) => message.includes(text));
+    expect(at(RESUMED)).toBeGreaterThan(-1);
+    expect(at(RESUMED)).toBeLessThan(at("G done 2W"));
+    expect(at("G done 2W")).toBeLessThan(at("Ping SCHED 3"));
+    expect(at("Ping SCHED 3")).toBeLessThan(at("agent note 2"));
+    for (const text of [RESUMED, "G done 2W", "Ping SCHED 3", "agent note 2"]) {
+      expect(users.filter((message) => message.includes(text))).toHaveLength(1);
+    }
+    for (const request of requestsOf(rig, "Ask A"))
+      expect(countOf(request, "user note 1")).toBeLessThan(2);
+  } finally {
+    for (const hold of Object.values(holds)) hold.resolve();
     await rig.close();
   }
 });

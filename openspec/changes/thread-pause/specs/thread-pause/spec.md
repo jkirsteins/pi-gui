@@ -62,8 +62,8 @@ No thread of a pausing or paused tree SHALL start a run until Resume, also for t
 
 - **WHEN** thread A is idle, its child C, made by `create_child_thread` in A's earlier run, has a held model reply with one tool call, C's own child G, made by `create_child_thread` in C's earlier step, has a held final text reply "G done 2W", and a scheduled task with the instruction "Ping SCHED 3" is bound to C
 - **THEN** A's thread header shows "Pause", and after the user clicks it, C's row has `data-sidebar-indicator="pausing"` and A's header shows "Stop now"
-- **AND** after C's reply is released, the rows of A and C have `data-sidebar-indicator="user-paused"` and A's header shows "Resume"
 - **AND** after G's reply is released, G's run ends, G has no pause state, and C's composer shows as queued a thread message that contains "G done 2W"
+- **AND** after C's reply is released, the rows of A and C have `data-sidebar-indicator="user-paused"` and A's header shows "Resume"
 - **AND** after the test fires the due scheduled tasks, C's composer shows "Ping SCHED 3" as queued
 - **AND** after the user sends "user note 1" in A's composer and the test runs `send_message_to_thread` from another thread B to C with "agent note 2", A's composer shows "user note 1" as queued, `send_message_to_thread` returns the status `queued`, C's composer shows "agent note 2" as queued, and the model gets no request for A or C within 3 seconds
 - **AND** after the user clicks "Resume" in A's header, A's requests hold "user note 1" exactly once, and C's requests hold "Resumed after a pause." and then the notice with "G done 2W", "Ping SCHED 3" and "agent note 2" in the order they were queued, each exactly once

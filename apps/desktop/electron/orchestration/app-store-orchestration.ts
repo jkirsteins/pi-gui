@@ -126,6 +126,8 @@ interface OrchestrationOwnerHost {
   appendThreadNote(sessionRef: SessionRef, text: string): Promise<void>;
   /** The thread is listed in a pausing or paused tree: its run is not over until it continues. */
   isHeldByPause(sessionRef: SessionRef): boolean;
+  /** The thread's tree is pausing or paused: a message to it waits in its queue until Resume. */
+  isThreadPaused(sessionRef: SessionRef): boolean;
   ensureSessionSubscription(sessionRef: SessionRef): Promise<void>;
   subscribeToSessionEvents(
     listener: (event: SessionDriverEvent, state: DesktopAppState) => void | Promise<void>,
@@ -1040,8 +1042,11 @@ async function sendMessageToThreadToolResult(
     });
   let waiting = false;
   try {
-    if (store.sessionFromState(target.sessionRef)?.status === "running") {
-      // Queued at once; nothing waits on the running turn.
+    if (
+      store.sessionFromState(target.sessionRef)?.status === "running" ||
+      store.isThreadPaused(target.sessionRef)
+    ) {
+      // Queued at once; nothing waits on the running turn, or on Resume.
       await deliver(() => undefined);
     } else {
       // An idle recipient's prompt resolves only when its turn ends, so return once it starts,
