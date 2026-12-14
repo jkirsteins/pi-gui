@@ -171,6 +171,6 @@ apns-id: 0979830B-6601-984E-3B40-24764D5ED8BC
 body: {"reason":"InvalidProviderToken"}
 ```
 
-APNs rejected the provider token, so the push was stopped and no other key was tried. The real push proof is still open.
+APNs rejected the provider token, so the push was stopped. History: a second attempt on 2026-12-14 with key id `A73TG8U67Y` (team `FN5YR78T7X`, key read from the login keychain and piped into `push-once.mjs`, never written to a file) was refused with `status: 400`, `apns-id: 35C13DB4-9B6C-FB7B-7A26-5740D6AEA7F1` and `{"reason":"TopicDisallowed"}`. No App ID was registered and no other key was tried. The real push proof is still open.
 
 The bearer secret `PUSH_BEARER` was deleted from the Worker after the attempt. The Worker's secret list is empty. Secrets left on the Worker: none
