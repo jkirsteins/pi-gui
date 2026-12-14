@@ -65,25 +65,25 @@ test("a desktop that cannot sign for the room is closed with auth failed", async
     assert.deepEqual(await phone.nextJson(1000), presence("offline"));
 
     const wrongKey = await connectDesktop(url, otherKey, { room: roomKey.room });
-    assert.deepEqual(await wrongKey.closed, authFailed);
+    assert.deepEqual(await wrongKey.closedWithin(), authFailed);
 
     const wrongNonce = await connectDesktop(url, roomKey, {
       nonce: randomBytes(32).toString("base64url"),
     });
-    assert.deepEqual(await wrongNonce.closed, authFailed);
+    assert.deepEqual(await wrongNonce.closedWithin(), authFailed);
 
     const binary = connect(`${url}/v1/rooms/${roomKey.room}/desktop`, "binary desktop");
     await binary.ready;
     await binary.nextJson();
     binary.send(bytes(4));
-    assert.deepEqual(await binary.closed, authFailed);
+    assert.deepEqual(await binary.closedWithin(), authFailed);
 
     const waiting = connect(`${url}/v1/rooms/${roomKey.room}/desktop`, "waiting desktop");
     await waiting.ready;
     await waiting.nextJson();
     const newer = connect(`${url}/v1/rooms/${roomKey.room}/desktop`, "newer desktop");
     await newer.ready;
-    assert.deepEqual(await waiting.closed, authFailed);
+    assert.deepEqual(await waiting.closedWithin(), authFailed);
     assert.equal((await newer.nextJson()).type, "challenge");
 
     await sleep(500);
@@ -96,7 +96,7 @@ test("a new desktop with the same key replaces the old one", async () => {
     const { key, desktop: first, phone } = await pair(url);
     const second = await connectDesktop(url, key);
     assert.deepEqual(await second.nextJson(1000), ready(true));
-    assert.deepEqual(await first.closed, { code: 4409, reason: "replaced" });
+    assert.deepEqual(await first.closedWithin(), { code: 4409, reason: "replaced" });
     assert.deepEqual(await phone.nextJson(1000), presence("online"));
     await sleep(500);
     assert.deepEqual(phone.received, []);
@@ -113,7 +113,7 @@ test("the same phone replaces its socket and another phone is refused", async ()
     const { key, desktop, phone: p1 } = await pair(url, relayKey(), idP);
 
     const q1 = await connectPhone(url, key.room, idQ);
-    assert.deepEqual(await Promise.race([q1.closed, sleep(1000).then(() => "timeout")]), {
+    assert.deepEqual(await q1.closedWithin(1000), {
       code: 4403,
       reason: "another phone connected",
     });
@@ -123,7 +123,7 @@ test("the same phone replaces its socket and another phone is refused", async ()
 
     const p2 = await connectPhone(url, key.room, idP);
     assert.deepEqual(await p2.nextJson(1000), presence("online"));
-    assert.deepEqual(await p1.closed, { code: 4409, reason: "replaced" });
+    assert.deepEqual(await p1.closedWithin(), { code: 4409, reason: "replaced" });
     assert.deepEqual(await desktop.nextJson(1000), { type: "phone-joined" });
     await sleep(500);
     assert.deepEqual(desktop.received, []);
@@ -185,7 +185,7 @@ test(
           elapsed >= 14_000 && elapsed <= 30_000,
           `offline came ${elapsed} ms after the last ping`,
         );
-        assert.deepEqual(await desktop.closed, { code: 4408, reason: "heartbeat timeout" });
+        assert.deepEqual(await desktop.closedWithin(), { code: 4408, reason: "heartbeat timeout" });
       } finally {
         stopDesktopPings();
         stopPhonePings();
@@ -198,17 +198,27 @@ const pattern = (n) => Uint8Array.from({ length: n }, (_, i) => i % 251);
 
 test("frames over the size limit are refused with frame too large", async () => {
   await withRelay(async ({ url }) => {
-    const { desktop, phone } = await pair(url);
+    const { key, desktop, phone, id } = await pair(url);
     const tooLarge = { code: 4413, reason: "frame too large" };
     phone.send(pattern(65535));
     assert.deepEqual(await desktop.nextBinary(2000), pattern(65535));
     desktop.send(pattern(65535));
     assert.deepEqual(await phone.nextBinary(2000), pattern(65535));
-    desktop.send(pattern(65536));
-    assert.deepEqual(await desktop.closed, tooLarge);
-    assert.deepEqual(await phone.nextJson(1000), presence("offline"));
+
     phone.send(pattern(65536));
-    assert.deepEqual(await phone.closed, tooLarge);
+    assert.deepEqual(await phone.closedWithin(), tooLarge);
+    assert.deepEqual(await desktop.nextJson(1000), { type: "phone-left" });
+    await sleep(500);
+    assert.deepEqual(desktop.received, []);
+
+    const again = await connectPhone(url, key.room, id);
+    assert.deepEqual(await again.nextJson(1000), presence("online"));
+    assert.deepEqual(await desktop.nextJson(1000), { type: "phone-joined" });
+    desktop.send(pattern(65536));
+    assert.deepEqual(await desktop.closedWithin(), tooLarge);
+    assert.deepEqual(await again.nextJson(1000), presence("offline"));
+    await sleep(500);
+    assert.deepEqual(again.received, []);
   });
 });
 
@@ -216,7 +226,7 @@ test("a client over the message rate is refused with rate limited", async () => 
   await withRelay(async ({ url }) => {
     const { desktop, phone } = await pair(url);
     for (let i = 0; i < 200; i++) phone.send(new Uint8Array([i]));
-    assert.deepEqual(await phone.closed, { code: 4429, reason: "rate limited" });
+    assert.deepEqual(await phone.closedWithin(), { code: 4429, reason: "rate limited" });
     await sleep(500);
     const got = desktop.received.filter((m) => typeof m !== "string").length;
     assert.ok(got >= 100 && got < 200, `desktop got ${got} frames`);
@@ -243,7 +253,7 @@ test("the relay stores no frame contents and no state after everyone leaves", as
     assert.deepEqual(Buffer.from(await phone.nextBinary(1000)), marker);
     desktop.close();
     phone.close();
-    await Promise.all([desktop.closed, phone.closed]);
+    await Promise.all([desktop.closedWithin(15_000), phone.closedWithin(15_000)]);
     await sleep(500);
   } finally {
     persistDir = await relay.stop({ keep: true });
@@ -253,8 +263,17 @@ test("the relay stores no frame contents and no state after everyone leaves", as
     assert.ok(files.length > 0);
     const doFiles = files.filter((f) => f.includes(`${path.sep}v3${path.sep}do${path.sep}`));
     assert.ok(doFiles.length > 0);
+    const encodings = [
+      marker,
+      Buffer.from(marker.toString("hex")),
+      Buffer.from(marker.toString("base64")),
+      Buffer.from(marker.toString("base64url")),
+    ];
     for (const file of files) {
-      assert.equal(readFileSync(file).indexOf(marker), -1, `marker in ${file}`);
+      const content = readFileSync(file);
+      for (const form of encodings) {
+        assert.equal(content.indexOf(form), -1, `marker in ${file}`);
+      }
     }
     for (const file of doFiles) {
       assert.equal(readFileSync(file).indexOf(id), -1, `phone id in ${file}`);
@@ -265,8 +284,12 @@ test("the relay stores no frame contents and no state after everyone leaves", as
       const db = new DatabaseSync(file, { readOnly: true, readBigInts: true });
       try {
         const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+        const allowed =
+          path.basename(file) === "metadata.sqlite"
+            ? ["_cf_ALARM"]
+            : ["__miniflare_do_name", "_cf_METADATA"];
         for (const { name } of tables) {
-          assert.match(name, /^(_cf_|__miniflare|sqlite_)/, `user table ${name} in ${file}`);
+          assert.ok(allowed.includes(name), `table ${name} in ${file}`);
         }
         if (path.basename(file) === "metadata.sqlite") {
           assert.equal(db.prepare("SELECT count(*) AS n FROM _cf_ALARM").get().n, 0n);

@@ -51,3 +51,61 @@
 
 - [ ] 8.1 Run every `Verified by` command of `specs/relay/spec.md` once more, and also `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm check:architecture`, `node --test scripts/typed-lint.test.mjs scripts/check-workspace-typechecks.test.mjs`, and `node plugins/lifecycle/bin/check.mjs scripts/remote-architecture-doc.test.mjs "no APNs key, device token or bearer secret is committed"`. Fix what fails.
 - [ ] 8.2 Check that `git status` is clean after the checks (wrangler writes only `.wrangler/`, which is ignored). Review the diff for code nobody uses, duplicate paths and any logging. Commit and push.
+
+## Review fix round 1
+
+The designer checked every finding in a scratch copy of the PR head (`4c8e741f`) under `/tmp/rf1`. The code below was run there: all 12 tests pass on the unchanged relay, and each named mutation makes its check fail. The full scratch diff is in `/tmp/relay-review-fix-round-1.diff`. No product code in `apps/relay/src/` changes in this round.
+
+- [x] R1.1 (finding 1, rule 1: demonstrated defect) Make `pnpm --filter @pi-gui/relay test` run the tests.
+  - In `apps/relay/package.json`, set `"test": "node --test test/*.test.mjs"`. Node 26 loads `test/` as a module and fails with `MODULE_NOT_FOUND`. The glob also keeps `test/wrangler-dev.mjs` out of the run.
+  - Regression check, inside the existing test `the readme documents the protocol, the limits, self-hosting and the live run` in `apps/relay/test/readme.test.mjs`, after the deployed-run checks:
+    - Assert that `sections.get("Develop and test")` contains `pnpm --filter @pi-gui/relay test`.
+    - Run that command with no test selected. Use `spawnSync(process.execPath, [path.join(repoRoot, "node_modules", "pnpm", "bin", "pnpm.cjs"), "--filter", "@pi-gui/relay", "test"], { cwd: repoRoot, env, encoding: "utf8", timeout: 60_000 })`, where `repoRoot` is `path.join(relayDir, "..", "..")`.
+    - Build `env` as `Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(npm_|PNPM_|NODE_TEST_)/i.test(name)))`, then set `env.NODE_OPTIONS = "--test-reporter=tap --test-name-pattern=^__no_such_test__$"`. Two reasons. First, pnpm appends extra arguments after the file glob, and `node --test` ignores options that come after the files, so the options go through `NODE_OPTIONS`. Second, when this test runs inside `pnpm --filter @pi-gui/relay test`, the inherited `npm_*` and `PNPM_*` variables make the inner pnpm print nothing and exit 0 (seen in scratch).
+    - Assert exit status 0. Assert that the number in the line `# tests <n>` of its stdout equals the count of files in `apps/relay/test/` whose name ends in `.test.mjs`. With no test selected, the runner reports one entry per file (3 now), and no test runs, so the check takes under 1 s and does not recurse.
+    - Add `spawnSync` from `node:child_process` and `readdirSync` from `node:fs` to the imports.
+  - Must fail on: `"test": "node --test test/"` (exit 1, `MODULE_NOT_FOUND`), and on a glob that matches no file, such as `test/no-such-*.test.mjs` (`# tests 0`).
+
+- [x] R1.2 (finding 2, rule 3: review-bar gap) Send each oversized frame while the other side is connected, and check that it does not arrive.
+  - The relay has no defect here. On the unchanged relay, a 65536-byte frame reached neither side: the desktop got only `phone-left`, and the phone got only `presence offline` (scratch probe). `webSocketMessage` closes on size at `apps/relay/src/worker.ts:138` and on rate at line 148. Both `return` before the forward at line 158. The auth (184) and heartbeat (227) closes never forward. After a close, later messages stop at `client.gone` (line 134). So no close path forwards first. Only the test changes.
+  - Replace the body of the test `frames over the size limit are refused with frame too large` in `apps/relay/test/relay.test.mjs` with these steps:
+    1. `const { key, desktop, phone, id } = await pair(url);` and `const tooLarge = { code: 4413, reason: "frame too large" };`.
+    2. The two 65535-byte round trips, as now.
+    3. `phone.send(pattern(65536))`. Assert `await phone.closedWithin()` deep-equals `tooLarge`. Assert `await desktop.nextJson(1000)` deep-equals `{ type: "phone-left" }`. `await sleep(500)`. Assert `desktop.received` deep-equals `[]`.
+    4. `const again = await connectPhone(url, key.room, id);`. Assert `await again.nextJson(1000)` is `presence("online")`, and `await desktop.nextJson(1000)` is `{ type: "phone-joined" }`.
+    5. `desktop.send(pattern(65536))`. Assert `await desktop.closedWithin()` deep-equals `tooLarge`. Assert `await again.nextJson(1000)` is `presence("offline")`. `await sleep(500)`. Assert `again.received` deep-equals `[]`.
+  - Must fail on: `if (client.role === "phone") this.send(this.desktop(), message);` placed before the `closeClient` at line 138 (`desktop: expected text, got binary`), and the same line for `client.role === "desktop"` with `this.phone()` (`phone: expected text, got binary`).
+  - Commit the reworded scenario "Frames over the size limit are refused" in `specs/relay/spec.md` with this fix. The designer already edited it. Its `Verified by` line is unchanged.
+
+- [x] R1.3 (finding 3, rule 3: review-bar gap) Make the storage test catch encoded frames and key-value storage.
+  - Durable Object key-value writes go into the table `_cf_KV` of the room's SQLite file, which the `_cf_` prefix rule let through. The unchanged relay writes only `__miniflare_do_name` and `_cf_METADATA` to the room file, and `_cf_ALARM` to `metadata.sqlite` (scratch dump).
+  - In the test `the relay stores no frame contents and no state after everyone leaves` in `apps/relay/test/relay.test.mjs`:
+    - Look for the marker in four forms in every file: `marker`, `Buffer.from(marker.toString("hex"))`, `Buffer.from(marker.toString("base64"))` and `Buffer.from(marker.toString("base64url"))`. Use the failure message `marker in ${file}`.
+    - Replace the table-name `assert.match` with an exact list. For a file whose base name is `metadata.sqlite`, allow only `["_cf_ALARM"]`. For every other `.sqlite` file under `v3/do/`, allow only `["__miniflare_do_name", "_cf_METADATA"]`. Assert `allowed.includes(name)` with the message `table ${name} in ${file}`. Keep the `_cf_ALARM` row count check.
+    - Replace `await Promise.all([desktop.closed, phone.closed])` with `await Promise.all([desktop.closedWithin(15_000), phone.closedWithin(15_000)])` (see R1.6). A close that the client starts takes about 10 s to finish on the local runtime.
+  - Must fail on: `await this.ctx.storage.put("last", encodeBase64Url(message));` before the forward at line 158 (`marker in ...sqlite`), the same with `put("count", 1)` (`table _cf_KV in ...`), and a `CREATE TABLE f` plus an `INSERT` of the frame as hex through `ctx.storage.sql.exec` (fails on the marker and on the table).
+  - Commit the reworded scenario "Nothing is stored after a session" in `specs/relay/spec.md` with this fix. The designer already edited it. Its `Verified by` line is unchanged.
+
+- [x] R1.4 (finding 4, rule 3: review-bar gap) Make the deploy test run the documented root command.
+  - In the test `one command deploys the relay to pi-relay.kirsteins.me` in `apps/relay/test/deploy.test.mjs`, replace the direct `spawnSync(wranglerBin, ["deploy", "--dry-run", "--outdir", outdir], ...)` with `spawnSync(process.execPath, [path.join(repoRoot, "node_modules", "pnpm", "bin", "pnpm.cjs"), "relay:deploy", "--dry-run", "--outdir", outdir], { cwd: repoRoot, env, encoding: "utf8", timeout: 120_000 })`. pnpm passes `--dry-run --outdir <dir>` through both scripts to `wrangler deploy`.
+  - Build `env` the same way as in R1.1, without the `npm_*`, `PNPM_*` and `NODE_TEST_*` variables, then set `HOME` to the empty temp folder and `WRANGLER_SEND_METRICS` to `"false"`. Keep deleting `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_KEY`.
+  - Keep the exit status 0 assertion, and add `assert.ok(existsSync(path.join(outdir, "worker.js")), ...)`. A pnpm filter that matches no workspace exits 0 and prints `No projects matched the filters`, so only the written bundle proves that the command reached wrangler.
+  - Remove the now unused `wranglerBin` import from this file, and add `existsSync` to the `node:fs` import.
+  - Must fail on: the workspace renamed to `@pi-gui/relay-renamed` (`pnpm relay:deploy --dry-run wrote no worker.js`), and the relay's `deploy` script set to `true`.
+
+- [x] R1.5 (finding 5, rule 3: review-bar gap) Check the recorded smoke output, not the whole section.
+  - In `apps/relay/test/readme.test.mjs`, after the existing deployed-run term checks, collect the fenced code blocks of the `Deployed run` section with `/^```[a-z]*\n([\s\S]*?)^```$/gm`. Find the first block that contains `scripts/smoke.mjs`, and take the block right after it as the output. Assert that it exists.
+  - From its non-empty lines, assert that the last line equals `RELAY_SMOKE_OK` and that no line contains `RELAY_SMOKE_FAILED`.
+  - The current README passes. Must fail on: the output block ending in `RELAY_SMOKE_FAILED timed out waiting for offline`, with `RELAY_SMOKE_OK` only in prose after the block.
+
+- [x] R1.6 (finding 6, rule 5: lifecycle rule 2, a check must exit non-zero when the behaviour is wrong) Give every close wait a deadline.
+  - In `apps/relay/scripts/relay-client.mjs`, add to `connect` a `closedWithin(ms = 5000)` function, and return it next to `closed`. It resolves with the value of `closed`, or rejects after `ms` with `new Error(\`${name}: not closed within ${ms} ms\`)`. It clears its timer when `closed` resolves.
+  - In `apps/relay/test/relay.test.mjs`, replace every `await <client>.closed` with `await <client>.closedWithin()`. The race in the test `the same phone replaces its socket and another phone is refused` becomes `await q1.closedWithin(1000)`. The storage test uses `closedWithin(15_000)` (R1.3). Afterwards, `grep -n "\.closed\b" apps/relay/test/relay.test.mjs` must print nothing.
+  - Must fail on: the `catch` in `authenticate` not calling `closeClient` (`desktop: not closed within 5000 ms`, after about 6 s instead of hanging), and the phone replacement in `fetch` not closing the old phone (`phone: not closed within 5000 ms`).
+
+- [x] R1.7 Run, from the repository root:
+  - every `Verified by` command of `specs/relay/spec.md`;
+  - `pnpm --filter @pi-gui/relay test`, which must show 12 passing tests;
+  - each "Must fail on" mutation of R1.1 to R1.6 once, in a scratch copy outside the worktree (never in the worktree), to confirm that its check fails;
+  - `pnpm --filter @pi-gui/relay run typecheck`, `pnpm format:check` and `pnpm lint`.
+    Commit the spec edits and the fixes, then push.

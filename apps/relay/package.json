@@ -6,7 +6,7 @@
     "typecheck": "wrangler types --check && tsc -p tsconfig.json --noEmit",
     "types": "wrangler types",
     "dev": "wrangler dev",
-    "test": "node --test test/",
+    "test": "node --test test/*.test.mjs",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {

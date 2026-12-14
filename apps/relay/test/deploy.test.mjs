@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { startRelay, wranglerBin } from "./wrangler-dev.mjs";
+import { startRelay } from "./wrangler-dev.mjs";
 
 const relayDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(relayDir, "..", "..");
@@ -27,17 +27,25 @@ test("one command deploys the relay to pi-relay.kirsteins.me", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "pi-relay-home-"));
   const outdir = mkdtempSync(path.join(tmpdir(), "pi-relay-out-"));
   try {
-    const env = { ...process.env, HOME: home, WRANGLER_SEND_METRICS: "false" };
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !/^(npm_|PNPM_|NODE_TEST_)/i.test(name)),
+    );
+    env.HOME = home;
+    env.WRANGLER_SEND_METRICS = "false";
     delete env.CLOUDFLARE_API_TOKEN;
     delete env.CLOUDFLARE_ACCOUNT_ID;
     delete env.CLOUDFLARE_API_KEY;
-    const dry = spawnSync(wranglerBin, ["deploy", "--dry-run", "--outdir", outdir], {
-      cwd: relayDir,
-      env,
-      encoding: "utf8",
-      timeout: 120_000,
-    });
+    const pnpm = path.join(repoRoot, "node_modules", "pnpm", "bin", "pnpm.cjs");
+    const dry = spawnSync(
+      process.execPath,
+      [pnpm, "relay:deploy", "--dry-run", "--outdir", outdir],
+      { cwd: repoRoot, env, encoding: "utf8", timeout: 120_000 },
+    );
     assert.equal(dry.status, 0, `${dry.stdout}\n${dry.stderr}`);
+    assert.ok(
+      existsSync(path.join(outdir, "worker.js")),
+      `pnpm relay:deploy --dry-run wrote no worker.js:\n${dry.stdout}\n${dry.stderr}`,
+    );
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(outdir, { recursive: true, force: true });

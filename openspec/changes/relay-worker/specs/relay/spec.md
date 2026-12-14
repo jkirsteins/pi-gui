@@ -79,9 +79,10 @@ The relay SHALL close a client that sends a frame of more than 65535 bytes with 
 
 #### Scenario: Frames over the size limit are refused
 
-- **WHEN** a phone sends a 65535-byte frame, the desktop sends a 65535-byte frame, then the desktop sends a 65536-byte frame, and then the phone sends a 65536-byte frame
+- **WHEN** a desktop and a phone are in a room, the phone sends a 65535-byte frame, the desktop sends a 65535-byte frame, then the phone sends a 65536-byte frame, then the phone connects again with the same phone id, and then the desktop sends a 65536-byte frame
 - **THEN** both 65535-byte frames are forwarded unchanged
-- **AND** the desktop and then the phone are each closed with code 4413 and reason `frame too large`
+- **AND** the phone and then the desktop are each closed with code 4413 and reason `frame too large`
+- **AND** no part of either 65536-byte frame reaches the other side: the desktop gets only `phone-left` after the phone's frame, and the phone's new socket gets only `desktop offline` after the desktop's frame
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "frames over the size limit are refused with frame too large"`
 
 #### Scenario: A client over the message rate is refused
@@ -98,8 +99,8 @@ The relay SHALL NOT write frame contents or any other data to Durable Object sto
 #### Scenario: Nothing is stored after a session
 
 - **WHEN** a desktop and a phone exchange frames that hold a random 32-byte marker, both leave, and the local runtime is stopped
-- **THEN** no file in the runtime's persist folder holds the marker bytes, and no file in its Durable Object folder (`v3/do/`) holds the phone id
-- **AND** every table in the room's SQLite files is an internal one (its name starts with `_cf_`, `__miniflare` or `sqlite_`), and the alarm table holds no row
+- **THEN** no file in the runtime's persist folder holds the marker, as raw bytes or as hex, base64 or base64url text, and no file in its Durable Object folder (`v3/do/`) holds the phone id
+- **AND** the room's SQLite file holds only the runtime's tables `__miniflare_do_name` and `_cf_METADATA`, and `metadata.sqlite` holds only `_cf_ALARM` with no row, so there is no key-value table (`_cf_KV`) and no table of the relay's own
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "the relay stores no frame contents and no state after everyone leaves"`
 
 ### Requirement: One command deploys the relay, and the docs explain it

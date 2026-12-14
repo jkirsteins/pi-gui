@@ -59,10 +59,19 @@ export function connect(url, name = url) {
     if (typeof data === "string") throw new Error(`${name}: expected binary, got ${data}`);
     return new Uint8Array(data);
   };
+  const closedWithin = (ms = 5000) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${name}: not closed within ${ms} ms`)), ms);
+      closed.then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      });
+    });
   return {
     socket,
     ready,
     closed,
+    closedWithin,
     next,
     nextJson,
     nextBinary,
