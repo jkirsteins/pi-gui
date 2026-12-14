@@ -125,8 +125,19 @@ export class RuntimeDriver {
     return this.forSession(ref, "replaceQueuedMessages", ref, messages, options);
   }
 
-  cancelCurrentRun(ref: SessionRef): Promise<void> {
-    return this.forSession(ref, "cancelCurrentRun", ref);
+  cancelCurrentRun(ref: SessionRef, options?: { readonly keepQueue?: boolean }): Promise<void> {
+    return this.forSession(ref, "cancelCurrentRun", ref, options);
+  }
+
+  requestPause(ref: SessionRef): Promise<void> {
+    return this.forSession(ref, "requestPause", ref);
+  }
+
+  resumeAfterPause(
+    ref: SessionRef,
+    note: { readonly customType: string; readonly text: string },
+  ): Promise<void> {
+    return this.forSession(ref, "resumeAfterPause", ref, note);
   }
 
   appendThreadNote(

@@ -273,6 +273,8 @@ export interface ToolFinishedEvent extends SessionEventBase {
 export interface RunCompletedEvent extends SessionEventBase {
   readonly type: "runCompleted";
   readonly snapshot: SessionSnapshot;
+  /** A pause ended the run after its step; the run continues on Resume and is not over. */
+  readonly endedByPause?: true;
 }
 
 export interface SessionErrorInfo {
@@ -468,7 +470,17 @@ export interface SessionDriver {
     messages: readonly SessionQueuedMessage[],
     options?: { readonly restoresArchived?: boolean },
   ): Promise<void>;
-  cancelCurrentRun(sessionRef: SessionRef): Promise<void>;
+  cancelCurrentRun(
+    sessionRef: SessionRef,
+    options?: { readonly keepQueue?: boolean },
+  ): Promise<void>;
+  /** Ends the active run after its current step. A thread with no run is left alone. */
+  requestPause(sessionRef: SessionRef): Promise<void>;
+  /** Continues a thread a pause stopped, with a saved, shown note that starts the run. */
+  resumeAfterPause(
+    sessionRef: SessionRef,
+    note: { readonly customType: string; readonly text: string },
+  ): Promise<void>;
   setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void>;
   setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void>;
   renameSession(sessionRef: SessionRef, title: string): Promise<void>;
