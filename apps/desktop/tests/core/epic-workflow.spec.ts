@@ -484,7 +484,6 @@ test("board statuses", async () => {
   try {
     await approveWorkflow(s.window);
     await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
-    await expect(row(s.window, "TASK-1.1")).toContainText("Done");
     await expect(row(s.window, "TASK-1.2")).toContainText("Running");
     await expect(row(s.window, "TASK-1.3")).toContainText("Waiting on TASK-1.2");
 
@@ -1208,6 +1207,7 @@ test("finished leads are archived with their workers, closed ones are not", asyn
       .toBe(false);
     await tickWorkflows(s.harness);
     expect((await archived()).includes(leads["TASK-1.2"]!.sessionId)).toBe(false);
+    for (const fold of await s.window.getByTestId("workflow-done-fold").all()) await fold.click();
     await expect(row(s.window, "TASK-1.2")).toContainText("Done");
     await expect(row(s.window, "TASK-1.3")).toContainText("Done");
     await expect(row(s.window, "TASK-1.4")).toContainText("Failed");
@@ -1351,6 +1351,54 @@ test("step toggles belong to one workflow", async () => {
       .toBe(second.sessionId);
     await expect(stepToggle(w, 2)).toHaveAttribute("aria-expanded", "true");
     await expect(stepToggle(w, 1)).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("merged rows fold inside an open step", async () => {
+  test.setTimeout(240_000);
+  const s = await setupSteps();
+  const w = s.window;
+  try {
+    const fold = stepEl(w, 2).getByTestId("workflow-done-fold");
+    const rowIds = () =>
+      stepEl(w, 2)
+        .getByTestId("workflow-row")
+        .evaluateAll((els) => els.map((el) => el.getAttribute("data-task-id")));
+    await expect(w.getByTestId("workflow-done-fold")).toHaveCount(0);
+    await stepToggle(w, 2).focus();
+    await w.keyboard.press("Tab");
+    await expect(row(w, "TASK-1.2")).toBeFocused();
+    await row(w, "TASK-1.2").hover();
+    await expect(row(w, "TASK-1.2")).toHaveAttribute("data-relation", "self");
+
+    await finishLead(s, "TASK-1.2");
+    await tickWorkflows(s.harness);
+    await expect.poll(async () => leadOf(await getDesktopState(w), "TASK-1.3")).toBeTruthy();
+    await w.getByRole("heading", { name: "Workflow: TASK-1" }).hover();
+
+    await expect(stepToggle(w, 2)).toHaveAttribute("aria-expanded", "true");
+    await expect(stepToggle(w, 2)).toContainText("1 of 2 done");
+    await expect(fold).toHaveCount(1);
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect(fold).toHaveText("1 done");
+    await expect.poll(rowIds).toEqual(["TASK-1.4"]);
+    const foldBox = await fold.boundingBox();
+    const rowBox = await row(w, "TASK-1.4").boundingBox();
+    expect(foldBox!.y + foldBox!.height).toBeLessThanOrEqual(rowBox!.y);
+    await expect(w.locator('[data-testid="workflow-row"][data-relation]')).toHaveCount(0);
+    await expect(w.getByTestId("workflow-board")).not.toHaveAttribute("data-highlighting");
+
+    await fold.click();
+    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(rowIds).toEqual(["TASK-1.2", "TASK-1.4"]);
+    await expect(row(w, "TASK-1.2")).toContainText("Done");
+
+    await fold.click();
+    await expect(fold).toHaveAttribute("aria-expanded", "false");
+    await expect.poll(rowIds).toEqual(["TASK-1.4"]);
   } finally {
     await s.harness.close();
     await s.server.close();
