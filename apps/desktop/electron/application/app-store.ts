@@ -3021,27 +3021,22 @@ export class DesktopAppStore {
     updatedSnapshot: RuntimeSnapshot,
   ): Promise<void> {
     this.runtimeByWorkspace.set(updatedWorkspaceId, updatedSnapshot);
-    const workspacesToRefresh = this.state.workspaces.filter(
-      (workspace) => workspace.id !== updatedWorkspaceId,
-    );
+    const workspacesToRefresh = [...this.runtimeByWorkspace.values()]
+      .map((runtime) => runtime.workspace)
+      .filter((workspace) => workspace.workspaceId !== updatedWorkspaceId);
     const snapshots = await Promise.allSettled(
-      workspacesToRefresh.map(async (workspace) => {
-        const runtime = await this.driver.runtimeSupervisor.refreshRuntime({
-          workspaceId: workspace.id,
-          path: workspace.path,
-          displayName: workspace.name,
-        });
-        return [workspace, runtime] as const;
-      }),
+      workspacesToRefresh.map((workspace) =>
+        this.driver.runtimeSupervisor.refreshRuntime(workspace),
+      ),
     );
     snapshots.forEach((result, index) => {
-      const workspace = workspacesToRefresh[index];
+      const workspace = workspacesToRefresh[index]!;
       if (result.status === "fulfilled") {
-        this.runtimeByWorkspace.set(result.value[0].id, result.value[1]);
+        this.runtimeByWorkspace.set(workspace.workspaceId, result.value);
         return;
       }
       console.warn(
-        `[pi-gui] Failed to refresh runtime for ${workspace?.path ?? "unknown workspace"} after custom provider update: ${
+        `[pi-gui] Failed to refresh runtime for ${workspace.path} after custom provider update: ${
           result.reason instanceof Error ? result.reason.message : String(result.reason)
         }`,
       );

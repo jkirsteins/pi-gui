@@ -69,16 +69,16 @@
 
 ## 5. A change for every workspace refreshes only loaded runtimes
 
-- [ ] 5.1 In `apps/desktop/tests/core/custom-endpoints.spec.ts`, add the test "a custom endpoint reaches a project opened later":
+- [x] 5.1 In `apps/desktop/tests/core/custom-endpoints.spec.ts`, add the test "a custom endpoint reaches a project opened later":
   - Launch with `initialWorkspaces: [A, B]`. A is first, so it is selected and the Settings screen shows it. Poll until `state.runtimeByWorkspace[A.id]` exists.
   - Add the endpoint `ollama-local` with the same steps as the existing add test. Assert `state.runtimeByWorkspace[B.id]` is `undefined`.
   - Call `window.evaluate((id) => window.piApp.selectWorkspace(id), B.id)`. Poll until B's runtime `providers` include `ollama-local`.
   - Remove the endpoint in Settings. Poll until B's runtime `providers` no longer include `ollama-local`.
 
   It fails before 5.3 on the `undefined` check, because the old code refreshes every workspace.
-- [ ] 5.2 In the existing test "settings lets the user add, edit, and delete an OpenAI-compatible custom endpoint", delete the two `expect.poll` blocks that read `state.runtimeByWorkspace[otherWorkspace.id]`, the `otherWorkspace` constant and `otherWorkspacePath`. Launch it with only `workspacePath`. The new test covers that check.
-- [ ] 5.3 In `refreshRuntimeForAllWorkspaces` (`apps/desktop/electron/application/app-store.ts`), after setting the updated snapshot, build `workspacesToRefresh` as `[...this.runtimeByWorkspace.values()].map((runtime) => runtime.workspace).filter((workspace) => workspace.workspaceId !== updatedWorkspaceId)`. Call `this.driver.runtimeSupervisor.refreshRuntime(workspace)` for each, set the results by `workspace.workspaceId`, and keep the logging of failures (with `workspace.path`).
-- [ ] 5.4 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/custom-endpoints.spec.ts`. Commit and push.
+- [x] 5.2 In the existing test "settings lets the user add, edit, and delete an OpenAI-compatible custom endpoint", delete the two `expect.poll` blocks that read `state.runtimeByWorkspace[otherWorkspace.id]`, the `otherWorkspace` constant and `otherWorkspacePath`. Launch it with only `workspacePath`. The new test covers that check.
+- [x] 5.3 In `refreshRuntimeForAllWorkspaces` (`apps/desktop/electron/application/app-store.ts`), after setting the updated snapshot, build `workspacesToRefresh` as `[...this.runtimeByWorkspace.values()].map((runtime) => runtime.workspace).filter((workspace) => workspace.workspaceId !== updatedWorkspaceId)`. Call `this.driver.runtimeSupervisor.refreshRuntime(workspace)` for each, set the results by `workspace.workspaceId`, and keep the logging of failures (with `workspace.path`).
+- [x] 5.4 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/custom-endpoints.spec.ts`. Commit and push.
 
 ## 6. Regression runs
 
