@@ -49,12 +49,21 @@ export interface ThreadMessageSummary {
   readonly preview: string;
 }
 
+/** The thread behind a message, when the app recorded one. */
+export function senderThreadId(details: ThreadMessageDetails): string | undefined {
+  return details.senderWorkspaceId !== undefined && details.senderSessionId !== undefined
+    ? `${details.senderWorkspaceId}:${details.senderSessionId}`
+    : undefined;
+}
+
 /** The message text after its origin header; the whole text when it does not start with it. */
 export function threadMessageBody(details: ThreadMessageDetails, text: string): string {
+  const threadId = senderThreadId(details);
+  if (details.appSender || threadId === undefined || details.project === undefined) return text;
   const prefix = formatThreadMessage(
     {
       project: details.project,
-      threadId: `${details.senderWorkspaceId}:${details.senderSessionId}`,
+      threadId,
       ...(details.title === undefined ? {} : { title: details.title }),
     },
     "",
@@ -62,12 +71,20 @@ export function threadMessageBody(details: ThreadMessageDetails, text: string): 
   return text.startsWith(prefix) ? text.slice(prefix.length) : text;
 }
 
+function appSenderLabel(sender: NonNullable<ThreadMessageDetails["appSender"]>): string {
+  if (sender.kind === "pi-gui") return "From pi-gui";
+  return sender.subtask === undefined
+    ? `From epic workflow ${sender.parentTask}`
+    : `From epic workflow ${sender.parentTask}, subtask ${sender.subtask}`;
+}
+
 export function summarizeThreadMessage(
   details: ThreadMessageDetails,
   text: string,
 ): ThreadMessageSummary {
-  const sender =
-    details.title !== undefined
+  const sender = details.appSender
+    ? appSenderLabel(details.appSender)
+    : details.title !== undefined
       ? `From thread ${details.title}`
       : `From project ${details.project}`;
   if (details.kind === "run-ended") {
