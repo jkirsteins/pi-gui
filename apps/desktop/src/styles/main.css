@@ -3128,13 +3128,26 @@
 
 /* Dialog backdrops stay above the narrow-window sidebar drawer (z-index 40). */
 .question-card {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
+  max-height: calc(100vh - 200px);
+  min-height: 0;
   padding: 14px 16px;
   border-radius: var(--radius-composer);
   border: 1px solid color-mix(in srgb, var(--status-warning) 45%, var(--line));
   background: var(--surface);
   box-shadow: var(--shadow-md);
+}
+
+.question-card > * {
+  flex: none;
+}
+
+.question-card > .question-card__body,
+.question-card > .question-card__options {
+  flex: 0 1 auto;
+  min-height: 0;
 }
 
 .question-card__subtask {
@@ -3412,11 +3425,12 @@
   gap: 8px;
 }
 
-.question-card__answer-input {
+.question-card .question-card__answer-input {
   flex: 1;
   min-width: 0;
   resize: none;
   max-height: 120px;
+  overflow-y: auto;
   field-sizing: content;
 }
 

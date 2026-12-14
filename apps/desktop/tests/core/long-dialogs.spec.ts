@@ -162,6 +162,28 @@ test("a choice with many options keeps Dismiss and the message box on screen", a
   }
 });
 
+test("a long choice with a long note keeps its controls and the message box on screen", async () => {
+  test.setTimeout(60_000);
+  const context = Array.from({ length: 150 }, (_, i) => `Line ${i + 1} of the plan`).join("\n\n");
+  const { harness, window } = await setup("long-dialogs-note", {
+    kind: "select",
+    requestId: "long-note",
+    title: `Choose\n\n${context}`,
+    options: Array.from({ length: 80 }, (_, i) => `Option ${i + 1}`),
+  });
+  try {
+    const card = window.locator("[data-question-card]");
+    const note = card.getByTestId("question-card-text");
+    await note.fill(Array.from({ length: 10 }, (_, i) => `Note ${i + 1}`).join("\n"));
+    await expectInsideWindow(window, note);
+    await expectInsideWindow(window, card.getByTestId("question-card-send"));
+    await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
+    await expectInsideWindow(window, window.getByTestId("composer"));
+  } finally {
+    await harness.close();
+  }
+});
+
 const promptExtensionSource = String.raw`
 export default function longPromptExtension(pi) {
   pi.registerCommand("long-input", {
