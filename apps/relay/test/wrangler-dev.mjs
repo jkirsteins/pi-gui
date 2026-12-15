@@ -42,10 +42,11 @@ async function waitForGroupExit(pgid, ms) {
   return true;
 }
 
-export async function startRelay() {
-  const port = await freePort();
-  const temp = mkdtempSync(path.join(tmpdir(), "pi-relay-"));
-  const persistDir = path.join(temp, "state");
+// With both `port` and `persistDir`, the relay starts again in place after `stop({ keep: true })`.
+export async function startRelay({ port: givenPort, persistDir: givenPersistDir } = {}) {
+  const port = givenPort ?? (await freePort());
+  const temp = givenPersistDir ? undefined : mkdtempSync(path.join(tmpdir(), "pi-relay-"));
+  const persistDir = givenPersistDir ?? path.join(temp, "state");
   const child = spawn(
     wranglerBin,
     ["dev", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", persistDir],
@@ -98,7 +99,7 @@ export async function startRelay() {
         throw new Error("wrangler dev did not stop");
       }
     }
-    if (keep) return persistDir;
+    if (keep || !temp) return persistDir;
     rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     return undefined;
   };
@@ -108,5 +109,5 @@ export async function startRelay() {
     await stop();
     throw error;
   }
-  return { url: `ws://127.0.0.1:${port}`, persistDir, stop };
+  return { url: `ws://127.0.0.1:${port}`, port, persistDir, pgid: child.pid, stop };
 }
