@@ -30,6 +30,9 @@ export interface RelayClient {
   close(): void;
 }
 
+/** The last relay commit before handover support: its `ready` has no `version`. */
+export const RELAY_WITHOUT_HANDOVER = "72412d28";
+
 export const DEFAULT_RELAY_URL = "wss://pi-relay.kirsteins.me";
 
 async function relayModule<T>(file: string): Promise<T> {
@@ -41,10 +44,14 @@ const startedRelays = new Set<LocalRelay>();
 
 /** A relay under `wrangler dev` on 127.0.0.1. Tests never reach the hosted relay. */
 export async function startLocalRelay(
-  options: { port?: number; persistDir?: string } = {},
+  options: { port?: number; persistDir?: string; commit?: string } = {},
 ): Promise<LocalRelay> {
   const { startRelay } = await relayModule<{
-    startRelay(options: { port?: number; persistDir?: string }): Promise<LocalRelay>;
+    startRelay(options: {
+      port?: number;
+      persistDir?: string;
+      commit?: string;
+    }): Promise<LocalRelay>;
   }>("test/wrangler-dev.mjs");
   const relay = await startRelay(options);
   const tracked: LocalRelay = {
@@ -236,14 +243,13 @@ export function buildTestPhone(): Promise<void> {
 
 export interface TestPhoneIdentity {
   readonly keyHex: string;
-  readonly phoneId: string;
+  /** A random relay id, or none: the test phone then derives it from the pairing secret. */
+  readonly phoneId?: string;
 }
 
-export function newTestPhoneIdentity(): TestPhoneIdentity {
-  return {
-    keyHex: randomBytes(32).toString("hex"),
-    phoneId: randomBytes(16).toString("base64url"),
-  };
+export function newTestPhoneIdentity(options: { derived?: boolean } = {}): TestPhoneIdentity {
+  const keyHex = randomBytes(32).toString("hex");
+  return options.derived ? { keyHex } : { keyHex, phoneId: randomBytes(16).toString("base64url") };
 }
 
 export interface TestPhoneRun {
@@ -275,11 +281,10 @@ export async function startTestPhone(options: {
     options.payload,
     "--key",
     options.identity.keyHex,
-    "--phone-id",
-    options.identity.phoneId,
     "--timeout-ms",
     String(options.timeoutMs ?? 60_000),
   ];
+  if (options.identity.phoneId) args.push("--phone-id", options.identity.phoneId);
   if (options.pair) args.push("--pair");
   if (options.name !== undefined) args.push("--name", options.name);
   if (options.holdMs) args.push("--hold-ms", String(options.holdMs));
@@ -335,12 +340,11 @@ export async function startInteractivePhone(options: {
     options.payload,
     "--key",
     options.identity.keyHex,
-    "--phone-id",
-    options.identity.phoneId,
     "--timeout-ms",
     "600000",
     "--interactive",
   ];
+  if (options.identity.phoneId) args.push("--phone-id", options.identity.phoneId);
   if (options.pair) args.push("--pair");
   if (options.name !== undefined) args.push("--name", options.name);
   const child = spawn(testPhonePath, args, { stdio: ["pipe", "pipe", "pipe"] });

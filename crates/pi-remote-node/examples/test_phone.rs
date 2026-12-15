@@ -1,11 +1,13 @@
 //! A test phone for the desktop bridge. It pairs or reconnects through a relay over plain `ws://`,
 //! sends `subscribe` and waits for an encrypted `state_snapshot`.
 //!
-//! test_phone --payload <PIR:...> --key <64 hex chars> --phone-id <22 chars> [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive] [--name <text>]
+//! test_phone --payload <PIR:...> --key <64 hex chars> [--phone-id <22 chars>] [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive] [--name <text>]
 //!
+//! Without `--phone-id`, the relay id is derived from the payload's secret (`PairingSecret::phone_id`).
 //! `--name` sends the phone's name in the handshake. Each `desktop online` starts a new handshake,
 //! in any state, and after it the phone subscribes again (or prints `PHONE_READY` again).
-//! A refused handshake prints `PHONE_FAIL handshake: Refused` and exits 1.
+//! A refused handshake prints `PHONE_FAIL handshake: Refused` and exits 1. A relay close prints
+//! `PHONE_FAIL relay closed <code> <reason>` (for example `4410 dropped`) and exits 1.
 //!
 //! With `--interactive` it does not subscribe by itself. It prints `PHONE_READY` once the session
 //! is open, sends each stdin line (the JSON of one message), prints `PHONE_MSG <json>` for each
@@ -93,7 +95,7 @@ fn main() {
         .unwrap_or_else(|_| fail("the payload does not decode"));
     let keypair =
         StaticKeypair::from_private(hex_key(&key.unwrap_or_else(|| fail("--key is required"))));
-    let phone_id = phone_id.unwrap_or_else(|| fail("--phone-id is required"));
+    let phone_id = phone_id.unwrap_or_else(|| payload.secret.phone_id());
     let secret = pair.then_some(payload.secret);
 
     let url = format!(
@@ -231,7 +233,12 @@ fn main() {
                 }
                 State::WaitingForDesktop => {}
             },
-            Frame::Close(frame) => fail(&format!("relay closed the socket: {frame:?}")),
+            Frame::Close(Some(frame)) => fail(&format!(
+                "relay closed {} {}",
+                u16::from(frame.code),
+                frame.reason
+            )),
+            Frame::Close(None) => fail("relay closed"),
             _ => {}
         }
     }

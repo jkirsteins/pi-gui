@@ -210,6 +210,8 @@ export const zhCN: Partial<Messages> = {
   "settings.general.phoneAccess.status.connected": "已连接到中继",
   "settings.general.phoneAccess.status.reconnecting": "正在重新连接",
   "settings.general.phoneAccess.status.stopped": "意外停止",
+  "settings.general.phoneAccess.status.outdated":
+    "中继版本过旧。只有在没有其他手机连接时才能配对新手机。",
   "settings.general.phoneAccess.status.unreachable": "无法连接到中继。请检查中继地址。",
   "settings.general.phoneAccess.status.unreadable":
     "无法读取已保存的手机。请修复或删除 remote-phones.json。",
