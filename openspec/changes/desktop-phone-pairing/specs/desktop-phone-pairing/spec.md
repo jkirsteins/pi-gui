@@ -65,7 +65,7 @@ When a phone awaits confirmation while another phone is paired, the dialog SHALL
 
 ### Requirement: The relay URL can be changed, and an unreachable relay is shown
 
-Settings SHALL show a "Relay URL" field and a "Save relay URL" button, also while phone access is off. Main SHALL accept only `wss://`, or `ws://` to `localhost`, `127.0.0.1` or `[::1]`, else show "Use a wss:// relay URL. ws:// works only for this Mac.". It SHALL save and use only the scheme and host, and restart a running bridge. When a bridge's first two attempts fail before `ready`, the status SHALL read "Can't reach the relay. Check the relay URL." until one reaches `ready`.
+Settings SHALL show a "Relay URL" field and a save button, also while phone access is off. Main SHALL accept only `wss://`, or `ws://` to `localhost`, `127.0.0.1` or `[::1]`, else show "Use a wss:// relay URL. ws:// works only for this Mac.". It SHALL use only the scheme and host, show "The relay URL is too long." over 200 bytes, and restart the bridge. After two attempts fail before `ready`, the status SHALL read "Can't reach the relay. Check the relay URL." until one reaches `ready`.
 
 #### Scenario: The relay URL can be changed and an unreachable relay is shown
 
@@ -73,6 +73,8 @@ Settings SHALL show a "Relay URL" field and a "Save relay URL" button, also whil
 - **THEN** the "Relay URL" field holds `wss://pi-relay.kirsteins.me`
 - **WHEN** the user saves `http://relay.example`, and then `ws://relay.example`
 - **THEN** each time the section shows "Use a wss:// relay URL. ws:// works only for this Mac.", and the test hook still reports `wss://pi-relay.kirsteins.me`
+- **WHEN** the user saves `wss://` followed by four labels joined by `.`, each label 42 "a" characters and the character U+00E9 (181 characters, 209 bytes as scheme and punycode host)
+- **THEN** the section shows "The relay URL is too long.", and the test hook still reports `wss://pi-relay.kirsteins.me`
 - **WHEN** the user saves `ws://127.0.0.1:<port>` for a port nothing listens on, and turns phone access on
 - **THEN** the status reads "Can't reach the relay. Check the relay URL." within 15 seconds
 - **WHEN** the user saves the local relay's URL with a space before it and `?` and a space after it
@@ -83,15 +85,15 @@ Settings SHALL show a "Relay URL" field and a "Save relay URL" button, also whil
 
 #### Scenario: The relay stays unreachable until a connection reaches ready, also across a wake
 
-- **WHEN** a bridge starts, its first two connections close before `ready`, the Mac wakes (`Resume`) while it waits to retry, the connection that follows closes before `ready`, the next one reaches `ready`, and that one is lost
-- **THEN** it reports Connecting first, and Unreachable after the second close
-- **AND** from then until `ready` it reports no other status, also on the wake and on the third close
+- **WHEN** a bridge starts, its first connection closes before `ready`, the Mac wakes (`Resume`) while it waits to retry, the second connection closes before `ready`, the Mac wakes again, the third connection closes before `ready`, the fourth reaches `ready`, and that one is lost
+- **THEN** it reports Connecting first and no other status until the second close, also on the first wake, and Unreachable on the second close
+- **AND** from then until `ready` it reports no other status, also on the second wake and on the third close
 - **AND** it reports Connected on `ready` and Reconnecting after the loss
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge the_relay_stays_unreachable_until_ready`
 
 ### Requirement: Saved phones survive a restart, and a file that cannot be read is never overwritten
 
-Main SHALL keep the bridge's saved phones in `remote-phones.json` in the profile, as `{"version":1,"saved":...}`, written with `writeFileAtomicQueued`. Main SHALL read only that file, never a backup, and check it by the rules the bridge reads it with. A missing file means no saved phones. When the file does not read or check, main SHALL NOT start the bridge or write the file, and while phone access is on the status SHALL read "Saved phones can't be read. Repair or remove remote-phones.json."
+Main SHALL keep the bridge's saved phones in `remote-phones.json` as `{"version":1,"saved":...}`, written atomically and only over a missing file or one that reads and checks. Main SHALL read only that file, never a backup, by the bridge's rules. A missing file means none. When the file does not read or check, main SHALL NOT start the bridge or write the file, and while phone access is on the status SHALL read "Saved phones can't be read. Repair or remove remote-phones.json."
 
 #### Scenario: A saved phones file that cannot be read is never overwritten
 
@@ -105,4 +107,6 @@ Main SHALL keep the bridge's saved phones in `remote-phones.json` in the profile
 - **THEN** the status reads the same text, no "pi-gui remote bridge" process is listed, and the bytes of both files are unchanged
 - **WHEN** the test removes `remote-phones.json`, keeps `remote-phones.json.bak`, and the app starts again
 - **THEN** the status reads "Connected to relay", Settings shows "No phone paired", and P connects without the secret and prints `PHONE_FAIL handshake: Refused`
+- **WHEN** the app quits, `remote-phones.json` is still missing, the test writes the cut-off text into `remote-phones.json.bak`, the app starts again, and test phone "Phone Q" pairs
+- **THEN** the dialog "Allow this phone?" shows "Phone Q", and `remote-phones.json` holds Phone Q as the awaiting phone
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a saved phones file that cannot be read is never overwritten"`
