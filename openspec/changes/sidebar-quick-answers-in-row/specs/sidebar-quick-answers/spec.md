@@ -1,45 +1,40 @@
 ## MODIFIED Requirements
 
-### Requirement: The sidebar row answers its quick answer
+### Requirement: A sidebar quick answer button answers its card
 
-While the switch is on, a row with a quick answer SHALL show it in the row element after the title: a group named with the card's first title line, one button per option. A click SHALL answer the card, with no confirm step, without opening the thread. Until the outcome lands, the group SHALL keep the question, mark the chosen option, disable both, and show a spinner with the option's `quickAnswerProgress` text, else "Answering...". Then the row SHALL change in one step to its final state.
+While the switch is on, a row with a quick answer SHALL show it in the row after the title: a group named with the card's first title line, one button per option. A click SHALL answer the card without opening the thread. Until the outcome lands, the group SHALL keep the question, mark the chosen option, disable all options, and show a spinner with the option's `quickAnswerProgress` text, else "Answering...". Then the row SHALL change in one step to its final state.
 
 #### Scenario: The quick answer is part of the thread row
 
 - **WHEN** the switch is on, a lead at stage monitor is offered the merge card for ready PR #21, and the user opens the New thread screen
-- **THEN** the sidebar has exactly one group named "PR #21 is ready. Merge it?"; it is inside the lead's row element, shows that text and the buttons "Merge" then "Not yet"; its box is inside the row's box and its top is at or below the bottom of the row's title; both buttons are inside the sidebar's box
+- **THEN** the sidebar has exactly one group named "PR #21 is ready. Merge it?"; it is inside the lead's row element, shows that text and the buttons "Merge and archive", "Merge, keep open" then "Not yet"; its box is inside the row's box and its top is at or below the bottom of the row's title; all three buttons are inside the sidebar's box
 - **AND WHEN** the pointer moves to the row's title, then to the group's question text, then off the sidebar
 - **THEN** with the pointer on the question text the row matches `:hover` and has the same background color as with the pointer on the title, and that color differs from the row's background color with the pointer off the sidebar
-- **AND WHEN** the "Merge" button gets keyboard focus
+- **AND WHEN** the "Merge and archive" button gets keyboard focus
 - **THEN** the row matches `:focus-within`
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "the quick answer is part of the thread row"`
 
 #### Scenario: Merge from the sidebar sends merge-approved and closes the card
 
-- **WHEN** the switch is on, a lead at stage monitor is offered the merge card for ready PR #21, the lead's reply to the merge approval is held, the task state file is set to stage done (as the lead's set_stage does when it merges), the user opens the New thread screen and clicks "Merge" in the lead's row, and later the held reply is released
-- **THEN** while the reply is held: the model's latest input is the user message "The user approved merging PR #21 from the merge card. Merge it now."; the app state has no pending dialog for the lead; the lead's row has the group named "PR #21 is ready. Merge it? Merging..." with `aria-busy="true"`, "Merge" has `aria-pressed="true"`, "Merge" and "Not yet" are disabled, and the group shows the visible text "Merging..."; the row's stage badge changes to "Merged" while the group still shows "Merging..."
-- **AND** after the release the lead's row shows the stage badge "Merged" and the group named exactly "Task done. Archive this thread?" with enabled buttons "Archive task" then "Keep open", and no "Merging..." text; a recorder of the row's state started before the release records only the held state and then this final state; the New thread screen is still shown; after the user opens the lead thread, its timeline shows exactly one `merge-approved` message
+- **WHEN** the switch is on, a lead at stage monitor is offered the merge card for ready PR #21, the lead's reply to the merge approval is held, the user opens the New thread screen and clicks "Merge, keep open" in the lead's row, and later the held reply is released and the lead merges and calls set_stage with stage done
+- **THEN** while the reply is held: the model's latest input is the user message "The user approved merging PR #21 from the merge card. Merge it now."; the app state has no pending dialog; the lead's row has the group named "PR #21 is ready. Merge it? Merging..." with `aria-busy="true"`, "Merge, keep open" has `aria-pressed="true"`, all three buttons are disabled, and the progress text "Merging..." is shown
+- **AND** after the release the task state's stage is done, the lead's row shows the stage badge "Merged", has no quick-answer group and shows no progress text; every row state recorded from the held state until then shows the progress text "Merging...", except the last one; the lead has no `archivedAt`; the New thread screen is still shown; after the user opens the lead thread, its timeline shows exactly one `merge-approved` message
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "merge from the sidebar sends merge-approved and closes the card"`
 
-#### Scenario: A press on a quick answer does not answer the card that replaces it
+#### Scenario: Merge and archive from the sidebar shows progress until the row leaves the list
 
-- **WHEN** the switch is on, a lead at stage monitor is offered the merge card, the user opens the New thread screen and presses the mouse button on "Merge" in the lead's quick answer, the card is replaced by another marked card with the same question and options before the button is released, the user releases the button and then clicks "Not yet"
-- **THEN** the app receives exactly one answer: "Not yet" for the replacement card's request id
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "a press on a quick answer does not answer the card that replaces it"`
+- **WHEN** the switch is on, a lead at stage monitor is offered the merge card for ready PR #21, the lead's reply to the merge approval is held, the next task archive is held with the test hook, the user opens the New thread screen and clicks "Merge and archive" in the lead's row, the held reply is released, the lead merges and calls set_stage with stage done, its run ends and the app holds the task archive the lifecycle plugin asks for; and later the held archive is released
+- **THEN** while the reply is held the lead's row has the group named "PR #21 is ready. Merge it? Merging and archiving..." with `aria-busy="true"`, "Merge and archive" has `aria-pressed="true"`, all three buttons are disabled, and the progress text "Merging and archiving..." is shown
+- **AND** while the archive is held the lead's run has ended (its status is not running), the task state's stage is done, the lead has no `archivedAt`, and the lead's row still shows that group, busy, with the progress text "Merging and archiving..."
+- **AND** after the archive is released the lead has an `archivedAt` time, the sidebar lists no row for the lead, every row state recorded from the held reply until then shows the progress text, except the last one, which is the row's absence; and the New thread screen is still shown
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "merge and archive from the sidebar shows progress until the row leaves the list"`
 
-#### Scenario: Archive task from the sidebar archives the lead
+#### Scenario: Not yet from the sidebar shows its answer until the card closes
 
-- **WHEN** the switch is on, a lead at stage done is offered the archive card, the user opens the New thread screen, the next task archive is held with the test hook, the user clicks "Archive task" in the lead's row, and later the held archive is released
-- **THEN** while the archive is held: the app state has no pending dialog; the lead has no `archivedAt`; the lead's row has the group named "Task done. Archive this thread? Archiving..." with `aria-busy="true"`, "Archive task" has `aria-pressed="true"`, both buttons are disabled, and the group shows the visible text "Archiving..."
-- **AND** after the release the lead session has an `archivedAt` time, the sidebar lists no row for the lead, a recorder of the row's state started before the release records only the held state and then the row's absence, and the New thread screen is still shown
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "archive task from the sidebar archives the lead"`
-
-#### Scenario: Keep open from the sidebar shows its answer until the card closes
-
-- **WHEN** the switch is on, a lead at stage done is offered the archive card, the user opens the New thread screen, main's quick-answer handler runs at once but its reply is held, the user clicks "Keep open" in the lead's row, and later the reply is released
-- **THEN** while the reply is held: the app state has no pending dialog; the lead's row has the group named "Task done. Archive this thread? Answering..." with `aria-busy="true"`, "Keep open" has `aria-pressed="true"`, both buttons are disabled, and the group shows the visible text "Answering..."
-- **AND** after the release the lead's row is listed with no quick-answer group and no "Answering..." text, a recorder of the row's state started before the release records only the held state and then this final state, the task state file has `archiveOffer` "kept", and the lead has no `archivedAt`
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "keep open from the sidebar shows its answer until the card closes"`
+- **WHEN** the switch is on, a lead at stage monitor is offered the merge card, the user opens the New thread screen, main's card answer handler runs at once but its reply is held, the user clicks "Not yet" in the lead's row, and later the reply is released
+- **THEN** while the reply is held: the app state has no pending dialog; the lead's row has the group named "PR #21 is ready. Merge it? Answering..." with `aria-busy="true"`, "Not yet" has `aria-pressed="true"`, all three buttons are disabled, and the progress text "Answering..." is shown
+- **AND** after the release the lead's row is listed with no quick-answer group and no progress text; every row state recorded from the held state until then shows the progress text, except the last one; and the model got no input after its first reply
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "not yet from the sidebar shows its answer until the card closes"`
 
 ### Requirement: The quick answer is hidden where the card shows or the row is folded
 
@@ -63,21 +58,19 @@ Settings > Experimental features SHALL show a switch named "Answer simple questi
 
 ## ADDED Requirements
 
-### Requirement: A failed quick answer shows the failure in the row and asks again
+### Requirement: A failed quick answer shows the failure in the row
 
-When the runtime fails to take a sidebar answer, the card SHALL stay open and the row SHALL show the question again. When the task archive that "Archive task" asked for fails, the lifecycle plugin SHALL offer the archive card again. In both cases the sidebar's answer SHALL fail with the error, and the row SHALL show it as an alert directly after its quick-answer group.
-
-#### Scenario: A failed archive from the sidebar shows the failure and the question again
-
-- **WHEN** the switch is on, a lead at stage done is offered the archive card, the user opens the New thread screen, the next task archive is held with the test hook, the user clicks "Archive task" in the lead's row, the held archive is released with the failure "forced archive failure", and then the user clicks "Archive task" in the lead's row again with no hook set
-- **THEN** while the archive is held the lead's row has the group with `aria-busy="true"` and the visible text "Archiving..."
-- **AND** after the failing release the lead has no `archivedAt`; the lead's row has the group named exactly "Task done. Archive this thread?", its `data-request-id` differs from the first card's request id, its buttons "Archive task" and "Keep open" are enabled, and an alert containing "forced archive failure" is directly after the group inside the row
-- **AND** after the second click the lead session has an `archivedAt` time and the sidebar lists no row for the lead
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "a failed archive from the sidebar shows the failure and the question again"`
+When the runtime fails to take a sidebar answer, the card SHALL stay open and the row SHALL show the question again. When the task archive that "Merge and archive" led to fails, the thread SHALL stay listed and the row SHALL return to normal, with no question. In both cases the row SHALL show the error as an alert inside the row.
 
 #### Scenario: A runtime failure of a sidebar answer keeps the card and asks again
 
-- **WHEN** the switch is on, a lead at stage done is offered the archive card, the user opens the New thread screen, the test hook makes main's next runtime call that answers a card fail with "forced runtime failure", the user clicks "Keep open" in the lead's row, and then clicks "Keep open" in the lead's row again
-- **THEN** after the first click the app state still has exactly one pending dialog, with the first card's request id; the lead's row has the group named exactly "Task done. Archive this thread?" with that `data-request-id` and enabled buttons "Archive task" and "Keep open"; and an alert containing "forced runtime failure" is directly after the group inside the row
-- **AND** after the second click the app state has no pending dialog, the row has no quick-answer group, and the task state file has `archiveOffer` "kept"
+- **WHEN** the switch is on, a lead at stage monitor is offered the merge card, the user opens the New thread screen, the test hook makes main's next runtime call that answers a card fail with "forced runtime failure", the user clicks "Not yet" in the lead's row, and then clicks "Not yet" in the lead's row again
+- **THEN** after the first click the app state still has exactly one pending dialog, with the first card's request id; the lead's row has the group named exactly "PR #21 is ready. Merge it?" with that `data-request-id` and its three buttons enabled; and an alert containing "forced runtime failure" is directly after the group inside the row
+- **AND** after the second click the app state has no pending dialog and the row has no quick-answer group
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "a runtime failure of a sidebar answer keeps the card and asks again"`
+
+#### Scenario: A failed archive after Merge and archive shows the failure in the row
+
+- **WHEN** the switch is on, a lead at stage monitor is offered the merge card for ready PR #21, the next task archive is held with the test hook, the user opens the New thread screen and clicks "Merge and archive" in the lead's row, the lead merges and calls set_stage with stage done, its run ends, the app holds the task archive, and the held archive is released with the failure "forced archive failure"
+- **THEN** the lead has no `archivedAt`; the lead's row is listed with the stage badge "Merged", no quick-answer group and no progress text; and an alert containing "forced archive failure" is inside the lead's row
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "a failed archive after merge and archive shows the failure in the row"`
