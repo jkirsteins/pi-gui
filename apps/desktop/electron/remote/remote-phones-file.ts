@@ -1,6 +1,7 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PhoneRecord } from "../../../../crates/pi-remote-node/generated/pi-remote-node";
-import { readJsonWithBackup, writeFileAtomicQueued } from "../persistence/atomic-file-write";
+import { writeFileAtomicQueued } from "../persistence/atomic-file-write";
 
 /** The bridge's saved phones: its device registry, the paired phone and the phone awaiting confirmation. */
 export interface RemotePhonesFile {
@@ -27,6 +28,34 @@ function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
+function isCanonicalBase64Url(value: unknown, bytes: number): boolean {
+  if (typeof value !== "string") return false;
+  const decoded = Buffer.from(value, "base64url");
+  return decoded.length === bytes && decoded.toString("base64url") === value;
+}
+
+function decodeRegistry(value: unknown): Record<string, unknown> {
+  const invalid = () => new Error("remote-phones.json has an invalid registry");
+  if (!isPlainObject(value)) throw invalid();
+  for (const list of [value.known, value.revoked]) {
+    if (!Array.isArray(list) || !list.every((item) => isCanonicalBase64Url(item, 32))) {
+      throw invalid();
+    }
+  }
+  if (
+    !Array.isArray(value.pairings) ||
+    !value.pairings.every(
+      (pairing) =>
+        isPlainObject(pairing) &&
+        isCanonicalBase64Url(pairing.secret, 16) &&
+        isCount(pairing.expires_at_ms),
+    )
+  ) {
+    throw invalid();
+  }
+  return value;
+}
+
 function decodeRecord(value: unknown, field: string): PhoneRecord {
   if (
     !isPlainObject(value) ||
@@ -34,7 +63,7 @@ function decodeRecord(value: unknown, field: string): PhoneRecord {
     !PHONE_KEY.test(value.key) ||
     !(
       value.name === undefined ||
-      (typeof value.name === "string" && value.name.length <= NAME_MAX)
+      (typeof value.name === "string" && [...value.name].length <= NAME_MAX)
     ) ||
     !isCount(value.paired_at_ms) ||
     !isCount(value.last_seen_ms)
@@ -49,13 +78,10 @@ export function decodeRemotePhonesFile(value: unknown): RemotePhonesFile {
     throw new Error("remote-phones.json does not hold version 1 saved phones");
   }
   const saved = value.saved;
-  if (!isPlainObject(saved.registry)) {
-    throw new Error("remote-phones.json has no registry");
-  }
   return {
     version: 1,
     saved: {
-      registry: saved.registry,
+      registry: decodeRegistry(saved.registry),
       ...(saved.phone === undefined ? {} : { phone: decodeRecord(saved.phone, "phone") }),
       ...(saved.awaiting === undefined
         ? {}
@@ -64,13 +90,16 @@ export function decodeRemotePhonesFile(value: unknown): RemotePhonesFile {
   };
 }
 
-/** The saved phones, or undefined when none were saved. Throws when neither the file nor its backup is usable. */
+/** The saved phones, or undefined when there is no file. Throws when the file cannot be read or checked. The backup is never used. */
 export async function readRemotePhones(userDataDir: string): Promise<RemotePhonesFile | undefined> {
-  const result = await readJsonWithBackup(remotePhonesPath(userDataDir));
-  if (result.corrupted && !result.recovered) {
-    throw new Error("remote-phones.json cannot be read");
+  let text: string;
+  try {
+    text = await readFile(remotePhonesPath(userDataDir), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
   }
-  return result.value === undefined ? undefined : decodeRemotePhonesFile(result.value);
+  return decodeRemotePhonesFile(JSON.parse(text) as unknown);
 }
 
 export async function writeRemotePhones(

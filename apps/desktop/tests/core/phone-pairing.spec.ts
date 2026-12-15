@@ -1,5 +1,5 @@
 import { createServer } from "node:net";
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { copyFile, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -139,6 +139,7 @@ test("a pairing code shows its payload and expiry and works once", async () => {
 
 test("a new phone gets access only after the user allows it, also across a restart", async () => {
   test.setTimeout(240_000);
+  const NAME = "Ana's iPhone" + "\u{1F4F1}".repeat(52);
   const { userDataDir } = await profileWithRelay();
   const identity = newTestPhoneIdentity();
   let session = await launch(userDataDir);
@@ -149,11 +150,11 @@ test("a new phone gets access only after the user allows it, also across a resta
       payload,
       identity,
       pair: true,
-      name: "Ana's iPhone",
+      name: NAME,
       timeoutMs: 4_000,
     });
     const dialog = session.window.getByRole("dialog", { name: "Allow this phone?" });
-    await expect(dialog).toContainText("Ana's iPhone", { timeout: 15_000 });
+    await expect(dialog).toContainText(NAME, { timeout: 15_000 });
     expect((await phone.done).stdout).not.toContain("PHONE_OK");
     await session.harness.close();
 
@@ -161,7 +162,7 @@ test("a new phone gets access only after the user allows it, also across a resta
     await bridgeConnected(session.harness);
     const again = await startTestPhone({ payload, identity, timeoutMs: 4_000 });
     await expect(session.window.getByRole("dialog", { name: "Allow this phone?" })).toContainText(
-      "Ana's iPhone",
+      NAME,
       { timeout: 15_000 },
     );
     expect((await again.done).stdout).not.toContain("PHONE_OK");
@@ -172,13 +173,13 @@ test("a new phone gets access only after the user allows it, also across a resta
     await allowed.done;
     const today = await session.window.evaluate(() => new Date().toLocaleDateString());
     await openPhoneAccessRow(session.window);
-    await expect(session.window.getByText("Ana's iPhone")).toBeVisible();
+    await expect(session.window.getByText(NAME)).toBeVisible();
     await expect(session.window.getByText(`Paired ${today}`)).toBeVisible();
     await session.harness.close();
 
     session = await launch(userDataDir);
     await openConnected(session.window);
-    await expect(session.window.getByText("Ana's iPhone")).toBeVisible();
+    await expect(session.window.getByText(NAME)).toBeVisible();
     await expect(session.window.getByRole("dialog")).toHaveCount(0);
     const last = await startTestPhone({ payload, identity, timeoutMs: 20_000 });
     expect(await last.result).toMatch(/^PHONE_OK /);
@@ -375,40 +376,70 @@ test("the relay url can be changed and an unreachable relay is shown", async () 
 });
 
 test("a saved phones file that cannot be read is never overwritten", async () => {
-  test.setTimeout(240_000);
-  const userDataDir = await makeUserDataDir();
-  await writeUiState(userDataDir, {
-    version: 19,
-    phoneAccessEnabled: true,
-    remoteRelayUrl: "ws://127.0.0.1:9",
-  });
+  test.setTimeout(300_000);
+  const { userDataDir } = await profileWithRelay();
   const file = join(userDataDir, "remote-phones.json");
+  const backup = `${file}.bak`;
   const remoteFiles = async () =>
     (await readdir(userDataDir)).filter((name) => name.startsWith("remote-phones.json"));
-
-  await writeFile(file, '{"version":1,"saved":');
-  const original = await readFile(file);
   let session = await launch(userDataDir);
+  await session.harness.close();
+
+  const expectUnreadable = async (bytes: Buffer) => {
+    await writeFile(file, bytes);
+    session = await launch(userDataDir);
+    await expectStatus(session.window, UNREADABLE, 10_000);
+    expect(await bridgeProcesses(session.harness)).toEqual([]);
+    await session.harness.close();
+    expect((await readFile(file)).equals(bytes)).toBe(true);
+  };
+
+  const cutOff = Buffer.from('{"version":1,"saved":');
+  await writeFile(file, cutOff);
+  session = await launch(userDataDir);
   try {
     await expectStatus(session.window, UNREADABLE, 10_000);
     expect(await bridgeProcesses(session.harness)).toEqual([]);
     await expect(session.window.getByRole("button", { name: "Pair a phone" })).toHaveCount(0);
-
     const { toggle } = await openPhoneAccessRow(session.window);
     await toggle.click();
     await expectStatus(session.window, "Off", 10_000);
     await toggle.click();
     await expectStatus(session.window, UNREADABLE, 10_000);
     await session.harness.close();
-    expect((await readFile(file)).equals(original)).toBe(true);
+    expect((await readFile(file)).equals(cutOff)).toBe(true);
     expect(await remoteFiles()).toEqual(["remote-phones.json"]);
 
-    const wrong = Buffer.from('{"version":2,"saved":{}}');
-    await writeFile(file, wrong);
+    await expectUnreadable(Buffer.from('{"version":2,"saved":{}}'));
+    await expectUnreadable(Buffer.from('{"version":1,"saved":{"registry":{}}}'));
+
+    await rm(file);
+    session = await launch(userDataDir);
+    await openConnected(session.window);
+    const identity = newTestPhoneIdentity();
+    const payload = await createRemotePairing(session.harness);
+    const phone = await startTestPhone({ payload, identity, pair: true, name: "P" });
+    await allowAwaitingPhone(session.window);
+    expect(await phone.result).toMatch(/^PHONE_OK /);
+    await phone.done;
+    await session.harness.close();
+
+    await copyFile(file, backup);
+    await writeFile(file, cutOff);
+    const backupBytes = await readFile(backup);
     session = await launch(userDataDir);
     await expectStatus(session.window, UNREADABLE, 10_000);
+    expect(await bridgeProcesses(session.harness)).toEqual([]);
     await session.harness.close();
-    expect((await readFile(file)).equals(wrong)).toBe(true);
+    expect((await readFile(file)).equals(cutOff)).toBe(true);
+    expect((await readFile(backup)).equals(backupBytes)).toBe(true);
+
+    await rm(file);
+    session = await launch(userDataDir);
+    await openConnected(session.window);
+    await expect(session.window.getByText("No phone paired")).toBeVisible();
+    const refused = await startTestPhone({ payload, identity, timeoutMs: 15_000 });
+    expect((await refused.done).stdout).toContain("PHONE_FAIL handshake: Refused");
   } finally {
     await session.harness.close();
   }
