@@ -466,6 +466,8 @@ test("a user message sent before the start_thread prompt is delivered comes afte
       ).__PI_APP_TEST_HOOKS.holdStartThreadPrompts(),
     );
     const pending = s.call(caller, { title: "Early send 6E", prompt: "Tool initial prompt" });
+    // A failed check closes the app while this call is open; that must not hide the check's message.
+    void pending.catch(() => undefined);
     await expect
       .poll(async () => s.findSession(await s.state(), "Early send 6E") !== undefined)
       .toBe(true);
@@ -475,7 +477,22 @@ test("a user message sent before the start_thread prompt is delivered comes afte
     await s.window.getByTestId("composer").click();
     await s.window.keyboard.type("User's early message");
     await s.window.keyboard.press("Enter");
-    await expect(s.window.getByTestId("composer")).toHaveText("");
+    const newRef = { workspaceId: found.workspace.id, sessionId: found.session.id };
+    const earlyReachedModel = () =>
+      s.server.requests.some(
+        (r) =>
+          r.sessionId === found.session.id &&
+          r.messages.some((m) => m.content.includes("User's early message")),
+      );
+    await expect
+      .poll(async () => (await waitsOf(s, newRef)) > 0 || earlyReachedModel(), {
+        timeout: 60_000,
+      })
+      .toBe(true);
+    expect(
+      earlyReachedModel(),
+      "the user's message reached the model while the starting prompt was held",
+    ).toBe(false);
     await s.harness.electronApp.evaluate(() =>
       (
         globalThis as unknown as {
@@ -616,6 +633,16 @@ test("start_thread from a linked worktree the user opened as a folder names the 
   }
 });
 
+const waitsOf = (s: Setup, ref: SessionRef) =>
+  s.harness.electronApp.evaluate((_app, target) => {
+    const hooks = (
+      globalThis as unknown as {
+        __PI_APP_TEST_HOOKS: { startingPromptWaits(ref: SessionRef): number };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    return hooks.startingPromptWaits(target);
+  }, ref);
+
 const promptHooks = (s: Setup, action: "holdStartThreadPrompts" | "releaseStartThreadPrompts") =>
   s.harness.electronApp.evaluate((_app, name) => {
     const hooks = (globalThis as unknown as { __PI_APP_TEST_HOOKS: Record<string, () => void> })
@@ -631,6 +658,7 @@ test("a thread message sent before the start_thread prompt is delivered comes af
     const sender = await s.thread(s.root.id, "Later sender");
     await promptHooks(s, "holdStartThreadPrompts");
     const started = s.call(starter, { title: "Open for messages", prompt: "Tool starts first." });
+    void started.catch(() => undefined);
     await expect
       .poll(async () => s.findSession(await s.state(), "Open for messages") !== undefined)
       .toBe(true);
@@ -640,15 +668,18 @@ test("a thread message sent before the start_thread prompt is delivered comes af
       { thread_id: `${found.workspace.id}:${found.session.id}`, message: "Later FYI." },
       "send_message_to_thread",
     );
-    await Promise.race([
-      expect
-        .poll(() => s.server.requests.some((r) => r.sessionId === found.session.id), {
-          timeout: 3_000,
-        })
-        .toBe(true)
-        .catch(() => undefined),
-      new Promise((resolve) => setTimeout(resolve, 3_000)),
-    ]);
+    let fyiSettled = false;
+    void fyi.then(
+      () => (fyiSettled = true),
+      () => (fyiSettled = true),
+    );
+    const newRef = { workspaceId: found.workspace.id, sessionId: found.session.id };
+    await expect
+      .poll(async () => fyiSettled || (await waitsOf(s, newRef)) > 0, { timeout: 60_000 })
+      .toBe(true);
+    expect(fyiSettled, "the thread message was delivered while the starting prompt was held").toBe(
+      false,
+    );
     await promptHooks(s, "releaseStartThreadPrompts");
     expect((await started).details?.error).toBeUndefined();
     expect((await fyi).details?.error).toBeUndefined();

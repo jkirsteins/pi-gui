@@ -80,3 +80,36 @@ Reviewer findings at 52203752. The reviewer's repro tests are in `/tmp/pi-pr144-
 - [ ] RF2.3 Run every test in `apps/desktop/tests/core/start-thread-tool.spec.ts`, `apps/desktop/tests/core/same-project-thread-messages.spec.ts`, `apps/desktop/tests/core/cross-project-thread-messages.spec.ts`, `apps/desktop/tests/core/turn-gate.spec.ts` and `apps/desktop/tests/unit/turn-gate.spec.ts`, then `openspec validate start-thread-tool --strict` and `pnpm check`, and verify they all pass.
 
 Refuted: none.
+
+## Review fix round 3
+
+Reviewer finding at 35ae0014. No scenario changes.
+
+- [x] RF3.1 (finding 1, rule 5: `apps/desktop/tests/AGENTS.md` says "Do not race product calls against wall-clock deadlines". The test "a thread message sent before the start_thread prompt is delivered comes after it" releases the hold after a 3-second race, so a slow broken app passes. The reviewer showed it with a 5-second delay.) Main now reports when a send waits on a thread's starting prompt. The test waits for one of two events, with no clock: main reports the second send waiting on the hold, or the second send's tool call settles, which means it was delivered. A broken app that skips the hold settles the call, so the test fails with a clear message instead of hanging or passing.
+  - In `apps/desktop/electron/application/app-store.ts`, add `private readonly startingPromptWaits = new Map<string, number>();` next to `startingPrompts`. Add a private method `private async waitForStartingPrompt(sessionRef: SessionRef): Promise<void>`. It reads `const held = this.startingPrompts.get(sessionKey(sessionRef))` and returns when there is none. Otherwise it increments `startingPromptWaits` for that key, then `await held`. The count never goes down; it counts the sends that waited. Add `startingPromptWaitsForTest(sessionRef: SessionRef): number`, returning the count or 0.
+  - In `OrchestrationOwnerHost` (`apps/desktop/electron/orchestration/app-store-orchestration.ts`), replace `startingPrompt(sessionRef): Promise<void> | undefined` with `waitForStartingPrompt(sessionRef: SessionRef): Promise<void>`. In `app-store.ts`, wire it to `(sessionRef) => this.waitForStartingPrompt(sessionRef)`. In `sendMessageToThreadToolResult`, change `if (!options.startingPrompt) await store.startingPrompt(target.sessionRef);` to `if (!options.startingPrompt) await store.waitForStartingPrompt(target.sessionRef);`. Leave the composer host and `submitComposerToSession` as they are.
+  - In `apps/desktop/electron/main.ts`, add `startingPromptWaits: (sessionRef: SessionRef) => store.startingPromptWaitsForTest(sessionRef)` to `__PI_APP_TEST_HOOKS`, next to `holdStartThreadPrompts`.
+  - In `apps/desktop/tests/core/start-thread-tool.spec.ts`, test "a thread message sent before the start_thread prompt is delivered comes after it", replace the `await Promise.race([...])` block with:
+    1. `let fyiSettled = false; void fyi.then(() => { fyiSettled = true; }, () => { fyiSettled = true; });`
+    2. `await expect.poll(async () => fyiSettled || (await <evaluate the startingPromptWaits hook with { workspaceId: found.workspace.id, sessionId: found.session.id }>) > 0, { timeout: 60_000 }).toBe(true);`
+    3. `expect(fyiSettled, "the thread message was delivered while the starting prompt was held").toBe(false);`
+
+    Then release with `releaseStartThreadPrompts` and keep the rest of the test as it is. Call the hook with `s.harness.electronApp.evaluate`, as `promptHooks` does.
+  - Prove the check, in two scratch edits, each reverted afterwards:
+    1. Delete the `waitForStartingPrompt` line in `sendMessageToThreadToolResult`. Run the scenario's test. It fails with "the thread message was delivered while the starting prompt was held".
+    2. Restore that line, and add `await new Promise((resolve) => setTimeout(resolve, 5_000));` in `sendMessageToThreadToolResult` right before it (the reviewer's slow path). Run the test again. It passes: the poll waits for the send to reach the hold. Then also delete the `waitForStartingPrompt` line. The test fails with the same message.
+  - Run every test in `apps/desktop/tests/core/start-thread-tool.spec.ts` and `apps/desktop/tests/core/same-project-thread-messages.spec.ts`, then `pnpm check`, and verify they all pass.
+
+- [x] RF3.2 (same finding, rule 5, for the composer test; the user chose to fix it in this round) The test "a user message sent before the start_thread prompt is delivered comes after it" releases the hold once the composer is empty. That does not prove the submit reached main's hold, so a broken app can pass on a fast runtime. Do RF3.1 first.
+  - In `apps/desktop/electron/conversation/app-store-composer.ts`, replace `startingPrompt(sessionRef: SessionRef): Promise<void> | undefined;` in the `ComposerStore` interface with `waitForStartingPrompt(sessionRef: SessionRef): Promise<void>;`, keeping its comment. In `submitComposerToSession`, change the line to `if (options.userSubmit === true) await store.waitForStartingPrompt(sessionRef);`. In `app-store.ts`, wire the composer host to `(sessionRef) => this.waitForStartingPrompt(sessionRef)`, the same method as RF3.1. Rename `startingPrompt` to `waitForStartingPrompt` in every unit test store that stubs it (`grep -rn startingPrompt apps/desktop/tests`); there it returns `Promise.resolve()`.
+  - In the test, replace the step that waits for the empty composer and then releases with:
+    1. `await expect.poll(async () => (await <evaluate the startingPromptWaits hook with the new session's ref>) > 0 || s.server.requests.some((r) => r.sessionId === <new session id> && r.messages.some((m) => m.content.includes("User's early message"))), { timeout: 60_000 }).toBe(true);`
+    2. `expect(s.server.requests.some((r) => r.sessionId === <new session id> && r.messages.some((m) => m.content.includes("User's early message"))), "the user's message reached the model while the starting prompt was held").toBe(false);`
+
+    Then release with `releaseStartThreadPrompts` and keep the rest of the test. A broken app that skips the wait sends the user's message as the new thread's first turn, so a request with it arrives and the test fails with that message. It does not hang.
+  - Prove the check in two scratch edits, each reverted afterwards:
+    1. Delete the `waitForStartingPrompt` line in `submitComposerToSession`. Run the test. It fails with "the user's message reached the model while the starting prompt was held".
+    2. Restore the line and add `await new Promise((resolve) => setTimeout(resolve, 5_000));` right before it. Run the test. It passes. Then also delete the `waitForStartingPrompt` line. It fails with the same message.
+  - Rerun every test in `apps/desktop/tests/core/start-thread-tool.spec.ts`, the unit tests whose stores changed, and `pnpm check`, and verify they all pass.
+
+Refuted: none.

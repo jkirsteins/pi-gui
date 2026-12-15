@@ -1406,6 +1406,8 @@ app
             releaseSessionEvents = store.holdSessionEventsForTest();
           },
           releaseSessionEvents: () => releaseSessionEvents?.(),
+          startingPromptWaits: (sessionRef: SessionRef) =>
+            store.startingPromptWaitsForTest(sessionRef),
           holdStartThreadPrompts: () => store.holdStartThreadPromptsForTest(),
           releaseStartThreadPrompts: () => store.releaseStartThreadPromptsForTest(),
           holdScheduledUiStateSaves: () => store.holdScheduledUiStateSavesForTest(),

@@ -50,7 +50,7 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     hasPendingQuestion: () => false,
     getQueuedComposerMessages: () => [],
     passTurnGate: () => Promise.resolve(),
-    startingPrompt: () => undefined,
+    waitForStartingPrompt: () => Promise.resolve(),
     releaseTurn: () => undefined,
     noteQueuedTurn: () => undefined,
     getQueuedComposerEditState: () => undefined,

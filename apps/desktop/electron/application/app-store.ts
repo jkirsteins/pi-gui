@@ -694,7 +694,7 @@ export class DesktopAppStore {
         if (held) onHeld?.();
         return ready;
       },
-      startingPrompt: (sessionRef) => this.startingPrompts.get(sessionKey(sessionRef)),
+      waitForStartingPrompt: (sessionRef) => this.waitForStartingPrompt(sessionRef),
       releaseTurn: (sessionRef) => this.turnGate.release(sessionKey(sessionRef)),
       noteQueuedTurn: (messageId, starter) => this.turnGate.noteQueued(messageId, starter),
       describeSession: (sessionRef) => {
@@ -908,7 +908,7 @@ export class DesktopAppStore {
           throw error;
         }
       },
-      startingPrompt: (sessionRef) => this.startingPrompts.get(sessionKey(sessionRef)),
+      waitForStartingPrompt: (sessionRef) => this.waitForStartingPrompt(sessionRef),
       startThreadPromptGate: () => this.startThreadPromptHold?.promise ?? Promise.resolve(),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
@@ -5680,6 +5680,8 @@ export class DesktopAppStore {
   /** Test mode: handling of every session event waits for this. */
   private sessionEventHold: Promise<void> = Promise.resolve();
   private readonly startingPrompts = new Map<string, Promise<void>>();
+  /** How many sends waited on each thread's starting prompt; it never goes down. */
+  private readonly startingPromptWaits = new Map<string, number>();
   private startThreadPromptHold:
     { readonly promise: Promise<void>; readonly release: () => void } | undefined;
 
@@ -5704,6 +5706,18 @@ export class DesktopAppStore {
 
   pendingAutoTitleCountForTest(): number {
     return this.sessionState.pendingAutoTitleBySession.size;
+  }
+
+  private async waitForStartingPrompt(sessionRef: SessionRef): Promise<void> {
+    const key = sessionKey(sessionRef);
+    const held = this.startingPrompts.get(key);
+    if (!held) return;
+    this.startingPromptWaits.set(key, (this.startingPromptWaits.get(key) ?? 0) + 1);
+    await held;
+  }
+
+  startingPromptWaitsForTest(sessionRef: SessionRef): number {
+    return this.startingPromptWaits.get(sessionKey(sessionRef)) ?? 0;
   }
 
   /** Test mode: holds the prompts of threads that start_thread starts until they are released. */

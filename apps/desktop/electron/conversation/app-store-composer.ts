@@ -155,7 +155,7 @@ interface ConversationOwnerHost {
   /** A granted start that did not start a turn. */
   releaseTurn(sessionRef: SessionRef): void;
   /** Set while a thread that start_thread started waits for its prompt; the user's sends wait for it. */
-  startingPrompt(sessionRef: SessionRef): Promise<void> | undefined;
+  waitForStartingPrompt(sessionRef: SessionRef): Promise<void>;
   /** Tells the gate who queued a message, for when the driver asks about it. */
   noteQueuedTurn(messageId: string, starter: "user" | "agent" | "schedule"): void;
 }
@@ -633,7 +633,7 @@ async function submitComposerToSession(
     }
   }
 
-  if (options.userSubmit === true) await store.startingPrompt(sessionRef);
+  if (options.userSubmit === true) await store.waitForStartingPrompt(sessionRef);
   const selectedSession = store.sessionFromState(sessionRef);
   // Only the user's own submit brings an archived thread back. The driver refuses the rest too,
   // for an archive that lands after this check.

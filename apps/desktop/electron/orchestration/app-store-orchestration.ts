@@ -145,7 +145,7 @@ interface OrchestrationOwnerHost {
   /** Test mode: resolves when held start_thread prompts may be delivered. */
   startThreadPromptGate(): Promise<void>;
   /** Set while a thread that start_thread started waits for its prompt. */
-  startingPrompt(sessionRef: SessionRef): Promise<void> | undefined;
+  waitForStartingPrompt(sessionRef: SessionRef): Promise<void>;
   isBuiltinExtensionEnabled(name: string): boolean;
   getQueuedComposerMessages(
     sessionRef: SessionRef,
@@ -1113,7 +1113,7 @@ async function sendMessageToThreadToolResult(
     return sendMessageToThreadErrorResult(input.threadId, input.message, SHELL_FROM_AGENT_ERROR);
   }
   // A message from another thread waits for a starting prompt, which the prompt itself skips.
-  if (!options.startingPrompt) await store.startingPrompt(target.sessionRef);
+  if (!options.startingPrompt) await store.waitForStartingPrompt(target.sessionRef);
 
   const workspaces = store.orchestrationState().workspaces;
   const senderProject = projectOf(workspaces, parentRef.workspaceId);
