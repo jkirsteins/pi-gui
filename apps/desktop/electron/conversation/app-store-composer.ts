@@ -165,6 +165,8 @@ interface ConversationOwnerHost {
   ): Promise<void>;
   /** A granted start that did not start a turn. */
   releaseTurn(sessionRef: SessionRef): void;
+  /** True once, when the thread's run was cut off by its process being lost. */
+  consumeInterruptedRun(sessionRef: SessionRef): boolean;
   /** Tells the gate who queued a message, for when the driver asks about it. */
   noteQueuedTurn(messageId: string, starter: "user" | "agent" | "schedule"): void;
 }
@@ -250,7 +252,6 @@ export interface ConversationOwner {
     text: string,
     options?: {
       readonly rollbackOnError?: boolean;
-      readonly deliverAs?: "steer" | "followUp";
       /** Queue the message even when the thread is idle; it then starts it. */
       readonly alwaysQueue?: boolean;
       /** Set when another thread sent the text; it is then delivered as a thread message. */
@@ -660,6 +661,7 @@ async function submitComposerToSession(
     }
   }
 
+  store.consumeInterruptedRun(sessionRef);
   const selectedSession = store.sessionFromState(sessionRef);
   // Only the user's own submit brings an archived thread back. The driver refuses the rest too,
   // for an archive that lands after this check.
@@ -686,6 +688,8 @@ async function submitComposerToSession(
   }
   const editingState = keepsComposer ? undefined : store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
+  let sentAsPrompt = false;
+  let draftCleared = false;
   try {
     if (resolvedRuntimeSlashCommand) {
       const learnedCompatibility = store.getLearnedRuntimeCommandCompatibility(
@@ -748,6 +752,7 @@ async function submitComposerToSession(
 
         if (!keepsComposer) {
           store.conversationState.composerDraftsBySession.delete(key);
+          draftCleared = true;
           if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
           store.setQueuedComposerEditState(sessionRef, undefined);
         }
@@ -799,7 +804,11 @@ async function submitComposerToSession(
       await sendExtensionCommand(store, sessionRef, text);
     } else {
       try {
+        sentAsPrompt = true;
         await sendMessageToSession(store, sessionRef, text, attachments, {
+          onDraftCleared: () => {
+            draftCleared = true;
+          },
           restoresArchived,
           keepsComposer,
           literal: cardText !== undefined,
@@ -812,6 +821,7 @@ async function submitComposerToSession(
           !resolvedRuntimeSlashCommand &&
           isSessionBusyError(error)
         ) {
+          sentAsPrompt = false;
           return await queueForRunningTurn();
         }
         throw error;
@@ -832,13 +842,24 @@ async function submitComposerToSession(
     if (resolvedRuntimeSlashCommand) {
       store.finishRuntimeCommandExecution(sessionRef);
     }
+    // The message was taken and its run was cut off with the process. The crash handler already
+    // moved the queue into the composer, so handing the sent text back would replace that draft.
+    // Card text still throws, so its card stays open.
+    if (sentAsPrompt && store.consumeInterruptedRun(sessionRef) && !cardText) return store.emit();
     if (keepsComposer) {
       // The composer was never touched, so there is nothing to hand back.
     } else if (resolvedRuntimeSlashCommand?.source === "extension") {
       // The command path cleared the shown draft before sending, so hand the text back there too.
       store.setComposerDraftForSession(sessionRef, textInput, "command");
     } else if (textInput) {
-      store.conversationState.composerDraftsBySession.set(key, textInput);
+      // The draft can already hold queued messages that a lost process handed back.
+      const current = draftCleared
+        ? (store.conversationState.composerDraftsBySession.get(key) ?? "")
+        : "";
+      store.conversationState.composerDraftsBySession.set(
+        key,
+        current.trim() === "" ? textInput : `${current}\n\n${textInput}`,
+      );
     }
     if (!keepsComposer && attachments.length > 0) {
       store.conversationState.composerAttachmentsBySession.set(
@@ -1065,7 +1086,6 @@ async function deliverBackgroundInstruction(
   text: string,
   options: {
     readonly rollbackOnError?: boolean;
-    readonly deliverAs?: "steer" | "followUp";
     readonly alwaysQueue?: boolean;
     readonly threadMessage?: ThreadMessageDetails;
     readonly startedBy?: "agent" | "schedule";
@@ -1106,7 +1126,7 @@ async function deliverBackgroundInstruction(
       const nextMessage = buildQueuedComposerMessage({
         text: instruction,
         attachments: [],
-        mode: options.deliverAs ?? "followUp",
+        mode: options.threadMessage ? "steer" : "followUp",
         ...(options.threadMessage ? { threadMessage: options.threadMessage } : {}),
       });
       const nextQueuedMessages = [...store.getQueuedComposerMessages(sessionRef), nextMessage];
@@ -1182,6 +1202,8 @@ async function sendMessageToSession(
     readonly rollbackOptimisticMessageOnError?: boolean;
     /** Set only for the user's own composer submit. */
     readonly restoresArchived?: boolean;
+    /** Called when the draft was taken out of the composer for this send. */
+    readonly onDraftCleared?: () => void;
     /** The text is not from the composer, so its draft and attachments stay. */
     readonly keepsComposer?: boolean;
     /** The text is never run as a shell or extension command. */
@@ -1213,7 +1235,10 @@ async function sendMessageToSession(
       );
   if (!shell) store.publishSelectedTranscriptFor(sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
-  if (options.keepsComposer !== true) store.conversationState.composerDraftsBySession.delete(key);
+  if (options.keepsComposer !== true) {
+    store.conversationState.composerDraftsBySession.delete(key);
+    options.onDraftCleared?.();
+  }
   if (options.keepsComposer === true) {
     // The composer's attachments stay where they are.
   } else if (!shell) {

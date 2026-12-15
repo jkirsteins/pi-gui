@@ -28,6 +28,7 @@ import { McpCardItem, type RunMcpCardAction } from "./mcp-card";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { ShellCard } from "./shell-card";
 import { MessageMarkdown } from "./message-markdown";
+import { senderThreadId } from "../../../contracts/thread-message";
 import { ThreadMessageRow } from "./thread-message-row";
 import { stringifyToolValue, toolOutputImages } from "./tool-output-images";
 import { TurnChangesCard, type OpenTurnChange } from "./turn-changes-card";
@@ -125,9 +126,7 @@ export function TimelineItem({
           text={item.text}
           expanded={expandedThreadMessageIds?.has(item.id) ?? false}
           onToggle={() => onToggleThreadMessage?.(item.id)}
-          canOpenThread={
-            openableThreadIds?.has(`${sender.senderWorkspaceId}:${sender.senderSessionId}`) ?? false
-          }
+          canOpenThread={openableThreadIds?.has(senderThreadId(sender) ?? "") ?? false}
           onOpenThread={onOpenThread}
         />
       );

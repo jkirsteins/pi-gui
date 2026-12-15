@@ -1,9 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { buildChildCompletionNotice } from "../../electron/orchestration/child-completion-notice";
+import { readThreadMessageDetails } from "@pi-gui/session-driver";
 import {
   formatThreadMessage,
   parseThreadMessage,
+  senderThreadId,
   summarizeThreadMessage,
+  threadMessageBody,
 } from "../../contracts/thread-message";
 
 test("reads back the project and thread a cross-project message came from", () => {
@@ -76,4 +79,38 @@ test("the row summary names the sender and the first line", () => {
     sender: "From thread Worker 2",
     preview: "Run ended: failed",
   });
+});
+
+test("a message pi-gui sent names the app as its sender", () => {
+  const question = {
+    id: "m1",
+    kind: "message" as const,
+    appSender: { kind: "workflow" as const, parentTask: "TASK-360", subtask: "TASK-360.3" },
+    senderWorkspaceId: "w1",
+    senderSessionId: "lead1",
+  };
+  const brief = {
+    id: "m2",
+    kind: "message" as const,
+    appSender: { kind: "workflow" as const, parentTask: "TASK-360" },
+    senderWorkspaceId: "w1",
+    senderSessionId: "flow1",
+  };
+  const notice = { id: "m3", kind: "message" as const, appSender: { kind: "pi-gui" as const } };
+  const text = "Question: Which DB?\nQuestion id: q1";
+
+  expect(summarizeThreadMessage(question, text)).toEqual({
+    sender: "From epic workflow TASK-360, subtask TASK-360.3",
+    preview: "Question: Which DB?",
+  });
+  expect(threadMessageBody(question, text)).toContain("Question id: q1");
+  expect(summarizeThreadMessage(brief, "Brief").sender).toBe("From epic workflow TASK-360");
+  expect(summarizeThreadMessage(notice, "Notice").sender).toBe("From pi-gui");
+  expect(senderThreadId(question)).toBe("w1:lead1");
+  expect(senderThreadId(brief)).toBe("w1:flow1");
+  expect(senderThreadId(notice)).toBeUndefined();
+
+  for (const details of [question, brief, notice]) {
+    expect(readThreadMessageDetails(details)).toEqual(details);
+  }
 });
