@@ -81,7 +81,9 @@ export class RemoteBridgeOwner {
     if (enabled && this.child && this.runningRelayUrl !== relayUrl) {
       this.endChild();
       this.options.setStatus("connecting");
-      this.start().catch((error: unknown) => this.options.log?.("[remote-bridge] start", error));
+      if (!this.starting && !this.child) {
+        this.start().catch((error: unknown) => this.options.log?.("[remote-bridge] start", error));
+      }
     } else if (enabled && !this.child && !this.starting && !this.stopped) {
       this.start().catch((error: unknown) => this.options.log?.("[remote-bridge] start", error));
     } else if (!enabled) {
@@ -248,9 +250,9 @@ export class RemoteBridgeOwner {
   private onExit(child: BridgeProcess): void {
     if (child !== this.child) return;
     this.child = undefined;
+    this.stopped = true;
     this.clearPhones();
     this.rejectPairings();
-    this.stopped = true;
     this.options.setStatus("stopped");
   }
 

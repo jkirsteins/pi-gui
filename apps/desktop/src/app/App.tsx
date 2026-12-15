@@ -926,6 +926,10 @@ export default function App() {
       />
     ) : null;
 
+  const phoneConfirmDialog = snapshot.phoneAccess?.awaiting ? (
+    <PhoneConfirmDialog api={api} phoneAccess={snapshot.phoneAccess} />
+  ) : null;
+
   if (secondarySurfaceView) {
     return (
       <>
@@ -947,6 +951,7 @@ export default function App() {
           onSelectView={switchView}
           onTrySkill={handleTrySkill}
         />
+        {phoneConfirmDialog}
         <WindowActionErrorAlert />
         {commandPalette}
       </>
@@ -1413,9 +1418,7 @@ export default function App() {
       {threadSwitcher.state?.overlayVisible ? (
         <ThreadSwitcher state={threadSwitcher.state} onChoose={threadSwitcher.choose} />
       ) : null}
-      {snapshot.phoneAccess?.awaiting ? (
-        <PhoneConfirmDialog api={api} phoneAccess={snapshot.phoneAccess} />
-      ) : null}
+      {phoneConfirmDialog}
       <WindowActionErrorAlert />
       {commandPalette}
     </div>
