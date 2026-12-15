@@ -415,6 +415,47 @@ test.describe("lag probe in the app", () => {
     });
   });
 
+  test("a slow hover is recorded once", async () => {
+    await withProbe(async ({ window, records }) => {
+      await window.evaluate(() => {
+        const target = document.createElement("div");
+        target.dataset.testid = "lag-hover-target";
+        target.style.cssText =
+          "position:fixed;left:300px;top:300px;width:120px;height:80px;z-index:99999";
+        target.addEventListener("pointerover", () => {
+          const end = performance.now() + 300;
+          while (performance.now() < end) {
+            // busy-wait
+          }
+        });
+        document.body.append(target);
+      });
+      await window.mouse.move(100, 100);
+      await window.mouse.move(360, 340);
+      const hovers = async () =>
+        ofType(await records(), "interaction").filter(
+          (record) => record.name === "pointerover" && record.target === "lag-hover-target",
+        );
+      await expect.poll(async () => (await hovers()).length).toBeGreaterThan(0);
+      const found = await hovers();
+      expect(found).toHaveLength(1);
+      expect(found[0]?.processing).toBeGreaterThanOrEqual(300);
+      expect(found[0]?.duration).toBeGreaterThanOrEqual(250);
+      const others = ofType(await records(), "interaction").filter((record) =>
+        [
+          "pointerenter",
+          "pointerleave",
+          "pointerout",
+          "mouseover",
+          "mouseout",
+          "mouseenter",
+          "mouseleave",
+        ].includes(record.name),
+      );
+      expect(others).toEqual([]);
+    });
+  });
+
   test("load samples are recorded", async () => {
     await withProbe(async ({ records }) => {
       await expect.poll(async () => ofType(await records(), "load").length).toBeGreaterThan(0);

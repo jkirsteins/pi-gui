@@ -74,3 +74,9 @@ Renderer: 2 blocks, 240 ms blocked in total
 | --- | --- | --- | --- | --- | --- |
 | click on sidebar-toggle | 1 | 130 | 130 | 20 | 100 |
 | keydown on composer | 1 | 180 | 180 | 40 | 130 |
+
+## Typing and hover
+
+| Run | Slow key presses | Key median ms | Slow hovers | Hover median ms |
+| --- | --- | --- | --- | --- |
+| session.jsonl | 1 | 180 | 0 | - |
