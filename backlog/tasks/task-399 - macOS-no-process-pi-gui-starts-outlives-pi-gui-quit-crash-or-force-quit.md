@@ -1,9 +1,10 @@
 ---
 id: TASK-399
 title: 'macOS: no process pi-gui starts outlives pi-gui (quit, crash or force-quit)'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T17:37:23Z'
+updated_date: '2026-12-15T17:37:37Z'
 labels:
   - desktop
   - runtime
@@ -35,3 +36,9 @@ Related tasks: TASK-285 (orphaned script runs after a hard kill; its first point
 - [ ] #3 Apps pi-gui hands off on purpose, such as Open in editor, keep running after quit
 - [ ] #4 pi-gui started from a terminal never kills the terminal or processes it did not start
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: contain-child-processes
+<!-- SECTION:NOTES:END -->
