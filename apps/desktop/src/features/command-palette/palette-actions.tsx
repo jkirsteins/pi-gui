@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { formatShortcut } from "../../../contracts/ipc";
 import type { BuiltinToolKind } from "../../../contracts/workbench";
-import type { ThreadAction } from "../threads/thread-actions";
+import type { ThreadMenuAction } from "../threads/thread-actions";
 import { BUILTIN_TOOL_ENTRIES } from "../workbench/builtin-tools";
 import type { SettingsSection } from "../settings/settings-view";
 import { sectionTitle } from "../settings/settings-sections";
@@ -49,7 +49,7 @@ export interface PaletteActionContext {
   /** A thread is open in the main pane, with the actions its menus show. */
   readonly thread?: {
     readonly canSwitchModel: boolean;
-    readonly actions: readonly ThreadAction[];
+    readonly actions: readonly ThreadMenuAction[];
   };
   readonly canToggleSidebar: boolean;
   readonly newThread: () => void;

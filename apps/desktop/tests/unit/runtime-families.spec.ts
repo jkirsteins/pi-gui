@@ -46,11 +46,11 @@ class FakeClock implements RouterClock {
   }
 }
 
-type Message = { kind: string; [key: string]: unknown };
+type FamilyMessage = { kind: string; [key: string]: unknown };
 
 class FakeProcess implements RuntimeProcessHandle {
   readonly requests: { id: number; method: string; params: unknown[] }[] = [];
-  readonly messages: Message[] = [];
+  readonly messages: FamilyMessage[] = [];
   readonly killed: string[] = [];
   answerPings = true;
   answerShutdown = true;
@@ -110,7 +110,7 @@ class FakeProcess implements RuntimeProcessHandle {
   }
 
   postMessage(raw: unknown): void {
-    const message = raw as Message & {
+    const message = raw as FamilyMessage & {
       id?: number;
       method?: string;
       params?: unknown[];

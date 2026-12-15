@@ -1,13 +1,18 @@
 //! A test phone for the desktop bridge. It pairs or reconnects through a relay over plain `ws://`,
 //! sends `subscribe` and waits for an encrypted `state_snapshot`.
 //!
-//! test_phone --payload <PIR:...> --key <64 hex chars> --phone-id <22 chars> [--pair] [--timeout-ms <ms>] [--hold-ms <ms>]
+//! test_phone --payload <PIR:...> --key <64 hex chars> --phone-id <22 chars> [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive]
+//!
+//! With `--interactive` it does not subscribe by itself. It prints `PHONE_READY` once the session
+//! is open, sends each stdin line (the JSON of one message), prints `PHONE_MSG <json>` for each
+//! message it decrypts, and ends when stdin closes or the timeout passes.
 
 use pi_remote_protocol::{
     Initiator, Message, PairingPayload, SUPPORTED_VERSIONS, Session, StaticKeypair, initiate,
 };
-use std::io::Read;
+use std::io::{BufRead, Read, Write};
 use std::net::TcpStream;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Error as WsError, Message as Frame};
@@ -41,6 +46,7 @@ enum State {
     WaitingForDesktop,
     AwaitingReply(Box<Initiator>),
     AwaitingSnapshot(Session),
+    Interactive(Session),
 }
 
 fn main() {
@@ -50,6 +56,7 @@ fn main() {
     let mut pair = false;
     let mut timeout_ms = 30_000u64;
     let mut hold_ms = 0u64;
+    let mut interactive = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = || {
@@ -61,6 +68,7 @@ fn main() {
             "--key" => key = Some(value()),
             "--phone-id" => phone_id = Some(value()),
             "--pair" => pair = true,
+            "--interactive" => interactive = true,
             "--timeout-ms" => {
                 timeout_ms = value()
                     .parse()
@@ -99,9 +107,28 @@ fn main() {
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     let mut next_ping = Instant::now();
     let mut state = State::WaitingForDesktop;
+    let lines = interactive.then(stdin_lines);
     loop {
         if Instant::now() > deadline {
             fail("timeout");
+        }
+        if let (Some(lines), State::Interactive(session)) = (&lines, &mut state) {
+            loop {
+                match lines.try_recv() {
+                    Ok(line) => {
+                        let message = serde_json::from_str::<Message>(&line)
+                            .unwrap_or_else(|e| fail(&format!("stdin: {e}")));
+                        let frame = session
+                            .encrypt(&message)
+                            .unwrap_or_else(|e| fail(&format!("encrypt: {e:?}")));
+                        socket
+                            .send(Frame::binary(frame))
+                            .unwrap_or_else(|e| fail(&format!("send: {e}")));
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => return,
+                }
+            }
         }
         if Instant::now() >= next_ping {
             socket
@@ -153,6 +180,12 @@ fn main() {
                     let mut session = initiator
                         .finish(&bytes)
                         .unwrap_or_else(|e| fail(&format!("handshake: {e:?}")));
+                    if interactive {
+                        println!("PHONE_READY");
+                        std::io::stdout().flush().ok();
+                        state = State::Interactive(session);
+                        continue;
+                    }
                     let subscribe = session
                         .encrypt(&Message::Subscribe { thread: None })
                         .unwrap_or_else(|e| fail(&format!("encrypt: {e:?}")));
@@ -177,6 +210,19 @@ fn main() {
                     }
                     state = State::AwaitingSnapshot(session);
                 }
+                State::Interactive(mut session) => {
+                    match session.decrypt(&bytes) {
+                        Ok(message) => {
+                            println!(
+                                "PHONE_MSG {}",
+                                serde_json::to_string(&message).expect("a message serializes")
+                            );
+                            std::io::stdout().flush().ok();
+                        }
+                        Err(e) => fail(&format!("decrypt: {e:?}")),
+                    }
+                    state = State::Interactive(session);
+                }
                 State::WaitingForDesktop => {}
             },
             Frame::Close(frame) => fail(&format!("relay closed the socket: {frame:?}")),
@@ -200,4 +246,17 @@ fn hold_open(socket: &mut tungstenite::WebSocket<MaybeTlsStream<TcpStream>>, hol
             return;
         }
     }
+}
+
+/// Reads stdin on its own thread; the channel closes when stdin does.
+fn stdin_lines() -> Receiver<String> {
+    let (sender, receiver) = channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            if !line.trim().is_empty() && sender.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    receiver
 }

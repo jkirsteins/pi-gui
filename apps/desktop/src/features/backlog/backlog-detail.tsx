@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { BacklogTaskDetail, BacklogTaskSummary } from "../../../contracts/backlog";
 import { formatRelativeTime } from "../../lib/string-utils";
 import { BacklogMarkdown } from "./backlog-markdown";
-import { splitStageTitle } from "../threads/stage-title";
+import { splitStageTitle } from "../../../contracts/stage-title";
 import { StageBadge } from "../threads/sidebar";
 import { CloseIcon } from "../../ui/icons";
 import type { BacklogDetailState, BacklogProblem } from "./use-backlog-data";

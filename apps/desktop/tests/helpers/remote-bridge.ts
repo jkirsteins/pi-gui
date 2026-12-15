@@ -6,6 +6,7 @@ import { delimiter, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { expect, type Page } from "@playwright/test";
+import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { PhoneAccessStatus } from "../../contracts/desktop-state";
 import type { DesktopHarness } from "./electron-app";
 
@@ -305,4 +306,123 @@ export async function runTestPhone(
   options: Parameters<typeof startTestPhone>[0],
 ): Promise<TestPhoneRun> {
   return (await startTestPhone(options)).done;
+}
+
+export interface InteractivePhone {
+  send(message: Message): void;
+  /** The first message not yet taken that matches; rejects after `timeoutMs` (default 30000). */
+  next(match: (message: Message) => boolean, timeoutMs?: number): Promise<Message>;
+  /** Every message received so far, taken or not. */
+  readonly received: readonly Message[];
+  close(): Promise<void>;
+}
+
+/** Starts the Rust test phone in interactive mode; resolves once its session is open. */
+export async function startInteractivePhone(options: {
+  payload: string;
+  identity: TestPhoneIdentity;
+  pair: boolean;
+}): Promise<InteractivePhone> {
+  await buildTestPhone();
+  const args = [
+    "--payload",
+    options.payload,
+    "--key",
+    options.identity.keyHex,
+    "--phone-id",
+    options.identity.phoneId,
+    "--timeout-ms",
+    "600000",
+    "--interactive",
+  ];
+  if (options.pair) args.push("--pair");
+  const child = spawn(testPhonePath, args, { stdio: ["pipe", "pipe", "pipe"] });
+  const received: Message[] = [];
+  const taken = new Set<Message>();
+  const waiting: { match: (message: Message) => boolean; resolve: (message: Message) => void }[] =
+    [];
+  let failure: string | undefined;
+  let stdout = "";
+  let stderr = "";
+  let ready: () => void = () => undefined;
+  let failed: (error: Error) => void = () => undefined;
+  const readyPromise = new Promise<void>((resolveReady, rejectReady) => {
+    ready = resolveReady;
+    failed = rejectReady;
+  });
+  const deliver = () => {
+    for (const entry of [...waiting]) {
+      const message = received.find((candidate) => !taken.has(candidate) && entry.match(candidate));
+      if (message) {
+        taken.add(message);
+        waiting.splice(waiting.indexOf(entry), 1);
+        entry.resolve(message);
+      }
+    }
+  };
+  child.stdout.on("data", (chunk: Buffer) => {
+    stdout += chunk.toString();
+    const lines = stdout.split("\n");
+    stdout = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line === "PHONE_READY") ready();
+      else if (line.startsWith("PHONE_FAIL")) {
+        failure = line;
+        failed(new Error(line));
+      } else if (line.startsWith("PHONE_MSG ")) {
+        received.push(JSON.parse(line.slice("PHONE_MSG ".length)) as Message);
+        deliver();
+      }
+    }
+  });
+  child.stderr.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+  child.once("exit", (code) => {
+    failure ??= `the test phone exited with ${code}: ${stderr}`;
+    failed(new Error(failure));
+  });
+  await readyPromise;
+  return {
+    received,
+    send: (message) => {
+      child.stdin.write(`${JSON.stringify(message)}\n`);
+    },
+    next: (match, timeoutMs = 30_000) =>
+      new Promise<Message>((resolveNext, rejectNext) => {
+        const found = received.find((candidate) => !taken.has(candidate) && match(candidate));
+        if (found) {
+          taken.add(found);
+          resolveNext(found);
+          return;
+        }
+        const entry = {
+          match,
+          resolve: (message: Message) => {
+            clearTimeout(timer);
+            resolveNext(message);
+          },
+        };
+        const timer = setTimeout(() => {
+          waiting.splice(waiting.indexOf(entry), 1);
+          rejectNext(
+            new Error(
+              `No matching message within ${timeoutMs} ms. Received: ${received
+                .map((message) => message.type)
+                .join(", ")}${failure ? `. ${failure}` : ""}`,
+            ),
+          );
+        }, timeoutMs);
+        waiting.push(entry);
+      }),
+    close: async () => {
+      child.stdin.end();
+      if (child.exitCode === null) {
+        await new Promise<void>((resolveExit) => {
+          child.once("exit", () => resolveExit());
+          setTimeout(() => child.kill(), 2000);
+        });
+      }
+    },
+  };
 }

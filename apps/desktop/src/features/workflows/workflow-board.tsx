@@ -30,7 +30,7 @@ import {
   useActiveActionKeys,
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
-import { workflowCounts, workflowNodeKind, type WorkflowNodeKind } from "./workflow-progress";
+import { workflowCounts, workflowNodeKind, type WorkflowNodeKind } from "../../../contracts/workflow-progress";
 import { MessageMarkdown } from "../conversation/message-markdown";
 
 interface LeadRef {

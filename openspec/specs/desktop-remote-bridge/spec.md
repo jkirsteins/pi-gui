@@ -99,7 +99,7 @@ Main SHALL save the switch with the ui-state. It SHALL make the desktop identity
 
 ### Requirement: A phone gets an encrypted answer from main through the relay
 
-Main SHALL receive each message the bridge decrypts from the phone, and SHALL reach the phone only through the bridge. Until the remote API exists, main SHALL answer each `subscribe` with `{"type":"state_snapshot","content":{"seq":1,"projects":[],"threads":[]}}`.
+Main SHALL receive each message the bridge decrypts from the phone, and SHALL reach the phone only through the bridge. Main SHALL answer each `subscribe` through the phone view of the `desktop-remote-api` capability, so a profile with no threads gets `{"type":"state_snapshot","content":{"seq":1,"projects":[],"threads":[]}}` as the first answer of each phone connection.
 
 #### Scenario: A Rust test phone pairs and gets an encrypted answer
 
