@@ -815,3 +815,50 @@ fn a_revoked_phone_is_cut_off_and_refused() {
     assert!(saved.registry.is_revoked(&c.public));
     assert!(!saved.registry.is_revoked(&d.public));
 }
+
+#[test]
+fn the_relay_stays_unreachable_until_ready() {
+    fn statuses(outputs: &[BridgeOutput]) -> Vec<RelayStatus> {
+        outputs
+            .iter()
+            .filter_map(|o| match o {
+                BridgeOutput::Status { status } => Some(*status),
+                _ => None,
+            })
+            .collect()
+    }
+    let mut rig = Rig::new("wss://relay.test", None);
+    let out = rig.feed(BridgeInput::Start);
+    assert_eq!(statuses(&out), vec![RelayStatus::Connecting]);
+
+    rig.queue_random(&0u32.to_le_bytes());
+    let out = rig.closed(1);
+    assert_eq!(statuses(&out), vec![]);
+    let (retry, _) = timer_of(&out);
+    let out = rig.timer(retry);
+    assert_eq!(connect_of(&out).0, 2);
+
+    rig.queue_random(&0u32.to_le_bytes());
+    let out = rig.closed(2);
+    assert_eq!(statuses(&out), vec![RelayStatus::Unreachable]);
+
+    // A wake while waiting to retry connects at once and reports nothing new.
+    let out = rig.feed(BridgeInput::Resume);
+    assert_eq!(connect_of(&out).0, 3);
+    assert_eq!(statuses(&out), vec![]);
+    rig.queue_random(&0u32.to_le_bytes());
+    let out = rig.closed(3);
+    assert_eq!(statuses(&out), vec![]);
+    let (retry, _) = timer_of(&out);
+    let out = rig.timer(retry);
+    assert_eq!(connect_of(&out).0, 4);
+    assert_eq!(statuses(&out), vec![]);
+
+    rig.feed(BridgeInput::Opened { conn: 4 });
+    rig.text(4, r#"{"type":"challenge","nonce":"n4"}"#);
+    let out = rig.text(4, r#"{"type":"ready","phone":false}"#);
+    assert_eq!(statuses(&out), vec![RelayStatus::Connected]);
+    rig.queue_random(&0u32.to_le_bytes());
+    let out = rig.closed(4);
+    assert_eq!(statuses(&out), vec![RelayStatus::Reconnecting]);
+}
