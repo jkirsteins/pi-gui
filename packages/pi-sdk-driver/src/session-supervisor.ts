@@ -1761,7 +1761,11 @@ export class SessionSupervisor {
       (session) => {
         // The app's list can still hold messages pi has delivered; they must not go back to pi.
         forgetDeliveredQueuedMessages(record, session);
-        const next = messages.filter((message) => !record.startedQueuedMessageIds.has(message.id));
+        const next = messages.filter(
+          (message) =>
+            !record.startedQueuedMessageIds.has(message.id) &&
+            !takenThreadMessage(record, session, message),
+        );
         // An archived thread takes only what its queue already holds (an edit or removal), or a
         // message the user sends now. A copy of something Stop cleared would restart it.
         if (record.archivedAt) {
@@ -2103,6 +2107,8 @@ export class SessionSupervisor {
         continue;
       }
       record.heldThreadMessages.push(message);
+      // It is in pi's hands now: a later queue replacement must not bring it back.
+      record.startedQueuedMessageIds.add(message.id);
       await session.sendCustomMessage(threadCustomMessage(message.text, details), {
         deliverAs: "nextTurn",
       });
@@ -4804,6 +4810,20 @@ function queuedMessageFromInput(
  * holds is the last of each kind, as many as it counts; the rest count as started. Call it only
  * when pi's queue was built from the list (no rebuild in flight).
  */
+/** A thread message pi already holds for its next run, or already has in the session. */
+function takenThreadMessage(
+  record: ManagedSessionRecord,
+  session: AgentSession,
+  message: SessionQueuedMessage,
+): boolean {
+  const id = message.threadMessage?.id;
+  if (id === undefined) return false;
+  return (
+    record.heldThreadMessages.some((held) => held.threadMessage?.id === id) ||
+    sessionHasThreadMessage(session, id)
+  );
+}
+
 function forgetDeliveredQueuedMessages(
   record: ManagedSessionRecord,
   session: AgentSession,

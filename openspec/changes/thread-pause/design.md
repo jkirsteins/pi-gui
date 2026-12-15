@@ -259,3 +259,14 @@ The scenarios now also prove:
 - A Stop-held thread message is saved with the tree.
 
 Not proven: delivery of a thread message that a Stop held before the pause, in a thread with nothing else to run, within one app run. It follows jk's own rule and waits for the thread's next run. The proposal claims only that it is saved and, after a restart, waits like other thread messages.
+
+## Review fix round A1
+
+The fix plan is in `tasks.md`, section "Review fix round A1" (A1.1 to A1.5). These design decisions change with it:
+
+- Driver (jk alignment, delivery on Resume): a thread message handed to pi's nextTurn list is marked started, so a later queue replacement drops it. A replacement also drops any thread message that is held or already in the session. This closes the race for Resume and for jk's Stop path alike.
+- Saved queues (decision 2a): there is no hand-written schema any more.
+  - Thread message details decode through the shared `readThreadMessageDetails`, and the result must equal the saved object exactly.
+  - Queued messages decode through a map typed over every field of `QueuedComposerMessage`, so a new contract field fails typecheck until it is decoded. This adds jk's `sentFrom: "phone"`.
+  - Unknown fields are still rejected.
+- Contract: the crash scenario now stops C with a thread message waiting before the pause. So it checks that a Stop-held thread message survives a crash during a pause and arrives once on Resume. C is now an idle member of the tree, not a listed one. The listed-thread crash path stays checked through A.

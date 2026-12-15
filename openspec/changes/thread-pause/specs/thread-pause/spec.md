@@ -152,11 +152,12 @@ The app SHALL save the waiting messages of every thread of a pausing or paused t
 
 #### Scenario: A crash during a pause keeps the queue and Resume delivers it once
 
-- **WHEN** thread A has a child C made by `create_child_thread`, which runs in A's runtime process, C's model reply with one tool call is held, A's step runs the project extension tool `crash_on_signal`, and the user clicks "Pause" in A's header
-- **AND** C's reply is released, C shows "Paused" while A still pauses, the test runs `send_message_to_thread` from another thread B to C with "queued C 5", the user sends "queued 9" in A's composer, and the test then lets the tool abort A's runtime process
-- **THEN** A and C show "Paused", A's view shows exactly one `queued-composer-message` row, which reads "queued 9", C's view shows no `queued-composer-message` row, and neither composer holds "queued 9" or "queued C 5"
+- **WHEN** thread A has a child C made by `create_child_thread`, which runs in A's runtime process, C's model reply with one tool call is held, A's step runs the project extension tool `crash_on_signal`, and the test runs `send_message_to_thread` from another thread B to C with "held C 4", which returns the status `queued`
+- **AND** the user clicks "Stop run" in C's thread, C becomes idle, and then the user clicks "Pause" in A's header
+- **AND** C shows "Paused" while A still pauses, the test runs `send_message_to_thread` from B to C with "queued C 5", the user sends "queued 9" in A's composer, and the test then lets the tool abort A's runtime process
+- **THEN** A and C show "Paused", A's view shows exactly one `queued-composer-message` row, which reads "queued 9", C's view shows no `queued-composer-message` row, and neither composer holds "held C 4", "queued C 5" or "queued 9"
 - **AND** after the user clicks "Resume", A's next request holds "Interrupted: the pi runtime stopped unexpectedly" and "Paused: the current step was stopped before it finished." exactly once each, and A's requests hold "queued 9" exactly once
-- **AND** C's first request after Resume ends with "Resumed after a pause." and then "queued C 5", each exactly once in C's requests, it holds no "Interrupted: the pi runtime stopped unexpectedly", and C's transcript then has one `thread-message-row` whose preview reads "queued C 5"
+- **AND** C's requests after Resume hold "held C 4" and then "queued C 5", each exactly once, and no "Interrupted: the pi runtime stopped unexpectedly", and C's transcript then has one `thread-message-row` whose preview reads "held C 4" and one whose preview reads "queued C 5"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "a crash during a pause keeps the queue and Resume delivers it once"`
 
 ### Requirement: Quitting while threads run offers to pause them

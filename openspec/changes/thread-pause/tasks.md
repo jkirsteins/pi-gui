@@ -337,3 +337,76 @@ Write each test change first and see it fail on fe2d0332, then fix the code. Use
   The three scenario commands pass.
 
 - [x] J7 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`. Also run jk's checks that touch the same paths, with the commands in `openspec/specs/thread-message-rows/spec.md` ("a thread message never shows in the queued list or the composer"), `openspec/specs/runtime-recovery/spec.md` (the three "A thread message waiting at a crash ..." scenarios) and `openspec/specs/thread-messages/spec.md` ("a thread message a stopped run did not take reaches the next run", "a running thread takes thread messages as steer and follow-up, each once"), plus `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each task that passes, with no rebase or force-push.
+
+## Review fix round A1
+
+Review of the jk alignment, at 1ccb17c1. Write each regression assertion first, run it on 1ccb17c1 and see it fail, then fix the code. Use the command prefixes from round 1. Only the crash scenario's text changes (A1.4). Every `Verified by` command stays the same.
+
+- [ ] A1.1 (finding 1, rule 1: a queue replacement brings back a thread message already handed to pi's nextTurn list) Close the class in the driver: nothing that has gone to pi's nextTurn list, or is already in the session, can come back into the queue.
+  - In `packages/pi-sdk-driver/src/session-supervisor.ts` `holdForNextRun`, right after `record.heldThreadMessages.push(message)`, add `record.startedQueuedMessageIds.add(message.id)`. This covers both Resume (J2) and jk's Stop path, which have the same race.
+  - Add a module function `takenThreadMessage(record, session, message): boolean`. It returns true when `message.threadMessage` is set and either `record.heldThreadMessages` holds a message with the same `threadMessage.id`, or `sessionHasThreadMessage(session, message.threadMessage.id)` is true.
+  - In `replaceQueuedMessages`, extend the existing filter to `messages.filter((message) => !record.startedQueuedMessageIds.has(message.id) && !takenThreadMessage(record, session, message))`.
+  - Regression test: in `packages/pi-sdk-driver/test/thread-pause.test.mts`, test "resume sends waiting thread messages with the note and queued messages after them".
+    - Give the fixture an extension whose `before_agent_start` handler waits on a held gate on the run that the Resume note starts. The reviewer's `/tmp/thread-pause-alignment-review.INn4G0/packages/pi-sdk-driver/test/pause-review-resume-race.mts` counts starts and holds the second.
+    - While Resume is held there, call `replaceQueuedMessages(ref, <the queue as set before Resume, plus a new user follow-up "u2">)`, then release the gate.
+    - The test's existing checks (each text exactly once, T1 and T2 right after the note) must hold, and "u2" must appear exactly once in the last request after "s1".
+    - It fails on 1ccb17c1: the repro's first resumed request ended with `[note, A, A]`.
+
+- [ ] A1.2 (finding 2, rule 1: the saved queue decoder accepts thread message details that the shared reader rejects) In `apps/desktop/electron/thread-pause/pause-store.ts`, replace `decodeThreadMessage` and `decodeAppSender` with one rule: the shared reader must give back exactly the saved object.
+  ```ts
+  const THREAD_MESSAGE_KEYS = [
+    "id", "kind", "senderWorkspaceId", "senderSessionId", "project", "title", "status", "appSender",
+  ] as const satisfies readonly (keyof ThreadMessageDetails)[];
+  // Fails typecheck when ThreadMessageDetails gains a field this list does not name.
+  const threadMessageKeysComplete: Exclude<keyof ThreadMessageDetails, (typeof THREAD_MESSAGE_KEYS)[number]> extends never ? true : never = true;
+
+  function decodeThreadMessage(value: unknown, path: string): ThreadMessageDetails {
+    if (!isRecord(value)) fail(`${path} must be an object`);
+    exactKeys(value, THREAD_MESSAGE_KEYS, path);
+    const details = readThreadMessageDetails(value);
+    if (!details || !isDeepStrictEqual(details, value)) {
+      fail(`${path} is not a valid thread message`);
+    }
+    return details;
+  }
+  ```
+  - `readThreadMessageDetails` comes from `@pi-gui/session-driver`, and `isDeepStrictEqual` from `node:util`.
+  - The equality check makes the reader the only schema. A field it drops or changes, for example a non-string title, an empty project on an app message, or an extra key inside `appSender`, makes the file not decode.
+  - Use `void threadMessageKeysComplete;` if lint flags it as unused.
+  - Regression test: in `apps/desktop/tests/unit/thread-pause.spec.ts`, test "a saved queue keeps its attachments and is never overwritten when bad", add a block with two bad queue files, each on its own thread of a saved tree.
+    - The first thread message has `kind: "message"` and no sender ids and no project.
+    - The second has `appSender: { kind: "pi-gui" }` and only `senderWorkspaceId`.
+    - A new owner's `load()` reports a queue error for each, Resume of their tree rejects naming the file, and both files' bytes are unchanged.
+    - It fails on 1ccb17c1: both load as valid (the reviewer's `pause-review-decoder.spec.ts`, test "queue rejects incomplete non-app sender details and app sender with one id").
+
+- [ ] A1.3 (finding 3, rule 1: the decoder rejects a valid phone message) In the same file, make the queue contract's own field list the schema. Replace the hand-written key list and body of `decodeQueueFile`'s message decoding with a decoder map that typecheck forces to cover every field of `QueuedComposerMessage`:
+  ```ts
+  type FieldDecoders = {
+    [K in keyof QueuedComposerMessage]-?: (value: unknown, path: string) => QueuedComposerMessage[K];
+  };
+  const QUEUED_MESSAGE_FIELDS: FieldDecoders = {
+    id: (value, path) => text(value, path),
+    mode: (value, path) => (value === "steer" || value === "followUp" ? value : fail(`${path} is not valid`)),
+    text: (value, path) => (typeof value === "string" ? value : fail(`${path} must be a string`)),
+    attachments: (value) => decodeAttachments(value),
+    threadMessage: (value, path) => (value === undefined ? undefined : decodeThreadMessage(value, path)),
+    literal: (value, path) => (value === undefined || typeof value === "boolean" ? value : fail(`${path} must be a boolean`)),
+    sentFrom: (value, path) => (value === undefined || value === "phone" ? value : fail(`${path} is not valid`)),
+    createdAt: (value, path) => text(value, path),
+    updatedAt: (value, path) => text(value, path),
+  };
+  ```
+  - For each message, call `exactKeys(entry, Object.keys(QUEUED_MESSAGE_FIELDS), path)`.
+  - Then build the message from every field whose decoded value is not `undefined`, in the map's order, with each field decoded at `${path}.${key}`.
+  - A new field in the contract then fails typecheck until the map decodes it, so the decoder cannot drift from jk again. Unknown keys are still rejected.
+  - Regression test: in the same unit test, the saved round trip gets a fourth queued message with `sentFrom: "phone"`, which must come back equal. Also add one bad file with `sentFrom: "laptop"`, which must be a queue error with its bytes unchanged.
+  - It fails on 1ccb17c1 with `messages[0].sentFrom is not a known field` (the reviewer's "a valid queued phone message survives the paused-store round trip").
+
+- [ ] A1.4 (finding 4, rule 3: the crash check never exercises a Stop-held thread message) **Contract change.** The scenario "A crash during a pause keeps the queue and Resume delivers it once" is reworded in `specs/thread-pause/spec.md`. Commit that spec edit with this task. The lead records it with `amend_contract` after the push.
+  - In `apps/desktop/tests/core/thread-pause.spec.ts`, rewrite that test to the new scenario text, taking the steps from the reviewer's `/tmp/thread-pause-alignment-review.INn4G0/apps/desktop/tests/core/pause-review-held-crash.spec.ts`.
+    - While C's held reply runs, B sends "held C 4" to C. The user clicks "Stop run" in C, and C's hold is then released.
+    - Then A is paused, B sends "queued C 5" to C, the user sends "queued 9" in A, and the crash follows.
+  - A's run is still running when C is stopped, so A gets the child completion notice for C ("Run ended: stopped") as a thread message. On Resume it rides in A's first request after the cut-off note (J2). Script A's replies by checking whether the request contains the cut-off note, not by its last user message.
+  - It fails when `keepHeldThreadMessagesQueued` is removed: "held C 4" is lost after the crash, as the reviewer showed. Check that by removing the call once, seeing the test fail, and putting it back.
+
+- [ ] A1.5 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, the jk thread-message checks listed in J7, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each task that passes, with no rebase or force-push.

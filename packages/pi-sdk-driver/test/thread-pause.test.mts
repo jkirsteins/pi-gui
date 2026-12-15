@@ -478,10 +478,24 @@ await test(
   "resume sends waiting thread messages with the note and queued messages after them",
   { timeout: 60000 },
   async (t) => {
+    // The run that the Resume note starts waits in before_agent_start until the test lets it go.
+    let starts = 0;
+    const reached = gate();
+    const allow = gate();
     const h = await fixture(
       t,
       (model, n) => (n === 1 ? reply(model, toolCalls(1)) : reply(model, textReply(`reply ${n}`))),
-      { queuedStartGate: holdingGate },
+      {
+        queuedStartGate: holdingGate,
+        extension: (pi) => {
+          pi.on("before_agent_start", async () => {
+            starts += 1;
+            if (starts !== 2) return;
+            reached.release();
+            await allow.promise;
+          });
+        },
+      },
     );
     const sending = h.driver.sendUserMessage(h.ref, { text: "go" });
     await h.until(() => h.toolsStarted() === 1);
@@ -506,14 +520,24 @@ await test(
       updatedAt: now,
       ...(thread ? { threadMessage: thread } : {}),
     });
-    await h.driver.replaceQueuedMessages(h.ref, [
+    const waiting = [
       message("u1", "u1", "followUp"),
       message("T1", "T1", "steer", threadDetails("T1")),
       message("s1", "s1", "followUp"),
       message("T2", "T2", "steer", threadDetails("T2")),
-    ]);
+    ];
+    await h.driver.replaceQueuedMessages(h.ref, waiting);
     const before = h.requests.length;
-    await h.driver.resumeAfterPause(h.ref, RESUMED_NOTE);
+    const resuming = h.driver.resumeAfterPause(h.ref, RESUMED_NOTE);
+    await reached.promise;
+    // A replacement built from the earlier queue arrives while Resume is held: nothing that has
+    // gone to pi comes back.
+    try {
+      await h.driver.replaceQueuedMessages(h.ref, [...waiting, message("u2", "u2", "followUp")]);
+    } finally {
+      allow.release();
+    }
+    await resuming;
     await h.until(() => h.requests.length > before);
     const first = h.requests[before]!.filter((entry) => entry.role !== "system");
     assert.deepEqual(
@@ -523,13 +547,14 @@ await test(
     assert.ok(!first.some((entry) => entry.text === "u1" || entry.text === "s1"));
 
     await h.until(
-      () => h.completions().length >= 2 && h.requests.at(-1)!.some((entry) => entry.text === "s1"),
+      () => h.completions().length >= 2 && h.requests.at(-1)!.some((entry) => entry.text === "u2"),
     );
     const last = h.requests.at(-1)!.map((entry) => entry.text);
-    for (const text of ["u1", "T1", "T2", "s1", RESUMED_NOTE.text]) {
+    for (const text of ["u1", "T1", "T2", "s1", "u2", RESUMED_NOTE.text]) {
       assert.equal(last.filter((entry) => entry === text).length, 1, text);
     }
     assert.ok(last.indexOf("T2") < last.indexOf("u1") && last.indexOf("u1") < last.indexOf("s1"));
+    assert.ok(last.indexOf("s1") < last.indexOf("u2"));
     const transcript = await h.driver.getTranscript(h.ref);
     const custom = transcript.flatMap((item) =>
       item.kind === "custom" && item.customType === "pi-gui.thread-message" ? [item] : [],
