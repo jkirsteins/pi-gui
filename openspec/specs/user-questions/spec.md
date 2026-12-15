@@ -384,12 +384,13 @@ The system SHALL mark a question as open for its thread in the catalog when its 
 
 ### Requirement: A question cut off by pi-gui stopping is asked again after launch
 
-When pi-gui launches, the system SHALL send each thread one message about its marked questions that no user message follows. The message SHALL name each question, say that the user did not answer or close it and that nothing was approved, and tell the agent to call the tool that asked it again (`set_stage` for an approval). The system SHALL NOT answer any card itself, and SHALL send at most one message per mark. A tick or text that was not sent SHALL NOT be kept.
+When pi-gui launches, the system SHALL send each thread one message about its marked questions that no user message follows. The message SHALL be a thread message from pi-gui, with no thread behind it. It SHALL name each question, say that the user did not answer or close it and that nothing was approved, and tell the agent to call the tool that asked it again (`set_stage` for an approval). The system SHALL NOT answer any card itself, and SHALL send at most one message per mark. A tick or text that was not sent SHALL NOT be kept.
 
 #### Scenario: Killed with a choice open
 
 - **WHEN** a thread's scripted model calls the project tool `pick_db`, which asks the choice "Which database?" with the options "Postgres" and "SQLite", the user ticks "SQLite" and types "half done" in the card without sending, and while the card is open the app's process group is killed with SIGKILL and the app is launched again with the same profile, with no user input
 - **THEN** the scripted model receives exactly one request whose last message is a user message that contains "Which database?", "Postgres", "did not answer" and "set_stage"; the model calls `pick_db` again and the card "Which database?" is shown in the thread with no option ticked and an empty text field; and after the user ticks "Postgres" and clicks Send the next model request ends with the tool result "picked Postgres"
+- **AND** with the thread selected, its transcript has a `thread-message-row` element whose `message-project-origin` element reads "From pi-gui", the expanded row has no `thread-message-open` button, and no `.timeline-item__bubble` element contains "did not answer"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/reask-after-restart.spec.ts -g "a choice open when the app is killed is asked again after launch"`
 
 #### Scenario: Quit with an approval open

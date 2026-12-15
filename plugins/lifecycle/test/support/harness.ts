@@ -256,7 +256,10 @@ export function harness(options: Options = {}) {
       await start();
       for (const handler of handlers.get("input") ?? []) await handler({ text }, ctx);
     },
-    async beforeAgentStart(prompt = "hello"): Promise<{
+    async beforeAgentStart(
+      prompt = "hello",
+      event: Record<string, unknown> = {},
+    ): Promise<{
       systemPrompt?: string;
       message?: { content: string };
     }> {
@@ -265,7 +268,7 @@ export function harness(options: Options = {}) {
       for (const handler of handlers.get("before_agent_start") ?? []) {
         result =
           ((await handler(
-            { prompt, systemPrompt: "", messageType: "user" },
+            { prompt, systemPrompt: "", messageType: "user", ...event },
             ctx,
           )) as typeof result) ?? result;
       }

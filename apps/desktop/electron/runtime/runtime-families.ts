@@ -10,6 +10,7 @@ import type {
   CreateSessionOptions,
   ExtensionFlagValues,
   SessionDriverEvent,
+  SessionQueuedMessage,
   SessionRef,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
@@ -106,6 +107,8 @@ interface Instance {
   readonly childGroups: Map<number, number>;
   /** The interrupted note being saved in this process, by thread: every request waits for it. */
   readonly noteSaves: Map<string, Promise<void>>;
+  /** The held thread messages being handed to this process, by thread: every request waits for it. */
+  readonly heldHandOvers: Map<string, Promise<void>>;
   /** Resolves when the process has exited. */
   readonly exited: Promise<void>;
   markExited(): void;
@@ -125,6 +128,8 @@ interface Family {
   childrenEnding: Promise<void> | undefined;
   /** Threads that were running when the process was lost: each gets the note on next use. */
   readonly interrupted: Map<string, SessionRef>;
+  /** Thread messages held for a thread's next run; they go to its next process before its first request. */
+  readonly held: Map<string, { readonly ref: SessionRef; messages: SessionQueuedMessage[] }>;
   /** The process now starting replaces one that crashed or was restarted. */
   afterCrash: boolean;
   /** The last process exited unexpectedly (not by the user's Restart pi). */
@@ -238,6 +243,7 @@ export class RuntimeRouter {
       changed: deferred(),
       childrenEnding: undefined,
       interrupted: new Map(),
+      held: new Map(),
       afterCrash: false,
       unexpected: false,
     };
@@ -358,6 +364,7 @@ export class RuntimeRouter {
     this.pushConfig(instance, ref);
     const key = ref ? sessionKeyOf(ref) : undefined;
     if (ref && key && family.interrupted.has(key)) await this.saveNote(family, instance, ref);
+    if (ref && key && family.held.has(key)) await this.handOverHeld(family, instance, ref);
     const result = await instance.client.request<T>(method, params, options);
     if (family.kind === "workspace") family.crashCount = 0;
     return result;
@@ -384,6 +391,48 @@ export class RuntimeRouter {
     );
     const settled = save.finally(() => instance.noteSaves.delete(key));
     instance.noteSaves.set(key, settled);
+    return settled;
+  }
+
+  /**
+   * Keeps thread messages for the thread's next run, which may start in a process that does not
+   * exist yet. Nothing is started and nothing is sent.
+   */
+  holdThreadMessages(ref: SessionRef, messages: readonly SessionQueuedMessage[]): void {
+    if (messages.length === 0) return;
+    const family = this.familyFor(ref);
+    const key = sessionKeyOf(ref);
+    const entry = family.held.get(key);
+    if (entry) entry.messages.push(...messages);
+    else family.held.set(key, { ref, messages: [...messages] });
+  }
+
+  /**
+   * Hands the thread's held messages to the process before the thread's first request in it;
+   * concurrent requests share one hand-over. Only the messages handed over are dropped, and only
+   * once the process confirmed them, so a process that exits first leaves them for the next one.
+   * Any other failure is logged and the handed messages are dropped, as a failed note is.
+   */
+  private handOverHeld(family: Family, instance: Instance, ref: SessionRef): Promise<void> {
+    const key = sessionKeyOf(ref);
+    const pending = instance.heldHandOvers.get(key);
+    if (pending) return pending;
+    const entry = family.held.get(key);
+    if (!entry) return Promise.resolve();
+    const handed = [...entry.messages];
+    const forget = () => {
+      entry.messages = entry.messages.filter((message) => !handed.includes(message));
+      if (entry.messages.length === 0) family.held.delete(key);
+    };
+    const handOver = instance.client
+      .request("holdThreadMessagesForNextRun", [ref, handed])
+      .then(forget, (error: unknown) => {
+        if (error instanceof RuntimeExitedError) throw error;
+        this.options.log?.("handing over held thread messages failed", error);
+        forget();
+      });
+    const settled = handOver.finally(() => instance.heldHandOvers.delete(key));
+    instance.heldHandOvers.set(key, settled);
     return settled;
   }
 
@@ -534,6 +583,7 @@ export class RuntimeRouter {
       startError: undefined,
       childGroups: new Map(),
       noteSaves: new Map(),
+      heldHandOvers: new Map(),
       ...exitSignal(),
     };
     (instance as { client: RuntimeClient }).client = new RuntimeClient({

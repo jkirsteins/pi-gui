@@ -534,6 +534,7 @@ export class DesktopAppStore {
             this.transcriptsToReload.add(sessionKey(sessionRef));
             this.moveQueuedMessagesToDraft(sessionRef);
             if (this.sessionFromState(sessionRef)?.status === "running") {
+              this.interruptedRuns.add(sessionKey(sessionRef));
               this.markSessionInterrupted(sessionRef);
             }
           }
@@ -701,6 +702,7 @@ export class DesktopAppStore {
         return ready;
       },
       releaseTurn: (sessionRef) => this.turnGate.release(sessionKey(sessionRef)),
+      consumeInterruptedRun: (sessionRef) => this.interruptedRuns.delete(sessionKey(sessionRef)),
       noteQueuedTurn: (messageId, starter) => this.turnGate.noteQueued(messageId, starter),
       describeSession: (sessionRef) => {
         const workspaceEntry = this.state.workspaces.find(
@@ -987,8 +989,21 @@ export class DesktopAppStore {
           ...(appFlags ? { appFlags } : {}),
         });
       },
-      deliver: (ref, text) =>
-        this.conversationOwner.deliverBackgroundInstruction(ref, text, { alwaysQueue: true }),
+      deliver: (ref, text, sender) =>
+        this.conversationOwner.deliverBackgroundInstruction(ref, text, {
+          alwaysQueue: true,
+          threadMessage: {
+            id: randomUUID(),
+            kind: "message",
+            appSender: sender.appSender,
+            ...(sender.thread
+              ? {
+                  senderWorkspaceId: sender.thread.workspaceId,
+                  senderSessionId: sender.thread.sessionId,
+                }
+              : {}),
+          },
+        }),
     });
   }
 
@@ -1815,7 +1830,7 @@ export class DesktopAppStore {
 
   async sendMessageToThreadToolResult(
     parentRef: SessionRef,
-    input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
+    input: { readonly threadId: string; readonly message: string },
   ) {
     await this.initialize();
     return this.orchestrationOwner.sendMessageToThreadToolResult(parentRef, input);
@@ -3895,6 +3910,11 @@ export class DesktopAppStore {
             cutOffQuestionsNotice(picked),
             {
               alwaysQueue: true,
+              threadMessage: {
+                id: randomUUID(),
+                kind: "message",
+                appSender: { kind: "pi-gui" },
+              },
               stillWanted: () =>
                 cutOffQuestions(
                   this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
@@ -3918,6 +3938,9 @@ export class DesktopAppStore {
       await this.catalogStore.sessions.upsertSession({ ...entry, status: "idle" });
     }
   }
+
+  /** Threads whose run a lost process cut off; the send that started it must not hand its text back. */
+  private readonly interruptedRuns = new Set<string>();
 
   /** Threads of a lost process: their next use reloads the transcript the new process wrote. */
   private readonly transcriptsToReload = new Set<string>();
@@ -3949,6 +3972,7 @@ export class DesktopAppStore {
       this.updateSessionConfig(sessionRef, snapshot.config);
       this.updateLastRunOutcome(snapshot);
       this.updateQueuedComposerMessages(sessionRef, snapshot.queuedMessages);
+      this.updateHeldThreadMessages(sessionRef, snapshot.heldThreadMessages);
     }
     await this.ensureSessionSubscribed(sessionRef);
   }
@@ -4788,6 +4812,7 @@ export class DesktopAppStore {
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
           this.updateQueuedComposerMessages(event.sessionRef, event.snapshot.queuedMessages);
+          this.updateHeldThreadMessages(event.sessionRef, event.snapshot.heldThreadMessages);
           await this.refreshSessionCommands(event.sessionRef);
           break;
         case "sessionUpdated":
@@ -4795,6 +4820,7 @@ export class DesktopAppStore {
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
           this.updateQueuedComposerMessages(event.sessionRef, event.snapshot.queuedMessages);
+          this.updateHeldThreadMessages(event.sessionRef, event.snapshot.heldThreadMessages);
           if (event.snapshot.status !== "running") {
             this.refreshSessionCommandsCoalesced(event.sessionRef);
           }
@@ -4816,6 +4842,7 @@ export class DesktopAppStore {
           this.sessionState.sessionCommandsBySession.delete(key);
           this.sessionState.sessionUsageBySession.delete(key);
           this.sessionState.queuedComposerMessagesBySession.delete(key);
+          this.sessionState.heldThreadMessagesBySession.delete(key);
           this.sessionState.queuedComposerEditsBySession.delete(key);
           this.clearPendingAutoTitle(event.sessionRef);
           this.pendingRuntimeCommandsBySession.delete(key);
@@ -5788,27 +5815,48 @@ export class DesktopAppStore {
    * each separated by a blank line, their attachments join the composer's, and the queue empties.
    */
   private moveQueuedMessagesToDraft(sessionRef: SessionRef): void {
-    const queued = this.getQueuedComposerMessages(sessionRef);
-    if (queued.length === 0) return;
+    const all = this.getQueuedComposerMessages(sessionRef);
     const key = sessionKey(sessionRef);
-    const draft = [
-      this.sessionState.composerDraftsBySession.get(key) ?? "",
-      ...queued.map((m) => m.text),
-    ]
-      .filter((part) => part.trim())
-      .join("\n\n");
-    this.setComposerDraftForSession(sessionRef, draft, "queued-message-edit");
-    const attachments = queued.flatMap((message) => message.attachments);
-    if (attachments.length > 0) {
-      const next = [
-        ...(this.sessionState.composerAttachmentsBySession.get(key) ?? []),
-        ...attachments,
-      ];
-      this.sessionState.composerAttachmentsBySession.set(key, next);
-      // Saved like any composer attachment, so they survive a relaunch.
-      this.persistComposerAttachments(key, next).catch((error: unknown) =>
-        console.warn("[app-store] saving the moved queued attachments failed", error),
-      );
+    const held = this.sessionState.heldThreadMessagesBySession.get(key) ?? [];
+    if (all.length === 0 && held.length === 0) return;
+    // A thread message is not the user's: it never goes into the composer. It is held out of
+    // sight and goes to the model with the thread's next run. Messages the driver already held
+    // come first; each id is kept once.
+    const seen = new Set<string>();
+    const threadMessages = [
+      ...held,
+      ...toSessionQueuedMessages(all.filter((message) => message.threadMessage)),
+    ].filter((message) => {
+      const id = message.threadMessage?.id;
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    if (threadMessages.length > 0) {
+      this.runtimeRouter.holdThreadMessages(sessionRef, threadMessages);
+    }
+    this.sessionState.heldThreadMessagesBySession.delete(key);
+    const queued = all.filter((message) => !message.threadMessage);
+    if (queued.length > 0) {
+      const draft = [
+        this.sessionState.composerDraftsBySession.get(key) ?? "",
+        ...queued.map((m) => m.text),
+      ]
+        .filter((part) => part.trim())
+        .join("\n\n");
+      this.setComposerDraftForSession(sessionRef, draft, "queued-message-edit");
+      const attachments = queued.flatMap((message) => message.attachments);
+      if (attachments.length > 0) {
+        const next = [
+          ...(this.sessionState.composerAttachmentsBySession.get(key) ?? []),
+          ...attachments,
+        ];
+        this.sessionState.composerAttachmentsBySession.set(key, next);
+        // Saved like any composer attachment, so they survive a relaunch.
+        this.persistComposerAttachments(key, next).catch((error: unknown) =>
+          console.warn("[app-store] saving the moved queued attachments failed", error),
+        );
+      }
     }
     this.sessionState.queuedComposerMessagesBySession.delete(key);
     this.sessionState.queuedComposerEditsBySession.delete(key);
@@ -6260,7 +6308,7 @@ export class DesktopAppStore {
     return (
       this.sessionState.queuedComposerMessagesBySession
         .get(sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }))
-        ?.filter((message) => message.mode === "followUp")
+        ?.filter((message) => message.mode === "followUp" && !message.threadMessage)
         .map((message) => ({
           ...message,
           attachments: cloneComposerAttachments(message.attachments),
@@ -6347,6 +6395,18 @@ export class DesktopAppStore {
     const editState = this.sessionState.queuedComposerEditsBySession.get(key);
     if (editState && !next.some((message) => message.id === editState.messageId)) {
       this.sessionState.queuedComposerEditsBySession.delete(key);
+    }
+  }
+
+  private updateHeldThreadMessages(
+    sessionRef: SessionRef,
+    held: readonly SessionQueuedMessage[] | undefined,
+  ): void {
+    const key = sessionKey(sessionRef);
+    if (held && held.length > 0) {
+      this.sessionState.heldThreadMessagesBySession.set(key, [...held]);
+    } else {
+      this.sessionState.heldThreadMessagesBySession.delete(key);
     }
   }
 

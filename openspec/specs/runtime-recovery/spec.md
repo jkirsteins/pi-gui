@@ -58,7 +58,7 @@ Each thread that was running when its family's process crashed or was restarted 
 
 ### Requirement: Queued messages are never sent again on their own
 
-When a family's process crashes or is restarted by the user, the system SHALL move each of its threads' queued messages into that thread's composer draft: their texts appended to the draft text in queue order, each separated by a blank line, and their attachments added to the composer's attachments and saved like any composer attachment. The queue SHALL then be empty. Nothing SHALL be sent until the user sends it.
+When a family's process crashes or is restarted by the user, the system SHALL move each of its threads' queued messages that the user wrote into that thread's composer draft: their texts appended to the draft text in queue order, each separated by a blank line, and their attachments added to the composer's attachments and saved like any composer attachment. The queue SHALL then be empty. Nothing SHALL be sent until the user sends it.
 
 #### Scenario: Queued messages go back to the composer and are not sent
 
@@ -70,7 +70,7 @@ When a family's process crashes or is restarted by the user, the system SHALL mo
 
 ### Requirement: The user can restart a busy family
 
-The system SHALL offer a "Restart pi" button with "pi is busy". Restart pi SHALL kill only that family's runtime process, even while its event loop is blocked, and end its work as after a crash: questions close, running threads become idle and get the note on their next use, and queued messages move into their composers. The family's process SHALL start again on its next use, showing "Restarting pi...". A restart the user asked for SHALL NOT count toward the crash-loop guard.
+The system SHALL offer a "Restart pi" button with "pi is busy". Restart pi SHALL kill only that family's runtime process, even while its event loop is blocked, and end its work as after a crash: questions close, running threads become idle and get the note on their next use, and queued messages are handled as after a crash. The family's process SHALL start again on its next use, showing "Restarting pi...". A restart the user asked for SHALL NOT count toward the crash-loop guard.
 
 #### Scenario: Restart pi recovers a blocked family
 
@@ -159,3 +159,32 @@ The system SHALL refuse to start a family's process after three unexpected exits
 - **WHEN** a family's process exits after main asked it to stop, for an archived family or for quit
 - **THEN** the family shows no status, no thread is marked for an interrupted note, no queued message is moved, and the crash count is unchanged
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-families.spec.ts -g "an exit main asked for is not a crash"`
+
+### Requirement: A thread message waiting at a crash goes with the next run
+
+When a family's process crashes or is restarted by the user, a thread message that is queued, or that a Stop held for the next run, SHALL NOT go into the composer. It SHALL be held out of sight and reach the model with the thread's next run, after that run's first message. It SHALL never be sent on its own.
+
+Why: a thread message shows only in the transcript, and the user did not write it, so it must not land in their draft.
+
+#### Scenario: A thread message waiting at a crash goes with the next run
+
+- **WHEN** thread A runs a turn that waits inside a tool call and has the draft "draft", thread B of the same project sends A the message "Held hand-over 7H" with `send_message_to_thread`, and A's runtime process crashes
+- **THEN** A's composer holds exactly "draft", A's view has no `queued-composer-message` row, and A's transcript holds no item that contains "Held hand-over 7H"
+- **AND** 2 seconds after the crash, the scripted model has received no request since the crash that contains "Held hand-over 7H"
+- **AND** after the composer is cleared and the message "say barrier" is sent in A, the scripted model has received exactly one request for A since the crash; in it the user message "say barrier" is followed by a user message that contains "Held hand-over 7H"; and A's transcript shows a `thread-message-row` element whose `thread-message-preview` reads "Held hand-over 7H", and no `.timeline-item__bubble` element that contains "Held hand-over 7H"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a thread message waiting at a crash goes with the next run and never into the composer"`
+
+#### Scenario: A thread message held by Stop goes with the next run after a crash
+
+- **WHEN** thread A runs a turn whose model never answers, thread B sends A the message "Held through stop 4S" with `send_message_to_thread` and the tool result's status is "queued", the user clicks Stop, and then, before A's next run, A's runtime process is killed
+- **THEN** A's composer is empty, A's view has no `queued-composer-message` row, and 2 seconds after the kill the scripted model has received no request since the Stop that contains "Held through stop 4S"
+- **AND** after the message "say after stop" is sent in A, the scripted model's request for it holds the user message "say after stop" followed by exactly one user message that contains "Held through stop 4S"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a thread message held by Stop goes with the next run after a crash"`
+
+#### Scenario: A thread message waiting at Restart pi goes with the next run
+
+- **WHEN** thread A has the draft "draft stays" and runs a tool of its project extension that first waits without blocking for a signal file and then busy-loops A's runtime process while a gate file exists; while the tool still waits, thread B sends A the message "Held after restart 8R" with `send_message_to_thread` and the tool result's status is "queued"; the test then creates the signal file, and the user clicks "Restart pi" next to "pi is busy" while the gate file still exists
+- **THEN** A is no longer running, A's composer holds exactly "draft stays", A's view has no `queued-composer-message` row, and A's transcript holds no item that contains "Held after restart 8R"
+- **AND** 2 seconds after the restart, the scripted model has received no request since the restart that contains "Held after restart 8R"
+- **AND** after the composer is cleared and the message "say restarted" is sent in A, the scripted model has received exactly one request for A since the restart; in it the user message "say restarted" is followed by a user message that contains "Held after restart 8R"; and A's transcript shows a `thread-message-row` element whose `thread-message-preview` reads "Held after restart 8R", and no `.timeline-item__bubble` element that contains "Held after restart 8R"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "a thread message waiting at Restart pi goes with the next run and never into the composer"`
