@@ -32,7 +32,7 @@ export type ThreadActionId =
   | "scheduled-task"
   | "copy-session-id";
 
-export interface ThreadAction {
+export interface ThreadMenuAction {
   readonly id: ThreadActionId;
   readonly title: string;
   readonly icon: ReactNode;
@@ -71,12 +71,12 @@ export function archiveThreadShortcut(platform: NodeJS.Platform): string {
 export function buildThreadActions(
   subject: ThreadActionSubject,
   handlers: ThreadActionHandlers,
-): readonly ThreadAction[] {
+): readonly ThreadMenuAction[] {
   const { session } = subject;
   const archived = Boolean(session.archivedAt);
   const pinned = Boolean(session.pinnedAt);
   const id = { workspace: subject.workspaceId, session: session.id };
-  const actions: ThreadAction[] = [
+  const actions: ThreadMenuAction[] = [
     {
       id: "rename-thread",
       title: "Rename thread",
@@ -140,14 +140,14 @@ export function buildThreadActions(
 }
 
 interface ThreadActionsMenuProps {
-  readonly actions: readonly ThreadAction[];
+  readonly actions: readonly ThreadMenuAction[];
   readonly className: string;
 }
 
 export function ThreadActionsMenu({ actions, className }: ThreadActionsMenuProps) {
   const busyKeys = actions.flatMap((action) => (action.busyKey ? [action.busyKey] : []));
   const pending = usePendingKeys(busyKeys);
-  const isBusy = (action: ThreadAction) =>
+  const isBusy = (action: ThreadMenuAction) =>
     action.busyKey !== undefined && pending.has(action.busyKey);
   return (
     <div className={`workspace-menu ${className}`} role="menu">

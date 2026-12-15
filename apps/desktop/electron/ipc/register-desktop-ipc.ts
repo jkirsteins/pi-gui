@@ -394,10 +394,7 @@ export function registerDesktopIpc({
     capabilities.relaunchApplication();
   });
   ipcMain.handle(desktopIpc.stateRequest, (event) =>
-    owners.state.getStateForView(
-      windows.viewForSender(event.sender),
-      windows.rendererId(event.sender),
-    ),
+    windows.stateForWindow(windows.windowForSender(event.sender)),
   );
   ipcMain.handle(desktopIpc.selectedTranscriptRequest, (event) =>
     owners.state.getSelectedTranscriptForView(windows.viewForSender(event.sender)),

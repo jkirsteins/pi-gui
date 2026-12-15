@@ -58,6 +58,7 @@ import {
   isShellMessage,
   parseShellCommand,
   QUESTION_RECORD_CUSTOM_TYPE,
+  SENT_FROM_CUSTOM_TYPE,
   questionOf,
   readThreadMessageDetails,
   SESSION_BUSY_ERROR_CODE,
@@ -332,6 +333,10 @@ interface ManagedSessionRecord {
   heldThreadMessages: SessionQueuedMessage[];
   /** Taken off the queue to start a turn; shown in the transcript when pi starts it. */
   startingQueuedMessage: SessionQueuedMessage | undefined;
+  /** The phone mark for the user message the next prompt starts. */
+  nextUserSentFrom: "phone" | undefined;
+  /** The phone mark for the user message pi is persisting now. */
+  userSentFrom: "phone" | undefined;
   queuedStartScheduled: boolean;
   /** The latest rebuild of pi's queue from queuedMessages (see changeQueue). */
   piQueueSync: Promise<void>;
@@ -1650,6 +1655,7 @@ export class SessionSupervisor {
               triggerTurn: true,
             });
           } else {
+            record.nextUserSentFrom = input.sentFrom;
             await session.prompt(promptText, {
               ...(images && images.length > 0 ? { images } : {}),
               ...(input.literal ? { expandPromptTemplates: false } : {}),
@@ -1657,6 +1663,7 @@ export class SessionSupervisor {
             });
           }
         } finally {
+          record.nextUserSentFrom = undefined;
           record.promptStarting = false;
           // No run started for this prompt, so a pause asked for meanwhile has nothing to end.
           if (!record.runAwaitingSettle) record.pauseRequested = false;
@@ -1945,6 +1952,7 @@ export class SessionSupervisor {
             ...(starting.attachments ? { attachments: starting.attachments } : {}),
             ...(starting.threadMessage ? { threadMessage: starting.threadMessage } : {}),
             ...(starting.literal ? { literal: true } : {}),
+            ...(starting.sentFrom ? { sentFrom: starting.sentFrom } : {}),
             refusesArchived: true,
           });
           sent.catch(() => undefined);
@@ -2575,6 +2583,8 @@ export class SessionSupervisor {
       queuedMessages: [],
       heldThreadMessages: [],
       startingQueuedMessage: undefined,
+      nextUserSentFrom: undefined,
+      userSentFrom: undefined,
       queuedStartScheduled: false,
       piQueueSync: Promise.resolve(),
       queuedStartRecheck: false,
@@ -3675,6 +3685,8 @@ export class SessionSupervisor {
           const queuedMessage =
             takeStartingQueuedMessage(record, timestamp) ??
             reconcileQueuedMessagesForStartedUserMessage(record, event.message, timestamp);
+          record.userSentFrom = queuedMessage?.sentFrom ?? record.nextUserSentFrom;
+          record.nextUserSentFrom = undefined;
           if (queuedMessage) {
             record.startedQueuedMessageIds.add(queuedMessage.id);
             this.updatePreviewFromMessage(record, event.message);
@@ -3712,6 +3724,16 @@ export class SessionSupervisor {
           }
         }
         this.updatePreviewFromMessage(record, event.message);
+        // Pi persists the user message right after this listener, with no await in between, so
+        // the mark becomes that message's parent entry.
+        if (event.type === "message_end" && event.message.role === "user") {
+          if (record.userSentFrom === "phone") {
+            record.session?.sessionManager.appendCustomEntry(SENT_FROM_CUSTOM_TYPE, {
+              device: "phone",
+            });
+          }
+          record.userSentFrom = undefined;
+        }
         if (event.type === "message_end" && event.message.role === "custom") {
           this.appendCustomMessageItem(record, event.message);
         }
@@ -4770,6 +4792,7 @@ function queuedMessageFromInput(
       : {}),
     ...(input.threadMessage ? { threadMessage: input.threadMessage } : {}),
     ...(input.literal ? { literal: true } : {}),
+    ...(input.sentFrom ? { sentFrom: input.sentFrom } : {}),
     createdAt: timestamp,
     updatedAt: timestamp,
   };

@@ -59,6 +59,18 @@ The relay Worker (TASK-360.3) is in `apps/relay/`. See [apps/relay/README.md](..
 
 The desktop end of the channel (TASK-360.4) is the Rust crate `crates/pi-remote-node/`: a sans-IO bridge state machine plus, behind the cargo feature `node`, a napi-rs addon. Electron main runs it in its own utility process, "pi-gui remote bridge", only while Settings > General > Phone access is on (macOS only). The identity (a Noise key and an Ed25519 relay key) is kept encrypted with Electron `safeStorage`. The spike results and decisions are in [the change's design](../openspec/changes/desktop-remote-bridge/design.md).
 
+## Desktop remote API
+
+Main serves one phone view per phone connection (TASK-360.5, `apps/desktop/electron/remote/`). The phone is one more view of main's state, like a window: every `subscribe` gets a full `state_snapshot`, then numbered `state_change` messages, at most one per 50 ms (the generic push scheduler in `electron/windows/push-scheduler.ts`, shared with the window pushes). The phone's open thread is its own target and never changes what a window shows or selects.
+
+- **Projection.** Projects and threads come from the sidebar's model (`buildThreadSidebarModel`). A thread has its title, lower-case stage and backlog task (from `splitStageTitle`), status and `needs_you`, which is the sidebar's waiting dot. Archived threads are left out. The open thread's transcript holds user and assistant text and one-line tool rows, numbered from 0, in pages of 50 newest first. Diffs, terminal, settings, pickers, attachments, thinking and extension views are left out.
+- **Limits.** Every message fits the 65519-byte plaintext limit: titles are cut to 120 characters, the thread list to 100 threads and 32768 bytes, an entry text to 8192 bytes (ending in ` [trimmed]`), pages shrink to fit, and a change that does not fit is sent as a snapshot.
+- **Commands.** `send`, `steer`, `queue` and `stop`, checked by `expectPhoneCommand` like the matching window request. An invalid command, an unknown or archived thread, empty text, or text starting with `/` or `!` gets `ok: false` and changes nothing. A phone message never touches the desktop composer's draft, attachments or queued-message edit.
+- **The mark.** A user message sent from the phone shows "Sent from phone" in the desktop transcript, also after a restart. The driver writes a `pi-gui.sent-from` custom entry in the pi session file right before the user message, so it is that message's parent. The entry does not reach the model.
+- **Protocol types.** The desktop uses only the types generated from `crates/pi-remote-protocol`; `scripts/remote-protocol-types.test.mjs` guards it.
+
+The decisions and spike results are in [the change's design](../openspec/changes/desktop-remote-api/design.md).
+
 ## Assumptions and proof
 
 Tested on 2026-12-14. Machine: macOS 27.0.1, Apple silicon, Rust 1.95.0, Xcode 27.0 (27A266a), iOS 26.3 simulator runtime, Node 26.4.0, pnpm 10.25.0.

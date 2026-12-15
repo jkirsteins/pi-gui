@@ -1,0 +1,444 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import {
+  createNamedThread,
+  emitTestSessionEvent,
+  getDesktopState,
+  getSelectedTranscript,
+  launchDesktop,
+  makeUserDataDir,
+  makeWorkspace,
+  pasteTinyPng,
+  clickSession,
+  seedLongSessionFixture,
+  type DesktopHarness,
+} from "../helpers/electron-app";
+import {
+  createRemotePairing,
+  newTestPhoneIdentity,
+  openPhoneAccessRow,
+  startInteractivePhone,
+  startLocalRelay,
+  stopStartedRelays,
+  writeUiState,
+  type InteractivePhone,
+} from "../helpers/remote-bridge";
+import { type ScriptedChatRequest, type ScriptedReply } from "../helpers/scripted-openai-server";
+import { archiveFromSidebar, startStopWorkRig, userMessages } from "../helpers/stop-work-rig";
+import { threadContext, threadUpdate } from "../helpers/state-push-log";
+
+test.afterEach(stopStartedRelays);
+
+test.skip(process.platform !== "darwin", "Phone access runs on macOS only");
+
+type Snapshot = Extract<Message, { type: "state_snapshot" }>;
+type Change = Extract<Message, { type: "state_change" }>;
+
+const isSnapshot = (message: Message): message is Snapshot => message.type === "state_snapshot";
+const isChange = (message: Message): message is Change => message.type === "state_change";
+const seqOf = (message: Message): number | undefined =>
+  isSnapshot(message) || isChange(message) ? message.content.seq : undefined;
+
+async function turnOn(window: Page): Promise<void> {
+  const { toggle, row } = await openPhoneAccessRow(window);
+  await toggle.click();
+  await expect(row.locator(".settings-row__description")).toHaveText("Status: Connected to relay", {
+    timeout: 15_000,
+  });
+  await window.keyboard.press("Escape");
+  await expect(window.getByTestId("settings-surface")).toHaveCount(0);
+}
+
+async function launchPhoneApp(options: {
+  workspaceName: string;
+  reply?: (request: ScriptedChatRequest) => ScriptedReply | Promise<ScriptedReply>;
+  seed?: (agentDir: string, workspacePath: string) => Promise<void>;
+  userDataDir?: string;
+  workspacePath?: string;
+}) {
+  const relay = await startLocalRelay();
+  const userDataDir = options.userDataDir ?? (await makeUserDataDir());
+  const workspacePath = options.workspacePath ?? (await makeWorkspace(options.workspaceName));
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  const rig = await startStopWorkRig({
+    workspacePath,
+    userDataDir,
+    reply: options.reply ?? (() => ({ text: "Scripted reply" })),
+    ...(options.seed ? { seed: (agentDir) => options.seed!(agentDir, workspacePath) } : {}),
+  });
+  return { rig, harness: rig.harness, window: rig.window, workspacePath, userDataDir };
+}
+
+async function pairInteractive(harness: DesktopHarness, window: Page): Promise<InteractivePhone> {
+  await turnOn(window);
+  const payload = await createRemotePairing(harness);
+  return startInteractivePhone({ payload, identity: newTestPhoneIdentity(), pair: true });
+}
+
+async function archiveGamma(window: Page): Promise<void> {
+  await archiveFromSidebar(window, "Gamma");
+  await expect
+    .poll(
+      async () =>
+        (await getDesktopState(window)).workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((session) => session.title === "Gamma")?.archivedAt,
+    )
+    .toBeTruthy();
+}
+test("a paired phone gets the thread list and live numbered changes", async () => {
+  test.setTimeout(180_000);
+  const { rig, harness, window } = await launchPhoneApp({ workspaceName: "remote-api-list" });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Gamma");
+    await createNamedThread(window, "Beta");
+    await createNamedThread(window, "[Build] TASK-7: Alpha");
+    await archiveGamma(window);
+    const workspaceName = (await getDesktopState(window)).workspaces[0]!.name;
+
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    const first = (await phone.next(isSnapshot)) as Snapshot;
+    expect(first.content.seq).toBe(1);
+    expect(first.content.projects).toHaveLength(1);
+    expect(first.content.projects[0]!.name).toBe(workspaceName);
+    const byTitle = new Map(first.content.threads.map((thread) => [thread.title, thread]));
+    expect(byTitle.get("Alpha")).toMatchObject({
+      project_id: first.content.projects[0]!.id,
+      status: "idle",
+      stage: "build",
+      backlog_task: "TASK-7",
+      needs_you: false,
+    });
+    expect(byTitle.has("Beta")).toBe(true);
+    expect(byTitle.has("Gamma")).toBe(false);
+    expect(first.content.threads).toHaveLength(2);
+
+    const beta = await threadContext(window, "Beta");
+    await emitTestSessionEvent(harness, threadUpdate(beta, { title: "Beta renamed" }));
+    const change = (await phone.next(
+      (message) =>
+        isChange(message) &&
+        (message.content.threads ?? []).some((thread) => thread.title === "Beta renamed"),
+    )) as Change;
+    const index = phone.received.indexOf(change);
+    const before = phone.received
+      .slice(0, index)
+      .map(seqOf)
+      .filter((seq): seq is number => seq !== undefined);
+    expect(change.content.base).toBe(before[before.length - 1]);
+    expect(change.content.seq).toBe(change.content.base + 1);
+
+    phone.send({ type: "subscribe", content: {} });
+    const again = (await phone.next(
+      (message) => isSnapshot(message) && message.content.seq > change.content.seq,
+    )) as Snapshot;
+    expect(again.content.threads.map((thread) => thread.title).sort()).toEqual([
+      "Alpha",
+      "Beta renamed",
+    ]);
+  } finally {
+    await phone?.close();
+    await rig.close();
+  }
+});
+
+async function expectWindowKeepsThread(window: Page, title: string, otherSessionId: string) {
+  await expect(window.locator(".chat-header__title")).toHaveText(title);
+  const state = await getDesktopState(window);
+  const selected = state.workspaces
+    .flatMap((workspace) => workspace.sessions)
+    .find((session) => session.id === state.selectedSessionId);
+  expect(selected?.title).toBe(title);
+  expect(state.selectedSessionId).not.toBe(otherSessionId);
+  await expect(window.locator(`.session-row[data-session-id="${otherSessionId}"]`)).not.toHaveClass(
+    /session-row--active/,
+  );
+}
+
+test("a phone opens a thread, pages back and follows streaming without changing the window", async () => {
+  test.setTimeout(180_000);
+  let release!: () => void;
+  const pause = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-open",
+    seed: async (agentDir, workspacePath) => {
+      await seedLongSessionFixture(agentDir, workspacePath, {
+        title: "Long",
+        pairs: 60,
+        replayable: { provider: "scripted-test", model: "scripted" },
+      });
+    },
+    reply: (request) =>
+      userMessages(request).at(-1) === "stream please"
+        ? { chunks: ["part one", " part two"], pause }
+        : { text: "Scripted reply" },
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Alpha");
+    const long = await threadContext(window, "Long");
+    const longId = `${long.sessionRef.workspaceId}:${long.sessionRef.sessionId}`;
+    const otherId = long.sessionRef.sessionId;
+    await expectWindowKeepsThread(window, "Alpha", otherId);
+
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: { thread: longId } });
+    const snapshot = (await phone.next(isSnapshot)) as Snapshot;
+    expect(snapshot.content.transcript?.thread).toBe(longId);
+    expect(snapshot.content.transcript?.start).toBe(70);
+    expect(snapshot.content.transcript?.entries).toHaveLength(50);
+    expect(snapshot.content.transcript?.entries.at(-1)).toMatchObject({
+      index: 119,
+      kind: "assistant",
+    });
+    expect(snapshot.content.transcript?.entries.at(-1)?.text).toContain("Answer 60");
+    await expectWindowKeepsThread(window, "Alpha", otherId);
+
+    phone.send({ type: "page_request", content: { thread: longId, before: 70 } });
+    const page = (await phone.next((message) => message.type === "transcript_page")) as Extract<
+      Message,
+      { type: "transcript_page" }
+    >;
+    expect(page.content.thread).toBe(longId);
+    expect(page.content.start).toBe(20);
+    expect(page.content.entries.map((entry) => entry.index)).toEqual(
+      Array.from({ length: 50 }, (_, index) => 20 + index),
+    );
+    await expectWindowKeepsThread(window, "Alpha", otherId);
+
+    phone.send({
+      type: "command",
+      content: {
+        id: "c1",
+        thread: longId,
+        action: { type: "send", content: { text: "stream please" } },
+      },
+    });
+    const result = await phone.next((message) => message.type === "command_result");
+    expect(result).toEqual({ type: "command_result", content: { id: "c1", ok: true } });
+    const streamingEntry = (message: Message, text: string, streaming: boolean) =>
+      isChange(message) &&
+      message.content.transcript?.thread === longId &&
+      message.content.transcript.entries.some(
+        (entry) =>
+          entry.kind === "assistant" && entry.text === text && entry.streaming === streaming,
+      );
+    await phone.next((message) => streamingEntry(message, "part one", true));
+    await expectWindowKeepsThread(window, "Alpha", otherId);
+    release();
+    await phone.next((message) => streamingEntry(message, "part one part two", false));
+    await expectWindowKeepsThread(window, "Alpha", otherId);
+  } finally {
+    release();
+    await phone?.close();
+    await rig.close();
+  }
+});
+
+const sendCommand = (
+  id: string,
+  thread: string,
+  action: Extract<Message, { type: "command" }>["content"]["action"],
+): Message => ({ type: "command", content: { id, thread, action } });
+const say = (type: "send" | "steer" | "queue", text: string) => ({
+  type,
+  content: { text },
+});
+const resultOf = async (phone: InteractivePhone, id: string) =>
+  (await phone.next(
+    (message) => message.type === "command_result" && message.content.id === id,
+  )) as Extract<Message, { type: "command_result" }>;
+
+test("phone commands drive a thread and invalid ones change nothing", async () => {
+  test.setTimeout(240_000);
+  let release!: () => void;
+  const pause = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-commands",
+    reply: (request) => {
+      const last = userMessages(request).at(-1);
+      if (last === "phone start") return { chunks: ["part one", " part two"], pause };
+      if (last === "phone hang") return { hang: true };
+      return { text: "Scripted reply" };
+    },
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Gamma");
+    const gamma = await threadContext(window, "Gamma");
+    const gammaId = `${gamma.sessionRef.workspaceId}:${gamma.sessionRef.sessionId}`;
+    await archiveGamma(window);
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+    const alphaStatus = async () =>
+      (await getDesktopState(window)).workspaces
+        .flatMap((workspace) => workspace.sessions)
+        .find((session) => session.id === alpha.sessionRef.sessionId)?.status;
+
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+
+    phone.send(sendCommand("c1", alphaId, say("send", "phone start")));
+    expect(await resultOf(phone, "c1")).toEqual({
+      type: "command_result",
+      content: { id: "c1", ok: true },
+    });
+    const transcript = window.getByTestId("transcript");
+    await expect(
+      transcript.locator(".timeline-item--user", { hasText: "phone start" }),
+    ).toHaveCount(1);
+    await expect(transcript).toContainText("part one");
+    await expect.poll(alphaStatus).toBe("running");
+
+    const composer = window.getByTestId("composer");
+    await composer.fill("desk queued");
+    await composer.press("Enter");
+    const card = window.getByTestId("queued-composer-message").first();
+    await expect(card).toContainText("desk queued");
+    await composer.fill("keep me");
+    await pasteTinyPng(window, "keep-me.png");
+    await expect(window.locator(".composer-attachment__preview")).toHaveAttribute(
+      "title",
+      "keep-me.png",
+    );
+    await card.getByRole("button", { name: "Edit" }).click();
+    await expect(window.getByTestId("queued-composer-editing")).toContainText(
+      "Editing queued message",
+    );
+    await expect(composer).toHaveValue("desk queued");
+    const deskQueued = (await getDesktopState(window)).queuedComposerMessages.find(
+      (message) => message.text === "desk queued",
+    );
+    expect(deskQueued).toBeDefined();
+    expect((await getDesktopState(window)).editingQueuedMessageId).toBe(deskQueued!.id);
+
+    phone.send(sendCommand("c2", alphaId, say("steer", "phone steer")));
+    phone.send(sendCommand("c3", alphaId, say("queue", "phone queue")));
+    expect((await resultOf(phone, "c2")).content.ok).toBe(true);
+    expect((await resultOf(phone, "c3")).content.ok).toBe(true);
+    await expect
+      .poll(async () =>
+        (await getDesktopState(window)).queuedComposerMessages.map((message) => message.text),
+      )
+      .toEqual(["desk queued", "phone queue"]);
+    await expect(
+      transcript.locator(".timeline-item--user", { hasText: "phone steer" }),
+    ).toHaveCount(1);
+    await expect(window.getByTestId("queued-composer-editing")).toContainText(
+      "Editing queued message",
+    );
+    await expect(composer).toHaveValue("desk queued");
+    expect((await getDesktopState(window)).editingQueuedMessageId).toBe(deskQueued!.id);
+
+    await window.getByRole("button", { name: "Cancel" }).click();
+    release();
+    await expect(composer).toHaveValue("keep me");
+    await expect(window.locator(".composer-attachment__preview")).toHaveAttribute(
+      "title",
+      "keep-me.png",
+    );
+    await expect.poll(alphaStatus).toBe("idle");
+    const allUserTexts = () =>
+      rig.server.requests.map((request) => userMessages(request).join("\u0000"));
+    await expect.poll(() => allUserTexts().some((text) => text.includes("phone queue"))).toBe(true);
+    const last = userMessages(rig.server.requests.at(-1)!);
+    expect(last.indexOf("phone steer")).toBeGreaterThanOrEqual(0);
+    expect(last.indexOf("phone steer")).toBeLessThan(last.indexOf("phone queue"));
+    for (const text of ["phone steer", "phone queue"]) {
+      const row = transcript.locator(".timeline-item--user", { hasText: text });
+      await expect(row).toHaveCount(1);
+      await expect(row.locator(".timeline-item__attachments")).toHaveCount(0);
+    }
+
+    phone.send(sendCommand("c4", alphaId, say("send", "phone hang")));
+    expect((await resultOf(phone, "c4")).content.ok).toBe(true);
+    await expect.poll(() => rig.server.pendingRequestCount()).toBe(1);
+    await expect.poll(alphaStatus).toBe("running");
+    phone.send(sendCommand("c5", alphaId, { type: "stop" }));
+    expect((await resultOf(phone, "c5")).content.ok).toBe(true);
+    await expect.poll(alphaStatus).not.toBe("running");
+
+    const requestsBefore = rig.server.requests.length;
+    const transcriptBefore = JSON.stringify((await getSelectedTranscript(window))?.transcript);
+    phone.send(sendCommand("c6", "nope:nope", say("send", "nowhere")));
+    phone.send(sendCommand("c7", gammaId, say("send", "to the archive")));
+    for (const id of ["c6", "c7"]) {
+      const result = await resultOf(phone, id);
+      expect(result.content.ok).toBe(false);
+      expect(result.content.error?.length ?? 0).toBeGreaterThan(0);
+    }
+    expect(rig.server.requests).toHaveLength(requestsBefore);
+    expect(JSON.stringify((await getSelectedTranscript(window))?.transcript)).toBe(
+      transcriptBefore,
+    );
+  } finally {
+    release();
+    await phone?.close();
+    await rig.close();
+  }
+});
+
+test("a message from the phone is marked in the desktop transcript after a restart", async () => {
+  test.setTimeout(240_000);
+  const first = await launchPhoneApp({ workspaceName: "remote-api-mark" });
+  let phone: InteractivePhone | undefined;
+  let second: Awaited<ReturnType<typeof launchPhoneApp>> | undefined;
+  try {
+    const { rig, harness, window } = first;
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+    phone.send(sendCommand("m1", alphaId, say("send", "from my phone")));
+    expect((await resultOf(phone, "m1")).content.ok).toBe(true);
+    const transcript = window.getByTestId("transcript");
+    await expect(transcript).toContainText("Scripted reply");
+
+    const composer = window.getByTestId("composer");
+    await composer.fill("from my desk");
+    await window.getByTestId("send").click();
+    await expect(
+      transcript.locator(".timeline-item--user", { hasText: "from my desk" }),
+    ).toHaveCount(1);
+    await expect(transcript).toContainText("Scripted reply");
+    await expect.poll(() => rig.server.requests.length).toBeGreaterThanOrEqual(2);
+
+    const expectMarks = async (page: Page) => {
+      const transcriptOf = page.getByTestId("transcript");
+      const phoneRow = transcriptOf.locator(".timeline-item--user", { hasText: "from my phone" });
+      const deskRow = transcriptOf.locator(".timeline-item--user", { hasText: "from my desk" });
+      await expect(phoneRow).toHaveCount(1);
+      await expect(deskRow).toHaveCount(1);
+      await expect(phoneRow.getByTestId("sent-from-phone")).toHaveText("Sent from phone");
+      await expect(deskRow.getByTestId("sent-from-phone")).toHaveCount(0);
+    };
+    await expectMarks(window);
+
+    await phone.close();
+    phone = undefined;
+    await rig.close();
+    second = await launchPhoneApp({
+      workspaceName: "remote-api-mark",
+      userDataDir: first.userDataDir,
+      workspacePath: first.workspacePath,
+    });
+    await clickSession(second.window, "Alpha");
+    await expect(second.window.locator(".chat-header__title")).toHaveText("Alpha");
+    await expectMarks(second.window);
+  } finally {
+    await phone?.close();
+    await second?.rig.close();
+    await first.rig.close().catch(() => undefined);
+  }
+});

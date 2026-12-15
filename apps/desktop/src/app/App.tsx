@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useStableCallback } from "../lib/use-stable-callback";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import {
   getSelectedSession,
@@ -60,7 +61,7 @@ import {
   buildThreadSidebarModel,
   sessionThreadKey,
   type ThreadListEntry,
-} from "../features/threads/thread-groups";
+} from "../../contracts/thread-groups";
 import { Sidebar, useExpandedThreads } from "../features/threads/sidebar";
 import { ScriptRunSurface } from "../features/project-runs/run-view";
 import { ThreadSwitcher } from "../features/threads/thread-switcher";
@@ -421,14 +422,14 @@ export default function App() {
       selectThreadRef.current({ workspaceId: entry.workspaceId, sessionId: entry.session.id }),
   });
   const threadShortcutOrderRef = useRef<readonly ThreadListEntry[] | null>(null);
-  const focusComposer = () => {
+  const focusComposer = useStableCallback(() => {
     window.requestAnimationFrame(() => {
       if (restoreTopmostDialogFocus()) {
         return;
       }
       composerRef.current?.focus();
     });
-  };
+  });
   const handleViewFileInDiff = useCallback((path: string) => {
     const workspace = selectedWorkspaceRef.current;
     if (!workspace) return;
@@ -480,7 +481,7 @@ export default function App() {
   const runMcpCardAction = useMcpCardActions(api, workbenchTarget);
   const mcp = useMcpOpenCard(activeTranscript, viewport.scrollToItem);
 
-  const openSettings = (workspaceId?: string, section?: SettingsSection) => {
+  const openSettings = useStableCallback((workspaceId?: string, section?: SettingsSection) => {
     if (!api) {
       return;
     }
@@ -495,7 +496,7 @@ export default function App() {
       setSettingsSection(section);
     }
     switchView("settings");
-  };
+  });
 
   const {
     treeModalState,

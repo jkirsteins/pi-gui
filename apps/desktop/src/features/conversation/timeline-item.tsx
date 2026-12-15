@@ -202,6 +202,10 @@ function TimelineMessage({
             <div className="timeline-item__scheduled-origin" data-testid="sent-by-scheduled-task">
               Sent by scheduled task
             </div>
+          ) : item.sentFrom === "phone" ? (
+            <div className="timeline-item__scheduled-origin" data-testid="sent-from-phone">
+              Sent from phone
+            </div>
           ) : null}
           <div className="timeline-item__bubble">
             {item.attachments?.length ? (

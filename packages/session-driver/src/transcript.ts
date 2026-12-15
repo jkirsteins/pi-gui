@@ -20,6 +20,9 @@ export interface SessionTranscriptFileAttachment {
 export type SessionTranscriptAttachment =
   SessionTranscriptImageAttachment | SessionTranscriptFileAttachment;
 
+/** Custom entry that marks the user message written right after it as sent from the phone. */
+export const SENT_FROM_CUSTOM_TYPE = "pi-gui.sent-from";
+
 export type SessionTranscriptRole = "user" | "assistant" | "branchSummary" | "compactionSummary";
 
 export interface SessionTranscriptMessage {
@@ -31,6 +34,8 @@ export interface SessionTranscriptMessage {
   readonly id: string;
   /** Authoritative persisted entry identity; a live display row can retain its own id. */
   readonly sourceMessageId?: string;
+  /** Set on a user message the paired phone sent. */
+  readonly sentFrom?: "phone";
 }
 
 export interface SessionTranscriptToolCall {

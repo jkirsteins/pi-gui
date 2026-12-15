@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { SessionRecord } from "../../contracts/desktop-state";
-import type { ThreadListEntry } from "../../src/features/threads/thread-groups";
+import type { ThreadListEntry } from "../../contracts/thread-groups";
 import {
   orderThreadSwitcherEntries,
   THREAD_SWITCHER_ORDER_LIMIT,

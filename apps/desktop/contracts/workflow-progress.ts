@@ -1,11 +1,11 @@
-import type { SessionExtensionUiStateRecord } from "../../../contracts/desktop-state";
+import type { SessionExtensionUiStateRecord } from "./desktop-state";
 import {
   blockingDependencies,
   type WorkflowNodeView,
   type WorkflowView,
-} from "../../../contracts/workflows";
-import { leadCardsForUser } from "../../../contracts/workflow-cards";
-import { isQueued } from "../../../contracts/workflow-order";
+} from "./workflows";
+import { leadCardsForUser } from "./workflow-cards";
+import { isQueued } from "./workflow-order";
 
 export type UiBySession = Readonly<Record<string, SessionExtensionUiStateRecord>>;
 
