@@ -20,6 +20,8 @@ Non-goals: the in-thread card (TASK-342), new quick-answer card types, which dia
 
 `.session-row` is already a grid (`var(--thread-disclosure-width) minmax(0, 1fr) auto`). The quick-answer group moves inside the row `div`, after the `session-row__select` button, the backlog button and `session-row__trailing`. It gets `grid-column: 2 / -1; grid-row: 2`, so it sits under the title and spans the body and trailing columns. The question stays one line with ellipsis, and the full title stays in its `title` tooltip. Remove the old padding that lined the block up with the row. Because the group is a descendant of the row, the row's `:hover`, `:focus-within` and `--active` styles cover it. Option buttons keep `event.stopPropagation()`. A click elsewhere in the group bubbles to the row and opens the thread, like a click anywhere else on the row.
 
+In `apps/desktop/src/styles/actions.css`, the rule `.session-row:has(.action-indicator--labelled)` widens the row grid while a pin or archive shows its labelled progress. Narrow it to `.session-row:has(> .session-row__trailing .action-indicator--labelled)`. Otherwise the quick answer's labelled spinner, now inside the row, would also match it and change the row's grid columns.
+
 The quick answer's failure alert (decision 6) is also a grid item of the row, right after the group, with the same columns.
 
 ### 2. Progress text comes from the sender

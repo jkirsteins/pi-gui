@@ -26,6 +26,7 @@ None.
 ## Impact
 
 - Renderer: `apps/desktop/src/features/threads/sidebar.tsx`, `apps/desktop/src/styles/sidebar.css`, `apps/desktop/src/app/actions/action-keys.ts`.
+- Renderer styles: `apps/desktop/src/styles/actions.css`. The rule that widens the row grid for a labelled action indicator must match only the indicator in the row's trailing area, so the in-row quick-answer spinner (which also has a visible label) does not change the row's grid columns.
 - Contracts and IPC: `packages/session-driver/src/types.ts`, `apps/desktop/contracts/ipc.ts`, `apps/desktop/electron/preload.ts`, `apps/desktop/electron/ipc/register-desktop-ipc.ts`.
 - Runtime: `packages/pi-sdk-driver/src/session-supervisor.ts` forwards `quickAnswerProgress`.
 - Main: `apps/desktop/electron/application/app-store.ts`, `apps/desktop/electron/workspace/app-store-workspace.ts`, `apps/desktop/electron/main.ts` (task archive reports failure; two test hooks), `apps/desktop/electron/orchestration/orchestration-runtime.ts`.
