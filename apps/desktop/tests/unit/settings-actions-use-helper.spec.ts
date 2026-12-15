@@ -51,6 +51,7 @@ const IN_SCOPE = [
   "openSystemNotificationSettings",
   "refreshRuntime",
   "setEnableTransparency",
+  "setPhoneAccessEnabled",
   "refreshMcpStatus",
   "checkClaudeCode",
 ];

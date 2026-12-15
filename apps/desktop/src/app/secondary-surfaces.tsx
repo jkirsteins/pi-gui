@@ -6,6 +6,7 @@ import {
   NOTIFICATION_PERMISSION_REQUEST_KEY,
   NOTIFICATION_SETTINGS_OPEN_KEY,
   SETTINGS_MODEL_SCOPE_KEY,
+  SETTINGS_PHONE_ACCESS_KEY,
   SETTINGS_TERMINAL_SHELL_KEY,
   SETTINGS_THEME_MODE_KEY,
   SETTINGS_THEME_PRESET_KEY,
@@ -378,6 +379,14 @@ export function SecondarySurfaces({
     }).catch(logUnexpectedActionError);
   };
 
+  const handleSetPhoneAccessEnabled = (enabled: boolean) => {
+    void runStateAction({
+      key: SETTINGS_PHONE_ACCESS_KEY,
+      label: "Saving phone access...",
+      run: () => api.setPhoneAccessEnabled(enabled),
+    }).catch(logUnexpectedActionError);
+  };
+
   const handleSetNotificationPreferences = (
     preferences: Partial<DesktopAppState["notificationPreferences"]>,
   ) => {
@@ -550,6 +559,8 @@ export function SecondarySurfaces({
           onSetDefaultModel={handleSetDefaultModel}
           onSetNotificationPreferences={handleSetNotificationPreferences}
           onSetIntegratedTerminalShell={handleSetIntegratedTerminalShell}
+          phoneAccess={snapshot.phoneAccess}
+          onSetPhoneAccessEnabled={handleSetPhoneAccessEnabled}
           onRequestNotificationPermission={handleRequestNotificationPermission}
           onOpenSystemNotificationSettings={handleOpenSystemNotificationSettings}
           onSetScopedModelPatterns={handleSetScopedModelPatterns}
