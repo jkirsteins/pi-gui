@@ -207,8 +207,12 @@ export async function runChecks(
           timeoutMs: CHECK_TIMEOUT_MS,
           signal: run.signal,
         });
+        if (result.killed === "abort" || run.signal?.aborted) {
+          failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
+          return failures;
+        }
         const after = before ? await codeState(root, exec) : undefined;
-        if (before && after && after.tree === before.tree && result.killed !== "abort")
+        if (before && after && after.tree === before.tree)
           recordRun(root, { command: s.verifiedBy, exitCode: result.code, tree: before.tree });
       }
       seen.set(s.verifiedBy, result);

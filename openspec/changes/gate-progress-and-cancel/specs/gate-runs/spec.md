@@ -32,11 +32,11 @@ When the call's signal aborts, `set_stage` and `check_gate` SHALL kill the runni
 
 ### Requirement: A check command is killed with its whole process group
 
-`nodeExec` SHALL start the command in a new process group. On timeout or when its signal aborts, it SHALL send SIGTERM to the whole group, send SIGKILL to the group 2 seconds later if the output streams have not closed, and resolve with a non-zero code. The result SHALL say whether the command timed out or was stopped. A check command that timed out SHALL fail its scenario, and the failure SHALL say the command timed out.
+`nodeExec` SHALL start the command in a new process group. On timeout or abort it SHALL send SIGTERM to the group, and SIGKILL 2 seconds later if any process of the group still runs. It SHALL resolve with a non-zero code once the group is empty, or 1 second after the SIGKILL at the latest. The result SHALL say whether the command timed out or was stopped. A check command that timed out SHALL fail its scenario, and the failure SHALL say the command timed out.
 
 #### Scenario: A timeout or a stop kills the whole process group of the command
 
-- **WHEN** `nodeExec` runs a `bash -lc` command that starts a background child which ignores SIGTERM and holds stdout open, prints `started`, and waits for 60 seconds
+- **WHEN** `nodeExec` runs a `bash -lc` command that starts a background child which ignores SIGTERM and holds stdout open, starts a second background child which ignores SIGTERM and has its input and output redirected to `/dev/null`, prints `started`, and waits for 60 seconds
 - **AND** this runs once with a timeout of 500 ms, and once with no timeout and a signal that aborts after 500 ms
 - **THEN** each call resolves within 5 seconds with a non-zero code, stdout `started`, and `killed` set to `timeout` and `abort` in turn
 - **AND** no process started by the command is still running

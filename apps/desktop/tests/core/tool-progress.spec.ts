@@ -29,9 +29,11 @@ test("a running bash card shows its latest output line", async () => {
     const row = rig.window.locator(".timeline-tool").last();
     const progress = row.locator(".timeline-tool__detail--progress");
     await expect(progress).toHaveText("step one", { timeout: 30_000 });
+    await expect(progress).toBeVisible();
 
     await writeFile(join(dir, "a"), "");
     await expect(progress).toHaveText("step two", { timeout: 30_000 });
+    await expect(progress).toBeVisible();
 
     await writeFile(join(dir, "b"), "");
     await expect(

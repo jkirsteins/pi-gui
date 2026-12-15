@@ -38,10 +38,10 @@ In `plugins/lifecycle/src/exec.ts`:
 
 - `ExecResult` gets `killed?: "timeout" | "abort"`.
 - The `Exec` options get `signal?: AbortSignal`.
-- `nodeExec` uses `spawn(cmd, args, { cwd, env, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] })`. It collects stdout and stderr as strings and keeps at most the last 16 MiB of each. It writes `input` to stdin and ends stdin when `input` is given, as today.
+- `nodeExec` uses `spawn(cmd, args, { cwd, env, detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"] })`. It collects stdout and stderr as strings and keeps at most the last 16 Mi characters (UTF-16 code units) of each. It writes `input` to stdin and ends stdin when `input` is given, as today.
 - On normal end (`close`): the code is the exit code, or 1 when the process ended by a signal.
 - On a spawn error (`error` event, for example ENOENT): resolve with code 1 and the error message as stderr, as today. Resolve only once.
-- When `timeoutMs` (if above 0) passes or `signal` aborts: send SIGTERM to the group with `process.kill(-child.pid, "SIGTERM")`. If `close` has not fired 2 seconds later, send SIGKILL to the group. Ignore ESRCH. Resolve on `close`, or 1 second after the SIGKILL at the latest; in that case destroy stdout and stderr first. The result has code 124 and `killed: "timeout"`, or code 130 and `killed: "abort"`.
+- When `timeoutMs` (if above 0) passes or `signal` aborts: send SIGTERM to the group with `process.kill(-child.pid, "SIGTERM")`. If any process of the group is still running 2 seconds later, send SIGKILL to the group. Ignore ESRCH. Resolve once `close` has fired and no process of the group is left, or 1 second after the SIGKILL at the latest; in that case destroy stdout and stderr first (see Review fix round 1 in tasks.md). The result has code 124 and `killed: "timeout"`, or code 130 and `killed: "abort"`.
 - If `signal` is already aborted when `nodeExec` is called, it spawns nothing and resolves with code 130 and `killed: "abort"`.
 - On Windows (`process.platform === "win32"`) there is no `detached`, because it opens a console window there. The kill is `child.kill()` of the direct child only, followed by destroying the streams. This is the behaviour of today and is not tested.
 - `withTools` passes `signal` through with the other options (it already spreads `options`).
@@ -96,7 +96,7 @@ These were not asked. They are shown here so the user can change them on the app
 2. On Windows, a timeout or Stop kills only the direct child process, as today. A process-group kill there needs other code (for example `taskkill /T`) and cannot be tested here.
 3. `Check N of M` counts distinct check commands. A command that the check ledger skips still shows its line for a moment.
 4. A running tool card shows only the last non-empty line of the latest update. For bash this is the latest output line, not the whole output.
-5. `nodeExec` keeps the last 16 MiB of each output stream. Today `execFile` kills a command that prints more than 16 MiB and fails it.
+5. `nodeExec` keeps the last 16 Mi characters of each output stream. Today `execFile` kills a command that prints more than 16 MiB and fails it.
 6. A timed-out command reports code 124 and a stopped one code 130, as the `timeout` command and Ctrl-C do in a shell.
 
 ## Review bar

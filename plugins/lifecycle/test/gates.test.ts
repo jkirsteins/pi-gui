@@ -12,6 +12,7 @@ import { approvedCopyDir, saveApprovedCopy } from "../src/design-changes.ts";
 import { keepOutOfGit, planPath } from "../src/state.ts";
 import {
   buildToPr,
+  changeDir,
   designToBuild,
   SIZE_NOTE_THRESHOLD,
   merged,
@@ -130,8 +131,33 @@ test("a check killed by its timeout fails and says it timed out", async () => {
   });
   const r = await buildToPr(worktree(twoChecks), "c1", exec);
   assert.equal(r.ok, false);
-  assert.match(r.failures.join("\n"), /two/);
+  assert.match(r.failures.join("\n"), /Scenario "two" fails/);
   assert.match(r.failures.join("\n"), /timed out after 30 minutes/);
+});
+
+test("a stopped check runs no git command after it", async () => {
+  const root = worktree(twoChecks);
+  const controller = new AbortController();
+  const calls: string[] = [];
+  const inner = fake({ ...pushed, "git rev-parse HEAD": { stdout: "abc123\n" } }, calls);
+  const exec: Exec = async (cmd, args, options) => {
+    const line = [cmd, ...args].join(" ");
+    if (line.startsWith("bash -lc npm test -- one")) {
+      calls.push(line);
+      controller.abort();
+      return { code: 130, stdout: "", stderr: "", killed: "abort" };
+    }
+    return inner(cmd, args, options);
+  };
+  const scenarios = parseChange(changeDir(root, "c1")).requirements.flatMap((r) => r.scenarios);
+  const failures = await runChecks(root, scenarios, exec, { signal: controller.signal });
+  const at = calls.findIndex((c) => c.startsWith("bash -lc npm test -- one"));
+  assert.ok(at >= 0);
+  assert.deepEqual(
+    calls.slice(at + 1).filter((c) => c.startsWith("git")),
+    [],
+  );
+  assert.match(failures.join("\n"), /was stopped/);
 });
 
 test("the same check command is run once even when several scenarios share it", async () => {

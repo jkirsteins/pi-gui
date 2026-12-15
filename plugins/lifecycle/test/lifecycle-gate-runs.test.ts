@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { harness, PASS } from "./support/harness.ts";
 
@@ -59,26 +62,38 @@ const until = async (ok: () => boolean) => {
 };
 
 test("set_stage and check_gate report each gate step as it starts", async () => {
-  const h = task("true", "echo two", "design");
+  const marks = mkdtempSync(join(tmpdir(), "gate-marks-"));
+  const one = `touch ${JSON.stringify(join(marks, "one"))}`;
+  const two = `touch ${JSON.stringify(join(marks, "two"))}`;
+  const h = task(one, two, "design");
+  const seen = () => ["one", "two"].filter((f) => existsSync(join(marks, f))).join(",");
+  const reset = () => {
+    for (const f of ["one", "two"]) rmSync(join(marks, f), { force: true });
+  };
   const texts = (updates: string[]) => ({
-    onUpdate: (u: { content: { text: string }[] }) => updates.push(u.content[0].text),
+    onUpdate: (u: { content: { text: string }[] }) =>
+      updates.push(`${u.content[0].text} | ${seen()} | prompts=${h.prompts.length}`),
   });
 
+  reset();
   const design: string[] = [];
   assert.match(
     await h.call("set_stage", { stage: "build" }, undefined, texts(design)),
     /Stage is now build/,
   );
-  assert.deepEqual(design, ["Independent design check"]);
+  assert.deepEqual(design, ["Independent design check |  | prompts=0"]);
 
+  reset();
   const checked: string[] = [];
   await h.call("check_gate", { stage: "pr" }, undefined, texts(checked));
-  assert.deepEqual(checked, ["Check 1 of 2: true", "Check 2 of 2: echo two"]);
+  const checks = [`Check 1 of 2: ${one} |  | prompts=1`, `Check 2 of 2: ${two} | one | prompts=1`];
+  assert.deepEqual(checked, checks);
 
   publish(h.root);
+  reset();
   const pr: string[] = [];
   assert.match(await h.call("set_stage", { stage: "pr" }, undefined, texts(pr)), /Stage is now pr/);
-  assert.deepEqual(pr, ["Check 1 of 2: true", "Check 2 of 2: echo two", "Independent scope check"]);
+  assert.deepEqual(pr, [...checks, "Independent scope check | one,two | prompts=1"]);
 });
 
 test("stop ends a gate run, keeps the stage and leaves no process", async () => {

@@ -41,10 +41,13 @@ export const nodeExec: Exec = (cmd, args, options) =>
     let killed: "timeout" | "abort" | undefined;
     let done = false;
     const timers: NodeJS.Timeout[] = [];
+    const intervals: NodeJS.Timeout[] = [];
+    let closed = false;
     const finish = (result: ExecResult) => {
       if (done) return;
       done = true;
       for (const t of timers) clearTimeout(t);
+      for (const t of intervals) clearInterval(t);
       options.signal?.removeEventListener("abort", onAbort);
       resolve(result);
     };
@@ -61,6 +64,18 @@ export const nodeExec: Exec = (cmd, args, options) =>
         // already gone
       }
     };
+    const groupAlive = (): boolean => {
+      if (win || child.pid === undefined) return false;
+      try {
+        process.kill(-child.pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const settleKilled = () => {
+      if (closed && !groupAlive()) finish(killedResult());
+    };
     const killedResult = (): ExecResult => ({
       code: killed === "timeout" ? 124 : 130,
       stdout,
@@ -71,9 +86,11 @@ export const nodeExec: Exec = (cmd, args, options) =>
       if (killed || done) return;
       killed = reason;
       signalGroup("SIGTERM");
+      intervals.push(setInterval(settleKilled, 100));
       timers.push(
         setTimeout(() => {
-          signalGroup("SIGKILL");
+          if (groupAlive()) signalGroup("SIGKILL");
+          settleKilled();
           timers.push(
             setTimeout(() => {
               child.stdout.destroy();
@@ -93,7 +110,8 @@ export const nodeExec: Exec = (cmd, args, options) =>
     options.signal?.addEventListener("abort", onAbort, { once: true });
     child.on("error", (error) => finish({ code: 1, stdout, stderr: stderr || error.message }));
     child.on("close", (code) => {
-      if (killed) return finish(killedResult());
+      closed = true;
+      if (killed) return settleKilled();
       finish({ code: code ?? 1, stdout, stderr });
     });
     child.stdin.on("error", () => {});
