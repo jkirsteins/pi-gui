@@ -1,10 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { SessionExtensionUiStateRecord } from "../../contracts/desktop-state";
 import type { WorkflowNodeView, WorkflowView } from "../../contracts/workflows";
-import {
-  workflowCounts,
-  workflowProgressText,
-} from "../../contracts/workflow-progress";
+import { workflowCounts, workflowProgressText } from "../../contracts/workflow-progress";
 
 const WS = "ws";
 

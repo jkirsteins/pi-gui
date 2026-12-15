@@ -1,0 +1,192 @@
+import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
+import type {
+  Message,
+  ThreadSummary,
+  TranscriptEntry,
+} from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import type { DesktopAppState, SessionExtensionUiUpdate } from "../../contracts/desktop-state";
+import type { TranscriptMessage } from "../../contracts/timeline-types";
+import { PushScheduler, type PushSchedulerOptions } from "../windows/push-scheduler";
+import { handlePhoneCommand, type PhoneCommandHost } from "./phone-commands";
+import {
+  changeMessage,
+  findSessionByKey,
+  pageMessage,
+  projectThreads,
+  projectTranscript,
+  snapshotMessage,
+  type PhoneChange,
+  type PhoneProjection,
+} from "./phone-projection";
+
+export type { PhoneChange, PhoneProjection };
+
+export interface PhoneViewHost {
+  snapshot(): DesktopAppState;
+  subscribe(listener: (state: DesktopAppState) => void): () => void;
+  subscribeToExtensionUi(listener: (update: SessionExtensionUiUpdate) => void): () => void;
+  getThreadTranscript(sessionRef: SessionRef): Promise<readonly TranscriptMessage[] | undefined>;
+  send(message: Message): void;
+  readonly commands: PhoneCommandHost;
+}
+
+const sameJson = (left: unknown, right: unknown): boolean =>
+  JSON.stringify(left) === JSON.stringify(right);
+
+function sameEntry(left: TranscriptEntry, right: TranscriptEntry): boolean {
+  return left.kind === right.kind && left.text === right.text && left.streaming === right.streaming;
+}
+
+export function diffProjection(
+  previous: PhoneProjection,
+  next: PhoneProjection,
+): PhoneChange | undefined {
+  const change: {
+    -readonly [K in keyof PhoneChange]: PhoneChange[K];
+  } = {};
+  if (!sameJson(previous.projects, next.projects)) {
+    change.projects = [...next.projects];
+  }
+  const before = new Map(previous.threads.map((thread) => [thread.id, thread]));
+  const changed = next.threads.filter((thread) => {
+    const old = before.get(thread.id);
+    return !old || !sameJson(old, thread);
+  });
+  if (changed.length > 0) {
+    change.threads = changed;
+  }
+  const nextIds = next.threads.map((thread) => thread.id);
+  const nextSet = new Set(nextIds);
+  const removed = previous.threads.map((thread) => thread.id).filter((id) => !nextSet.has(id));
+  if (removed.length > 0) {
+    change.removed_threads = removed;
+  }
+  const expected = [
+    ...previous.threads.map((thread) => thread.id).filter((id) => nextSet.has(id)),
+    ...nextIds.filter((id) => !before.has(id)),
+  ];
+  if (!sameJson(expected, nextIds)) {
+    change.thread_order = nextIds;
+  }
+  const old = previous.transcript;
+  const current = next.transcript;
+  if (old && current && old.thread === current.thread) {
+    const shared = Math.min(old.entries.length, current.entries.length);
+    let start = 0;
+    while (start < shared && sameEntry(old.entries[start]!, current.entries[start]!)) {
+      start += 1;
+    }
+    if (start < shared || old.entries.length !== current.entries.length) {
+      change.transcript = {
+        thread: current.thread,
+        start,
+        entries: current.entries.slice(start) as TranscriptEntry[],
+      };
+    }
+  }
+  return Object.keys(change).length > 0 ? change : undefined;
+}
+
+type Clock = Pick<
+  PushSchedulerOptions<PhoneProjection, PhoneChange>,
+  "now" | "setTimer" | "clearTimer"
+>;
+
+/** One phone's view of main's state: a snapshot for every subscribe, then numbered changes. */
+export class PhoneView {
+  private readonly scheduler: PushScheduler<PhoneProjection, PhoneChange>;
+  private readonly unsubscribers: (() => void)[];
+  private subscribed = false;
+  private open: SessionRef | undefined;
+  private lastProjection: PhoneProjection | undefined;
+  private refreshId = 0;
+  private disposed = false;
+
+  constructor(
+    private readonly host: PhoneViewHost,
+    clock: Clock = {},
+  ) {
+    this.scheduler = new PushScheduler<PhoneProjection, PhoneChange>({
+      ...clock,
+      diff: diffProjection,
+      send: (push) =>
+        host.send(
+          push.kind === "full"
+            ? snapshotMessage(push.seq, push.state)
+            : changeMessage(push.seq, push.baseSeq, push.delta, push.state),
+        ),
+    });
+    this.unsubscribers = [
+      host.subscribe(() => this.refresh()),
+      host.subscribeToExtensionUi(() => this.refresh()),
+    ];
+  }
+
+  receive(message: Message): void {
+    switch (message.type) {
+      case "subscribe": {
+        const thread = (message.content as { thread?: unknown } | undefined)?.thread;
+        this.open =
+          typeof thread === "string"
+            ? findSessionByKey(this.host.snapshot(), thread)?.ref
+            : undefined;
+        this.subscribed = true;
+        this.scheduler.requestFull();
+        this.refresh();
+        return;
+      }
+      case "page_request": {
+        const { thread, before } = message.content;
+        const page = pageMessage(this.lastProjection, thread, before);
+        if (page) this.host.send(page);
+        return;
+      }
+      case "command": {
+        const result = handlePhoneCommand(message.content, this.host.commands);
+        if (result) this.host.send(result);
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const unsubscribe of this.unsubscribers) unsubscribe();
+    this.scheduler.dispose();
+  }
+
+  private push(projection: PhoneProjection): void {
+    this.lastProjection = projection;
+    this.scheduler.update(projection);
+  }
+
+  private refresh(): void {
+    if (!this.subscribed || this.disposed) return;
+    const id = ++this.refreshId;
+    const state = this.host.snapshot();
+    const list = projectThreads(state);
+    const open = this.open;
+    const thread = open ? sessionKey(open) : undefined;
+    const listed: ThreadSummary | undefined = list.threads.find((entry) => entry.id === thread);
+    const session = open && listed ? findSessionByKey(state, listed.id)?.session : undefined;
+    if (!open || !thread || !session) {
+      this.push(list);
+      return;
+    }
+    this.host
+      .getThreadTranscript(open)
+      .then((transcript) => {
+        if (id !== this.refreshId || this.disposed) return;
+        this.push({
+          ...list,
+          transcript: {
+            thread,
+            entries: projectTranscript(transcript ?? [], session.status),
+          },
+        });
+      })
+      .catch((error: unknown) => console.error("[phone] transcript failed", error));
+  }
+}

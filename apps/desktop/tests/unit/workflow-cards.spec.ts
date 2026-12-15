@@ -7,10 +7,7 @@ import {
 } from "../../contracts/desktop-state";
 import type { WorkflowView } from "../../contracts/workflows";
 import { notificationTarget, threadCards } from "../../contracts/workflow-cards";
-import {
-  buildThreadSidebarModel,
-  type ThreadListEntry,
-} from "../../contracts/thread-groups";
+import { buildThreadSidebarModel, type ThreadListEntry } from "../../contracts/thread-groups";
 
 const WS = "ws";
 const ref = (sessionId: string) => ({ workspaceId: WS, sessionId });
