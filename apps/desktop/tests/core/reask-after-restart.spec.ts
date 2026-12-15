@@ -223,6 +223,15 @@ test("a choice open when the app is killed is asked again after launch", async (
     for (const part of ["Which database?", "Postgres", "did not answer", "set_stage"]) {
       expect(text).toContain(part);
     }
+    const transcript = window.getByTestId("transcript");
+    const noticeRow = transcript.getByTestId("thread-message-row");
+    await expect(noticeRow).toHaveCount(1);
+    await expect(noticeRow.getByTestId("message-project-origin")).toHaveText("From pi-gui");
+    await noticeRow.getByTestId("thread-message-toggle").click();
+    await expect(noticeRow.getByTestId("thread-message-open")).toHaveCount(0);
+    await expect(
+      transcript.locator(".timeline-item__bubble", { hasText: "did not answer" }),
+    ).toHaveCount(0);
     const clicked = (await requests()).length;
     const reasked = window.getByRole("region", { name: "Which database?" });
     await expect(reasked.getByRole("checkbox", { checked: true })).toHaveCount(0);

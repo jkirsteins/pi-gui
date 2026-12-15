@@ -7,7 +7,6 @@ import type { SessionRef } from "@pi-gui/session-driver";
 import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import {
   getDesktopState,
-  getSelectedTranscript,
   launchDesktop,
   makeGitWorkspace,
   makeUserDataDir,
@@ -44,9 +43,14 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
   await execFileAsync("git", ["config", "--local", "lifecycle.setup", "declined"], { cwd: home });
   const other = options.otherProject ? await makeWorkspace("sp-other") : undefined;
   // The model answers every prompt; a prompt that says HANG is never answered.
+  let releaseHold!: () => void;
+  const held = new Promise<void>((resolve) => {
+    releaseHold = resolve;
+  });
   const server = await startScriptedOpenAiServer((request) => {
     if (!request.toolNames.includes("send_message_to_thread")) return { text: "Thread title" };
     const ask = [...request.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+    if (ask.includes("HOLD")) return { chunks: ["Working"], pause: held };
     return ask.includes("HANG") ? { hang: true } : { text: "Noted." };
   });
   await seedAgentDir(agentDir, {
@@ -135,6 +139,7 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
     thread,
     select,
     archive,
+    releaseHold,
     close: async () => {
       await harness.close();
       await server.close();
@@ -449,13 +454,13 @@ test("a message to a running sibling leaves its queued edit alone", async () => 
       message: "Hand-over 6R",
     });
     expect(result.details?.status).toBe("queued");
-    await expect(rows).toHaveCount(2);
+    await expect(rows).toHaveCount(1);
     await expect(window.getByTestId("queued-composer-editing")).toBeVisible();
     await expect(composer).toHaveValue("Queued note 2W edited");
     await expect(
       window.locator(".queued-composer-message--editing .queued-composer-message__text"),
     ).toHaveText("Queued note 2W");
-    await expect(rows.filter({ hasText: "Hand-over 6R" })).toHaveCount(1);
+    await expect(rows.first()).not.toContainText("Hand-over 6R");
   } finally {
     await s.close();
   }
@@ -549,91 +554,50 @@ test("the receiver sees the sending thread's title and can reply", async () => {
   }
 });
 
-test("a queued message from another thread shows one muted line", async () => {
+test("a thread message never shows in the queued list or the composer", async () => {
   test.setTimeout(120_000);
   const s = await setup();
   try {
     const { receiver, caller } = await threadsInWorktrees(s);
+    const { window } = s;
     await s.select(RECEIVER_TITLE);
-    await s.window.getByTestId("composer").fill("HANG");
-    await s.window.getByTestId("composer").press("Enter");
-    await expect.poll(() => s.server.pendingRequestCount()).toBeGreaterThan(0);
+    const composer = window.getByTestId("composer");
+    await composer.fill("HOLD");
+    await composer.press("Enter");
     await expect
       .poll(
         async () =>
-          (await getDesktopState(s.window)).workspaces
+          (await getDesktopState(window)).workspaces
             .flatMap((w) => w.sessions)
             .find((x) => x.id === receiver.sessionId)?.status,
       )
       .toBe("running");
-    const result = await tool(s.harness, caller, "send_message_to_thread", {
-      thread_id: idOf(receiver),
-      message: "Queued hand-over 9T\n\nSecond paragraph 9U",
-    });
-    expect(result.details?.status).toBe("queued");
-    const row = s.window.getByTestId("queued-composer-message");
-    await expect(row).toHaveCount(1);
-    const text = (await row.innerText()).trim();
-    expect(text.startsWith(`From thread ${SENDER_TITLE}`)).toBe(true);
-    expect(text).toContain("Queued hand-over 9T");
-    expect(text).not.toContain("[Message from project");
-    expect(text).not.toContain("Second paragraph 9U");
-    await expect(row).toHaveClass(/queued-composer-message--thread/);
-    await expect(row.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+    await composer.fill("Draft 9D");
 
-    const requestsBefore = s.server.requests.length;
-    await row.getByRole("button", { name: "Steer", exact: true }).click();
-    await expect(s.window.getByTestId("queued-composer-message")).toHaveCount(0);
-    await waitForTimelineLayout(s.window);
-    const items = (await getSelectedTranscript(s.window))?.transcript ?? [];
-    expect(
-      items.filter(
-        (item) =>
-          item.kind === "message" &&
-          item.role === "user" &&
-          item.text.includes("Queued hand-over 9T"),
-      ),
-    ).toEqual([]);
+    const result = await SEND_TO_RECEIVER(
+      caller,
+      receiver,
+      s,
+      "Steered hand-over 9T\n\nSecond paragraph 9U",
+    );
+    expect(result.details?.status).toBe("queued");
+    await expect(window.getByTestId("queued-composer-message")).toHaveCount(0);
+    await expect(composer).toHaveValue("Draft 9D");
+    await expect(window.getByTestId("transcript").getByTestId("thread-message-row")).toHaveCount(0);
+
+    s.releaseHold();
+    const transcript = window.getByTestId("transcript");
+    await expect(transcript.getByTestId("thread-message-row")).toHaveCount(1, {
+      timeout: 30_000,
+    });
+    await expect(transcript.getByTestId("thread-message-preview")).toHaveText(
+      "Steered hand-over 9T",
+    );
     await expect(
-      s.window.getByTestId("transcript").locator(".timeline-item__bubble", {
-        hasText: "Queued hand-over 9T",
-      }),
+      transcript.locator(".timeline-item__bubble", { hasText: "Steered hand-over 9T" }),
     ).toHaveCount(0);
-    expect(s.server.pendingRequestCount()).toBeGreaterThan(0);
-    expect(s.server.requests.length).toBe(requestsBefore);
-  } finally {
-    await s.close();
-  }
-});
-
-test("a queued message from a sibling worktree shows the sending thread", async () => {
-  test.setTimeout(120_000);
-  const s = await setup();
-  try {
-    const { receiver, caller } = await threadsInWorktrees(s);
-    await s.select(RECEIVER_TITLE);
-    await s.window.getByTestId("composer").fill("HANG");
-    await s.window.getByTestId("composer").press("Enter");
-    await expect.poll(() => s.server.pendingRequestCount()).toBeGreaterThan(0);
-    await expect
-      .poll(
-        async () =>
-          (await getDesktopState(s.window)).workspaces
-            .flatMap((w) => w.sessions)
-            .find((x) => x.id === receiver.sessionId)?.status,
-      )
-      .toBe("running");
-    const result = await tool(s.harness, caller, "send_message_to_thread", {
-      thread_id: idOf(receiver),
-      message: "Queued hand-over 9T",
-    });
-    expect(result.details?.status).toBe("queued");
-    const row = s.window.getByTestId("queued-composer-message");
-    await expect(row).toHaveCount(1);
-    const text = (await row.innerText()).trim();
-    expect(text.startsWith(`From thread ${SENDER_TITLE}`)).toBe(true);
-    expect(text).toContain("Queued hand-over 9T");
-    expect(text).not.toContain("[Message from project");
+    await expect(window.getByTestId("queued-composer-message")).toHaveCount(0);
+    await expect(composer).toHaveValue("Draft 9D");
   } finally {
     await s.close();
   }

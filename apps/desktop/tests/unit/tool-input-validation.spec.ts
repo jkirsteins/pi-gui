@@ -34,7 +34,6 @@ interface BridgeCalls {
   readonly sendMessageToThread: {
     readonly threadId: string;
     readonly message: string;
-    readonly urgent?: boolean;
   }[];
   readonly archiveChildThreads: (readonly string[])[];
   readonly stopChildThread: { readonly threadId: string; readonly reason: string }[];
@@ -112,7 +111,7 @@ test("pi accepts a normal call to every pi-gui tool and the tool receives it unc
   await call("list_threads", { workspace: "*" });
   await call("read_thread", { thread_id: "child-1" });
   await call("send_message_to_thread", { thread_id: "child-1", message: "Also docs" });
-  await call("send_message_to_thread", { thread_id: "child-2", message: "Stop", urgent: true });
+  await call("send_message_to_thread", { thread_id: "child-2", message: "Stop" });
   await call("archive_child_threads", { thread_ids: ["child-1", "child-2"] });
   await call("stop_child_thread", { thread_id: "child-1", reason: "PR merged" });
   await call("create_scheduled_task", {
@@ -131,7 +130,7 @@ test("pi accepts a normal call to every pi-gui tool and the tool receives it unc
   expect(calls.readThread).toEqual(["child-1"]);
   expect(calls.sendMessageToThread).toEqual([
     { threadId: "child-1", message: "Also docs" },
-    { threadId: "child-2", message: "Stop", urgent: true },
+    { threadId: "child-2", message: "Stop" },
   ]);
   expect(calls.archiveChildThreads).toEqual([["child-1", "child-2"]]);
   expect(calls.stopChildThread).toEqual([{ threadId: "child-1", reason: "PR merged" }]);
@@ -199,4 +198,14 @@ test("pi rejects calls missing what a pi-gui tool requires, and the tool never r
     );
   }
   expect(Object.values(calls).flat()).toEqual([]);
+});
+
+test("send_message_to_thread offers no urgent option", async () => {
+  const { tools } = recordingTools();
+  const tool = tools.find((candidate) => candidate.name === "send_message_to_thread");
+  expect(tool).toBeDefined();
+  const parameters = tool!.parameters as { readonly properties: Record<string, unknown> };
+  expect(Object.keys(parameters.properties)).not.toContain("urgent");
+  const texts = [tool!.description, tool!.promptSnippet, ...(tool!.promptGuidelines ?? [])];
+  for (const text of texts) expect(text ?? "").not.toMatch(/urgent/i);
 });

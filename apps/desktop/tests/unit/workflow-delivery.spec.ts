@@ -3,6 +3,11 @@ import type { SessionRef } from "@pi-gui/session-driver";
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
 
 const sessionRef: SessionRef = { workspaceId: "ws", sessionId: "sess" };
+const details = {
+  id: "m1",
+  kind: "message" as const,
+  appSender: { kind: "workflow" as const, parentTask: "TASK-1" },
+};
 
 function idleHost(replace: (messages: readonly unknown[]) => Promise<void>) {
   const sends: unknown[] = [];
@@ -26,6 +31,7 @@ function idleHost(replace: (messages: readonly unknown[]) => Promise<void>) {
     getQueuedComposerMessages: () => [],
     passTurnGate: () => Promise.resolve(),
     releaseTurn: () => undefined,
+    consumeInterruptedRun: () => false,
     noteQueuedTurn: () => undefined,
     refreshState: async () => ({}) as never,
   };
@@ -41,11 +47,15 @@ test("a workflow message is queued, also on an idle thread", async () => {
     createConversationOwner(queued.host as never).deliverBackgroundInstruction(
       sessionRef,
       "Workflow notice",
-      { alwaysQueue: true },
+      { alwaysQueue: true, threadMessage: details },
     ),
   ).resolves.toBeUndefined();
   const last = lists[lists.length - 1]!.at(-1)!;
-  expect(last).toMatchObject({ text: "Workflow notice", mode: "followUp" });
+  expect(last).toMatchObject({
+    text: "Workflow notice",
+    mode: "steer",
+    threadMessage: details,
+  });
   expect(queued.sends).toHaveLength(0);
 
   const failing = idleHost(() => Promise.reject(new Error("session closed")));
@@ -53,7 +63,7 @@ test("a workflow message is queued, also on an idle thread", async () => {
     createConversationOwner(failing.host as never).deliverBackgroundInstruction(
       sessionRef,
       "Workflow notice",
-      { alwaysQueue: true },
+      { alwaysQueue: true, threadMessage: details },
     ),
   ).rejects.toThrow("session closed");
 });

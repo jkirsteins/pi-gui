@@ -172,7 +172,7 @@ export interface OrchestrationRuntimeBridge {
   ) => Promise<AgentToolResult<ReadThreadToolDetails>>;
   readonly sendMessageToThread: (
     ctx: ExtensionContext,
-    input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
+    input: { readonly threadId: string; readonly message: string },
   ) => Promise<AgentToolResult<SendMessageToThreadToolDetails>>;
   readonly stopChildThread: (
     ctx: ExtensionContext,
@@ -304,7 +304,6 @@ function createSendMessageToThreadTool(
     promptGuidelines: [
       "Use send_message_to_thread to follow up with an existing child, sibling, or other-project pi-gui thread.",
       "Use a thread id returned by list_threads or create_child_thread.",
-      "Set urgent only when a running thread must read the message before it continues; it arrives after the thread's current tool calls finish instead of after its run ends.",
     ],
     parameters: {
       type: "object",
@@ -316,11 +315,6 @@ function createSendMessageToThreadTool(
         message: {
           type: "string",
           description: "Follow-up message to send.",
-        },
-        urgent: {
-          type: "boolean",
-          description:
-            "Deliver to a running thread after its current tool calls finish, before its next model call. Default false.",
         },
       },
       required: ["thread_id", "message"],
@@ -341,8 +335,7 @@ function createSendMessageToThreadTool(
           },
         };
       }
-      const urgent = isRecord(params) && params.urgent === true;
-      return bridge.sendMessageToThread(ctx, { threadId, message, ...(urgent ? { urgent } : {}) });
+      return bridge.sendMessageToThread(ctx, { threadId, message });
     },
   };
 }
