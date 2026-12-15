@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PhoneRecord } from "../../../../crates/pi-remote-node/generated/pi-remote-node";
-import { writeFileAtomicQueued } from "../persistence/atomic-file-write";
+import { writeFileAtomic } from "@pi-gui/catalogs/node/atomic-write";
 
 /** The bridge's saved phones: its device registry, the paired phone and the phone awaiting confirmation. */
 export interface RemotePhonesFile {
@@ -106,9 +106,10 @@ export async function writeRemotePhones(
   userDataDir: string,
   file: RemotePhonesFile,
 ): Promise<void> {
-  await writeFileAtomicQueued(
+  // Throws when the existing file does not read or check, so it is never overwritten.
+  await readRemotePhones(userDataDir);
+  await writeFileAtomic(
     remotePhonesPath(userDataDir),
-    `${JSON.stringify(file)}\n`,
-    decodeRemotePhonesFile,
+    `${JSON.stringify(decodeRemotePhonesFile(file))}\n`,
   );
 }

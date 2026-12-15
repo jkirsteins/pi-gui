@@ -1,5 +1,5 @@
 import { createServer } from "node:net";
-import { copyFile, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -18,6 +18,7 @@ import {
   newTestPhoneIdentity,
   openPhoneAccessRow,
   readPairingCode,
+  remotePhonesFile,
   remoteBridge,
   remoteIdentity,
   roomIdOf,
@@ -442,6 +443,26 @@ test("a saved phones file that cannot be read is never overwritten", async () =>
     await expect(session.window.getByText("No phone paired")).toBeVisible();
     const refused = await startTestPhone({ payload, identity, timeoutMs: 15_000 });
     expect((await refused.done).stdout).toContain("PHONE_FAIL handshake: Refused");
+    await session.harness.close();
+    await expect(access(file)).rejects.toThrow();
+
+    await writeFile(backup, '{"version":1,"saved":');
+    session = await launch(userDataDir);
+    await openConnected(session.window);
+    const qPayload = await createRemotePairing(session.harness);
+    const q = await startTestPhone({
+      payload: qPayload,
+      identity: newTestPhoneIdentity(),
+      pair: true,
+      name: "Phone Q",
+      timeoutMs: 10_000,
+    });
+    await expect(session.window.getByRole("dialog", { name: "Allow this phone?" })).toContainText(
+      "Phone Q",
+      { timeout: 15_000 },
+    );
+    expect((await remotePhonesFile(userDataDir)).saved.awaiting?.name).toBe("Phone Q");
+    await q.done;
   } finally {
     await session.harness.close();
   }
