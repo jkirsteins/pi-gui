@@ -3,10 +3,10 @@ id: TASK-281.44
 title: >-
   state-copies unit test fails on jk: app-store.ts has 20 full-state copies, the
   test expects 19
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T18:29:50Z'
-updated_date: '2026-12-15T18:34:33Z'
+updated_date: '2026-12-15T21:45:40Z'
 labels:
   - desktop
   - performance
@@ -47,3 +47,9 @@ Related tasks: TASK-281.5, TASK-360, TASK-281.41.
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: state-copies-count-20. The 20th copyStateSharingChildren(this.state) comes from b256a7a4 (saved phones, Settings), not 7f0f7e81: the non-macOS early return of setRemoteRelayUrl. Kept: it is a Settings IPC reply that must return DesktopAppState, like setPhoneAccessEnabled; it runs only off macOS and only on a user save, so it is off every hot path. Fix: raise the test count to 20.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #158: https://github.com/jkirsteins/pi-gui/pull/158
+<!-- SECTION:FINAL_SUMMARY:END -->
