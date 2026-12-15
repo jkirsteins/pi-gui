@@ -128,9 +128,10 @@ function loadAssets(root: string): Assets {
 
 const ROLE_ENTRY = "lifecycle-role";
 const PARENT_FLAG = "pi-gui-parent-session";
+const THREAD_MESSAGE_TYPE = "pi-gui.thread-message";
 const TASK_KIND_FLAG = "pi-gui-task-kind";
 const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
-const THREAD_MESSAGE_TYPE = "pi-gui.thread-message";
+const STARTED_BY_FLAG = "pi-gui-started-by";
 
 interface Place {
   checkout: Checkout;
@@ -221,6 +222,14 @@ function lifecycle(
       "Session id of the epic workflow thread whose subtask this lead runs. Set by pi-gui.",
     type: "string",
   });
+  pi.registerFlag(STARTED_BY_FLAG, {
+    description: "Thread id of the thread whose start_thread call started this one. Set by pi-gui.",
+    type: "string",
+  });
+  const hasFlag = (name: string): boolean => {
+    const value = pi.getFlag(name);
+    return typeof value === "string" && value.trim() !== "";
+  };
   let place: Place | undefined;
   let assignment: Assignment = { kind: "none" };
   /** The workflow thread's session id when this thread leads a workflow subtask, else undefined. */
@@ -759,8 +768,12 @@ function lifecycle(
   pi.on("before_agent_start", async (event, ctx) => {
     place ??= await locate(ctx);
     if (!place) return;
-    // pi raises no input event for a run that starts on a thread message.
-    if (event.messageType === "custom" && event.message.customType === THREAD_MESSAGE_TYPE) {
+    // pi raises no input event for a run that starts on a thread message. Only a thread pi-gui started for a task (a workflow subtask lead or a start_thread thread) takes its role from one.
+    if (
+      event.messageType === "custom" &&
+      event.message.customType === THREAD_MESSAGE_TYPE &&
+      (hasFlag(STARTED_BY_FLAG) || hasFlag(WORKFLOW_LEAD_FLAG))
+    ) {
       await assignRole(ctx, place, firstUserText(ctx) ?? customMessageText(event.message.content));
     }
     const sections: string[] = [];
@@ -862,6 +875,10 @@ function lifecycle(
       if (place.noOpenSpec) add("no-lifecycle");
       add(backlogPrompt);
     }
+    const parentSession = pi.getFlag(PARENT_FLAG);
+    const isChildThread = typeof parentSession === "string" && parentSession !== "";
+    if (ctx.hasUI && !isChildThread && mayAskUser(place.active, assignment))
+      add(place.hasBacklog ? "out-of-scope" : "out-of-scope-no-backlog");
     if (setupNotice) message = message ? `${setupNotice}\n\n${message}` : setupNotice;
     if (sections.length === 0) return;
     return {

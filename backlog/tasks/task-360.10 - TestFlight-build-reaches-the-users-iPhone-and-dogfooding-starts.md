@@ -4,13 +4,14 @@ title: TestFlight build reaches the user's iPhone and dogfooding starts
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:39Z'
-updated_date: '2026-12-14T16:48:09Z'
+updated_date: '2026-12-15T14:59:30Z'
 labels:
   - remote
   - ios
   - relay
 dependencies:
   - TASK-360.9
+  - TASK-360.17
 parent_task_id: TASK-360
 priority: medium
 type: task

@@ -608,6 +608,16 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.setTurnSlotSettings, settings) as Promise<DesktopAppState>,
   resumeThreadTurn: (target: WorkspaceSessionTarget) =>
     ipcRenderer.invoke(desktopIpc.resumeThreadTurn, target) as Promise<DesktopAppState>,
+  pauseThread: (target: WorkspaceSessionTarget) =>
+    ipcRenderer.invoke(desktopIpc.pauseThread, target) as Promise<DesktopAppState>,
+  stopPausingThread: (target: WorkspaceSessionTarget) =>
+    ipcRenderer.invoke(desktopIpc.stopPausingThread, target) as Promise<DesktopAppState>,
+  resumeThread: (target: WorkspaceSessionTarget) =>
+    ipcRenderer.invoke(desktopIpc.resumeThread, target) as Promise<DesktopAppState>,
+  pauseAllThreads: () => ipcRenderer.invoke(desktopIpc.pauseAllThreads) as Promise<DesktopAppState>,
+  resumeAllThreads: () =>
+    ipcRenderer.invoke(desktopIpc.resumeAllThreads) as Promise<DesktopAppState>,
+  quitNow: () => ipcRenderer.invoke(desktopIpc.quitNow) as Promise<void>,
   setIntegratedTerminalShell: (shellPath: string) =>
     ipcRenderer.invoke(
       desktopIpc.setIntegratedTerminalShell,

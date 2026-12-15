@@ -8,7 +8,7 @@ Makes sure a parent thread always learns when a run it started in one of its chi
 
 ### Requirement: A parent is told when a run it started ends unreported
 
-When a child thread's run ends, and that run was started by its parent (the brief from `create_child_thread`, or a message the parent sent to that child with `send_message_to_thread`), and the child sent no `send_message_to_thread` message to its parent since the parent's request, the app SHALL deliver one notice to the parent. The notice SHALL name the child's title and the child thread id that `list_threads` shows, the run's status, and the child's final reply text.
+When a child's run ends that its parent started (the `create_child_thread` brief or a parent's `send_message_to_thread`), and the child sent its parent no `send_message_to_thread` since that request, the app SHALL deliver one notice to the parent. It SHALL name the child's title, the child thread id that `list_threads` shows, the run's status and the child's final reply. A run that a pause ended SHALL count as ended only when its continued run ends.
 
 #### Scenario: An idle parent is told and starts a run
 
@@ -109,7 +109,7 @@ The app SHALL deliver the notice without changing the parent's composer draft. A
 
 ### Requirement: One request produces at most one notice, also across restarts
 
-The app SHALL remember across restarts which parent requests still owe a notice. A notice already delivered SHALL NOT be delivered again after a restart. A run that was still going when the app quit SHALL be reported after the next start with status `interrupted`.
+The app SHALL remember across restarts which parent requests still owe a notice. A notice already delivered SHALL NOT be delivered again after a restart. A run that was still going when the app quit SHALL be reported after the next start with status `interrupted`, unless its thread is in a paused tree: then it is reported when its continued run ends.
 
 #### Scenario: A notice is not sent again after a restart
 

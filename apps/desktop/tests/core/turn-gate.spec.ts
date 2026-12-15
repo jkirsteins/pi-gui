@@ -243,7 +243,7 @@ test("a child started over the limit waits visibly and starts when a slot frees"
 
     const created = await tool(rig, "create_child_thread", a, { prompt: brief });
     expect(created.details?.deliveryStatus).toBe("waiting");
-    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const child = (await getDesktopState(rig.window)).childThreadLinks[0]!;
     const childRef = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
     const sent = await tool(rig, "send_message_to_thread", a, {
       thread_id: child.id,
@@ -273,6 +273,14 @@ test("a child started over the limit waits visibly and starts when a slot frees"
     await expect
       .poll(async () => (await messagesOf(rig, childRef, "assistant")).length, { timeout: 30_000 })
       .toBeGreaterThan(0);
+    // The follow-up starts its own turn after the brief's reply; under load that is a moment later.
+    await expect
+      .poll(
+        async () =>
+          (await messagesOf(rig, childRef, "user")).filter((text) => text === "Follow-up 9Z")
+            .length,
+      )
+      .toBe(1);
     const childUser = await messagesOf(rig, childRef, "user");
     expect(childUser.filter((text) => text === brief)).toHaveLength(1);
     expect(childUser.filter((text) => text === "Follow-up 9Z")).toHaveLength(1);
@@ -360,7 +368,7 @@ test("a parent shows its queued child's mark", async () => {
     await expect.poll(() => statusOf(rig, a)).toBe("running");
     const created = await tool(rig, "create_child_thread", a, { prompt: brief });
     expect(created.details?.deliveryStatus).toBe("waiting");
-    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const child = (await getDesktopState(rig.window)).childThreadLinks[0]!;
     const childRef = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
 
     await userSend(rig, c, "Ask C");
@@ -654,7 +662,7 @@ test("a parent shows its child's high-load pause", async () => {
     await feedLoad(rig, 2.5, 0);
     const created = await tool(rig, "create_child_thread", a, { prompt: reviewerBrief });
     expect(created.details?.deliveryStatus).toBe("waiting");
-    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const child = (await getDesktopState(rig.window)).childThreadLinks[0]!;
     const childRef = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
     await expect.poll(() => turnWaitOf(rig, childRef)).toBe("load");
     releaseA.resolve();
@@ -828,7 +836,7 @@ test("follow-ups held at the gate all arrive in order", async () => {
     await expect.poll(() => statusOf(rig, a)).toBe("running");
     const created = await tool(rig, "create_child_thread", a, { prompt: brief });
     expect(created.details?.deliveryStatus).toBe("waiting");
-    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const child = (await getDesktopState(rig.window)).childThreadLinks[0]!;
     const ref = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
     const followUps = [
       "Burst one",
@@ -880,7 +888,7 @@ test("a child follow-up from the window starts at once over the limit", async ()
     await expect.poll(() => statusOf(rig, a)).toBe("running");
     const created = await tool(rig, "create_child_thread", a, { prompt: brief });
     expect(created.details?.deliveryStatus).toBe("waiting");
-    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const child = (await getDesktopState(rig.window)).childThreadLinks[0]!;
     const ref = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
     await rig.window.evaluate(
       async (input) => {
@@ -919,7 +927,7 @@ test("stop_child_thread drops a brief waiting at the gate", async () => {
     await expect.poll(() => statusOf(rig, a)).toBe("running");
     const created = await tool(rig, "create_child_thread", a, { prompt: brief });
     expect(created.details?.deliveryStatus).toBe("waiting");
-    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const child = (await getDesktopState(rig.window)).childThreadLinks[0]!;
     const ref = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
     const stop = await tool(rig, "stop_child_thread", a, {
       thread_id: child.id,
@@ -1110,7 +1118,7 @@ test("stopping a parent drops its child's start waiting at the gate", async () =
     await expect.poll(() => statusOf(rig, a)).toBe("running");
     const created = await tool(rig, "create_child_thread", a, { prompt: brief });
     expect(created.details?.deliveryStatus).toBe("waiting");
-    const child = (await getDesktopState(rig.window)).orchestrationChildren[0]!;
+    const child = (await getDesktopState(rig.window)).childThreadLinks[0]!;
     const ref = { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
     expect(await turnWaitOf(rig, ref)).toBe("slot");
 

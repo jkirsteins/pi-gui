@@ -75,6 +75,7 @@ export function createRuntimeOrchestrationBridge(
     listThreads: call("listThreads"),
     readThread: call("readThread"),
     sendMessageToThread: call("sendMessageToThread"),
+    startThread: call("startThread"),
     stopChildThread: call("stopChildThread"),
   };
 }
@@ -125,6 +126,7 @@ export function createOrchestrationHostHandlers(
     "orchestration.listThreads": run(bridge.listThreads),
     "orchestration.readThread": run(bridge.readThread),
     "orchestration.sendMessageToThread": run(bridge.sendMessageToThread),
+    "orchestration.startThread": run(bridge.startThread),
     "orchestration.stopChildThread": run(bridge.stopChildThread),
   };
 }

@@ -30,6 +30,7 @@ import type {
   TimelineToolCall,
   TranscriptMessage,
 } from "../../contracts/desktop-state";
+import { canonicalPath, primaryCheckout } from "../platform/worktrees/worktree-manager";
 import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import { latestSessionActivityAt, previewFromTranscript } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
@@ -39,6 +40,7 @@ import {
   createChildThreadAction,
   createChildThreadPromptFromToolOutput,
   createChildThreadToolName,
+  startThreadAction,
   listThreadsAction,
   listThreadsRequestedFromToolOutput,
   listThreadsToolName,
@@ -53,6 +55,7 @@ import {
 import type {
   ArchiveChildThreadsToolDetails,
   CreateChildThreadToolDetails,
+  StartThreadToolDetails,
   ListThreadsToolDetails,
   OrchestrationThreadListEntry,
   ReadThreadToolDetails,
@@ -124,12 +127,31 @@ interface OrchestrationOwnerHost {
   ): Promise<boolean>;
   /** A note shown in the thread's transcript and read by its model, starting no turn. */
   appendThreadNote(sessionRef: SessionRef, text: string): Promise<void>;
+  /** A start was granted for the thread and its turn is not running yet. */
+  turnStartGranted(sessionRef: SessionRef): boolean;
+  /** The thread is listed in a pausing or paused tree: its run is not over until it continues. */
+  isHeldByPause(sessionRef: SessionRef): boolean;
+  /** The thread's tree is pausing or paused: a message to it waits in its queue until Resume. */
+  isThreadPaused(sessionRef: SessionRef): boolean;
   ensureSessionSubscription(sessionRef: SessionRef): Promise<void>;
   subscribeToSessionEvents(
     listener: (event: SessionDriverEvent, state: DesktopAppState) => void | Promise<void>,
   ): () => void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
   buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
+  /** Starts an unselected thread of the project, in a new worktree or in its folder. */
+  startThread(input: {
+    readonly rootWorkspaceId: string;
+    readonly environment: "worktree" | "local";
+    readonly title: string;
+    readonly kind?: "plan";
+    readonly startedBy: string;
+    readonly startPoint?: string;
+  }): Promise<{ readonly ref: SessionRef; readonly promptDelivered: () => void }>;
+  /** Test mode: resolves when held start_thread prompts may be delivered. */
+  startThreadPromptGate(): Promise<void>;
+  /** Set while a thread that start_thread started waits for its prompt. */
+  waitForStartingPrompt(sessionRef: SessionRef): Promise<void>;
   isBuiltinExtensionEnabled(name: string): boolean;
   getQueuedComposerMessages(
     sessionRef: SessionRef,
@@ -163,6 +185,7 @@ interface OrchestrationOwnerHost {
     options: {
       readonly rollbackOnError: true;
       readonly threadMessage?: ThreadMessageDetails;
+      readonly startedBy?: "user";
       readonly onHeld?: () => void;
     },
   ): Promise<string | undefined>;
@@ -205,6 +228,10 @@ export interface OrchestrationOwner {
     parentRef: SessionRef,
     input: { readonly prompt: string; readonly toolCallId: string },
   ): Promise<AgentToolResult<CreateChildThreadToolDetails>>;
+  startThreadToolResult(
+    callerRef: SessionRef,
+    input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+  ): Promise<AgentToolResult<StartThreadToolDetails>>;
   listThreadsToolResult(
     parentRef: SessionRef,
     workspace?: string,
@@ -252,6 +279,7 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
       hasOrchestrationParentSession(store.orchestrationChildren(), sessionRef),
     createChildThreadToolResult: (parentRef, input) =>
       createChildThreadToolResult(store, parentRef, input),
+    startThreadToolResult: (callerRef, input) => startThreadToolResult(store, callerRef, input),
     listThreadsToolResult: (parentRef, workspace) =>
       listThreadsToolResult(store, parentRef, workspace),
     readThreadToolResult: (parentRef, threadId) => readThreadToolResult(store, parentRef, threadId),
@@ -967,10 +995,111 @@ async function readThreadToolResult(
   };
 }
 
+async function startThreadToolResult(
+  store: OrchestrationOwnerHost,
+  callerRef: SessionRef,
+  input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+): Promise<AgentToolResult<StartThreadToolDetails>> {
+  const fail = (
+    error: string,
+    extra: Partial<StartThreadToolDetails> = {},
+  ): AgentToolResult<StartThreadToolDetails> => ({
+    content: [{ type: "text", text: error }],
+    details: {
+      action: startThreadAction,
+      title: input.title,
+      prompt: input.prompt,
+      error,
+      ...extra,
+    },
+  });
+  // These checks run before anything is created, so a refused call leaves no worktree or session.
+  if (hasOrchestrationChildSession(store.orchestrationChildren(), callerRef)) {
+    return fail(
+      "A child thread cannot start threads. Report the finding to your parent thread with send_message_to_thread.",
+    );
+  }
+  if (parseThreadMessage(input.prompt)) {
+    return fail(
+      "The prompt cannot start with a [Message from project ...] header; the app adds it.",
+    );
+  }
+  if (shellDraftMode(input.prompt.trim()) !== undefined) return fail(SHELL_FROM_AGENT_ERROR);
+  const project = projectOf(store.orchestrationState().workspaces, callerRef.workspaceId);
+  if (!project) return fail("Unknown project for this thread.");
+  const environment = project.isGitRepository ? "worktree" : "local";
+  let rootWorkspaceId = project.id;
+  let startPoint: string | undefined;
+  let started: { readonly ref: SessionRef; readonly promptDelivered: () => void };
+  try {
+    if (environment === "worktree") {
+      // The caller may run in a linked worktree that the app lists as its own folder.
+      const primary = await primaryCheckout(project.path);
+      startPoint = primary.head;
+      for (const workspace of store.orchestrationState().workspaces) {
+        if (workspace.rootWorkspaceId) continue;
+        if ((await canonicalPath(workspace.path)) === primary.path) {
+          rootWorkspaceId = workspace.id;
+          break;
+        }
+      }
+    }
+    started = await store.startThread({
+      rootWorkspaceId,
+      environment,
+      title: input.title,
+      startedBy: sessionKey(callerRef),
+      ...(startPoint ? { startPoint } : {}),
+      ...(input.kind === "plan" ? { kind: "plan" as const } : {}),
+    });
+  } catch (error) {
+    return fail(errorMessage(error));
+  }
+  const threadId = sessionKey(started.ref);
+  const ids = { threadId, workspaceId: started.ref.workspaceId, sessionId: started.ref.sessionId };
+  let sent: AgentToolResult<SendMessageToThreadToolDetails>;
+  try {
+    await store.startThreadPromptGate();
+    // Like a user's start, the prompt skips the turn gate, so it is always first.
+    sent = await sendMessageToThreadToolResult(
+      store,
+      callerRef,
+      { threadId, message: input.prompt },
+      { startingPrompt: true },
+    );
+  } finally {
+    started.promptDelivered();
+  }
+  if (sent.details?.error) {
+    return fail(
+      `The thread ${threadId} started, but its prompt was not delivered: ${sent.details.error}`,
+      ids,
+    );
+  }
+  const details: StartThreadToolDetails = {
+    action: startThreadAction,
+    title: input.title,
+    prompt: input.prompt,
+    ...ids,
+    environment,
+  };
+  return {
+    content: [
+      {
+        type: "text",
+        text: `Started thread "${input.title}" (${threadId}) in ${environment === "worktree" ? "a new worktree" : "this folder"}. It runs on its own and does not report back.`,
+      },
+    ],
+    details,
+  };
+}
+
 async function sendMessageToThreadToolResult(
   store: OrchestrationOwnerHost,
   parentRef: SessionRef,
   input: { readonly threadId: string; readonly message: string },
+  /** start_thread's first message: it skips the turn gate and the starting-prompt hold, and always names the sender's title. */
+  options: { readonly startingPrompt?: true } = {},
 ): Promise<AgentToolResult<SendMessageToThreadToolDetails>> {
   const target = resolveThreadTarget(store, parentRef, input.threadId);
   if (typeof target === "string") {
@@ -988,11 +1117,13 @@ async function sendMessageToThreadToolResult(
   if (shellDraftMode(input.message.trim()) !== undefined) {
     return sendMessageToThreadErrorResult(input.threadId, input.message, SHELL_FROM_AGENT_ERROR);
   }
+  // A message from another thread waits for a starting prompt, which the prompt itself skips.
+  if (!options.startingPrompt) await store.waitForStartingPrompt(target.sessionRef);
 
   const workspaces = store.orchestrationState().workspaces;
   const senderProject = projectOf(workspaces, parentRef.workspaceId);
   const targetProject = projectOf(workspaces, target.sessionRef.workspaceId);
-  const crossProject = senderProject?.id !== targetProject?.id;
+  const crossProject = !options.startingPrompt && senderProject?.id !== targetProject?.id;
   const reporterBefore = store
     .orchestrationChildren()
     .find(
@@ -1030,11 +1161,15 @@ async function sendMessageToThreadToolResult(
       rollbackOnError: true,
       threadMessage,
       onHeld,
+      ...(options.startingPrompt ? { startedBy: "user" as const } : {}),
     });
   let waiting = false;
   try {
-    if (store.sessionFromState(target.sessionRef)?.status === "running") {
-      // Queued at once; nothing waits on the running turn.
+    if (
+      store.sessionFromState(target.sessionRef)?.status === "running" ||
+      store.isThreadPaused(target.sessionRef)
+    ) {
+      // Queued at once; nothing waits on the running turn, or on Resume.
       await deliver(() => undefined);
     } else {
       // An idle recipient's prompt resolves only when its turn ends, so return once it starts,
@@ -1312,12 +1447,15 @@ function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChi
   if (
     session.status === "running" ||
     store.getQueuedComposerMessages(ref).length > 0 ||
-    store.turnStartPending(ref)
+    store.turnStartPending(ref) ||
+    store.turnStartGranted(ref)
   ) {
     if (!due.runSeen) setNoticeDue(store, child.id, { ...due, runSeen: true });
     return;
   }
   if (!due.runSeen) return;
+  // A run a pause ended is not over: its notice comes when the continued run ends.
+  if (store.isHeldByPause(ref)) return;
   const status: ChildRunStatus =
     session.status === "failed" ? "failed" : (store.lastRunOutcome(ref) ?? "incomplete");
   void sendChildNotice(store, child.id, () => Promise.resolve(status)).catch(() => undefined);
@@ -1330,7 +1468,9 @@ async function reportInterruptedChildRuns(store: OrchestrationOwnerHost): Promis
       .orchestrationChildren()
       .filter(
         (child) =>
-          child.noticeDue && store.sessionFromState(childSessionRef(child))?.status !== "running",
+          child.noticeDue &&
+          store.sessionFromState(childSessionRef(child))?.status !== "running" &&
+          !store.isHeldByPause(childSessionRef(child)),
       )
       .map((child) =>
         sendChildNotice(store, child.id, async (current) => {

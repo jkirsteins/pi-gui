@@ -323,6 +323,12 @@ export const desktopIpc = {
   setNotificationPreferences: "pi-gui:set-notification-preferences",
   setTurnSlotSettings: "pi-gui:set-turn-slot-settings",
   resumeThreadTurn: "pi-gui:resume-thread-turn",
+  pauseThread: "pi-gui:pause-thread",
+  stopPausingThread: "pi-gui:stop-pausing-thread",
+  resumeThread: "pi-gui:resume-thread",
+  pauseAllThreads: "pi-gui:pause-all-threads",
+  resumeAllThreads: "pi-gui:resume-all-threads",
+  quitNow: "pi-gui:quit-now",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
   setPhoneAccessEnabled: "pi-gui:set-phone-access-enabled",
@@ -1065,6 +1071,15 @@ export interface PiDesktopApi {
   /** Changes the fields given; main merges them onto its own settings and validates the result. */
   setTurnSlotSettings(settings: Partial<TurnSlotSettings>): Promise<DesktopAppState>;
   resumeThreadTurn(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
+  /** Pauses the top-level thread's tree at the end of its running steps. */
+  pauseThread(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
+  /** Stop now: interrupts the steps of a pausing tree at once; the tree stays resumable. */
+  stopPausingThread(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
+  resumeThread(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
+  pauseAllThreads(): Promise<DesktopAppState>;
+  resumeAllThreads(): Promise<DesktopAppState>;
+  /** Ends the quit wait: the app quits now and leaves the threads still running cut off. */
+  quitNow(): Promise<void>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
   /** Turns the remote bridge for the phone on or off; main saves the switch. */

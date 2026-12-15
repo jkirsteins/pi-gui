@@ -6,6 +6,9 @@ export const TASK_KIND_FLAG = "pi-gui-task-kind";
 /** Set to the workflow thread's session id on the lead of an epic workflow subtask. */
 export const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
 
+/** Set to the calling thread's id on a thread that start_thread started. */
+export const STARTED_BY_FLAG = "pi-gui-started-by";
+
 export function isAppOwnedFlag(name: string): boolean {
   return name.startsWith(APP_OWNED_FLAG_PREFIX);
 }

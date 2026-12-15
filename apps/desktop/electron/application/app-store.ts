@@ -219,7 +219,12 @@ import {
   createConversationOwner,
   type ConversationOwner,
 } from "../conversation/app-store-composer";
-import { flagsForOpening, workflowLeadFlag } from "../orchestration/child-parent-flag";
+import {
+  flagsForOpening,
+  startedByFlag,
+  taskKindFlag,
+  workflowLeadFlag,
+} from "../orchestration/child-parent-flag";
 import { workflowLeadOf } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import {
@@ -239,6 +244,8 @@ import {
   type WorkflowView,
 } from "../../contracts/workflows";
 import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
+import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
+import { ThreadPauseStore } from "../thread-pause/pause-store";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { cpus, loadavg } from "node:os";
 import { LoadMonitor } from "../turn-gate/load-monitor";
@@ -486,6 +493,11 @@ export class DesktopAppStore {
   private readonly orchestrationOwner: OrchestrationOwner;
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
   private readonly workflowOwner: ReturnType<typeof createWorkflowOwner>;
+  /** Which top-level trees are pausing or paused; the turn gate holds every start in them. */
+  private readonly threadPauses: ThreadPauseOwner;
+  /** Set while quit waits for running threads to finish their step. */
+  private quitWait: ReadonlySet<string> | undefined;
+  private projectedThreadPause = false;
   /** App-wide: built-in pi-gui extensions the user switched off in Settings. */
   private readonly disabledBuiltinExtensions = new Set<string>();
   private readonly bundledMcpServers: readonly BundledMcpServer[];
@@ -585,6 +597,10 @@ export class DesktopAppStore {
       onProcessLost: (refs, cause) => {
         for (const sessionRef of refs) this.turnGate.release(sessionKey(sessionRef));
         if (cause !== "stop") {
+          for (const sessionRef of refs) this.keepHeldThreadMessagesQueued(sessionRef);
+          this.threadPauses.processLost(refs);
+        }
+        if (cause !== "stop") {
           // Nobody can answer the dead process's questions, its turns are over, and its queue is
           // handed back to the user: nothing is ever sent again on its own.
           this.dropQuestionsOfExitedRuntime(refs);
@@ -599,7 +615,8 @@ export class DesktopAppStore {
           for (const sessionRef of refs) {
             // Read again on next use, with the interrupted note the new process saves first.
             this.transcriptsToReload.add(sessionKey(sessionRef));
-            this.moveQueuedMessagesToDraft(sessionRef);
+            // A pausing or paused tree keeps its queue, saved, for Resume.
+            if (!this.threadPauses.isPaused(sessionRef)) this.moveQueuedMessagesToDraft(sessionRef);
             if (this.sessionFromState(sessionRef)?.status === "running") {
               this.interruptedRuns.add(sessionKey(sessionRef));
               this.markSessionInterrupted(sessionRef);
@@ -762,6 +779,7 @@ export class DesktopAppStore {
       withSessionError: (sessionRef, error) => this.withSessionError(sessionRef, error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       sessionFromState: (sessionRef) => this.sessionFromState(sessionRef),
+      isThreadPaused: (sessionRef) => this.threadPauses.isPaused(sessionRef),
       passTurnGate: (sessionRef, starter, onHeld) => {
         const key = sessionKey(sessionRef);
         this.turnRefs.set(key, sessionRef);
@@ -769,6 +787,7 @@ export class DesktopAppStore {
         if (held) onHeld?.();
         return ready;
       },
+      waitForStartingPrompt: (sessionRef) => this.waitForStartingPrompt(sessionRef),
       releaseTurn: (sessionRef) => this.turnGate.release(sessionKey(sessionRef)),
       consumeInterruptedRun: (sessionRef) => this.interruptedRuns.delete(sessionKey(sessionRef)),
       noteQueuedTurn: (messageId, starter) => this.turnGate.noteQueued(messageId, starter),
@@ -936,6 +955,8 @@ export class DesktopAppStore {
       },
       stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
       appendThreadNote: (ref, text) => this.appendStopNote(ref, text),
+      isHeldByPause: (ref) => this.threadPauses.isListed(ref),
+      isThreadPaused: (ref) => this.threadPauses.isPaused(ref),
       orchestrationChildren: () => this.state.orchestrationChildren,
       replaceOrchestrationChildren: (children) => {
         this.state = { ...this.state, ...this.orchestrationChildrenState([...children]) };
@@ -952,6 +973,40 @@ export class DesktopAppStore {
       subscribeToSessionEvents: (listener) => this.subscribeToSessionEvents(listener),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
+      startThread: async (input) => {
+        const enabled = (name: string) => !this.disabledBuiltinExtensions.has(name);
+        const flags = {
+          ...startedByFlag(input.startedBy, enabled),
+          ...(input.kind === "plan" ? taskKindFlag(enabled) : undefined),
+        };
+        let done!: () => void;
+        const held = new Promise<void>((resolve) => (done = resolve));
+        let key: string | undefined;
+        const promptDelivered = () => {
+          done();
+          if (key !== undefined && this.startingPrompts.get(key) === held)
+            this.startingPrompts.delete(key);
+        };
+        try {
+          const started = await this.workspaceOwner.startWorktreeThread({
+            rootWorkspaceId: input.rootWorkspaceId,
+            environment: input.environment,
+            title: input.title,
+            ...(input.startPoint ? { startPoint: input.startPoint } : {}),
+            ...(Object.keys(flags).length > 0 ? { appFlags: flags } : {}),
+            onCreated: (ref) => {
+              key = sessionKey(ref);
+              this.startingPrompts.set(key, held);
+            },
+          });
+          return { ref: started.ref, promptDelivered };
+        } catch (error) {
+          promptDelivered();
+          throw error;
+        }
+      },
+      waitForStartingPrompt: (sessionRef) => this.waitForStartingPrompt(sessionRef),
+      startThreadPromptGate: () => this.startThreadPromptHold?.promise ?? Promise.resolve(),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
       seedSession: (snapshot) => {
@@ -986,6 +1041,7 @@ export class DesktopAppStore {
       deliverBackgroundInstruction: (sessionRef, text, options) =>
         this.conversationOwner.deliverBackgroundInstruction(sessionRef, text, options),
       turnStartPending: (sessionRef) => this.turnStartPending(sessionRef),
+      turnStartGranted: (sessionRef) => this.turnStartGranted(sessionRef),
       withdrawTurnStart: (sessionRef) => this.turnGate.withdraw(sessionKey(sessionRef)),
     });
 
@@ -1037,6 +1093,7 @@ export class DesktopAppStore {
         return !session || Boolean(session.archivedAt);
       },
       isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
+      isPaused: (ref) => this.threadPauses.isPaused(ref),
       archiveLead: (ref) => this.workspaceOwner.archiveFinishedLead(ref),
       threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
       publishWorkflows: () => {
@@ -1074,6 +1131,40 @@ export class DesktopAppStore {
           },
         }),
     });
+
+    this.threadPauses = new ThreadPauseOwner(
+      {
+        topology: () => ({
+          childLinks: this.state.orchestrationChildren,
+          workflows: this.state.workflows,
+        }),
+        runningThreads: () =>
+          this.state.workspaces.flatMap((workspace) =>
+            workspace.sessions
+              .filter((session) => session.status === "running")
+              .map((session) => ({ workspaceId: workspace.id, sessionId: session.id })),
+          ),
+        isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
+        queueOf: (ref) => this.getQueuedComposerMessages(ref),
+        heldThreadMessagesOf: (ref) =>
+          this.sessionState.heldThreadMessagesBySession.get(sessionKey(ref)) ?? [],
+        requestPause: (ref) => this.driver.requestPause(ref),
+        stopRun: async (ref) => {
+          // A tool waiting on a question would keep the step alive, so Stop now answers it "no".
+          if (!this.isWorkflowLead(ref)) {
+            await this.cancelPendingDialogsForSession(ref, { questions: true });
+          }
+          await this.driver.cancelCurrentRun(ref, { keepQueue: true });
+        },
+        prepareSession: (ref) => this.ensureSessionReady(ref).then(() => undefined),
+        resumeAfterPause: (ref, note) => this.driver.resumeAfterPause(ref, note),
+        changed: () => {
+          this.emit();
+          this.tickWorkflowsInBackground();
+        },
+      },
+      new ThreadPauseStore(options.userDataDir),
+    );
   }
 
   /* ── Lifecycle ──────────────────────────────────────────── */
@@ -1314,6 +1405,7 @@ export class DesktopAppStore {
     await this.persistUiState();
     await this.persistScheduledTasks();
     await this.scriptRuns.flush();
+    await this.threadPauses.flush();
   }
 
   private scheduleOrchestrationSupervision(): void {
@@ -1922,6 +2014,14 @@ export class DesktopAppStore {
     return this.orchestrationOwner.createChildThreadToolResult(parentRef, input);
   }
 
+  async startThreadToolResult(
+    callerRef: SessionRef,
+    input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+  ) {
+    await this.initialize();
+    return this.orchestrationOwner.startThreadToolResult(callerRef, input);
+  }
+
   listThreadsToolResult(parentRef: SessionRef, workspace?: string) {
     return this.orchestrationOwner.listThreadsToolResult(parentRef, workspace);
   }
@@ -2316,6 +2416,11 @@ export class DesktopAppStore {
     return this.turnGate.pending(sessionKey(sessionRef));
   }
 
+  /** True between a granted turn start and the thread's turn running. */
+  turnStartGranted(sessionRef: SessionRef): boolean {
+    return this.turnGate.granted(sessionKey(sessionRef));
+  }
+
   setViewedThreads(viewed: () => ReadonlySet<string>): void {
     this.viewedThreads = viewed;
   }
@@ -2347,6 +2452,94 @@ export class DesktopAppStore {
   private applyTurnSlotSettings(notify = true): void {
     this.loadMonitor.configure(this.state.turnSlotSettings);
     this.turnGate.setSettings(this.state.turnSlotSettings, notify);
+  }
+
+  async pauseThread(target: WorkspaceSessionTarget): Promise<DesktopAppState> {
+    await this.initialize();
+    await this.threadPauses.pause(toSessionRef(target));
+    return this.emit();
+  }
+
+  async stopPausingThread(target: WorkspaceSessionTarget): Promise<DesktopAppState> {
+    await this.initialize();
+    await this.threadPauses.stopNow(toSessionRef(target));
+    return this.emit();
+  }
+
+  async resumeThread(target: WorkspaceSessionTarget): Promise<DesktopAppState> {
+    await this.initialize();
+    await this.threadPauses.resume(toSessionRef(target));
+    return this.emit();
+  }
+
+  async pauseAllThreads(): Promise<DesktopAppState> {
+    await this.initialize();
+    await this.threadPauses.pauseAll();
+    return this.emit();
+  }
+
+  async resumeAllThreads(): Promise<DesktopAppState> {
+    await this.initialize();
+    await this.threadPauses.resumeAll();
+    return this.emit();
+  }
+
+  /** Threads with a run active, for the quit prompt. */
+  runningThreadCount(): number {
+    return this.state.workspaces.reduce(
+      (count, workspace) =>
+        count + workspace.sessions.filter((session) => session.status === "running").length,
+      0,
+    );
+  }
+
+  /** Pause and quit: pauses every tree with running work and shows the wait notice. */
+  async pauseForQuit(): Promise<void> {
+    // Taken before any await: these are the threads running when the user chose. A tree that
+    // starts later is neither paused nor waited for.
+    this.quitWait = new Set(
+      this.state.workspaces.flatMap((workspace) =>
+        workspace.sessions
+          .filter((session) => session.status === "running")
+          .map((session) => sessionKey({ workspaceId: workspace.id, sessionId: session.id })),
+      ),
+    );
+    const pausing = this.threadPauses.pauseAll();
+    this.emit();
+    try {
+      await pausing;
+    } catch (error) {
+      this.quitWait = undefined;
+      this.emit();
+      throw error;
+    }
+    this.emit();
+  }
+
+  private quitWaitRemaining(): number {
+    const waiting = this.quitWait;
+    if (!waiting) return 0;
+    return this.state.workspaces.reduce(
+      (count, workspace) =>
+        count +
+        workspace.sessions.filter(
+          (session) =>
+            session.status === "running" &&
+            waiting.has(sessionKey({ workspaceId: workspace.id, sessionId: session.id })),
+        ).length,
+      0,
+    );
+  }
+
+  /** True while quit has paused trees whose threads still finish their step. */
+  quitWaitDone(): boolean {
+    return this.quitWait !== undefined && this.quitWaitRemaining() === 0;
+  }
+
+  clearQuitWait(): void {
+    if (!this.quitWait) return;
+    this.quitWait = undefined;
+    this.emit();
   }
 
   async resumeThreadTurn(target: WorkspaceSessionTarget): Promise<DesktopAppState> {
@@ -3412,6 +3605,17 @@ export class DesktopAppStore {
     }
 
     try {
+      const loaded = await this.threadPauses.load();
+      for (const [queueKey, messages] of loaded.queues) {
+        this.sessionState.queuedComposerMessagesBySession.set(queueKey, [...messages]);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("[app-store] saved pauses could not be loaded", error);
+      startupDiagnostics.push({ scope: "application", message });
+    }
+
+    try {
       const initialWorkspacePaths = this.initialWorkspacePaths
         .map((path) => path.trim())
         .filter(Boolean);
@@ -4098,10 +4302,21 @@ export class DesktopAppStore {
       snapshot = await this.driver.openSession(sessionRef);
       this.updateSessionConfig(sessionRef, snapshot.config);
       this.updateLastRunOutcome(snapshot);
+      await this.handSavedQueueToDriver(sessionRef);
     }
     await this.ensureSessionSubscribed(sessionRef);
     if (options.refreshCommands !== false || opening) await this.refreshSessionCommands(sessionRef);
     return snapshot;
+  }
+
+  /** A paused thread's saved queue goes to the driver once its session is open. */
+  private async handSavedQueueToDriver(sessionRef: SessionRef): Promise<void> {
+    if (!this.threadPauses.holdsSavedQueue(sessionRef)) return;
+    const saved = this.getQueuedComposerMessages(sessionRef);
+    if (saved.length > 0) {
+      await this.driver.replaceQueuedMessages(sessionRef, toSessionQueuedMessages(saved));
+    }
+    this.threadPauses.queueHandedOver(sessionRef);
   }
 
   async ensureSessionSubscription(sessionRef: SessionRef): Promise<void> {
@@ -4111,6 +4326,7 @@ export class DesktopAppStore {
       this.updateLastRunOutcome(snapshot);
       this.updateQueuedComposerMessages(sessionRef, snapshot.queuedMessages);
       this.updateHeldThreadMessages(sessionRef, snapshot.heldThreadMessages);
+      await this.handSavedQueueToDriver(sessionRef);
     }
     await this.ensureSessionSubscribed(sessionRef);
   }
@@ -5011,6 +5227,11 @@ export class DesktopAppStore {
           break;
         case "sessionOpened":
         case "runCompleted":
+          if (event.type === "runCompleted") {
+            this.threadPauses.runEnded(event.sessionRef, {
+              endedByPause: event.endedByPause === true,
+            });
+          }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
@@ -5020,6 +5241,9 @@ export class DesktopAppStore {
           await this.refreshSessionCommands(event.sessionRef);
           break;
         case "sessionUpdated":
+          if (event.snapshot.status === "running" && knownSession?.status !== "running") {
+            this.threadPauses.runStarted(event.sessionRef);
+          }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
@@ -5031,6 +5255,7 @@ export class DesktopAppStore {
           }
           break;
         case "runFailed":
+          this.threadPauses.runEnded(event.sessionRef, { endedByPause: false });
           this.state = {
             ...this.state,
             lastError: event.error.message,
@@ -5771,9 +5996,11 @@ export class DesktopAppStore {
     // revision at the publish point instead of trusting the mutation sites.
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
     this.turnGate.update();
-    this.state = this.withTurnWait(
-      this.withPhoneAccess(
-        this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+    this.state = this.withThreadPause(
+      this.withTurnWait(
+        this.withPhoneAccess(
+          this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+        ),
       ),
     );
     // Same reasoning as projectStateForView: listeners only read the snapshot or
@@ -5784,6 +6011,65 @@ export class DesktopAppStore {
     });
     this.runtimeRouter.configChanged();
     return snapshot;
+  }
+
+  /** Projects the pause state onto the thread records; rows that did not change keep their identity. */
+  private withThreadPause(input: DesktopAppState): DesktopAppState {
+    const { views, pausable, pausedCount } = this.threadPauses.projection();
+    const active = views.size > 0 || pausable.size > 0;
+    if (!active && !this.projectedThreadPause && this.quitWait === undefined && !input.quitWait) {
+      return input;
+    }
+    this.projectedThreadPause = active;
+    const sameView = (
+      a: ThreadPauseView | undefined,
+      b: DesktopAppState["workspaces"][number]["sessions"][number]["pause"],
+    ) => a?.state === b?.state && a?.root?.sessionId === b?.root?.sessionId;
+    let changed = false;
+    const workspaces = input.workspaces.map((workspace) => {
+      let sessionsChanged = false;
+      const sessions = workspace.sessions.map((session) => {
+        const key = sessionKey({ workspaceId: workspace.id, sessionId: session.id });
+        const view = views.get(key);
+        const available = pausable.has(key) && !view;
+        if (sameView(view, session.pause) && Boolean(session.pauseAvailable) === available) {
+          return session;
+        }
+        sessionsChanged = true;
+        const { pause: _pause, pauseAvailable: _available, ...rest } = session;
+        return {
+          ...rest,
+          ...(view
+            ? {
+                pause: {
+                  state: view.state,
+                  ...(view.root
+                    ? {
+                        root: {
+                          workspaceId: view.root.workspaceId,
+                          sessionId: view.root.sessionId,
+                          title: this.sessionFromState(view.root)?.title ?? "",
+                        },
+                      }
+                    : {}),
+                },
+              }
+            : {}),
+          ...(available ? { pauseAvailable: true as const } : {}),
+        };
+      });
+      if (!sessionsChanged) return workspace;
+      changed = true;
+      return { ...workspace, sessions };
+    });
+    const { quitWait: _quitWait, ...rest } = input;
+    return {
+      ...rest,
+      ...(changed ? { workspaces } : {}),
+      pausedThreadCount: pausedCount,
+      pauseAllAvailable: pausable.size > 0,
+      ...(this.quitWait ? { quitWait: { threads: this.quitWaitRemaining() } } : {}),
+    };
   }
 
   /** Projects the turn gate's waiting threads onto their records; other rows keep their identity. */
@@ -5841,6 +6127,10 @@ export class DesktopAppStore {
             .filter((session) => session.status === "running")
             .map((session) => sessionKey({ workspaceId: workspace.id, sessionId: session.id })),
         ),
+      isPaused: (key) => {
+        const ref = this.turnRefs.get(key);
+        return ref ? this.threadPauses.isPaused(ref) : false;
+      },
       taskOf: (key) => {
         const children = this.state.orchestrationChildren;
         if (children !== parentsSource) {
@@ -5976,6 +6266,11 @@ export class DesktopAppStore {
   private readonly sessionEventsReceived = new Map<string, number>();
   /** Test mode: handling of every session event waits for this. */
   private sessionEventHold: Promise<void> = Promise.resolve();
+  private readonly startingPrompts = new Map<string, Promise<void>>();
+  /** How many sends waited on each thread's starting prompt; it never goes down. */
+  private readonly startingPromptWaits = new Map<string, number>();
+  private startThreadPromptHold:
+    { readonly promise: Promise<void>; readonly release: () => void } | undefined;
 
   /** Test mode: how many events reached the store's listener for a thread. */
   /** Test hook: resolves when every completion notice delivery that has begun is over. */
@@ -6007,6 +6302,30 @@ export class DesktopAppStore {
 
   pendingAutoTitleCountForTest(): number {
     return this.sessionState.pendingAutoTitleBySession.size;
+  }
+
+  private async waitForStartingPrompt(sessionRef: SessionRef): Promise<void> {
+    const key = sessionKey(sessionRef);
+    const held = this.startingPrompts.get(key);
+    if (!held) return;
+    this.startingPromptWaits.set(key, (this.startingPromptWaits.get(key) ?? 0) + 1);
+    await held;
+  }
+
+  startingPromptWaitsForTest(sessionRef: SessionRef): number {
+    return this.startingPromptWaits.get(sessionKey(sessionRef)) ?? 0;
+  }
+
+  /** Test mode: holds the prompts of threads that start_thread starts until they are released. */
+  holdStartThreadPromptsForTest(): void {
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => (release = resolve));
+    this.startThreadPromptHold = { promise, release };
+  }
+
+  releaseStartThreadPromptsForTest(): void {
+    this.startThreadPromptHold?.release();
+    this.startThreadPromptHold = undefined;
   }
 
   /** Test mode: holds handling of session events until the returned function is called. */
@@ -6598,6 +6917,9 @@ export class DesktopAppStore {
     queuedMessages: readonly SessionQueuedMessage[] | undefined,
   ): void {
     const key = sessionKey(sessionRef);
+    // The saved queue of a paused thread is not in the driver yet: its empty snapshot is not
+    // the queue (see ensureSessionReady).
+    if (this.threadPauses.holdsSavedQueue(sessionRef) && !queuedMessages?.length) return;
     const next = mergeQueuedComposerMessages(
       this.sessionState.queuedComposerMessagesBySession.get(key),
       queuedMessages,
@@ -6607,11 +6929,42 @@ export class DesktopAppStore {
     } else {
       this.sessionState.queuedComposerMessagesBySession.delete(key);
     }
+    this.threadPauses.queueChanged(sessionRef);
 
     const editState = this.sessionState.queuedComposerEditsBySession.get(key);
     if (editState && !next.some((message) => message.id === editState.messageId)) {
       this.sessionState.queuedComposerEditsBySession.delete(key);
     }
+  }
+
+  /**
+   * A crash in a pausing or paused tree: the thread messages a Stop held in the dead process
+   * join the front of the thread's queue, so they are saved and handed to the next process.
+   */
+  private keepHeldThreadMessagesQueued(sessionRef: SessionRef): void {
+    if (!this.threadPauses.isPaused(sessionRef)) return;
+    const key = sessionKey(sessionRef);
+    const held = this.sessionState.heldThreadMessagesBySession.get(key) ?? [];
+    if (held.length === 0) return;
+    const queue = this.sessionState.queuedComposerMessagesBySession.get(key) ?? [];
+    const queuedIds = new Set(
+      queue.flatMap((entry) => (entry.threadMessage ? [entry.threadMessage.id] : [])),
+    );
+    const moved: QueuedComposerMessage[] = held
+      .filter((entry) => !entry.threadMessage || !queuedIds.has(entry.threadMessage.id))
+      .map((entry) => ({
+        id: entry.id,
+        mode: "steer" as const,
+        text: entry.text,
+        attachments: [],
+        ...(entry.threadMessage ? { threadMessage: entry.threadMessage } : {}),
+        ...(entry.literal ? { literal: true } : {}),
+        createdAt: entry.createdAt,
+        updatedAt: entry.updatedAt,
+      }));
+    this.sessionState.queuedComposerMessagesBySession.set(key, [...moved, ...queue]);
+    this.sessionState.heldThreadMessagesBySession.delete(key);
+    this.threadPauses.queueChanged(sessionRef);
   }
 
   private updateHeldThreadMessages(
@@ -6624,6 +6977,7 @@ export class DesktopAppStore {
     } else {
       this.sessionState.heldThreadMessagesBySession.delete(key);
     }
+    this.threadPauses.queueChanged(sessionRef);
   }
 
   getQueuedComposerMessages(sessionRef: SessionRef): readonly QueuedComposerMessage[] {

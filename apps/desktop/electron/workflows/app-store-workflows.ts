@@ -32,6 +32,8 @@ export interface WorkflowOwnerHost {
   saveWorkflows(workflows: readonly WorkflowRecord[]): Promise<void>;
   workspacePath(workspaceId: string): string | undefined;
   isArchived(ref: SessionRef): boolean;
+  /** The thread's pause tree is pausing or paused: no new lead starts. */
+  isPaused(ref: SessionRef): boolean;
   /** The session's status is "running". */
   isRunning(ref: SessionRef): boolean;
   /** Archives the thread and every thread it started, as the sidebar's Archive does. */
@@ -323,11 +325,11 @@ export function createWorkflowOwner(
       const workflow = find(id);
       const projectPath = workflow && host.workspacePath(workflow.projectWorkspaceId);
       if (!workflow || !projectPath) return;
-      const archived = host.isArchived({
-        workspaceId: workflow.workspaceId,
-        sessionId: workflow.sessionId,
-      });
-      const taskId = nextStarts(workflow, archived)[0];
+      const workflowRef = { workspaceId: workflow.workspaceId, sessionId: workflow.sessionId };
+      const taskId = nextStarts(
+        workflow,
+        host.isArchived(workflowRef) || host.isPaused(workflowRef),
+      )[0];
       const node = workflow.nodes.find((entry) => entry.taskId === taskId);
       if (!node) return;
       // Saved before the worktree exists, so a restart never starts a second lead.
@@ -335,8 +337,8 @@ export function createWorkflowOwner(
       try {
         const base = await baseOf(projectPath);
         await fetchBase(projectPath, base, options.fetchTimeoutMs);
-        // The saves and the fetch above are awaits; the workflow may have been archived during them.
-        if (host.isArchived({ workspaceId: workflow.workspaceId, sessionId: workflow.sessionId })) {
+        // The saves and the fetch above are awaits; the workflow may have been archived or paused during them.
+        if (host.isArchived(workflowRef) || host.isPaused(workflowRef)) {
           await patch(id, node.taskId, { status: "waiting" });
           return;
         }

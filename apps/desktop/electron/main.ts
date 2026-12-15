@@ -245,6 +245,10 @@ const surfaceCloseShortcutIds = new Set<number>();
 let quitFlush: "idle" | "flushing" | "done" = "idle";
 // "asking" while the stop-the-runs prompt is open; "stopped" once the user chose Quit.
 let quitRuns: "idle" | "asking" | "stopping" | "stopped" = "idle";
+// "asking" while the pause-or-quit prompt for running threads is open; "waiting" while paused
+// trees finish their step; "done" once the user chose Quit now or every thread has paused.
+let quitThreads: "idle" | "asking" | "waiting" | "done" = "idle";
+let stopQuitWait: (() => void) | undefined;
 
 const SUPPORTED_IMAGE_TYPES = SUPPORTED_COMPOSER_IMAGE_TYPES;
 const SUPPORTED_IMAGE_MIME_TYPES = new Set<string>(
@@ -297,6 +301,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     createChildThread: async (ctx, input) => {
       await store.initialize();
       return store.createChildThreadToolResult(sessionRefFromExtensionContext(ctx), input);
+    },
+    startThread: async (ctx, input) => {
+      await store.initialize();
+      return store.startThreadToolResult(sessionRefFromExtensionContext(ctx), input);
     },
     listThreads: async (ctx, input) => {
       await store.initialize();
@@ -1506,6 +1514,10 @@ app
             releaseSessionEvents = store.holdSessionEventsForTest();
           },
           releaseSessionEvents: () => releaseSessionEvents?.(),
+          startingPromptWaits: (sessionRef: SessionRef) =>
+            store.startingPromptWaitsForTest(sessionRef),
+          holdStartThreadPrompts: () => store.holdStartThreadPromptsForTest(),
+          releaseStartThreadPrompts: () => store.releaseStartThreadPromptsForTest(),
           holdScheduledUiStateSaves: () => store.holdScheduledUiStateSavesForTest(),
           roundTripRuntime: (sessionRef: SessionRef) => store.roundTripForTest(sessionRef),
           runtimeEntry: () => runtimeEntryPath,
@@ -1709,6 +1721,7 @@ app
         getFileDiff,
         stageFile,
         relaunchApplication: requestApplicationRelaunch,
+        quitNow: quitNowDuringWait,
       },
     });
 
@@ -1765,6 +1778,73 @@ function mcpStaleAfterMs(): number {
   return Number.isFinite(configured) && configured >= 0 ? configured : 30_000;
 }
 
+function runningThreadsQuitMessage(count: number): string {
+  return count === 1 ? "1 thread is running" : `${count} threads are running`;
+}
+
+/**
+ * The prompt for a quit while threads run. Pause and quit pauses every tree with running work and
+ * quits once those threads stop running; Quit now quits at once and pauses nothing new.
+ */
+async function askToPauseThreads(quittingStore: DesktopAppStore): Promise<void> {
+  const window = mainWindow && canPublishToWindow(mainWindow) ? mainWindow : undefined;
+  const options = {
+    type: "question" as const,
+    message: runningThreadsQuitMessage(quittingStore.runningThreadCount()),
+    detail:
+      "Running threads will finish their current step and be paused. You can resume them after restart.",
+    buttons: ["Pause and quit", "Quit now", "Cancel"],
+    defaultId: 0,
+    cancelId: 2,
+  };
+  try {
+    const { response } = await (window
+      ? dialog.showMessageBox(window, options)
+      : dialog.showMessageBox(options));
+    if (response === 1) {
+      quitThreads = "done";
+      app.quit();
+      return;
+    }
+    if (response === 0) {
+      // Waiting from the choice on, so a Quit now pressed during the save is not dropped.
+      quitThreads = "waiting";
+      await quittingStore.pauseForQuit();
+      if (quitThreads !== "waiting") return;
+      if (windowOwner.allWindows().length === 0) createAppWindow();
+      const finish = () => {
+        if (quitThreads !== "waiting" || !quittingStore.quitWaitDone()) return;
+        quitThreads = "done";
+        stopQuitWait?.();
+        stopQuitWait = undefined;
+        quittingStore.clearQuitWait();
+        app.quit();
+      };
+      stopQuitWait = quittingStore.subscribe(finish);
+      finish();
+      return;
+    }
+  } catch (error) {
+    if (quitThreads === "done") return;
+    console.error("[main] The quit prompt for running threads failed", error);
+    quittingStore.withError(error).catch(() => undefined);
+    quittingStore.clearQuitWait();
+  }
+  quitThreads = "idle";
+  if (windowOwner.allWindows().length === 0) {
+    createAppWindow();
+  }
+}
+
+/** Quit now in the wait notice: quits at once; threads still running stay paused, cut off. */
+function quitNowDuringWait(): void {
+  if (quitThreads !== "waiting") return;
+  quitThreads = "done";
+  stopQuitWait?.();
+  stopQuitWait = undefined;
+  app.quit();
+}
+
 function scriptRunsQuitMessage(count: number): string {
   return count === 1
     ? "1 run is still running. Quit and stop it?"
@@ -1799,6 +1879,7 @@ async function askToStopScriptRuns(quittingStore: DesktopAppStore): Promise<void
     console.error("[main] The quit prompt for script runs failed", error);
   }
   quitRuns = "idle";
+  quitThreads = "idle";
   if (windowOwner.allWindows().length === 0) {
     createAppWindow();
   }
@@ -1807,6 +1888,18 @@ async function askToStopScriptRuns(quittingStore: DesktopAppStore): Promise<void
 app.on("before-quit", (event) => {
   if (quitRuns === "asking" || quitRuns === "stopping") {
     event.preventDefault();
+    return;
+  }
+  if (quitThreads === "asking" || quitThreads === "waiting") {
+    event.preventDefault();
+    return;
+  }
+  if (store && quitThreads === "idle" && store.runningThreadCount() > 0) {
+    event.preventDefault();
+    quitThreads = "asking";
+    askToPauseThreads(store).catch((error: unknown) => {
+      console.error("[main] The quit prompt for running threads failed", error);
+    });
     return;
   }
   if (store && quitRuns !== "stopped" && store.activeScriptRunCount() > 0) {

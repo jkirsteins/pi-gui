@@ -36,6 +36,11 @@ interface BridgeCalls {
     readonly message: string;
   }[];
   readonly archiveChildThreads: (readonly string[])[];
+  readonly startThread: {
+    readonly title: string;
+    readonly prompt: string;
+    readonly kind?: string;
+  }[];
   readonly stopChildThread: { readonly threadId: string; readonly reason: string }[];
   readonly createScheduledTask: CreateScheduledTaskInput[];
   readonly updateScheduledTask: ScheduledTaskToolUpdate[];
@@ -48,6 +53,7 @@ function recordingTools() {
     readThread: [],
     sendMessageToThread: [],
     archiveChildThreads: [],
+    startThread: [],
     stopChildThread: [],
     createScheduledTask: [],
     updateScheduledTask: [],
@@ -63,6 +69,7 @@ function recordingTools() {
     readThread: async (_ctx, threadId) => (calls.readThread.push(threadId), done),
     sendMessageToThread: async (_ctx, input) => (calls.sendMessageToThread.push(input), done),
     archiveChildThreads: async (_ctx, ids) => (calls.archiveChildThreads.push(ids), done),
+    startThread: async (_ctx, input) => (calls.startThread.push(input), done),
     stopChildThread: async (_ctx, input) => (calls.stopChildThread.push(input), done),
   };
   const scheduled: ScheduledTaskRuntimeBridge = {
@@ -103,6 +110,7 @@ test("pi accepts a normal call to every pi-gui tool and the tool receives it unc
     "list_threads",
     "read_thread",
     "send_message_to_thread",
+    "start_thread",
     "stop_child_thread",
     "update_scheduled_task",
   ]);
@@ -113,6 +121,7 @@ test("pi accepts a normal call to every pi-gui tool and the tool receives it unc
   await call("send_message_to_thread", { thread_id: "child-1", message: "Also docs" });
   await call("send_message_to_thread", { thread_id: "child-2", message: "Stop" });
   await call("archive_child_threads", { thread_ids: ["child-1", "child-2"] });
+  await call("start_thread", { title: "Parser crash", prompt: "Fix it.", kind: "plan" });
   await call("stop_child_thread", { thread_id: "child-1", reason: "PR merged" });
   await call("create_scheduled_task", {
     title: "Standup",
@@ -128,6 +137,7 @@ test("pi accepts a normal call to every pi-gui tool and the tool receives it unc
   expect(calls.createChildThread).toEqual(["Write the tests"]);
   expect(calls.listThreads).toEqual([{ workspace: "*" }]);
   expect(calls.readThread).toEqual(["child-1"]);
+  expect(calls.startThread).toEqual([{ title: "Parser crash", prompt: "Fix it.", kind: "plan" }]);
   expect(calls.sendMessageToThread).toEqual([
     { threadId: "child-1", message: "Also docs" },
     { threadId: "child-2", message: "Stop" },

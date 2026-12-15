@@ -11,6 +11,8 @@ export interface TurnGateFacts {
   isViewed(key: string): boolean;
   isLowPriorityChild(key: string): boolean;
   runningKeys(): Iterable<string>;
+  /** The thread is in a pausing or paused tree: nothing starts in it before Resume. */
+  isPaused(key: string): boolean;
   /** The key of the thread's top-level ancestor, or the key itself. */
   taskOf(key: string): string;
   /** Keys of threads with a queued message. */
@@ -159,6 +161,11 @@ export class TurnGate {
     return this.requests.some((request) => request.key === key);
   }
 
+  /** A start was granted for the thread and its turn has not begun running yet. */
+  granted(key: string): boolean {
+    return this.reservations.has(key);
+  }
+
   hasWaiting(): boolean {
     return this.reasons.size > 0;
   }
@@ -267,7 +274,8 @@ export class TurnGate {
       return;
     }
     for (const key of [...this.reservations.keys()]) {
-      if (this.facts.isRunning(key)) {
+      // A paused thread holds no slot, also one granted just before the pause.
+      if (this.facts.isRunning(key) || this.facts.isPaused(key)) {
         this.reservations.delete(key);
       }
     }
@@ -293,6 +301,16 @@ export class TurnGate {
       return a0 - b0 || a1 - b1 || a2 - b2;
     });
     for (const request of sorted) {
+      // A paused tree starts nothing, not even the user's own start, and shows no wait reason.
+      if (this.facts.isPaused(request.key)) {
+        if (request.source === "main") {
+          this.requests = this.requests.filter((candidate) => candidate !== request);
+          const error = new Error("The thread is paused. Resume it to start a turn.");
+          error.name = "TurnStartPaused";
+          request.reject(error);
+        }
+        continue;
+      }
       // Later requests of a thread wait behind its first, except the user's own start.
       if (seen.has(request.key) && request.priority !== "user") {
         continue;
@@ -334,6 +352,10 @@ export class TurnGate {
 
 export function isTurnStartWithdrawn(error: unknown): boolean {
   return error instanceof Error && error.name === "TurnStartWithdrawn";
+}
+
+export function isTurnStartPaused(error: unknown): boolean {
+  return error instanceof Error && error.name === "TurnStartPaused";
 }
 
 function abortError(): Error {

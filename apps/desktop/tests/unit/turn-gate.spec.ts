@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { DEFAULT_TURN_SLOT_SETTINGS, type TurnSlotSettings } from "../../contracts/desktop-state";
 import { decodePersistedUiState } from "../../electron/persistence/app-store-persistence";
 import { LoadMonitor } from "../../electron/turn-gate/load-monitor";
-import { TurnGate } from "../../electron/turn-gate/turn-gate";
+import { TurnGate, isTurnStartPaused } from "../../electron/turn-gate/turn-gate";
 import { formatLoadMark } from "../../src/features/settings/load-mark";
 
 function makeGate(settings: Partial<TurnSlotSettings>) {
@@ -10,6 +10,7 @@ function makeGate(settings: Partial<TurnSlotSettings>) {
   const dialogs = new Set<string>();
   const viewed = new Set<string>();
   const low = new Set<string>();
+  const paused = new Set<string>();
   const queued = new Set<string>();
   const parent = new Map<string, string>();
   const clock = { seconds: 0 };
@@ -19,6 +20,7 @@ function makeGate(settings: Partial<TurnSlotSettings>) {
     isViewed: (key: string) => viewed.has(key),
     isLowPriorityChild: (key: string) => low.has(key),
     runningKeys: () => [...running],
+    isPaused: (key: string) => paused.has(key),
     taskOf: (key: string) => {
       let top = key;
       const seen = new Set<string>();
@@ -56,6 +58,7 @@ function makeGate(settings: Partial<TurnSlotSettings>) {
     viewed,
     low,
     queued,
+    paused,
     parent,
     granted,
     request,
@@ -514,4 +517,83 @@ test("a load mark shows every decimal it has", () => {
   expect(formatLoadMark(1.5)).toBe("1.5");
   expect(formatLoadMark(1.54)).toBe("1.54");
   expect(formatLoadMark(0.125)).toBe("0.125");
+});
+
+test("the turn gate holds every start of a paused tree", async () => {
+  const { gate, running, paused, granted, flush } = makeGate({
+    cap: 2,
+    loadPauseEnabled: true,
+  });
+  gate.setLoadHigh(true);
+  paused.add("P");
+
+  // The user's, an agent's and a schedule's start for P; two other threads start too.
+  const asked: string[] = [];
+  const ask = (key: string, messageId: string, starter: "user" | "agent" | "schedule") => {
+    gate.noteQueued(messageId, starter);
+    gate.acquire(key, messageId, new AbortController().signal).then(
+      () => {
+        granted.push(messageId);
+        asked.push(messageId);
+      },
+      () => undefined,
+    );
+  };
+  ask("P", "p-user", "user");
+  ask("P", "p-agent", "agent");
+  ask("P", "p-schedule", "schedule");
+  ask("X", "x1", "agent");
+  ask("Y", "y1", "agent");
+  await flush();
+  expect(granted).toEqual(["x1", "y1"]);
+  expect(gate.waitReason("P")).toBeUndefined();
+  expect(gate.pending("P")).toBe(true);
+
+  // "Resume anyway" and a normal load change nothing for P.
+  gate.setLoadHigh(false);
+  gate.resume("P");
+  await flush();
+  expect(granted).toEqual(["x1", "y1"]);
+
+  // A main start for a thread that waits for a slot is rejected once its tree is paused.
+  running.add("A");
+  running.add("B");
+  let rejected: unknown;
+  const q = gate.request("Q", "agent");
+  q.ready.catch((error: unknown) => {
+    rejected = error;
+  });
+  expect(q.held).toBe(true);
+  expect(gate.waitReason("Q")).toBe("slot");
+  paused.add("Q");
+  gate.update();
+  await flush();
+  expect(isTurnStartPaused(rejected)).toBe(true);
+  expect(gate.waitReason("Q")).toBeUndefined();
+  // A main start for a paused thread is rejected at once.
+  let again: unknown;
+  gate.request("P", "agent").ready.catch((error: unknown) => {
+    again = error;
+  });
+  await flush();
+  expect(isTurnStartPaused(again)).toBe(true);
+
+  // Resumed, and with a slot free, P's starts are granted in the order they asked.
+  running.clear();
+  paused.delete("P");
+  gate.update();
+  await flush();
+  expect(granted).toEqual(["x1", "y1", "p-user"]);
+  running.add("P");
+  gate.update();
+  running.delete("P");
+  gate.update();
+  await flush();
+  expect(granted.slice(3)).toEqual(["p-agent"]);
+  running.add("P");
+  gate.update();
+  running.delete("P");
+  gate.update();
+  await flush();
+  expect(granted.slice(3)).toEqual(["p-agent", "p-schedule"]);
 });

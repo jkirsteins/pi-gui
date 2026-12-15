@@ -8,7 +8,7 @@ Limit how many agent turns run at once. A turn an agent, workflow or schedule st
 
 ### Requirement: The gate counts turns and keeps the thread's own state
 
-When the limit is on, a gate SHALL count turns running at once across all projects. A thread holds a slot while its turn runs with no question open for the user, and from a granted start until it runs. Waiting starts SHALL be granted oldest task first, as the requirement "Waiting starts go to the oldest started task first" says. A start to a running thread SHALL pass without a slot. Starts the user makes SHALL pass at once and count. Holding a start SHALL NOT change the thread's status or queue.
+When the limit is on, a gate SHALL count turns running at once across all projects. A thread holds a slot while its turn runs with no question open for the user, and from a granted start until it runs. Waiting starts SHALL be granted oldest task first (see "Waiting starts go to the oldest started task first"). A start to a running thread SHALL need no slot. Starts the user makes SHALL pass at once and count, except in a paused tree. Holding a start SHALL NOT change a thread's status or queue.
 
 #### Scenario: Who holds a slot and who gets the next one
 
@@ -22,7 +22,7 @@ When the limit is on, a gate SHALL count turns running at once across all projec
 
 ### Requirement: An agent start over the limit waits visibly at the gate
 
-A turn that an agent, an epic workflow, a scheduled task or a child completion notice starts SHALL wait at the gate while every slot is in use. The thread SHALL show "Waiting for a free slot" in its sidebar row (`data-sidebar-indicator="slot"`) and thread header, and start on its own when a slot frees. Its messages SHALL arrive in order, once each. `create_child_thread` and `send_message_to_thread` SHALL return at once and say the target waits.
+A turn that an agent, an epic workflow, a scheduled task or a child completion notice starts SHALL wait at the gate while every slot is in use, except the first message of a thread that `start_thread` started. The thread SHALL show "Waiting for a free slot" in its sidebar row (`data-sidebar-indicator="slot"`) and header, and start on its own when a slot frees. Its messages SHALL arrive in order, once each. `create_child_thread` and `send_message_to_thread` SHALL return at once and say it waits.
 
 #### Scenario: A child started over the limit waits visibly and starts when a slot frees
 
@@ -32,6 +32,14 @@ A turn that an agent, an epic workflow, a scheduled task or a child completion n
 - **AND** the user's message in a third thread C, whose reply the test also holds open, starts C's turn at once
 - **AND** after A's reply is released the child still waits and A has no completion notice for it, and after C's reply is released the child's turn starts, its transcript shows the brief and then the follow-up, each exactly once, it gets its reply, its header no longer shows "Waiting for a free slot", and A then gets exactly one completion notice for it
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/turn-gate.spec.ts -g "a child started over the limit waits visibly and starts when a slot frees"`
+
+#### Scenario: The prompt starts at once when every turn slot is taken
+
+- **WHEN** the turn slot cap is 1, a thread "Slot holder" in a git project runs a turn whose scripted reply the test holds open, and "Slot holder" calls `start_thread` with title "Slot skip 8S" and prompt "Tool initial prompt"
+- **THEN** while the reply of "Slot holder" is still held, the tool result has no error and has no `deliveryStatus`, and the new session's first model request arrives with a first user message exactly equal to `formatThreadMessage({ project: <project name>, threadId: "<root workspaceId>:<Slot holder sessionId>", title: "Slot holder" }, "Tool initial prompt")`
+- **AND** the sidebar row of "Slot skip 8S" never has `data-sidebar-indicator="slot"`
+- **AND** when the user then selects "Slot skip 8S" and sends "User's later message" from its composer, a later model request of the new session holds that message, and the first model request of the new session does not
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/start-thread-tool.spec.ts -g "the start_thread prompt starts at once when every turn slot is taken"`
 
 ### Requirement: A turn waiting for the user holds no slot
 

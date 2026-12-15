@@ -35,6 +35,8 @@ export interface Options {
   files?: Record<string, string>;
   /** Flag values returned by `getFlag`, on top of the task kind. */
   flags?: Record<string, unknown>;
+  /** Runs the thread in the primary checkout instead of the task worktree. */
+  inPrimary?: boolean;
   /** Picks the answer of a `select` card; the first option by default. */
   select?: (title: string, options: string[]) => string | undefined;
 }
@@ -135,7 +137,7 @@ export function harness(options: Options = {}) {
   const prompts: string[] = [];
   const role = options.role ?? "lead";
   const ctx = {
-    cwd: root,
+    cwd: options.inPrimary ? main : root,
     hasUI: options.hasUI ?? true,
     signal: undefined,
     model: { provider: "p", id: "m" },
@@ -255,6 +257,26 @@ export function harness(options: Options = {}) {
     async input(text = "hello") {
       await start();
       for (const handler of handlers.get("input") ?? []) await handler({ text }, ctx);
+    },
+    /** The run another thread's message starts: no input event, a custom message instead. */
+    async beforeAgentStartFromThread(content: string): Promise<{
+      systemPrompt?: string;
+      message?: { content: string };
+    }> {
+      await start();
+      let result: { systemPrompt?: string; message?: { content: string } } = {};
+      for (const handler of handlers.get("before_agent_start") ?? []) {
+        result =
+          ((await handler(
+            {
+              systemPrompt: "",
+              messageType: "custom",
+              message: { role: "custom", customType: "pi-gui.thread-message", content },
+            },
+            ctx,
+          )) as typeof result) ?? result;
+      }
+      return result;
     },
     async beforeAgentStart(
       prompt = "hello",

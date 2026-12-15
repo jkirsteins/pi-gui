@@ -65,6 +65,8 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     },
     getQueuedComposerMessages: (): readonly unknown[] => [],
     passTurnGate: () => Promise.resolve(),
+    waitForStartingPrompt: () => Promise.resolve(),
+    isThreadPaused: () => false,
     releaseTurn: () => undefined,
     consumeInterruptedRun: () => false,
     noteQueuedTurn: () => undefined,
