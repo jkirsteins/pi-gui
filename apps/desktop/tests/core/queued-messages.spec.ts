@@ -570,9 +570,7 @@ async function expectMainPaneFits(window: Parameters<typeof getDesktopState>[0])
       textScroll: text.scrollWidth,
       textClient: text.clientWidth,
       textRight: text.getBoundingClientRect().right,
-      actionsLeft: q(
-        ".queued-composer-message--thread .queued-composer-message__actions",
-      ).getBoundingClientRect().left,
+      actionsLeft: q(".queued-composer-message--thread .queued-composer-message__actions").getBoundingClientRect().left,
     };
   });
   expect(m.mainScroll).toBeLessThanOrEqual(m.mainClient);
