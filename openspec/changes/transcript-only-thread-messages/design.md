@@ -247,3 +247,16 @@ When a submit fails and its text goes back to the composer, the text is added af
 
 pi announces a message to listeners on `message_start` and saves its entry only after the `message_end` hooks have run. So D11's removal on `message_start` dropped the message from main's mirror while pi had neither saved it nor sent it to the model. The removal on `message_start` goes. Instead, the reported list is computed when a snapshot is sent: `heldThreadMessages` minus the messages whose id the session's entries already hold (`sessionHasThreadMessage`, from D10). The driver also prunes `record.heldThreadMessages` the same way at that moment. A snapshot event is sent from the driver's event queue, after the synchronous code in which pi saves the entry, so the `sessionUpdated` that `message_end` already emits carries the pruned list. If pi never saves the message, main keeps it, and D10 drops it at a hand-over once the session has it.
 
+
+## Review fix round 3
+
+The reviewer checked fix round 2 at 3ae1ea24. All 3 of its findings are fixed. One new finding is on a line that D15 changed, and it reproduces: `review-final-round.spec.ts` "Restart pi preserves two separate follow-ups with identical text" fails, with one copy in the draft instead of two. It is accepted under rule 1 (demonstrated defect). The task is in `tasks.md`, section "Review fix round 3". D17 replaces the text comparison in D15.
+
+### D17. The hand-back depends on whether the submit cleared its own draft
+
+D15 decided by comparing texts: when the draft already equalled the submitted text, it took that as "this submit never cleared its draft". A queued message that the crash handler moved back can have the same text, so one of two separate submissions was lost. Now the submit records what it did itself. `submitComposerToSession` keeps `draftCleared`. It becomes true at the moment the submit removes its text from the draft: in `queueForRunningTurn` right after its `composerDraftsBySession.delete(key)`, and in `sendMessageToSession` right after that function's own delete, reported through a new callback option `onDraftCleared`. The catch then does this:
+
+- `draftCleared` is true: the submitted text is no longer in the draft, so the catch adds it after the current draft with a blank line between them, or puts it in on its own when the draft is empty. Whatever the draft holds, such as queued messages a lost process moved back, stays.
+- `draftCleared` is false: the submit failed before it took its text out, so the catch sets the draft to the submitted text, as it did before this change.
+
+Accepted risk: a submit that fails before it clears its draft, at the same moment a lost process moves an accepted queue into that draft, still replaces the moved text. This happens only when the process is lost while the submit waits to start (in `ensureSessionReady`, or behind an earlier queue write), and the behaviour is the same as before this change.

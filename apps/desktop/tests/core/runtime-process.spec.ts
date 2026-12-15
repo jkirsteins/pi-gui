@@ -1726,6 +1726,54 @@ test("a refused follow-up and the moved queue both stay in the composer after Re
   }
 });
 
+test("two identical follow-ups both stay in the composer after Restart pi", async () => {
+  test.setTimeout(150_000);
+  let gate = "";
+  let go = "";
+  const rig = await setUp({
+    reply: (request) => {
+      const user = request.messages.filter((m) => m.role === "user").at(-1)?.content;
+      if (user?.includes("start non-composer gated run")) {
+        return { tool: "spin_on_signal", args: { gate, go } };
+      }
+      return directives(request);
+    },
+  });
+  gate = rig.file("same-gate");
+  go = rig.file("same-go");
+  const accepted = "same follow-up 3S";
+  const refused = accepted;
+  try {
+    const { bRef, aId } = await holdScenario(rig, { a: "Same A", b: "Same B" });
+    await writeFile(gate, "");
+    const starter = runOrchestrationRuntimeTool(rig.harness, {
+      toolName: "send_message_to_thread",
+      sessionRef: bRef,
+      params: { thread_id: aId, message: "start non-composer gated run" },
+    });
+    starter.catch(() => undefined);
+    await expect(rig.window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run");
+    const composer = rig.window.getByTestId("composer");
+    await composer.fill(accepted);
+    await composer.press("Enter");
+    await expect(rig.window.getByTestId("queued-composer-message")).toContainText(accepted);
+    await writeFile(go, "");
+    await expect(status(rig.window)).toContainText("pi is busy");
+    await composer.fill(refused);
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe(refused);
+    await composer.press("Enter");
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("");
+    await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
+    await starter.catch(() => undefined);
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).composerDraft)
+      .toBe(`${accepted}\n\n${refused}`);
+  } finally {
+    await rm(gate, { force: true });
+    await tearDown(rig);
+  }
+});
+
 test("a fork made in a thread with a desktop view runs in its own family", async () => {
   test.setTimeout(150_000);
   const rig = await setUp();

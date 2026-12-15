@@ -660,6 +660,7 @@ async function submitComposerToSession(
   const editingState = store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
   let sentAsPrompt = false;
+  let draftCleared = false;
   try {
     if (resolvedRuntimeSlashCommand) {
       const learnedCompatibility = store.getLearnedRuntimeCommandCompatibility(
@@ -712,6 +713,7 @@ async function submitComposerToSession(
           : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
 
         store.conversationState.composerDraftsBySession.delete(key);
+        draftCleared = true;
         if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
         store.setQueuedComposerEditState(sessionRef, undefined);
         const nextSessionQueuedMessages = toSessionQueuedMessages(nextQueuedMessages);
@@ -764,6 +766,9 @@ async function submitComposerToSession(
       try {
         sentAsPrompt = true;
         await sendMessageToSession(store, sessionRef, text, attachments, {
+          onDraftCleared: () => {
+            draftCleared = true;
+          },
           restoresArchived: options.userSubmit === true,
         });
       } catch (error) {
@@ -802,12 +807,12 @@ async function submitComposerToSession(
       store.setComposerDraftForSession(sessionRef, textInput, "command");
     } else if (textInput) {
       // The draft can already hold queued messages that a lost process handed back.
-      const current = store.conversationState.composerDraftsBySession.get(key) ?? "";
+      const current = draftCleared
+        ? (store.conversationState.composerDraftsBySession.get(key) ?? "")
+        : "";
       store.conversationState.composerDraftsBySession.set(
         key,
-        current.trim() === "" || current.trim() === textInput.trim()
-          ? textInput
-          : `${current}\n\n${textInput}`,
+        current.trim() === "" ? textInput : `${current}\n\n${textInput}`,
       );
     }
     if (attachments.length > 0) {
@@ -1062,6 +1067,8 @@ async function sendMessageToSession(
     readonly rollbackOptimisticMessageOnError?: boolean;
     /** Set only for the user's own composer submit. */
     readonly restoresArchived?: boolean;
+    /** Called when the draft was taken out of the composer for this send. */
+    readonly onDraftCleared?: () => void;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -1088,6 +1095,7 @@ async function sendMessageToSession(
   if (!shell) store.publishSelectedTranscriptFor(sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
   store.conversationState.composerDraftsBySession.delete(key);
+  options.onDraftCleared?.();
   if (!shell) {
     store.conversationState.composerAttachmentsBySession.delete(key);
     await store.persistComposerAttachments(key, []);
