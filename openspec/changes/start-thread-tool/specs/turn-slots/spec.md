@@ -1,0 +1,14 @@
+## MODIFIED Requirements
+
+### Requirement: An agent start over the limit waits visibly at the gate
+
+A turn that an agent, an epic workflow, a scheduled task or a child completion notice starts SHALL wait at the gate while every slot is in use, except the first message of a thread that `start_thread` started. The thread SHALL show "Waiting for a free slot" in its sidebar row (`data-sidebar-indicator="slot"`) and header, and start on its own when a slot frees. Its messages SHALL arrive in order, once each. `create_child_thread` and `send_message_to_thread` SHALL return at once and say it waits.
+
+#### Scenario: A child started over the limit waits visibly and starts when a slot frees
+
+- **WHEN** the limit is 1, the user's message in thread A gets a reply that the test holds open, and the test then runs `create_child_thread` for A with a brief, and `send_message_to_thread` from A to that child with a follow-up
+- **THEN** both tools return while A's reply is still held, `create_child_thread` with the initial prompt status `waiting` and `send_message_to_thread` with the status `waiting`
+- **AND** the child's sidebar row has `data-sidebar-indicator="slot"` and a status mark titled "Waiting for a free slot", and with the child selected the thread header shows "Waiting for a free slot" and the composer shows no queued message
+- **AND** the user's message in a third thread C, whose reply the test also holds open, starts C's turn at once
+- **AND** after A's reply is released the child still waits and A has no completion notice for it, and after C's reply is released the child's turn starts, its transcript shows the brief and then the follow-up, each exactly once, it gets its reply, its header no longer shows "Waiting for a free slot", and A then gets exactly one completion notice for it
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/turn-gate.spec.ts -g "a child started over the limit waits visibly and starts when a slot frees"`

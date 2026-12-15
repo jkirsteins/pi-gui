@@ -136,6 +136,7 @@ const PARENT_FLAG = "pi-gui-parent-session";
 const THREAD_MESSAGE_TYPE = "pi-gui.thread-message";
 const TASK_KIND_FLAG = "pi-gui-task-kind";
 const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
+const STARTED_BY_FLAG = "pi-gui-started-by";
 
 interface Place {
   checkout: Checkout;
@@ -224,6 +225,10 @@ function lifecycle(
   pi.registerFlag(WORKFLOW_LEAD_FLAG, {
     description:
       "Session id of the epic workflow thread whose subtask this lead runs. Set by pi-gui.",
+    type: "string",
+  });
+  pi.registerFlag(STARTED_BY_FLAG, {
+    description: "Thread id of the thread whose start_thread call started this one. Set by pi-gui.",
     type: "string",
   });
   let place: Place | undefined;
@@ -714,16 +719,21 @@ function lifecycle(
   pi.on("before_agent_start", async (event, ctx) => {
     place ??= await locate(ctx);
     if (!place) return;
-    // A first message from another thread arrives as a custom message, so no input event fires.
-    if (event.messageType === "custom" && event.message.customType === THREAD_MESSAGE_TYPE) {
+    // start_thread's prompt arrives as a thread message, so no input event fires. Only a thread start_thread started leads from it.
+    const startedBy = pi.getFlag(STARTED_BY_FLAG);
+    if (
+      event.messageType === "custom" &&
+      event.message.customType === THREAD_MESSAGE_TYPE &&
+      assignment.kind === "none" &&
+      typeof startedBy === "string" &&
+      startedBy !== ""
+    ) {
       const { content } = event.message;
       const text =
         typeof content === "string"
           ? content
           : content.map((part) => (part.type === "text" ? part.text : "")).join("");
-      const parent = pi.getFlag(PARENT_FLAG);
-      if (assignment.kind === "none" && !(typeof parent === "string" && parent !== ""))
-        await assignRole(ctx, place, text);
+      await assignRole(ctx, place, text);
     }
     const sections: string[] = [];
     const files: string[] = [];

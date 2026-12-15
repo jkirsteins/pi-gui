@@ -167,12 +167,26 @@ The worktree has no `node_modules`, so no desktop build or e2e test ran in the s
 
 ## Review bar
 
-The scenario checks prove, on the real Electron app with scripted models: that a model can call `start_thread`; that the new thread is in a new worktree of the project made from the primary checkout's HEAD, is not a child, is not selected and shows in the sidebar; that its first message is the prompt behind the caller's origin header and its timeline shows the sender; that the new thread gets the project's default model and thinking level, not the caller's; that a forged header and a child caller are refused and create nothing; that `kind: "plan"` gives a Plan task and no kind a Spec task; and that a plain folder gets a Local thread. Through the plugin harness they prove which threads get which out-of-scope instructions and the instruction texts, the lead's backlog line and the babysitter's line.
+The scenario checks prove, on the real Electron app with scripted models: that a model can call `start_thread`; that the new thread is in a new worktree of the project made from the primary checkout's HEAD, is not a child, is not selected and shows in the sidebar; that its first message is the prompt behind the caller's origin header and its timeline shows the sender; that the new thread gets the project's default model and thinking level, not the caller's; that the prompt starts at once when every turn slot is taken; that a user message sent in the new thread, also before the prompt is delivered, comes after it; that a forged header and a child caller are refused and create nothing; that `kind: "plan"` gives a Plan task and no kind a Spec task; and that a plain folder gets a Local thread. Through the plugin harness they prove which threads get which out-of-scope instructions and the instruction texts, the lead's backlog line and the babysitter's line.
 
 They do not prove: that a real model follows the instructions (offers at the right time, writes a good prompt, picks one card per finding); the look of the sidebar row; the behaviour with the lifecycle built-in disabled; the error path when the prompt cannot be delivered after the thread started. These are accepted risks.
+
+## Size
+
+The change has 13 scenarios. Keep it as one change. It was at 10 when the design was approved; the review added the scenarios about the turn gate and early user sends. Every scenario checks one part of one tool and its instructions, and the pull request is already open and in review. A slice without the instructions, or the tool without its first-message guarantees, would not be usable on its own.
 
 ## Risks / Trade-offs
 
 - The tool is visible to child threads, which it refuses. Hiding it per role would need a second mechanism; the description says children cannot use it.
 - If delivery fails after the thread started, the thread stays without a prompt. The error names it, so the agent can tell the user or message it.
 - The new thread can reply to the caller through the header's thread id. Nothing tells it to.
+
+## Review fix round 1
+
+The fix plans are in `tasks.md`, section "Review fix round 1". These decisions replace the parts of decisions 2, 3 and 7 and of spike 1 that turned out wrong.
+
+- Decision 7 and spike 1 were wrong about how the prompt arrives. `send_message_to_thread` delivers it as a `pi-gui.thread-message` custom message, so the lifecycle's `input` hook never runs. Spike 1 tested `nextAssignment` on the text, not the delivery path. The implementer therefore assigned the lead in `before_agent_start` from any thread message, and that also promoted ordinary messages (finding 1). New rule: pi-gui sets the app flag `pi-gui-started-by` (the caller's thread id) on a thread that `start_thread` starts. The lifecycle takes the lead from a thread message only when that flag is set and the thread has no role yet.
+- App flags are saved with the session, not only passed to the first runtime. A reopened thread then keeps `pi-gui-task-kind` and `pi-gui-started-by` (finding 3).
+- The start point is the primary checkout's HEAD commit, read from `git worktree list --porcelain`. The new worktree belongs to the primary checkout's folder when the app has it open (finding 4). This also covers a linked worktree that the user opened as its own folder.
+- The prompt skips the turn gate, as a user's start does (finding 2; the user chose this). It always starts at once, so it is the first message, and the tool result has no `deliveryStatus`. `deliverBackgroundInstruction` takes `startedBy: "user"` for this, and only `startThreadToolResult` passes it. The turn-slots requirement names the exception. The load pause never held this start, because it holds only scheduled runs and reviewer or babysitter children. The user accepted the risk that agents can start threads past the slot limit.
+- A user send to the new thread before the prompt is handed over waits in main until it is. `start_thread` registers the hold before the thread is published and ends it once the prompt's turn runs, or once the delivery fails (RF1.8). The waiting send then finds the thread running and queues behind the prompt.

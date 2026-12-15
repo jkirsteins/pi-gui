@@ -8,7 +8,7 @@ An agent often finds a bug or a possible improvement that is outside its current
   - In a git project, the thread runs in a new git worktree made from the project's primary checkout at its HEAD. In a folder that is not a git repository, it runs in the folder itself (Local), as New thread does there.
   - The thread is not a child of the caller. It does not report back, it is not selected, and the sidebar shows it as its own thread. In a lifecycle project it runs as its own task lead.
   - It uses the project's normal model and effort defaults. With `kind: "plan"` it starts as a Plan task through the existing `pi-gui-task-kind` flag.
-  - It starts running at once. Its first message is the prompt, preceded by the app-written origin header that names the calling thread. The timeline shows "From thread <caller title>". A prompt that already starts with such a header is refused, so the origin cannot be forged.
+  - It starts running at once. Its first turn skips the turn-slot limit, as a user's start does. Its first message is the prompt, preceded by the app-written origin header that names the calling thread. The timeline shows "From thread <caller title>". A prompt that already starts with such a header is refused, so the origin cannot be forged.
   - A child thread (a lifecycle worker, a helper, or any thread started with `create_child_thread`) cannot call it. It reports findings to its parent instead.
 - New instructions for every thread that talks to the user (a lead, or a thread with no parent outside an active task): when it finds an out-of-scope bug or improvement, it asks the user on one `ask_user` card per finding. With a backlog, the options are "File a backlog task" and "Start a new thread". Without a backlog, they are "Start a new thread" and "Not now". It acts only after the user picks.
 - The lead's backlog upkeep instructions point to these instructions instead of asking only whether to file.
@@ -24,6 +24,7 @@ Out of scope: linking the new thread to a backlog task, filing and starting in o
 
 ### Modified Capabilities
 
+- `turn-slots`: the first message of a thread that `start_thread` started is not held at the gate.
 - `role-instructions`: out-of-scope findings are offered on a two-option card by threads that talk to the user; the lead's backlog upkeep points to it; the babysitter reports out-of-scope comments to the lead.
 
 ## Impact

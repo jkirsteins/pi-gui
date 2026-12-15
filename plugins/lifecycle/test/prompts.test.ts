@@ -663,23 +663,32 @@ test("only threads that talk to the user get the out-of-scope instructions", asy
   const without = read("out-of-scope-no-backlog.md");
   assert.equal(withBacklog.split("\n")[0], "# Out-of-scope findings");
   assert.equal(without.split("\n")[0], "# Out-of-scope findings");
-  for (const word of [
-    "ask_user",
-    "one card per finding",
-    "File a backlog task",
-    "Start a new thread",
-    "task_create",
-    "start_thread",
-  ])
-    assert.ok(withBacklog.includes(word), `out-of-scope.md lacks ${word}`);
-  for (const word of [
-    "ask_user",
-    "one card per finding",
-    "Start a new thread",
-    "Not now",
-    "start_thread",
-  ])
-    assert.ok(without.includes(word), `out-of-scope-no-backlog.md lacks ${word}`);
+  const linesOf = (text: string) => text.split("\n");
+  const onlyIn = (text: string, word: string, start: string) => {
+    const hits = linesOf(text).filter((line) => line.includes(word));
+    assert.ok(hits.length > 0, `no line mentions ${word}`);
+    for (const line of hits) assert.ok(line.startsWith(start), `${word} outside: ${line}`);
+  };
+  const callLine = (text: string, options: string) => {
+    const line = linesOf(text).find((l) => l.startsWith("- Call `ask_user`."));
+    assert.ok(line?.includes(`Give the options ${options}.`), "ask_user line");
+  };
+  for (const text of [withBacklog, without]) assert.ok(text.includes("one card per finding"));
+  callLine(withBacklog, '"File a backlog task" and "Start a new thread"');
+  assert.ok(
+    linesOf(withBacklog).includes(
+      "- Do neither before the user picks. If the user closes the card, do nothing more for that finding.",
+    ),
+  );
+  onlyIn(withBacklog, "task_create", '- On "File a backlog task", create it with `task_create`');
+  onlyIn(withBacklog, "start_thread", '- On "Start a new thread", call `start_thread`');
+  callLine(without, '"Start a new thread" and "Not now"');
+  assert.ok(
+    linesOf(without).includes(
+      '- On "Not now", or if the user closes the card, do nothing more for that finding.',
+    ),
+  );
+  onlyIn(without, "start_thread", '- On "Start a new thread", call `start_thread`');
   assert.ok(!without.includes("File a backlog task"));
 
   const { harness } = await import("./support/harness.ts");
