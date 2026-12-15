@@ -214,6 +214,7 @@ test("waiting starts go to the oldest started task first", async () => {
   parent.set("A1", "A");
   parent.set("A11", "A1");
   parent.set("B1", "B");
+  parent.set("U1", "U");
   running.add("A");
   gate.update();
   running.add("B");
@@ -242,6 +243,26 @@ test("waiting starts go to the oldest started task first", async () => {
   gate.update();
   await flush();
   expect(granted).toEqual(["A11", "B1", "N"]);
+  expect(gate.waitReason("M")).toBe("slot");
+
+  running.add("N");
+  gate.update();
+  // The user's own message starts U without asking the gate.
+  running.add("U");
+  gate.update();
+  request("U1");
+  await flush();
+  expect(gate.waitReason("U1")).toBe("slot");
+
+  running.delete("B1");
+  gate.update();
+  await flush();
+  expect(granted).toEqual(["A11", "B1", "N"]);
+
+  running.delete("N");
+  gate.update();
+  await flush();
+  expect(granted).toEqual(["A11", "B1", "N", "U1"]);
   expect(gate.waitReason("M")).toBe("slot");
 });
 

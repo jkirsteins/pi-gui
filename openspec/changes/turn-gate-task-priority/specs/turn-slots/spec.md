@@ -11,6 +11,7 @@ A task SHALL be a top-level thread plus all its descendant child threads, at any
 - **AND** after A's turn ends, A11 is granted, although B1 asked first
 - **AND** after A11 runs and B's turn ends, B1 is granted before N
 - **AND** after B1 runs and A11's turn ends, N is granted at once while A has no waiting start, and M still waits with the reason "slot"
+- **AND** after N runs, the user's own message starts new top-level thread U, and an agent start for U1, a child of U, waits with the reason "slot"; when B1's turn ends nothing is granted, and when N's turn ends U1 is granted and M still waits with the reason "slot": a started task goes ahead of a task that has not started, even one that asked earlier
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/turn-gate.spec.ts -g "waiting starts go to the oldest started task first"`
 
 ### Requirement: A task keeps its place until its whole tree has been idle for 30 seconds

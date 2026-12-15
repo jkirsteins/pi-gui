@@ -43,3 +43,33 @@ Write each scenario's test first, see it fail, then implement. `design.md` names
 
 - [x] 7.1 Run every scenario's `Verified by` command in `specs/`.
 - [x] 7.2 Run `pnpm check`.
+
+## Review fix round 1
+
+- [x] RF1.1 (rule 3: the check missed a failure the review bar covers, "unstarted tasks after started ones"). Only the test changes; `apps/desktop/electron/turn-gate/turn-gate.ts` stays as it is. In `apps/desktop/tests/unit/turn-gate.spec.ts`, test "waiting starts go to the oldest started task first" (keep the name):
+  1. Add `parent.set("U1", "U");` next to the other `parent.set` lines.
+  2. After the last line, `expect(gate.waitReason("M")).toBe("slot");`, append in this order:
+     ```ts
+     running.add("N");
+     gate.update();
+     // The user's own message starts U without asking the gate.
+     running.add("U");
+     gate.update();
+     request("U1");
+     await flush();
+     expect(gate.waitReason("U1")).toBe("slot");
+
+     running.delete("B1");
+     gate.update();
+     await flush();
+     expect(granted).toEqual(["A11", "B1", "N"]);
+
+     running.delete("N");
+     gate.update();
+     await flush();
+     expect(granted).toEqual(["A11", "B1", "N", "U1"]);
+     expect(gate.waitReason("M")).toBe("slot");
+     ```
+  3. Prove that the test now catches the defect: in `walk()` in `turn-gate.ts`, change the unranked bucket in `sortKey` from `1` to `0` (`: [0, firstOrder.get(task) ?? request.order, request.order]`). Run the scenario's `Verified by` command and see it fail on the last `toEqual` (it grants M, not U1). Put the `1` back and see it pass. Do not commit the mutation.
+  4. Commit the test together with the spec edit in `specs/turn-slots/spec.md` (the new AND line in "An older task's hand-off passes newer waiting starts"), then push.
+  Why it failed before: ranks and request `order` come from two separate counters. In the old test the unranked tasks N and M happened to have higher first-request numbers (2, 3) than the ranks of A and B (0, 1), so merging the two buckets kept the right order by chance. In the new step, U has rank 3 and M has first request 3, so the tie goes to M's lower request number and the mutant grants M.
