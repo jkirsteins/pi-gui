@@ -24,7 +24,7 @@ import {
   type InteractivePhone,
 } from "../helpers/remote-bridge";
 import { type ScriptedChatRequest, type ScriptedReply } from "../helpers/scripted-openai-server";
-import { startStopWorkRig, userMessages } from "../helpers/stop-work-rig";
+import { archiveFromSidebar, startStopWorkRig, userMessages } from "../helpers/stop-work-rig";
 import { threadContext, threadUpdate } from "../helpers/state-push-log";
 
 test.afterEach(stopStartedRelays);
@@ -75,14 +75,17 @@ async function pairInteractive(harness: DesktopHarness, window: Page): Promise<I
   return startInteractivePhone({ payload, identity: newTestPhoneIdentity(), pair: true });
 }
 
-async function archiveThread(window: Page, title: string): Promise<void> {
-  const context = await threadContext(window, title);
-  await window.evaluate(
-    (target) => globalThis.window.piApp!.archiveSession(target),
-    context.sessionRef,
-  );
+async function archiveGamma(window: Page): Promise<void> {
+  await archiveFromSidebar(window, "Gamma");
+  await expect
+    .poll(
+      async () =>
+        (await getDesktopState(window)).workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((session) => session.title === "Gamma")?.archivedAt,
+    )
+    .toBeTruthy();
 }
-
 test("a paired phone gets the thread list and live numbered changes", async () => {
   test.setTimeout(180_000);
   const { rig, harness, window } = await launchPhoneApp({ workspaceName: "remote-api-list" });
@@ -91,7 +94,7 @@ test("a paired phone gets the thread list and live numbered changes", async () =
     await createNamedThread(window, "Gamma");
     await createNamedThread(window, "Beta");
     await createNamedThread(window, "[Build] TASK-7: Alpha");
-    await archiveThread(window, "Gamma");
+    await archiveGamma(window);
     const workspaceName = (await getDesktopState(window)).workspaces[0]!.name;
 
     phone = await pairInteractive(harness, window);
@@ -270,7 +273,7 @@ test("phone commands drive a thread and invalid ones change nothing", async () =
     await createNamedThread(window, "Gamma");
     const gamma = await threadContext(window, "Gamma");
     const gammaId = `${gamma.sessionRef.workspaceId}:${gamma.sessionRef.sessionId}`;
-    await archiveThread(window, "Gamma");
+    await archiveGamma(window);
     await createNamedThread(window, "Alpha");
     const alpha = await threadContext(window, "Alpha");
     const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
