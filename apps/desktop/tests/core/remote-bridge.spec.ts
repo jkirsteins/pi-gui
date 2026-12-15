@@ -312,13 +312,18 @@ test("phone access stays off while saved settings cannot be written", async () =
   await writeFile(join(userDataDir, "attachments", "probe.json"), "{");
   const { harness, window } = await launchWithRelay(userDataDir);
   try {
-    const { toggle } = await openPhoneAccessRow(window);
+    const { toggle, row } = await openPhoneAccessRow(window);
     await expect(toggle).not.toBeChecked();
     await expectStatus(window, "Off", 5_000);
     expect(await bridgeProcesses(harness)).toEqual([]);
     await toggle.click();
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    const message = "Phone access cannot change while saved settings cannot be written.";
+    const alert = row.locator("xpath=following-sibling::*[1]");
+    await expect(alert).toHaveAttribute("role", "alert", { timeout: 5_000 });
+    await expect(alert.locator(".action-error__message")).toHaveText(message);
+    await expect(row).not.toHaveAttribute("aria-busy", "true");
     await expect(toggle).not.toBeChecked();
+    await expectStatus(window, "Off", 5_000);
     expect(await bridgeProcesses(harness)).toEqual([]);
   } finally {
     await harness.close();

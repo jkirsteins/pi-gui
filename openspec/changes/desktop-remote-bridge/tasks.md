@@ -121,3 +121,23 @@ Six findings, all accepted. No scenario text and no `Verified by` command change
   - `apps/desktop/tests/core/remote-bridge.spec.ts` and `apps/desktop/tests/production/packaged-remote-bridge.spec.ts`: add `test.afterEach(stopStartedRelays)` at the top level. Remove every `await relay.stop()` from the `finally` blocks; keep `relay.stop({ keep: true })` in the restart step. Keep the `if (frozen) SIGCONT` line.
   - Test: in `apps/desktop/tests/core/remote-bridge.spec.ts`, add `a relay a test did not stop is stopped after the test`. Call `startLocalRelay()`, keep only its `pgid`, call `stopStartedRelays()`, then check that `process.kill(-pgid, 0)` throws with code `ESRCH`. Before the fix `stopStartedRelays` does not exist, so the test fails. Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-bridge.spec.ts -g "a relay a test did not stop is stopped after the test"`.
   - Also run `PI_APP_TEST_MODE=background PI_APP_TEST_RELEASE_DIR=release-does-not-exist PI_APP_TEST_EXPECTED_ARCH=arm64 pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-remote-bridge.spec.ts`. It must fail at launch. Count `pgrep -f "wrangler dev --ip 127.0.0.1" | wc -l` before and after the run; the two counts must be equal.
+
+## Review fix round 2
+
+One finding, accepted. No scenario text and no `Verified by` command changes. This is a test-only fix.
+
+- [x] R2.1 (rule 5: `apps/desktop/tests/AGENTS.md`, "Flaky tests": wait on the app's real state, and do not race product calls against wall-clock deadlines) The test `phone access stays off while saved settings cannot be written` in `apps/desktop/tests/core/remote-bridge.spec.ts` sleeps 2 seconds after the click and then checks the same state it saw before the click. A click that has not settled passes too. The refusal itself is a real, observable state: `SettingsRow` renders `ActionErrorAlert` (`role="alert"`, message in `.action-error__message`) as the element right after the row.
+  - In that test, replace `await new Promise((resolve) => setTimeout(resolve, 2_000));` with these waits, in this order:
+    ```ts
+    const message = "Phone access cannot change while saved settings cannot be written.";
+    const { row } = await openPhoneAccessRow(window);
+    const alert = row.locator("xpath=following-sibling::*[1]");
+    await expect(alert).toHaveAttribute("role", "alert", { timeout: 5_000 });
+    await expect(alert.locator(".action-error__message")).toHaveText(message);
+    await expect(row).not.toHaveAttribute("aria-busy", "true");
+    ```
+    Take `toggle` and `row` from the same `openPhoneAccessRow(window)` call made before the click, instead of calling it twice. Keep the checks after the waits: the toggle is not checked, `expectStatus(window, "Off", 5_000)`, and `bridgeProcesses(harness)` is empty. Keep the saved `phoneAccessEnabled: true` check after `harness.close()`.
+  - No timer may remain in this test.
+  - Why this proves the fix: the alert appears only when `setPhoneAccessEnabled` has returned the refusal, so every later check runs on the settled state. Without the R1.3 guard, the call succeeds, no alert appears, and the wait fails after 5 seconds.
+  - Designer check on 2026-12-15, against the current build with a profile like the test's (saved `phoneAccessEnabled: true` and a corrupt `attachments/probe.json`): before the click, 0 alerts held the message. After the click, the row's next sibling had `role="alert"` with exactly that message, it was the only alert with that text, the row was not busy, the toggle was not checked, and the status read "Status: Off".
+  - Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-bridge.spec.ts -g "phone access stays off while saved settings cannot be written"`, then `pnpm lint` and `pnpm typecheck`. Commit and push.
