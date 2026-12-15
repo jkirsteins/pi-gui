@@ -177,7 +177,11 @@ import type {
   McpServersSnapshot,
   NewMcpServerInput,
 } from "../../contracts/ipc";
-import { pendingQuestion, splitDialogsOnLeave } from "../../contracts/question-dialogs";
+import {
+  pendingQuestion,
+  quickAnswerProgressText,
+  splitDialogsOnLeave,
+} from "../../contracts/question-dialogs";
 import { resolveRepoWorkspaceId } from "../../contracts/workspace-roots";
 import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../contracts/workbench";
 import { composerImageSavedSkipMessage } from "../../contracts/composer-attachments";
@@ -4313,7 +4317,7 @@ export class DesktopAppStore {
     const waits =
       dialog?.kind === "select" &&
       option !== undefined &&
-      dialog.quickAnswerProgress?.[option] !== undefined;
+      quickAnswerProgressText(dialog, option) !== undefined;
     let outcome: Promise<string | undefined> | undefined;
     let waiter: { sawRunning: boolean; settle(error?: string): void } | undefined;
     if (waits) {

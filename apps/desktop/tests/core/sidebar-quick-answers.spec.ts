@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { desktopIpc } from "../../contracts/ipc";
 import {
@@ -216,7 +216,10 @@ async function recordRowStates(window: Page, sessionId: string): Promise<void> {
         row.querySelector(".session-row__stage")?.textContent ?? "",
         group?.getAttribute("aria-label") ?? "",
         group?.getAttribute("aria-busy") ?? "",
-        group?.querySelector(".action-indicator__label")?.textContent ?? "",
+        (() => {
+          const label = group?.querySelector(".action-indicator__label");
+          return label?.checkVisibility() ? (label.textContent ?? "") : "";
+        })(),
       ].join("|");
     };
     states.push(read());
@@ -236,6 +239,13 @@ async function readRowStates(window: Page): Promise<string[]> {
   return window.evaluate(() => [
     ...((window as unknown as { __rowStates: string[] }).__rowStates ?? []),
   ]);
+}
+
+const progressLabel = (group: Locator) => group.locator(".action-indicator__label");
+
+async function expectProgress(group: Locator, text: string): Promise<void> {
+  await expect(progressLabel(group)).toBeVisible();
+  await expect(progressLabel(group)).toHaveText(text);
 }
 
 async function archivedAtOf(window: Page, sessionId: string): Promise<string | undefined> {
@@ -352,7 +362,7 @@ test("merge from the sidebar sends merge-approved and closes the card", async ()
     await expect
       .poll(async () => (await modelInputs()).at(1))
       .toEqual({ role: "user", text: APPROVAL });
-    expect(await pendingDialogCount(window)).toBe(0);
+    await expect.poll(() => pendingDialogCount(window)).toBe(0);
     await expect(groupInRow).toHaveAccessibleName(`${MERGE_QUESTION} Merging...`);
     await expect(groupInRow).toHaveAttribute("aria-busy", "true");
     const merge = groupInRow.getByRole("button", { name: "Merge", exact: true });
@@ -360,9 +370,9 @@ test("merge from the sidebar sends merge-approved and closes the card", async ()
     await expect(merge).toHaveAttribute("aria-pressed", "true");
     await expect(merge).toBeDisabled();
     await expect(notYet).toBeDisabled();
-    await expect(groupInRow).toContainText("Merging...");
+    await expectProgress(groupInRow, "Merging...");
     await expect(row.locator(".session-row__stage")).toHaveText("Merged");
-    await expect(groupInRow).toContainText("Merging...");
+    await expectProgress(groupInRow, "Merging...");
 
     await recordRowStates(window, lead.sessionId);
     await releaseReply();
@@ -455,6 +465,7 @@ test("archive task from the sidebar archives the lead", async () => {
 
     await holdTaskArchive(harness);
     await groupInRow.getByRole("button", { name: "Archive task", exact: true }).click();
+    await expect.poll(() => pendingDialogCount(window)).toBe(0);
 
     await expect(groupInRow).toHaveAccessibleName(`${ARCHIVE_QUESTION} Archiving...`);
     await expect(groupInRow).toHaveAttribute("aria-busy", "true");
@@ -465,8 +476,7 @@ test("archive task from the sidebar archives the lead", async () => {
       groupInRow.getByRole("button", { name: "Archive task", exact: true }),
     ).toBeDisabled();
     await expect(groupInRow.getByRole("button", { name: "Keep open", exact: true })).toBeDisabled();
-    await expect(groupInRow).toContainText("Archiving...");
-    expect(await pendingDialogCount(window)).toBe(0);
+    await expectProgress(groupInRow, "Archiving...");
     expect(await archivedAtOf(window, lead.sessionId)).toBeFalsy();
 
     await recordRowStates(window, lead.sessionId);
@@ -509,7 +519,7 @@ test("keep open from the sidebar shows its answer until the card closes", async 
     await expect(
       groupInRow.getByRole("button", { name: "Archive task", exact: true }),
     ).toBeDisabled();
-    await expect(groupInRow).toContainText("Answering...");
+    await expectProgress(groupInRow, "Answering...");
 
     await recordRowStates(window, lead.sessionId);
     await releaseMainIpc(harness, desktopIpc.answerQuickQuestion);
@@ -544,7 +554,7 @@ test("a failed archive from the sidebar shows the failure and the question again
     const archive = groupInRow.getByRole("button", { name: "Archive task", exact: true });
     await archive.click();
     await expect(groupInRow).toHaveAttribute("aria-busy", "true");
-    await expect(groupInRow).toContainText("Archiving...");
+    await expectProgress(groupInRow, "Archiving...");
 
     await releaseTaskArchive(harness, "forced archive failure");
     await expect(groupInRow).toHaveAccessibleName(ARCHIVE_QUESTION);

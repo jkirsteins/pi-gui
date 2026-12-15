@@ -108,7 +108,11 @@ import {
 } from "./thread-groups";
 import { useFolderActivity } from "./folder-activity-preference";
 import { useQuickAnswers } from "./quick-answers-preference";
-import { splitQuestionTitle, type QuickAnswerDialog } from "../../../contracts/question-dialogs";
+import {
+  quickAnswerProgressText,
+  splitQuestionTitle,
+  type QuickAnswerDialog,
+} from "../../../contracts/question-dialogs";
 import { useThreadShortcutHintsVisible } from "./thread-shortcut-hints";
 import type { Dispatch, SetStateAction } from "react";
 import type { ScriptRunRecord } from "../../../contracts/project-runs";
@@ -427,7 +431,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       setAnswering((current) => new Map(current).set(threadKey, { dialog, option }));
       void runStateAction({
         key: quickAnswerKey(thread.workspaceId, thread.session.id),
-        label: dialog.quickAnswerProgress?.[option] ?? "Answering...",
+        label: quickAnswerProgressText(dialog, option) ?? "Answering...",
         run: () =>
           api.answerQuickQuestion(thread.workspaceId, thread.session.id, {
             requestId: dialog.requestId,
@@ -2293,7 +2297,7 @@ function QuickAnswer({
   const tree = useContext(ThreadListContext);
   const { heading } = splitQuestionTitle(dialog.title);
   const label = answering
-    ? (answering.dialog.quickAnswerProgress?.[answering.option] ?? "Answering...")
+    ? (quickAnswerProgressText(answering.dialog, answering.option) ?? "Answering...")
     : undefined;
   return (
     <div

@@ -6,6 +6,7 @@ import {
   pendingModalDialog,
   pendingQuestion,
   quickAnswerDialog,
+  quickAnswerProgressText,
   splitDialogsOnLeave,
   splitQuestionTitle,
 } from "../../contracts/question-dialogs";
@@ -102,4 +103,22 @@ test("only a lone marked two-option select is a quick answer", () => {
   expect(quickAnswerDialog([input])).toBeUndefined();
   expect(quickAnswerDialog([])).toBeUndefined();
   expect(quickAnswerDialog(undefined)).toBeUndefined();
+});
+
+test("quick answer progress text comes only from the sender's own entries", () => {
+  const dialog = {
+    kind: "select",
+    requestId: "r",
+    title: "Task done. Archive this thread?",
+    options: ["Archive task", "constructor"],
+    quickAnswer: true,
+    quickAnswerProgress: { "Archive task": "Archiving..." },
+  } satisfies SessionExtensionDialogRecord;
+  if (dialog.kind !== "select") throw new Error("unreachable");
+  expect(quickAnswerProgressText(dialog, "Archive task")).toBe("Archiving...");
+  for (const option of ["constructor", "toString", "__proto__", "Keep open"]) {
+    expect(quickAnswerProgressText(dialog, option)).toBeUndefined();
+  }
+  const { quickAnswerProgress: _unused, ...bare } = dialog;
+  expect(quickAnswerProgressText(bare, "Archive task")).toBeUndefined();
 });
