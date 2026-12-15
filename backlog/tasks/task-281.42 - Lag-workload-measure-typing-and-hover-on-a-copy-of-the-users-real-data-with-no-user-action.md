@@ -3,9 +3,10 @@ id: TASK-281.42
 title: >-
   Lag workload: measure typing and hover on a copy of the user's real data, with
   no user action
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T17:41:46Z'
+updated_date: '2026-12-15T17:52:52Z'
 labels:
   - desktop
   - performance
@@ -56,3 +57,9 @@ Related tasks: TASK-281.39 (manual real-use measurement), TASK-281.40, TASK-281.
 - [ ] #3 The run types in the composer and hovers sidebar rows, buttons and timeline items while at least 2 threads stream, and the recording holds slow keydown and slow hover records
 - [ ] #4 On the commit before 64d05be5 with the user's data, the run shows slow composer keydowns with a median over 500 ms, recorded in this task's notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-15: started as Spec task, OpenSpec change lag-workload-real-data.
+<!-- SECTION:NOTES:END -->
