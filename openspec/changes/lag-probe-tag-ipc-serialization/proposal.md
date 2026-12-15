@@ -30,4 +30,5 @@ None.
 - `apps/desktop/electron/diagnostics/lag-probe-core.ts`: `wrapIpcRegistrar` also wraps the reply of each invoke.
 - `apps/desktop/electron/application/app-store-utils.ts`: one section around the copy in `copyStateSharingChildren`.
 - Tests: `apps/desktop/tests/core/lag-probe.spec.ts` (two new tests) and `apps/desktop/tests/unit/lag-probe.spec.ts` (one new test).
+- `apps/desktop/README.md`, section "Measuring lag": one added sentence. It says main times invoke reply encoding as `ipc.encode:<channel>` and the full state copy as `state.copy`, and that incoming message decoding is not tagged because Electron gives no hook for it.
 - No change to what IPC carries or how it works. TASK-281.40 owns that and runs in parallel.
