@@ -296,13 +296,13 @@ export function startInteractivePhone(options: { payload: string; identity: Test
 What the checks prove:
 
 - The projection's projects, threads and fields, and that `needs_you` equals the sidebar's waiting indicator, for own cards, child cards, Done threads and workflow leads.
-- Push rules with a fake clock: a snapshot for every `subscribe`, numbered changes with the right `base`, the 50 ms batching, only changed parts in a change, no push for a state that changes nothing, extension UI updates reaching the phone.
+- Push rules with a fake clock: a snapshot after every `subscribe` (one shared snapshot for subscribes that come while a push waits), the open thread's transcript after a slow, failed or returning read, numbered changes with the right `base`, the 50 ms batching, only changed parts in a change, no push for a state that changes nothing, extension UI updates reaching the phone.
 - Transcript entries: kinds kept and left out, Tool text, streaming flags, paging newest first and its end.
 - The plaintext limit for titles, the thread list, entry text, pages and an oversize change.
 - Command validation and the mapping of send, steer, queue and stop, and that an invalid command makes no call.
 - The mark: written next to the user message for idle and steered phone messages, read back from the file, and absent from the model's context.
 - On the real Electron surface through a real local relay and the Rust test phone: the thread list and a live change, a new snapshot on a new `subscribe`; opening, paging and streaming a thread while the window keeps its thread; send, steer, queue and stop reaching a real pi run; the desktop composer's draft, attachment and open queued-message edit kept; invalid commands changing nothing; the mark shown live and after a restart.
-- No hand-written copy of a protocol type, and the generated types match Rust.
+- No declaration under a generated type's name, and no hand-written copy of a generated object type that has 3 or more properties or a snake_case property. The generated types match Rust.
 
 What they leave out (accepted risks):
 
@@ -314,6 +314,13 @@ What they leave out (accepted risks):
 - The phone core's handling of these messages. `crates/pi-remote-core` tests cover its side with the same types.
 - Cost of rebuilding the sidebar model in main for many threads.
 
+- (Review fix round 1) A hand-written copy of a generated object type with two generic fields and no snake_case field, such as `Project` (`id`, `name`) or `VersionRange` (`min`, `max`). The guard cannot tell such a copy from the many unrelated desktop types of the same shape.
+- (Review fix round 1) A frame that does not decode as a protocol `Message` on the real path. The protocol's own tests cover that the session closes.
+
+## Size
+
+The change has 13 scenarios after review fix round 1, one over the limit of 12. It stays one change: it is built and in review, and the added scenario is a regression check of the same phone view. Splitting now would only move finished code between pull requests.
+
 ## Risks / Trade-offs
 
 - Messages from other threads (`custom` items, such as a worker's report to its lead) are left out of the phone transcript. The phone then shows an assistant reply without what it answered. Showing them needs a decision on how they look; it is a candidate follow-up task.
@@ -321,3 +328,25 @@ What they leave out (accepted risks):
 - The phone lists at most 100 threads, and fewer when titles are very long. Older threads are not reachable from the phone until TASK-360.13.
 - Moving `thread-groups.ts`, `stage-title.ts` and `workflow-progress.ts` into `contracts/` touches about 20 import sites. The move is mechanical and the existing unit tests cover all three modules.
 - Making the window scheduler generic touches tested code. Its unit test and the delta-state-pushes e2e tests must pass unchanged.
+
+## Review fix round 1
+
+The reviewer's 10 findings on PR #150 (at `bdbc53fd`) were checked against the code and the reviewer's scratch tests in `/tmp/pi-150-review.jguuDR/head/apps/desktop/tests/unit/review-repro.spec.ts`. All 10 are accepted. The step-by-step fix plan is in `tasks.md`, section "Review fix round 1" (R1.1 to R1.11). These decisions replace the matching parts of Decisions 6, 7 and 1 above:
+
+- Subscribe (finding 1): `receive(subscribe)` calls `scheduler.reset()`, not `requestFull()`. A push that waits for the old open thread is dropped, so the snapshot is always built after the subscribe.
+- Several subscribes (finding 2): subscribes that come while a push waits share one snapshot that reflects the last one. One snapshot per subscribe would send snapshots for threads the phone has already left. The phone core clears its resync state on any snapshot, so it never waits for a second one. The requirement text now says this; the code already did it.
+- The open thread's transcript coming back (finding 3): `diffProjection` returns `RESEND_SNAPSHOT` when the new projection has a transcript and the last sent one has none or one for another thread, for example after the thread was archived and unarchived or dropped out of the list. The scheduler then sends a `state_snapshot` with the change's `seq`, as Decision 5 already does for a change that does not fit. A snapshot replaces the phone's entries, so no stale entries stay.
+- A failed transcript read (finding 4): the push goes out without a transcript. The next successful read then comes as a snapshot by the rule above.
+- Command ids (finding 5): an id longer than 128 characters gets no answer, like a missing id. With ids of at most 128 characters (at most 512 bytes) and the short fixed or validator error texts, a `command_result` always fits. The phone core makes ids `c1`, `c2` and so on.
+- Malformed commands (finding 6): a frame that does not decode as a protocol `Message` closes the session in the bridge before main sees it (`pi-remote-protocol` `Session::decrypt`, the bridge's `drop_session`). That is the protocol's existing rule, so the requirement now states it, and `ok: false` is promised only for commands that decode. A phone built on the shared Rust types cannot send a command that does not decode. Main keeps its shape checks, because it receives JSON text.
+- Tests (findings 7 and 8): the extension UI step changes state without a state emit, and the size test gets a short-title fixture that reaches the 100-thread cap before the byte budget.
+- Copies of wire types (finding 9): the guard also compares property-name sets, for generated object types with 3 or more properties or a snake_case property. It found one real copy, the return type of `expectPhoneCommand`, which becomes `Extract<Message, { type: "command" }>["content"]`. Spike: `/tmp/spike-360-5/shape-scan.mjs` on this worktree found that one collision with 3 or more properties; all other equal shapes had one or two generic fields (`text`, `version`, `id`/`name`, `min`/`max`).
+- Archiving in e2e tests (finding 10): the tests archive from the sidebar with `archiveFromSidebar`, as `apps/desktop/tests/AGENTS.md` requires.
+
+Contract changes, for `amend_contract`:
+
+- Reworded requirement "The phone gets a snapshot for every subscribe and numbered changes after it", and scenario "Every subscribe gets a snapshot, and changes are numbered and batched" gains the subscribes at 410 and 420 ms.
+- Reworded requirement "The phone opens a thread and pages its transcript without changing any window" (unreadable transcript, return as a snapshot), and a new scenario "Slow, failed and returning transcript reads never leave the phone with a wrong transcript".
+- Scenario "Every message fits the plaintext limit" gains the short-title fixture for the 100-thread cap.
+- Reworded requirement "Phone commands are checked like window requests" (frames that do not decode, id length), and scenario "Phone commands are checked and an invalid one changes nothing" gains the empty thread, the 128-character id and the 129-character id.
+- Scenario "The desktop uses only the generated protocol types" gains the property-set check.

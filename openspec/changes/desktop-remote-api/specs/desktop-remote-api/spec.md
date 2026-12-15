@@ -2,7 +2,7 @@
 
 ### Requirement: The phone gets a snapshot for every subscribe and numbered changes after it
 
-Main SHALL serve one phone view per phone connection. It SHALL answer every `subscribe` with a full `state_snapshot`, and then send `state_change` messages holding only what changed in the projection. Each push SHALL have a `seq` one higher than the last, and a change's `base` SHALL be the `seq` of the push before it. Main SHALL batch pushes like window pushes: at most one per 50 ms, and nothing when the projection did not change.
+Main SHALL serve one phone view per phone connection. Every `subscribe` SHALL be followed by a full `state_snapshot` built after it; subscribes that come while a push waits share one snapshot. Then main SHALL send `state_change` messages with only what changed. Each push's `seq` SHALL be one higher than the last, and a change's `base` SHALL be the `seq` before it. Pushes SHALL be batched like window pushes: at most one per 50 ms, none when nothing changed.
 
 #### Scenario: Every subscribe gets a snapshot, and changes are numbered and batched
 
@@ -12,6 +12,8 @@ Main SHALL serve one phone view per phone connection. It SHALL answer every `sub
 - **AND** at 100 ms one `state_change` with `seq` 3 and `base` 2 is sent whose `removed_threads` is thread C's id and which has no `threads`
 - **AND** nothing is sent for the state at 200 ms, and at 260 ms one `state_change` with `seq` 4 and `base` 3 is sent whose `threads` holds thread B with `needs_you` true
 - **AND** at 400 ms one `state_snapshot` with `seq` 5 is sent that holds thread B's newest title and not thread C
+- **WHEN** the phone sends `subscribe` at 410 ms and `subscribe` with thread A's id at 420 ms
+- **THEN** nothing is sent between 401 ms and 449 ms, and at 450 ms exactly one `state_snapshot` with `seq` 6 is sent, whose `transcript` is for thread A
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "every subscribe gets a snapshot and changes are numbered and batched"`
 
 #### Scenario: A paired phone gets the thread list and live numbered changes
@@ -40,7 +42,7 @@ The projection SHALL come from the sidebar's model, `buildThreadSidebarModel(sta
 
 ### Requirement: The phone opens a thread and pages its transcript without changing any window
 
-A `subscribe` with a listed `thread` SHALL open that thread on the phone: the snapshot holds its newest page, and changes hold its changed entries. Entries SHALL be the thread's user and assistant messages (text parts only) and tool rows (their one-line label), numbered from 0. A page SHALL hold at most 50 entries, and `page_request` SHALL get the entries just before `before`. Opening a thread or paging SHALL NOT change any window's selection, view or unseen marks.
+A `subscribe` with a listed `thread` SHALL open it on the phone: the snapshot holds its newest page, changes hold its changed entries. Entries SHALL be user and assistant messages (text only) and tool rows (their label), numbered from 0. A page SHALL hold at most 50 entries; `page_request` gets the entries before `before`. An unreadable transcript SHALL leave it out of the push; its return SHALL come as a snapshot. Opening or paging SHALL NOT change any window's selection or view.
 
 #### Scenario: A thread's transcript is projected, streams and pages newest first
 
@@ -52,6 +54,16 @@ A `subscribe` with a listed `thread` SHALL open that thread on the phone: the sn
 - **AND** the snapshot's `transcript` has `start` 80 and the entries 80 to 129
 - **AND** `before` 80 gets `start` 30 with entries 30 to 79, `before` 30 gets `start` 0 with entries 0 to 29, and `before` 0 and the other thread get no answer
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a thread's transcript is projected, streams and pages newest first"`
+
+#### Scenario: Slow, failed and returning transcript reads never leave the phone with a wrong transcript
+
+- **WHEN** a phone view with a fake clock is subscribed to thread A, a state change at 10 ms queues a push, and at 20 ms the phone subscribes to thread B, whose transcript read is held until 60 ms
+- **THEN** nothing is sent between 20 ms and 59 ms, and at 60 ms one `state_snapshot` is sent whose `transcript` is for B
+- **WHEN** thread B is archived, its transcript changes, and B is unarchived
+- **THEN** the push that lists B again is a `state_snapshot` whose `transcript` holds B's changed entries
+- **WHEN** the phone subscribes to thread A while every read of A's transcript fails, and A's transcript then reads again and a state is emitted
+- **THEN** the phone first gets a `state_snapshot` that lists the threads and has no `transcript`, and then a `state_snapshot` whose `transcript` is for A
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "slow, failed and returning transcript reads never leave the phone with a wrong transcript"`
 
 #### Scenario: A phone opens a thread, pages back and follows streaming without changing the window
 
@@ -71,7 +83,9 @@ Every message main hands to the bridge for the phone SHALL be at most 65519 byte
 #### Scenario: Every message fits the plaintext limit
 
 - **WHEN** a phone view gets a state with 150 threads whose titles are 200 four-byte characters, opens a thread with 60 entries of 20000 bytes each, the open thread's entries are all replaced by 60 new entries of 20000 bytes, and the phone pages back to `start` 0
-- **THEN** every listed title has 120 characters, the snapshot lists at most 100 threads, and the JSON of its projects and threads is at most 32768 bytes
+- **AND** a second phone view gets a state with 150 threads titled "T0" to "T149"
+- **THEN** every listed title of the first view has 120 characters, and the JSON of its snapshot's projects and threads is at most 32768 bytes
+- **AND** the second view's snapshot lists exactly the 100 most recent threads
 - **AND** every entry text is its source's first bytes up to 8192, ending on a whole character, followed by ` [trimmed]`
 - **AND** the message sent for the replaced entries is a `state_snapshot`
 - **AND** every message the view hands to the sender is at most 65519 bytes as UTF-8 JSON
@@ -79,14 +93,15 @@ Every message main hands to the bridge for the phone SHALL be at most 65519 byte
 
 ### Requirement: Phone commands are checked like window requests
 
-Main SHALL check each `command` with validators in `request-validation.ts` and answer each command that has an id with one `command_result`. A command with a wrong shape, an unknown or archived thread, empty text, or text starting with `/` or `!` SHALL get `ok` false and a short error and change nothing. A valid send, steer or queue SHALL go to the thread like a composer submit, and stop like the window's Stop. A phone message SHALL NOT touch the desktop composer.
+A frame that does not decode as a protocol `Message` closes the session in the bridge, as the protocol says. Main SHALL check each `command` with validators in `request-validation.ts` and answer each whose id has 1 to 128 characters with one `command_result`. An empty, unknown or archived thread, empty text, or text starting with `/` or `!` SHALL get `ok` false and change nothing. Send, steer and queue SHALL go to the thread like a composer submit, stop like Stop, never touching the composer.
 
 #### Scenario: Phone commands are checked and an invalid one changes nothing
 
 - **WHEN** the phone command handler, with a fake conversation that records calls, gets `send` "hi" for an idle thread, `steer` "s" and `queue` "q" for a running thread and `stop` for that running thread
-- **AND** then commands with an unknown thread id, an archived thread, the texts "" and "   ", the texts "/compact" and "!ls", an unknown action type, a number as text, and a command with no id
+- **AND** then commands with an empty thread, an unknown thread id, an archived thread, the texts "" and "   ", the texts "/compact" and "!ls", an unknown action type, a number as text, a `stop` with an empty thread and an id of 128 four-byte characters, a command with no id and a `stop` with an id of 129 characters
 - **THEN** each of the first four gets `ok` true with its id, and the fake records, in order, a submit of "hi" with no delivery mode, of "s" with `steer`, of "q" with `followUp`, and a stop, each for the right thread
-- **AND** each invalid command with an id gets `ok` false with a non-empty error, the command with no id gets no answer, and the fake records nothing more
+- **AND** each invalid command whose id has at most 128 characters gets `ok` false with a non-empty error, and its answer is at most 65519 bytes as UTF-8 JSON
+- **AND** the command with no id and the one with the 129-character id get no answer, and the fake records nothing more
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "phone commands are checked and an invalid one changes nothing"`
 
 #### Scenario: Phone commands drive a thread, and invalid ones change nothing
@@ -134,6 +149,7 @@ The desktop SHALL type every message to and from the phone only with the types g
 
 - **WHEN** the guard reads the type names exported by the generated TypeScript file and every TypeScript file under `apps/desktop/`
 - **THEN** no file other than the generated one declares an interface, type alias or enum with one of those names
+- **AND** no file under `apps/desktop/` declares an interface or object type whose property names equal those of an object type in the generated file that has 3 or more properties or a property name with `_`
 - **AND** `phone-projection.ts`, `phone-view.ts` and `phone-commands.ts` import their protocol types from the generated file
 - **AND** the generated file matches the Rust envelope
 - **Verified by:** `node --test scripts/remote-protocol-types.test.mjs && node scripts/check-cargo-test.mjs pi-remote-protocol generated generated_types_match_the_rust_envelope`
