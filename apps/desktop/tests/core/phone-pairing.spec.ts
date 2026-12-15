@@ -18,6 +18,7 @@ import {
   newTestPhoneIdentity,
   openPhoneAccessRow,
   readPairingCode,
+  RELAY_WITHOUT_HANDOVER,
   remotePhonesFile,
   remoteBridge,
   remoteIdentity,
@@ -472,5 +473,99 @@ test("a saved phones file that cannot be read is never overwritten", async () =>
     await q.done;
   } finally {
     await session.harness.close();
+  }
+});
+
+test("a newly paired phone takes over the room and a revoked phone is dropped at once", async () => {
+  test.setTimeout(240_000);
+  const { userDataDir } = await profileWithRelay();
+  const { harness, window } = await launch(userDataDir);
+  let phoneA: Awaited<ReturnType<typeof startInteractivePhone>> | undefined;
+  let phoneB: Awaited<ReturnType<typeof startInteractivePhone>> | undefined;
+  try {
+    await openConnected(window);
+    phoneA = await startInteractivePhone({
+      payload: await createRemotePairing(harness),
+      identity: newTestPhoneIdentity(),
+      pair: true,
+      name: "Phone A",
+    });
+    await allowAwaitingPhone(window);
+    phoneA.send({ type: "subscribe", content: {} });
+    await phoneA.next((message) => message.type === "state_snapshot");
+
+    await openPhoneAccessRow(window);
+    await window.getByRole("button", { name: "Pair a phone" }).click();
+    const code = await readPairingCode(window);
+    phoneB = await startInteractivePhone({
+      payload: code,
+      identity: newTestPhoneIdentity({ derived: true }),
+      pair: true,
+      name: "Phone B",
+    });
+    expect(
+      await Promise.race([
+        phoneA.failure,
+        new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 10_000)),
+      ]),
+    ).toBe("PHONE_FAIL relay closed 4403 another phone connected");
+    const dialog = window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toContainText("Phone B", { timeout: 15_000 });
+    await allowAwaitingPhone(window);
+    phoneB.send({ type: "subscribe", content: {} });
+    await phoneB.next((message) => message.type === "state_snapshot");
+    await openPhoneAccessRow(window);
+    await expect(phoneRow(window, "Phone B")).toContainText("Connected");
+
+    const clicked = Date.now();
+    await phoneRow(window, "Phone B").getByRole("button", { name: "Revoke" }).click();
+    expect(
+      await Promise.race([
+        phoneB.failure,
+        new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 5_000)),
+      ]),
+    ).toBe("PHONE_FAIL relay closed 4410 dropped");
+    expect(Date.now() - clicked).toBeLessThan(5_000);
+    await expect(window.getByText("No phone paired")).toBeVisible({ timeout: 10_000 });
+  } finally {
+    await phoneA?.close();
+    await phoneB?.close();
+    await harness.close();
+  }
+});
+
+test("a relay without handover support shows out of date and still pairs when the room is free", async () => {
+  test.setTimeout(240_000);
+  const relay = await startLocalRelay({ commit: RELAY_WITHOUT_HANDOVER });
+  const userDataDir = await makeUserDataDir();
+  await writeUiState(userDataDir, {
+    version: 19,
+    phoneAccessEnabled: true,
+    remoteRelayUrl: relay.url,
+  });
+  const { harness, window } = await launch(userDataDir);
+  try {
+    await expectStatus(
+      window,
+      "Relay out of date. A new phone can pair only while no other phone is connected.",
+      15_000,
+    );
+    await expect(window.getByRole("button", { name: "Pair a phone" })).toBeVisible();
+    const identity = newTestPhoneIdentity({ derived: true });
+    const payload = await createRemotePairing(harness);
+    const pairing = await startTestPhone({
+      payload,
+      identity,
+      pair: true,
+      name: "Old relay phone",
+      timeoutMs: 30_000,
+    });
+    await allowAwaitingPhone(window);
+    await pairing.done;
+    const again = await startTestPhone({ payload, identity, timeoutMs: 20_000 });
+    expect(await again.result).toMatch(/^PHONE_OK .*state_snapshot/);
+    await again.done;
+  } finally {
+    await harness.close();
   }
 });
