@@ -175,7 +175,7 @@ export class Room extends DurableObject<Env> {
   private async control(ws: WebSocket, client: Client, text: string): Promise<void> {
     let control: { type?: unknown; phone?: unknown; ms?: unknown };
     try {
-      control = JSON.parse(text);
+      control = JSON.parse(text) as typeof control;
     } catch {
       return;
     }
