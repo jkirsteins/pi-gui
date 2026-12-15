@@ -3,10 +3,10 @@ id: TASK-360.17
 title: >-
   Relay hands the room to the newly paired phone and drops a revoked phone at
   once
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T14:59:08Z'
-updated_date: '2026-12-15T15:05:10Z'
+updated_date: '2026-12-15T17:48:11Z'
 labels:
   - remote
   - relay
@@ -75,4 +75,6 @@ Carried over by the TASK-360.6 designer (2026-12-15). Details of the handover de
 **Rollout:** 1) deploy the relay first (old desktops ignore the new `ready` and `phone-joined` fields and never send admit or drop; a desktop's other text was ignored before). 2) ship the desktop. 3) ship the phone core. No phone app has shipped yet.
 
 **Deploy check:** extend `apps/relay/scripts/smoke.mjs` with admit, replace and drop steps, so `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me` exits non-zero when they fail. Record the run in the README's `## Deployed run`. Add 4410 to `limits.ts` and the README close-code table (the readme test checks one row per code).
+
+OpenSpec change: relay-phone-handover
 <!-- SECTION:NOTES:END -->
