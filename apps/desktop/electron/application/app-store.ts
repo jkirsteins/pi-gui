@@ -361,19 +361,20 @@ function phoneAccessPhoneState(
   };
 }
 
-/** Why the relay URL cannot be used, or undefined. Only wss://, or ws:// for this Mac. */
-function relayUrlProblem(value: string): string | undefined {
+/** The scheme and host of a usable relay URL, or undefined. Only wss://, or ws:// for this Mac. */
+function relayUrlOf(value: string): string | undefined {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    return "not a URL";
+    return undefined;
   }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (url.protocol !== "wss:" && !(url.protocol === "ws:" && local)) return "protocol";
-  if (url.username || url.password || url.search || url.hash || url.pathname !== "/")
-    return "parts";
-  return undefined;
+  if (url.protocol !== "wss:" && !(url.protocol === "ws:" && local)) return undefined;
+  if (url.username || url.password || url.search || url.hash || url.pathname !== "/") {
+    return undefined;
+  }
+  return `${url.protocol}//${url.host}`;
 }
 
 export class DesktopAppStore {
@@ -2619,14 +2620,15 @@ export class DesktopAppStore {
   async setRemoteRelayUrl(url: string): Promise<DesktopAppState> {
     await this.initialize();
     if (process.platform !== "darwin") return copyStateSharingChildren(this.state);
-    if (relayUrlProblem(url)) {
+    const normalized = relayUrlOf(url);
+    if (normalized === undefined) {
       return this.withError("Use a wss:// relay URL. ws:// works only for this Mac.");
     }
     if (!this.uiStatePersistence.ready) {
       return this.withError("The relay URL cannot change while saved settings cannot be written.");
     }
     const previous = this.remoteRelayUrl;
-    this.remoteRelayUrl = url.replace(/\/$/, "");
+    this.remoteRelayUrl = normalized;
     try {
       await this.uiStatePersistence.flushNow({ uiStateOnly: true });
     } catch (error) {

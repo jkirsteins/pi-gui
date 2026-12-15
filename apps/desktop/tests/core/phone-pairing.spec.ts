@@ -357,7 +357,7 @@ test("the relay url can be changed and an unreachable relay is shown", async () 
     await toggle.click();
     await expectStatus(session.window, UNREACHABLE, 15_000);
 
-    await save(session.window, relay.url);
+    await save(session.window, ` ${relay.url}? `);
     await expectStatus(session.window, "Connected to relay", 15_000);
     const identity = await remoteIdentity(session.harness);
     const watcher = await watchRoom(relay.url, roomIdOf(identity!.relayKey));
