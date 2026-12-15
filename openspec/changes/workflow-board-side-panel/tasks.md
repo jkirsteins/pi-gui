@@ -1,0 +1,24 @@
+# Tasks
+
+## 1. Shared progress counts
+
+- [x] 1.1 Create `apps/desktop/tests/unit/workflow-progress.spec.ts` with the test "progress counts and subtitle text", exactly as in the scenario of the same name. Build the `WorkflowView` and the `sessionExtensionUiBySession` record by hand, as `apps/desktop/tests/unit/workflow-cards.spec.ts` does. Give the needs-you lead one open `confirm` dialog in its `pendingDialogs`. Run it and see it fail, because the module does not exist yet
+- [x] 1.2 Create `apps/desktop/src/features/workflows/workflow-progress.ts` with `WorkflowNodeKind`, `workflowNodeKind`, `WorkflowCounts`, `workflowCounts` and `workflowProgressText` (design.md decision 6). Move the kind logic out of `nodeState` in `workflow-board.tsx` into `workflowNodeKind`, make `nodeState` call it, and make `WorkflowBoard` take its summary numbers from `workflowCounts`. Run the unit test and `apps/desktop/tests/unit/workflow-order.spec.ts`, and see both pass
+
+## 2. The Workflow tab
+
+- [x] 2.1 In `apps/desktop/tests/unit/workbench-state.spec.ts`, write the test "a saved workflow tab is kept for workflow threads only and cannot be closed", exactly as in the scenario of the same name. Run it and see it fail
+- [x] 2.2 In `apps/desktop/contracts/workbench.ts`, add the `{ kind: "workflow" }` tool reference and decode it (design.md decision 1). In `apps/desktop/src/features/workbench/workbench-state.ts`, add `WORKFLOW_TOOL_ID`, `withWorkflowTab` and `effectiveWorkbenchView`, and change `activate-tool` and `close-tool` in `reduceWorkbench` (decisions 2, 3 and 4). Run the test from 2.1 and the rest of `workbench-state.spec.ts` and `workbench-persistence.spec.ts`, and see them pass
+- [x] 2.3 In `apps/desktop/tests/core/epic-workflow.spec.ts`, add a `setup()` option `progress: true` that sets the subtasks TASK-1.1 (Done), TASK-1.2, TASK-1.3 and TASK-1.4, the single edge "TASK-1.4 waits on TASK-1.3", concurrency 2, milestones that fit its two steps, and a project extension that opens the confirm card "Approve design: A" with the message "Design A is ready." only in TASK-1.2's lead (model it on `askCardsSource`). Add the helper `showBoard(window)` (design.md "Existing tests"). It still clicks the Workflow tab, which is harmless when the tab is already selected. Write the test "the board shows in the workflow tab, not above the transcript", exactly as in the scenario of the same name. Read the tab names and `aria-selected` from `getByRole("tablist", { name: "Workspace tools" }).getByRole("tab")`. Click the Review tab with `getByTestId("workbench-tab-changes")`. Read the heights with `boundingBox()` or `evaluate`. Run it and see it fail
+- [x] 2.4 Wire the tab (design.md decisions 2, 3, 4 and 5): the `workflowThread` option of `useWorkbench`, its effective view, `hasSavedLayout`, and the effective base for `apply`, `restore` and `toggleVisibility`; the label, icon, no close button and key handling in `workbench.tsx`; in `App.tsx`, compute `workflowThread`, remove `WorkflowPane` from the conversation and render it for the Workflow tab; the CSS changes in `apps/desktop/src/styles/workflows.css`
+- [x] 2.5 In `epic-workflow.spec.ts`, call `showBoard` wherever a test expects the board (design.md "Existing tests"). In the tests "the plan card makes the thread a workflow thread" and "a task worktree thread runs its project's epic as a workflow", open the Workflow tab with `showBoard` before the heading check, as the modified scenarios say. Run the new test from 2.3 and every other test in `epic-workflow.spec.ts`, and see them all pass. Commit with the change folder `openspec/changes/workflow-board-side-panel/` and push
+
+## 3. Sidebar progress subtitle
+
+- [x] 3.1 In `epic-workflow.spec.ts`, write the test "the sidebar row shows workflow progress and updates live", exactly as in the scenario of the same name, with `setup({ progress: true })`, `finishLead(s, "TASK-1.3")` and `tickWorkflows`. Check the accessible description with `toHaveAccessibleDescription` on the row's `.session-row__select` button. Read the board summary with `getByTestId("workflow-summary")` after selecting the workflow row, as `board summary and attention banner` does. Run it and see it fail
+- [x] 3.2 Add `workflowProgress` to the sidebar model in `apps/desktop/src/features/threads/thread-groups.ts`, render the subtitle in `apps/desktop/src/features/threads/sidebar.tsx`, and add its CSS to `apps/desktop/src/styles/sidebar.css` (design.md decision 7). Run the test from 3.1, `apps/desktop/tests/unit/thread-groups.spec.ts` and `pnpm --filter @pi-gui/desktop run test:core:sidebar-backlog-task`, and see them pass. Commit and push
+
+## 4. Checks
+
+- [x] 4.1 Run `openspec validate workflow-board-side-panel --strict` and `pnpm check`, and see both pass
+- [x] 4.2 Run every scenario's Verified by command from `openspec/changes/workflow-board-side-panel/specs/epic-workflow/spec.md`, and see each pass

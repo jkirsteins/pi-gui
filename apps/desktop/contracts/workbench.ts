@@ -16,6 +16,7 @@ export function isBuiltinToolKind(value: unknown): value is BuiltinToolKind {
 
 export type ToolRef =
   | { readonly kind: BuiltinToolKind }
+  | { readonly kind: "workflow" }
   | { readonly kind: "extension"; readonly extensionId: string; readonly viewId: string };
 
 export type ToolSelection =
@@ -74,6 +75,7 @@ export function decodeTaskWorkbenchTemplate(value: unknown): TaskWorkbenchTempla
       ];
     }
     if (tool.extensionId !== undefined || tool.viewId !== undefined) fail("builtin tool fields");
+    if (tool.kind === "workflow") return [{ kind: "workflow" }];
     if (RETIRED_TOOL_KINDS.includes(tool.kind)) {
       retired.add(tool.kind as string);
       return [];

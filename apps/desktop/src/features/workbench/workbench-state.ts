@@ -35,6 +35,38 @@ export function initialWorkbenchView(workspaceId: string): TaskWorkbenchTemplate
   };
 }
 
+export const WORKFLOW_TOOL_ID = "workflow";
+
+/** The Workflow tab leads the strip in a workflow thread and is never shown elsewhere. */
+export function withWorkflowTab(
+  view: TaskWorkbenchTemplate,
+  workflowThread: boolean,
+): TaskWorkbenchTemplate {
+  const others = view.tools.filter((tool) => tool.kind !== "workflow");
+  if (workflowThread) return { ...view, tools: [{ kind: "workflow" }, ...others] };
+  if (others.length === view.tools.length) return view;
+  const selection =
+    view.selection.kind === "tool" && view.selection.toolId === WORKFLOW_TOOL_ID
+      ? others[0]
+        ? { kind: "tool" as const, toolId: toolRefId(others[0]) }
+        : { kind: "chooser" as const }
+      : view.selection;
+  return { ...view, tools: others, selection };
+}
+
+/** The first open of a workflow thread with no saved layout lands on its Workflow tab. */
+export function effectiveWorkbenchView(
+  view: TaskWorkbenchTemplate,
+  options: { readonly workflowThread: boolean; readonly hasSavedLayout: boolean },
+): TaskWorkbenchTemplate {
+  if (options.workflowThread && !options.hasSavedLayout)
+    return withWorkflowTab(
+      { ...view, selection: { kind: "tool", toolId: WORKFLOW_TOOL_ID } },
+      true,
+    );
+  return withWorkflowTab(view, options.workflowThread);
+}
+
 export function activeWorkbenchTool(view: TaskWorkbenchTemplate): ToolRef | undefined {
   const selection = view.selection;
   return selection.kind === "tool"
@@ -111,10 +143,13 @@ export function reduceWorkbench(
       };
     }
     case "activate-tool": {
+      if (action.toolId === WORKFLOW_TOOL_ID)
+        return reduceWorkbench(view, { type: "open-tool", tool: { kind: "workflow" } });
       const tool = view.tools.find((candidate) => toolRefId(candidate) === action.toolId);
       return tool ? reduceWorkbench(view, { type: "open-tool", tool }) : view;
     }
     case "close-tool": {
+      if (action.toolId === WORKFLOW_TOOL_ID) return view;
       const index = view.tools.findIndex((tool) => toolRefId(tool) === action.toolId);
       if (index < 0) return view;
       const tools = view.tools.filter((tool) => toolRefId(tool) !== action.toolId);

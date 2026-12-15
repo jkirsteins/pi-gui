@@ -10,8 +10,10 @@ import {
   activeWorkbenchTool,
   applyWorkbenchActions,
   initialWorkbenchView,
+  effectiveWorkbenchView,
   reduceWorkbench,
   restoreWorkbenchView,
+  withWorkflowTab,
 } from "../../src/features/workbench/workbench-state";
 
 test("tasks without a saved layout keep the workbench hidden with Changes ready", () => {
@@ -152,4 +154,49 @@ test("the file limit preserves existing references and reports blocked appends d
   ]);
   expect(existing.error).toBe("");
   expect(existing.view.files.tabs.tabs).toHaveLength(MAX_WORKBENCH_FILE_TABS);
+});
+
+test("a saved workflow tab is kept for workflow threads only and cannot be closed", () => {
+  const initial = initialWorkbenchView("checkout");
+  const saved = decodeTaskWorkbenchTemplate({
+    ...initial,
+    tools: [{ kind: "changes" }, { kind: "workflow" }],
+    selection: { kind: "tool", toolId: "workflow" },
+  });
+  expect(saved.tools).toEqual([{ kind: "changes" }, { kind: "workflow" }]);
+  expect(saved.selection).toEqual({ kind: "tool", toolId: "workflow" });
+
+  const inWorkflow = withWorkflowTab(saved, true);
+  expect(inWorkflow.tools).toEqual([{ kind: "workflow" }, { kind: "changes" }]);
+  expect(inWorkflow.selection).toEqual({ kind: "tool", toolId: "workflow" });
+  const elsewhere = withWorkflowTab(saved, false);
+  expect(elsewhere.tools).toEqual([{ kind: "changes" }]);
+  expect(elsewhere.selection).toEqual({ kind: "tool", toolId: "changes" });
+
+  const firstOpen = effectiveWorkbenchView(initial, {
+    workflowThread: true,
+    hasSavedLayout: false,
+  });
+  expect(firstOpen).toMatchObject({
+    visibility: "hidden",
+    tools: [{ kind: "workflow" }, { kind: "changes" }],
+    selection: { kind: "tool", toolId: "workflow" },
+  });
+  const later = effectiveWorkbenchView(initial, { workflowThread: true, hasSavedLayout: true });
+  expect(later).toMatchObject({
+    visibility: "hidden",
+    tools: [{ kind: "workflow" }, { kind: "changes" }],
+    selection: { kind: "tool", toolId: "changes" },
+  });
+  expect(effectiveWorkbenchView(initial, { workflowThread: false, hasSavedLayout: false })).toBe(
+    initial,
+  );
+
+  expect(reduceWorkbench(saved, { type: "close-tool", toolId: "workflow" })).toBe(saved);
+  const activated = reduceWorkbench(initial, { type: "activate-tool", toolId: "workflow" });
+  expect(activated).toMatchObject({
+    visibility: "visible",
+    tools: [{ kind: "changes" }, { kind: "workflow" }],
+    selection: { kind: "tool", toolId: "workflow" },
+  });
 });

@@ -6,6 +6,7 @@ import type { FileWorkbenchTabs } from "./file-workbench-state";
 import {
   activeWorkbenchTool,
   applyWorkbenchActions,
+  effectiveWorkbenchView,
   initialWorkbenchView,
   restoreWorkbenchView,
   type WorkbenchAction,
@@ -18,12 +19,14 @@ interface WorkbenchEntry {
   restore: "loading" | "ready" | "failed";
   pendingActions: WorkbenchAction[];
   latestSave: number;
+  hasSavedLayout: boolean;
   error: string;
 }
 
 interface UseWorkbenchOptions {
   readonly api: PiDesktopApi | undefined;
   readonly target: SessionRef | null;
+  readonly workflowThread: boolean;
 }
 
 let saveSequence = 0;
@@ -34,13 +37,25 @@ function targetKey(target: SessionRef): string {
 }
 
 /** Each window owns this map. Host templates are read once, never subscribed to as live state. */
-export function useWorkbench({ api, target }: UseWorkbenchOptions) {
+export function useWorkbench({ api, target, workflowThread }: UseWorkbenchOptions) {
   const entries = useRef(new Map<string, WorkbenchEntry>());
   const pendingRestores = useRef(new Set<string>());
   const mounted = useRef(true);
   const [, setRevision] = useState(0);
-  const current = useRef({ api, target });
-  current.current = { api, target };
+  const current = useRef({ api, target, workflowThread });
+  current.current = { api, target, workflowThread };
+
+  const effectiveView = useCallback(
+    (ref: SessionRef, entry: WorkbenchEntry, view: TaskWorkbenchTemplate) => {
+      const latest = current.current;
+      if (!latest.target || targetKey(latest.target) !== targetKey(ref)) return view;
+      return effectiveWorkbenchView(view, {
+        workflowThread: latest.workflowThread,
+        hasSavedLayout: entry.hasSavedLayout,
+      });
+    },
+    [],
+  );
 
   const publish = useCallback(() => {
     if (mounted.current) setRevision((revision) => revision + 1);
@@ -64,6 +79,7 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
       restore: "loading",
       pendingActions: [],
       latestSave: 0,
+      hasSavedLayout: false,
       error: "",
     };
     entries.current.set(key, entry);
@@ -77,6 +93,7 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
       const sequence = ++saveSequence;
       const template = entry.view;
       entry.latestSave = sequence;
+      entry.hasSavedLayout = true;
       // Capture the target and value now. A task switch cannot redirect a delayed save.
       // Main serializes disk writes. Dispatch immediately so a slow write cannot delay this
       // window's next gesture until after a newer gesture made in another window.
@@ -112,7 +129,12 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
       void desktopApi.getTaskWorkbenchTemplate(ref).then(
         (saved) => {
           const hasPendingActions = entry.pendingActions.length > 0;
-          const restored = restoreWorkbenchView(entry.initialView, saved, entry.pendingActions);
+          if (saved) entry.hasSavedLayout = true;
+          const restored = restoreWorkbenchView(
+            effectiveView(ref, entry, entry.initialView),
+            saved,
+            entry.pendingActions,
+          );
           entry.view = restored.view;
           entry.error = restored.error;
           entry.pendingActions = [];
@@ -130,7 +152,7 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
         },
       );
     },
-    [ensureEntry, persist, publish],
+    [effectiveView, ensureEntry, persist, publish],
   );
 
   const workspaceId = target?.workspaceId;
@@ -142,13 +164,14 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
   const apply = useCallback(
     (ref: SessionRef, actions: readonly WorkbenchAction[]) => {
       const entry = ensureEntry(ref);
-      const result = applyWorkbenchActions(entry.view, actions);
+      const base = effectiveView(ref, entry, entry.view);
+      const result = applyWorkbenchActions(base, actions);
       const next = result.view;
       if (result.error) {
         entry.error = result.error;
         publish();
       }
-      if (next === entry.view && entry.restore === "ready") return;
+      if (next === base && entry.restore === "ready") return;
       entry.view = next;
       if (entry.restore !== "ready") {
         entry.pendingActions.push(...actions);
@@ -159,7 +182,7 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
       publish();
       persist(ref, entry);
     },
-    [ensureEntry, persist, publish],
+    [effectiveView, ensureEntry, persist, publish],
   );
 
   const dispatch = useCallback(
@@ -192,9 +215,10 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
     const entry = ensureEntry(ref);
     dispatch({
       type: "set-visibility",
-      visibility: entry.view.visibility === "visible" ? "hidden" : "visible",
+      visibility:
+        effectiveView(ref, entry, entry.view).visibility === "visible" ? "hidden" : "visible",
     });
-  }, [dispatch, ensureEntry]);
+  }, [dispatch, effectiveView, ensureEntry]);
 
   const setFiles = useCallback(
     (update: SetStateAction<FileWorkbenchTabs>, checkoutId?: string) => {
@@ -247,7 +271,10 @@ export function useWorkbench({ api, target }: UseWorkbenchOptions) {
   }, [restore]);
 
   const entry = target ? entries.current.get(targetKey(target)) : undefined;
-  const view = entry?.view ?? initialWorkbenchView(target?.workspaceId ?? "");
+  const view = effectiveWorkbenchView(
+    entry?.view ?? initialWorkbenchView(target?.workspaceId ?? ""),
+    { workflowThread, hasSavedLayout: entry?.hasSavedLayout ?? false },
+  );
   return {
     view,
     activeTool: activeWorkbenchTool(view),
