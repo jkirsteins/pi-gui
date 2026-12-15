@@ -93,8 +93,32 @@ Why: leads of parallel tasks must hand work to each other directly, not through 
 #### Scenario: A message to a running sibling leaves its queued edit alone
 
 - **WHEN** the receiver in worktree B is running a turn whose model never answers, the user has queued "Queued note 2W" in it, clicked Edit on that queued row and changed the composer text to "Queued note 2W edited" without saving, and then a thread in worktree A sends the receiver "Hand-over 6R"
-- **THEN** the tool result's status is "queued", `queued-composer-editing` is still visible, the receiver's composer still holds "Queued note 2W edited", and the queued message list has exactly one row, the row being edited, which still reads "Queued note 2W"
+- **THEN** the tool result's status is "queued", `queued-composer-editing` is still visible, the receiver's composer still holds "Queued note 2W edited", the row being edited still reads "Queued note 2W", and a second queued row holds "Hand-over 6R"
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a message to a running sibling leaves its queued edit alone"`
+
+### Requirement: A message from a sibling worktree names the sending thread
+
+Such a message SHALL start with the app-written origin header extended with ` titled "<sender title>"`. The receiver's timeline and queued row SHALL show "From thread <sender title>" instead, and the receiver SHALL be able to reply to the header's thread id.
+
+Why: the receiver must know the message came from another thread, not the user, and which task sent it. Extending the one header keeps one parser and one label.
+
+#### Scenario: The receiver sees the sending thread's title and can reply
+
+- **WHEN** a thread titled "[Build] TASK-147: Parser rework" in worktree A messages a thread in worktree B
+- **THEN** the receiver's model receives a user message starting with `[Message from project "<project>" in thread "<A workspaceId>:<A sessionId>" titled "[Build] TASK-147: Parser rework"]`, the receiver's timeline shows "From thread [Build] TASK-147: Parser rework" and not the header text, and a `send_message_to_thread` from the receiver to the thread id in that header has no error and shows "From thread <receiver title>" in the sender's timeline
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "the receiver sees the sending thread's title and can reply"`
+
+#### Scenario: A queued message from a sibling worktree shows the sending thread
+
+- **WHEN** the receiver in worktree B is running a turn whose model never answers, and a thread titled "[Build] TASK-147: Parser rework" in worktree A sends it "Queued hand-over 9T"
+- **THEN** the tool result's status is "queued", and the receiver's `queued-composer-message` row text starts with "From thread [Build] TASK-147: Parser rework", contains "Queued hand-over 9T", and does not contain "[Message from project"
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a queued message from a sibling worktree shows the sending thread"`
+
+#### Scenario: The header round-trips with and without a title
+
+- **WHEN** the unit test formats an origin with a title and one without, and parses both, and parses an old header written without a title
+- **THEN** each parse returns the project, thread id, title (absent when none was given) and body it was formatted with, also for a title that holds a double quote, a backslash and a newline, and the header without a title is exactly the text cross-project messages carry today
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-message.spec.ts -g "origin header round-trips with and without a title"`
 
 ### Requirement: An agent cannot forge the origin header
 
@@ -144,21 +168,3 @@ Why: the user may be typing in a lead while its worker reports to it, and the ol
 - **WHEN** worktree A holds a sender thread and a receiver thread whose composer holds the unsent draft "Half-typed note 3L", and the sender's agent calls `send_message_to_thread` with the receiver's id as listed (relationship `workspace`) and the message "Same worktree hello 3M"
 - **THEN** the tool result has no error, a model request of the receiver session ends with a user message that ends with "Same worktree hello 3M", and the receiver's composer still holds exactly "Half-typed note 3L"
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a message within the caller's own worktree keeps the receiver's draft"`
-
-### Requirement: A message from a sibling worktree is labelled with the sending thread
-
-Such a message SHALL start with the app-written origin header extended with ` titled "<sender title>"`. The receiver's timeline SHALL show "From thread <sender title>" instead, and the receiver SHALL be able to reply to the header's thread id.
-
-Why: the receiver must know the message came from another thread, not the user, and which task sent it. Extending the one header keeps one parser and one label.
-
-#### Scenario: The receiver sees the sending thread's title and can reply
-
-- **WHEN** a thread titled "[Build] TASK-147: Parser rework" in worktree A messages a thread in worktree B
-- **THEN** the receiver's model receives a user message starting with `[Message from project "<project>" in thread "<A workspaceId>:<A sessionId>" titled "[Build] TASK-147: Parser rework"]`, the receiver's timeline shows "From thread [Build] TASK-147: Parser rework" and not the header text, and a `send_message_to_thread` from the receiver to the thread id in that header has no error and shows "From thread <receiver title>" in the sender's timeline
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "the receiver sees the sending thread's title and can reply"`
-
-#### Scenario: The header round-trips with and without a title
-
-- **WHEN** the unit test formats an origin with a title and one without, and parses both, and parses an old header written without a title
-- **THEN** each parse returns the project, thread id, title (absent when none was given) and body it was formatted with, also for a title that holds a double quote, a backslash and a newline, and the header without a title is exactly the text cross-project messages carry today
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-message.spec.ts -g "origin header round-trips with and without a title"`
