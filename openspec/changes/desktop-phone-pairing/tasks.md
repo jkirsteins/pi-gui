@@ -175,7 +175,10 @@ All three findings are accepted. Each task names its blocking rule. For each one
   - Fix in `apps/desktop/electron/remote/remote-phones-file.ts`. Replace the body of `writeRemotePhones` with:
     ```ts
     await readRemotePhones(userDataDir); // throws when the existing file does not read or check: never overwrite it
-    await writeFileAtomic(remotePhonesPath(userDataDir), `${JSON.stringify(decodeRemotePhonesFile(file))}\n`);
+    await writeFileAtomic(
+      remotePhonesPath(userDataDir),
+      `${JSON.stringify(decodeRemotePhonesFile(file))}\n`,
+    );
     ```
     - Import `writeFileAtomic` from `@pi-gui/catalogs/node/atomic-write`, as `remote-identity.ts` does.
     - Remove the `writeFileAtomicQueued` import.
@@ -206,7 +209,7 @@ All three findings are accepted. Each task names its blocking rule. For each one
   - Fix in `apps/desktop/electron/application/app-store.ts`:
     - Change `relayUrlOf` to return `{ readonly url: string } | { readonly error: string }`.
     - Every current `undefined` becomes `{ error: "Use a wss:// relay URL. ws:// works only for this Mac." }`.
-    - After building `const url = \`${parsed.protocol}//${parsed.host}\``, return `{ error: "The relay URL is too long." }` when `Buffer.byteLength(url, "utf8") > 200`, else `{ url }`.
+    - After building `const url = \`${parsed.protocol}//${parsed.host}\``, return `{ error: "The relay URL is too long." }`when`Buffer.byteLength(url, "utf8") > 200`, else `{ url }`.
     - In `setRemoteRelayUrl`, use `if ("error" in check) return this.withError(check.error);` and store `check.url`.
     - In `phoneAccessSettings()`, set `relayUrl` with this rule: run `relayUrlOf(this.remoteRelayUrl ?? DEFAULT_REMOTE_RELAY_URL)`; use its `url` when it has one, else `DEFAULT_REMOTE_RELAY_URL`. This means a URL saved in ui-state by another route, such as a hand edit, also never reaches the bridge over 200 bytes.
   - Add no renderer message key. The existing "Use a wss://" error is not a key either; the action helper shows the store's `withError` text inline as it is.
