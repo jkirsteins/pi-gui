@@ -67,7 +67,7 @@ const NO_ORCHESTRATION_CHILDREN: DesktopAppState["orchestrationChildren"] = [];
 // Full child records carry every child thread's transcript and the window never
 // reads them, so pushes drop them. The window draws the tree from childThreadLinks,
 // which every push and every getState() reply carries.
-function stateForPush(state: DesktopAppState): DesktopAppState {
+export function withoutChildRecords(state: DesktopAppState): DesktopAppState {
   return state.orchestrationChildren.length === 0
     ? state
     : { ...state, orchestrationChildren: NO_ORCHESTRATION_CHILDREN };
@@ -234,12 +234,14 @@ export class WindowOwner {
 
   async stateForWindow(window?: BrowserWindow | null): Promise<DesktopAppState> {
     if (window && canPublishToWindow(window)) {
-      return this.stateOwner.getStateForView(
-        this.viewForWindow(window),
-        this.rendererIdFor(window.webContents.id),
+      return withoutChildRecords(
+        await this.stateOwner.getStateForView(
+          this.viewForWindow(window),
+          this.rendererIdFor(window.webContents.id),
+        ),
       );
     }
-    return this.stateOwner.getState();
+    return withoutChildRecords(await this.stateOwner.getState());
   }
 
   isSessionVisibleInAnotherWindow(sessionRef: SessionRef): boolean {
@@ -366,7 +368,7 @@ export class WindowOwner {
     }
     const projected = section("state.push", () => {
       const next = this.projectAndRemember(window.webContents.id, state);
-      this.schedulers.get(window.webContents.id)?.update(stateForPush(next));
+      this.schedulers.get(window.webContents.id)?.update(next);
       return next;
     });
     this.publishTranscriptSoon(window);
@@ -414,9 +416,9 @@ export class WindowOwner {
       this.composerDraftPersistOriginWebContentsId !== undefined &&
       webContentsId !== this.composerDraftPersistOriginWebContentsId
     ) {
-      return { ...projected, composerDraftSyncSource: "remote-persist" };
+      return withoutChildRecords({ ...projected, composerDraftSyncSource: "remote-persist" });
     }
-    return projected;
+    return withoutChildRecords(projected);
   }
 
   private projectAndRemember(webContentsId: number, state: DesktopAppState): DesktopAppState {
@@ -443,7 +445,7 @@ export class WindowOwner {
         : (this.views.get(webContentsId) ?? viewFromState(state));
     const projected = this.projectState(webContentsId, state, view);
     this.views.set(webContentsId, viewFromState(projected));
-    this.schedulers.get(webContentsId)?.update(stateForPush(projected));
+    this.schedulers.get(webContentsId)?.update(projected);
   }
 
   private async publishTranscript(window: BrowserWindow): Promise<void> {

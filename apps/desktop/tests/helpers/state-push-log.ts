@@ -123,3 +123,83 @@ export function threadUpdate(
     },
   };
 }
+
+export interface LoggedWindowState {
+  readonly channel: string;
+  readonly kind: "reply" | "full" | "delta";
+  readonly bytes: number;
+  readonly childRecords: number;
+}
+
+interface WindowStateLogGlobals {
+  __piWindowStateLog?: LoggedWindowState[];
+}
+
+/** Logs every IPC reply that holds an app state and every state push of the only window. */
+export async function installWindowStateLog(harness: DesktopHarness): Promise<void> {
+  await harness.electronApp.evaluate(({ BrowserWindow, ipcMain }) => {
+    const g = globalThis as unknown as WindowStateLogGlobals;
+    const v8 = (
+      process as unknown as { getBuiltinModule(id: string): typeof import("node:v8") }
+    ).getBuiltinModule("v8");
+    const log: LoggedWindowState[] = [];
+    g.__piWindowStateLog = log;
+    type State = { revision?: unknown; orchestrationChildren?: unknown[] };
+    const asState = (value: unknown): State | undefined => {
+      const record = value as { revision?: unknown; state?: State } | null | undefined;
+      if (record && typeof record === "object") {
+        if ("revision" in record) return record as State;
+        if (record.state && typeof record.state === "object" && "revision" in record.state) {
+          return record.state;
+        }
+      }
+      return undefined;
+    };
+    type InvokeHandler = (...args: unknown[]) => unknown;
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, InvokeHandler> })
+      ._invokeHandlers;
+    for (const [name, original] of [...handlers.entries()]) {
+      if (name.startsWith("ELECTRON_")) continue;
+      handlers.set(name, async (...args: unknown[]) => {
+        const result = await original(...args);
+        const state = asState(result);
+        if (state) {
+          log.push({
+            channel: name,
+            kind: "reply",
+            bytes: v8.serialize(result).length,
+            childRecords: state.orchestrationChildren?.length ?? 0,
+          });
+        }
+        return result;
+      });
+    }
+    const contents = BrowserWindow.getAllWindows()[0]!.webContents;
+    const original = contents.send.bind(contents) as (channel: string, ...args: unknown[]) => void;
+    (contents as unknown as { send: typeof original }).send = (channel, ...args) => {
+      if (channel === "pi-gui:state-changed") {
+        const push = args[0] as {
+          kind: "full" | "delta";
+          state?: State;
+          delta?: { set?: State };
+        };
+        log.push({
+          channel,
+          kind: push.kind,
+          bytes: v8.serialize(push).length,
+          childRecords:
+            (push.kind === "full"
+              ? push.state?.orchestrationChildren?.length
+              : push.delta?.set?.orchestrationChildren?.length) ?? 0,
+        });
+      }
+      original(channel, ...args);
+    };
+  });
+}
+
+export async function readWindowStateLog(harness: DesktopHarness): Promise<LoggedWindowState[]> {
+  return harness.electronApp.evaluate(() => [
+    ...((globalThis as unknown as WindowStateLogGlobals).__piWindowStateLog ?? []),
+  ]);
+}
