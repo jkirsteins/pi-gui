@@ -12,6 +12,9 @@ function rig() {
     platform: "darwin",
     userDataDir: "/unused",
     settings: () => ({ enabled: true, relayUrl: "ws://127.0.0.1:1" }),
+    loadPhones: () => Promise.resolve(undefined),
+    savePhones: () => Promise.resolve(),
+    setPhones: () => undefined,
     setStatus: () => undefined,
     launch: (): BridgeProcess => {
       launches += 1;

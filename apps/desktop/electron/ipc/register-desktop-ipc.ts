@@ -7,6 +7,7 @@ import type { PromptRefineResult } from "../../contracts/prompt-refine";
 import type {
   ComposerAttachment,
   DesktopAppState,
+  PhonePairingCode,
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
 import { ComposerAttachmentLimitError } from "../../contracts/composer-attachments";
@@ -58,6 +59,8 @@ import {
   expectNonEmptyString,
   expectNotificationPreferences,
   expectPhoneAccessEnabled,
+  expectPhoneKey,
+  expectRemoteRelayUrl,
   expectTurnSlotSettings,
   expectOptionalDeliverOptions,
   expectOptionalString,
@@ -197,9 +200,16 @@ type SettingsOwner = Pick<
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
   | "setPhoneAccessEnabled"
+  | "setRemoteRelayUrl"
   | "getSkillFilePath"
   | "getExtensionFilePath"
 >;
+
+type PhonePairingOwner = {
+  createPairing(): Promise<{ payload: string; expiresInMs: number }>;
+  confirmPhone(key: string): void;
+  revokePhone(key: string): void;
+};
 
 type McpOwner = Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn" | "signOut">;
 type ClaudeCodeOwner = Pick<ClaudeCodeCheck, "get" | "check">;
@@ -217,6 +227,7 @@ export interface DesktopIpcOwners {
   readonly scheduledTasks: ScheduledTaskOwner;
   readonly scriptRuns: ScriptRunsOwner;
   readonly settings: SettingsOwner;
+  readonly phonePairing: PhonePairingOwner;
   readonly mcp: McpOwner;
   readonly mcpCards: McpCardOwner;
   readonly claudeCode: ClaudeCodeOwner;
@@ -916,6 +927,24 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.setPhoneAccessEnabled, (event, rawEnabled: unknown) => {
     const enabled = expectPhoneAccessEnabled(rawEnabled);
     return run(event, () => owners.settings.setPhoneAccessEnabled(enabled));
+  });
+
+  ipcMain.handle(desktopIpc.setRemoteRelayUrl, (event, rawUrl: unknown) => {
+    const url = expectRemoteRelayUrl(rawUrl);
+    return run(event, () => owners.settings.setRemoteRelayUrl(url));
+  });
+  ipcMain.handle(desktopIpc.createPhonePairing, async (event): Promise<PhonePairingCode> => {
+    windows.windowForSender(event.sender);
+    const { payload, expiresInMs } = await owners.phonePairing.createPairing();
+    return { payload, expiresAt: Date.now() + expiresInMs };
+  });
+  ipcMain.handle(desktopIpc.confirmPhone, (event, rawKey: unknown) => {
+    windows.windowForSender(event.sender);
+    owners.phonePairing.confirmPhone(expectPhoneKey(rawKey));
+  });
+  ipcMain.handle(desktopIpc.revokePhone, (event, rawKey: unknown) => {
+    windows.windowForSender(event.sender);
+    owners.phonePairing.revokePhone(expectPhoneKey(rawKey));
   });
 
   registerTerminalIpc(windows, capabilities);

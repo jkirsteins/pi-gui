@@ -18,6 +18,7 @@ const checkpointStore = "apps/desktop/electron/workbench/checkpoint-store.ts";
 const pullRequestOwner = "apps/desktop/electron/pull-requests/pull-request-owner.ts";
 const scriptRunStore = "apps/desktop/electron/project-runs/script-run-store.ts";
 const workspaceIconStore = "apps/desktop/electron/workspace/workspace-icons/store.ts";
+const remotePhonesFile = "apps/desktop/electron/remote/remote-phones-file.ts";
 const orchestrationChildStore = "apps/desktop/electron/persistence/orchestration-child-store.ts";
 // Durable files and the atomic writer may appear only in the modules that own them.
 const durableStateOwners = [
@@ -58,6 +59,7 @@ const durableStateOwners = [
       workspaceIconStore,
       pullRequestOwner,
       scriptRunStore,
+      remotePhonesFile,
     ],
   },
 ];

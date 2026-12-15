@@ -1,15 +1,27 @@
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { PhoneAccessStatus } from "../../contracts/desktop-state";
-import type { RelayStatus } from "../../../../crates/pi-remote-node/generated/pi-remote-node";
+import type {
+  PhoneRecord,
+  RelayStatus,
+} from "../../../../crates/pi-remote-node/generated/pi-remote-node";
 import type { BridgeToMain } from "./bridge-messages";
 import type { BridgeProcess } from "./bridge-process";
 import type { RemoteIdentity } from "./remote-identity";
+import { decodeRemotePhonesFile, type RemotePhonesFile } from "./remote-phones-file";
 
 const RELAY_STATUS_TO_PHONE_ACCESS: Record<`${RelayStatus}`, PhoneAccessStatus> = {
   connecting: "connecting",
   connected: "connected",
   reconnecting: "reconnecting",
+  unreachable: "unreachable",
 };
+
+/** The phone records main shows, and whether the paired phone's session is connected. */
+export interface ShownPhones {
+  readonly phone?: PhoneRecord;
+  readonly awaiting?: PhoneRecord;
+  readonly connected: boolean;
+}
 
 export interface RemoteBridgeSettings {
   readonly enabled: boolean;
@@ -23,6 +35,13 @@ export interface RemoteBridgeOwnerOptions {
   readonly setStatus: (status: PhoneAccessStatus) => void;
   readonly launch: () => BridgeProcess;
   readonly loadIdentity: (userDataDir: string) => Promise<RemoteIdentity>;
+  /** The saved phones, or undefined when none were saved. Throws when they cannot be read. */
+  readonly loadPhones: (userDataDir: string) => Promise<RemotePhonesFile | undefined>;
+  readonly savePhones: (userDataDir: string, file: RemotePhonesFile) => Promise<void>;
+  /** The phones to show; undefined while no bridge runs. */
+  readonly setPhones: (phones: ShownPhones | undefined) => void;
+  /** Test only: how long a pairing secret is valid. */
+  readonly pairingTtlMs?: number;
   /** Reports each start or stop problem, such as an unreadable identity. */
   readonly log?: (message: string, error?: unknown) => void;
   /** The phone's connection and its messages; `disconnected` also follows a stop or a crash. */
@@ -34,8 +53,9 @@ export interface RemoteBridgeOwnerOptions {
 }
 
 /**
- * Runs the remote bridge utility process only while phone access is on. It keeps the device
- * registry in memory, shows a crash as "stopped" and never restarts the process by itself.
+ * Runs the remote bridge utility process only while phone access is on. It saves the bridge's
+ * phones before showing them, restarts the process when the relay URL changes, shows a crash as
+ * "stopped" and never restarts the process by itself.
  */
 export class RemoteBridgeOwner {
   private child: BridgeProcess | undefined;
@@ -44,16 +64,25 @@ export class RemoteBridgeOwner {
   private stopped = false;
   private disposed = false;
   private phoneConnected = false;
-  private registry: string | undefined;
-  private pairing: { resolve: (payload: string) => void; reject: (error: Error) => void }[] = [];
+  private runningRelayUrl: string | undefined;
+  private records: { phone?: PhoneRecord; awaiting?: PhoneRecord } | undefined;
+  private saveQueue: Promise<void> = Promise.resolve();
+  private pairing: {
+    resolve: (code: { payload: string; expiresInMs: number }) => void;
+    reject: (error: Error) => void;
+  }[] = [];
 
   constructor(private readonly options: RemoteBridgeOwnerOptions) {}
 
   /** Call after the store's phone access setting may have changed, and once at launch. */
   sync(): void {
     if (this.disposed || this.options.platform !== "darwin") return;
-    const { enabled } = this.options.settings();
-    if (enabled && !this.child && !this.starting && !this.stopped) {
+    const { enabled, relayUrl } = this.options.settings();
+    if (enabled && this.child && this.runningRelayUrl !== relayUrl) {
+      this.endChild();
+      this.options.setStatus("connecting");
+      this.start().catch((error: unknown) => this.options.log?.("[remote-bridge] start", error));
+    } else if (enabled && !this.child && !this.starting && !this.stopped) {
       this.start().catch((error: unknown) => this.options.log?.("[remote-bridge] start", error));
     } else if (!enabled) {
       this.stopped = false;
@@ -82,7 +111,18 @@ export class RemoteBridgeOwner {
     });
   }
 
-  createPairing(): Promise<string> {
+  confirmPhone(key: string): void {
+    this.child?.postMessage({
+      type: "input",
+      input: { type: "confirm", content: { device: key } },
+    });
+  }
+
+  revokePhone(key: string): void {
+    this.child?.postMessage({ type: "input", input: { type: "revoke", content: { device: key } } });
+  }
+
+  createPairing(): Promise<{ payload: string; expiresInMs: number }> {
     const child = this.child;
     if (!child) return Promise.reject(new Error("The remote bridge is not running"));
     return new Promise((resolve, reject) => {
@@ -94,9 +134,20 @@ export class RemoteBridgeOwner {
   private async start(): Promise<void> {
     this.starting = true;
     try {
-      const { relayUrl } = this.options.settings();
       const identity = await this.options.loadIdentity(this.options.userDataDir);
+      let phones: RemotePhonesFile | undefined;
+      try {
+        phones = await this.options.loadPhones(this.options.userDataDir);
+      } catch (error) {
+        this.options.log?.("[remote-bridge] saved phones cannot be read", error);
+        this.stopped = true;
+        this.options.setStatus("unreadable");
+        return;
+      }
       if (this.disposed || !this.options.settings().enabled) return;
+      const { relayUrl } = this.options.settings();
+      this.runningRelayUrl = relayUrl;
+      this.records = { phone: phones?.saved.phone, awaiting: phones?.saved.awaiting };
       const child = this.options.launch();
       this.child = child;
       child.onMessage((output) => this.onOutput(child, output));
@@ -107,9 +158,13 @@ export class RemoteBridgeOwner {
           relay_url: relayUrl,
           noise_key: identity.noiseKey,
           relay_key: identity.relayKey,
-          ...(this.registry === undefined ? {} : { registry: this.registry }),
+          ...(phones === undefined ? {} : { saved: JSON.stringify(phones.saved) }),
+          ...(this.options.pairingTtlMs === undefined
+            ? {}
+            : { pairing_ttl_ms: this.options.pairingTtlMs }),
         },
       });
+      this.publishPhones();
       this.options.setStatus("connecting");
     } catch (error) {
       this.options.log?.("[remote-bridge] could not start", error);
@@ -129,11 +184,14 @@ export class RemoteBridgeOwner {
       case "phone":
         this.setPhoneConnected(output.content.connected);
         return;
-      case "registry":
-        this.registry = output.content.registry;
+      case "saved":
+        this.save(child, output.content.saved);
         return;
       case "pairing":
-        this.pairing.shift()?.resolve(output.content.payload);
+        this.pairing.shift()?.resolve({
+          payload: output.content.payload,
+          expiresInMs: output.content.expires_in_ms,
+        });
         return;
       case "received":
         this.receive(output.content.message);
@@ -141,8 +199,37 @@ export class RemoteBridgeOwner {
     }
   }
 
+  /** Writes the bridge's saved phones, and shows them only once they are on disk. */
+  private save(child: BridgeProcess, saved: string): void {
+    let file: RemotePhonesFile;
+    try {
+      file = decodeRemotePhonesFile({ version: 1, saved: JSON.parse(saved) });
+    } catch (error) {
+      this.options.log?.("[remote-bridge] the bridge sent unusable saved phones", error);
+      return;
+    }
+    this.saveQueue = this.saveQueue.then(async () => {
+      try {
+        await this.options.savePhones(this.options.userDataDir, file);
+      } catch (error) {
+        this.options.log?.("[remote-bridge] saved phones could not be written", error);
+        return;
+      }
+      if (child !== this.child) return;
+      this.records = { phone: file.saved.phone, awaiting: file.saved.awaiting };
+      this.publishPhones();
+    });
+  }
+
+  private publishPhones(): void {
+    this.options.setPhones(
+      this.records === undefined ? undefined : { ...this.records, connected: this.phoneConnected },
+    );
+  }
+
   private setPhoneConnected(connected: boolean): void {
     this.phoneConnected = connected;
+    this.publishPhones();
     if (connected) this.options.phone?.connected();
     else this.options.phone?.disconnected();
   }
@@ -161,7 +248,7 @@ export class RemoteBridgeOwner {
   private onExit(child: BridgeProcess): void {
     if (child !== this.child) return;
     this.child = undefined;
-    if (this.phoneConnected) this.setPhoneConnected(false);
+    this.clearPhones();
     this.rejectPairings();
     this.stopped = true;
     this.options.setStatus("stopped");
@@ -170,20 +257,30 @@ export class RemoteBridgeOwner {
   /** Ends the process without a status change, for app quit. */
   dispose(): void {
     this.disposed = true;
-    if (this.phoneConnected) this.setPhoneConnected(false);
-    this.rejectPairings();
-    const child = this.child;
-    this.child = undefined;
-    child?.kill();
+    this.endChild();
   }
 
   private stop(): void {
+    this.endChild();
+    this.options.setStatus("off");
+  }
+
+  /** Kills the process and forgets its phones, without a status change. */
+  private endChild(): void {
     const child = this.child;
     this.child = undefined;
-    if (this.phoneConnected) this.setPhoneConnected(false);
+    this.clearPhones();
     this.rejectPairings();
     child?.kill();
-    this.options.setStatus("off");
+  }
+
+  private clearPhones(): void {
+    if (this.phoneConnected) {
+      this.phoneConnected = false;
+      this.options.phone?.disconnected();
+    }
+    this.records = undefined;
+    this.publishPhones();
   }
 
   private rejectPairings(): void {

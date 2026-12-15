@@ -12,7 +12,7 @@ export type BridgeInbound =
 /** The bridge outputs that go to main; the others stay between the Rust bridge and its socket. */
 export type BridgeToMain = Extract<
   BridgeOutput,
-  { type: "status" | "phone" | "received" | "registry" | "pairing" }
+  { type: "status" | "phone" | "received" | "saved" | "pairing" }
 >;
 
 export function isBridgeToMain(output: BridgeOutput): output is BridgeToMain {
@@ -20,7 +20,7 @@ export function isBridgeToMain(output: BridgeOutput): output is BridgeToMain {
     output.type === "status" ||
     output.type === "phone" ||
     output.type === "received" ||
-    output.type === "registry" ||
+    output.type === "saved" ||
     output.type === "pairing"
   );
 }

@@ -118,6 +118,10 @@ export const NOTIFICATION_SETTINGS_OPEN_KEY = "notification-settings-open";
 export const SETTINGS_MODEL_SCOPE_KEY = "settings-model-scope";
 export const SETTINGS_TERMINAL_SHELL_KEY = "settings-terminal-shell";
 export const SETTINGS_PHONE_ACCESS_KEY = "settings-phone-access";
+export const SETTINGS_REMOTE_RELAY_URL_KEY = "settings-remote-relay-url";
+export const PHONE_PAIRING_KEY = "phone-pairing";
+export const PHONE_REVOKE_KEY = "phone-revoke";
+export const PHONE_CONFIRM_KEY = "phone-confirm";
 export const settingsSkillCommandsKey = (workspaceId: string) =>
   `settings-skill-commands:${workspaceId}`;
 export const settingsDefaultModelKey = (workspaceId: string) =>

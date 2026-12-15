@@ -551,11 +551,37 @@ export interface StartupDiagnostic {
 /** The relay phone access uses until the user saves another. */
 export const DEFAULT_REMOTE_RELAY_URL = "wss://pi-relay.kirsteins.me";
 
-export type PhoneAccessStatus = "off" | "connecting" | "connected" | "reconnecting" | "stopped";
+export type PhoneAccessStatus =
+  "off" | "connecting" | "connected" | "reconnecting" | "unreachable" | "unreadable" | "stopped";
+
+/** The paired phone. Times are milliseconds since 1970. */
+export interface PairedPhoneState {
+  readonly key: string;
+  readonly name?: string;
+  readonly pairedAt: number;
+  readonly lastSeen: number;
+  readonly connected: boolean;
+}
+
+/** A phone that paired and waits for the user to allow it. */
+export interface AwaitingPhoneState {
+  readonly key: string;
+  readonly name?: string;
+}
 
 export interface PhoneAccessState {
   readonly enabled: boolean;
   readonly status: PhoneAccessStatus;
+  readonly relayUrl: string;
+  /** Present only while the bridge runs. */
+  readonly phone?: PairedPhoneState;
+  readonly awaiting?: AwaitingPhoneState;
+}
+
+/** A pairing code for one window; it is never part of the state push. */
+export interface PhonePairingCode {
+  readonly payload: string;
+  readonly expiresAt: number;
 }
 
 export interface DesktopAppState {

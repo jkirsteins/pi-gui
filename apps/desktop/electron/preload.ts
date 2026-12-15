@@ -89,6 +89,7 @@ import type {
   CreateSessionInput,
   CreateWorktreeInput,
   DesktopAppState,
+  PhonePairingCode,
   ForkThreadInput,
   NotificationPreferences,
   TurnSlotSettings,
@@ -616,6 +617,12 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.setEnableTransparency, enabled) as Promise<DesktopAppState>,
   setPhoneAccessEnabled: (enabled: boolean) =>
     ipcRenderer.invoke(desktopIpc.setPhoneAccessEnabled, enabled) as Promise<DesktopAppState>,
+  setRemoteRelayUrl: (url: string) =>
+    ipcRenderer.invoke(desktopIpc.setRemoteRelayUrl, url) as Promise<DesktopAppState>,
+  createPhonePairing: () =>
+    ipcRenderer.invoke(desktopIpc.createPhonePairing) as Promise<PhonePairingCode>,
+  confirmPhone: (key: string) => ipcRenderer.invoke(desktopIpc.confirmPhone, key) as Promise<void>,
+  revokePhone: (key: string) => ipcRenderer.invoke(desktopIpc.revokePhone, key) as Promise<void>,
   setThemePresetId: (presetId: ThemePresetId) =>
     ipcRenderer.invoke(desktopIpc.setThemePresetId, presetId) as Promise<DesktopAppState>,
   ensureTerminalPanel: (

@@ -51,6 +51,7 @@ import type {
   CreateSessionInput,
   CreateWorktreeInput,
   DesktopAppState,
+  PhonePairingCode,
   ForkThreadInput,
   ModelSettingsScopeMode,
   NotificationPreferences,
@@ -325,6 +326,10 @@ export const desktopIpc = {
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
   setPhoneAccessEnabled: "pi-gui:set-phone-access-enabled",
+  setRemoteRelayUrl: "pi-gui:set-remote-relay-url",
+  createPhonePairing: "pi-gui:create-phone-pairing",
+  confirmPhone: "pi-gui:confirm-phone",
+  revokePhone: "pi-gui:revoke-phone",
   terminalEnsurePanel: "pi-gui:terminal-ensure-panel",
   terminalCreateSession: "pi-gui:terminal-create-session",
   terminalSetActiveSession: "pi-gui:terminal-set-active-session",
@@ -1064,6 +1069,14 @@ export interface PiDesktopApi {
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
   /** Turns the remote bridge for the phone on or off; main saves the switch. */
   setPhoneAccessEnabled(enabled: boolean): Promise<DesktopAppState>;
+  /** Saves the relay phone access uses and restarts a running bridge. Main rejects other than wss:// URLs, or ws:// for this Mac. */
+  setRemoteRelayUrl(url: string): Promise<DesktopAppState>;
+  /** A new one-time pairing code. Only the calling window gets the payload. */
+  createPhonePairing(): Promise<PhonePairingCode>;
+  /** Allows the phone that awaits confirmation, and replaces the paired phone. */
+  confirmPhone(key: string): Promise<void>;
+  /** Revokes a phone, or declines the one that awaits confirmation. */
+  revokePhone(key: string): Promise<void>;
   setThemePresetId(presetId: ThemePresetId): Promise<DesktopAppState>;
   ensureTerminalPanel(
     workspaceId: string,

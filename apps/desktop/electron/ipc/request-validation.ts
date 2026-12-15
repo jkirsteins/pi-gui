@@ -104,6 +104,20 @@ export function expectPhoneAccessEnabled(value: unknown): boolean {
   return expectBoolean(value, "enabled");
 }
 
+export function expectRemoteRelayUrl(value: unknown): string {
+  if (typeof value !== "string" || value.length < 1 || value.length > 200) {
+    throw new Error("url must be a string of 1 to 200 characters");
+  }
+  return value;
+}
+
+export function expectPhoneKey(value: unknown): string {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value)) {
+    throw new Error("key must be a phone key");
+  }
+  return value;
+}
+
 function expectOptionalBoolean(value: unknown, name: string): boolean | undefined {
   return value === undefined ? undefined : expectBoolean(value, name);
 }
