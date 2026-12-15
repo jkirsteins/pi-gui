@@ -23,9 +23,12 @@ export function subtaskResult(
   return saved === "failed" ? "failed" : "running";
 }
 
-/** The IDs to start now: unblocked waiting subtasks in ordinal order, up to the free concurrency. */
-export function nextStarts(workflow: WorkflowRecord, archived: boolean): string[] {
-  if (archived) return [];
+/**
+ * The IDs to start now: unblocked waiting subtasks in ordinal order, up to the free concurrency.
+ * A held workflow (archived, or its tree paused) starts none.
+ */
+export function nextStarts(workflow: WorkflowRecord, held: boolean): string[] {
+  if (held) return [];
   const running = workflow.nodes.filter((node) => node.status === "running").length;
   return workflow.nodes
     .filter(

@@ -67,6 +67,8 @@ export const SESSION_METHODS = [
   "sendUserMessage",
   "replaceQueuedMessages",
   "cancelCurrentRun",
+  "requestPause",
+  "resumeAfterPause",
   "appendThreadNote",
   "holdThreadMessagesForNextRun",
   "setSessionModel",

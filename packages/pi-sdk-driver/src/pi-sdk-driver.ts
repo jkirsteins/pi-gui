@@ -102,8 +102,24 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.replaceQueuedMessages(sessionRef, messages, options);
   }
 
-  cancelCurrentRun(sessionRef: SessionRef): Promise<void> {
-    return this.supervisor.cancelCurrentRun(sessionRef);
+  cancelCurrentRun(
+    sessionRef: SessionRef,
+    options?: { readonly keepQueue?: boolean },
+  ): Promise<void> {
+    return this.supervisor.cancelCurrentRun(sessionRef, options);
+  }
+
+  /** Ends the active run after its current step; see SessionSupervisor.requestPause. */
+  requestPause(sessionRef: SessionRef): Promise<void> {
+    return this.supervisor.requestPause(sessionRef);
+  }
+
+  /** Continues a paused run with a saved note; see SessionSupervisor.resumeAfterPause. */
+  resumeAfterPause(
+    sessionRef: SessionRef,
+    note: { readonly customType: string; readonly text: string },
+  ): Promise<void> {
+    return this.supervisor.resumeAfterPause(sessionRef, note);
   }
 
   /** A note shown in the thread's transcript and read by its model, starting no turn. */
