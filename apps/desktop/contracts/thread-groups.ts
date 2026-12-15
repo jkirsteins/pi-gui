@@ -4,8 +4,8 @@ import type {
   SessionRecord,
   ThreadGrouping,
   WorkspaceRecord,
-} from "../../../contracts/desktop-state";
-import { quickAnswerDialog, type QuickAnswerDialog } from "../../../contracts/question-dialogs";
+} from "./desktop-state";
+import { quickAnswerDialog, type QuickAnswerDialog } from "./question-dialogs";
 import {
   compareByRecency,
   RECENCY_BUCKET_LABELS,
@@ -13,11 +13,11 @@ import {
   recencyBucketer,
   sessionLastInteractedAt,
   type RecencyBucketId,
-} from "../../../contracts/thread-recency";
-import { scriptRunActivityAt, type ScriptRunRecord } from "../../../contracts/project-runs";
-import { threadCards } from "../../../contracts/workflow-cards";
+} from "./thread-recency";
+import { scriptRunActivityAt, type ScriptRunRecord } from "./project-runs";
+import { threadCards } from "./workflow-cards";
 import { splitStageTitle } from "./stage-title";
-import { workflowCounts, workflowProgressText } from "../workflows/workflow-progress";
+import { workflowCounts, workflowProgressText } from "./workflow-progress";
 
 export interface ThreadEnvironmentMeta {
   readonly kind: "local" | "worktree";

@@ -69,7 +69,7 @@ import { useMcpStatus } from "../mcp/use-mcp-status";
 import { WorkspaceProjectIcon, type ProjectIconState } from "./workspace-project-icon";
 import { usePupSkillsStatus } from "../skills/pup-skills";
 import type { SettingsSection } from "../settings/settings-sections";
-import { splitStageTitle, type ThreadStage } from "./stage-title";
+import { splitStageTitle, type ThreadStage } from "../../../contracts/stage-title";
 import {
   getDesktopShortcutLabel,
   THREAD_SHORTCUT_SLOT_COUNT,
@@ -105,7 +105,7 @@ import {
   type ThreadSidebarModel,
   type ThreadListEntry,
   type WorkspaceThreadGroup,
-} from "./thread-groups";
+} from "../../../contracts/thread-groups";
 import { useFolderActivity } from "./folder-activity-preference";
 import { useQuickAnswers } from "./quick-answers-preference";
 import { splitQuestionTitle, type QuickAnswerDialog } from "../../../contracts/question-dialogs";

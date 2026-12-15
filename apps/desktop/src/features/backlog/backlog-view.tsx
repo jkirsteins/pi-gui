@@ -11,7 +11,7 @@ import type { BacklogRepository, BacklogTaskSummary } from "../../../contracts/b
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { formatRelativeTime } from "../../lib/string-utils";
 import { CheckIcon, ChevronDownIcon, FolderIcon, SearchIcon } from "../../ui/icons";
-import { splitStageTitle } from "../threads/stage-title";
+import { splitStageTitle } from "../../../contracts/stage-title";
 import { StageBadge } from "../threads/sidebar";
 import { BacklogDetail, type BacklogThread } from "./backlog-detail";
 import {

@@ -1,3 +1,4 @@
+import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { PhoneAccessStatus } from "../../contracts/desktop-state";
 import type { RelayStatus } from "../../../../crates/pi-remote-node/generated/pi-remote-node";
 import type { BridgeToMain } from "./bridge-messages";
@@ -9,12 +10,6 @@ const RELAY_STATUS_TO_PHONE_ACCESS: Record<`${RelayStatus}`, PhoneAccessStatus> 
   connected: "connected",
   reconnecting: "reconnecting",
 };
-
-// Until the remote API (TASK-360.5) exists, every subscribe gets this empty projection.
-const PLACEHOLDER_SNAPSHOT = JSON.stringify({
-  type: "state_snapshot",
-  content: { seq: 1, projects: [], threads: [] },
-});
 
 export interface RemoteBridgeSettings {
   readonly enabled: boolean;
@@ -30,6 +25,12 @@ export interface RemoteBridgeOwnerOptions {
   readonly loadIdentity: (userDataDir: string) => Promise<RemoteIdentity>;
   /** Reports each start or stop problem, such as an unreadable identity. */
   readonly log?: (message: string, error?: unknown) => void;
+  /** The phone's connection and its messages; `disconnected` also follows a stop or a crash. */
+  readonly phone?: {
+    connected(): void;
+    disconnected(): void;
+    received(message: Message): void;
+  };
 }
 
 /**
@@ -71,6 +72,14 @@ export class RemoteBridgeOwner {
   /** Forwards wake from sleep. */
   resume(): void {
     this.child?.postMessage({ type: "input", input: { type: "resume" } });
+  }
+
+  /** Sends one message to the connected phone through the bridge. */
+  sendToPhone(message: Message): void {
+    this.child?.postMessage({
+      type: "input",
+      input: { type: "send", content: { message: JSON.stringify(message) } },
+    });
   }
 
   createPairing(): Promise<string> {
@@ -118,7 +127,7 @@ export class RemoteBridgeOwner {
         this.options.setStatus(RELAY_STATUS_TO_PHONE_ACCESS[output.content.status]);
         return;
       case "phone":
-        this.phoneConnected = output.content.connected;
+        this.setPhoneConnected(output.content.connected);
         return;
       case "registry":
         this.registry = output.content.registry;
@@ -127,20 +136,32 @@ export class RemoteBridgeOwner {
         this.pairing.shift()?.resolve(output.content.payload);
         return;
       case "received":
-        if ((JSON.parse(output.content.message) as { type?: string }).type === "subscribe") {
-          child.postMessage({
-            type: "input",
-            input: { type: "send", content: { message: PLACEHOLDER_SNAPSHOT } },
-          });
-        }
+        this.receive(output.content.message);
         return;
     }
+  }
+
+  private setPhoneConnected(connected: boolean): void {
+    this.phoneConnected = connected;
+    if (connected) this.options.phone?.connected();
+    else this.options.phone?.disconnected();
+  }
+
+  private receive(text: string): void {
+    let message: Message;
+    try {
+      message = JSON.parse(text) as Message;
+    } catch (error) {
+      this.options.log?.("[remote-bridge] unreadable message from the phone", error);
+      return;
+    }
+    this.options.phone?.received(message);
   }
 
   private onExit(child: BridgeProcess): void {
     if (child !== this.child) return;
     this.child = undefined;
-    this.phoneConnected = false;
+    if (this.phoneConnected) this.setPhoneConnected(false);
     this.rejectPairings();
     this.stopped = true;
     this.options.setStatus("stopped");
@@ -149,6 +170,7 @@ export class RemoteBridgeOwner {
   /** Ends the process without a status change, for app quit. */
   dispose(): void {
     this.disposed = true;
+    if (this.phoneConnected) this.setPhoneConnected(false);
     this.rejectPairings();
     const child = this.child;
     this.child = undefined;
@@ -158,7 +180,7 @@ export class RemoteBridgeOwner {
   private stop(): void {
     const child = this.child;
     this.child = undefined;
-    this.phoneConnected = false;
+    if (this.phoneConnected) this.setPhoneConnected(false);
     this.rejectPairings();
     child?.kill();
     this.options.setStatus("off");

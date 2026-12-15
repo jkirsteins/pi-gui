@@ -7,7 +7,7 @@ import type {
 import type { PullRequestRecord } from "../../../contracts/pull-requests";
 import type { SessionUsageSnapshot } from "@pi-gui/session-driver";
 import type { TranscriptMessage } from "../../../contracts/timeline-types";
-import { splitStageTitle, type ThreadStage } from "../threads/stage-title";
+import { splitStageTitle, type ThreadStage } from "../../../contracts/stage-title";
 
 export interface TaskSummaryInput {
   readonly selectedWorkspace: WorkspaceRecord;

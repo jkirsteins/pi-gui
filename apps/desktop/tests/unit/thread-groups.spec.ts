@@ -17,7 +17,7 @@ import {
   threadHistoryPreview,
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
-} from "../../src/features/threads/thread-groups";
+} from "../../contracts/thread-groups";
 
 const now = new Date(2026, 8, 21, 15, 0, 0);
 const nowMs = now.getTime();

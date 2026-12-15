@@ -1,0 +1,128 @@
+import type { SessionRef } from "@pi-gui/session-driver";
+import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import {
+  createEmptyDesktopAppState,
+  type DesktopAppState,
+  type SessionExtensionUiUpdate,
+  type SessionRecord,
+  type WorkspaceRecord,
+} from "../../contracts/desktop-state";
+import type { TranscriptMessage } from "../../contracts/timeline-types";
+import type { PhoneViewHost } from "../../electron/remote/phone-view";
+
+export function session(
+  id: string,
+  title: string,
+  extra: Partial<SessionRecord> = {},
+): SessionRecord {
+  return {
+    id,
+    title,
+    preview: "",
+    status: "idle",
+    hasUnseenUpdate: false,
+    updatedAt: "2026-09-21T12:00:00.000Z",
+    ...extra,
+  };
+}
+
+export function stateOf(
+  sessions: readonly SessionRecord[],
+  extra: Partial<DesktopAppState> = {},
+): DesktopAppState {
+  const workspace: WorkspaceRecord = {
+    id: "ws",
+    name: "Project",
+    path: "/tmp/project",
+    lastOpenedAt: "2026-01-01T00:00:00.000Z",
+    kind: "primary",
+    isGitRepository: true,
+    usesOpenSpec: false,
+    sessions,
+  };
+  return {
+    ...createEmptyDesktopAppState(),
+    workspaces: [workspace],
+    workspaceOrder: ["ws"],
+    ...extra,
+  };
+}
+
+export function fakeClock() {
+  let now = 0;
+  const timers: { at: number; callback: () => void; id: number }[] = [];
+  let nextId = 0;
+  return {
+    clock: {
+      now: () => now,
+      setTimer: (callback: () => void, ms: number) => {
+        const id = nextId++;
+        timers.push({ at: now + ms, callback, id });
+        return id;
+      },
+      clearTimer: (handle: unknown) => {
+        const index = timers.findIndex((timer) => timer.id === handle);
+        if (index >= 0) timers.splice(index, 1);
+      },
+    },
+    at: () => now,
+    advanceTo(to: number) {
+      for (;;) {
+        timers.sort((a, b) => a.at - b.at);
+        const due = timers[0];
+        if (!due || due.at > to) break;
+        timers.shift();
+        now = due.at;
+        due.callback();
+      }
+      now = to;
+    },
+  };
+}
+
+export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) {
+  let current = initial;
+  const stateListeners: ((state: DesktopAppState) => void)[] = [];
+  const uiListeners: ((update: SessionExtensionUiUpdate) => void)[] = [];
+  const transcripts = new Map<string, readonly TranscriptMessage[]>();
+  const sent: { at: number; message: Message }[] = [];
+  const submitted: { ref: SessionRef; text: string; deliverAs: string | undefined }[] = [];
+  const host: PhoneViewHost = {
+    snapshot: () => current,
+    subscribe: (listener) => {
+      stateListeners.push(listener);
+      return () => stateListeners.splice(stateListeners.indexOf(listener), 1);
+    },
+    subscribeToExtensionUi: (listener) => {
+      uiListeners.push(listener);
+      return () => uiListeners.splice(uiListeners.indexOf(listener), 1);
+    },
+    getThreadTranscript: async (ref) => transcripts.get(`${ref.workspaceId}:${ref.sessionId}`),
+    send: (message) => sent.push({ at: now(), message }),
+    commands: {
+      snapshot: () => current,
+      sendBlock: () => undefined,
+      submit: async (ref, text, deliverAs) => {
+        submitted.push({ ref, text, deliverAs });
+      },
+      stop: async () => undefined,
+    },
+  };
+  return {
+    host,
+    sent,
+    submitted,
+    transcripts,
+    setState(next: DesktopAppState) {
+      current = next;
+      for (const listener of [...stateListeners]) listener(next);
+    },
+    /** Changes the state without telling a state listener, like an extension UI update does. */
+    replaceState(next: DesktopAppState) {
+      current = next;
+    },
+    emitUi(update: SessionExtensionUiUpdate) {
+      for (const listener of [...uiListeners]) listener(update);
+    },
+  };
+}

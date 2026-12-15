@@ -7,7 +7,7 @@ import type {
 } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { sessionLastInteractedAt } from "../../../contracts/thread-recency";
-import { splitStageTitle } from "../threads/stage-title";
+import { splitStageTitle } from "../../../contracts/stage-title";
 import type { useNewThreadController } from "../threads/hooks/use-new-thread-controller";
 import type { BacklogThread } from "./backlog-detail";
 import { BacklogView, type BacklogOpenRequest } from "./backlog-view";

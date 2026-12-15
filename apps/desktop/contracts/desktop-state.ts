@@ -150,6 +150,8 @@ export interface QueuedComposerMessage {
   readonly threadMessage?: ThreadMessageDetails;
   /** The user's own card text: never a shell command or an extension command. */
   readonly literal?: boolean;
+  /** Set when the paired phone sent this message. */
+  readonly sentFrom?: "phone";
   readonly createdAt: string;
   readonly updatedAt: string;
 }

@@ -35,8 +35,8 @@ import {
   visibleThreadShortcutOrder,
   type ThreadListEntry,
   type ThreadSidebarModel,
-} from "../features/threads/thread-groups";
-import type { ThreadAction, ThreadActionId } from "../features/threads/thread-actions";
+} from "../../contracts/thread-groups";
+import type { ThreadMenuAction, ThreadActionId } from "../features/threads/thread-actions";
 import { dismissThreadShortcutHints } from "../features/threads/thread-shortcut-hints";
 import { dismissSidePanelTabHints } from "../features/workbench/side-panel-tab-hints";
 import type { useWorkbench } from "../features/workbench/use-workbench";
@@ -59,7 +59,7 @@ interface DesktopCommandsInput {
   readonly selectedRootWorkspaceId: string | undefined;
   /** The thread open in the main pane, with the actions its menus show. */
   readonly selectedThread:
-    { readonly actions: readonly ThreadAction[]; readonly canSwitchModel: boolean } | undefined;
+    { readonly actions: readonly ThreadMenuAction[]; readonly canSwitchModel: boolean } | undefined;
   readonly threadSidebarModel: ThreadSidebarModel | undefined;
   readonly threadShortcutOrderRef: RefObject<readonly ThreadListEntry[] | null>;
   /** Parents the sidebar shows open, for the shortcut order used while it is hidden. */
