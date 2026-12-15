@@ -129,4 +129,4 @@ Every scenario's text and `Verified by` command stay the same. Write each regres
   - After R's run ends by the pause, `resume(R)` rejects with a message that contains R's queue file name.
   It fails before the fix: after `pause(R)` the primary holds the new queue.
 
-- [ ] RF2.3 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each fix that passes, with no rebase or force-push.
+- [x] RF2.3 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each fix that passes, with no rebase or force-push.
