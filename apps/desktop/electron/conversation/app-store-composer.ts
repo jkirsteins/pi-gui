@@ -87,6 +87,8 @@ interface ConversationOwnerHost {
     sessionRef: SessionRef,
     response: HostUiResponse,
   ): Promise<DesktopAppState>;
+  /** Answers a sidebar quick answer: the runtime first, then returns when the outcome lands. */
+  answerQuickQuestion(sessionRef: SessionRef, response: HostUiResponse): Promise<DesktopAppState>;
   /** Why the thread's MCP card keeps its composer from sending, if it does. */
   mcpSendBlock(sessionRef: SessionRef): string | undefined;
   runtimeAcceptsCommands(sessionRef: SessionRef): boolean;
@@ -211,7 +213,12 @@ export interface ConversationOwner {
   /** Sends a question card: its ticked option, its typed text, or both. */
   answerQuestionCard(
     sessionRef: SessionRef,
-    answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
+    answer: {
+      readonly requestId: string;
+      readonly option?: string;
+      readonly text?: string;
+      readonly untilOutcome?: boolean;
+    },
   ): Promise<DesktopAppState>;
   /**
    * Runs an extension command for a card button. It is not a user message: nothing is added
@@ -902,7 +909,12 @@ function deliverCardText(
 async function answerQuestionCard(
   store: ComposerStore,
   sessionRef: SessionRef,
-  answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
+  answer: {
+    readonly requestId: string;
+    readonly option?: string;
+    readonly text?: string;
+    readonly untilOutcome?: boolean;
+  },
 ): Promise<DesktopAppState> {
   await store.initialize();
   const { requestId, option } = answer;
@@ -924,6 +936,7 @@ async function answerQuestionCard(
         : { requestId, confirmed: true };
 
   if (pick) {
+    if (!text && answer.untilOutcome) return store.answerQuickQuestion(sessionRef, pick);
     if (!text) return store.respondToHostUiRequest(sessionRef, pick);
     if (dialog.kind === "select" && dialog.takesNote === true) {
       return store.respondToHostUiRequest(sessionRef, { ...pick, note: text });

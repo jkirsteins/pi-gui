@@ -154,7 +154,7 @@
   white-space: nowrap;
 }
 
-.session-row:has(.action-indicator--labelled) {
+.session-row:has(> .session-row__trailing .action-indicator--labelled) {
   grid-template-columns: var(--thread-disclosure-width) minmax(40px, 1fr) minmax(0, auto);
 }
 

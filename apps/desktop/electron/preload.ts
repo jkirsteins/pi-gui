@@ -585,7 +585,12 @@ contextBridge.exposeInMainWorld("piApp", {
   answerQuestionCard: (
     workspaceId: string,
     sessionId: string,
-    answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
+    answer: {
+      readonly requestId: string;
+      readonly option?: string;
+      readonly text?: string;
+      readonly untilOutcome?: boolean;
+    },
   ) =>
     ipcRenderer.invoke(
       desktopIpc.answerQuestionCard,

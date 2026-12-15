@@ -47,6 +47,15 @@ export function quickAnswerDialog(dialogs: Dialogs): QuickAnswerDialog | undefin
     : undefined;
 }
 
+/** The sender's progress text for an option; only the map's own entries count. */
+export function quickAnswerProgressText(
+  dialog: QuickAnswerDialog,
+  option: string,
+): string | undefined {
+  const progress = dialog.quickAnswerProgress;
+  return progress && Object.hasOwn(progress, option) ? progress[option] : undefined;
+}
+
 export function pendingModalDialog(dialogs: Dialogs): SessionExtensionDialogRecord | undefined {
   return dialogs?.find((dialog) => !isQuestionDialog(dialog));
 }

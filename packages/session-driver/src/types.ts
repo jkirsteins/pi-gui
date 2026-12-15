@@ -402,6 +402,8 @@ export type HostUiRequest =
       readonly quickAnswer?: boolean;
       /** The sender takes the text typed with the answer (`onNote`). */
       readonly takesNote?: boolean;
+      /** Progress text per option, shown in the sidebar row until that answer's outcome lands. */
+      readonly quickAnswerProgress?: Readonly<Record<string, string>>;
       /** The lifecycle's ask_user question. */
       readonly askUser?: boolean;
       readonly timeoutMs?: number;

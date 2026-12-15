@@ -164,6 +164,24 @@ import {
 
 type RuntimeModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 
+function quickAnswerProgressOf(
+  opts: unknown,
+): { readonly quickAnswerProgress: Readonly<Record<string, string>> } | Record<string, never> {
+  const { quickAnswer, quickAnswerProgress } = (opts ?? {}) as {
+    readonly quickAnswer?: unknown;
+    readonly quickAnswerProgress?: unknown;
+  };
+  if (
+    quickAnswer !== true ||
+    typeof quickAnswerProgress !== "object" ||
+    quickAnswerProgress === null ||
+    !Object.values(quickAnswerProgress).every((value) => typeof value === "string")
+  ) {
+    return {};
+  }
+  return { quickAnswerProgress: quickAnswerProgress as Readonly<Record<string, string>> };
+}
+
 function requireModel(modelRuntime: ModelRuntime, provider: string, modelId: string): RuntimeModel {
   const model = modelRuntime.getModel(provider, modelId);
   if (!model) {
@@ -3039,6 +3057,7 @@ export class SessionSupervisor {
             ...((opts as { readonly quickAnswer?: unknown } | undefined)?.quickAnswer === true
               ? { quickAnswer: true }
               : {}),
+            ...quickAnswerProgressOf(opts),
             ...((opts as { askUser?: unknown } | undefined)?.askUser === true
               ? { askUser: true }
               : {}),

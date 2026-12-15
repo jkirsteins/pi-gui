@@ -1052,7 +1052,13 @@ export interface PiDesktopApi {
   answerQuestionCard(
     workspaceId: string,
     sessionId: string,
-    answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
+    answer: {
+      readonly requestId: string;
+      readonly option?: string;
+      readonly text?: string;
+      /** The sidebar's quick answer: return only when the answer's outcome has landed. */
+      readonly untilOutcome?: boolean;
+    },
   ): Promise<DesktopAppState>;
   setNotificationPreferences(
     preferences: Partial<NotificationPreferences>,
