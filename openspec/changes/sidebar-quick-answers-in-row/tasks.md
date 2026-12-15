@@ -154,3 +154,53 @@ No scenario text and no `Verified by` command changes in this round. E2E command
 - [ ] RF2.2 Commit RF2.1 with this `tasks.md` edit and the `design.md` Review bar bullet, push, then run every test in `sidebar-quick-answers.spec.ts`, `openspec validate sidebar-quick-answers-in-row --strict` and `pnpm check`, and verify all pass.
 
 No finding was refuted.
+
+## Review fix round 3
+
+No scenario text and no `Verified by` command changes in this round. E2E commands use the core/background env of the scenarios' `Verified by` lines.
+
+- [ ] RF3.1 (rule 3: the Review bar, as updated in round 2, covers transparent progress text. The alpha parser in `progressTextShown` reads only `rgb()`/`rgba()` and defaults to 1, so `color: color-mix(in srgb, var(--text-strong) 0%, transparent)`, which Chromium reports as `color(srgb 0 0 0 / 0)`, counted as shown and the Keep open test passed; `/tmp/pi-review-147.qP712w/rf2-color-mix-transparent.log` and `rf2-color-mix-computed.log`.) In `apps/desktop/tests/core/sidebar-quick-answers.spec.ts`, function `progressTextShown`: stop parsing colour strings. Let the browser resolve the colour by painting it on a 1x1 canvas and reading the pixel's alpha, and multiply by the opacity of the label and all its ancestors.
+  - Replace everything from `const alpha = (color: string) => {` through the closing `}` of the `if (alpha(style.color) === 0 || alpha(style.webkitTextFillColor) === 0) { return "transparent text"; }` block with exactly:
+    ```ts
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      // A colour the canvas cannot read keeps the transparent value, so it fails instead of passing.
+      const alphaOf = (color: string) => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = "rgba(0, 0, 0, 0)";
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        return context.getImageData(0, 0, 1, 1).data[3]! / 255;
+      };
+      const style = getComputedStyle(label);
+      let opacity = 1;
+      for (let el: Element | null = label; el; el = el.parentElement) {
+        opacity *= Number(getComputedStyle(el).opacity);
+      }
+      if (Math.min(alphaOf(style.color), alphaOf(style.webkitTextFillColor)) * opacity < 0.1) {
+        return "transparent text";
+      }
+    ```
+    Leave the rest of the function, `expectProgress` and `recordRowStates` as they are (the recorder installs the same function, so it gets the fix too).
+  - Why this closes the class: the canvas accepts every colour form Chromium reports as a computed value, so no string format is parsed in the test. The threshold 0.1 also catches text that is nearly transparent (a low colour alpha or a low opacity on the label or an ancestor), which `checkVisibility({ opacityProperty: true })` misses because it only checks opacity 0.
+  - Prove it. For each mutation, in a scratch edit append `.session-row__quick-answer .action-indicator__label { <declaration> !important; }` to the end of `apps/desktop/src/styles/sidebar.css`, run the e2e command of "keep open from the sidebar shows its answer until the card closes", and revert. Each of these must exit 1 with `Received: "transparent text"`:
+    1. `color: color-mix(in srgb, var(--text-strong) 0%, transparent)` (the reviewer's mutation)
+    2. `-webkit-text-fill-color: color-mix(in srgb, var(--text-strong) 0%, transparent)`
+    3. `color: oklch(70% 0.1 200 / 0)`
+    4. `-webkit-text-fill-color: oklch(70% 0.1 200 / 0)`
+    5. `color: lab(50% 20 30 / 0)`
+    6. `color: hwb(120 10% 10% / 0)`
+    7. `color: color(display-p3 1 0 0 / 0)`
+    8. `color: rgba(255, 0, 0, 0.02)` (nearly transparent)
+    9. `opacity: 0.02` (nearly transparent through opacity)
+    These two must exit 0, because a correct label in another colour form is still shown:
+    10. `color: oklch(70% 0.1 200)`
+    11. `color: color-mix(in srgb, var(--text-strong) 60%, transparent)` (alpha 0.6)
+    After reverting every scratch edit, run the e2e commands of the merge, archive, keep open and failed-archive tests: all exit 0. Also re-run round 2's mutation 8 (`color: transparent`) and mutation 3 (`opacity: 0`) once each: both still exit 1.
+  - Spike evidence (throwaway clone `/tmp/spike-351` at `dbc042f2`, real Electron, the label held at "Answering..."): Chromium reported the computed colours as `color(srgb 0 0 0 / 0)`, `oklch(0.7 0.1 200 / 0)`, `lab(50 20 30 / 0)`, `lch(50 30 40 / 0)`, `oklab(0.6 0.1 0.1 / 0)`, `rgba(26, 230, 26, 0)` (for hwb), `color(display-p3 1 0 0 / 0)` and `rgba(0, 0, 0, 0)`. The canvas read alpha 0 for each, 0.02 for `rgba(255, 0, 0, 0.02)`, 0.6 for the 60% mix, 1 for opaque oklch and display-p3, and 0 for an unreadable string. With the replaced block, the function returned "transparent text" for every transparent and nearly transparent case (on `color` and on `-webkit-text-fill-color`), and "shown" for the real label and the opaque and 60% cases. The merge, archive, keep open and failed-archive tests passed with it (5 passed with the spike test). With mutation 1 built into `sidebar.css`, the Keep open command exited 1 with `Expected: "shown"`, `Received: "transparent text"`.
+
+- [ ] RF3.2 Commit RF3.1 with this `tasks.md` edit, push, then run every test in `sidebar-quick-answers.spec.ts`, `openspec validate sidebar-quick-answers-in-row --strict` and `pnpm check`, and verify all pass.
+
+No finding was refuted.

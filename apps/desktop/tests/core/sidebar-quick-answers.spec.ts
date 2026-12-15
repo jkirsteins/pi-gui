@@ -250,13 +250,24 @@ async function readRowStates(window: Page): Promise<string[]> {
 // Runs in the page: "shown", or the first reason the label's text cannot be seen.
 function progressTextShown(label: Element): string {
   if (!label.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return "hidden";
-  const alpha = (color: string) => {
-    const match = /rgba?\(([^)]+)\)/.exec(color);
-    const parts = match ? match[1]!.split(/[\s,/]+/).filter(Boolean) : [];
-    return parts.length > 3 ? Number.parseFloat(parts[3]!) : 1;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  // A colour the canvas cannot read keeps the transparent value, so it fails instead of passing.
+  const alphaOf = (color: string) => {
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = "rgba(0, 0, 0, 0)";
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    return context.getImageData(0, 0, 1, 1).data[3]! / 255;
   };
   const style = getComputedStyle(label);
-  if (alpha(style.color) === 0 || alpha(style.webkitTextFillColor) === 0) {
+  let opacity = 1;
+  for (let el: Element | null = label; el; el = el.parentElement) {
+    opacity *= Number(getComputedStyle(el).opacity);
+  }
+  if (Math.min(alphaOf(style.color), alphaOf(style.webkitTextFillColor)) * opacity < 0.1) {
     return "transparent text";
   }
   const range = document.createRange();
