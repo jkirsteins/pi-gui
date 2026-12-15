@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T11:43:56Z'
-updated_date: '2026-12-14T22:53:38Z'
+updated_date: '2026-12-15T07:48:10Z'
 labels:
   - desktop
   - ux
@@ -54,4 +54,6 @@ Fits with: TASK-204.11 (progress text next to the action spinner on thread rows;
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: sidebar-quick-answers-in-row. Decided 2026-12-14: after Merge, the row shows 'Merging...' until the lead's turn after the merge-approved message ends; then it settles (Merged badge) or returns to normal if the lead did not merge.
+
+2026-12-15: PR #147 passed review, but jk had changed the cards underneath (archive card removed, merge card now Merge and archive / Merge, keep open / Not yet, new answerQuestionCard IPC). The user chose to redesign the change against current jk; the task went back to design.
 <!-- SECTION:NOTES:END -->

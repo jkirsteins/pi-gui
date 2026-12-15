@@ -55,6 +55,7 @@ async function thread(cwd: string, role: string, sessionId: string) {
   const ctx = {
     cwd,
     hasUI: false,
+    ui: { select: async () => "Done, keep open" },
     sessionManager: { getEntries: () => entries, getSessionId: () => sessionId },
   };
   lifecycle(fakePi as never);

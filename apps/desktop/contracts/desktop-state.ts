@@ -80,6 +80,7 @@ export interface TurnSlotSettings {
   readonly pauseAbove: number;
   readonly resumeBelow: number;
   readonly resumeAfterSeconds: number;
+  readonly loadFloor: number;
 }
 
 export const DEFAULT_TURN_SLOT_SETTINGS: TurnSlotSettings = {
@@ -89,6 +90,7 @@ export const DEFAULT_TURN_SLOT_SETTINGS: TurnSlotSettings = {
   pauseAbove: 2.0,
   resumeBelow: 1.5,
   resumeAfterSeconds: 60,
+  loadFloor: 1,
 };
 
 /** Returns the reason the settings cannot be saved, or undefined when they are valid. */
@@ -111,6 +113,9 @@ export function validateTurnSlotSettings(value: TurnSlotSettings): string | unde
     value.resumeAfterSeconds > 3600
   ) {
     return "Resume after must be a whole number of seconds from 0 to 3600";
+  }
+  if (!Number.isInteger(value.loadFloor) || value.loadFloor < 1 || value.loadFloor > 50) {
+    return "Always allow at least must be a whole number from 1 to 50";
   }
   return undefined;
 }
@@ -143,6 +148,8 @@ export interface QueuedComposerMessage {
   readonly attachments: readonly ComposerAttachment[];
   /** Set when another thread sent this message; the queue shows it as a thread message. */
   readonly threadMessage?: ThreadMessageDetails;
+  /** The user's own card text: never a shell command or an extension command. */
+  readonly literal?: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

@@ -12,6 +12,7 @@ import {
   seedNamedTextSessionFixture,
   selectSession,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
 
@@ -217,7 +218,7 @@ test("a waiting child marks its parent as waiting", async () => {
     });
     const card = scene.window.locator("[data-question-card]");
     await expect(card).toContainText("Which way should this go?");
-    await card.getByRole("button", { name: "Lazy picker", exact: true }).click();
+    await answerCard(scene.window, "Lazy picker", undefined, card);
     await expect(card).toHaveCount(0);
     await expect(parent).not.toHaveAttribute("data-sidebar-indicator", "waiting");
   } finally {

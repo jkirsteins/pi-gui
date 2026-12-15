@@ -256,6 +256,9 @@ export const en = {
   "settings.turns.resumeAfter.title": "Resume after",
   "settings.turns.resumeAfter.description":
     "Seconds the load must stay low before held starts resume.",
+  "settings.turns.loadFloor.title": "Always allow at least",
+  "settings.turns.loadFloor.description":
+    "While the machine is busy, paused turns still start until this many turns run. The turn limit still applies.",
   "turnSlots.waitingForSlot": "Waiting for a free slot",
   "turnSlots.pausedHighLoad": "Paused - high load",
   "turnSlots.childWaitingForSlot": "A child thread is waiting for a free slot",

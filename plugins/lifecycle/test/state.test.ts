@@ -192,10 +192,21 @@ test("a state file can carry the fingerprint of the approved spec", () => {
   assert.equal(readState(dir)?.approvedSpec, "abc123");
 });
 
-test("a task kept open after the archive offer is remembered in the state", () => {
+test("a recorded merge approval is saved and read back, and a malformed one is dropped", () => {
   const dir = repo();
-  writeState(dir, { stage: "done", taskName: "bump pi", archiveOffer: "kept" });
-  assert.deepEqual(readState(dir), { stage: "done", taskName: "bump pi", archiveOffer: "kept" });
+  writeState(dir, { stage: "monitor", taskName: "ship", mergeApproval: { pr: 21, archive: true } });
+  assert.deepEqual(readState(dir), {
+    stage: "monitor",
+    taskName: "ship",
+    mergeApproval: { pr: 21, archive: true },
+  });
+  for (const bad of [{ pr: 0, archive: true }, { pr: 1.5, archive: false }, { pr: 3 }]) {
+    writeFileSync(
+      join(dir, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
+      JSON.stringify({ stage: "monitor", mergeApproval: bad }),
+    );
+    assert.deepEqual(readState(dir), { stage: "monitor" });
+  }
 });
 
 test("the ending reason is saved and read back", () => {

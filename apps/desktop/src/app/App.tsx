@@ -851,6 +851,7 @@ export default function App() {
   const extensionDialogs = {
     cards: threadCardList,
     onRespond: appActions.respondToDialog,
+    onSend: appActions.answerCard,
     canReply:
       selectedSession?.status === "running" &&
       firstQuestionCard?.owner.workspaceId === selectedWorkspace?.id &&

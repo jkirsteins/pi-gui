@@ -65,6 +65,15 @@ function prState(stdout: string): string {
   }
 }
 
+function prNumber(stdout: string): number | undefined {
+  try {
+    const number = (JSON.parse(stdout) as { number?: unknown }).number;
+    return Number.isInteger(number) && (number as number) > 0 ? (number as number) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Above this many scenarios, design.md needs a ## Size section. */
 export const SIZE_NOTE_THRESHOLD = 12;
 
@@ -297,16 +306,22 @@ export function reviewClear(root: string): GateResult {
   return result(open.map((line) => `Open blocking finding: ${line.replace(unchecked, "")}`));
 }
 
-export async function merged(root: string, exec: Exec): Promise<GateResult> {
-  const pr = await exec("gh", ["pr", "view", "--json", "state"], { cwd: root });
+export type MergedResult = GateResult & { number?: number };
+
+export async function merged(root: string, exec: Exec): Promise<MergedResult> {
+  const pr = await exec("gh", ["pr", "view", "--json", "state,number"], { cwd: root });
   const state = prState(pr.stdout);
-  return result(
-    state === "MERGED"
-      ? []
-      : [
-          `The pull request is not merged (state: ${state || "unknown"}). It is merged by the user, or by the lead when the user says so.`,
-        ],
-  );
+  const number = prNumber(pr.stdout);
+  return {
+    ...result(
+      state === "MERGED"
+        ? []
+        : [
+            `The pull request is not merged (state: ${state || "unknown"}). It is merged by the user, or by the lead when the user says so.`,
+          ],
+    ),
+    ...(number !== undefined ? { number } : {}),
+  };
 }
 
 /** A task may be closed without merging when its pull request is closed or the branch never had one. */

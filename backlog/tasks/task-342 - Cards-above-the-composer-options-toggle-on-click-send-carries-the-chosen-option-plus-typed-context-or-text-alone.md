@@ -3,10 +3,10 @@ id: TASK-342
 title: >-
   Cards above the composer: options toggle on click, send carries the chosen
   option plus typed context, or text alone
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T11:07:20Z'
-updated_date: '2026-12-14T12:48:43Z'
+updated_date: '2026-12-15T07:30:33Z'
 labels:
   - desktop
   - ux
@@ -61,3 +61,9 @@ OpenSpec change: cards-toggle-options-and-approved-done (Spec task, pi-gui lead 
 
 Scope widened by the user in the same task: moving a lifecycle task to Done always needs the user's approval on a card; the lead's set_stage done is only a proposal. Flow approved by the user: at most one card per task end. Merge card options 'Merge and archive' / 'Merge, keep open' / 'Not yet' approve Done for that PR and record the archive choice, so no second card after a successful merge. Typed 'merge' or a PR merged outside pi-gui -> one Done card ('Done and archive' / 'Done, keep open'). Completed and closed endings -> one card with the same two options. Changing a finished task's ending -> one card. Epic subtasks: auto-merge under the epic plan's standing approval also counts as Done approval; completed or closed subtasks get a card with only 'Mark done'. The separate 'Task done. Archive this thread?' card is folded into these cards. Cards use a checkbox mark, at most one ticked.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #140: https://github.com/jkirsteins/pi-gui/pull/140
+<!-- SECTION:FINAL_SUMMARY:END -->
