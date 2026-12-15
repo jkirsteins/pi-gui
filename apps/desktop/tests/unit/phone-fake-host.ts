@@ -117,6 +117,10 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
       current = next;
       for (const listener of [...stateListeners]) listener(next);
     },
+    /** Changes the state without telling a state listener, like an extension UI update does. */
+    replaceState(next: DesktopAppState) {
+      current = next;
+    },
     emitUi(update: SessionExtensionUiUpdate) {
       for (const listener of [...uiListeners]) listener(update);
     },

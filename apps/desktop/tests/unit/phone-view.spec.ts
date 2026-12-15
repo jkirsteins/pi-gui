@@ -8,7 +8,17 @@ import { fakeClock, fakeHost, session, stateOf } from "./phone-fake-host";
 const idle = (title: string, id: string, hour: number) =>
   session(id, title, { updatedAt: `2026-09-21T${String(hour).padStart(2, "0")}:00:00.000Z` });
 
-test("every subscribe gets a snapshot and changes are numbered and batched", () => {
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+const userRow = (text: string) =>
+  ({
+    kind: "message",
+    id: text,
+    role: "user",
+    text,
+    createdAt: "2026-09-21T12:00:00.000Z",
+  }) as unknown as TranscriptMessage;
+
+test("every subscribe gets a snapshot and changes are numbered and batched", async () => {
   const time = fakeClock();
   const sessions = [idle("A", "a", 13), idle("B", "b", 12), idle("C", "c", 11)];
   const fake = fakeHost(stateOf(sessions, { revision: 1 }), time.at);
@@ -78,7 +88,7 @@ test("every subscribe gets a snapshot and changes are numbered and batched", () 
     ],
   };
   const asking = stateOf(archived, { revision: 6, sessionExtensionUiBySession: { "ws:b": ui } });
-  fake.setState(asking);
+  fake.replaceState(asking);
   fake.emitUi({ sessionKey: "ws:b", revision: 6, ui });
   expect(fake.sent).toHaveLength(4);
   expect(fake.sent[3]).toEqual({
@@ -106,18 +116,25 @@ test("every subscribe gets a snapshot and changes are numbered and batched", () 
     ["ws:a", "A"],
     ["ws:b", "B two"],
   ]);
+
+  fake.transcripts.set("ws:a", [userRow("a one")]);
+  time.advanceTo(410);
+  view.receive(subscribe);
+  time.advanceTo(420);
+  view.receive({ type: "subscribe", content: { thread: "ws:a" } });
+  await flush();
+  time.advanceTo(449);
+  await flush();
+  expect(fake.sent).toHaveLength(5);
+  time.advanceTo(450);
+  await flush();
+  expect(fake.sent).toHaveLength(6);
+  const shared = fake.sent[5]!.message;
+  if (shared.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(shared.content.seq).toBe(6);
+  expect(shared.content.transcript?.thread).toBe("ws:a");
   view.dispose();
 });
-
-const flush = () => new Promise((resolve) => setImmediate(resolve));
-const userRow = (text: string) =>
-  ({
-    kind: "message",
-    id: text,
-    role: "user",
-    text,
-    createdAt: "2026-09-21T12:00:00.000Z",
-  }) as unknown as TranscriptMessage;
 
 test("slow, failed and returning transcript reads never leave the phone with a wrong transcript", async () => {
   const time = fakeClock();
