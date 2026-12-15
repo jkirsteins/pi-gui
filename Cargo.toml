@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/pi-remote-core",
+    "crates/pi-remote-node",
     "crates/pi-remote-protocol",
     "spikes/remote-foundation/crux-ios/core",
     "spikes/remote-foundation/napi-electron/addon",
