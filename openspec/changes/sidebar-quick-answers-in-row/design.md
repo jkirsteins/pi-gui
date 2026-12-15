@@ -79,7 +79,7 @@ Already built on the branch; it changes only the call.
 ### 7. Test hooks and test lead
 
 - Keep the branch's hooks: `holdTaskArchive()`, `releaseTaskArchive(failWith?)` and `failNextRuntimeAnswer(message)` (with `AppStore.failNextRuntimeAnswerForTest`). Add `taskArchiveHeld()`: true while an archive request waits at the hold. Tests poll it instead of guessing that the request arrived.
-- In `sidebar-quick-answers.spec.ts`, the scripted provider answers the merge approval, once the release file exists, with a `set_stage` tool call `{ stage: "done", summary: "Merged PR #21." }`. It first writes the file `<userDataDir>/release.merged`. The fake `gh` prints the PR with `state: "MERGED"` while that file exists. After the tool result the provider replies with text. So the real plugin runs the real done approval and, for "Merge and archive", asks for the real archive (spike 1).
+- In `sidebar-quick-answers.spec.ts`, the scripted provider answers the merge approval, once the release file exists, with a `set_stage` tool call `{ stage: "done", summary: "Merged PR #21." }`. It first writes the file `<userDataDir>/release.merged`. The fake `gh` prints the PR with `state: "MERGED"` while that file exists. After the tool result the provider replies with text, but only once the file `<userDataDir>/release.final` exists, so a test can check the row while the lead is still running after `set_stage` (review fix round 1, redesign). So the real plugin runs the real done approval and, for "Merge and archive", asks for the real archive (spike 1).
 
 ## Spikes
 

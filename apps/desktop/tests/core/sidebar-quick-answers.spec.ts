@@ -27,11 +27,13 @@ import {
 
 const run = promisify(execFile);
 const MERGE_QUESTION = "PR #21 is ready. Merge it?";
+const MERGE_OPTIONS = ["Merge and archive", "Merge, keep open", "Not yet"];
 const APPROVAL = "The user approved merging PR #21 from the merge card. Merge it now.";
 
 // Only model streaming is scripted; the app's built-in lifecycle plugin runs in the thread. Each
 // call logs the last message the model received. The reply to the merge approval waits until the
-// release file exists, then writes the merged file and calls set_stage done.
+// release file exists, then writes the merged file and calls set_stage done. The reply after the
+// set_stage result waits until the `.final` release file exists.
 const providerSource = (logPath: string, releasePath: string, mergedPath: string) => String.raw`
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
@@ -95,6 +97,10 @@ export default function scriptedProvider(pi) {
         };
         const wait = () => (existsSync(${JSON.stringify(releasePath)}) ? callTool() : setTimeout(wait, 50));
         wait();
+      } else if (last?.role === "toolResult" && last.toolName === "set_stage") {
+        // The lead's last reply of the merge turn waits too, so the test sees the lead still running.
+        const waitFinal = () => (existsSync(${JSON.stringify(releasePath)} + ".final") ? finish() : setTimeout(waitFinal, 50));
+        waitFinal();
       } else {
         finish();
       }
@@ -182,6 +188,7 @@ async function launchLead(stage: "monitor", options: { quickAnswers: boolean }) 
   const readTaskState = async () =>
     JSON.parse(await readFile(stateFile, "utf8")) as Record<string, unknown>;
   const releaseReply = () => writeFile(releasePath, "");
+  const releaseFinalReply = () => writeFile(`${releasePath}.final`, "");
   return {
     harness,
     window,
@@ -193,6 +200,7 @@ async function launchLead(stage: "monitor", options: { quickAnswers: boolean }) 
     readTaskState,
     modelInputs,
     releaseReply,
+    releaseFinalReply,
   };
 }
 
@@ -436,6 +444,23 @@ test("the quick answer is part of the thread row", async () => {
   }
 });
 
+async function statusOf(window: Page, sessionId: string): Promise<string | undefined> {
+  const state = await getDesktopState(window);
+  return state.workspaces
+    .flatMap((workspace) => workspace.sessions)
+    .find((session) => session.id === sessionId)?.status;
+}
+
+// The lead has called set_stage done and its last reply of the turn is held: it still runs.
+async function expectLeadTurnHeldAfterDone(
+  window: Page,
+  sessionId: string,
+  modelInputs: () => Promise<{ role?: string }[]>,
+) {
+  await expect.poll(async () => (await modelInputs()).at(-1)?.role).toBe("toolResult");
+  expect(await statusOf(window, sessionId)).toBe("running");
+}
+
 async function expectHeldAnswer(group: Locator, chosen: string, name: string, progress: string) {
   await expect(group).toHaveAccessibleName(name);
   await expect(group).toHaveAttribute("aria-busy", "true");
@@ -443,14 +468,26 @@ async function expectHeldAnswer(group: Locator, chosen: string, name: string, pr
     "aria-pressed",
     "true",
   );
-  for (const button of await group.getByRole("button").all()) await expect(button).toBeDisabled();
+  await expect(group.getByRole("button")).toHaveText(MERGE_OPTIONS);
+  for (const option of MERGE_OPTIONS) {
+    await expect(group.getByRole("button", { name: option, exact: true })).toBeDisabled();
+  }
   await expectProgress(group, progress);
 }
 
 test("merge from the sidebar sends merge-approved and closes the card", async () => {
   test.setTimeout(120_000);
-  const { harness, window, lead, row, groupInRow, readTaskState, modelInputs, releaseReply } =
-    await launchLead("monitor", { quickAnswers: true });
+  const {
+    harness,
+    window,
+    lead,
+    row,
+    groupInRow,
+    readTaskState,
+    modelInputs,
+    releaseReply,
+    releaseFinalReply,
+  } = await launchLead("monitor", { quickAnswers: true });
   try {
     await openNewThread(window);
     await expect(groupInRow).toBeVisible();
@@ -471,6 +508,15 @@ test("merge from the sidebar sends merge-approved and closes the card", async ()
     await releaseReply();
     await expect.poll(async () => (await readTaskState()).stage).toBe("done");
     await expect(row.locator(".session-row__stage")).toHaveText("Merged");
+    await expectLeadTurnHeldAfterDone(window, lead.sessionId, modelInputs);
+    await expectHeldAnswer(
+      groupInRow,
+      "Merge, keep open",
+      `${MERGE_QUESTION} Merging...`,
+      "Merging...",
+    );
+    await releaseFinalReply();
+    await expect.poll(() => statusOf(window, lead.sessionId)).not.toBe("running");
     await expect(groupInRow).toHaveCount(0);
     await expect(row).not.toContainText("Merging...");
     expectOneStep(await readRowStates(window), "Merging...", "Merged|||");
@@ -489,8 +535,17 @@ test("merge from the sidebar sends merge-approved and closes the card", async ()
 
 test("merge and archive from the sidebar shows progress until the row leaves the list", async () => {
   test.setTimeout(120_000);
-  const { harness, window, lead, row, groupInRow, readTaskState, modelInputs, releaseReply } =
-    await launchLead("monitor", { quickAnswers: true });
+  const {
+    harness,
+    window,
+    lead,
+    row,
+    groupInRow,
+    readTaskState,
+    modelInputs,
+    releaseReply,
+    releaseFinalReply,
+  } = await launchLead("monitor", { quickAnswers: true });
   try {
     await openNewThread(window);
     await expect(groupInRow).toBeVisible();
@@ -506,6 +561,10 @@ test("merge and archive from the sidebar shows progress until the row leaves the
 
     await recordRowStates(window, lead.sessionId);
     await releaseReply();
+    await expect.poll(async () => (await readTaskState()).stage).toBe("done");
+    await expectLeadTurnHeldAfterDone(window, lead.sessionId, modelInputs);
+    await expectHeldAnswer(groupInRow, "Merge and archive", heldName, "Merging and archiving...");
+    await releaseFinalReply();
     await expect.poll(() => taskArchiveHeld(harness)).toBe(true);
     await expect
       .poll(async () => {
@@ -638,9 +697,8 @@ test("a runtime failure of a sidebar answer keeps the card and asks again", asyn
 
 test("a failed archive after merge and archive shows the failure in the row", async () => {
   test.setTimeout(120_000);
-  const { harness, window, lead, row, groupInRow, releaseReply } = await launchLead("monitor", {
-    quickAnswers: true,
-  });
+  const { harness, window, lead, row, groupInRow, releaseReply, releaseFinalReply } =
+    await launchLead("monitor", { quickAnswers: true });
   try {
     await openNewThread(window);
     await expect(groupInRow).toBeVisible();
@@ -648,6 +706,7 @@ test("a failed archive after merge and archive shows the failure in the row", as
     await groupInRow.getByRole("button", { name: "Merge and archive", exact: true }).click();
     await expect.poll(() => pendingDialogCount(window)).toBe(0);
     await releaseReply();
+    await releaseFinalReply();
     await expect.poll(() => taskArchiveHeld(harness)).toBe(true);
     await expectProgress(groupInRow, "Merging and archiving...");
 
