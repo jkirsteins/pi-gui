@@ -150,22 +150,25 @@ test("a window whose renderer crashed gets a full push after it loads again", as
     const threadB = await threadContext(window, "Thread B");
     await waitForQuietStatePushes(harness).catch(() => undefined);
     await installStatePushLog(harness);
+    await clearStatePushLog(harness);
 
     await harness.electronApp.evaluate(({ BrowserWindow }) => {
-      BrowserWindow.getAllWindows()[0]!.webContents.forcefullyCrashRenderer();
+      const g = globalThis as unknown as { __piRendererGone?: boolean };
+      g.__piRendererGone = false;
+      const contents = BrowserWindow.getAllWindows()[0]!.webContents;
+      contents.once("render-process-gone", () => {
+        g.__piRendererGone = true;
+      });
+      contents.forcefullyCrashRenderer();
     });
     await expect
       .poll(() =>
-        harness.electronApp.evaluate(({ BrowserWindow }) =>
-          BrowserWindow.getAllWindows()[0]!.webContents.isCrashed(),
+        harness.electronApp.evaluate(
+          () => (globalThis as unknown as { __piRendererGone?: boolean }).__piRendererGone,
         ),
       )
       .toBe(true);
-    await emitTestSessionEvent(harness, threadUpdate(threadB, { title: "Renamed while crashed" }));
-    await clearStatePushLog(harness);
-    await harness.electronApp.evaluate(({ BrowserWindow }) => {
-      BrowserWindow.getAllWindows()[0]!.webContents.reload();
-    });
+    await emitTestSessionEvent(harness, threadUpdate(threadB, { title: "Renamed after the crash" }));
 
     // The crashed page object is dead, so read the reloaded page from main.
     await expect
@@ -180,7 +183,7 @@ test("a window whose renderer crashed gets a full push after it loads again", as
           ),
         { timeout: 30_000 },
       )
-      .toContain("Renamed while crashed");
+      .toContain("Renamed after the crash");
     const log = await readStatePushLog(harness);
     expect(log.length).toBeGreaterThan(0);
     expect(log[0]!.kind).toBe("full");

@@ -1,4 +1,5 @@
 import { BrowserWindow, type WebContents } from "electron";
+import { isCrashPageUrl } from "./renderer-crash-recovery";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type {
   AppView,
@@ -669,7 +670,7 @@ export class WindowOwner {
       this.schedulers.get(webContentsId)?.reset();
     });
     window.webContents.on("did-finish-load", () => {
-      if (!recovering) {
+      if (!recovering || isCrashPageUrl(window.webContents.getURL())) {
         return;
       }
       recovering = false;
