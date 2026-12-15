@@ -26,7 +26,7 @@ interface WorkbenchEntry {
 interface UseWorkbenchOptions {
   readonly api: PiDesktopApi | undefined;
   readonly target: SessionRef | null;
-  readonly workflowThread: boolean;
+  readonly workflowKeys: ReadonlySet<string>;
 }
 
 let saveSequence = 0;
@@ -37,23 +37,20 @@ function targetKey(target: SessionRef): string {
 }
 
 /** Each window owns this map. Host templates are read once, never subscribed to as live state. */
-export function useWorkbench({ api, target, workflowThread }: UseWorkbenchOptions) {
+export function useWorkbench({ api, target, workflowKeys }: UseWorkbenchOptions) {
   const entries = useRef(new Map<string, WorkbenchEntry>());
   const pendingRestores = useRef(new Set<string>());
   const mounted = useRef(true);
   const [, setRevision] = useState(0);
-  const current = useRef({ api, target, workflowThread });
-  current.current = { api, target, workflowThread };
+  const current = useRef({ api, target, workflowKeys });
+  current.current = { api, target, workflowKeys };
 
   const effectiveView = useCallback(
-    (ref: SessionRef, entry: WorkbenchEntry, view: TaskWorkbenchTemplate) => {
-      const latest = current.current;
-      if (!latest.target || targetKey(latest.target) !== targetKey(ref)) return view;
-      return effectiveWorkbenchView(view, {
-        workflowThread: latest.workflowThread,
+    (ref: SessionRef, entry: WorkbenchEntry, view: TaskWorkbenchTemplate) =>
+      effectiveWorkbenchView(view, {
+        workflowThread: current.current.workflowKeys.has(`${ref.workspaceId}:${ref.sessionId}`),
         hasSavedLayout: entry.hasSavedLayout,
-      });
-    },
+      }),
     [],
   );
 
@@ -273,7 +270,12 @@ export function useWorkbench({ api, target, workflowThread }: UseWorkbenchOption
   const entry = target ? entries.current.get(targetKey(target)) : undefined;
   const view = effectiveWorkbenchView(
     entry?.view ?? initialWorkbenchView(target?.workspaceId ?? ""),
-    { workflowThread, hasSavedLayout: entry?.hasSavedLayout ?? false },
+    {
+      workflowThread: target
+        ? workflowKeys.has(`${target.workspaceId}:${target.sessionId}`)
+        : false,
+      hasSavedLayout: entry?.hasSavedLayout ?? false,
+    },
   );
   return {
     view,

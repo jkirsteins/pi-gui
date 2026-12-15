@@ -10,6 +10,7 @@ A workflow thread's main pane SHALL show no board. The side panel SHALL show the
 - **THEN** after selecting the row, no `workbench` element exists, `.canvas--thread` holds no `workflow-board`, and the height of `.timeline-pane--thread` is at least 90% of the height of `.canvas--thread`
 - **AND** after the toggle, the panel's tabs read "Workflow" and "Review", in this order, the Workflow tab has `aria-selected="true"`, and there is no button named "Close Workflow tab"
 - **AND** after the two toggles, the Review tab has `aria-selected="true"`
+- **AND** the workflow thread's saved layout, read with `getTaskWorkbenchTemplate`, has the selection `workflow` after the first toggle, the selection `changes` after the two toggles, and the selection `workflow` after the click on the Workflow tab
 - **AND** after the click on the Workflow tab, the panel holds the `workflow-board` with the heading "Workflow: TASK-1"; the rows read TASK-1.2 "Needs you", TASK-1.3 "Running" and TASK-1.4 "Waiting on TASK-1.3"; `workflow-designs` contains "A" and "Design A is ready." and a button "Approve 1 design"
 - **AND** every `span` child of `workflow-summary` is less than twice its computed font size high
 - **AND** in "Plain thread", the panel's only tab reads "Review", no `workbench-tab-workflow` exists, and `workbench-chooser` has no button named "Workflow"

@@ -200,3 +200,28 @@ test("a saved workflow tab is kept for workflow threads only and cannot be close
     selection: { kind: "tool", toolId: "workflow" },
   });
 });
+
+test("the workflow tab does not count toward the tool limit", () => {
+  const extension = (index: number): ToolRef => ({
+    kind: "extension",
+    extensionId: "ext",
+    viewId: `view-${index}`,
+  });
+  const full = decodeTaskWorkbenchTemplate({
+    ...initialWorkbenchView("checkout"),
+    tools: [{ kind: "changes" }, ...Array.from({ length: 31 }, (_, index) => extension(index))],
+  });
+  expect(full.tools).toHaveLength(32);
+  const epic = reduceWorkbench(
+    effectiveWorkbenchView(full, { workflowThread: true, hasSavedLayout: true }),
+    { type: "set-visibility", visibility: "visible" },
+  );
+  expect(epic.tools).toHaveLength(33);
+  expect(decodeTaskWorkbenchTemplate(epic).tools).toHaveLength(33);
+  expect(() =>
+    decodeTaskWorkbenchTemplate({ ...full, tools: [...full.tools, { kind: "files" }] }),
+  ).toThrow("Invalid workbench template: tools");
+  expect(applyWorkbenchActions(epic, [{ type: "open-tool", tool: extension(99) }]).error).toBe(
+    "Close a tool tab before opening another.",
+  );
+});

@@ -190,3 +190,12 @@ They do not prove: the look of the tab and the subtitle (icon, color, spacing), 
 - The spike did not prototype decision 4. The spike tab clicks showed that selecting the Workflow tab saves a layout, which is the path the default relies on.
 - The board's step toggles and fold state live in the mounted board. Switching to another tab and back resets them, as switching threads already does.
 - The board is now hidden while the panel is closed. Design approvals still reach the user as cards on the workflow thread, and the sidebar subtitle shows "needs you".
+
+## Review fix round 1
+
+The step-by-step tasks are in tasks.md, section "Review fix round 1". This section records the design changes.
+
+- Finding 1 (accepted, rule 1): `useWorkbench` knew whether a thread is a workflow thread only for the current target. A restore that finished after a thread switch then fell back to the plain default and saved Review. New design: `useWorkbench` takes `workflowKeys: ReadonlySet<string>` (keys `"<workspaceId>:<sessionId>"` of every workflow thread) instead of `workflowThread: boolean`, and decides per thread. The current-target guard in `effectiveView` goes away.
+- Finding 2 (accepted, rule 1): a saved layout may hold 32 tools. The derived Workflow tab made 33, and the decoder refused the save. New rule: the Workflow tab does not count toward `MAX_WORKBENCH_TOOLS`, in the decoder and in `actionLimitError`. A layout can hold at most one Workflow tab, because duplicate tools are already refused.
+- Finding 3 (accepted, rule 3): test fix only. The summary checks compare each summary item's full text.
+- Finding 4 (accepted, rule 3): the e2e scenario "The board shows in the Workflow tab, not above the transcript" now also checks the saved layout after each selection change. This is a contract change.

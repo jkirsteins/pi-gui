@@ -61,7 +61,7 @@ export function toolRefId(tool: ToolRef): string {
 export function decodeTaskWorkbenchTemplate(value: unknown): TaskWorkbenchTemplate {
   const root = record(value, ["visibility", "tools", "selection", "files", "changes"]);
   if (root.visibility !== "visible" && root.visibility !== "hidden") fail("visibility");
-  if (!Array.isArray(root.tools) || root.tools.length > MAX_WORKBENCH_TOOLS) fail("tools");
+  if (!Array.isArray(root.tools) || root.tools.length > MAX_WORKBENCH_TOOLS + 1) fail("tools");
   const retired = new Set<string>();
   const tools: ToolRef[] = root.tools.flatMap((value: unknown): ToolRef[] => {
     const tool = record(value, ["kind", "extensionId", "viewId"]);
@@ -85,6 +85,7 @@ export function decodeTaskWorkbenchTemplate(value: unknown): TaskWorkbenchTempla
   });
   const identities = new Set(tools.map(toolRefId));
   if (identities.size !== tools.length) fail("duplicate tool");
+  if (tools.filter((tool) => tool.kind !== "workflow").length > MAX_WORKBENCH_TOOLS) fail("tools");
   const selected = record(root.selection, ["kind", "toolId"]);
   let selection: ToolSelection;
   if (selected.kind === "chooser" && selected.toolId === undefined) {

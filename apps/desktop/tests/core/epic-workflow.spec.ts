@@ -1545,6 +1545,11 @@ async function setupProgress() {
   return { ...s, workflowRef };
 }
 
+const savedSelection = (w: Page, ref: SessionRef) =>
+  w
+    .evaluate((target) => window.piApp!.getTaskWorkbenchTemplate(target), ref)
+    .then((template) => template?.selection);
+
 const epicRow = (window: Page) =>
   window.locator(".session-row").filter({ hasText: "Epic workflow" }).first();
 
@@ -1565,13 +1570,22 @@ test("the board shows in the workflow tab, not above the transcript", async () =
     await expect(tabs).toHaveText(["Workflow", "Review"]);
     await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
     await expect(w.getByRole("button", { name: "Close Workflow tab" })).toHaveCount(0);
+    await expect
+      .poll(() => savedSelection(w, s.workflowRef))
+      .toEqual({ kind: "tool", toolId: "workflow" });
 
     await w.getByTestId("workbench-tab-changes").click();
     await w.getByTestId("toggle-side-panel").click();
     await w.getByTestId("toggle-side-panel").click();
     await expect(w.getByTestId("workbench-tab-changes")).toHaveAttribute("aria-selected", "true");
+    await expect
+      .poll(() => savedSelection(w, s.workflowRef))
+      .toEqual({ kind: "tool", toolId: "changes" });
 
     await w.getByTestId("workbench-tab-workflow").click();
+    await expect
+      .poll(() => savedSelection(w, s.workflowRef))
+      .toEqual({ kind: "tool", toolId: "workflow" });
     const board = w.getByTestId("workbench").getByTestId("workflow-board");
     await expect(board.getByRole("heading", { name: "Workflow: TASK-1" })).toBeVisible();
     await expect(row(w, "TASK-1.2").getByTestId("workflow-status")).toHaveText("Needs you");
@@ -1620,10 +1634,12 @@ test("the sidebar row shows workflow progress and updates live", async () => {
     await epicRow(w).click();
     await w.getByTestId("toggle-side-panel").click();
     const summary = w.getByTestId("workflow-summary");
-    await expect(summary).toContainText("1 of 4 done");
-    await expect(summary).toContainText("1 needs you");
-    await expect(summary).toContainText("1 running");
-    await expect(summary).not.toContainText("failed");
+    await expect(summary.locator(":scope > span")).toHaveText([
+      "1 of 4 done",
+      "1 needs you",
+      "1 running",
+      "2 of 2 slots in use",
+    ]);
 
     const progress = w.getByTestId("workflow-progress");
     const text = "1 of 4 merged - 1 needs you - 1 running";
@@ -1649,10 +1665,40 @@ test("the sidebar row shows workflow progress and updates live", async () => {
 
     await epicRow(w).click();
     await expect(w.getByTestId("workbench-tab-workflow")).toHaveAttribute("aria-selected", "true");
-    await expect(summary).toContainText("2 of 4 done");
-    await expect(summary).toContainText("1 needs you");
-    await expect(summary).toContainText("1 running");
-    await expect(summary).not.toContainText("failed");
+    await expect(summary.locator(":scope > span")).toHaveText([
+      "2 of 4 done",
+      "1 needs you",
+      "1 running",
+      "2 of 2 slots in use",
+    ]);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("first open keeps the Workflow tab after a thread switch during restore", async () => {
+  test.setTimeout(180_000);
+  const s = await setupProgress();
+  const w = s.window;
+  try {
+    expect(await savedSelection(w, s.workflowRef)).toBeUndefined();
+    await slowMainIpc(s.harness, { channels: [desktopIpc.getTaskWorkbenchTemplate], hold: true });
+    await slowMainIpc(s.harness, { channels: [desktopIpc.saveTaskWorkbenchTemplate] });
+    await w.reload();
+    await expect(w.locator(".chat-header__title")).toHaveText("Epic workflow");
+    await waitForMainIpcCalls(s.harness, desktopIpc.getTaskWorkbenchTemplate, 1);
+    await w.getByTestId("toggle-side-panel").click();
+    await expect(w.getByTestId("workbench-tab-workflow")).toHaveAttribute("aria-selected", "true");
+    await createNamedThread(w, "Plain thread");
+    await expect(w.locator(".chat-header__title")).toHaveText("Plain thread");
+    await releaseMainIpc(s.harness, desktopIpc.getTaskWorkbenchTemplate);
+    await waitForMainIpcCalls(s.harness, desktopIpc.saveTaskWorkbenchTemplate, 1);
+    await epicRow(w).click();
+    await expect(w.getByTestId("workbench-tab-workflow")).toHaveAttribute("aria-selected", "true");
+    await expect
+      .poll(() => savedSelection(w, s.workflowRef))
+      .toEqual({ kind: "tool", toolId: "workflow" });
   } finally {
     await s.harness.close();
     await s.server.close();

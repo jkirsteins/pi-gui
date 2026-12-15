@@ -95,7 +95,7 @@ function actionLimitError(view: TaskWorkbenchTemplate, action: WorkbenchAction):
   }
   if (
     action.type === "open-tool" &&
-    view.tools.length >= MAX_WORKBENCH_TOOLS &&
+    view.tools.filter((tool) => tool.kind !== "workflow").length >= MAX_WORKBENCH_TOOLS &&
     !view.tools.some((tool) => toolRefId(tool) === toolRefId(action.tool))
   ) {
     return "Close a tool tab before opening another.";

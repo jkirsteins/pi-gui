@@ -251,15 +251,14 @@ export default function App() {
     clearComposerDraftForSubmit,
   } = useComposerDraftSync({ api, snapshot, selectedSession: workbenchTarget });
   const extensionViews = useExtensionViews({ api, target: workbenchTarget });
-  const workflowThread = Boolean(
-    workbenchTarget &&
-    snapshot?.workflows.some(
-      (entry) =>
-        entry.workspaceId === workbenchTarget.workspaceId &&
-        entry.sessionId === workbenchTarget.sessionId,
-    ),
+  const workflowKeys = useMemo(
+    () =>
+      new Set(
+        (snapshot?.workflows ?? []).map((entry) => `${entry.workspaceId}:${entry.sessionId}`),
+      ),
+    [snapshot?.workflows],
   );
-  const workbench = useWorkbench({ api, target: workbenchTarget, workflowThread });
+  const workbench = useWorkbench({ api, target: workbenchTarget, workflowKeys });
   // Tracked while the panel is closed too, so a chord that opens it shows the hints.
   const sidePanelTabHintsVisible = useSidePanelTabHintsVisible(api?.platform ?? "linux");
   const workbenchTargetRef = useRef(workbenchTarget);
