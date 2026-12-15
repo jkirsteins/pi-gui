@@ -56,7 +56,7 @@ try {
 | 80,000  | 11.8 MB         | 68 ms            | 48 ms                            |
 | 200,000 | 29.8 MB         | 147 ms           | 136 ms                           |
 
-- The renderer received the same value. A thrown error still reached the renderer as `Error invoking remote method 'pi-gui:ping': Error: lag probe test error`.
+- The renderer received the same value. A thrown error still reached the renderer as `Error invoking remote method 'pi-gui:ping': Error: lag probe test error`. `pi-gui:ping` was the spike app's own channel; the app's ping channel is `app:ping`.
 - With a 50 ms tick and a 400,000-item reply (3 runs), the block was 227 to 237 ms, and the encode section covered 241 to 272 ms of it (the window clips it). Untagged time in that block was about 0. A 100,000-item reply (57 to 92 ms of encode) made no block in 2 of 3 runs, because the tick fell inside it. So the e2e test checks blocks with the large payload, and checks the size relation with summary totals.
 - `event._replyChannel.sendReply` is an own property of the reply channel, a native function. `String(sendReply)` is `function sendReply() { [native code] }`. The probe-off scenario uses this.
 - Overhead: 5000 small invokes, 3 rounds. Main thread CPU per invoke was 25 to 33 us without the wrapper and 25 to 26 us with it, so the difference is within noise. The wrapped `sendReply` itself took about 4 us per call, the native encode included. The wrapper adds one section call per invoke. At the probe's measured cost of about 300 ns per section, that is far under the 1% budget.
@@ -116,7 +116,7 @@ In `copyStateSharingChildren` (`app-store-utils.ts`), wrap the existing body in 
 
 ### Other work on jk
 
-TASK-281.40 ended with no code change, so `copyStateSharingChildren` and its callers stay as they are. This change does not edit the callers or the handler return values in `register-desktop-ipc.ts`. The `state.copy` e2e check relies on `store.snapshot()` at window creation in `main.ts`, not on an IPC reply. The reply check uses `pi-gui:ping`. Before the pr stage, the implementer merges `jk` into the branch as routine and runs the checks again.
+TASK-281.40 ended with no code change, so `copyStateSharingChildren` and its callers stay as they are. This change does not edit the callers or the handler return values in `register-desktop-ipc.ts`. The `state.copy` e2e check relies on `store.snapshot()` at window creation in `main.ts`, not on an IPC reply. The reply check uses `app:ping`. Before the pr stage, the implementer merges `jk` into the branch as routine and runs the checks again.
 
 ## Review bar
 
