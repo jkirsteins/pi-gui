@@ -97,6 +97,7 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     },
     workspacePath: () => undefined,
     isArchived: (target) => Boolean(sessions.get(target.sessionId)?.archivedAt),
+    isPaused: () => false,
     isRunning: (target) => sessions.get(target.sessionId)?.status === "running",
     archiveLead: (target) => workspace.archiveFinishedLead(target),
     threadTitle: () => "Epic",
