@@ -13,6 +13,7 @@ import {
 import {
   allowAwaitingPhone,
   bridgeProcesses,
+  buildTestPhone,
   createRemotePairing,
   newTestPhoneIdentity,
   openPhoneAccessRow,
@@ -86,6 +87,7 @@ function phoneRow(window: Page, name: string) {
 
 test("a pairing code shows its payload and expiry and works once", async () => {
   test.setTimeout(240_000);
+  await buildTestPhone();
   const { userDataDir } = await profileWithRelay();
   const { harness, window } = await launch(userDataDir, {
     env: { PI_APP_TEST_PAIRING_TTL_MS: "15000" },
