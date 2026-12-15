@@ -4,7 +4,7 @@ title: Relay accepts only attested phones and rate-limits per device (App Attest
 status: To Do
 assignee: []
 created_date: '2026-12-14T12:41:08Z'
-updated_date: '2026-12-14T16:48:16Z'
+updated_date: '2026-12-15T14:47:29Z'
 labels:
   - remote
   - relay
@@ -52,4 +52,6 @@ Related tasks: TASK-360.3, TASK-360.6, TASK-360.8, TASK-360.13, TASK-360.14
 
 <!-- SECTION:NOTES:BEGIN -->
 Decided by the user on 2026-12-14: agents deploy the relay through the Cloudflare MCP tools, uploading the bundle built by wrangler with no login. They never ask the user for `wrangler login`. `pnpm relay:deploy` (wrangler) is the documented one-command deploy for self-hosters only, and its check is a dry run.
+
+Decided by the user on 2026-12-15 (TASK-360.6): phone handover is keyed to the pairing secret. The new phone's relay id is derived from the one-time pairing secret. While the QR code is open (at most 5 minutes), the desktop tells the relay to admit exactly that id, and the admitted phone replaces the connected one; nobody else can kick the current phone. On Revoke, the desktop tells the relay to drop the phone at once. TASK-360.6 changes the relay, the phone core and the protocol crate as needed, and redeploys the relay through the Cloudflare MCP tools.
 <!-- SECTION:NOTES:END -->
