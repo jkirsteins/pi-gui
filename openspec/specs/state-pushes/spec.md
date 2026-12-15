@@ -62,10 +62,10 @@ Each push SHALL carry a per-window sequence number, and a change SHALL name the 
 
 #### Scenario: A window whose renderer crashed gets a full push after it loads again
 
-- **WHEN** a window shows thread A of a workspace with threads A and B, a test wraps main's `webContents.send` for that window to log the kind of each state push, the test crashes the window's renderer with `webContents.forcefullyCrashRenderer()` and waits until `webContents.isCrashed()` is true, thread B is renamed to "Renamed while crashed" by a `sessionUpdated` event, the log is cleared, and the test calls `webContents.reload()`
-- **THEN** the window's sidebar shows "Renamed while crashed"
+- **WHEN** a window shows thread A of a workspace with threads A and B, a test wraps main's `webContents.send` for that window to log the kind of each state push, the log is cleared, the test crashes the window's renderer with `webContents.forcefullyCrashRenderer()` and waits until main has seen the window's `render-process-gone` event, and then thread B is renamed to "Renamed after the crash" by a `sessionUpdated` event
+- **THEN** with no reload by the test, the window's sidebar shows "Renamed after the crash"
 - **AND** the first push in the log is a full push
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/delta-state-pushes.spec.ts -g "a window whose renderer crashed gets a full push after it loads again"`
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/delta-state-pushes.spec.ts -g "a window whose renderer crashed gets a full push after it loads again"`
 
 ### Requirement: Batching keeps what the window relies on
 

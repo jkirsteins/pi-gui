@@ -1,3 +1,4 @@
+import { useStableCallback } from "../../../lib/use-stable-callback";
 import { useEffect, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
 import {
   composerSendKey,
@@ -255,10 +256,10 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
     setSlashOptionIndex(0);
   };
 
-  const resetSlashUi = () => {
+  const resetSlashUi = useStableCallback(() => {
     closeSlashOptionMenu();
     setSlashMenuSuppressedDraft("");
-  };
+  });
 
   const fillComposerFromSlash = (draft: string, options?: { suppressMenu?: boolean }) => {
     const nextDraft = activeSlashQuery

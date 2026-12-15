@@ -172,11 +172,11 @@ function withoutActionError(state: DesktopAppState): DesktopAppState {
   return rest;
 }
 
-let overlayCache: {
-  live: DesktopAppState;
-  optimistic: readonly OptimisticEntry[];
-  result: DesktopAppState;
-} | null = null;
+// Keyed by the optimistic list, so a replaced list drops its entry and no old state stays pinned.
+const overlayCache = new WeakMap<
+  readonly OptimisticEntry[],
+  { readonly live: DesktopAppState; readonly result: DesktopAppState }
+>();
 
 /** The live state with pending optimistic patches applied in start order. */
 export function overlaidSnapshot(model: DesktopHydrationModel): DesktopAppState | null {
@@ -184,11 +184,12 @@ export function overlaidSnapshot(model: DesktopHydrationModel): DesktopAppState 
   if (!live || model.optimistic.length === 0) {
     return live;
   }
-  if (overlayCache && overlayCache.live === live && overlayCache.optimistic === model.optimistic) {
-    return overlayCache.result;
+  const cached = overlayCache.get(model.optimistic);
+  if (cached && cached.live === live) {
+    return cached.result;
   }
   const result = model.optimistic.reduce((state, entry) => entry.patch(state), live);
-  overlayCache = { live, optimistic: model.optimistic, result };
+  overlayCache.set(model.optimistic, { live, result });
   return result;
 }
 
