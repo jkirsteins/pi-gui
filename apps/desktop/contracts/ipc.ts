@@ -324,6 +324,7 @@ export const desktopIpc = {
   resumeThreadTurn: "pi-gui:resume-thread-turn",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
+  setPhoneAccessEnabled: "pi-gui:set-phone-access-enabled",
   terminalEnsurePanel: "pi-gui:terminal-ensure-panel",
   terminalCreateSession: "pi-gui:terminal-create-session",
   terminalSetActiveSession: "pi-gui:terminal-set-active-session",
@@ -1055,6 +1056,8 @@ export interface PiDesktopApi {
   resumeThreadTurn(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
+  /** Turns the remote bridge for the phone on or off; main saves the switch. */
+  setPhoneAccessEnabled(enabled: boolean): Promise<DesktopAppState>;
   setThemePresetId(presetId: ThemePresetId): Promise<DesktopAppState>;
   ensureTerminalPanel(
     workspaceId: string,
