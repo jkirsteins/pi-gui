@@ -61,11 +61,27 @@ async function expectInsideWindow(window: Page, locator: ReturnType<Page["locato
   if (!box) throw new Error("Expected a bounding box");
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.y + box.height).toBeLessThanOrEqual(innerHeight);
+  const innerWidth = await window.evaluate(() => globalThis.window.innerWidth);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(innerWidth);
   const topmost = await locator.evaluate((el, b) => {
     const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
     return !!hit && (el === hit || el.contains(hit));
   }, box);
   expect(topmost, "the element is covered at its centre point").toBe(true);
+}
+
+async function wheelToEnd(window: Page, scroller: ReturnType<Page["locator"]>) {
+  await scroller.hover();
+  await expect
+    .poll(
+      async () => {
+        await window.mouse.wheel(0, 2000);
+        return scroller.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1);
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
 }
 
 test("a very long confirmation keeps its buttons and the message box on screen", async () => {
@@ -127,11 +143,33 @@ function approvalOutline() {
   };
 }
 
+const design = Array.from({ length: 300 }, (_, i) => `Design line ${i + 1}`).join("\n\n");
+
+function approvalExtensionSource(): string {
+  const tabs = [
+    { label: "Proposal", markdown: "Short proposal" },
+    { label: "Specs (20 scenarios)", markdown: "Specs markdown", outline: approvalOutline() },
+    { label: "Design", markdown: design },
+  ];
+  return `
+export default function approvalExtension(pi) {
+  pi.registerCommand("approve-design", {
+    description: "Ask to approve a long design",
+    handler: async (_args, ctx) => {
+      const confirmed = await ctx.ui.confirm("Approve design: long approval", "Summary", { tabs: ${JSON.stringify(tabs)} });
+      ctx.ui.notify("Approval answered " + confirmed, "info");
+    },
+  });
+}
+`;
+}
+
 test("a design approval card keeps Confirm, Send, Cancel and the message box on screen", async () => {
   test.setTimeout(90_000);
-  const design = Array.from({ length: 300 }, (_, i) => `Design line ${i + 1}`).join("\n\n");
+  const workspacePath = await makeWorkspace("long-dialogs-approval");
+  await writeProjectExtension(workspacePath, "approve-design.ts", approvalExtensionSource());
   const harness = await launchDesktop(await makeUserDataDir(), {
-    initialWorkspaces: [await makeWorkspace("long-dialogs-approval")],
+    initialWorkspaces: [workspacePath],
     testMode: "background",
   });
   try {
@@ -140,24 +178,12 @@ test("a design approval card keeps Confirm, Send, Cancel and the message box on 
     await window.evaluate(() => globalThis.localStorage.setItem("pi-gui:approval-spec-layout", "folded"));
     await setWindowSize(harness, window);
     const sessionRef = await selectedSessionRef(window);
-    await emitTestSessionEvent(harness, {
-      type: "hostUiRequest",
-      sessionRef,
-      timestamp: new Date().toISOString(),
-      request: {
-        kind: "confirm",
-        requestId: "approve-design",
-        title: "Approve design: long approval",
-        message: "Summary",
-        tabs: [
-          { label: "Proposal", markdown: "Short proposal" },
-          { label: "Specs (20 scenarios)", markdown: "Specs markdown", outline: approvalOutline() },
-          { label: "Design", markdown: design },
-        ],
-      } as HostUiRequest,
-    });
+    const composer = window.getByTestId("composer");
+    await composer.fill("/approve-design ");
+    await composer.press("Enter");
 
     const card = window.locator("[data-question-card]");
+    await expect(card).toBeVisible();
     const body = card.getByTestId("question-card-body");
     const expectControlsOnScreen = async () => {
       await expectInsideWindow(window, card.getByRole("tablist"));
@@ -172,21 +198,18 @@ test("a design approval card keeps Confirm, Send, Cancel and the message box on 
 
     await card.getByRole("button", { name: "Expand all" }).click();
     await expectControlsOnScreen();
-    await body.evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
+    await wheelToEnd(window, body);
     await expect(body.getByText("Scenario 10.2:", { exact: false })).toBeInViewport();
 
     await card.getByRole("tab", { name: "Design" }).click();
     await expectControlsOnScreen();
-    await body.evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
+    await wheelToEnd(window, body);
     await expect(body.getByText("Design line 300", { exact: true })).toBeInViewport();
 
     await answerCard(window, "Confirm", undefined, card);
     await expect(card).toHaveCount(0);
     await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+    await expect(window.getByTestId("extension-notices")).toContainText("Approval answered true");
   } finally {
     await harness.close();
   }
