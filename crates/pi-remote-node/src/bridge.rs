@@ -69,7 +69,7 @@ pub struct Bridge {
     opened: bool,
     authed: bool,
     ever_connected: bool,
-    unreachable: bool,
+    failed_before_ready: u32,
     failures: u32,
     silent: u32,
     next_timer: u32,
@@ -123,7 +123,7 @@ impl Bridge {
             opened: false,
             authed: false,
             ever_connected: false,
-            unreachable: false,
+            failed_before_ready: 0,
             failures: 0,
             silent: 0,
             next_timer: 0,
@@ -334,7 +334,7 @@ impl Bridge {
     fn waiting_status(&self) -> RelayStatus {
         if self.ever_connected {
             RelayStatus::Reconnecting
-        } else if self.unreachable {
+        } else if self.failed_before_ready >= 2 {
             RelayStatus::Unreachable
         } else {
             RelayStatus::Connecting
@@ -370,10 +370,10 @@ impl Bridge {
         self.live = false;
         self.heartbeat_timer = None;
         self.drop_session(out);
-        self.failures += 1;
-        if !self.ever_connected && self.failures >= 2 {
-            self.unreachable = true;
+        if !self.ever_connected {
+            self.failed_before_ready += 1;
         }
+        self.failures += 1;
         let status = self.waiting_status();
         self.report(status, out);
         let cap = (RETRY_BASE_MS << (self.failures - 1).min(10)).min(RETRY_CAP_MS);

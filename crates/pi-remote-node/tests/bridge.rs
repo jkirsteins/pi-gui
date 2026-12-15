@@ -842,31 +842,34 @@ fn the_relay_stays_unreachable_until_ready() {
     rig.queue_random(&0u32.to_le_bytes());
     let out = rig.closed(1);
     assert_eq!(statuses(&out), vec![]);
-    let (retry, _) = timer_of(&out);
-    let out = rig.timer(retry);
-    assert_eq!(connect_of(&out).0, 2);
 
+    // A wake between the two failures does not erase the first one.
+    let out = rig.feed(BridgeInput::Resume);
+    let (conn, _) = connect_of(&out);
+    assert_eq!(conn, 2);
+    assert_eq!(statuses(&out), vec![]);
     rig.queue_random(&0u32.to_le_bytes());
-    let out = rig.closed(2);
+    let out = rig.closed(conn);
     assert_eq!(statuses(&out), vec![RelayStatus::Unreachable]);
 
-    // A wake while waiting to retry connects at once and reports nothing new.
     let out = rig.feed(BridgeInput::Resume);
-    assert_eq!(connect_of(&out).0, 3);
+    let (conn, _) = connect_of(&out);
+    assert_eq!(conn, 3);
     assert_eq!(statuses(&out), vec![]);
     rig.queue_random(&0u32.to_le_bytes());
-    let out = rig.closed(3);
+    let out = rig.closed(conn);
     assert_eq!(statuses(&out), vec![]);
     let (retry, _) = timer_of(&out);
     let out = rig.timer(retry);
-    assert_eq!(connect_of(&out).0, 4);
+    let (conn, _) = connect_of(&out);
+    assert_eq!(conn, 4);
     assert_eq!(statuses(&out), vec![]);
 
-    rig.feed(BridgeInput::Opened { conn: 4 });
-    rig.text(4, r#"{"type":"challenge","nonce":"n4"}"#);
-    let out = rig.text(4, r#"{"type":"ready","phone":false}"#);
+    rig.feed(BridgeInput::Opened { conn });
+    rig.text(conn, r#"{"type":"challenge","nonce":"n4"}"#);
+    let out = rig.text(conn, r#"{"type":"ready","phone":false}"#);
     assert_eq!(statuses(&out), vec![RelayStatus::Connected]);
     rig.queue_random(&0u32.to_le_bytes());
-    let out = rig.closed(4);
+    let out = rig.closed(conn);
     assert_eq!(statuses(&out), vec![RelayStatus::Reconnecting]);
 }
