@@ -61,6 +61,11 @@ async function expectInsideWindow(window: Page, locator: ReturnType<Page["locato
   if (!box) throw new Error("Expected a bounding box");
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.y + box.height).toBeLessThanOrEqual(innerHeight);
+  const topmost = await locator.evaluate((el, b) => {
+    const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+    return !!hit && (el === hit || el.contains(hit));
+  }, box);
+  expect(topmost, "the element is covered at its centre point").toBe(true);
 }
 
 test("a very long confirmation keeps its buttons and the message box on screen", async () => {
@@ -94,37 +99,90 @@ test("a very long confirmation keeps its buttons and the message box on screen",
   }
 });
 
-test("a very long tab keeps the tabs, buttons and message box on screen", async () => {
-  test.setTimeout(60_000);
-  const long = Array.from({ length: 300 }, (_, i) => `Spec line ${i + 1}`).join("\n\n");
-  const { harness, window, sessionRef } = await setup("long-dialogs-tab", {
-    kind: "confirm",
-    requestId: "long-tab",
-    title: "Approve the long design",
-    message: "Summary",
-    tabs: [
-      { label: "Proposal", markdown: "Short proposal" },
-      { label: "Specs (300 scenarios)", markdown: long },
-    ],
+const approvalLorem =
+  "The approval card keeps its Confirm checkbox, its Send and Cancel buttons and the message box inside the window.";
+
+function approvalOutline() {
+  const scenario = (r: number, n: number) => ({
+    title: `Scenario ${r}.${n}: the card stays usable when requirement ${r} is long`,
+    markdown: [
+      `- **WHEN** the user opens the approval card for requirement ${r} in a 1000x600 window`,
+      `- **THEN** ${approvalLorem}`,
+    ].join("\n"),
+  });
+  return {
+    detailNoun: { one: "scenario", other: "scenarios" },
+    groups: [0, 1].map((g) => ({
+      title: g === 0 ? "approval-card" : "lifecycle-plugin",
+      markdown: "",
+      items: Array.from({ length: 5 }, (_, i) => {
+        const r = g * 5 + i + 1;
+        return {
+          title: `Requirement ${r}: the card shows part ${r} of the design`,
+          markdown: `The system SHALL show part ${r} of the design. ${approvalLorem}`,
+          details: [scenario(r, 1), scenario(r, 2)],
+        };
+      }),
+    })),
+  };
+}
+
+test("a design approval card keeps Confirm, Send, Cancel and the message box on screen", async () => {
+  test.setTimeout(90_000);
+  const design = Array.from({ length: 300 }, (_, i) => `Design line ${i + 1}`).join("\n\n");
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("long-dialogs-approval")],
+    testMode: "background",
   });
   try {
-    const card = window.locator("[data-question-card]");
-    const specsTab = card.getByRole("tab", { name: "Specs (300 scenarios)" });
-    await specsTab.click();
-    await expectInsideWindow(window, card.getByRole("tab", { name: "Proposal" }));
-    await expectInsideWindow(window, specsTab);
-    await expectInsideWindow(window, card.getByRole("checkbox", { name: "Confirm", exact: true }));
-    await expectInsideWindow(window, card.getByTestId("question-card-text"));
-    await expectInsideWindow(window, card.getByTestId("question-card-send"));
-    await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
-    await expectInsideWindow(window, window.getByTestId("composer"));
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Asking thread");
+    await window.evaluate(() => globalThis.localStorage.setItem("pi-gui:approval-spec-layout", "folded"));
+    await setWindowSize(harness, window);
+    const sessionRef = await selectedSessionRef(window);
+    await emitTestSessionEvent(harness, {
+      type: "hostUiRequest",
+      sessionRef,
+      timestamp: new Date().toISOString(),
+      request: {
+        kind: "confirm",
+        requestId: "approve-design",
+        title: "Approve design: long approval",
+        message: "Summary",
+        tabs: [
+          { label: "Proposal", markdown: "Short proposal" },
+          { label: "Specs (20 scenarios)", markdown: "Specs markdown", outline: approvalOutline() },
+          { label: "Design", markdown: design },
+        ],
+      } as HostUiRequest,
+    });
 
+    const card = window.locator("[data-question-card]");
     const body = card.getByTestId("question-card-body");
+    const expectControlsOnScreen = async () => {
+      await expectInsideWindow(window, card.getByRole("tablist"));
+      await expectInsideWindow(window, card.getByRole("checkbox", { name: "Confirm", exact: true }));
+      await expectInsideWindow(window, card.getByTestId("question-card-text"));
+      await expectInsideWindow(window, card.getByTestId("question-card-send"));
+      await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
+    };
+
+    await card.getByRole("tab", { name: "Specs (20 scenarios)" }).click();
+    await expectControlsOnScreen();
+
+    await card.getByRole("button", { name: "Expand all" }).click();
+    await expectControlsOnScreen();
     await body.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
-    await expect(body.getByText("Spec line 300", { exact: true })).toBeInViewport();
-    await expectInsideWindow(window, specsTab);
+    await expect(body.getByText("Scenario 10.2:", { exact: false })).toBeInViewport();
+
+    await card.getByRole("tab", { name: "Design" }).click();
+    await expectControlsOnScreen();
+    await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(body.getByText("Design line 300", { exact: true })).toBeInViewport();
 
     await answerCard(window, "Confirm", undefined, card);
     await expect(card).toHaveCount(0);
