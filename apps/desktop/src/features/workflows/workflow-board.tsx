@@ -9,10 +9,8 @@ import {
   type WorkflowNodeView,
   type WorkflowView,
 } from "../../../contracts/workflows";
-import { leadCardsForUser } from "../../../contracts/workflow-cards";
 import {
   directBlockers,
-  isQueued,
   relatedTasks,
   sharedBlockers,
   workflowSteps,
@@ -32,6 +30,7 @@ import {
   useActiveActionKeys,
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
+import { workflowCounts, workflowNodeKind, type WorkflowNodeKind } from "./workflow-progress";
 import { MessageMarkdown } from "../conversation/message-markdown";
 
 interface LeadRef {
@@ -51,10 +50,8 @@ type UiBySession = Readonly<Record<string, SessionExtensionUiStateRecord>>;
 const leadUi = (ui: UiBySession, lead: LeadRef) =>
   ui[`${lead.workspaceId}:${lead.sessionId}`]?.pendingDialogs ?? [];
 
-type NodeKind = "done" | "failed" | "needs-you" | "running" | "queued" | "waiting";
-
 interface NodeState {
-  readonly kind: NodeKind;
+  readonly kind: WorkflowNodeKind;
   readonly label: string;
 }
 
@@ -64,15 +61,12 @@ export function nodeState(
   ui: UiBySession,
   hidden: readonly string[],
 ): NodeState {
-  if (node.status === "merged") return { kind: "done", label: "Done" };
-  if (node.status === "failed") return { kind: "failed", label: "Failed" };
-  if (node.status === "running")
-    return node.lead &&
-      leadCardsForUser({ workflows: [workflow], sessionExtensionUiBySession: ui }, node.lead)
-        .length > 0
-      ? { kind: "needs-you", label: "Needs you" }
-      : { kind: "running", label: "Running" };
-  if (isQueued(node, workflow.nodes)) return { kind: "queued", label: "Ready - queued" };
+  const kind = workflowNodeKind(node, workflow, ui);
+  if (kind === "done") return { kind, label: "Done" };
+  if (kind === "failed") return { kind, label: "Failed" };
+  if (kind === "needs-you") return { kind, label: "Needs you" };
+  if (kind === "running") return { kind, label: "Running" };
+  if (kind === "queued") return { kind, label: "Ready - queued" };
   const ended = blockingDependencies(node, workflow.nodes).filter(
     (id) => workflow.nodes.find((entry) => entry.taskId === id)?.status === "failed",
   );
@@ -85,7 +79,7 @@ export function nodeState(
   };
 }
 
-function StatusIcon({ kind }: { readonly kind: NodeKind | "check" }) {
+function StatusIcon({ kind }: { readonly kind: WorkflowNodeKind | "check" }) {
   const common = {
     className: "workflow-board__icon",
     "data-testid": "workflow-status-icon",
@@ -294,11 +288,10 @@ function WorkflowBoard({
             : "other";
   const kindOf = (node: WorkflowNodeView) =>
     nodeState(node, workflow, sessionExtensionUiBySession, []).kind;
-  const count = (kind: NodeKind) => nodes.filter((node) => kindOf(node) === kind).length;
-  const merged = count("done");
-  const running = count("running");
-  const needsYou = count("needs-you");
-  const failed = count("failed");
+  const { merged, running, needsYou, failed } = workflowCounts(
+    workflow,
+    sessionExtensionUiBySession,
+  );
   const slots = nodes.filter((node) => node.status === "running").length;
   const attention = ["failed", "needs-you"].flatMap((kind) =>
     [...nodes]
@@ -341,7 +334,7 @@ function WorkflowBoard({
               disabled={!node.lead}
               onClick={() => node.lead && onOpenLead(node.lead)}
             >
-              <StatusIcon kind={kind as NodeKind} />
+              <StatusIcon kind={kind as WorkflowNodeKind} />
               <span>
                 <strong>
                   {node.taskId} {kind === "failed" ? "failed" : "needs you"}

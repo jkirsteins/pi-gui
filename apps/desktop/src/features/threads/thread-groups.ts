@@ -17,6 +17,7 @@ import {
 import { scriptRunActivityAt, type ScriptRunRecord } from "../../../contracts/project-runs";
 import { threadCards } from "../../../contracts/workflow-cards";
 import { splitStageTitle } from "./stage-title";
+import { workflowCounts, workflowProgressText } from "../workflows/workflow-progress";
 
 export interface ThreadEnvironmentMeta {
   readonly kind: "local" | "worktree";
@@ -41,6 +42,8 @@ export interface ThreadListEntry {
   readonly quickAnswer?: QuickAnswerDialog;
   /** Set when the thread is the workflow thread of an epic. */
   readonly isWorkflow?: boolean;
+  /** One-line progress of the epic, set on a workflow thread's row. */
+  readonly workflowProgress?: string;
 }
 
 export type ThreadIndicator =
@@ -171,6 +174,12 @@ export function buildThreadSidebarModel(
   const workflowKeys = new Set(
     state.workflows.map((workflow) => `${workflow.workspaceId}:${workflow.sessionId}`),
   );
+  const progressByKey = new Map(
+    state.workflows.map((workflow) => [
+      `${workflow.workspaceId}:${workflow.sessionId}`,
+      workflowProgressText(workflowCounts(workflow, state.sessionExtensionUiBySession)),
+    ]),
+  );
   // Leads are top-level threads; a workflow only nests them in this view.
   const workflowLinks = state.workflows.flatMap((workflow) =>
     workflow.nodes.flatMap((node) =>
@@ -202,7 +211,9 @@ export function buildThreadSidebarModel(
         ...entry,
         ...(awaiting ? { awaitingAnswer: true } : {}),
         ...(quickAnswer ? { quickAnswer } : {}),
-        ...(workflowKeys.has(key) ? { isWorkflow: true } : {}),
+        ...(workflowKeys.has(key)
+          ? { isWorkflow: true, workflowProgress: progressByKey.get(key) }
+          : {}),
       };
     }),
     [...state.childThreadLinks, ...workflowLinks],
@@ -311,6 +322,7 @@ function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
     a.awaitingAnswer === b.awaitingAnswer &&
     a.quickAnswer === b.quickAnswer &&
     a.isWorkflow === b.isWorkflow &&
+    a.workflowProgress === b.workflowProgress &&
     aChildren.length === bChildren.length &&
     aChildren.every((child, index) => child === bChildren[index])
   );
