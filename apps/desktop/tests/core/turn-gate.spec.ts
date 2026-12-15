@@ -264,6 +264,14 @@ test("a child started over the limit waits visibly and starts when a slot frees"
     await expect
       .poll(async () => (await messagesOf(rig, childRef, "assistant")).length, { timeout: 30_000 })
       .toBeGreaterThan(0);
+    // The follow-up starts its own turn after the brief's reply; under load that is a moment later.
+    await expect
+      .poll(
+        async () =>
+          (await messagesOf(rig, childRef, "user")).filter((text) => text === "Follow-up 9Z")
+            .length,
+      )
+      .toBe(1);
     const childUser = await messagesOf(rig, childRef, "user");
     expect(childUser.filter((text) => text === brief)).toHaveLength(1);
     expect(childUser.filter((text) => text === "Follow-up 9Z")).toHaveLength(1);
