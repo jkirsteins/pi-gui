@@ -1,10 +1,10 @@
 ---
 id: TASK-27
-parent_task_id: TASK-305
 title: Enforce the review round cap in code
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-05T18:04:52Z'
+updated_date: '2026-12-15T17:10:20Z'
 labels:
   - review
   - gates
@@ -16,6 +16,7 @@ references:
   - >-
     /Users/janis.kirsteins/Documents/Obsidian/Pi Setup/Pi agent setup -
     design.md
+parent_task_id: TASK-305
 priority: medium
 type: feature
 ordinal: 27000
@@ -49,3 +50,9 @@ Open questions:
 - [ ] #3 On a fixture PR that still has a blocking finding after 2 fix rounds, no third fix round starts even when the lead's prompt is told to continue
 - [ ] #4 set_stage to done still fails while a blocking finding is open (the bar is not lowered at the cap)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: enforce-review-round-cap. Design agreed with the user (2026-12-15): lead-only start_fix_round tool, count in state.json, refusal at 2 rounds with the open BLOCKING list, designer guard on '## Review fix round N' headings above the count, count resets on going back to design, no one-more-round card. 3-attempt caps filed as TASK-398.
+<!-- SECTION:NOTES:END -->
