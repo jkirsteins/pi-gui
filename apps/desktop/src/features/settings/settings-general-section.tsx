@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import type { ModelSettingsScopeMode } from "../../../contracts/desktop-state";
+import type { ModelSettingsScopeMode, PhoneAccessState } from "../../../contracts/desktop-state";
 import { useTranslation } from "../../i18n";
+import type { MessageKey } from "../../i18n/catalog";
 import {
   SETTINGS_MODEL_SCOPE_KEY,
+  SETTINGS_PHONE_ACCESS_KEY,
   SETTINGS_TERMINAL_SHELL_KEY,
   settingsSkillCommandsKey,
 } from "../../app/actions/action-keys";
@@ -16,6 +18,14 @@ import {
 import { SettingsSegmented, SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
 
+const PHONE_ACCESS_STATUS_KEYS = {
+  off: "settings.general.phoneAccess.status.off",
+  connecting: "settings.general.phoneAccess.status.connecting",
+  connected: "settings.general.phoneAccess.status.connected",
+  reconnecting: "settings.general.phoneAccess.status.reconnecting",
+  stopped: "settings.general.phoneAccess.status.stopped",
+} as const satisfies Record<PhoneAccessState["status"], MessageKey>;
+
 interface SettingsGeneralSectionProps {
   readonly runtime?: RuntimeSnapshot;
   readonly workspaceId?: string;
@@ -24,6 +34,8 @@ interface SettingsGeneralSectionProps {
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
   readonly onSetIntegratedTerminalShell: (shellPath: string) => Promise<ActionOutcome>;
   readonly onToggleSkillCommands: (enabled: boolean) => void;
+  readonly phoneAccess?: PhoneAccessState;
+  readonly onSetPhoneAccessEnabled: (enabled: boolean) => void;
 }
 
 export function SettingsGeneralSection({
@@ -34,12 +46,15 @@ export function SettingsGeneralSection({
   onSetModelSettingsScopeMode,
   onSetIntegratedTerminalShell,
   onToggleSkillCommands,
+  phoneAccess,
+  onSetPhoneAccessEnabled,
 }: SettingsGeneralSectionProps) {
   const { t } = useTranslation();
   const [terminalShellDraft, setTerminalShellDraft] = useState(integratedTerminalShell);
   const scopeStatuses = useActionStatuses([SETTINGS_MODEL_SCOPE_KEY]);
   const skillCommandsStatuses = useActionStatuses([settingsSkillCommandsKey(workspaceId ?? "")]);
   const shellStatuses = useActionStatuses([SETTINGS_TERMINAL_SHELL_KEY]);
+  const phoneAccessStatuses = useActionStatuses([SETTINGS_PHONE_ACCESS_KEY]);
   const shellBusy = isActionBusy(shellStatuses);
 
   useEffect(() => {
@@ -109,6 +124,25 @@ export function SettingsGeneralSection({
           />
         </SettingsRow>
       </SettingsGroup>
+
+      {phoneAccess ? (
+        <SettingsGroup title={t("settings.general.groupPhone")}>
+          <SettingsRow
+            title={t("settings.general.phoneAccess.title")}
+            description={t("settings.general.phoneAccess.status", {
+              status: t(PHONE_ACCESS_STATUS_KEYS[phoneAccess.status]),
+            })}
+            actionStatuses={phoneAccessStatuses}
+          >
+            <SettingsSwitch
+              checked={phoneAccess.enabled}
+              disabled={isActionBusy(phoneAccessStatuses)}
+              label={t("settings.general.phoneAccess.label")}
+              onChange={onSetPhoneAccessEnabled}
+            />
+          </SettingsRow>
+        </SettingsGroup>
+      ) : null}
     </>
   );
 }

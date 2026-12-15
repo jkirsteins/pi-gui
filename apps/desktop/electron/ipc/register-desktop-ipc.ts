@@ -57,6 +57,7 @@ import {
   expectNavigateSessionTreeOptions,
   expectNonEmptyString,
   expectNotificationPreferences,
+  expectPhoneAccessEnabled,
   expectTurnSlotSettings,
   expectOptionalDeliverOptions,
   expectOptionalString,
@@ -195,6 +196,7 @@ type SettingsOwner = Pick<
   | "setTurnSlotSettings"
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
+  | "setPhoneAccessEnabled"
   | "getSkillFilePath"
   | "getExtensionFilePath"
 >;
@@ -912,6 +914,11 @@ export function registerDesktopIpc({
       capabilities.setTransparency(enabled);
       return state;
     });
+  });
+
+  ipcMain.handle(desktopIpc.setPhoneAccessEnabled, (event, rawEnabled: unknown) => {
+    const enabled = expectPhoneAccessEnabled(rawEnabled);
+    return run(event, () => owners.settings.setPhoneAccessEnabled(enabled));
   });
 
   registerTerminalIpc(windows, capabilities);

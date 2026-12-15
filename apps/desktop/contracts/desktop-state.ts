@@ -541,6 +541,16 @@ export interface StartupDiagnostic {
   readonly workspacePath?: string;
 }
 
+/** The relay phone access uses until the user saves another. */
+export const DEFAULT_REMOTE_RELAY_URL = "wss://pi-relay.kirsteins.me";
+
+export type PhoneAccessStatus = "off" | "connecting" | "connected" | "reconnecting" | "stopped";
+
+export interface PhoneAccessState {
+  readonly enabled: boolean;
+  readonly status: PhoneAccessStatus;
+}
+
 export interface DesktopAppState {
   readonly workspaces: readonly WorkspaceRecord[];
   readonly worktreesByWorkspace: Readonly<Record<string, readonly WorktreeRecord[]>>;
@@ -594,6 +604,8 @@ export interface DesktopAppState {
   /** Folder groups the user collapsed in the sidebar, by workspace id. */
   readonly collapsedWorkspaceIds: readonly string[];
   readonly enableTransparency: boolean;
+  /** Set only on macOS, where Settings shows the Phone access row. */
+  readonly phoneAccess?: PhoneAccessState;
   readonly startupDiagnostics: readonly StartupDiagnostic[];
   /** Set while the workspace runtime, which Settings reads from, is not ready. */
   readonly workspaceRuntimeStatus?: "starting" | "restarting";

@@ -88,7 +88,9 @@ import {
   type NotificationPreferences,
   type OrchestrationChildThread,
   type QueuedComposerMessage,
+  type PhoneAccessStatus,
   type RemoveWorktreeInput,
+  DEFAULT_REMOTE_RELAY_URL,
   type SendChildThreadFollowUpInput,
   type SetChildSupervisionLoopInput,
   type SelectedTranscriptRecord,
@@ -424,6 +426,9 @@ export class DesktopAppStore {
   private readonly sharedMcp: DesktopAppStoreOptions["sharedMcp"];
   /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
   private readonly bundledMcpServerSwitches = new Map<string, boolean>();
+  private phoneAccessEnabled = false;
+  private remoteRelayUrl: string | undefined;
+  private phoneAccessStatus: PhoneAccessStatus = "off";
   private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
   private readonly holdStartupRefresh: DesktopAppStoreOptions["holdStartupRefresh"];
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
@@ -2258,6 +2263,41 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  /** What the remote bridge owner follows. */
+  phoneAccessSettings(): { readonly enabled: boolean; readonly relayUrl: string } {
+    return {
+      enabled: this.phoneAccessEnabled,
+      relayUrl: this.remoteRelayUrl ?? DEFAULT_REMOTE_RELAY_URL,
+    };
+  }
+
+  /** Turns phone access on or off and saves the switch before the bridge follows it. */
+  async setPhoneAccessEnabled(enabled: boolean): Promise<DesktopAppState> {
+    await this.initialize();
+    if (process.platform !== "darwin" || this.phoneAccessEnabled === enabled) {
+      return copyStateSharingChildren(this.state);
+    }
+    const previous = this.phoneAccessEnabled;
+    this.phoneAccessEnabled = enabled;
+    try {
+      await this.uiStatePersistence.flushNow({ uiStateOnly: true });
+    } catch (error) {
+      this.phoneAccessEnabled = previous;
+      return this.withError(error);
+    }
+    this.phoneAccessStatus = enabled ? "connecting" : "off";
+    this.state = { ...this.state, lastError: undefined, revision: this.state.revision + 1 };
+    return this.emit();
+  }
+
+  /** The remote bridge owner reports how the bridge is doing. */
+  setPhoneAccessStatus(status: PhoneAccessStatus): void {
+    if (this.phoneAccessStatus === status) return;
+    this.phoneAccessStatus = status;
+    this.state = { ...this.state, revision: this.state.revision + 1 };
+    this.emit();
+  }
+
   async setThemeMode(themeMode: ThemeMode): Promise<DesktopAppState> {
     await this.initialize();
     if (!isThemeMode(themeMode)) {
@@ -3339,6 +3379,9 @@ export class DesktopAppStore {
     for (const name of persisted.disabledBuiltinExtensions ?? []) {
       this.disabledBuiltinExtensions.add(name);
     }
+    this.phoneAccessEnabled = persisted.phoneAccessEnabled ?? false;
+    this.remoteRelayUrl = persisted.remoteRelayUrl;
+    this.phoneAccessStatus = this.phoneAccessEnabled ? "connecting" : "off";
     this.bundledMcpServerSwitches.clear();
     for (const [name, enabled] of Object.entries(persisted.bundledMcpServerSwitches ?? {})) {
       this.bundledMcpServerSwitches.set(name, enabled);
@@ -5377,6 +5420,8 @@ export class DesktopAppStore {
       collapsedWorkspaceIds:
         this.state.collapsedWorkspaceIds.length > 0 ? this.state.collapsedWorkspaceIds : undefined,
       enableTransparency: this.state.enableTransparency,
+      phoneAccessEnabled: this.phoneAccessEnabled || undefined,
+      remoteRelayUrl: this.remoteRelayUrl,
     };
   }
 
@@ -5486,7 +5531,9 @@ export class DesktopAppStore {
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
     this.turnGate.update();
     this.state = this.withTurnWait(
-      this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+      this.withPhoneAccess(
+        this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+      ),
     );
     // Same reasoning as projectStateForView: listeners only read the snapshot or
     // send it over IPC, so it does not need a defensive deep copy.
@@ -5551,6 +5598,18 @@ export class DesktopAppStore {
             .filter((session) => session.status === "running")
             .map((session) => sessionKey({ workspaceId: workspace.id, sessionId: session.id })),
         ),
+    };
+  }
+
+  /** Phone access shows only on macOS, where the remote bridge runs. */
+  private withPhoneAccess(input: DesktopAppState): DesktopAppState {
+    if (process.platform !== "darwin") return input;
+    return {
+      ...input,
+      phoneAccess: {
+        enabled: this.phoneAccessEnabled,
+        status: this.phoneAccessEnabled ? this.phoneAccessStatus : "off",
+      },
     };
   }
 

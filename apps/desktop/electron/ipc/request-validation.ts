@@ -96,6 +96,10 @@ export function expectBoolean(value: unknown, name: string): boolean {
   return value;
 }
 
+export function expectPhoneAccessEnabled(value: unknown): boolean {
+  return expectBoolean(value, "enabled");
+}
+
 function expectOptionalBoolean(value: unknown, name: string): boolean | undefined {
   return value === undefined ? undefined : expectBoolean(value, name);
 }
