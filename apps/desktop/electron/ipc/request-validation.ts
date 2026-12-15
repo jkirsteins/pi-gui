@@ -348,7 +348,13 @@ export function expectTurnSlotSettings(value: unknown): Partial<TurnSlotSettings
   for (const key of ["capEnabled", "loadPauseEnabled"] as const) {
     if (Object.hasOwn(record, key)) settings[key] = expectBoolean(record[key], `settings.${key}`);
   }
-  for (const key of ["cap", "pauseAbove", "resumeBelow", "resumeAfterSeconds"] as const) {
+  for (const key of [
+    "cap",
+    "pauseAbove",
+    "resumeBelow",
+    "resumeAfterSeconds",
+    "loadFloor",
+  ] as const) {
     if (Object.hasOwn(record, key)) settings[key] = number(key);
   }
   return settings as Partial<TurnSlotSettings>;
@@ -465,13 +471,31 @@ export function expectHostUiResponse(value: unknown): HostUiResponse {
   if (variants !== 1) {
     throw new TypeError("response must contain exactly one of value, confirmed, or cancelled");
   }
+  const note = expectOptionalString(record.note, "response.note");
   if (typeof record.value === "string") {
-    return { requestId, value: record.value };
+    return { requestId, value: record.value, ...(note ? { note } : {}) };
   }
   if (typeof record.confirmed === "boolean") {
-    return { requestId, confirmed: record.confirmed };
+    return { requestId, confirmed: record.confirmed, ...(note ? { note } : {}) };
   }
   return { requestId, cancelled: true };
+}
+
+export function expectCardAnswer(value: unknown): {
+  readonly requestId: string;
+  readonly option?: string;
+  readonly text?: string;
+} {
+  const record = expectRecord(value, "answer");
+  const requestId = expectNonEmptyString(record.requestId, "answer.requestId");
+  const option =
+    record.option === undefined ? undefined : expectString(record.option, "answer.option");
+  if (option === "") throw new TypeError("answer.option must not be empty");
+  const text = expectOptionalString(record.text, "answer.text")?.trim() || undefined;
+  if (option === undefined && text === undefined) {
+    throw new TypeError("answer must contain an option or text");
+  }
+  return { requestId, ...(option !== undefined ? { option } : {}), ...(text ? { text } : {}) };
 }
 
 export function expectNavigateSessionTreeOptions(value: unknown): NavigateSessionTreeOptions {

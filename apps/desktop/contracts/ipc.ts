@@ -254,7 +254,6 @@ export const desktopIpc = {
   removeWorktree: "pi-gui:remove-worktree",
   openSkillInFinder: "pi-gui:open-skill-in-finder",
   openExtensionInFinder: "pi-gui:open-extension-in-finder",
-  syncCurrentWorkspace: "pi-gui:sync-current-workspace",
   selectSession: "pi-gui:select-session",
   renameSession: "pi-gui:rename-session",
   archiveSession: "pi-gui:archive-session",
@@ -285,6 +284,7 @@ export const desktopIpc = {
   setThreadGrouping: "pi-gui:set-thread-grouping",
   setWorkspaceCollapsed: "pi-gui:set-workspace-collapsed",
   refreshRuntime: "pi-gui:refresh-runtime",
+  loadWorkspaceRuntime: "pi-gui:load-workspace-runtime",
   setModelSettingsScopeMode: "pi-gui:set-model-settings-scope-mode",
   setDefaultModel: "pi-gui:set-default-model",
   setDefaultThinkingLevel: "pi-gui:set-default-thinking-level",
@@ -318,6 +318,7 @@ export const desktopIpc = {
   runMcpCardAction: "pi-gui:run-mcp-card-action",
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
+  answerQuestionCard: "pi-gui:answer-question-card",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
   setTurnSlotSettings: "pi-gui:set-turn-slot-settings",
   resumeThreadTurn: "pi-gui:resume-thread-turn",
@@ -915,7 +916,6 @@ export interface PiDesktopApi {
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
   openSkillInFinder(workspaceId: string, filePath: string): Promise<void>;
   openExtensionInFinder(workspaceId: string, filePath: string): Promise<void>;
-  syncCurrentWorkspace(): Promise<DesktopAppState>;
   selectSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   renameSession(target: WorkspaceSessionTarget, title: string): Promise<DesktopAppState>;
   archiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
@@ -951,6 +951,7 @@ export interface PiDesktopApi {
   setThreadGrouping(grouping: ThreadGrouping): Promise<DesktopAppState>;
   setWorkspaceCollapsed(workspaceId: string, collapsed: boolean): Promise<DesktopAppState>;
   refreshRuntime(workspaceId?: string): Promise<DesktopAppState>;
+  loadWorkspaceRuntime(workspaceId: string): Promise<void>;
   setModelSettingsScopeMode(mode: ModelSettingsScopeMode): Promise<DesktopAppState>;
   setDefaultModel(workspaceId: string, provider: string, modelId: string): Promise<DesktopAppState>;
   setDefaultThinkingLevel(
@@ -1039,6 +1040,12 @@ export interface PiDesktopApi {
       | { readonly requestId: string; readonly value: string }
       | { readonly requestId: string; readonly confirmed: boolean }
       | { readonly requestId: string; readonly cancelled: true },
+  ): Promise<DesktopAppState>;
+  /** Sends a question card: its ticked option, its typed text, or both. */
+  answerQuestionCard(
+    workspaceId: string,
+    sessionId: string,
+    answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
   ): Promise<DesktopAppState>;
   setNotificationPreferences(
     preferences: Partial<NotificationPreferences>,

@@ -2021,13 +2021,21 @@ const ThreadSessionRow = memo(
               {indicatorVariant === "slot" ? (
                 <span
                   className="session-row__status session-row__status--slot"
-                  title={t("turnSlots.waitingForSlot")}
+                  title={t(
+                    thread.session.turnWait
+                      ? "turnSlots.waitingForSlot"
+                      : "turnSlots.childWaitingForSlot",
+                  )}
                 />
               ) : null}
               {indicatorVariant === "paused" ? (
                 <span
                   className="session-row__status session-row__status--paused"
-                  title={t("turnSlots.pausedHighLoad")}
+                  title={t(
+                    thread.session.turnWait
+                      ? "turnSlots.pausedHighLoad"
+                      : "turnSlots.childPausedHighLoad",
+                  )}
                 />
               ) : null}
               {indicatorVariant === "ready" ? (

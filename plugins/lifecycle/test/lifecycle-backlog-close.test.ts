@@ -66,7 +66,7 @@ async function setup(backlogTask?: string) {
       ],
       getSessionId: () => "lead-1",
     },
-    ui: { confirm: async () => true },
+    ui: { select: async () => "Done, keep open" },
     tools: [{ name: VIEW }, { name: EDIT }],
     executeTool: async (tool: string, args: unknown) => {
       executed.push({ name: tool, args });

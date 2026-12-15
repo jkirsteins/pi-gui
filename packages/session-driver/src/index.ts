@@ -20,6 +20,7 @@ export type {
   HostUiOutlineGroup,
   HostUiOutlineItem,
   HostUiOutlineDetail,
+  HostUiTextChange,
   HostUiRequestEvent,
   RunCompletedEvent,
   RunFailedEvent,
@@ -111,7 +112,7 @@ export { THREAD_MESSAGE_CUSTOM_TYPE, readThreadMessageDetails } from "./thread-m
 export { sessionKey } from "./identity.js";
 export { SESSION_BUSY_ERROR_CODE, isSessionBusyError } from "./session-busy.js";
 export type { ParsedShellCommand, ShellDraftMode } from "./shell-command.js";
-export { parseShellCommand, shellDraftMode } from "./shell-command.js";
+export { isShellMessage, parseShellCommand, shellDraftMode } from "./shell-command.js";
 export type {
   TurnCaptureOpening,
   TurnCaptureClosing,

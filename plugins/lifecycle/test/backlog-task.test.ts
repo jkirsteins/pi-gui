@@ -55,7 +55,12 @@ function load(cwd: string) {
   lifecycle(pi as never);
   const ctx = {
     cwd,
-    hasUI: false,
+    hasUI: true,
+    ui: {
+      select: async (_title: string, options: string[]) => options[0],
+      setStatus: () => undefined,
+      notify: () => undefined,
+    },
     sessionManager: { getEntries: () => [], getSessionId: () => "s" },
     modelRegistry: { find: () => ({}) },
   };
@@ -125,7 +130,7 @@ test("a recorded backlog task stays when later set_stage calls omit it", async (
   const wt = worktree();
   const app = await lead(wt);
   await app.setStage({ stage: "discuss", task_name: "Fix x", backlog_task: "TASK-77" });
-  const reply = await app.setStage({ stage: "design", change: "fix-x" });
+  const reply = await app.setStage({ stage: "design", understanding: "U", change: "fix-x" });
   assert.match(reply, /Stage is now design/);
   assert.equal(state(wt).backlogTask, "TASK-77");
   assert.equal(app.session.name, "[Design] TASK-77: Fix x");

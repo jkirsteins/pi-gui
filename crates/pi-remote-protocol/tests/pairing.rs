@@ -3,7 +3,11 @@ use common::*;
 use pi_remote_protocol::*;
 
 fn hello(id: &str) -> Message {
-    Message::Command { id: id.into() }
+    Message::Command {
+        id: id.into(),
+        thread: "t".into(),
+        action: ThreadAction::Stop,
+    }
 }
 
 fn run_pairing() -> (Vec<u8>, Vec<u8>, DeviceRegistry, Response, Session) {

@@ -55,6 +55,7 @@ import type { RuntimeCommandRecord } from "@pi-gui/session-driver/runtime-types"
 import { isMissingFileError, JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
 import {
+  isShellMessage,
   parseShellCommand,
   QUESTION_RECORD_CUSTOM_TYPE,
   questionOf,
@@ -328,6 +329,8 @@ interface ManagedSessionRecord {
    * queue change sent from it must not queue it again.
    */
   startedQueuedMessageIds: Set<string>;
+  /** Literal messages queued while pi was idle: pi's queue has no copy, so they are not delivered yet. */
+  unhandedLiteralIds: Set<string>;
   /** Every queued message id this record accepted, so a late edit is not taken for a send. */
   acceptedQueuedMessageIds: Set<string>;
   /** Starting a queued message failed; it waits for the person's next send or queue change. */
@@ -727,19 +730,6 @@ export class SessionSupervisor {
       workspace,
       sessions: (await this.catalogs.sessions.listSessions(workspace.workspaceId)).sessions,
     };
-  }
-
-  /**
-   * Re-scan a workspace's pi session directory from disk and reconcile the
-   * catalog. Thin wrapper over syncWorkspace keyed by workspaceId, for
-   * window-focus / external-change reconcile. Returns undefined if the
-   * workspace is no longer tracked.
-   */
-  async reconcileWorkspace(workspaceId: WorkspaceId): Promise<SyncWorkspaceResult | undefined> {
-    return this.runWorkspaceMutation(workspaceId, async () => {
-      const workspace = await this.touchWorkspaceNow(workspaceId);
-      return workspace ? this.syncWorkspaceNow(workspaceToRef(workspace)) : undefined;
-    });
   }
 
   /**
@@ -1252,7 +1242,8 @@ export class SessionSupervisor {
   /** Synchronous until the session counts as busy (promptStarting, or a command running). */
   private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<void> {
     const session = this.requireSession(record);
-    const isExtensionCommand = !input.threadMessage && this.isExtensionCommand(session, input.text);
+    const isExtensionCommand =
+      !input.threadMessage && !input.literal && this.isExtensionCommand(session, input.text);
     // Checked here, with no await since the send's last one, so an archive that landed
     // meanwhile is never undone by a message that is not the user's.
     if (refusedWhileArchived(record, input)) {
@@ -1261,7 +1252,7 @@ export class SessionSupervisor {
     if (input.extensionCommandOnly && !isExtensionCommand) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is not an extension command`);
     }
-    const shell = input.threadMessage ? undefined : parseShellCommand(input.text);
+    const shell = input.threadMessage || input.literal ? undefined : parseShellCommand(input.text);
     if (shell && !session.isStreaming) return this.sendShellCommand(record, session, input, shell);
     if (session.isStreaming && !isExtensionCommand && !input.deliverAs) {
       throw Object.assign(
@@ -1575,7 +1566,12 @@ export class SessionSupervisor {
           );
         if (!session.isStreaming) throw finished();
         // Added to pi's queue as it is, in a queue step so it can't interleave with a change.
-        if (input.deliverAs === "steer" && !input.threadMessage && parseShellCommand(input.text)) {
+        if (
+          input.deliverAs === "steer" &&
+          !input.threadMessage &&
+          !input.literal &&
+          parseShellCommand(input.text)
+        ) {
           throw new Error("A shell command cannot steer a running turn. Queue it as a follow-up.");
         }
         const entry = queuedMessageFromInput(input, record.updatedAt);
@@ -1628,6 +1624,7 @@ export class SessionSupervisor {
           } else {
             await session.prompt(promptText, {
               ...(images && images.length > 0 ? { images } : {}),
+              ...(input.literal ? { expandPromptTemplates: false } : {}),
               source: "interactive",
             });
           }
@@ -1711,7 +1708,11 @@ export class SessionSupervisor {
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     this.requireSession(record);
-    if (messages.some((message) => message.mode === "steer" && parseShellCommand(message.text))) {
+    if (
+      messages.some(
+        (message) => message.mode === "steer" && !message.threadMessage && isShellMessage(message),
+      )
+    ) {
       throw new Error("A shell command cannot steer a running turn. Queue it as a follow-up.");
     }
     // Messages new to the queue that are not the user's. Each is checked again, with nothing
@@ -1787,7 +1788,7 @@ export class SessionSupervisor {
       // An update that changed nothing returns false, and pi's queue is left as it is.
       if (update(session) === false) return;
       session.clearQueue();
-      await this.queueWithPi(session, record.queuedMessages, refuse);
+      await this.queueWithPi(record, session, record.queuedMessages, refuse);
     });
   }
 
@@ -1812,14 +1813,20 @@ export class SessionSupervisor {
   }
 
   private async queueWithPi(
+    record: ManagedSessionRecord,
     session: AgentSession,
     messages: readonly SessionQueuedMessage[],
     refuse?: (message: SessionQueuedMessage) => boolean,
   ): Promise<void> {
+    record.unhandedLiteralIds.clear();
     // A shell command never goes to pi's queue, and neither does anything behind it: pi would
     // run those in the turn, ahead of the command.
     for (const message of heldByPi(messages)) {
       if (refuse?.(message)) continue;
+      if (message.literal && !session.isStreaming) {
+        record.unhandedLiteralIds.add(message.id);
+        continue;
+      }
       await this.queueMessageWithPi(session, message);
     }
   }
@@ -1895,6 +1902,7 @@ export class SessionSupervisor {
           // Shown in the transcript when pi starts it (see takeStartingQueuedMessage).
           record.startingQueuedMessage = starting;
           record.startedQueuedMessageIds.add(starting.id);
+          record.unhandedLiteralIds.delete(starting.id);
           started = true;
           // pi's queue is cleared before the prompt reads it. sendReadyMessage marks the session
           // busy before its first await, so nothing else starts a turn in between.
@@ -1903,6 +1911,7 @@ export class SessionSupervisor {
             text: starting.text,
             ...(starting.attachments ? { attachments: starting.attachments } : {}),
             ...(starting.threadMessage ? { threadMessage: starting.threadMessage } : {}),
+            ...(starting.literal ? { literal: true } : {}),
             refusesArchived: true,
           });
           sent.catch(() => undefined);
@@ -2457,6 +2466,7 @@ export class SessionSupervisor {
       sendsSettling: 0,
       queueStepsPending: 0,
       startedQueuedMessageIds: new Set(),
+      unhandedLiteralIds: new Set(),
       acceptedQueuedMessageIds: new Set(),
       queuedStartFailed: false,
       closed: false,
@@ -2879,8 +2889,10 @@ export class SessionSupervisor {
     };
 
     return {
-      select: (title, options, opts) =>
-        createDialogPromise(
+      select: (title, options, opts) => {
+        const onNote = (opts as { readonly onNote?: unknown } | undefined)?.onNote as
+          ((note: string) => void) | undefined;
+        return createDialogPromise(
           opts,
           undefined,
           (requestId) => ({
@@ -2894,15 +2906,23 @@ export class SessionSupervisor {
             ...((opts as { askUser?: unknown } | undefined)?.askUser === true
               ? { askUser: true }
               : {}),
+            ...(typeof onNote === "function" ? { takesNote: true } : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
-          (response) =>
-            "cancelled" in response && response.cancelled
-              ? undefined
-              : "value" in response
-                ? response.value
-                : undefined,
-        ),
+          (response) => {
+            if ("cancelled" in response && response.cancelled) return undefined;
+            if (!("value" in response)) return undefined;
+            if (typeof onNote === "function" && response.note) {
+              try {
+                onNote(response.note);
+              } catch (error) {
+                console.error("A question's onNote failed", error);
+              }
+            }
+            return response.value;
+          },
+        );
+      },
       confirm: (title, message, opts) => {
         const tabs = confirmTabs(opts);
         return createDialogPromise(
@@ -3079,6 +3099,16 @@ export class SessionSupervisor {
           : [],
     );
     const text = injectFileAttachmentPreamble(message.text, message.attachments);
+    if (message.literal) {
+      if (!session.isStreaming) return;
+      await session.prompt(text, {
+        expandPromptTemplates: false,
+        streamingBehavior: message.mode,
+        source: "interactive",
+        ...(images ? { images: [...images] } : {}),
+      });
+      return;
+    }
     if (message.mode === "steer") {
       await session.steer(text, images ? [...images] : undefined);
       return;
@@ -3862,6 +3892,7 @@ export class SessionSupervisor {
       ...(snapshot.archivedAt !== undefined ? { archivedAt: snapshot.archivedAt } : {}),
       ...(snapshot.preview !== undefined ? { previewSnippet: snapshot.preview } : {}),
       ...(record.sessionFile ? { sessionFilePath: record.sessionFile } : {}),
+      ...(snapshot.config?.provider ? { provider: snapshot.config.provider } : {}),
     });
   }
 
@@ -4610,6 +4641,7 @@ function queuedMessageFromInput(
         }
       : {}),
     ...(input.threadMessage ? { threadMessage: input.threadMessage } : {}),
+    ...(input.literal ? { literal: true } : {}),
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -4630,7 +4662,9 @@ function forgetDeliveredQueuedMessages(
   const waiting = record.queuedMessages.slice(inPi.length);
   // pi does not list queued custom messages, so a thread message counts as delivered only once
   // pi announced its start (message_start, by id).
-  const plain = inPi.filter((message) => !message.threadMessage);
+  const plain = inPi.filter(
+    (message) => !message.threadMessage && !record.unhandedLiteralIds.has(message.id),
+  );
   const steers = plain.filter((message) => message.mode === "steer");
   const followUps = plain.filter((message) => message.mode === "followUp");
   const held = new Set([
@@ -4638,7 +4672,9 @@ function forgetDeliveredQueuedMessages(
     ...followUps.slice(Math.max(0, followUps.length - session.getFollowUpMessages().length)),
   ]);
   const keeps = (message: SessionQueuedMessage) =>
-    message.threadMessage ? !record.startedQueuedMessageIds.has(message.id) : held.has(message);
+    message.threadMessage
+      ? !record.startedQueuedMessageIds.has(message.id)
+      : record.unhandedLiteralIds.has(message.id) || held.has(message);
   for (const message of inPi) {
     if (!keeps(message)) record.startedQueuedMessageIds.add(message.id);
   }
@@ -4648,9 +4684,7 @@ function forgetDeliveredQueuedMessages(
 
 /** The messages pi's own queue holds: those before the first queued shell command. */
 function heldByPi(messages: readonly SessionQueuedMessage[]): SessionQueuedMessage[] {
-  const shell = messages.findIndex(
-    (message) => !message.threadMessage && parseShellCommand(message.text),
-  );
+  const shell = messages.findIndex((message) => !message.threadMessage && isShellMessage(message));
   return shell === -1 ? [...messages] : messages.slice(0, shell);
 }
 
@@ -4658,9 +4692,7 @@ function heldByPi(messages: readonly SessionQueuedMessage[]): SessionQueuedMessa
 function threadMessagesBeforeShell(
   messages: readonly SessionQueuedMessage[],
 ): SessionQueuedMessage[] {
-  const cut = messages.findIndex(
-    (message) => !message.threadMessage && parseShellCommand(message.text),
-  );
+  const cut = messages.findIndex((message) => !message.threadMessage && isShellMessage(message));
   if (cut === -1) return [...messages];
   const rest = messages.slice(cut);
   return [

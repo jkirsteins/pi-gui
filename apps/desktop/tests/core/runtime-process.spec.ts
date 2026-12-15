@@ -20,6 +20,7 @@ import {
   startThreadFromSurface,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 import { createStubBrowser } from "../helpers/stub-browser";
 import { installRuntimeFixtureExtension } from "../helpers/runtime-process-fixture";
@@ -2194,9 +2195,9 @@ test("an agent's forced git command asks the user and runs only after Allow once
     await expect(card).toContainText("git add -f a.md && echo staged-a");
     await expect(card).toContainText(rig.workspacePath);
     expect(staged(rig.workspacePath)).toBe("");
-    await expect(card.getByRole("button", { name: "Refuse" })).toBeVisible();
-    await expect(card.getByRole("button", { name: "Allow once" })).toBeVisible();
-    await rig.window.getByRole("button", { name: "Allow once" }).click();
+    await expect(card.getByRole("checkbox", { name: "Refuse" })).toBeVisible();
+    await expect(card.getByRole("checkbox", { name: "Allow once" })).toBeVisible();
+    await answerCard(rig.window, "Allow once");
     await expect(reply(rig.window, "staged-a").first()).toBeVisible();
     expect(staged(rig.workspacePath)).toBe("a.md\n");
     await send(rig.window, `tool bash ${JSON.stringify({ command: "git add --force b.md" })}`);
@@ -2217,7 +2218,7 @@ test("a refused forced git command does not run", async () => {
       rig.window,
       `tool bash ${JSON.stringify({ command: "git add -f notes.md && echo staged" })}`,
     );
-    await rig.window.getByRole("button", { name: "Refuse" }).click();
+    await answerCard(rig.window, "Refuse");
     await expect(
       reply(rig.window, "The user refused this forced git command").first(),
     ).toBeVisible();

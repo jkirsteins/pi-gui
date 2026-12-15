@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import type { DesignOutline } from "./ask.ts";
+import type { DesignOutline, DesignTab } from "./ask.ts";
 import { approvedCopyDir, specChanges } from "./design-changes.ts";
 import type { Exec } from "./exec.ts";
 import type { GateFile } from "./gate-agent.ts";
@@ -26,6 +26,7 @@ export function amendmentChanges(
   const lines: string[] = [];
   for (const group of groups) {
     lines.push(`**${group.title}**`);
+    if (group.markdown) lines.push("- Changed text outside requirements", group.markdown);
     for (const item of group.items) {
       lines.push(`- ${item.badge} requirement: ${item.title}`);
       if (item.markdown) lines.push(item.markdown);
@@ -125,4 +126,24 @@ export async function planDiff(before: string, after: string, exec: Exec): Promi
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** The Changes tab of the Plan amendment card: the reason, and the plan's diff with its old and new text. */
+export function planChangesTab(
+  reason: string,
+  before: string,
+  after: string,
+  diff: string,
+): DesignTab {
+  return {
+    label: "Changes",
+    markdown: `${reason}\n\n${diff}`,
+    outline: {
+      detailNoun: { one: "change", other: "changes" },
+      groups: [
+        { title: "Why it changes", markdown: reason, items: [] },
+        { title: "Plan", markdown: diff, change: { before, after }, items: [] },
+      ],
+    },
+  };
 }

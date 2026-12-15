@@ -6,12 +6,16 @@ import { createConversationOwner } from "../../electron/conversation/app-store-c
 const sessionRef: SessionRef = { workspaceId: "ws", sessionId: "sess" };
 
 interface DriverCall {
-  readonly kind: "send" | "queue" | "unarchive";
+  readonly kind: "send" | "queue" | "unarchive" | "respond";
   readonly restoresArchived?: boolean;
+  readonly input?: { text?: string; literal?: boolean };
+  readonly messages?: readonly { text: string; mode: string; literal?: boolean }[];
+  readonly response?: unknown;
 }
 
 function deliveryHost(options: { archived: boolean; status: "idle" | "running" }) {
   const calls: DriverCall[] = [];
+  const sessionErrors: string[] = [];
   const host = {
     initialize: async () => undefined,
     conversationState: {
@@ -24,15 +28,18 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
       sessionCommandsBySession: new Map<string, readonly unknown[]>(),
     },
     driver: {
-      sendUserMessage: async (_ref: SessionRef, input: { restoresArchived?: boolean }) => {
-        calls.push({ kind: "send", restoresArchived: input.restoresArchived });
+      sendUserMessage: async (
+        _ref: SessionRef,
+        input: { restoresArchived?: boolean; text?: string; literal?: boolean },
+      ) => {
+        calls.push({ kind: "send", restoresArchived: input.restoresArchived, input });
       },
       replaceQueuedMessages: async (
         _ref: SessionRef,
-        _messages: readonly unknown[],
+        messages: readonly { text: string; mode: string; literal?: boolean }[],
         driverOptions?: { restoresArchived?: boolean },
       ) => {
-        calls.push({ kind: "queue", restoresArchived: driverOptions?.restoresArchived });
+        calls.push({ kind: "queue", restoresArchived: driverOptions?.restoresArchived, messages });
       },
       unarchiveSession: async () => {
         calls.push({ kind: "unarchive" });
@@ -48,7 +55,15 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     }),
     mcpSendBlock: () => undefined,
     hasPendingQuestion: () => false,
-    getQueuedComposerMessages: () => [],
+    pendingDialog: (_ref: SessionRef, requestId: string) =>
+      requestId === "r"
+        ? { kind: "select" as const, requestId: "r", title: "Pick", options: ["A", "B"] }
+        : undefined,
+    respondToHostUiRequest: async (_ref: SessionRef, response: unknown) => {
+      calls.push({ kind: "respond", response });
+      return {} as never;
+    },
+    getQueuedComposerMessages: (): readonly unknown[] => [],
     passTurnGate: () => Promise.resolve(),
     releaseTurn: () => undefined,
     consumeInterruptedRun: () => false,
@@ -62,11 +77,14 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     publishComposerAttachments: () => undefined,
     setComposerDraftForSession: () => undefined,
     refreshState: async () => ({}) as never,
-    withSessionError: async () => ({}) as never,
+    withSessionError: async (_ref: SessionRef, error: unknown) => {
+      sessionErrors.push(error instanceof Error ? error.message : String(error));
+      return {} as never;
+    },
     withError: async () => ({}) as never,
     emit: () => ({}) as never,
   };
-  return { host, calls };
+  return { host, calls, sessionErrors };
 }
 
 test("a failed queue write on a running thread hands the reply back and removes its row", async () => {
@@ -106,5 +124,76 @@ test("a follow-up queued after a busy refusal keeps the streaming reply in one r
   );
   expect(transcriptCache.get("ws:sess")).toMatchObject([
     { role: "assistant", text: "One assistant reply" },
+  ]);
+});
+
+test("idle card text is sent to the driver as literal", async () => {
+  const { host, calls } = deliveryHost({ archived: false, status: "idle" });
+  const owner = createConversationOwner(host as never);
+  await owner.answerQuestionCard(sessionRef, { requestId: "r", text: "!ls" });
+  expect(calls.find((call) => call.kind === "respond")?.response).toEqual({
+    requestId: "r",
+    cancelled: true,
+  });
+  const sends = calls.filter((call) => call.kind === "send");
+  expect(sends).toHaveLength(1);
+  expect(sends[0]?.input).toMatchObject({ text: "!ls", literal: true });
+});
+
+test("card text the driver refuses leaves the card unanswered", async () => {
+  const { host, calls, sessionErrors } = deliveryHost({ archived: false, status: "running" });
+  host.driver.replaceQueuedMessages = async () => {
+    throw new Error("the driver refused it");
+  };
+  const owner = createConversationOwner(host as never);
+  await owner.answerQuestionCard(sessionRef, { requestId: "r", option: "A", text: "keep it" });
+  expect(calls.filter((call) => call.kind === "respond")).toEqual([]);
+  expect(sessionErrors).toEqual(["the driver refused it"]);
+});
+
+test("card text is queued literal and ahead of a queued shell command", async () => {
+  const { host, calls } = deliveryHost({ archived: false, status: "running" });
+  const stamp = "2026-09-21T00:00:00.000Z";
+  host.getQueuedComposerMessages = () => [
+    {
+      id: "shell",
+      mode: "followUp",
+      text: "!ls",
+      attachments: [],
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  ];
+  const owner = createConversationOwner(host as never);
+  await owner.answerQuestionCard(sessionRef, { requestId: "r", option: "A", text: "!keep it" });
+  const order = calls.map((call) => call.kind);
+  expect(order.indexOf("queue")).toBeGreaterThanOrEqual(0);
+  expect(order.indexOf("respond")).toBeGreaterThan(order.indexOf("queue"));
+  const queued = calls.find((call) => call.kind === "queue")?.messages ?? [];
+  expect(queued.map((message) => [message.text, message.mode, message.literal])).toEqual([
+    ["!keep it", "steer", true],
+    ["!ls", "followUp", undefined],
+  ]);
+});
+
+test("card text goes ahead of an earlier queued steer", async () => {
+  const { host, calls } = deliveryHost({ archived: false, status: "running" });
+  const stamp = "2026-09-21T00:00:00.000Z";
+  host.getQueuedComposerMessages = () => [
+    {
+      id: "prior",
+      mode: "steer",
+      text: "prior steer",
+      attachments: [],
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  ];
+  const owner = createConversationOwner(host as never);
+  await owner.answerQuestionCard(sessionRef, { requestId: "r", option: "A", text: "card note" });
+  const queued = calls.find((call) => call.kind === "queue")?.messages ?? [];
+  expect(queued.map((message) => [message.text, message.literal])).toEqual([
+    ["card note", true],
+    ["prior steer", undefined],
   ]);
 });

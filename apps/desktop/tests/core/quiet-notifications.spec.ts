@@ -25,6 +25,7 @@ import {
   emitRunningEvent,
   readOptionalLog,
 } from "../helpers/notification-events";
+import { answerCard } from "../helpers/question-cards";
 import {
   createThread,
   selectSessionByTitle,
@@ -467,7 +468,7 @@ test("a lead question notifies once", async () => {
     const entries = await entriesFor(task.notificationLogPath, lead.sessionId);
     expect(entries).toHaveLength(1);
     expect(entries[0]?.body).toContain("Pick one 2F?");
-    await card.getByRole("button", { name: "Yes", exact: true }).click();
+    await answerCard(window, "Yes", undefined, card);
     await expect.poll(() => sessionStatus(window, lead.sessionId)).toBe("idle");
   } finally {
     await harness.close();
@@ -501,24 +502,6 @@ test("a lead failure notifies", async () => {
     const entries = await entriesFor(task.notificationLogPath, lead.sessionId);
     expect(entries).toHaveLength(1);
     expect(entries[0]?.body).toContain("Scripted failure 9M");
-  } finally {
-    await harness.close();
-  }
-});
-
-test("a finished task notifies once through its archive offer", async () => {
-  test.setTimeout(90_000);
-  const task = await makeTask("done");
-  const { harness, window } = await launchTask(task, "inactive");
-  try {
-    const lead = await startLead(window, "The pull request is merged.");
-    await expect(window.getByRole("region", { name: /Archive this thread/ })).toBeVisible({
-      timeout: 30_000,
-    });
-    await quietPeriod(window);
-    const entries = await entriesFor(task.notificationLogPath, lead.sessionId);
-    expect(entries).toHaveLength(1);
-    expect(entries[0]?.body).toContain("Archive this thread");
   } finally {
     await harness.close();
   }

@@ -325,8 +325,6 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.openSkillInFinder, workspaceId, filePath) as Promise<void>,
   openExtensionInFinder: (workspaceId: string, filePath: string) =>
     ipcRenderer.invoke(desktopIpc.openExtensionInFinder, workspaceId, filePath) as Promise<void>,
-  syncCurrentWorkspace: () =>
-    ipcRenderer.invoke(desktopIpc.syncCurrentWorkspace) as Promise<DesktopAppState>,
   selectSession: (target: WorkspaceSessionTarget) =>
     ipcRenderer.invoke(desktopIpc.selectSession, target) as Promise<DesktopAppState>,
   renameSession: (target: WorkspaceSessionTarget, title: string) =>
@@ -404,6 +402,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<DesktopAppState>,
   refreshRuntime: (workspaceId?: string) =>
     ipcRenderer.invoke(desktopIpc.refreshRuntime, workspaceId) as Promise<DesktopAppState>,
+  loadWorkspaceRuntime: (workspaceId: string) =>
+    ipcRenderer.invoke(desktopIpc.loadWorkspaceRuntime, workspaceId) as Promise<void>,
   setModelSettingsScopeMode: (mode: "app-global" | "per-repo") =>
     ipcRenderer.invoke(desktopIpc.setModelSettingsScopeMode, mode) as Promise<DesktopAppState>,
   setDefaultModel: (workspaceId: string, provider: string, modelId: string) =>
@@ -581,6 +581,17 @@ contextBridge.exposeInMainWorld("piApp", {
       workspaceId,
       sessionId,
       response,
+    ) as Promise<DesktopAppState>,
+  answerQuestionCard: (
+    workspaceId: string,
+    sessionId: string,
+    answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
+  ) =>
+    ipcRenderer.invoke(
+      desktopIpc.answerQuestionCard,
+      workspaceId,
+      sessionId,
+      answer,
     ) as Promise<DesktopAppState>,
   setNotificationPreferences: (preferences: Partial<NotificationPreferences>) =>
     ipcRenderer.invoke(

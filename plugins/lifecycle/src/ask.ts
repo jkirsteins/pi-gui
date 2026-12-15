@@ -87,17 +87,31 @@ function section(markdown: string, heading: string): string {
 
 export type BadgeTone = "added" | "removed" | "changed";
 
+export interface TextChange {
+  note?: string;
+  before: string;
+  after: string;
+}
+
 export interface DesignOutline {
   detailNoun: { one: string; other: string };
   groups: {
     title: string;
     markdown: string;
+    change?: TextChange;
     items: {
       title: string;
       badge?: string;
       badgeTone?: BadgeTone;
       markdown: string;
-      details: { title: string; markdown: string; badge?: string; badgeTone?: BadgeTone }[];
+      change?: TextChange;
+      details: {
+        title: string;
+        markdown: string;
+        badge?: string;
+        badgeTone?: BadgeTone;
+        change?: TextChange;
+      }[];
     }[];
   }[];
 }

@@ -13,6 +13,7 @@ import {
   waitForWorkspaceByPath,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 import { selectedRef, sessionOf } from "../helpers/stop-work-rig";
 
 const run = promisify(execFile);
@@ -179,12 +180,15 @@ async function pendingQuestionCount(window: Page): Promise<number> {
 const assistantReplies = (window: Page) =>
   window.locator(".timeline-item--assistant .message__content");
 
-test("a ready monitor lead is offered the merge card, and Merge sends merge-approved", async () => {
+test("a ready monitor lead is offered the merge card, and a Merge option with a note sends merge-approved", async () => {
   test.setTimeout(120_000);
   const { harness, window, card, modelInputs } = await launchMonitorTask();
   try {
-    await expect(card.getByRole("button", { name: "Merge", exact: true })).toBeVisible();
-    await expect(card.getByRole("button", { name: "Not yet", exact: true })).toBeVisible();
+    await expect(card.getByRole("checkbox")).toHaveText([
+      "Merge and archive",
+      "Merge, keep open",
+      "Not yet",
+    ]);
     const composerBox = await window.getByTestId("composer").boundingBox();
     const cardBox = await card.boundingBox();
     expect(cardBox && composerBox && cardBox.y + cardBox.height <= composerBox.y).toBe(true);
@@ -195,7 +199,7 @@ test("a ready monitor lead is offered the merge card, and Merge sends merge-appr
     await expect(window.getByTestId("send")).toHaveAttribute("aria-label", "Send message");
     await expect(assistantReplies(window)).toHaveText(["Reply 1."]);
 
-    await card.getByRole("button", { name: "Merge", exact: true }).click();
+    await answerCard(window, "Merge, keep open", "bump the version", card);
 
     const approval = window.getByTestId("timeline-custom-message").filter({
       has: window.locator(".timeline-item__custom-type", { hasText: "merge-approved" }),
@@ -203,7 +207,31 @@ test("a ready monitor lead is offered the merge card, and Merge sends merge-appr
     await expect(approval).toHaveCount(1);
     await expect(approval).toContainText(APPROVAL);
     await expect(assistantReplies(window)).toHaveText(["Reply 1.", "Reply 2."]);
-    expect((await modelInputs()).at(1)).toEqual({ role: "user", text: APPROVAL });
+    expect((await modelInputs()).at(1)).toEqual({
+      role: "user",
+      text: `${APPROVAL}\n\nThe user added: bump the version`,
+    });
+  } finally {
+    await harness.close();
+  }
+});
+
+test("text alone on the merge card closes it and reaches the lead as a reply", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, card, modelInputs } = await launchMonitorTask();
+  try {
+    await expect(assistantReplies(window)).toHaveText(["Reply 1."]);
+    await answerCard(window, undefined, "wait for QA", card);
+
+    await expect(assistantReplies(window)).toHaveText(["Reply 1.", "Reply 2."]);
+    expect((await modelInputs()).at(1)).toEqual({ role: "user", text: "wait for QA" });
+    await expect(
+      window.getByTestId("timeline-custom-message").filter({
+        has: window.locator(".timeline-item__custom-type", { hasText: "merge-approved" }),
+      }),
+    ).toHaveCount(0);
+    await expect(card).toHaveCount(1);
+    await expect.poll(() => pendingQuestionCount(window)).toBe(1);
   } finally {
     await harness.close();
   }

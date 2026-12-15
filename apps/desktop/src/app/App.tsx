@@ -586,6 +586,26 @@ export default function App() {
     flushComposerDraft,
   });
 
+  const shownWorkspaceId =
+    (snapshot?.activeView === "new-thread"
+      ? newThread.workspace?.id
+      : snapshot?.activeView === "settings"
+        ? settingsWorkspaceId
+        : snapshot?.activeView === "skills"
+          ? skillsWorkspaceId
+          : snapshot?.activeView === "extensions"
+            ? extensionsWorkspaceId
+            : undefined) || undefined;
+  const shownRuntimeLoaded = Boolean(
+    shownWorkspaceId && snapshot?.runtimeByWorkspace[shownWorkspaceId],
+  );
+  useEffect(() => {
+    if (!shownWorkspaceId || shownRuntimeLoaded) return;
+    window.piApp?.loadWorkspaceRuntime(shownWorkspaceId).catch((error: unknown) => {
+      console.error("[renderer] loading the workspace runtime failed", error);
+    });
+  }, [shownWorkspaceId, shownRuntimeLoaded]);
+
   const transcriptAnnotations = useTranscriptAnnotations(selectedSessionKey);
   const {
     composerAttachments,
@@ -824,6 +844,7 @@ export default function App() {
   const extensionDialogs = {
     cards: threadCardList,
     onRespond: appActions.respondToDialog,
+    onSend: appActions.answerCard,
     canReply:
       selectedSession?.status === "running" &&
       firstQuestionCard?.owner.workspaceId === selectedWorkspace?.id &&

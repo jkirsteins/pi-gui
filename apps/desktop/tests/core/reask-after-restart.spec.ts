@@ -14,6 +14,7 @@ import {
   writeProjectExtension,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 
 const PROVIDER_ID = "reask-test";
 const MODEL_ID = "scripted";
@@ -195,6 +196,10 @@ test("a choice open when the app is killed is asked again after launch", async (
     await sendComposer(window, "start pick");
     await expect(window.getByRole("region", { name: "Which database?" })).toBeVisible();
     await expect.poll(openMarks).toBe(1);
+    // A tick and typed text that were not sent are not kept.
+    const cut = window.getByRole("region", { name: "Which database?" });
+    await cut.getByRole("checkbox", { name: "SQLite", exact: true }).click();
+    await cut.getByTestId("question-card-text").fill("half done");
     noted = (await requests()).length;
     await killApp(first);
   } catch (error) {
@@ -228,10 +233,10 @@ test("a choice open when the app is killed is asked again after launch", async (
       transcript.locator(".timeline-item__bubble", { hasText: "did not answer" }),
     ).toHaveCount(0);
     const clicked = (await requests()).length;
-    await window
-      .getByRole("region", { name: "Which database?" })
-      .getByRole("button", { name: "Postgres" })
-      .click();
+    const reasked = window.getByRole("region", { name: "Which database?" });
+    await expect(reasked.getByRole("checkbox", { checked: true })).toHaveCount(0);
+    await expect(reasked.getByTestId("question-card-text")).toHaveValue("");
+    await answerCard(window, "Postgres", undefined, reasked);
     await expect.poll(async () => (await requests()).length).toBeGreaterThan(clicked);
     expect((await requests())[clicked]).toEqual({ role: "toolResult", text: "picked Postgres" });
   } finally {
@@ -269,7 +274,7 @@ test("an approval open when the app quits is asked again once and only a new car
     const text = (await requests()).slice(noted).find((e) => e.role === "user")!.text;
     expect(text).toContain("Approve design: Kept");
     expect(text).toContain("Nothing was approved");
-    await window.getByTestId("extension-dialog-confirm").click();
+    await answerCard(window, "Confirm");
     await expect.poll(async () => (await lines("approvals.jsonl")).length).toBe(2);
     expect(await lines("approvals.jsonl")).toEqual([{ approved: false }, { approved: true }]);
     await expect(window.getByText("Done: approved")).toBeVisible();

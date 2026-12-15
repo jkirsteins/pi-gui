@@ -1,10 +1,10 @@
 ---
 id: TASK-360.7
 title: 'Rust client core (Crux): pairing, connection states and the thread mirror'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:32Z'
-updated_date: '2026-12-14T12:33:40Z'
+updated_date: '2026-12-14T22:40:11Z'
 labels:
   - remote
   - rust
@@ -43,3 +43,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: remote-client-core
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #137: https://github.com/jkirsteins/pi-gui/pull/137
+<!-- SECTION:FINAL_SUMMARY:END -->
