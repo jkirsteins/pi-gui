@@ -20,7 +20,7 @@ The system SHALL give agents a tool `start_thread` with a required `title`, a re
 
 ### Requirement: The started thread's first message names the calling thread
 
-The system SHALL deliver the prompt as the new thread's first message, behind the app-written origin header with the caller's project, `<workspaceId>:<sessionId>` id and title. The prompt SHALL start the new thread's turn at once, as a user's start does: the turn gate SHALL NOT hold it. A message the user sends in the new thread before the prompt is delivered SHALL come after it. The system SHALL refuse a prompt that already starts with an origin header, before it creates anything.
+The system SHALL deliver the prompt as the new thread's first message, behind the app-written origin header with the caller's project, `<workspaceId>:<sessionId>` id and title. A message the user sends in the new thread before the prompt is delivered SHALL come after it. The system SHALL refuse a prompt that already starts with an origin header, before it creates anything.
 
 #### Scenario: The new thread runs the prompt under the origin header
 
@@ -28,14 +28,6 @@ The system SHALL deliver the prompt as the new thread's first message, behind th
 - **THEN** the first model request of the new session has as its first user message a message exactly equal to `formatThreadMessage({ project: <project name>, threadId: "<A workspaceId>:<caller sessionId>", title: "Caller 1A" }, "Fix the parser crash 7K.")`
 - **AND** after the user selects the new thread, its timeline shows "From thread Caller 1A" and does not show "[Message from project"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/start-thread-tool.spec.ts -g "the started thread runs the prompt under the caller's origin header"`
-
-#### Scenario: The prompt starts at once when every turn slot is taken
-
-- **WHEN** the turn slot cap is 1, a thread "Slot holder" in a git project runs a turn whose scripted reply the test holds open, and "Slot holder" calls `start_thread` with title "Slot skip 8S" and prompt "Tool initial prompt"
-- **THEN** while the reply of "Slot holder" is still held, the tool result has no error and has no `deliveryStatus`, and the new session's first model request arrives with a first user message exactly equal to `formatThreadMessage({ project: <project name>, threadId: "<root workspaceId>:<Slot holder sessionId>", title: "Slot holder" }, "Tool initial prompt")`
-- **AND** the sidebar row of "Slot skip 8S" never has `data-sidebar-indicator="slot"`
-- **AND** when the user then selects "Slot skip 8S" and sends "User's later message" from its composer, a later model request of the new session holds that message, and the first model request of the new session does not
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/start-thread-tool.spec.ts -g "the start_thread prompt starts at once when every turn slot is taken"`
 
 #### Scenario: A user message sent before the prompt is delivered comes after it
 

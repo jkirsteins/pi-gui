@@ -24,7 +24,7 @@ Out of scope: linking the new thread to a backlog task, filing and starting in o
 
 ### Modified Capabilities
 
-- `turn-slots`: the first message of a thread that `start_thread` started is not held at the gate.
+- `turn-slots`: the first message of a thread that `start_thread` started is not held at the gate. The delta restates the requirement's existing scenario about a child started over the limit without change, because an OpenSpec MODIFIED requirement replaces the whole requirement. It adds one scenario that proves the exception.
 - `role-instructions`: out-of-scope findings are offered on a two-option card by threads that talk to the user; the lead's backlog upkeep points to it; the babysitter reports out-of-scope comments to the lead.
 
 ## Impact
