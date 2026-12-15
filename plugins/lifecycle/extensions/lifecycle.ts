@@ -56,6 +56,7 @@ import {
   reviewClear,
   reviewEntry,
   runChecks,
+  type GateRun,
   specFingerprint,
   type GateResult,
   type MergedResult,
@@ -1010,37 +1011,53 @@ function lifecycle(
     reserved.delete(event.toolCallId);
   });
 
+  type ProgressUpdate = (update: {
+    content: { type: "text"; text: string }[];
+    details: undefined;
+  }) => void;
+  const progressTo =
+    (onUpdate: ProgressUpdate | undefined) =>
+    (progress: string): void =>
+      onUpdate?.({ content: [{ type: "text", text: progress }], details: undefined });
+
   async function gateAgent(
     ctx: ExtensionContext,
     kind: GateKind,
     files: GateFile[],
+    signal?: AbortSignal,
   ): Promise<Verdict> {
     const target = resolveRole("gate", roleTable);
-    return runGateCheck(kind, files, async (question) => {
-      const model = ctx.modelRegistry.find(target.provider, target.modelId);
-      if (!model) throw new Error(`model ${target.provider}/${target.modelId} is not available`);
-      const response = await ctx.modelRegistry.complete(
-        model,
-        {
-          messages: [
-            {
-              role: "user" as const,
-              content: [{ type: "text" as const, text: question }],
-              timestamp: Date.now(),
-            },
-          ],
-        },
-        {
-          reasoningEffort: target.effort,
-          cacheRetention: "none",
-          sessionId: randomUUID(),
-        } as never,
-      );
-      return response.content
-        .filter((c): c is { type: "text"; text: string } => c.type === "text")
-        .map((c) => c.text)
-        .join("\n");
-    });
+    return runGateCheck(
+      kind,
+      files,
+      async (question, callSignal) => {
+        const model = ctx.modelRegistry.find(target.provider, target.modelId);
+        if (!model) throw new Error(`model ${target.provider}/${target.modelId} is not available`);
+        const response = await ctx.modelRegistry.complete(
+          model,
+          {
+            messages: [
+              {
+                role: "user" as const,
+                content: [{ type: "text" as const, text: question }],
+                timestamp: Date.now(),
+              },
+            ],
+          },
+          {
+            reasoningEffort: target.effort,
+            cacheRetention: "none",
+            sessionId: randomUUID(),
+            signal: callSignal,
+          } as never,
+        );
+        return response.content
+          .filter((c): c is { type: "text"; text: string } => c.type === "text")
+          .map((c) => c.text)
+          .join("\n");
+      },
+      { signal },
+    );
   }
 
   /** The script part of the gate into `stage`. Returns undefined when that step has no gate. */
@@ -1048,6 +1065,7 @@ function lifecycle(
     p: Place,
     stage: Stage,
     state: TaskState,
+    run: GateRun = {},
   ): Promise<GateResult | undefined> {
     const root = p.checkout.root;
     const needChange = (): GateResult => ({
@@ -1061,7 +1079,7 @@ function lifecycle(
       case "pr":
         if (state.kind === "plan") return pushedState(root, exec);
         return state.change
-          ? buildToPr(root, state.change, exec, state.approvedSpec)
+          ? buildToPr(root, state.change, exec, state.approvedSpec, run)
           : needChange();
       case "review":
         return reviewEntry(root, exec);
@@ -1072,6 +1090,7 @@ function lifecycle(
           state.kind !== "plan" && state.change
             ? { change: state.change, approvedSpec: state.approvedSpec }
             : undefined,
+          run,
         );
       case "done":
         return merged(root, exec);
@@ -1236,12 +1255,16 @@ function lifecycle(
     description:
       "Run the script checks of the gate into a stage without changing the stage. Use it to see what still fails before calling set_stage.",
     parameters: { type: "object", properties: { stage: stageParam }, required: ["stage"] } as never,
-    async execute(_id, params, _signal, _onUpdate, ctx) {
+    async execute(_id, params, signal, onUpdate, ctx) {
       place ??= await locate(ctx);
       if (!place?.active) return text("The task lifecycle is not active in this folder.");
       const stage = (params as { stage?: unknown }).stage;
       if (!isStage(stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
-      const gate = await scriptGate(place, stage, stateOf(place));
+      const gate = await scriptGate(place, stage, stateOf(place), {
+        signal,
+        onProgress: progressTo(onUpdate),
+      });
+      if (signal?.aborted) return text("The run was stopped. The gate was not checked to the end.");
       if (!gate) return text(`The step into ${stage} has no script gate.`);
       return text(
         `${gateText(`Gate into ${stage}`, gate)}\nThe independent checklist check and the user's approval run only in set_stage.`,
@@ -1299,8 +1322,8 @@ function lifecycle(
       required: ["stage"],
     } as never,
     // Calls in one parallel batch run one after another, so each reads the state the last one wrote.
-    execute(_id, params, signal, _onUpdate, ctx) {
-      const run = setStageQueue.then(() => setStage(params, signal, ctx));
+    execute(_id, params, signal, onUpdate, ctx) {
+      const run = setStageQueue.then(() => setStage(params, signal, ctx, onUpdate));
       setStageQueue = run.catch(() => undefined);
       return run;
     },
@@ -1571,9 +1594,11 @@ function lifecycle(
     params: unknown,
     signal: AbortSignal | undefined,
     ctx: ExtensionToolContext,
+    onUpdate?: ProgressUpdate,
   ) {
     place ??= await locate(ctx);
     if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    const onProgress = progressTo(onUpdate);
     if (assignment.kind !== "role" || assignment.role !== "lead")
       return text("Only the task lead changes the stage. Report to your parent thread instead.");
     const input = params as {
@@ -1682,7 +1707,8 @@ function lifecycle(
         "Leaving discuss needs the user's confirmation of the understanding in the app, and this thread has no UI. The task state is unchanged.",
       );
     if (forward) {
-      const gate = await scriptGate(place, target, next);
+      const gate = await scriptGate(place, target, next, { signal, onProgress });
+      if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
       if (gate) {
         mergedNumber = (gate as MergedResult).number;
         report.push(gateText(`Script gate into ${target}`, gate));
@@ -1768,7 +1794,9 @@ function lifecycle(
         try {
           const fingerprint = specFingerprint(snapshot, next.change);
           const shown = readContractTexts(snapshot, next.change);
-          const verdict = await gateAgent(ctx, "design", readTree(shownDir, snapshot));
+          onProgress("Independent design check");
+          const verdict = await gateAgent(ctx, "design", readTree(shownDir, snapshot), signal);
+          if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
           report.push(verdictText("Independent design check", verdict));
           if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
           // The signal closes the card when the run is stopped. pi passes the options through to
@@ -1817,7 +1845,9 @@ function lifecycle(
           },
           { path: "git diff --stat", content: diff.stdout || diff.stderr },
         ];
-        const verdict = await gateAgent(ctx, "scope", files);
+        onProgress("Independent scope check");
+        const verdict = await gateAgent(ctx, "scope", files, signal);
+        if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
         report.push(verdictText("Independent scope check", verdict));
         if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }

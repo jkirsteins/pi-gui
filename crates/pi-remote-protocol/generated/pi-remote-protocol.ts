@@ -8,6 +8,7 @@ export interface VersionRange {
 export interface Hello {
 	versions: VersionRange;
 	pairing_secret?: string;
+	name?: string;
 }
 
 /** A project that groups threads. */

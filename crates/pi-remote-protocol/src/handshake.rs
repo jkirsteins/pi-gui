@@ -30,6 +30,7 @@ pub struct Accepted {
     pub session: Session,
     pub device: PublicKey,
     pub paired: bool,
+    pub name: Option<String>,
 }
 
 /// The desktop's answer to a first message: bytes to send back (if any) and the result.
@@ -67,6 +68,17 @@ pub fn initiate(
     pairing_secret: Option<&PairingSecret>,
     seed: [u8; 32],
 ) -> Result<(Initiator, Vec<u8>), InitiatorError> {
+    initiate_with_name(keypair, desktop, versions, pairing_secret, None, seed)
+}
+
+pub fn initiate_with_name(
+    keypair: &StaticKeypair,
+    desktop: &PublicKey,
+    versions: VersionRange,
+    pairing_secret: Option<&PairingSecret>,
+    name: Option<&str>,
+    seed: [u8; 32],
+) -> Result<(Initiator, Vec<u8>), InitiatorError> {
     let mut state = builder(seed)
         .local_private_key(&keypair.private_bytes())
         .and_then(|b| b.remote_public_key(&desktop.0))
@@ -76,6 +88,7 @@ pub fn initiate(
     let hello = Hello {
         versions,
         pairing_secret: pairing_secret.map(|s| BASE64URL_NOPAD.encode(&s.0)),
+        name: name.map(str::to_owned),
     };
     let payload = serde_json::to_vec(&hello).expect("a hello always serializes");
     let mut out = vec![0u8; BUF];
@@ -209,6 +222,7 @@ pub fn respond(
                 session: Session::new(transport, version),
                 device,
                 paired,
+                name: hello.name,
             })
         }
         Err(refusal) => Err(refusal),

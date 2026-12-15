@@ -1,11 +1,10 @@
 ---
 id: TASK-206
-parent_task_id: TASK-305
 title: Let a scenario's check be proven by a CI job instead of a local run
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T11:29:14Z'
-updated_date: '2026-12-07T16:23:57Z'
+updated_date: '2026-12-15T17:36:13Z'
 labels:
   - lifecycle
   - gates
@@ -15,6 +14,7 @@ references:
   - plugins/lifecycle/src/gates.ts
   - .github/workflows/ci.yml
   - docs/ci-baseline.md
+parent_task_id: TASK-305
 priority: medium
 type: feature
 ordinal: 212000
@@ -46,4 +46,6 @@ Note: CI only runs after a pull request exists, so a CI-proven check cannot be e
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-07: GitHub Actions has never run in jkirsteins/pi-gui (0 workflow runs, Actions enabled; draft PRs #49 and #50 to jk show no checks). The repository's CI has to actually run on pull requests before a scenario can be proven by a CI job here.
+
+2026-12-15: picked up as OpenSpec change `ci-proven-checks`. Using it on pi-gui needs CI to actually run on fork PRs (TASK-35); this task's own checks use recorded PR check results and do not need it.
 <!-- SECTION:NOTES:END -->

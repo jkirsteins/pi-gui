@@ -3,10 +3,10 @@ id: TASK-281.41
 title: >-
   Main: untagged 400 to 900 ms stalls during active use delay hovers and all
   input
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T17:33:14Z'
-updated_date: '2026-12-15T17:33:52Z'
+updated_date: '2026-12-15T17:42:34Z'
 labels:
   - desktop
   - performance
@@ -45,12 +45,12 @@ Scope: tag IPC reply serialization and incoming message deserialization in the l
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 The lag probe tags main-process time spent serializing IPC replies and deserializing incoming messages, by channel, checked by an automated test
-- [ ] #2 A lag probe recording of real use with several threads open, made after the full-state reply fix, reports main blocks during active use with under 20% untagged time, in the notes
-- [ ] #3 Every remaining main-process source that blocks over 200 ms during active use is fixed or has its own TASK-281 subtask
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Durable copy: ~/Downloads/lag-results/task-281-39-real-use/ (rec.jsonl = frozen at 18:10, full-recording.jsonl = whole file incl. the sampled minute, report.md, renderer.sample.txt, main.sample.txt, scripts/ with the attribution scripts).
+
+2026-12-15: started as a Spec task in the epic workflow, OpenSpec change `lag-probe-tag-ipc-serialization`. User decision (split): this task builds only the IPC encoding and decoding tags in main (criterion #1) and merges when it passes review. Former criteria #2 (real-use re-measure after TASK-281.40, under 20% untagged main time) and #3 (fix or file every remaining main source over 200 ms) moved to TASK-281.43, which uses the automated real-data workload (TASK-281.42), not a manual recording. Based on current jk, which includes commit 64d05be5 (child records dropped from IPC replies).
 <!-- SECTION:NOTES:END -->

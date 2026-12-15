@@ -1,0 +1,29 @@
+## 1. Slow hovers are recorded
+
+- [x] 1.1 In `apps/desktop/tests/core/lag-probe.spec.ts`, inside `test.describe("lag probe in the app")`, add the test `"a slow hover is recorded once"`. Use `withProbe`. In the window, add a `div` with `data-testid="lag-hover-target"`, style `position:fixed;left:300px;top:300px;width:120px;height:80px;z-index:99999`, and a `pointerover` listener that busy-waits 300 ms. Move the mouse to (100, 100), then to (360, 340). Poll the records until there is an `interaction` record named `pointerover` with target `lag-hover-target`, processing at least 300 and duration at least 250. Then assert there is exactly one such record, and no `interaction` record named `pointerenter`, `pointerleave`, `pointerout`, `mouseover`, `mouseout`, `mouseenter` or `mouseleave`. Run it and see it fail.
+- [x] 1.2 In `apps/desktop/electron/diagnostics/lag-probe-renderer-core.ts`, add `"pointerover"` to `INTERACTION_EVENTS`. Add no other hover event.
+- [x] 1.3 Run the test from 1.1 and see it pass. Commit it together with this change folder `openspec/changes/lag-probe-hover-interactions/`, and push.
+
+## 2. The report counts slow key presses and slow hovers per run
+
+- [x] 2.1 In `apps/desktop/tests/unit/lag-report.spec.ts`, add the test `"the report counts slow key presses and slow hovers per run"`. Build two `ReportRun` objects in memory from `startRecord` (like `gcRun`): `run-a` with `interaction` records `keydown` 120, 200 and 400 ms, `pointerover` 150 and 300 ms, one `keyup` 500 ms and one `mouseover` 500 ms; `run-b` with one `keydown` 110 ms. Assert that `renderLagReport([runA, runB])` contains `## Typing and hover`, the header `| Run | Slow key presses | Key median ms | Slow hovers | Hover median ms |`, `| run-a | 3 | 200 | 2 | 225 |` and `| run-b | 1 | 110 | 0 | - |`. Assert that `renderLagReport([runA])` contains `## Typing and hover` and `| run-a | 3 | 200 | 2 | 225 |`. Run it and see it fail.
+- [x] 2.2 In `apps/desktop/electron/diagnostics/lag-report.ts`, add `function typingAndHoverSection(analyses: readonly RunAnalysis[]): string`. It returns `"## Typing and hover"` and a `table` with the header above and one row per analysis in input order: `entry.run.name`, the count of `keydown` interactions, their median duration with `formatNumber` (or `-` when the count is 0), the count of `pointerover` interactions, and their median the same way.
+- [x] 2.3 Add `typingAndHoverSection([entry])` right after `interactionsSection(entry)` in `singleReport`, and `typingAndHoverSection(analyses)` right after `medianInteractions(analyses)` in `multiReport`.
+- [x] 2.4 Change both "no interactions" texts in `lag-report.ts` from `No key presses or clicks of 100 ms or more.` to `No key presses, clicks or hovers of 100 ms or more.`
+- [x] 2.5 Update `apps/desktop/tests/fixtures/lag-probe/session.expected.md`: after the `## Slow interactions` table, add a blank line, `## Typing and hover`, a blank line, the header row, the `---` row and `| session.jsonl | 1 | 180 | 0 | - |`. Run all of `apps/desktop/tests/unit/lag-report.spec.ts` and `apps/desktop/tests/unit/lag-compare.spec.ts` and see them pass. Commit and push.
+
+## 3. Final checks
+
+- [x] 3.1 Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts apps/desktop/tests/unit/lag-report.spec.ts apps/desktop/tests/unit/lag-compare.spec.ts` and the whole core file `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts`. All pass.
+- [x] 3.2 Run the repository typecheck and lint from `docs/ci-baseline.md`. Both pass.
+
+## Review fix round 1
+
+- [x] R1.1 Finding 1 (accepted, rule 1: demonstrated defect, the failing test `tests/unit/lag-workload.spec.ts` "a forced run on a busy machine is marked noisy" gets 4 rows instead of 2). The report is correct: the spec requires one `## Typing and hover` row per run, so the report now has two tables with rows that start `| run-N `. The test filter is too broad. Fix the test, not the report. In `apps/desktop/tests/unit/lag-workload.spec.ts`, in that test, replace the line `const rows = report.split("\n").filter((line) => /^\| run-\d /.test(line));` with:
+  ```ts
+  const runsTable = report.slice(report.indexOf("## Runs"), report.indexOf("## Extensions"));
+  const rows = runsTable.split("\n").filter((line) => /^\| run-\d /.test(line));
+  ```
+  Leave the two assertions after it unchanged. Before the fix the test fails with length 4. After the fix it passes, and it still fails if a run row in the Runs table loses `| noisy |`.
+- [x] R1.2 Finding 2 (accepted, rule 3: a check misses a failure inside the review bar, "with `-` for an empty median"). Neither run in the unit test has zero `keydown` records, so a key-only empty median of `0` instead of `-` passes. The scenario changes (see the delta spec): it adds `run-c`. In `apps/desktop/tests/unit/lag-report.spec.ts`, test "the report counts slow key presses and slow hovers per run": after `runB`, add `const runC = interactionRun("run-c", [{ name: "pointerover", duration: 130 }]);`. Change the multi-run call to `renderLagReport([runA, runB, runC])`. Add `expect(multi).toContain("| run-c | 0 | - | 1 | 130 |");` after the `run-b` assertion. Change nothing else in the test and nothing in `lag-report.ts`. The test passes on the current code. It fails if the key median of an empty run is printed as `0`, because the row would read `| run-c | 0 | 0 | 1 | 130 |`.
+- [x] R1.3 Commit the spec edit in `openspec/changes/lag-probe-hover-interactions/specs/lag-probe/spec.md` together with R1.2. Then run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts apps/desktop/tests/unit/lag-report.spec.ts apps/desktop/tests/unit/lag-compare.spec.ts apps/desktop/tests/unit/lag-workload.spec.ts`. All tests pass. Push.

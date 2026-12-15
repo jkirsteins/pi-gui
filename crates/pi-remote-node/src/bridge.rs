@@ -1,17 +1,37 @@
-use crate::io::{BridgeConfig, BridgeInput, BridgeOutput, RelayStatus};
+use crate::io::{BridgeConfig, BridgeInput, BridgeOutput, PhoneRecord, RelayStatus};
 use data_encoding::BASE64URL_NOPAD;
 use ed25519_dalek::{Signer, SigningKey};
 use pi_remote_protocol::{
-    DeviceRegistry, Message, PairingPayload, PairingSecret, SUPPORTED_VERSIONS, Session,
+    DeviceRegistry, Message, PairingPayload, PairingSecret, PublicKey, SUPPORTED_VERSIONS, Session,
     StaticKeypair, respond,
 };
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 const PING_MS: u32 = 5000;
 const SILENT_TICKS: u32 = 3;
 const RETRY_BASE_MS: u64 = 1000;
 const RETRY_CAP_MS: u64 = 30000;
-const PAIRING_TTL_MS: u64 = 300_000;
+const PAIRING_TTL_MS: u32 = 300_000;
+const NAME_MAX_CHARS: usize = 64;
+
+/// The registry and the phone records that the desktop saves between runs.
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
+pub struct SavedPhones {
+    #[serde(default)]
+    pub registry: DeviceRegistry,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<PhoneRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awaiting: Option<PhoneRecord>,
+}
+
+fn clean_name(raw: Option<String>) -> Option<String> {
+    let text: String = raw?.chars().filter(|c| !c.is_control()).collect();
+    let text: String = text.trim().chars().take(NAME_MAX_CHARS).collect();
+    let text = text.trim_end();
+    (!text.is_empty()).then(|| text.to_string())
+}
 
 /// The clock and the randomness of the bridge, supplied by the caller.
 pub trait Env {
@@ -49,30 +69,47 @@ pub struct Bridge {
     opened: bool,
     authed: bool,
     ever_connected: bool,
+    failed_before_ready: u32,
     failures: u32,
     silent: u32,
     next_timer: u32,
     heartbeat_timer: Option<u32>,
     retry_timer: Option<u32>,
     status: Option<RelayStatus>,
-    registry: DeviceRegistry,
-    reported_registry: String,
+    now: u64,
+    pairing_ttl_ms: u32,
+    saved: SavedPhones,
+    reported_saved: String,
     session: Option<Session>,
+    session_device: Option<PublicKey>,
+    session_decrypted: bool,
+    held: Option<Message>,
     phone_live: bool,
 }
 
-fn registry_json(registry: &DeviceRegistry) -> String {
-    serde_json::to_string(registry).expect("a registry always serializes")
+fn saved_json(saved: &SavedPhones) -> String {
+    serde_json::to_string(saved).expect("saved phones always serialize")
+}
+
+fn received(message: &Message) -> BridgeOutput {
+    BridgeOutput::Received {
+        message: serde_json::to_string(message).expect("a message always serializes"),
+    }
+}
+
+fn device_key(text: &str) -> Option<PublicKey> {
+    let bytes = BASE64URL_NOPAD.decode(text.as_bytes()).ok()?;
+    Some(PublicKey(bytes.try_into().ok()?))
 }
 
 impl Bridge {
     pub fn new(config: BridgeConfig) -> Result<Bridge, ConfigError> {
         let noise = StaticKeypair::from_private(key32("noise_key", &config.noise_key)?);
         let signing = SigningKey::from_bytes(&key32("relay_key", &config.relay_key)?);
-        let registry = match &config.registry {
+        let saved = match &config.saved {
             Some(json) => serde_json::from_str(json)
-                .map_err(|e| ConfigError(format!("registry is not a device registry: {e}")))?,
-            None => DeviceRegistry::new(),
+                .map_err(|e| ConfigError(format!("saved is not saved phones: {e}")))?,
+            None => SavedPhones::default(),
         };
         let room_id = BASE64URL_NOPAD.encode(&Sha256::digest(signing.verifying_key().to_bytes()));
         Ok(Bridge {
@@ -86,21 +123,28 @@ impl Bridge {
             opened: false,
             authed: false,
             ever_connected: false,
+            failed_before_ready: 0,
             failures: 0,
             silent: 0,
             next_timer: 0,
             heartbeat_timer: None,
             retry_timer: None,
             status: None,
-            reported_registry: registry_json(&registry),
-            registry,
+            now: 0,
+            pairing_ttl_ms: config.pairing_ttl_ms.unwrap_or(PAIRING_TTL_MS),
+            reported_saved: saved_json(&saved),
+            saved,
             session: None,
+            session_device: None,
+            session_decrypted: false,
+            held: None,
             phone_live: false,
         })
     }
 
     pub fn handle(&mut self, input: BridgeInput, env: &mut dyn Env) -> Vec<BridgeOutput> {
         let mut out = Vec::new();
+        self.now = env.now_ms();
         match input {
             BridgeInput::Start => {
                 if !self.started {
@@ -161,11 +205,7 @@ impl Bridge {
             BridgeInput::Resume => {
                 if self.started {
                     self.failures = 0;
-                    if self.live {
-                        out.push(BridgeOutput::Close { conn: self.conn });
-                        self.drop_session(&mut out);
-                    }
-                    self.connect(&mut out);
+                    self.reconnect(&mut out);
                 }
             }
             BridgeInput::Send { message } => {
@@ -184,8 +224,9 @@ impl Bridge {
                 let mut secret = [0u8; 16];
                 env.random(&mut secret);
                 let secret = PairingSecret(secret);
-                self.registry
-                    .add_pairing(secret, env.now_ms() + PAIRING_TTL_MS);
+                self.saved
+                    .registry
+                    .add_pairing(secret, env.now_ms() + u64::from(self.pairing_ttl_ms));
                 let payload = PairingPayload {
                     relay_url: self.relay_url.clone(),
                     room_id: self.room_id.clone(),
@@ -193,16 +234,90 @@ impl Bridge {
                     secret,
                 };
                 if let Ok(payload) = payload.encode() {
-                    out.push(BridgeOutput::Pairing { payload });
+                    out.push(BridgeOutput::Pairing {
+                        payload,
+                        expires_in_ms: self.pairing_ttl_ms,
+                    });
+                }
+            }
+            BridgeInput::Confirm { device } => {
+                if let Some(key) = device_key(&device) {
+                    self.confirm(key, env, &mut out);
+                }
+            }
+            BridgeInput::Revoke { device } => {
+                if let Some(key) = device_key(&device) {
+                    self.revoke(key, &mut out);
                 }
             }
         }
-        let json = registry_json(&self.registry);
-        if json != self.reported_registry {
-            self.reported_registry = json.clone();
-            out.push(BridgeOutput::Registry { registry: json });
+        let json = saved_json(&self.saved);
+        if json != self.reported_saved {
+            self.reported_saved = json.clone();
+            out.push(BridgeOutput::Saved { saved: json });
         }
         out
+    }
+
+    fn reconnect(&mut self, out: &mut Vec<BridgeOutput>) {
+        if self.live {
+            out.push(BridgeOutput::Close { conn: self.conn });
+            self.drop_session(out);
+        }
+        self.connect(out);
+    }
+
+    fn is_awaiting(&self, key: &PublicKey) -> bool {
+        self.saved
+            .awaiting
+            .as_ref()
+            .is_some_and(|a| device_key(&a.key) == Some(*key))
+    }
+
+    fn revoke(&mut self, key: PublicKey, out: &mut Vec<BridgeOutput>) {
+        self.saved.registry.revoke(&key);
+        let text = BASE64URL_NOPAD.encode(&key.0);
+        if self.saved.phone.as_ref().is_some_and(|p| p.key == text) {
+            self.saved.phone = None;
+        }
+        if self.saved.awaiting.as_ref().is_some_and(|p| p.key == text) {
+            self.saved.awaiting = None;
+        }
+        if self.session_device == Some(key) {
+            self.failures = 0;
+            self.reconnect(out);
+        }
+    }
+
+    fn confirm(&mut self, key: PublicKey, env: &mut dyn Env, out: &mut Vec<BridgeOutput>) {
+        if !self.is_awaiting(&key) {
+            return;
+        }
+        let now = env.now_ms();
+        let mut reconnect = false;
+        for other in self.saved.registry.known_devices() {
+            if other != key {
+                self.saved.registry.revoke(&other);
+                reconnect |= self.session_device == Some(other);
+            }
+        }
+        if let Some(mut record) = self.saved.awaiting.take() {
+            record.last_seen_ms = now;
+            self.saved.phone = Some(record);
+        }
+        if reconnect {
+            self.failures = 0;
+            self.reconnect(out);
+        } else if self.session_device == Some(key)
+            && self.session_decrypted
+            && self.session.is_some()
+        {
+            self.phone_live = true;
+            out.push(BridgeOutput::Phone { connected: true });
+            if let Some(message) = self.held.take() {
+                out.push(received(&message));
+            }
+        }
     }
 
     fn is_current(&self, conn: u32) -> bool {
@@ -219,6 +334,8 @@ impl Bridge {
     fn waiting_status(&self) -> RelayStatus {
         if self.ever_connected {
             RelayStatus::Reconnecting
+        } else if self.failed_before_ready >= 2 {
+            RelayStatus::Unreachable
         } else {
             RelayStatus::Connecting
         }
@@ -253,6 +370,9 @@ impl Bridge {
         self.live = false;
         self.heartbeat_timer = None;
         self.drop_session(out);
+        if !self.ever_connected {
+            self.failed_before_ready += 1;
+        }
         self.failures += 1;
         let status = self.waiting_status();
         self.report(status, out);
@@ -273,7 +393,20 @@ impl Bridge {
         self.session = None;
         if self.phone_live {
             self.phone_live = false;
+            self.touch_phone(self.session_device);
             out.push(BridgeOutput::Phone { connected: false });
+        }
+        self.session_device = None;
+        self.session_decrypted = false;
+        self.held = None;
+    }
+
+    fn touch_phone(&mut self, device: Option<PublicKey>) {
+        let now = self.now;
+        if let (Some(device), Some(phone)) = (device, self.saved.phone.as_mut())
+            && phone.key == BASE64URL_NOPAD.encode(&device.0)
+        {
+            phone.last_seen_ms = now;
         }
     }
 
@@ -318,7 +451,7 @@ impl Bridge {
                 let response = respond(
                     &self.noise,
                     SUPPORTED_VERSIONS,
-                    &mut self.registry,
+                    &mut self.saved.registry,
                     env.now_ms(),
                     seed,
                     bytes,
@@ -330,23 +463,51 @@ impl Bridge {
                     });
                 }
                 if let Ok(accepted) = response.outcome {
+                    if accepted.paired {
+                        self.await_confirmation(&accepted.device, accepted.name, env);
+                    }
                     self.session = Some(accepted.session);
+                    self.session_device = Some(accepted.device);
+                    self.session_decrypted = false;
+                    self.held = None;
                     self.phone_live = false;
                 }
             }
             Some(session) => match session.decrypt(bytes) {
                 Ok(message) => {
+                    self.session_decrypted = true;
+                    if self.session_device.is_some_and(|d| self.is_awaiting(&d)) {
+                        if matches!(message, Message::Subscribe { .. }) {
+                            self.held = Some(message);
+                        }
+                        return;
+                    }
                     if !self.phone_live {
                         self.phone_live = true;
+                        self.touch_phone(self.session_device);
                         out.push(BridgeOutput::Phone { connected: true });
                     }
-                    out.push(BridgeOutput::Received {
-                        message: serde_json::to_string(&message)
-                            .expect("a message always serializes"),
-                    });
+                    out.push(received(&message));
                 }
                 Err(_) => self.drop_session(out),
             },
         }
+    }
+
+    fn await_confirmation(&mut self, device: &PublicKey, name: Option<String>, env: &mut dyn Env) {
+        let text = BASE64URL_NOPAD.encode(&device.0);
+        if let Some(older) = self.saved.awaiting.take()
+            && older.key != text
+            && let Some(key) = device_key(&older.key)
+        {
+            self.saved.registry.revoke(&key);
+        }
+        let now = env.now_ms();
+        self.saved.awaiting = Some(PhoneRecord {
+            key: text,
+            name: clean_name(name),
+            paired_at_ms: now,
+            last_seen_ms: now,
+        });
     }
 }

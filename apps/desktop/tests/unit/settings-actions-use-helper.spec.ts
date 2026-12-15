@@ -6,6 +6,7 @@ import { desktopIpc } from "../../contracts/ipc";
 
 const FILES = [
   "src/app/secondary-surfaces.tsx",
+  "src/app/phone-confirm-dialog.tsx",
   "src/features/settings/settings-mcp-section.tsx",
   "src/features/settings/settings-custom-endpoints-section.tsx",
   "src/features/mcp/use-mcp-status.ts",
@@ -52,6 +53,10 @@ const IN_SCOPE = [
   "refreshRuntime",
   "setEnableTransparency",
   "setPhoneAccessEnabled",
+  "setRemoteRelayUrl",
+  "createPhonePairing",
+  "confirmPhone",
+  "revokePhone",
   "refreshMcpStatus",
   "checkClaudeCode",
 ];

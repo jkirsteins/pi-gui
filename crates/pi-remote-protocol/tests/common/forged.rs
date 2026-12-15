@@ -122,6 +122,7 @@ pub fn forged_first(
     let hello = Hello {
         versions: SUPPORTED_VERSIONS,
         pairing_secret: secret.map(|s| data_encoding::BASE64URL_NOPAD.encode(&s.0)),
+        name: None,
     };
     let mut out = vec![0u8; 65535];
     let n = state

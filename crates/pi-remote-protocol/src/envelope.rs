@@ -16,6 +16,8 @@ pub struct Hello {
     pub versions: VersionRange,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pairing_secret: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// The payload of the desktop's handshake reply.

@@ -106,6 +106,7 @@ import {
 } from "../features/extensions/extension-session-ui";
 import { PinnedCards, usePinnedCards } from "../features/extensions/pinned-cards";
 import { ModalPrompt, PendingQuestionCard } from "../features/extensions/question-card";
+import { PhoneConfirmDialog } from "./phone-confirm-dialog";
 import { TreeModal } from "../features/conversation/tree-modal";
 import { ForkModal } from "../features/conversation/fork-modal";
 import { getEffectiveModelRuntime } from "../features/settings/model-settings";
@@ -927,6 +928,10 @@ export default function App() {
       />
     ) : null;
 
+  const phoneConfirmDialog = snapshot.phoneAccess?.awaiting ? (
+    <PhoneConfirmDialog api={api} phoneAccess={snapshot.phoneAccess} />
+  ) : null;
+
   if (secondarySurfaceView) {
     return (
       <>
@@ -948,6 +953,7 @@ export default function App() {
           onSelectView={switchView}
           onTrySkill={handleTrySkill}
         />
+        {phoneConfirmDialog}
         <WindowActionErrorAlert />
         {commandPalette}
       </>
@@ -1425,6 +1431,7 @@ export default function App() {
       {threadSwitcher.state?.overlayVisible ? (
         <ThreadSwitcher state={threadSwitcher.state} onChoose={threadSwitcher.choose} />
       ) : null}
+      {phoneConfirmDialog}
       <WindowActionErrorAlert />
       {commandPalette}
     </div>

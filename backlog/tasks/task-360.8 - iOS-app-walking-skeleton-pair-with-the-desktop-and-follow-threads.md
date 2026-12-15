@@ -1,10 +1,10 @@
 ---
 id: TASK-360.8
 title: 'iOS app walking skeleton: pair with the desktop and follow threads'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:34Z'
-updated_date: '2026-12-14T09:25:24Z'
+updated_date: '2026-12-15T17:49:32Z'
 labels:
   - remote
   - ios
@@ -43,4 +43,6 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 
 <!-- SECTION:NOTES:BEGIN -->
 Decided by the user on 2026-12-14: the iOS app's bundle id is `me.kirsteins.pi` (team FN5YR78T7X). TASK-360.1 registers this App ID with Push. Never register temporary App IDs.
+
+OpenSpec change: ios-app-walking-skeleton
 <!-- SECTION:NOTES:END -->
