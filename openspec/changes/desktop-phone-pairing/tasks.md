@@ -62,7 +62,7 @@ Write each test from its scenario in `specs/desktop-phone-pairing/spec.md`, run 
 
 All ten findings are accepted. Each task names its blocking rule. Do the tasks in this order. Run each named check and see it fail before the fix, except where the task says it cannot fail first. Then fix, run it again, commit and push. Commit the spec and design edits of this round (`specs/*/spec.md`, `design.md`, this section) with RF1.1.
 
-- [ ] RF1.1 **Restart waits for pending saves (finding 1, rules 1 and 2).**
+- [x] RF1.1 **Restart waits for pending saves (finding 1, rules 1 and 2).**
   - Test first, in `apps/desktop/tests/unit/remote-bridge-owner.spec.ts`. Write a new test, "a restart waits for the saved phones the old bridge is still writing". Do not change `rig()`; build its own owner in the test.
     - The fake `savePhones` stores its argument in a variable `disk` only when a test-held promise `releaseSave` resolves.
     - `loadPhones` returns `disk`.
@@ -78,7 +78,7 @@ All ten findings are accepted. Each task names its blocking rule. Do the tasks i
   - Before the fix it fails, because launch 2 happens at once with `RECORD_A`.
   - Fix in `apps/desktop/electron/remote/remote-bridge-owner.ts`, `start()`: put `await this.saveQueue;` right before the `loadPhones` call, inside the same `try`. `saveQueue` never rejects, because every step catches.
   - Verify with `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/remote-bridge-owner.spec.ts`.
-- [ ] RF1.2 **Never restore a phone from the backup (finding 2, rules 2 and 4: a revoked phone gets access back).**
+- [x] RF1.2 **Never restore a phone from the backup (finding 2, rules 2 and 4: a revoked phone gets access back).**
   - In `apps/desktop/electron/remote/remote-phones-file.ts`, replace `readRemotePhones` so it no longer calls `readJsonWithBackup`:
     - `readFile(remotePhonesPath(dir), "utf8")`.
     - On `ENOENT`, return `undefined`. Rethrow any other read error.
@@ -90,7 +90,7 @@ All ten findings are accepted. Each task names its blocking rule. Do the tasks i
     - The existing check "no other file whose name starts with `remote-phones.json`" must run before any `.bak` exists. So do the steps in this order: cut-off, switch off and on, quit, check files; version 2; empty registry; then delete `remote-phones.json`, start, pair and allow P, quit; then the `.bak` steps and the removal steps.
   - It fails before the fix, because the backup is used and the bridge starts.
   - Verify with the scenario's command.
-- [ ] RF1.3 **The validator uses the bridge's rules (findings 3 and 4, rule 2).**
+- [x] RF1.3 **The validator uses the bridge's rules (findings 3 and 4, rule 2).**
   - In `remote-phones-file.ts`, add `function isCanonicalBase64Url(value: unknown, bytes: number): boolean`. It returns `typeof value === "string" && Buffer.from(value, "base64url").length === bytes && Buffer.from(value, "base64url").toString("base64url") === value`. Rust's `data-encoding` refuses non-canonical trailing bits; the spike in this round showed `...AAB` is refused and `...AAA` accepted.
   - Add `decodeRegistry(value)`. It throws `remote-phones.json has an invalid registry` unless all of these hold:
     - `value` is a plain object.
@@ -104,7 +104,7 @@ All ten findings are accepted. Each task names its blocking rule. Do the tasks i
     - The reworded scenario `a new phone gets access only after the user allows it, also across a restart` covers finding 4. Its name N is `"Ana's iPhone" + "\u{1F4F1}".repeat(52)`; in TypeScript, `"Ana's iPhone" + "\u{1F4F1}".repeat(52)`. Pass it as `name` to `startTestPhone`, and check `dialog` and Settings with `toContainText(N)`. Before the fix, main drops the `saved` output, so no dialog shows.
   - Also update every existing fixture in `phone-pairing.spec.ts` and the unit tests that writes `"registry":{}` for a valid file to use the full empty registry.
   - Verify with both scenario commands.
-- [ ] RF1.4 **Save and use only the scheme and host of the relay URL (finding 5, rule 2).**
+- [x] RF1.4 **Save and use only the scheme and host of the relay URL (finding 5, rule 2).**
   - In `apps/desktop/electron/application/app-store.ts`, change `relayUrlProblem(value)` to `relayUrlOf(value: string): string | undefined`.
     - It returns `undefined` on every problem it finds today.
     - Otherwise it returns `${url.protocol}//${url.host}`. An empty query or fragment, such as `ws://localhost?`, and spaces around the URL are accepted and dropped by this form.
@@ -112,7 +112,7 @@ All ten findings are accepted. Each task names its blocking rule. Do the tasks i
   - Test: in `the relay url can be changed and an unreachable relay is shown`, type `` ` ${relay.url}? ` `` (a space, the URL, `?`, a space) for the local relay step. After the restart, assert `toHaveValue(relay.url)`.
   - It fails before the fix: the bridge gets an invalid socket URL, and the field keeps the spaces.
   - Verify with the scenario's command.
-- [ ] RF1.5 **Unreachable survives a wake (finding 6, rule 1).**
+- [x] RF1.5 **Unreachable survives a wake (finding 6, rule 1).**
   - Test first, in `crates/pi-remote-node/tests/bridge.rs`: `the_relay_stays_unreachable_until_ready`, following the new scenario.
     - Use `Rig::new("wss://relay.test", None)`, `Start`, and `closed(1)`. Expect `Status { Connecting }` in the start outputs and no Unreachable yet.
     - Fire the retry timer, then `closed(2)`. That output holds `Status { Unreachable }`.
@@ -125,7 +125,7 @@ All ten findings are accepted. Each task names its blocking rule. Do the tasks i
     - `waiting_status()` checks `ever_connected` (Reconnecting), then `self.unreachable` (Unreachable), then Connecting.
     - `Resume` keeps resetting `failures`, for the backoff.
   - Verify with `node scripts/check-cargo-test.mjs pi-remote-node bridge the_relay_stays_unreachable_until_ready` and all of `cargo test -p pi-remote-node`.
-- [ ] RF1.6 **The QR check reads the screen (finding 7, rule 3).**
+- [x] RF1.6 **The QR check reads the screen (finding 7, rule 3).**
   - In `apps/desktop/tests/helpers/remote-bridge.ts`, rewrite `readPairingCode(window)`:
     - `const png = await image.screenshot();`
     - Then `window.evaluate(async (dataUrl) => { ... }, "data:image/png;base64," + png.toString("base64"))`. In the page: create an `Image`, set `src`, `await img.decode()`, draw it on a canvas of `img.naturalWidth` x `img.naturalHeight` with `drawImage`, and return `{ width, height, data: Array.from(getImageData(...).data) }`.
@@ -133,7 +133,7 @@ All ten findings are accepted. Each task names its blocking rule. Do the tasks i
   - Delete the path-parsing code. The scenario text does not change; it already says the code is read from the panel's pixels.
   - Prove the check: temporarily set the path's `fill` to `#fff` in `phone-pairing-code.tsx`, build, run the scenario command, and see it fail at "the pairing code decodes". Undo the change.
   - Verify with `a pairing code shows its payload and expiry and works once`.
-- [ ] RF1.7 **The confirmed session itself sends several subscribes (finding 8, rule 3).**
+- [x] RF1.7 **The confirmed session itself sends several subscribes (finding 8, rule 3).**
   - In `a_new_phone_is_held_until_it_is_confirmed`, after `fresh.sign_in()` and opening B's session in the fresh bridge, send three frames in place of the one `subscribe`, and expect `vec![]` for each, in this order:
     - `Subscribe { thread: Some("T") }`
     - `PageRequest { thread: "T", before: 5 }`
@@ -141,7 +141,7 @@ All ten findings are accepted. Each task names its blocking rule. Do the tasks i
   - The existing assertion that the confirm hands main exactly one message, `subscribe` with no thread, stays. This matches the reworded scenario.
   - Prove it by temporarily keeping the first subscribe (`held.get_or_insert`) and seeing the test fail. Undo.
   - Verify with `node scripts/check-cargo-test.mjs pi-remote-node bridge a_new_phone_is_held_until_it_is_confirmed`.
-- [ ] RF1.8 **The no-name bytes are pinned to the code before this change (finding 9, rule 3).**
+- [x] RF1.8 **The no-name bytes are pinned to the code before this change (finding 9, rule 3).**
   - In `crates/pi-remote-protocol/tests/pairing.rs`, test `the_phone_name_reaches_the_desktop_in_the_handshake`, replace the last part (`plain`, `none` and the `Hello` JSON check) with:
     - phone `StaticKeypair::from_private([3; 32])`, desktop `StaticKeypair::from_private([2; 32])`, secret `PairingSecret([5; 16])`, versions `VersionRange { min: 1, max: 1 }`, seed `[9; 32]`;
     - `initiate(...)` and `initiate_with_name(..., None, ...)` with these inputs;
@@ -150,11 +150,11 @@ All ten findings are accepted. Each task names its blocking rule. Do the tasks i
   - The designer recorded this value with the crate from `git archive 0f0f7a89`, and the current branch gives the same bytes, so the test passes without a code change.
   - Prove it by temporarily appending a space to the unnamed `Hello` JSON in `initiate_with_name` and seeing the test fail. Undo.
   - Verify with `node scripts/check-cargo-test.mjs pi-remote-protocol pairing the_phone_name_reaches_the_desktop_in_the_handshake`.
-- [ ] RF1.9 **Build the test phone before the code's lifetime starts (finding 10, rule 5: `apps/desktop/tests/AGENTS.md`, "Do not race product calls against wall-clock deadlines").**
+- [x] RF1.9 **Build the test phone before the code's lifetime starts (finding 10, rule 5: `apps/desktop/tests/AGENTS.md`, "Do not race product calls against wall-clock deadlines").**
   - In `a pairing code shows its payload and expiry and works once`, call `await buildTestPhone()` as the first statement of the test, before `profileWithRelay()`.
   - Import `buildTestPhone` from the helpers.
   - This cannot fail first on a warm build; it removes the build from the timed window.
   - Verify with the scenario's command after `cargo clean -p pi-remote-node --release`, so the build is cold.
-- [ ] RF1.10 Run `openspec validate desktop-phone-pairing --strict` and every `Verified by` command of this change. Commit and push. Report to the lead that the contract changed (see the designer's report) and that the lead must run `amend_contract`.
+- [x] RF1.10 Run `openspec validate desktop-phone-pairing --strict` and every `Verified by` command of this change. Commit and push. Report to the lead that the contract changed (see the designer's report) and that the lead must run `amend_contract`.
 
 Refuted findings: none.
