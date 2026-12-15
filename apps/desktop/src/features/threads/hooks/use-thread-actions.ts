@@ -30,7 +30,7 @@ import {
 } from "../../../app/actions/use-desktop-actions";
 import {
   buildThreadActions,
-  type ThreadAction,
+  type ThreadMenuAction,
   type ThreadActionHandlers,
   type ThreadActionSubject,
 } from "../thread-actions";
@@ -67,7 +67,7 @@ export interface ThreadMenuState {
    * The shared action list every thread menu, shortcut and the command palette
    * use. Running an action closes any open thread menu first.
    */
-  readonly actionsFor: (subject: ThreadActionSubject) => readonly ThreadAction[];
+  readonly actionsFor: (subject: ThreadActionSubject) => readonly ThreadMenuAction[];
   readonly archive: (target: WorkspaceSessionTarget) => void;
   readonly restore: (target: WorkspaceSessionTarget) => void;
   readonly setPinned: (target: WorkspaceSessionTarget, pinned: boolean) => void;

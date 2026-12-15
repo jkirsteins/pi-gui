@@ -1,6 +1,6 @@
 import type { SessionRecord } from "../../../contracts/desktop-state";
 import { ThreadActionsMenu } from "./thread-actions";
-import type { ThreadAction } from "./thread-actions";
+import type { ThreadMenuAction } from "./thread-actions";
 import type { ThreadMenuState } from "./hooks/use-thread-actions";
 import { formatRelativeTime } from "../../lib/string-utils";
 import {
@@ -16,7 +16,7 @@ interface ChatHeaderActionsProps {
   readonly session: SessionRecord;
   readonly runningLabel: string;
   readonly threadMenu: ThreadMenuState;
-  readonly actions: readonly ThreadAction[] | undefined;
+  readonly actions: readonly ThreadMenuAction[] | undefined;
 }
 
 /**
