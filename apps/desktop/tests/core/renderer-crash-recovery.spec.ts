@@ -92,6 +92,11 @@ test("a fourth crash within a minute shows the error page, and reload brings the
     expect(
       await readPage(harness, 'document.querySelector("#pi-crash-reload")?.textContent ?? ""'),
     ).toBe("Reload");
+    // The reloaded page must not open the app by itself either.
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    const heldAgain = await loadedUrls();
+    expect(heldAgain).toHaveLength(5);
+    expect(heldAgain[4]!.startsWith("data:")).toBe(true);
 
     await harness.electronApp.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript(
