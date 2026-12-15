@@ -7,6 +7,7 @@ import type {
   WorktreeCatalogEntry,
 } from "@pi-gui/catalogs";
 import { sessionKey } from "@pi-gui/session-driver";
+import { section } from "../diagnostics/lag-probe-active";
 import type {
   SessionAttachment,
   SessionConfig,
@@ -692,6 +693,8 @@ export function orchestrationStateView(state: DesktopAppState) {
 }
 
 export function copyStateSharingChildren(state: DesktopAppState): DesktopAppState {
-  const { orchestrationChildren, ...rest } = state;
-  return { ...structuredClone(rest), orchestrationChildren };
+  return section("state.copy", () => {
+    const { orchestrationChildren, ...rest } = state;
+    return { ...structuredClone(rest), orchestrationChildren };
+  });
 }

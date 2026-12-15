@@ -26,6 +26,9 @@ import {
 } from "../../electron/diagnostics/lag-probe-format";
 import { constants } from "node:perf_hooks";
 import { drainGcObserver, startupBlockMs } from "../../electron/diagnostics/lag-probe";
+import { setActiveLagProbe } from "../../electron/diagnostics/lag-probe-active";
+import { copyStateSharingChildren } from "../../electron/application/app-store-utils";
+import { createEmptyDesktopAppState, type WorkspaceRecord } from "../../contracts/desktop-state";
 import { toolRefId } from "../../contracts/workbench";
 import { createRendererLagProbe } from "../../electron/diagnostics/lag-probe-renderer-core";
 
@@ -756,6 +759,30 @@ test.describe("lag probe core", () => {
       .at(-1) as LagSummaryRecord;
     expect(last.gc).toEqual({ count: 1, total: 4, max: 4 });
     expect(Object.keys(last.sections)).toContain("gc:minor");
+  });
+  test("the full state copy is timed as state.copy", () => {
+    const h = harness();
+    const state = {
+      ...createEmptyDesktopAppState(),
+      workspaces: [
+        { id: "ws-1", name: "one", path: "/tmp/one", sessions: [] } as unknown as WorkspaceRecord,
+      ],
+    };
+    try {
+      setActiveLagProbe(undefined);
+      const off = copyStateSharingChildren(state);
+      setActiveLagProbe(h.probe);
+      const on = copyStateSharingChildren(state);
+      h.fire("summary");
+      const summary = h
+        .records()
+        .find((r): r is LagSummaryRecord => r.type === "summary" && r.process === "main");
+      expect(summary?.sections["state.copy"]?.calls).toBe(1);
+      expect(off).toEqual(state);
+      expect(on).toEqual(state);
+    } finally {
+      setActiveLagProbe(undefined);
+    }
   });
 });
 
