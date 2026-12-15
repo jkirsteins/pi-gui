@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T17:33:05Z'
+updated_date: '2026-12-15T17:33:48Z'
 labels:
   - desktop
   - performance
@@ -51,3 +52,9 @@ Out of scope: main-process stalls that are not reply serialization (separate sub
 - [ ] #2 No IPC reply made by typing, hovering, selecting a thread or switching views carries the full app state, checked by an automated test or a static check
 - [ ] #3 A lag probe recording of typing in the composer with several threads open on the user's real data shows no renderer block over 500 ms while typing, with the numbers in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Durable copy: ~/Downloads/lag-results/task-281-39-real-use/ (rec.jsonl = frozen at 18:10, full-recording.jsonl = whole file incl. the sampled minute, report.md, renderer.sample.txt, main.sample.txt, scripts/ with the attribution scripts).
+<!-- SECTION:NOTES:END -->
