@@ -1,4 +1,5 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import { shareEqualRuntimeParts } from "./runtime-sharing";
 import { cutOffQuestions, cutOffQuestionsNotice } from "../conversation/cut-off-questions";
 import {
   section,
@@ -5203,7 +5204,7 @@ export class DesktopAppStore {
       );
     }
 
-    return runtimeByWorkspace;
+    return shareEqualRuntimeParts(runtimeByWorkspace);
   }
 
   /**
