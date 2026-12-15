@@ -13,6 +13,7 @@ import {
   type MenuItemConstructorOptions,
   type MessageBoxOptions,
 } from "electron";
+import { attachRendererCrashRecovery } from "./windows/renderer-crash-recovery";
 import {
   BUNDLED_CLAUDE_BRIDGE_NAME,
   findClaudeExecutable,
@@ -734,18 +735,15 @@ function createWindow(): BrowserWindow {
     }
   });
 
-  if (isDev) {
-    void window.loadURL(process.env.ELECTRON_RENDERER_URL as string).catch((error: unknown) => {
-      console.error("[main] loadURL failed", error);
-    });
-    if (process.env.PI_APP_OPEN_DEVTOOLS !== "0") {
-      window.webContents.openDevTools({ mode: "detach" });
-    }
-  } else {
-    void window.loadURL(appRendererUrl()).catch((error: unknown) => {
-      console.error("[main] loadURL failed", error);
-    });
+  const loadAppPage = () =>
+    window.loadURL(isDev ? (process.env.ELECTRON_RENDERER_URL as string) : appRendererUrl());
+  void loadAppPage().catch((error: unknown) => {
+    console.error("[main] loadURL failed", error);
+  });
+  if (isDev && process.env.PI_APP_OPEN_DEVTOOLS !== "0") {
+    window.webContents.openDevTools({ mode: "detach" });
   }
+  attachRendererCrashRecovery(window, loadAppPage);
 
   if (!enableTransparency) {
     opaqueAppWindows.add(window);

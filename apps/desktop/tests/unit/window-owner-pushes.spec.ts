@@ -17,6 +17,7 @@ test("a crash drops the waiting push so the reloaded page gets a full push first
     id: 1,
     isDestroyed: () => false,
     isCrashed: () => crashed,
+    getURL: () => "file:///index.html",
     send: (channel: string, push: { kind: string }) => {
       if (channel === "pi-gui:state-changed") kinds.push(push.kind);
     },
