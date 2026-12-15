@@ -205,7 +205,7 @@ export class RemoteBridgeOwner {
   private save(child: BridgeProcess, saved: string): void {
     let file: RemotePhonesFile;
     try {
-      file = decodeRemotePhonesFile({ version: 1, saved: JSON.parse(saved) });
+      file = decodeRemotePhonesFile({ version: 1, saved: JSON.parse(saved) as unknown });
     } catch (error) {
       this.options.log?.("[remote-bridge] the bridge sent unusable saved phones", error);
       return;
