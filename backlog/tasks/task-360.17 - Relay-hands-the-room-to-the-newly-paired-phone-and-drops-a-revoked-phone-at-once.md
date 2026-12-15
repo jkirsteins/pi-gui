@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-15T14:59:08Z'
-updated_date: '2026-12-15T17:48:11Z'
+updated_date: '2026-12-15T18:04:14Z'
 labels:
   - remote
   - relay
@@ -44,7 +44,7 @@ Related tasks: TASK-360.3, TASK-360.6, TASK-360.7, TASK-360.16
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 While the desktop's pairing QR code is open (at most 5 minutes), only the phone whose relay id is derived from that code's one-time secret is admitted, and it replaces a connected phone; any other phone id is still refused
+- [ ] #1 While that pairing code's one-time secret is valid and unused (at most 5 minutes), only the phone whose relay id is derived from that secret is admitted, and it replaces a connected phone; any other phone id is still refused
 - [ ] #2 Revoking the phone on the desktop closes that phone's relay socket at once with a distinct close code, and the relay stores nothing to do so
 - [ ] #3 The phone core derives its relay id from the pairing secret, and an older phone core with a random id still pairs when no other phone is connected
 - [ ] #4 A desktop connected to a relay without handover support shows that the relay is out of date and still pairs when the room is free; an old desktop keeps working with the new relay
@@ -77,4 +77,6 @@ Carried over by the TASK-360.6 designer (2026-12-15). Details of the handover de
 **Deploy check:** extend `apps/relay/scripts/smoke.mjs` with admit, replace and drop steps, so `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me` exits non-zero when they fail. Record the run in the README's `## Deployed run`. Add 4410 to `limits.ts` and the README close-code table (the readme test checks one row per code).
 
 OpenSpec change: relay-phone-handover
+
+User decision 2026-12-15 (via workflow thread): criterion #1 reworded from 'while the QR code is open' to 'while that code's one-time secret is valid and unused'. Closing the QR panel by hand does not end the admit; cancelling the secret on panel close is a separate backlog task.
 <!-- SECTION:NOTES:END -->
