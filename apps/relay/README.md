@@ -9,9 +9,9 @@ Version 1. URLs:
 - Desktop: `wss://<host>/v1/rooms/<room id>/desktop`
 - Phone: `wss://<host>/v1/rooms/<room id>/phone/<phone id>`
 
-The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 relay key (43 characters, `^[A-Za-z0-9_-]{43}$`). The phone id is 16 random bytes as unpadded base64url (22 characters), made once per pairing. Other paths get HTTP 404, and a request without `Upgrade: websocket` gets HTTP 426.
+The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 relay key (43 characters, `^[A-Za-z0-9_-]{43}$`). The phone id is the first 16 bytes of SHA-256(`pi-remote-phone-id-v1\n` followed by the 16-byte pairing secret) as unpadded base64url (22 characters). It is the same for every connection of one pairing. An older phone core may use 16 random bytes instead. Other paths get HTTP 404, and a request without `Upgrade: websocket` gets HTTP 426.
 
-**Frames.** Binary frames are data: one Noise message each, forwarded unchanged and with no header, in both directions. Text frames are control: the relay sends JSON objects with a `type` field, and clients send only `ping` and, from a desktop, one `auth` message. Any other text from a client is ignored (it still counts toward the rate limit), except that a desktop's first message must be `auth`.
+**Frames.** Binary frames are data: one Noise message each, forwarded unchanged and with no header, in both directions. Text frames are control: the relay sends JSON objects with a `type` field, and clients send only `ping` and, from a desktop, one `auth` message, then `admit` and `drop` (below). Any other text from a client is ignored (it still counts toward the rate limit), except that a desktop's first message must be `auth`.
 
 **Heartbeat.** Every client sends the text `ping` as soon as its socket opens, and then every 5 seconds. The runtime answers `pong`, which clients ignore. The first `ping` matters: a socket that the relay closes before the client sent anything may not see the close code. A client with no `ping` for 15 seconds is closed with 4408.
 
@@ -19,10 +19,12 @@ The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 r
 
 1. Relay to desktop: `{"type":"challenge","nonce":"<43 base64url characters>"}`.
 2. Desktop to relay, as its first message (a `ping` before it is fine): `{"type":"auth","key":"<base64url of the 32-byte public key>","signature":"<base64url of the 64-byte signature>"}`. The signature is Ed25519 over the UTF-8 bytes of `pi-relay-auth-v1\n<room id>\n<nonce>`. The key must hash to the room id. Anything else closes the socket with 4401.
-3. Relay to desktop: `{"type":"ready","phone":true}` or `{"type":"ready","phone":false}`. The desktop waits for `ready` before it sends data.
+3. Relay to desktop: `{"type":"ready","phone":true,"version":2}` or `{"type":"ready","phone":false,"version":2}`. A relay without handover support sends no `version`. The desktop waits for `ready` before it sends data.
 4. Relay to desktop: `{"type":"phone-joined"}` each time a phone socket joins, also when it replaces the same phone's old socket. `{"type":"phone-left"}` when the phone leaves and no new socket replaced it.
 5. On `ready` with `phone: true`, on each `phone-joined` and on each `phone-left`, the desktop drops its Noise session with the phone. The phone's next frame starts a new handshake.
-6. A desktop frame while no phone is connected is dropped. A new authenticated desktop replaces the old one, which is closed with 4409. A room has at most one desktop waiting for auth: a newer connection closes an older unauthenticated one with 4401.
+6. Desktop to relay, after `ready`: `{"type":"admit","phone":"<phone id>","ms":<n>}`. For `n` milliseconds, at most 300000 (`ADMIT_MAX_MS`), a phone with that id that connects replaces the connected phone, which is closed with 4403. An admit replaces the earlier one, and `ms` 0 or less ends it. The relay keeps it only in the desktop socket's attachment, never in storage. Text from a phone is never an admit.
+7. Desktop to relay: `{"type":"drop","phone":"<phone id>"}`. When the connected phone has that id, it is closed with 4410 and the desktop gets `phone-left`. A drop for another id does nothing, and the relay keeps no record of it.
+8. A desktop frame while no phone is connected is dropped. A new authenticated desktop replaces the old one, which is closed with 4409. A room has at most one desktop waiting for auth: a newer connection closes an older unauthenticated one with 4401.
 
 **Phone connection.**
 
@@ -30,21 +32,22 @@ The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 r
 2. Relay to phone: `{"type":"presence","desktop":"online"}` each time a desktop authenticates, including a replacement. The phone starts a new Noise handshake after each `online`.
 3. Relay to phone: `{"type":"presence","desktop":"offline"}` when the authenticated desktop leaves and no other one is in the room.
 4. Phone to relay: binary data, forwarded to the authenticated desktop or dropped when there is none.
-5. A room holds one phone. A connection with the same phone id replaces the old socket (closed with 4409). A connection with another phone id is refused with 4403 while a phone socket is open. The phone id is not a credential: the phone is proven by its Noise session.
-6. Close codes on the phone side: 4409 is final (do not reconnect). 4403 is final for automatic retries: show it, and try again only when the app comes to the foreground. 4408, 4413 and 4429: reconnect with backoff.
+5. A room holds one phone. A connection with the same phone id replaces the old socket (closed with 4409). A connection with another phone id is refused with 4403 while a phone socket is open, unless the desktop admitted that id. The phone id is not a credential: the phone is proven by its Noise session.
+6. Close codes on the phone side: 4409 is final (do not reconnect). 4403 is final for automatic retries: show it, and try again only when the app comes to the foreground. 4408, 4410, 4413 and 4429: reconnect with backoff. After 4410 the next handshake tells the phone whether it was revoked.
 
-A phone holds the room while its app is connected, so the old phone's app must be closed or revoked before a new phone can pair.
+A phone holds the room while its app is connected. A new phone takes over the room only while the desktop admits its id, which the desktop does while the pairing code's one-time secret is valid and unused. Without an admit, the old phone must be closed or revoked first.
 
 ## Limits
 
-| Name                   | Value | Meaning                                                     |
-| ---------------------- | ----- | ----------------------------------------------------------- |
-| `MAX_FRAME_BYTES`      | 65535 | Largest frame in bytes, in both directions                  |
-| `RATE_BURST`           | 100   | Messages a client may send at once (token bucket size)      |
-| `RATE_PER_SECOND`      | 50    | Messages per second that refill the bucket                  |
-| `PING_INTERVAL_MS`     | 5000  | How often a client sends `ping`                             |
-| `HEARTBEAT_TIMEOUT_MS` | 15000 | A client with no `ping` for this long is closed             |
-| `HEARTBEAT_CHECK_MS`   | 10000 | How often the relay checks while a desktop and phone are in |
+| Name                   | Value  | Meaning                                                     |
+| ---------------------- | ------ | ----------------------------------------------------------- |
+| `MAX_FRAME_BYTES`      | 65535  | Largest frame in bytes, in both directions                  |
+| `RATE_BURST`           | 100    | Messages a client may send at once (token bucket size)      |
+| `RATE_PER_SECOND`      | 50     | Messages per second that refill the bucket                  |
+| `PING_INTERVAL_MS`     | 5000   | How often a client sends `ping`                             |
+| `HEARTBEAT_TIMEOUT_MS` | 15000  | A client with no `ping` for this long is closed             |
+| `HEARTBEAT_CHECK_MS`   | 10000  | How often the relay checks while a desktop and phone are in |
+| `ADMIT_MAX_MS`         | 300000 | Longest time one admit lasts                                |
 
 ## Close codes
 
@@ -54,6 +57,7 @@ A phone holds the room while its app is connected, so the old phone's app must b
 | 4403 | `another phone connected` | A phone with another phone id tried to join                      |
 | 4408 | `heartbeat timeout`       | No `ping` for 15 seconds                                         |
 | 4409 | `replaced`                | A newer socket of the same desktop key or phone id took over     |
+| 4410 | `dropped`                 | The desktop dropped this phone (Revoke)                          |
 | 4413 | `frame too large`         | A frame was over 65535 bytes                                     |
 | 4429 | `rate limited`            | A client sent messages faster than its rate limit                |
 

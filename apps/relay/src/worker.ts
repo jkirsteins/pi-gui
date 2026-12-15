@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 
 import {
   CLOSE,
+  admitExpiry,
   HEARTBEAT_CHECK_MS,
   HEARTBEAT_TIMEOUT_MS,
   MAX_FRAME_BYTES,
@@ -14,6 +15,8 @@ interface Client {
   room: string;
   phone: string;
   nonce: string;
+  admit: string;
+  admitUntil: number;
   authed: boolean;
   connectedAt: number;
   tokens: number;
@@ -93,7 +96,10 @@ export class Room extends DurableObject<Env> {
     const server = pair[1];
     if (role === "phone") {
       const live = this.phone();
-      if (live && this.attachment(live)!.phone !== phoneId) {
+      const desktop = this.desktop();
+      const desk = desktop ? this.attachment(desktop) : null;
+      const admitted = desk !== null && desk.admit === phoneId && desk.admitUntil > Date.now();
+      if (live && this.attachment(live)!.phone !== phoneId && !admitted) {
         server.accept();
         server.close(CLOSE.anotherPhone.code, CLOSE.anotherPhone.reason);
         return new Response(null, { status: 101, webSocket: pair[0] });
@@ -108,6 +114,8 @@ export class Room extends DurableObject<Env> {
       room,
       phone: phoneId,
       nonce,
+      admit: "",
+      admitUntil: 0,
       authed: false,
       connectedAt: now,
       tokens: RATE_BURST,
@@ -121,7 +129,10 @@ export class Room extends DurableObject<Env> {
       server.send(JSON.stringify({ type: "challenge", nonce }));
     } else {
       const old = this.phone(server);
-      if (old) await this.closeClient(old, CLOSE.replaced);
+      if (old) {
+        const same = this.attachment(old)!.phone === phoneId;
+        await this.closeClient(old, same ? CLOSE.replaced : CLOSE.anotherPhone);
+      }
       this.send(this.desktop(), JSON.stringify({ type: "phone-joined" }));
       server.send(this.presence());
       await this.updateAlarm();
@@ -154,8 +165,32 @@ export class Room extends DurableObject<Env> {
       await this.authenticate(ws, client, message);
       return;
     }
-    if (typeof message === "string") return;
+    if (typeof message === "string") {
+      if (client.role === "desktop") await this.control(ws, client, message);
+      return;
+    }
     this.send(client.role === "phone" ? this.desktop() : this.phone(), message);
+  }
+
+  private async control(ws: WebSocket, client: Client, text: string): Promise<void> {
+    let control: { type?: unknown; phone?: unknown; ms?: unknown };
+    try {
+      control = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (typeof control !== "object" || control === null) return;
+    const id = control.phone;
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(id)) return;
+    if (control.type === "admit") {
+      const ms = control.ms;
+      if (typeof ms !== "number" || !Number.isFinite(ms)) return;
+      const until = admitExpiry(Date.now(), ms);
+      ws.serializeAttachment({ ...client, admit: until > 0 ? id : "", admitUntil: until });
+    } else if (control.type === "drop") {
+      const live = this.phone();
+      if (live && this.attachment(live)!.phone === id) await this.closeClient(live, CLOSE.dropped);
+    }
   }
 
   private async authenticate(
@@ -187,7 +222,7 @@ export class Room extends DurableObject<Env> {
     const old = this.desktop(ws);
     ws.serializeAttachment({ ...this.attachment(ws)!, authed: true, nonce: "" });
     if (old) await this.closeClient(old, CLOSE.replaced);
-    this.send(ws, JSON.stringify({ type: "ready", phone: this.phone() !== undefined }));
+    this.send(ws, JSON.stringify({ type: "ready", phone: this.phone() !== undefined, version: 2 }));
     this.send(this.phone(), this.presence());
     await this.updateAlarm();
   }

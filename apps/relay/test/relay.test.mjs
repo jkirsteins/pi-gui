@@ -13,11 +13,15 @@ import {
   relayKey,
   startPings,
 } from "../scripts/relay-client.mjs";
+import { ADMIT_MAX_MS, admitExpiry } from "../src/limits.ts";
 import { startRelay } from "./wrangler-dev.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const bytes = (n) => new Uint8Array(randomBytes(n));
-const ready = (phone) => ({ type: "ready", phone });
+const ready = (phone) => ({ type: "ready", phone, version: 2 });
+const anotherPhone = { code: 4403, reason: "another phone connected" };
+const admit = (desktop, phone, ms) =>
+  desktop.send(JSON.stringify({ type: "admit", phone, ms }));
 const presence = (desktop) => ({ type: "presence", desktop });
 
 async function withRelay(fn) {
@@ -140,6 +144,79 @@ test("the same phone replaces its socket and another phone is refused", async ()
   });
 });
 
+test("a phone the desktop admits takes over the room and no other phone can", async () => {
+  await withRelay(async ({ url }) => {
+    const { key, desktop, phone: a, id: idA } = await pair(url);
+    const idB = phoneId();
+    const idC = phoneId();
+    a.send(JSON.stringify({ type: "admit", phone: idC, ms: 60000 }));
+    const c1 = await connectPhone(url, key.room, idC);
+    assert.deepEqual(await c1.closedWithin(1000), anotherPhone);
+    await sleep(500);
+    assert.equal(a.socket.readyState, 1);
+    assert.deepEqual(desktop.received, []);
+
+    admit(desktop, idB, 60000);
+    const b = await connectPhone(url, key.room, idB);
+    assert.deepEqual(await a.closedWithin(1000), anotherPhone);
+    assert.deepEqual(await b.nextJson(1000), presence("online"));
+    assert.deepEqual(await desktop.nextJson(1000), { type: "phone-joined" });
+    await sleep(500);
+    assert.deepEqual(desktop.received, []);
+    const frame = bytes(4);
+    desktop.send(frame);
+    assert.deepEqual(await b.nextBinary(1000), frame);
+    assert.equal(a.received.length, 0);
+
+    const a2 = await connectPhone(url, key.room, idA);
+    assert.deepEqual(await a2.closedWithin(1000), anotherPhone);
+    const c2 = await connectPhone(url, key.room, idC);
+    assert.deepEqual(await c2.closedWithin(1000), anotherPhone);
+    await sleep(500);
+    assert.equal(b.socket.readyState, 1);
+  });
+});
+
+test("an admit ends when its time passes or when the desktop admits with ms 0", async () => {
+  assert.equal(ADMIT_MAX_MS, 300000);
+  assert.equal(admitExpiry(1000, 10000000), 301000);
+  assert.equal(admitExpiry(1000, 299999), 300999);
+  assert.equal(admitExpiry(1000, 0), 0);
+  assert.equal(admitExpiry(1000, -5), 0);
+  await withRelay(async ({ url }) => {
+    const { key, desktop } = await pair(url);
+    const idC = phoneId();
+    const idB = phoneId();
+    admit(desktop, idC, 1000);
+    await sleep(1500);
+    const c = await connectPhone(url, key.room, idC);
+    assert.deepEqual(await c.closedWithin(1000), anotherPhone);
+    admit(desktop, idB, 60000);
+    admit(desktop, idB, 0);
+    await sleep(300);
+    const b = await connectPhone(url, key.room, idB);
+    assert.deepEqual(await b.closedWithin(1000), anotherPhone);
+    await sleep(500);
+    assert.deepEqual(desktop.received, []);
+  });
+});
+
+test("drop closes only the matching phone", async () => {
+  await withRelay(async ({ url }) => {
+    const { key, desktop, phone, id } = await pair(url);
+    desktop.send(JSON.stringify({ type: "drop", phone: phoneId() }));
+    await sleep(500);
+    assert.equal(phone.socket.readyState, 1);
+    assert.deepEqual(desktop.received, []);
+    desktop.send(JSON.stringify({ type: "drop", phone: id }));
+    assert.deepEqual(await phone.closedWithin(1000), { code: 4410, reason: "dropped" });
+    assert.deepEqual(await desktop.nextJson(1000), { type: "phone-left" });
+    const again = await connectPhone(url, key.room, id);
+    assert.deepEqual(await again.nextJson(1000), presence("online"));
+    assert.deepEqual(await desktop.nextJson(1000), { type: "phone-joined" });
+  });
+});
+
 test("the phone learns at once when the desktop closes and when it comes back", async () => {
   await withRelay(async ({ url }) => {
     const { key, desktop, phone } = await pair(url);
@@ -244,16 +321,28 @@ test("the relay stores no frame contents and no state after everyone leaves", as
   const relay = await startRelay();
   let persistDir;
   const id = phoneId();
+  const idB = phoneId();
   const marker = randomBytes(32);
   try {
-    const { desktop, phone } = await pair(relay.url, relayKey(), id);
+    const { key, desktop, phone } = await pair(relay.url, relayKey(), id);
     phone.send(marker);
     assert.deepEqual(Buffer.from(await desktop.nextBinary(1000)), marker);
     desktop.send(marker);
     assert.deepEqual(Buffer.from(await phone.nextBinary(1000)), marker);
+    admit(desktop, idB, 60000);
+    const b = await connectPhone(relay.url, key.room, idB);
+    assert.deepEqual(await phone.closedWithin(1000), anotherPhone);
+    assert.deepEqual(await b.nextJson(1000), presence("online"));
+    assert.deepEqual(await desktop.nextJson(1000), { type: "phone-joined" });
+    desktop.send(JSON.stringify({ type: "drop", phone: idB }));
+    assert.deepEqual(await b.closedWithin(1000), { code: 4410, reason: "dropped" });
+    assert.deepEqual(await desktop.nextJson(1000), { type: "phone-left" });
+    const back = await connectPhone(relay.url, key.room, id);
+    assert.deepEqual(await back.nextJson(1000), presence("online"));
+    assert.deepEqual(await desktop.nextJson(1000), { type: "phone-joined" });
     desktop.close();
-    phone.close();
-    await Promise.all([desktop.closedWithin(15_000), phone.closedWithin(15_000)]);
+    back.close();
+    await Promise.all([desktop.closedWithin(15_000), back.closedWithin(15_000)]);
     await sleep(500);
   } finally {
     persistDir = await relay.stop({ keep: true });
@@ -277,6 +366,7 @@ test("the relay stores no frame contents and no state after everyone leaves", as
     }
     for (const file of doFiles) {
       assert.equal(readFileSync(file).indexOf(id), -1, `phone id in ${file}`);
+      assert.equal(readFileSync(file).indexOf(idB), -1, `phone id B in ${file}`);
     }
     const sqliteFiles = doFiles.filter((f) => f.endsWith(".sqlite"));
     assert.ok(sqliteFiles.length > 0);
