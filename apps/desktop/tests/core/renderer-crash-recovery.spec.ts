@@ -71,20 +71,27 @@ test("a fourth crash within a minute shows the error page, and reload brings the
     }
     await crash(harness);
     const pageText = () => readPage(harness, "document.body.innerText");
-    await expect
-      .poll(pageText, { timeout: 30_000 })
-      .toContain("pi-gui's window crashed several times in a row.");
-    const buttonText = await readPage(
-      harness,
-      'document.querySelector("#pi-crash-reload")?.textContent ?? ""',
-    );
-    expect(buttonText).toBe("Reload");
-    const urls = await harness.electronApp.evaluate(
-      () => (globalThis as unknown as { __piLoadedUrls: string[] }).__piLoadedUrls,
-    );
-    expect(urls).toHaveLength(4);
-    expect(urls.slice(0, 3).some((url) => url.startsWith("data:"))).toBe(false);
-    expect(urls[3]!.startsWith("data:")).toBe(true);
+    const loadedUrls = () =>
+      harness.electronApp.evaluate(
+        () => (globalThis as unknown as { __piLoadedUrls: string[] }).__piLoadedUrls,
+      );
+    const crashText = "pi-gui's window crashed several times in a row.";
+    await expect.poll(pageText, { timeout: 30_000 }).toContain(crashText);
+    // An automatic reload would land in this time; the check is that none does.
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    const held = await loadedUrls();
+    expect(held).toHaveLength(4);
+    expect(held.slice(0, 3).some((url) => url.startsWith("data:"))).toBe(false);
+    expect(held[3]!.startsWith("data:")).toBe(true);
+
+    await harness.electronApp.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]!.webContents.reload();
+    });
+    await expect.poll(async () => (await loadedUrls()).length, { timeout: 30_000 }).toBe(5);
+    await expect.poll(pageText, { timeout: 30_000 }).toContain(crashText);
+    expect(
+      await readPage(harness, 'document.querySelector("#pi-crash-reload")?.textContent ?? ""'),
+    ).toBe("Reload");
 
     await harness.electronApp.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript(
@@ -92,6 +99,11 @@ test("a fourth crash within a minute shows the error page, and reload brings the
       ),
     );
     await expect.poll(() => headerText(harness), { timeout: 30_000 }).toBe("Thread A");
+    const finalUrls = await loadedUrls();
+    expect(finalUrls).toHaveLength(6);
+    expect(finalUrls[3]!.startsWith("data:")).toBe(true);
+    expect(finalUrls[4]!.startsWith("data:")).toBe(true);
+    expect(finalUrls[5]!.startsWith("data:")).toBe(false);
   } finally {
     await harness.close();
   }

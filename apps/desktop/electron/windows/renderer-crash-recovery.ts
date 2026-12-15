@@ -35,18 +35,34 @@ function crashPageDataUrl(): string {
 export function attachRendererCrashRecovery(
   window: BrowserWindow,
   loadApp: () => Promise<void>,
-  now: () => number = Date.now,
+  now: () => number = () => performance.now(),
 ): void {
   let reloadTimes: number[] = [];
+  const contents = window.webContents;
 
-  const showCrashPage = async (): Promise<void> => {
-    await window.loadURL(crashPageDataUrl());
-    await window.webContents.executeJavaScript("window.__piReloadRequested", true);
-    reloadTimes = [];
-    await loadApp();
+  const awaitReloadClick = (): void => {
+    contents
+      .executeJavaScript("window.__piReloadRequested", true)
+      .then(
+        (requested: unknown) => {
+          if (requested !== true || window.isDestroyed() || !isCrashPageUrl(contents.getURL())) {
+            return;
+          }
+          reloadTimes = [];
+          return loadApp();
+        },
+        // The page went away before a click; its next load waits again.
+        () => undefined,
+      )
+      .catch((error: unknown) => {
+        console.error("[window] renderer recovery failed", error);
+      });
   };
+  contents.on("did-finish-load", () => {
+    if (isCrashPageUrl(contents.getURL())) awaitReloadClick();
+  });
 
-  window.webContents.on("render-process-gone", (_event, details) => {
+  contents.on("render-process-gone", (_event, details) => {
     console.error(`[window] renderer gone: reason=${details.reason} exitCode=${details.exitCode}`);
     if (details.reason === "clean-exit" || window.isDestroyed()) {
       return;
@@ -56,7 +72,7 @@ export function attachRendererCrashRecovery(
     const action =
       reloadTimes.length < MAX_AUTOMATIC_RELOADS
         ? (reloadTimes.push(now()), loadApp())
-        : showCrashPage();
+        : window.loadURL(crashPageDataUrl());
     action.catch((error: unknown) => {
       console.error("[window] renderer recovery failed", error);
     });
