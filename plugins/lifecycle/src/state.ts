@@ -36,6 +36,8 @@ export interface TaskState {
   mergeReady?: boolean;
   /** The lead's recap for the merge and Done cards. */
   summary?: string;
+  /** The summary the user confirmed on a card when leaving discuss. The designer gets it word for word. */
+  understanding?: string;
   /** PR number the workflow's standing merge approval was sent for, while that pull request stays ready. */
   autoMergeSent?: number;
 }
@@ -132,6 +134,7 @@ export function readState(root: string): TaskState | undefined {
       ...(raw.backlogOffer === "declined" ? { backlogOffer: "declined" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
       ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
+      ...(typeof raw.understanding === "string" ? { understanding: raw.understanding } : {}),
       ...(Number.isInteger(raw.autoMergeSent) && (raw.autoMergeSent as number) > 0
         ? { autoMergeSent: raw.autoMergeSent as number }
         : {}),
