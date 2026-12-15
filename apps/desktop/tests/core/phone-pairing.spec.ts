@@ -348,6 +348,13 @@ test("the relay url can be changed and an unreachable relay is shown", async () 
       await expect(session.window.getByText(RELAY_ERROR)).toBeVisible();
     }
 
+    const long = `wss://${Array(4)
+      .fill(`${"a".repeat(42)}\u00e9`)
+      .join(".")}`;
+    await save(session.window, long);
+    await expect(session.window.getByText("The relay URL is too long.")).toBeVisible();
+    expect((await remoteBridge(session.harness)).relayUrl).toBe("wss://pi-relay.kirsteins.me");
+
     const closed = await new Promise<number>((resolve) => {
       const server = createServer();
       server.listen(0, "127.0.0.1", () => {

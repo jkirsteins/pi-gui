@@ -361,20 +361,33 @@ function phoneAccessPhoneState(
   };
 }
 
-/** The scheme and host of a usable relay URL, or undefined. Only wss://, or ws:// for this Mac. */
-function relayUrlOf(value: string): string | undefined {
-  let url: URL;
+const RELAY_URL_ERROR = "Use a wss:// relay URL. ws:// works only for this Mac.";
+
+/** The scheme and host of a usable relay URL, or why it cannot be used. Only wss://, or ws:// for this Mac. */
+function relayUrlOf(value: string): { readonly url: string } | { readonly error: string } {
+  let parsed: URL;
   try {
-    url = new URL(value);
+    parsed = new URL(value);
   } catch {
-    return undefined;
+    return { error: RELAY_URL_ERROR };
   }
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (url.protocol !== "wss:" && !(url.protocol === "ws:" && local)) return undefined;
-  if (url.username || url.password || url.search || url.hash || url.pathname !== "/") {
-    return undefined;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+  if (parsed.protocol !== "wss:" && !(parsed.protocol === "ws:" && local)) {
+    return { error: RELAY_URL_ERROR };
   }
-  return `${url.protocol}//${url.host}`;
+  if (
+    parsed.username ||
+    parsed.password ||
+    parsed.search ||
+    parsed.hash ||
+    parsed.pathname !== "/"
+  ) {
+    return { error: RELAY_URL_ERROR };
+  }
+  const url = `${parsed.protocol}//${parsed.host}`;
+  // The pairing payload holds the URL in at most 200 bytes.
+  if (Buffer.byteLength(url, "utf8") > 200) return { error: "The relay URL is too long." };
+  return { url };
 }
 
 export class DesktopAppStore {
@@ -2589,8 +2602,14 @@ export class DesktopAppStore {
   phoneAccessSettings(): { readonly enabled: boolean; readonly relayUrl: string } {
     return {
       enabled: this.phoneAccessEffective(),
-      relayUrl: this.remoteRelayUrl ?? DEFAULT_REMOTE_RELAY_URL,
+      relayUrl: this.usableRelayUrl(),
     };
+  }
+
+  /** The saved relay URL when the bridge can use it, else the hosted relay. */
+  private usableRelayUrl(): string {
+    const check = relayUrlOf(this.remoteRelayUrl ?? DEFAULT_REMOTE_RELAY_URL);
+    return "url" in check ? check.url : DEFAULT_REMOTE_RELAY_URL;
   }
 
   /** Turns phone access on or off and saves the switch before the bridge follows it. */
@@ -2620,15 +2639,13 @@ export class DesktopAppStore {
   async setRemoteRelayUrl(url: string): Promise<DesktopAppState> {
     await this.initialize();
     if (process.platform !== "darwin") return copyStateSharingChildren(this.state);
-    const normalized = relayUrlOf(url);
-    if (normalized === undefined) {
-      return this.withError("Use a wss:// relay URL. ws:// works only for this Mac.");
-    }
+    const check = relayUrlOf(url);
+    if ("error" in check) return this.withError(check.error);
     if (!this.uiStatePersistence.ready) {
       return this.withError("The relay URL cannot change while saved settings cannot be written.");
     }
     const previous = this.remoteRelayUrl;
-    this.remoteRelayUrl = normalized;
+    this.remoteRelayUrl = check.url;
     try {
       await this.uiStatePersistence.flushNow({ uiStateOnly: true });
     } catch (error) {
@@ -6172,7 +6189,7 @@ export class DesktopAppStore {
       phoneAccess: {
         enabled: this.phoneAccessEffective(),
         status: this.phoneAccessEffective() ? this.phoneAccessStatus : "off",
-        relayUrl: this.remoteRelayUrl ?? DEFAULT_REMOTE_RELAY_URL,
+        relayUrl: this.usableRelayUrl(),
         ...phoneAccessPhoneState(this.phoneAccessEffective() ? this.phoneAccessPhones : undefined),
       },
     };
