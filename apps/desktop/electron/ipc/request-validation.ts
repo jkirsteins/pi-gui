@@ -3,7 +3,10 @@ import {
   type ExtensionFlagValues,
   type HostUiResponse,
 } from "@pi-gui/session-driver";
-import type { ThreadAction } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import type {
+  Message,
+  ThreadAction,
+} from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { ExtensionActionRequest } from "../../contracts/extension-actions";
 import type { NavigateSessionTreeOptions } from "@pi-gui/session-driver/types";
 import type { RuntimeSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
@@ -632,11 +635,9 @@ export function expectExtensionActionRequest(raw: unknown): ExtensionActionReque
   return { target: expectSessionTarget(input.target), action };
 }
 
-export function expectPhoneCommand(value: unknown): {
-  readonly id: string;
-  readonly thread: string;
-  readonly action: ThreadAction;
-} {
+export type PhoneCommandInput = Extract<Message, { type: "command" }>["content"];
+
+export function expectPhoneCommand(value: unknown): PhoneCommandInput {
   const record = expectRecord(value, "command");
   const action = expectRecord(record.action, "command.action");
   const base = {

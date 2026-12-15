@@ -81,3 +81,46 @@ test("the desktop uses only the generated protocol types", () => {
     assert.ok(imported, `${relative} imports its protocol types from the generated file`);
   }
 });
+
+function propertyNames(node) {
+  return node.members
+    .flatMap((member) =>
+      ts.isPropertySignature(member) && member.name && !ts.isComputedPropertyName(member.name)
+        ? [member.name.getText()]
+        : [],
+    )
+    .sort();
+}
+
+function shapesOf(source) {
+  const shapes = [];
+  const visit = (node) => {
+    if (ts.isInterfaceDeclaration(node) || ts.isTypeLiteralNode(node)) {
+      const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+      shapes.push({ names: propertyNames(node), line: line + 1 });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return shapes.filter((shape) => shape.names.length > 0);
+}
+
+test("no desktop file hand-copies a generated protocol shape", () => {
+  const kept = new Set(
+    shapesOf(parse(generatedRelative))
+      .filter((shape) => shape.names.length >= 3 || shape.names.some((name) => name.includes("_")))
+      .map((shape) => shape.names.join(",")),
+  );
+  assert.ok(kept.size > 0, "generated shapes are read");
+  const copies = [];
+  for (const relative of desktopFiles()) {
+    for (const shape of shapesOf(parse(relative))) {
+      if (kept.has(shape.names.join(","))) {
+        copies.push(
+          `${relative}:${shape.line}: copies a generated shape {${shape.names.join(", ")}}`,
+        );
+      }
+    }
+  }
+  assert.deepEqual(copies, []);
+});
