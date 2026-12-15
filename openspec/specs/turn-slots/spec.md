@@ -8,7 +8,7 @@ Limit how many agent turns run at once. A turn an agent, workflow or schedule st
 
 ### Requirement: The gate counts turns and keeps the thread's own state
 
-When the limit is on, a gate SHALL count turns running at once across all projects. A thread holds a slot while its turn runs with no question open for the user, and from a granted start until it runs. Waiting starts SHALL be granted in the order they asked. A start to a running thread SHALL pass without a slot. Starts the user makes SHALL pass at once and count. Holding a start SHALL NOT change the thread's status or queue.
+When the limit is on, a gate SHALL count turns running at once across all projects. A thread holds a slot while its turn runs with no question open for the user, and from a granted start until it runs. Waiting starts SHALL be granted in the order they asked. A start to a running thread SHALL pass without a slot. Starts the user makes SHALL pass at once and count, except in a paused tree. Holding a start SHALL NOT change the thread's status or queue.
 
 #### Scenario: Who holds a slot and who gets the next one
 
