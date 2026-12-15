@@ -177,6 +177,17 @@ export interface SessionRecord {
   readonly runtimeStatus?: RuntimeStatus;
   /** Set while an agent start for this thread waits at the turn gate. */
   readonly turnWait?: "slot" | "load";
+  /** Set on a thread of a pausing or paused tree; `root` names the top-level thread, on any other. */
+  readonly pause?: {
+    readonly state: "pausing" | "paused";
+    readonly root?: {
+      readonly workspaceId: string;
+      readonly sessionId: string;
+      readonly title: string;
+    };
+  };
+  /** Set on a top-level thread whose tree has running work and is not paused: Pause shows. */
+  readonly pauseAvailable?: true;
 }
 
 /**
@@ -616,6 +627,12 @@ export interface DesktopAppState {
   readonly startupDiagnostics: readonly StartupDiagnostic[];
   /** Set while the workspace runtime, which Settings reads from, is not ready. */
   readonly workspaceRuntimeStatus?: "starting" | "restarting";
+  /** Paused top-level threads, for the sidebar's "N paused threads". */
+  readonly pausedThreadCount: number;
+  /** A top-level tree runs and is not paused: the sidebar offers Pause all. */
+  readonly pauseAllAvailable: boolean;
+  /** Set while quit waits for running threads to finish their step. */
+  readonly quitWait?: { readonly threads: number };
   readonly revision: number;
   readonly lastError?: string;
   /** True only in the window whose own request reported lastError; that window's action helper shows it inline. */
@@ -680,6 +697,8 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     threadGrouping: "time",
     collapsedWorkspaceIds: [],
     enableTransparency: false,
+    pausedThreadCount: 0,
+    pauseAllAvailable: false,
     startupDiagnostics: [],
     revision: 0,
   };

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
-import type { OrchestrationChildThread } from "../../contracts/desktop-state";
+import type { ChildThreadLink } from "../../contracts/desktop-state";
 import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import {
   createNamedThread,
@@ -141,7 +141,7 @@ function createChild(rig: Rig, prompt: string, toolCallId = "create-child-call")
   });
 }
 
-function messageChild(rig: Rig, child: OrchestrationChildThread, message: string) {
+function messageChild(rig: Rig, child: ChildThreadLink, message: string) {
   return runOrchestrationRuntimeTool(rig.harness, {
     toolName: "send_message_to_thread",
     sessionRef: rig.parent,
@@ -149,9 +149,9 @@ function messageChild(rig: Rig, child: OrchestrationChildThread, message: string
   });
 }
 
-async function theChild(rig: Rig): Promise<OrchestrationChildThread> {
+async function theChild(rig: Rig): Promise<ChildThreadLink> {
   const state = await getDesktopState(rig.window);
-  const child = state.orchestrationChildren[0];
+  const child = state.childThreadLinks[0];
   if (!child) throw new Error("Expected a child thread");
   return child;
 }
@@ -162,7 +162,7 @@ async function select(rig: Rig, ref: SessionRef): Promise<void> {
   }, ref);
 }
 
-const childRef = (child: OrchestrationChildThread): SessionRef => ({
+const childRef = (child: ChildThreadLink): SessionRef => ({
   workspaceId: child.childWorkspaceId,
   sessionId: child.childSessionId,
 });
@@ -185,7 +185,7 @@ async function parentText(rig: Rig): Promise<string> {
     .join("\n");
 }
 
-async function childStatus(rig: Rig, child: OrchestrationChildThread): Promise<string | undefined> {
+async function childStatus(rig: Rig, child: ChildThreadLink): Promise<string | undefined> {
   const state = await getDesktopState(rig.window);
   return state.workspaces
     .flatMap((workspace) => workspace.sessions)
@@ -227,7 +227,7 @@ test("an idle parent is told when its worker finishes without reporting", async 
     await rig.window.getByTestId("composer").press("Enter");
     await expect.poll(() => parentText(rig), { timeout: 30_000 }).toContain("Delegated.");
     await expect
-      .poll(async () => (await getDesktopState(rig.window)).orchestrationChildren.length)
+      .poll(async () => (await getDesktopState(rig.window)).childThreadLinks.length)
       .toBe(1);
     // The parent's own turn has ended; only now may the worker finish.
     await expect
@@ -524,7 +524,7 @@ test("a busy parent gets the notice after its current turn", async () => {
       )
       .toBe(1);
     await expect
-      .poll(async () => (await getDesktopState(rig.window)).orchestrationChildren.length)
+      .poll(async () => (await getDesktopState(rig.window)).childThreadLinks.length)
       .toBe(1);
     const child = await theChild(rig);
     await expect.poll(() => childStatus(rig, child), { timeout: 30_000 }).toBe("idle");
@@ -732,7 +732,7 @@ test("the notice starts with the worker's origin header", async () => {
     await rig.window.getByTestId("composer").press("Enter");
     await expect.poll(() => parentText(rig), { timeout: 30_000 }).toContain("Delegated.");
     await expect
-      .poll(async () => (await getDesktopState(rig.window)).orchestrationChildren.length)
+      .poll(async () => (await getDesktopState(rig.window)).childThreadLinks.length)
       .toBe(1);
     await expect
       .poll(async () => {

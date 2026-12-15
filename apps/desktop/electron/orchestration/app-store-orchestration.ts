@@ -127,6 +127,12 @@ interface OrchestrationOwnerHost {
   ): Promise<boolean>;
   /** A note shown in the thread's transcript and read by its model, starting no turn. */
   appendThreadNote(sessionRef: SessionRef, text: string): Promise<void>;
+  /** A start was granted for the thread and its turn is not running yet. */
+  turnStartGranted(sessionRef: SessionRef): boolean;
+  /** The thread is listed in a pausing or paused tree: its run is not over until it continues. */
+  isHeldByPause(sessionRef: SessionRef): boolean;
+  /** The thread's tree is pausing or paused: a message to it waits in its queue until Resume. */
+  isThreadPaused(sessionRef: SessionRef): boolean;
   ensureSessionSubscription(sessionRef: SessionRef): Promise<void>;
   subscribeToSessionEvents(
     listener: (event: SessionDriverEvent, state: DesktopAppState) => void | Promise<void>,
@@ -1159,8 +1165,11 @@ async function sendMessageToThreadToolResult(
     });
   let waiting = false;
   try {
-    if (store.sessionFromState(target.sessionRef)?.status === "running") {
-      // Queued at once; nothing waits on the running turn.
+    if (
+      store.sessionFromState(target.sessionRef)?.status === "running" ||
+      store.isThreadPaused(target.sessionRef)
+    ) {
+      // Queued at once; nothing waits on the running turn, or on Resume.
       await deliver(() => undefined);
     } else {
       // An idle recipient's prompt resolves only when its turn ends, so return once it starts,
@@ -1438,12 +1447,15 @@ function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChi
   if (
     session.status === "running" ||
     store.getQueuedComposerMessages(ref).length > 0 ||
-    store.turnStartPending(ref)
+    store.turnStartPending(ref) ||
+    store.turnStartGranted(ref)
   ) {
     if (!due.runSeen) setNoticeDue(store, child.id, { ...due, runSeen: true });
     return;
   }
   if (!due.runSeen) return;
+  // A run a pause ended is not over: its notice comes when the continued run ends.
+  if (store.isHeldByPause(ref)) return;
   const status: ChildRunStatus =
     session.status === "failed" ? "failed" : (store.lastRunOutcome(ref) ?? "incomplete");
   void sendChildNotice(store, child.id, () => Promise.resolve(status)).catch(() => undefined);
@@ -1456,7 +1468,9 @@ async function reportInterruptedChildRuns(store: OrchestrationOwnerHost): Promis
       .orchestrationChildren()
       .filter(
         (child) =>
-          child.noticeDue && store.sessionFromState(childSessionRef(child))?.status !== "running",
+          child.noticeDue &&
+          store.sessionFromState(childSessionRef(child))?.status !== "running" &&
+          !store.isHeldByPause(childSessionRef(child)),
       )
       .map((child) =>
         sendChildNotice(store, child.id, async (current) => {

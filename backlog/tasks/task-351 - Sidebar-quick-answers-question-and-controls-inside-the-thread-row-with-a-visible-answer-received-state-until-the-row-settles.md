@@ -3,10 +3,10 @@ id: TASK-351
 title: >-
   Sidebar quick answers: question and controls inside the thread row, with a
   visible "answer received" state until the row settles
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T11:43:56Z'
-updated_date: '2026-12-15T07:48:10Z'
+updated_date: '2026-12-15T14:42:50Z'
 labels:
   - desktop
   - ux
@@ -57,3 +57,9 @@ OpenSpec change: sidebar-quick-answers-in-row. Decided 2026-12-14: after Merge, 
 
 2026-12-15: PR #147 passed review, but jk had changed the cards underneath (archive card removed, merge card now Merge and archive / Merge, keep open / Not yet, new answerQuestionCard IPC). The user chose to redesign the change against current jk; the task went back to design.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #147: https://github.com/jkirsteins/pi-gui/pull/147
+<!-- SECTION:FINAL_SUMMARY:END -->
