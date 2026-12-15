@@ -47,9 +47,7 @@ export function attachRendererCrashRecovery(
   };
 
   window.webContents.on("render-process-gone", (_event, details) => {
-    console.error(
-      `[window] renderer gone: reason=${details.reason} exitCode=${details.exitCode}`,
-    );
+    console.error(`[window] renderer gone: reason=${details.reason} exitCode=${details.exitCode}`);
     if (details.reason === "clean-exit" || window.isDestroyed()) {
       return;
     }

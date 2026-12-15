@@ -168,7 +168,10 @@ test("a window whose renderer crashed gets a full push after it loads again", as
         ),
       )
       .toBe(true);
-    await emitTestSessionEvent(harness, threadUpdate(threadB, { title: "Renamed after the crash" }));
+    await emitTestSessionEvent(
+      harness,
+      threadUpdate(threadB, { title: "Renamed after the crash" }),
+    );
 
     // The crashed page object is dead, so read the reloaded page from main.
     await expect

@@ -21,19 +21,23 @@ export async function countLiveObjectsWithProperty(page: Page, property: string)
     await session.send("HeapProfiler.collectGarbage");
     await session.send("HeapProfiler.collectGarbage");
     const chunks: string[] = [];
-    session.on("HeapProfiler.addHeapSnapshotChunk", (event) => {
+    const onChunk = (event: { chunk: string }) => {
       chunks.push(event.chunk);
-    });
+    };
+    session.on("HeapProfiler.addHeapSnapshotChunk", onChunk);
     await session.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false });
-    session.removeAllListeners("HeapProfiler.addHeapSnapshotChunk");
+    session.off("HeapProfiler.addHeapSnapshotChunk", onChunk);
     const heap = JSON.parse(chunks.join("")) as HeapSnapshot;
 
     const names = new Set<number>();
     heap.strings.forEach((value, index) => {
       if (value === property) names.add(index);
     });
-    const { node_fields: nodeFields, edge_fields: edgeFields, edge_types: edgeTypes } =
-      heap.snapshot.meta;
+    const {
+      node_fields: nodeFields,
+      edge_fields: edgeFields,
+      edge_types: edgeTypes,
+    } = heap.snapshot.meta;
     const edgeCountAt = nodeFields.indexOf("edge_count");
     const typeAt = edgeFields.indexOf("type");
     const nameAt = edgeFields.indexOf("name_or_index");
