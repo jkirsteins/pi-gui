@@ -314,7 +314,7 @@ Write each test change first and see it fail on fe2d0332, then fix the code. Use
   ```
   The rest of `resumeAfterPause` is unchanged: the note starts the run, and pi's `_prepareRun` puts the held messages right after it, and `handQueueOnRunStart` hands the remaining follow-ups to pi. Test: add "resume sends waiting thread messages with the note and queued messages after them" to `packages/pi-sdk-driver/test/thread-pause.test.mts`, as the scenario says. Set the queue with `replaceQueuedMessages` while the session is paused, using `ThreadMessageDetails` for T1 and T2 as `thread-messages.test.mts` builds them. Read the requests from the scripted `streamFunction`. A request's user messages include custom messages converted by pi; match by text. If the test passes before the change, keep the change anyway, because the hand-over at `agent_start` races pi's first steering poll (design.md, "Why three scenarios failed").
 
-- [ ] J3 Owner: save held thread messages with the queue. In `apps/desktop/electron/thread-pause/pause-owner.ts`:
+- [x] J3 Owner: save held thread messages with the queue. In `apps/desktop/electron/thread-pause/pause-owner.ts`:
   - Add `heldThreadMessagesOf(ref: ThreadRef): readonly SessionQueuedMessage[]` to `ThreadPauseHost`. `app-store.ts` wires it to `this.sessionState.heldThreadMessagesBySession.get(sessionKey(ref)) ?? []`.
   - Add `private savedQueueOf(ref): QueuedComposerMessage[]`. It returns the held messages as `QueuedComposerMessage` (`mode: "steer"`, `attachments: []`, and the other fields copied), then `host.queueOf(ref)`, skipping any message whose `threadMessage.id` is already in the list.
   - Every place that saves a queue uses `savedQueueOf(ref)`: the initial saves in `pause()`, `queueChanged`, and the retry in `flush()`. Change `queueChanged(ref, messages)` to `queueChanged(ref)`. The `unhanded` check uses `this.host.queueOf(ref).length === 0` in place of the `messages` argument.
@@ -323,7 +323,7 @@ Write each test change first and see it fail on fe2d0332, then fix the code. Use
 
 - [ ] J4 Crash in a paused tree keeps held thread messages. In `app-store.ts` `onProcessLost`, for `cause !== "stop"`, before `this.threadPauses.processLost(refs)`, take each ref with `this.threadPauses.isPaused(ref)` true. Move its `heldThreadMessagesBySession` entry into the front of its `queuedComposerMessagesBySession` list as `QueuedComposerMessage`s (`mode: "steer"`, `attachments: []`), skipping a message whose `threadMessage.id` is already in the queue. Then delete the held entry and call `threadPauses.queueChanged(ref)`. The existing `if (!this.threadPauses.isPaused(sessionRef)) this.moveQueuedMessagesToDraft(sessionRef);` stays. The check is the e2e scenario "a crash during a pause keeps the queue and Resume delivers it once" (J6).
 
-- [ ] J5 Decoder accepts jk's fields. In `apps/desktop/electron/thread-pause/pause-store.ts`:
+- [x] J5 Decoder accepts jk's fields. In `apps/desktop/electron/thread-pause/pause-store.ts`:
   - `decodeQueueFile` adds `"literal"` to the message's known keys. When present it must be a boolean (else fail), and it is kept as it is.
   - `decodeThreadMessage` checks the keys `id, kind, senderWorkspaceId, senderSessionId, project, title, status, appSender`. `id` and `kind` are required. The other string fields are optional, but a field that is present must be a non-empty string.
   - `appSender` is optional. When present it must be `{kind:"pi-gui"}` or `{kind:"workflow", parentTask, subtask?}`, with exactly those keys and non-empty strings.

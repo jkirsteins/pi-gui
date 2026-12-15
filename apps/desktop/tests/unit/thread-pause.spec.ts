@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { SessionQueuedMessage } from "@pi-gui/session-driver";
 import type { QueuedComposerMessage } from "../../contracts/desktop-state";
 import type { WorkflowRecord } from "../../contracts/workflows";
 import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
@@ -50,6 +51,7 @@ class FakeHost implements ThreadPauseHost {
   topologyValue: PauseTopology = { childLinks: [], workflows: [] };
   readonly running = new Set<string>();
   readonly queues = new Map<string, readonly QueuedComposerMessage[]>();
+  readonly held = new Map<string, readonly SessionQueuedMessage[]>();
   readonly requested: string[] = [];
   readonly stopped: { id: string; queueBefore: number; queueAfter: number }[] = [];
   readonly resumed: { id: string; text: string }[] = [];
@@ -67,6 +69,9 @@ class FakeHost implements ThreadPauseHost {
   }
   queueOf(thread: ThreadRef) {
     return this.queues.get(key(thread)) ?? [];
+  }
+  heldThreadMessagesOf(thread: ThreadRef) {
+    return this.held.get(key(thread)) ?? [];
   }
   requestPause(thread: ThreadRef) {
     this.requested.push(thread.sessionId);
@@ -289,6 +294,7 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
   const other = { root: ref("S"), pausedAt: "2026-12-14T10:00:00.000Z", threads: [] };
   const queue = [
     message("first-id", "first", {
+      literal: true,
       attachments: [
         { id: "a1", kind: "image", name: "p.png", mimeType: "image/png", data: "AAAA" },
       ],
@@ -302,6 +308,15 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
         senderSessionId: "B",
         project: "proj",
         title: "B",
+      },
+    }),
+    message("third-id", "third", {
+      mode: "steer",
+      threadMessage: {
+        id: "tm2",
+        kind: "run-ended",
+        status: "completed",
+        appSender: { kind: "workflow", parentTask: "TASK-1" },
       },
     }),
   ];
@@ -361,6 +376,53 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
         : after.events.findIndex((entry) => entry.startsWith("resume:")),
     );
     expect((await new ThreadPauseStore(idleDir).load()).queues.has(key(ref("C")))).toBe(false);
+  }
+
+  // A thread message a Stop held for the next run is saved with the queue, once.
+  {
+    const heldDir = await userDataDir();
+    const heldHost = new FakeHost();
+    heldHost.topologyValue = { childLinks: [link("R", "T")], workflows: [] };
+    heldHost.running.add(key(ref("R")));
+    const threadDetails = (id: string) => ({
+      id,
+      kind: "message" as const,
+      senderWorkspaceId: "w",
+      senderSessionId: "B",
+      project: "proj",
+    });
+    const stamp = "2026-12-14T10:00:00.000Z";
+    heldHost.held.set(key(ref("T")), [
+      {
+        id: "fourth-id",
+        mode: "steer",
+        text: "fourth",
+        threadMessage: threadDetails("tm4"),
+        createdAt: stamp,
+        updatedAt: stamp,
+      },
+    ]);
+    heldHost.queues.set(key(ref("T")), [
+      message("second-id", "second", { mode: "steer", threadMessage: threadDetails("tm1") }),
+      message("third-id", "third"),
+    ]);
+    const heldOwner = new ThreadPauseOwner(heldHost, new ThreadPauseStore(heldDir));
+    await heldOwner.load();
+    await heldOwner.pause(ref("R"));
+    await heldOwner.flush();
+    const texts = async () =>
+      (await new ThreadPauseStore(heldDir).load()).queues
+        .get(key(ref("T")))
+        ?.map((entry) => entry.text);
+    expect(await texts()).toEqual(["fourth", "second", "third"]);
+    // The same thread message in the held list and in the queue is saved once.
+    heldHost.queues.set(key(ref("T")), [
+      message("fourth-q", "fourth", { mode: "steer", threadMessage: threadDetails("tm4") }),
+      message("third-id", "third"),
+    ]);
+    heldOwner.queueChanged(ref("T"));
+    await heldOwner.flush();
+    expect(await texts()).toEqual(["fourth", "third"]);
   }
 
   // The store's flush waits for writes queued while it waits.
@@ -428,7 +490,7 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
     expect(loaded.queueErrors.has(key(ref("R")))).toBe(true);
     await expect(owner3.resume(ref("R"))).rejects.toThrow(/could not be read/);
     await expect(owner3.resume(ref("R"))).rejects.toThrow(encodeURIComponent(key(ref("R"))));
-    owner3.queueChanged(ref("R"), [message("m3", "third")]);
+    owner3.queueChanged(ref("R"));
     await owner3.flush();
     expect(await readFile(primary, "utf8")).toBe("{truncated");
     expect(await readFile(`${primary}.bak`, "utf8")).toBe(backupBefore);
@@ -454,7 +516,7 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
     orphanHost.running.add(key(ref("R")));
     orphanHost.queues.set(key(ref("R")), [message("m3", "new queue")]);
     await orphanOwner.pause(ref("R"));
-    orphanOwner.queueChanged(ref("R"), [message("m4", "newer still")]);
+    orphanOwner.queueChanged(ref("R"));
     await orphanOwner.flush();
     expect(await readFile(orphanPath, "utf8")).toBe("{truncated");
     expect(await readFile(`${orphanPath}.bak`, "utf8")).toBe(orphanBackup);

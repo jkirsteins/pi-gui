@@ -1,4 +1,4 @@
-import { sessionKey } from "@pi-gui/session-driver";
+import { sessionKey, type SessionQueuedMessage } from "@pi-gui/session-driver";
 import type { QueuedComposerMessage } from "../../contracts/desktop-state";
 import {
   isTopLevel,
@@ -25,6 +25,8 @@ export interface ThreadPauseHost {
   runningThreads(): readonly ThreadRef[];
   isRunning(ref: ThreadRef): boolean;
   queueOf(ref: ThreadRef): readonly QueuedComposerMessage[];
+  /** Thread messages a Stop held in pi for the thread's next run. */
+  heldThreadMessagesOf(ref: ThreadRef): readonly SessionQueuedMessage[];
   requestPause(ref: ThreadRef): Promise<void>;
   /** Stop for a pausing thread: closes its open questions and cancels its run, keeping its queue. */
   stopRun(ref: ThreadRef): Promise<void>;
@@ -214,7 +216,7 @@ export class ThreadPauseOwner {
     // Handled below; this keeps an early failure from counting as unhandled meanwhile.
     treeSave.catch(() => undefined);
     const queueSaves = this.threadsOf(tree).flatMap((ref) => {
-      const queue = this.host.queueOf(ref);
+      const queue = this.savedQueueOf(ref);
       return queue.length > 0 ? [this.saveQueue(ref, queue)] : [];
     });
     this.host.changed();
@@ -310,7 +312,7 @@ export class ThreadPauseOwner {
     // A write that failed is tried again, so a quit does not leave the pause unsaved.
     if (this.treesSaveFailed) this.saveTrees().catch(() => undefined);
     for (const [key, ref] of [...this.queueSaveFailed]) {
-      if (this.treeOf(ref)) this.saveQueue(ref, this.host.queueOf(ref)).catch(() => undefined);
+      if (this.treeOf(ref)) this.saveQueue(ref, this.savedQueueOf(ref)).catch(() => undefined);
       else this.queueSaveFailed.delete(key);
     }
     await this.store.flush();
@@ -371,10 +373,33 @@ export class ThreadPauseOwner {
   }
 
   /** The thread's queue changed: a pausing or paused tree saves it at once. */
-  queueChanged(ref: ThreadRef, messages: readonly QueuedComposerMessage[]): void {
+  queueChanged(ref: ThreadRef): void {
     if (!this.treeOf(ref)) return;
-    if (this.unhanded.has(sessionKey(ref)) && messages.length === 0) return;
+    const messages = this.savedQueueOf(ref);
+    if (this.unhanded.has(sessionKey(ref)) && this.host.queueOf(ref).length === 0) return;
     this.saveQueue(ref, messages).catch(() => undefined);
+  }
+
+  /** What a thread's queue file holds: held thread messages first, then the queue, no id twice. */
+  private savedQueueOf(ref: ThreadRef): QueuedComposerMessage[] {
+    const saved: QueuedComposerMessage[] = this.host.heldThreadMessagesOf(ref).map((held) => ({
+      id: held.id,
+      mode: "steer",
+      text: held.text,
+      attachments: [],
+      ...(held.threadMessage ? { threadMessage: held.threadMessage } : {}),
+      ...(held.literal ? { literal: true } : {}),
+      createdAt: held.createdAt,
+      updatedAt: held.updatedAt,
+    }));
+    const seen = new Set(
+      saved.flatMap((entry) => (entry.threadMessage ? [entry.threadMessage.id] : [])),
+    );
+    for (const entry of this.host.queueOf(ref)) {
+      if (entry.threadMessage && seen.has(entry.threadMessage.id)) continue;
+      saved.push(entry);
+    }
+    return saved;
   }
 
   /** The thread holds a saved queue the driver does not have; an empty snapshot is not the queue. */

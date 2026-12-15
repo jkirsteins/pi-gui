@@ -1034,6 +1034,8 @@ export class DesktopAppStore {
           ),
         isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
         queueOf: (ref) => this.getQueuedComposerMessages(ref),
+        heldThreadMessagesOf: (ref) =>
+          this.sessionState.heldThreadMessagesBySession.get(sessionKey(ref)) ?? [],
         requestPause: (ref) => this.driver.requestPause(ref),
         stopRun: async (ref) => {
           // A tool waiting on a question would keep the step alive, so Stop now answers it "no".
@@ -6626,12 +6628,12 @@ export class DesktopAppStore {
       this.sessionState.queuedComposerMessagesBySession.get(key),
       queuedMessages,
     );
-    this.threadPauses.queueChanged(sessionRef, next);
     if (next.length > 0) {
       this.sessionState.queuedComposerMessagesBySession.set(key, next);
     } else {
       this.sessionState.queuedComposerMessagesBySession.delete(key);
     }
+    this.threadPauses.queueChanged(sessionRef);
 
     const editState = this.sessionState.queuedComposerEditsBySession.get(key);
     if (editState && !next.some((message) => message.id === editState.messageId)) {
@@ -6649,6 +6651,7 @@ export class DesktopAppStore {
     } else {
       this.sessionState.heldThreadMessagesBySession.delete(key);
     }
+    this.threadPauses.queueChanged(sessionRef);
   }
 
   getQueuedComposerMessages(sessionRef: SessionRef): readonly QueuedComposerMessage[] {

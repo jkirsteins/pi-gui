@@ -1,6 +1,6 @@
 import { readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { sessionKey, type ThreadMessageDetails } from "@pi-gui/session-driver";
+import { sessionKey, type AppSender, type ThreadMessageDetails } from "@pi-gui/session-driver";
 import type { QueuedComposerMessage } from "../../contracts/desktop-state";
 import { readJsonWithBackup, writeFileAtomicQueued } from "../persistence/atomic-file-write";
 import { decodeAttachments } from "../persistence/attachment-store";
@@ -80,24 +80,60 @@ export function decodePauseFile(value: unknown): SavedPauseTree[] {
   });
 }
 
+function optionalText(value: unknown, path: string): string | undefined {
+  if (value === undefined) return undefined;
+  return text(value, path);
+}
+
+function decodeAppSender(value: unknown, path: string): AppSender {
+  if (!isRecord(value)) fail(`${path} must be an object`);
+  if (value.kind === "pi-gui") {
+    exactKeys(value, ["kind"], path);
+    return { kind: "pi-gui" };
+  }
+  if (value.kind !== "workflow") fail(`${path}.kind is not valid`);
+  exactKeys(value, ["kind", "parentTask", "subtask"], path);
+  const subtask = optionalText(value.subtask, `${path}.subtask`);
+  return {
+    kind: "workflow",
+    parentTask: text(value.parentTask, `${path}.parentTask`),
+    ...(subtask === undefined ? {} : { subtask }),
+  };
+}
+
 function decodeThreadMessage(value: unknown, path: string): ThreadMessageDetails {
   if (!isRecord(value)) fail(`${path} must be an object`);
   exactKeys(
     value,
-    ["id", "kind", "senderWorkspaceId", "senderSessionId", "project", "title", "status"],
+    [
+      "id",
+      "kind",
+      "senderWorkspaceId",
+      "senderSessionId",
+      "project",
+      "title",
+      "status",
+      "appSender",
+    ],
     path,
   );
   if (value.kind !== "message" && value.kind !== "run-ended") fail(`${path}.kind is not valid`);
-  if (value.title !== undefined && typeof value.title !== "string") fail(`${path}.title`);
-  if (value.status !== undefined && typeof value.status !== "string") fail(`${path}.status`);
+  const senderWorkspaceId = optionalText(value.senderWorkspaceId, `${path}.senderWorkspaceId`);
+  const senderSessionId = optionalText(value.senderSessionId, `${path}.senderSessionId`);
+  const project = optionalText(value.project, `${path}.project`);
+  const title = optionalText(value.title, `${path}.title`);
+  const status = optionalText(value.status, `${path}.status`);
   return {
     id: text(value.id, `${path}.id`),
     kind: value.kind,
-    senderWorkspaceId: text(value.senderWorkspaceId, `${path}.senderWorkspaceId`),
-    senderSessionId: text(value.senderSessionId, `${path}.senderSessionId`),
-    project: text(value.project, `${path}.project`),
-    ...(typeof value.title === "string" ? { title: value.title } : {}),
-    ...(typeof value.status === "string" ? { status: value.status } : {}),
+    ...(senderWorkspaceId === undefined ? {} : { senderWorkspaceId }),
+    ...(senderSessionId === undefined ? {} : { senderSessionId }),
+    ...(project === undefined ? {} : { project }),
+    ...(title === undefined ? {} : { title }),
+    ...(status === undefined ? {} : { status }),
+    ...(value.appSender === undefined
+      ? {}
+      : { appSender: decodeAppSender(value.appSender, `${path}.appSender`) }),
   };
 }
 
@@ -111,11 +147,14 @@ export function decodeQueueFile(value: unknown): QueuedComposerMessage[] {
     if (!isRecord(entry)) fail(`${path} must be an object`);
     exactKeys(
       entry,
-      ["id", "mode", "text", "attachments", "threadMessage", "createdAt", "updatedAt"],
+      ["id", "mode", "text", "attachments", "threadMessage", "literal", "createdAt", "updatedAt"],
       path,
     );
     if (entry.mode !== "steer" && entry.mode !== "followUp") fail(`${path}.mode is not valid`);
     if (typeof entry.text !== "string") fail(`${path}.text must be a string`);
+    if (entry.literal !== undefined && typeof entry.literal !== "boolean") {
+      fail(`${path}.literal must be a boolean`);
+    }
     return {
       id: text(entry.id, `${path}.id`),
       mode: entry.mode,
@@ -124,6 +163,7 @@ export function decodeQueueFile(value: unknown): QueuedComposerMessage[] {
       ...(entry.threadMessage !== undefined
         ? { threadMessage: decodeThreadMessage(entry.threadMessage, `${path}.threadMessage`) }
         : {}),
+      ...(entry.literal === undefined ? {} : { literal: entry.literal }),
       createdAt: text(entry.createdAt, `${path}.createdAt`),
       updatedAt: text(entry.updatedAt, `${path}.updatedAt`),
     };
