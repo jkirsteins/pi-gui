@@ -2038,6 +2038,16 @@ export class SessionSupervisor {
       await this.settleReloadsBeforeSend(record);
       record.queuedStartFailed = false;
       this.abortQueuedStartWait(record);
+      // Waiting thread messages ride right after the note, in its request (pi's nextTurn).
+      await this.queueStep(record, async (session) => {
+        const waiting = record.queuedMessages.filter(
+          (message) => message.threadMessage && !record.startedQueuedMessageIds.has(message.id),
+        );
+        record.queuedMessages = record.queuedMessages.filter(
+          (message) => !waiting.includes(message),
+        );
+        await this.holdForNextRun(record, session, waiting);
+      });
       record.handQueueOnRunStart = () => {
         record.queueHeldFromPi = false;
         record.handQueueOnRunStart = undefined;

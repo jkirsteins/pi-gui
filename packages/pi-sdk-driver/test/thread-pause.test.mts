@@ -464,3 +464,83 @@ await test(
     assert.equal(cutBody.at(-1)?.text, CUT_NOTE.text);
   },
 );
+
+const threadDetails = (id: string) => ({
+  id,
+  kind: "message" as const,
+  senderWorkspaceId: "w-1",
+  senderSessionId: "s-1",
+  project: "proj",
+  title: "Sender",
+});
+
+await test(
+  "resume sends waiting thread messages with the note and queued messages after them",
+  { timeout: 60000 },
+  async (t) => {
+    const h = await fixture(
+      t,
+      (model, n) => (n === 1 ? reply(model, toolCalls(1)) : reply(model, textReply(`reply ${n}`))),
+      { queuedStartGate: holdingGate },
+    );
+    const sending = h.driver.sendUserMessage(h.ref, { text: "go" });
+    await h.until(() => h.toolsStarted() === 1);
+    h.holdTools();
+    await h.driver.requestPause(h.ref);
+    h.releaseTools();
+    await sending;
+    await h.until(() => h.completions().length === 1);
+    assert.equal(h.completions()[0]?.endedByPause, true);
+
+    const now = new Date().toISOString();
+    const message = (
+      id: string,
+      text: string,
+      mode: "steer" | "followUp",
+      thread?: ReturnType<typeof threadDetails>,
+    ) => ({
+      id,
+      mode,
+      text,
+      createdAt: now,
+      updatedAt: now,
+      ...(thread ? { threadMessage: thread } : {}),
+    });
+    await h.driver.replaceQueuedMessages(h.ref, [
+      message("u1", "u1", "followUp"),
+      message("T1", "T1", "steer", threadDetails("T1")),
+      message("s1", "s1", "followUp"),
+      message("T2", "T2", "steer", threadDetails("T2")),
+    ]);
+    const before = h.requests.length;
+    await h.driver.resumeAfterPause(h.ref, RESUMED_NOTE);
+    await h.until(() => h.requests.length > before);
+    const first = h.requests[before]!.filter((entry) => entry.role !== "system");
+    assert.deepEqual(
+      first.slice(-4).map((entry) => entry.text),
+      ["slow 1 done", RESUMED_NOTE.text, "T1", "T2"],
+    );
+    assert.ok(!first.some((entry) => entry.text === "u1" || entry.text === "s1"));
+
+    await h.until(
+      () => h.completions().length >= 2 && h.requests.at(-1)!.some((entry) => entry.text === "s1"),
+    );
+    const last = h.requests.at(-1)!.map((entry) => entry.text);
+    for (const text of ["u1", "T1", "T2", "s1", RESUMED_NOTE.text]) {
+      assert.equal(last.filter((entry) => entry === text).length, 1, text);
+    }
+    assert.ok(last.indexOf("T2") < last.indexOf("u1") && last.indexOf("u1") < last.indexOf("s1"));
+    const transcript = await h.driver.getTranscript(h.ref);
+    const custom = transcript.flatMap((item) =>
+      item.kind === "custom" && item.customType === "pi-gui.thread-message" ? [item] : [],
+    );
+    assert.deepEqual(
+      custom.map((item) => [item.text, item.threadMessage]),
+      [
+        ["T1", threadDetails("T1")],
+        ["T2", threadDetails("T2")],
+      ],
+    );
+    assert.deepEqual((await h.driver.openSession(h.ref)).queuedMessages ?? [], []);
+  },
+);
