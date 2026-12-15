@@ -114,3 +114,20 @@
   - Expect `loadedUrls` to have length 6: entries 3 and 4 (0-based) start with `data:`, and entry 5 does not.
   - Design spike 9 ran this exact sequence: it fails on the reviewer's 3-second mutant (5 loads at the hold check, 4 expected), fails on the current code at the header check after the click, and passes with R1.1 2 of 2 times.
 - [ ] R1.4 The spec edit in `specs/renderer-crash-recovery/spec.md` and this section are already committed. After R1.1 to R1.3, run the scenario's `Verified by` command, the new unit test, both tests in `renderer-crash-recovery.spec.ts`, the crash test in `delta-state-pushes.spec.ts`, `window-owner-pushes.spec.ts`, and `pnpm check`.
+
+## Review fix round 2
+
+- [ ] R2.1 Finding, accepted (rule 3, a check that misses a failure inside the review bar): after View > Reload, the test clicks at once, so an inert button on the reloaded page plus an automatic app load passes. Only the test changes. In `apps/desktop/tests/core/renderer-crash-recovery.spec.ts`, test "a fourth crash within a minute shows the error page, and reload brings the app back", right after the `expect(...).toBe("Reload")` that follows the page reload and before the click, add:
+
+  ```ts
+  // The reloaded page must not open the app by itself either.
+  await new Promise((resolve) => setTimeout(resolve, 5_000));
+  const heldAgain = await loadedUrls();
+  expect(heldAgain).toHaveLength(5);
+  expect(heldAgain[4]!.startsWith("data:")).toBe(true);
+  ```
+
+  - Nothing else in the test or the product code changes.
+  - Design spike 11 ran exactly this test: it fails on the reviewer's mutant (`/tmp/pi-gui-pr151-r1-late.of7s4E`) at the new length check with 6 loads, 5 expected, and passes 2 of 2 on the fixed code.
+
+- [ ] R2.2 The spec edit in `specs/renderer-crash-recovery/spec.md` and this section are already committed. After R2.1, run the scenario's `Verified by` command and `pnpm check`.

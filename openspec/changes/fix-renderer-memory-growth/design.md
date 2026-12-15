@@ -153,3 +153,14 @@ The fix plan is in `tasks.md`, section "Review fix round 1". This section record
 
 9. **Menu reload and the stronger check** (APFS clone of the reviewer's mutant folder `/tmp/pi-gui-pr151-mutant.uWnSze` at `/tmp/designer-spike/m1`, with a scratch copy of the R1.3 test). On the reviewer's 3-second mutant the test failed at the hold check: 5 loads, 4 expected. On the PR code (mutant reverted in the bundle) it failed after the click: the header stayed empty. With the R1.1 code patched into the bundle it passed 2 of 2 runs, with loads `app app app data data app`. In the reviewer's plain Electron reproduction (`/tmp/designer-spike/r1`, Electron 37.10.3), the R1.1 code restored the app with and without `--menu-reload`. The wait on the replaced document never settled, so it started no load.
 10. **Clock jump** (`/tmp/designer-spike/r1/clock.mjs`). With `Date.now` stubbed to jump 60 s before the 4th crash and no `now` argument: the PR module gave 4 loads and 0 crash pages (exit 1). The module with `performance.now()` gave 3 loads and 1 crash page.
+
+## Review fix round 2
+
+The fix plan is in `tasks.md`, section "Review fix round 2".
+
+- **The reloaded error page gets the same 5-second hold** (finding: the click after View > Reload could not be told apart from an automatic load). The test waits 5 seconds on the reloaded page and checks that no load came, before it clicks. This adds one step to the scenario "A fourth crash within a minute shows the error page, and Reload brings the app back". The test name and the `Verified by` command stay. The product code does not change.
+- A hold catches an automatic load that comes within 5 seconds. A later automatic load would still pass the check. That is an accepted risk: no code path in the module starts a load without a click or a crash.
+
+### Spikes
+
+11. **Hold after the reloaded page** (APFS clone of the reviewer's folder `/tmp/pi-gui-pr151-r1-late.of7s4E` at `/tmp/designer-spike/m2`, test edited as in R2.1). On the reviewer's mutant (the reloaded page's button inert, the app loaded 3 s after that page loads) the test failed at the new check: 6 loads, 5 expected. With the bundle's `did-finish-load` handler restored to the PR code (`if (isCrashPageUrl(contents.getURL())) awaitReloadClick();`) it passed 2 of 2 runs.

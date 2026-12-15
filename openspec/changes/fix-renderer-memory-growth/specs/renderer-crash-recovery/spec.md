@@ -22,6 +22,7 @@ Main SHALL reload a crashed window by itself at most 3 times within 60 seconds. 
 - **AND** 5 seconds after the error page shows, the recorded loads after the first crash are still 3 loads of the app page and then 1 load of a `data:` page
 - **WHEN** the test reloads the page with `webContents.reload()`, as View > Reload does
 - **THEN** the window shows the text "pi-gui's window crashed several times in a row." and a button named "Reload" again
+- **AND** 5 seconds after that, the recorded loads after the first crash are still 3 loads of the app page and then 2 loads of a `data:` page
 - **WHEN** the test clicks "Reload" with `webContents.executeJavaScript`
 - **THEN** the window's header shows "Thread A" again
 - **AND** the recorded loads after the first crash are 3 loads of the app page, 2 loads of a `data:` page and 1 load of the app page, in this order
