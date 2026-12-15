@@ -1,7 +1,7 @@
 use curve25519_dalek::montgomery::MontgomeryPoint;
 use data_encoding::BASE64URL_NOPAD;
-use sha2::{Digest, Sha256};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use sha2::{Digest, Sha256};
 use snow::params::DHChoice;
 use snow::resolvers::{CryptoResolver, DefaultResolver};
 

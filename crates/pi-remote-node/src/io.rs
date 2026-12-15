@@ -29,6 +29,9 @@ pub struct PhoneRecord {
     pub paired_at_ms: u64,
     #[typeshare(serialized_as = "number")]
     pub last_seen_ms: u64,
+    /// The phone's relay id, derived from its pairing secret. None for older records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_id: Option<String>,
 }
 
 /// How far the relay connection has got.
@@ -40,6 +43,8 @@ pub enum RelayStatus {
     Connected,
     Reconnecting,
     Unreachable,
+    /// Signed in to a relay that reports no handover `version`.
+    Outdated,
 }
 
 /// An event for the bridge.
