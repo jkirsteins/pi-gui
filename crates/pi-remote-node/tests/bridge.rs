@@ -955,6 +955,15 @@ fn the_admit_follows_the_pairing_code_and_revoke_drops_the_saved_relay_id() {
         .unwrap();
     assert!(drop_at < close_at, "drop comes before the close");
 
+    let (conn, _) = connect_of(&out);
+    rig.feed(BridgeInput::Opened { conn });
+    rig.text(conn, r#"{"type":"challenge","nonce":"n3"}"#);
+    let out = rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
+    assert!(
+        control_texts(&out).is_empty(),
+        "a used secret is not admitted again"
+    );
+
     let p = StaticKeypair::from_private([9; 32]);
     let mut rig = Rig::new("wss://relay.test", Some(saved_with_paired(&p)));
     rig.sign_in();

@@ -536,7 +536,7 @@ test("a newly paired phone takes over the room and a revoked phone is dropped at
 
 test("a relay without handover support shows out of date and still pairs when the room is free", async () => {
   test.setTimeout(240_000);
-  const relay = await startLocalRelay({ commit: RELAY_WITHOUT_HANDOVER });
+  const relay = await startLocalRelay({ dir: RELAY_WITHOUT_HANDOVER });
   const userDataDir = await makeUserDataDir();
   await writeUiState(userDataDir, {
     version: 19,

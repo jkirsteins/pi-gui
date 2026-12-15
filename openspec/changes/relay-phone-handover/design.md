@@ -96,7 +96,7 @@ The bundle is deterministic. Two dry runs from different folders gave the same S
 
 ### 6. Old relay for tests (`apps/relay/test/wrangler-dev.mjs`)
 
-`startRelay` gets an option `commit`. With it, `startRelay` makes a temp folder, runs `git archive <commit> apps/relay/wrangler.jsonc apps/relay/src | tar -x -C <temp>` from the repository root, and starts `wrangler dev` with `cwd` `<temp>/apps/relay`. The `wrangler` binary is still found from the real relay folder. The relay without handover support is commit `72412d28` ("relay: answer a client's close so it ends in ms with 1000"), the last commit that changed `apps/relay/src` before this change. It is the code the hosted relay runs today (bundle hash `37217ef0...`). In `apps/desktop/tests/helpers/remote-bridge.ts`, `startLocalRelay` passes `commit` through, and the helper exports `RELAY_WITHOUT_HANDOVER = "72412d28"`.
+The relay without handover support is the code of commit `72412d28` ("relay: answer a client's close so it ends in ms with 1000"), the last commit that changed `apps/relay/src` before this change. It is the code the hosted relay ran before this change (bundle hash `37217ef0...`). A byte-for-byte copy of that commit's `apps/relay/src/` and `apps/relay/wrangler.jsonc` lives in `apps/relay/test/fixtures/relay-without-handover/`, so the test needs no git history and no network (review fix round 1: CI's one-commit checkout has no `72412d28`). `startRelay` gets an option `dir`: the folder `wrangler dev` runs in, default the real relay folder. `wrangler-dev.mjs` exports `RELAY_WITHOUT_HANDOVER_DIR`, and the desktop helper re-exports it as `RELAY_WITHOUT_HANDOVER`.
 
 ### 7. Bridge (`crates/pi-remote-node`)
 
@@ -206,3 +206,12 @@ The checks leave out (accepted risks):
 - **Existing relay tests compare whole JSON objects.** `pair()` in `relay.test.mjs` and the smoke script expect `ready` without `version`. They must be updated to the new shape. Bridge tests that feed `ready` without `version` will see `Outdated` instead of `Connected`; their fixtures (`Rig::sign_in` and the texts in each test) must send `"version":2`.
 - **The deploy happens before merge.** The relay change is backward compatible (Rollout 1), so the hosted relay can run it before the desktop ships. If review changes relay code, the relay must be redeployed and the run recorded again (Decision 11, step 5).
 - **The old-relay test needs git history.** Commit `72412d28` must be reachable. It is in the history of `jk`.
+
+## Review fix round 1
+
+The decision-complete fix plan is in `tasks.md`, section `Review fix round 1` (tasks R1.1 to R1.5). All four findings are accepted.
+
+- **Finding 1 (old relay needs git history):** the old relay code is vendored as a frozen copy in `apps/relay/test/fixtures/relay-without-handover/` (Decision 6). I picked this over fetching the commit when it is missing. The copy works in a one-commit clone, a tarball or offline, and needs no remote that allows fetching by SHA. It costs three frozen files and one ignore line each for eslint and prettier.
+- **Finding 2 (expiry never seen working first):** the relay scenario now admits C for 1000 ms and sees C take over before it admits D for 1000 ms and sees D refused after 1500 ms.
+- **Finding 3 (used admit could come back):** the bridge scenario now checks that the `ready` after the revoke's reconnect, inside the secret's lifetime, sends no `admit`.
+- **Finding 4 (section read through EOF):** the deploy check reads only up to the next `## ` heading. A new regression test proves it. The scenario text is unchanged.

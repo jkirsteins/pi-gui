@@ -14,6 +14,8 @@ While a pairing secret is valid and unused, the bridge SHALL keep the relay admi
 - **THEN** it sends a text that parses as `admit` for the same id with `ms` 0, and the saved awaiting record of B has `relay_id` equal to that id
 - **WHEN** main sends `revoke` for B
 - **THEN** the outputs of that step hold a text that parses as `{"type":"drop","phone":"<id of the secret>"}`, before the `Close` of the connection
+- **WHEN** the connection that the revoke opened gets `ready` with `"version":2`, still 100 seconds after `create_pairing`, so before the secret's 300 seconds pass
+- **THEN** it sends no `admit`, because the secret was used
 - **WHEN** a new bridge starts from saved phones whose paired phone P has no `relay_id`, gets `ready` with `"version":2`, and main sends `revoke` for P
 - **THEN** it sends no `drop`, and its saved phones have P revoked
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge the_admit_follows_the_pairing_code_and_revoke_drops_the_saved_relay_id`

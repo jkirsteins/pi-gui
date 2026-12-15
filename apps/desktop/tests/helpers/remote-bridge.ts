@@ -30,8 +30,15 @@ export interface RelayClient {
   close(): void;
 }
 
-/** The last relay commit before handover support: its `ready` has no `version`. */
-export const RELAY_WITHOUT_HANDOVER = "72412d28";
+/** A copy of the relay code of commit 72412d28, which has no handover support: its ready has no version. */
+export const RELAY_WITHOUT_HANDOVER = join(
+  repoRoot,
+  "apps",
+  "relay",
+  "test",
+  "fixtures",
+  "relay-without-handover",
+);
 
 export const DEFAULT_RELAY_URL = "wss://pi-relay.kirsteins.me";
 
@@ -44,14 +51,10 @@ const startedRelays = new Set<LocalRelay>();
 
 /** A relay under `wrangler dev` on 127.0.0.1. Tests never reach the hosted relay. */
 export async function startLocalRelay(
-  options: { port?: number; persistDir?: string; commit?: string } = {},
+  options: { port?: number; persistDir?: string; dir?: string } = {},
 ): Promise<LocalRelay> {
   const { startRelay } = await relayModule<{
-    startRelay(options: {
-      port?: number;
-      persistDir?: string;
-      commit?: string;
-    }): Promise<LocalRelay>;
+    startRelay(options: { port?: number; persistDir?: string; dir?: string }): Promise<LocalRelay>;
   }>("test/wrangler-dev.mjs");
   const relay = await startRelay(options);
   const tracked: LocalRelay = {

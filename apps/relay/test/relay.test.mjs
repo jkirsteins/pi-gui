@@ -183,19 +183,29 @@ test("an admit ends when its time passes or when the desktop admits with ms 0", 
   assert.equal(admitExpiry(1000, 0), 0);
   assert.equal(admitExpiry(1000, -5), 0);
   await withRelay(async ({ url }) => {
-    const { key, desktop } = await pair(url);
+    const { key, desktop, phone: a } = await pair(url);
     const idC = phoneId();
+    const idD = phoneId();
     const idB = phoneId();
     admit(desktop, idC, 1000);
-    await sleep(1500);
+    await sleep(200);
     const c = await connectPhone(url, key.room, idC);
-    assert.deepEqual(await c.closedWithin(1000), anotherPhone);
+    assert.deepEqual(await a.closedWithin(1000), anotherPhone);
+    assert.deepEqual(await c.nextJson(1000), presence("online"));
+    assert.deepEqual(await desktop.nextJson(1000), { type: "phone-joined" });
+
+    admit(desktop, idD, 1000);
+    await sleep(1500);
+    const d = await connectPhone(url, key.room, idD);
+    assert.deepEqual(await d.closedWithin(1000), anotherPhone);
+
     admit(desktop, idB, 60000);
     admit(desktop, idB, 0);
     await sleep(300);
     const b = await connectPhone(url, key.room, idB);
     assert.deepEqual(await b.closedWithin(1000), anotherPhone);
     await sleep(500);
+    assert.equal(c.socket.readyState, 1);
     assert.deepEqual(desktop.received, []);
   });
 });

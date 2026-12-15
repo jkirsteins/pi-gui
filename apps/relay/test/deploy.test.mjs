@@ -43,6 +43,14 @@ async function withDryRunBundle(fn) {
   }
 }
 
+function deployedRunSection(readme) {
+  const heading = /^## Deployed run$/m.exec(readme);
+  if (!heading) return undefined;
+  const rest = readme.slice(heading.index + heading[0].length);
+  const next = /^## /m.exec(rest);
+  return next ? rest.slice(0, next.index) : rest;
+}
+
 test("one command deploys the relay to pi-relay.kirsteins.me", async () => {
   const rootPackage = readJson(path.join(repoRoot, "package.json"));
   assert.equal(rootPackage.scripts["relay:deploy"], "pnpm --filter @pi-gui/relay run deploy");
@@ -80,8 +88,8 @@ test("the deployed run records a live handover smoke run of the current bundle",
       .digest("hex"),
   );
   const readme = readFileSync(path.join(relayDir, "README.md"), "utf8");
-  const section = readme.slice(readme.indexOf("\n## Deployed run"));
-  assert.ok(section.length > 0, "README has no Deployed run section");
+  const section = deployedRunSection(readme);
+  assert.ok(section, "README has no Deployed run section");
   const hashes = [...section.matchAll(/\b[0-9a-f]{64}\b/g)];
   const last = hashes.at(-1);
   assert.ok(last, "no SHA-256 in the Deployed run section");
@@ -106,4 +114,12 @@ test("the deployed run records a live handover smoke run of the current bundle",
   }
   assert.ok(!lines.some((line) => line.includes("RELAY_SMOKE_FAILED")));
   assert.equal(lines.filter(Boolean).at(-1), "RELAY_SMOKE_OK");
+});
+
+test("the deployed run check reads only the Deployed run section", () => {
+  const section = deployedRunSection(
+    "## Deployed run\n" + "a".repeat(64) + "\n\n## Unrelated notes\n" + "b".repeat(64) + "\n",
+  );
+  assert.ok(section.includes("a".repeat(64)));
+  assert.ok(!section.includes("b".repeat(64)));
 });

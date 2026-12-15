@@ -40,10 +40,12 @@ Only the authenticated desktop SHALL admit, with `{"type":"admit","phone":"<id>"
 
 #### Scenario: An admit lasts at most 300000 ms, and ends when its time passes or when the desktop admits with ms 0
 
-- **WHEN** an authenticated desktop and phone A are in a room, the desktop admits phone C with `ms` 1000, 1500 milliseconds pass, and C connects
+- **WHEN** an authenticated desktop and phone A are in a room, the desktop admits phone C with `ms` 1000, 200 milliseconds pass, and C connects
+- **AND** the desktop then admits phone D with `ms` 1000, 1500 milliseconds pass, and D connects
 - **AND** the desktop then admits phone B with `ms` 60000, then admits B with `ms` 0, and B connects
-- **THEN** C and B are each closed with code 4403 and reason `another phone connected` within 1 second
-- **AND** A's socket stays open, and the desktop gets no message after A's `phone-joined`
+- **THEN** C takes over the room: A is closed with code 4403 and reason `another phone connected`, C gets `desktop online`, and the desktop gets `phone-joined`
+- **AND** D and B are each closed with code 4403 and reason `another phone connected` within 1 second
+- **AND** C's socket stays open, and the desktop gets no message after C's `phone-joined`
 - **AND** `admitExpiry` from `apps/relay/src/limits.ts`, the function the relay uses to compute an admit's end, gives 301000 for a start of 1000 and `ms` 10000000, 300999 for `ms` 299999, and 0 for `ms` 0 and for `ms` -5
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "an admit ends when its time passes or when the desktop admits with ms 0"`
 
