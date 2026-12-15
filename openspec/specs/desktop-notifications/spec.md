@@ -62,40 +62,6 @@ A thread with a lifecycle worker role (any role other than lead) SHALL NOT send 
 - **THEN** 5 seconds later the notification log holds no entry for the worker thread
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:quiet-notifications --grep "a worker stays silent after a restart"`
 
-### Requirement: The lead notifies only when the user is expected to act
-
-A lead thread SHALL notify for its dialogs (including `ask_user` and the stage approval and archive offer cards), for its warning and error notices, and for its failed runs. It SHALL NOT notify when a turn simply ends.
-
-#### Scenario: A lead turn that ends sends nothing
-
-- **WHEN** a lead thread in stage build ends a run with a normal reply while the app window is hidden
-- **THEN** 5 seconds after the run ends the notification log holds no entry for the lead thread
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:quiet-notifications --grep "a lead turn that ends sends nothing"`
-
-#### Scenario: A lead question notifies once
-
-- **WHEN** a lead thread in stage discuss calls `ask_user` with the question "Pick one 2F?" while the app window is hidden
-- **THEN** the notification log holds exactly one entry for the lead thread, and it contains "Pick one 2F?"
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:quiet-notifications --grep "a lead question notifies once"`
-
-#### Scenario: A lead error notice notifies
-
-- **WHEN** a lead thread in stage build shows an error notice "Usage limit 5K" while the app window is hidden
-- **THEN** the notification log holds exactly one entry for the lead thread, and it contains "Usage limit 5K"
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:quiet-notifications --grep "a lead error notice notifies"`
-
-#### Scenario: A lead failure notifies
-
-- **WHEN** a lead thread in stage build has its run fail with a model error while the app window is hidden
-- **THEN** the notification log holds exactly one entry for the lead thread, and it contains the error message
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:quiet-notifications --grep "a lead failure notifies"`
-
-#### Scenario: A finished task notifies once through its archive offer
-
-- **WHEN** a lead thread whose task state is in stage done ends a run while the app window is hidden, and the archive offer card appears
-- **THEN** the notification log holds exactly one entry for the lead thread, and it contains "Archive this thread"
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:quiet-notifications --grep "a finished task notifies once through its archive offer"`
-
 ### Requirement: A pull request waiting for a merge notifies only through the merge card
 
 A lead in stage monitor SHALL NOT send a notification of its own when its run ends. The user SHALL be notified when the pull request is ready by the merge card ("PR #N is ready. Merge it?"), which is a lead dialog, once per card.
@@ -143,3 +109,31 @@ The notification settings SHALL offer "Background failures" and "Needs input or 
 - **WHEN** persisted preferences `{ backgroundCompletion: true, backgroundFailure: false, attentionNeeded: true }` are loaded
 - **THEN** the loaded preferences are exactly `{ backgroundFailure: false, attentionNeeded: true }`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/notification-preferences.spec.ts --grep "old saved preferences still load"`
+
+### Requirement: The lead notifies only when the user must act
+
+A lead thread SHALL notify for its dialogs (including `ask_user`, the stage approval cards and the Done cards), for its warning and error notices, and for its failed runs. It SHALL NOT notify when a turn simply ends.
+
+#### Scenario: A lead turn that ends sends nothing
+
+- **WHEN** a lead thread in stage build ends a run with a normal reply while the app window is hidden
+- **THEN** 5 seconds after the run ends the notification log holds no entry for the lead thread
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:quiet-notifications --grep "a lead turn that ends sends nothing"`
+
+#### Scenario: A lead question notifies once
+
+- **WHEN** a lead thread in stage discuss calls `ask_user` with the question "Pick one 2F?" while the app window is hidden
+- **THEN** the notification log holds exactly one entry for the lead thread, and it contains "Pick one 2F?"
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:quiet-notifications --grep "a lead question notifies once"`
+
+#### Scenario: A lead error notice notifies
+
+- **WHEN** a lead thread in stage build shows an error notice "Usage limit 5K" while the app window is hidden
+- **THEN** the notification log holds exactly one entry for the lead thread, and it contains "Usage limit 5K"
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:quiet-notifications --grep "a lead error notice notifies"`
+
+#### Scenario: A lead failure notifies
+
+- **WHEN** a lead thread in stage build has its run fail with a model error while the app window is hidden
+- **THEN** the notification log holds exactly one entry for the lead thread, and it contains the error message
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:quiet-notifications --grep "a lead failure notifies"`
