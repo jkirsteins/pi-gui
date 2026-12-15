@@ -29,4 +29,5 @@ The main process SHALL share the existing orchestration child list and child obj
 - **THEN** the copy's children list is the same array as the state's list, and each child is the same object as in the state
 - **AND** the copy's workspaces list is a different array from the state's list and deep-equals it
 - **AND** the app store makes every whole-state copy with this function, and calls `structuredClone` on the whole state nowhere
+- **AND** the app store makes exactly 20 whole-state copies of `this.state`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/state-copies.spec.ts -g "a whole-state copy shares the children and copies the rest"`
