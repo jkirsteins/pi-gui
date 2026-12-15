@@ -357,4 +357,20 @@ test("every message fits the plaintext limit", async () => {
   expect(start).toBe(0);
   for (const sent of fake.sent) expect(bytes(sent.message)).toBeLessThanOrEqual(limit);
   view.dispose();
+
+  const short = Array.from({ length: 150 }, (_, index) =>
+    fakeSession(`t${index}`, `T${index}`, {
+      updatedAt: new Date(Date.UTC(2026, 8, 21, 12, 0, 150 - index)).toISOString(),
+    }),
+  );
+  const shortTime = fakeClock();
+  const shortFake = fakeHost(stateOf(short), shortTime.at);
+  const shortView = new PhoneView(shortFake.host, shortTime.clock);
+  shortView.receive({ type: "subscribe", content: {} });
+  const capped = shortFake.sent[0]!.message;
+  if (capped.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(capped.content.threads.map((thread) => thread.id)).toEqual(
+    Array.from({ length: 100 }, (_, index) => `ws:t${index}`),
+  );
+  shortView.dispose();
 });
