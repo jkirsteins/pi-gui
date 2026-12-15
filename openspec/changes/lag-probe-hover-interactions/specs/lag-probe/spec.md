@@ -17,7 +17,7 @@ The report SHALL have a section `## Typing and hover`, after the slow interactio
 
 #### Scenario: The report counts slow key presses and slow hovers per run
 
-- **WHEN** the report is made from two runs: `run-a` with `keydown` durations 120, 200 and 400 ms, `pointerover` durations 150 and 300 ms, and one `keyup` and one `mouseover` record, and `run-b` with one `keydown` of 110 ms and no `pointerover`
-- **THEN** the report has a `## Typing and hover` section with the row `| run-a | 3 | 200 | 2 | 225 |` and the row `| run-b | 1 | 110 | 0 | - |`
+- **WHEN** the report is made from three runs: `run-a` with `keydown` durations 120, 200 and 400 ms, `pointerover` durations 150 and 300 ms, and one `keyup` and one `mouseover` record, `run-b` with one `keydown` of 110 ms and no `pointerover`, and `run-c` with one `pointerover` of 130 ms and no `keydown`
+- **THEN** the report has a `## Typing and hover` section with the rows `| run-a | 3 | 200 | 2 | 225 |`, `| run-b | 1 | 110 | 0 | - |` and `| run-c | 0 | - | 1 | 130 |`
 - **AND** the report made from `run-a` alone has the same section with the row for `run-a`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-report.spec.ts -g "the report counts slow key presses and slow hovers per run"`

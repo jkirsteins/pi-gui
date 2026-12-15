@@ -16,3 +16,14 @@
 
 - [x] 3.1 Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts apps/desktop/tests/unit/lag-report.spec.ts apps/desktop/tests/unit/lag-compare.spec.ts` and the whole core file `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lag-probe.spec.ts`. All pass.
 - [x] 3.2 Run the repository typecheck and lint from `docs/ci-baseline.md`. Both pass.
+
+## Review fix round 1
+
+- [x] R1.1 Finding 1 (accepted, rule 1: demonstrated defect, the failing test `tests/unit/lag-workload.spec.ts` "a forced run on a busy machine is marked noisy" gets 4 rows instead of 2). The report is correct: the spec requires one `## Typing and hover` row per run, so the report now has two tables with rows that start `| run-N `. The test filter is too broad. Fix the test, not the report. In `apps/desktop/tests/unit/lag-workload.spec.ts`, in that test, replace the line `const rows = report.split("\n").filter((line) => /^\| run-\d /.test(line));` with:
+  ```ts
+  const runsTable = report.slice(report.indexOf("## Runs"), report.indexOf("## Extensions"));
+  const rows = runsTable.split("\n").filter((line) => /^\| run-\d /.test(line));
+  ```
+  Leave the two assertions after it unchanged. Before the fix the test fails with length 4. After the fix it passes, and it still fails if a run row in the Runs table loses `| noisy |`.
+- [x] R1.2 Finding 2 (accepted, rule 3: a check misses a failure inside the review bar, "with `-` for an empty median"). Neither run in the unit test has zero `keydown` records, so a key-only empty median of `0` instead of `-` passes. The scenario changes (see the delta spec): it adds `run-c`. In `apps/desktop/tests/unit/lag-report.spec.ts`, test "the report counts slow key presses and slow hovers per run": after `runB`, add `const runC = interactionRun("run-c", [{ name: "pointerover", duration: 130 }]);`. Change the multi-run call to `renderLagReport([runA, runB, runC])`. Add `expect(multi).toContain("| run-c | 0 | - | 1 | 130 |");` after the `run-b` assertion. Change nothing else in the test and nothing in `lag-report.ts`. The test passes on the current code. It fails if the key median of an empty run is printed as `0`, because the row would read `| run-c | 0 | 0 | 1 | 130 |`.
+- [x] R1.3 Commit the spec edit in `openspec/changes/lag-probe-hover-interactions/specs/lag-probe/spec.md` together with R1.2. Then run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts apps/desktop/tests/unit/lag-report.spec.ts apps/desktop/tests/unit/lag-compare.spec.ts apps/desktop/tests/unit/lag-workload.spec.ts`. All tests pass. Push.

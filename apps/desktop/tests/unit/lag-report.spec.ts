@@ -71,13 +71,15 @@ test.describe("lag report", () => {
       { name: "mouseover", duration: 500 },
     ]);
     const runB = interactionRun("run-b", [{ name: "keydown", duration: 110 }]);
-    const multi = await renderLagReport([runA, runB]);
+    const runC = interactionRun("run-c", [{ name: "pointerover", duration: 130 }]);
+    const multi = await renderLagReport([runA, runB, runC]);
     expect(multi).toContain("## Typing and hover");
     expect(multi).toContain(
       "| Run | Slow key presses | Key median ms | Slow hovers | Hover median ms |",
     );
     expect(multi).toContain("| run-a | 3 | 200 | 2 | 225 |");
     expect(multi).toContain("| run-b | 1 | 110 | 0 | - |");
+    expect(multi).toContain("| run-c | 0 | - | 1 | 130 |");
     const single = await renderLagReport([runA]);
     expect(single).toContain("## Typing and hover");
     expect(single).toContain("| run-a | 3 | 200 | 2 | 225 |");
