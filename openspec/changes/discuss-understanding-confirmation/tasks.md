@@ -66,3 +66,48 @@ All five findings are accepted. No scenario text and no `Verified by` command ch
   No prompt change: the current bullet in `prompts/workflow-lead.md` already has these phrases. Confirm the test fails on a scratch copy of the bullet with "go to the user in the workflow thread" removed, then restore it.
   For R1.3, confirm the same way: on a scratch copy, move the two refusal `if`s from before `if (forward)` to just before the understanding card, and the test must fail. For R1.4, on a scratch copy, add `firstRun &&` to the designer section's `if` in `before_agent_start`, and the test must fail.
 - [x] R1.6 Run the scenario commands of "the backlog task card comes before the understanding card and its decline is kept", "leaving discuss without an understanding or without a UI is refused without a card", "the designer's system prompt carries the confirmed understanding word for word" and "the lead writes an understanding summary and the user confirms it on a card", then `pnpm --filter pi-lifecycle test`. All must pass. Commit and push.
+
+## Review fix round 2
+
+The one finding is accepted. No scenario text and no `Verified by` command changes, so the contract stays as approved. All paths are under `plugins/lifecycle/`.
+
+- [x] R2.1 Restore the guard on the decline write (finding: rule 1. R1.1 dropped the check that the state did not change while the cards were open, which `design.md` requires ("It writes only when the state on disk still matches `current` ..."). The reviewer's run switched the task to Plan while the understanding card was open. The stale "No" then added `backlogOffer: "declined"`, so the next Plan call skipped its backlog card).
+  Test first: in `test/backlog-offer.test.ts`, at the end of the test "the backlog task card comes before the understanding card and its decline is kept", after `assert.deepEqual(titles(), [CONFIRM]);`, add:
+  ```ts
+  const switched = worktree();
+  let cardsSeen = 0;
+  const other = load(
+    switched,
+    [SKIP],
+    () => {
+      cardsSeen += 1;
+      if (cardsSeen === 2) writeState(switched, { ...state(switched), kind: "plan" });
+    },
+    ["No, needs changes"],
+  );
+  await other.firstMessage("Let's fix the pnpm check.");
+  await other.setStage({ stage: "discuss", task_name: "Fix pnpm check" });
+  await other.setStage({ stage: "design", change: "fix-x", understanding: UNDERSTANDING });
+  assert.equal(cardsSeen, 2);
+  assert.equal(state(switched).kind, "plan");
+  assert.equal("backlogOffer" in state(switched), false);
+  ```
+  The second card is the understanding card, so the switch to Plan happens while it is open. Run the scenario command and confirm the last assert fails (`actual: true`).
+  Fix: in `setStage` in `extensions/lifecycle.ts`, in the `if (answer !== "Yes, that's right")` branch of the understanding card, replace the `if` and its `writeState` with:
+  ```ts
+  const latest = stateOf(place);
+  if (
+    next.backlogOffer === "declined" &&
+    current.backlogOffer !== "declined" &&
+    !signal?.aborted &&
+    latest.stage === current.stage &&
+    latest.kind === current.kind &&
+    latest.change === current.change &&
+    latest.backlogTask === current.backlogTask &&
+    latest.approvedSpec === current.approvedSpec
+  )
+    writeState(root, { ...latest, backlogOffer: "declined" });
+  ```
+  This keeps the fresh read from R1.1, so a rename made while the card was open still survives (`taskName` is not compared), and it writes nothing when stage, kind, change, backlog task or approval changed. Keep the `return text(...)` after it unchanged.
+- [x] R2.2 Commit the one-line edit to `design.md` (the decline write now reads the state again instead of writing `current`) with R2.1.
+- [x] R2.3 Run the scenario commands of "the backlog task card comes before the understanding card and its decline is kept" and "an understanding that is not confirmed keeps the task in discuss", then `pnpm --filter pi-lifecycle test`. All must pass. Commit and push.

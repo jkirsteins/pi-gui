@@ -54,7 +54,7 @@ The backlog task card comes first, then the understanding card.
 
 - "File a backlog task" refuses the call before the understanding card is shown. The lead files the task and calls again with `backlog_task`. Then only the understanding card shows. Each card is answered once.
 - The other order would ask for the understanding, then refuse the call on "File a backlog task". The lead would have to call again and the user would confirm the same text twice.
-- "Continue without one" followed by anything but yes on the understanding card: the plugin writes `{ ...current, backlogOffer: "declined" }` and nothing else. So the backlog card is not shown again when the lead calls with the revised summary. It writes only when the state on disk still matches `current` (the same fields the existing "task changed while this call was running" check compares) and the run was not stopped. Otherwise it writes nothing.
+- "Continue without one" followed by anything but yes on the understanding card: the plugin reads the state again and writes it back with `backlogOffer: "declined"` added, and nothing else. So the backlog card is not shown again when the lead calls with the revised summary. It writes only when the state on disk still matches `current` (the same fields the existing "task changed while this call was running" check compares) and the run was not stopped. Otherwise it writes nothing.
 
 ### Stored summary
 

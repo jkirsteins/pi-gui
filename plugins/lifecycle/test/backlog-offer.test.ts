@@ -298,4 +298,22 @@ test("the backlog task card comes before the understanding card and its decline 
   app.cards.length = 0;
   assert.match(await call(), /Stage is now design/);
   assert.deepEqual(titles(), [CONFIRM]);
+
+  const switched = worktree();
+  let cardsSeen = 0;
+  const other = load(
+    switched,
+    [SKIP],
+    () => {
+      cardsSeen += 1;
+      if (cardsSeen === 2) writeState(switched, { ...state(switched), kind: "plan" });
+    },
+    ["No, needs changes"],
+  );
+  await other.firstMessage("Let's fix the pnpm check.");
+  await other.setStage({ stage: "discuss", task_name: "Fix pnpm check" });
+  await other.setStage({ stage: "design", change: "fix-x", understanding: UNDERSTANDING });
+  assert.equal(cardsSeen, 2);
+  assert.equal(state(switched).kind, "plan");
+  assert.equal("backlogOffer" in state(switched), false);
 });
