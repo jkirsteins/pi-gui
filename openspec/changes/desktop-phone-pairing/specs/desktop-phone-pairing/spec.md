@@ -1,0 +1,96 @@
+## ADDED Requirements
+
+### Requirement: Pair a phone shows a one-time QR code and its expiry
+
+While phone access is on and the bridge runs, Settings SHALL show a "Pair a phone" button. It SHALL show the pairing payload as a QR code named "Pairing code", and "Expires in m:ss" counting down to the secret's expiry. The panel SHALL close once a phone that used the code awaits confirmation, and SHALL show "This code expired." and no QR code once the expiry passes. A code SHALL pair at most one phone, and none after it expires.
+
+#### Scenario: A pairing code shows its payload and expiry and works once
+
+- **WHEN** the app starts with phone access on and connected to a local relay, with the pairing lifetime set to 15 seconds through `PI_APP_TEST_PAIRING_TTL_MS`, and the user clicks "Pair a phone"
+- **THEN** the panel shows an image named "Pairing code" and the text "Expires in 0:1" followed by one digit
+- **AND** the QR code read from the panel's pixels is a text that starts with `PIR:`
+- **WHEN** a Rust test phone with no name pairs with that text through the local relay and gives up after 4 seconds without a snapshot, and then a second test phone with another key pairs with the same text
+- **THEN** the panel closes, the dialog "Allow this phone?" shows "Unnamed phone", and the second phone prints `PHONE_FAIL handshake: Refused`
+- **WHEN** the user clicks Decline, and the first phone connects again without the secret
+- **THEN** it prints `PHONE_FAIL handshake: Refused`, and Settings shows "No phone paired"
+- **WHEN** the user clicks "Pair a phone" again, the test reads the QR code, and 16 seconds pass
+- **THEN** the panel shows "This code expired." and no "Pairing code" image, and a test phone that pairs with the code read before the expiry prints `PHONE_FAIL handshake: Refused`
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a pairing code shows its payload and expiry and works once"`
+
+### Requirement: A new phone gets access only after the user allows it
+
+When a phone awaits confirmation, every window SHALL show the dialog "Allow this phone?" with the phone's name, or "Unnamed phone" when it has none, and the buttons Allow and Decline. Allow SHALL call `confirmPhone` with that phone's key, and Decline SHALL call `revokePhone` with it. The dialog SHALL show again after a restart while the phone still awaits confirmation.
+
+#### Scenario: A new phone gets access only after the user allows it, also across a restart
+
+- **WHEN** phone access is connected to a local relay, the test gets a pairing payload through the test hook, and a Rust test phone named "Ana's iPhone" pairs with it and waits 4 seconds for a snapshot
+- **THEN** it gets no snapshot, and the window shows the dialog "Allow this phone?" with "Ana's iPhone"
+- **WHEN** the app quits and starts again with the same profile, and the phone connects again without the secret and waits 4 seconds
+- **THEN** the dialog shows "Ana's iPhone" again, and the phone gets no snapshot
+- **WHEN** the user clicks Allow, and the phone connects again without the secret
+- **THEN** it prints `PHONE_OK` with a `state_snapshot`, and Settings shows "Ana's iPhone" with "Paired " followed by today's date as the window formats it
+- **WHEN** the app quits and starts again with the same profile
+- **THEN** Settings shows "Ana's iPhone", no dialog shows, and the phone connects without the secret and prints `PHONE_OK`
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a new phone gets access only after the user allows it, also across a restart"`
+
+### Requirement: Settings shows the paired phone, and Revoke cuts it off for good
+
+While the bridge runs, Settings SHALL show the paired phone with its name, "Paired" and the pairing date, "Connected" while its session is connected or "Last seen" and the date and time otherwise, and a Revoke button. With no paired phone it SHALL show "No phone paired". Revoke SHALL call `revokePhone` with the phone's key. Main SHALL show a change of the saved phones only after it has written the change to `remote-phones.json`.
+
+#### Scenario: Settings shows the paired phone and Revoke cuts it off for good
+
+- **WHEN** phone access is connected to a local relay, a Rust test phone named "Work phone" in interactive mode pairs, the user allows it, and the phone subscribes
+- **THEN** the phone decrypts a `state_snapshot`, and Settings shows "Work phone" with "Connected"
+- **WHEN** the phone closes
+- **THEN** Settings shows "Last seen" for "Work phone" and no "Connected"
+- **WHEN** the phone starts again in interactive mode without the secret and subscribes, the user clicks Revoke, and a thread is then renamed
+- **THEN** Settings shows "No phone paired", the phone decrypts no message after the click, and within 10 seconds of the click it prints `PHONE_FAIL handshake: Refused`
+- **WHEN** the app quits and starts again with the same profile, and the phone connects without the secret
+- **THEN** Settings shows "No phone paired", and the phone prints `PHONE_FAIL handshake: Refused`
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "settings shows the paired phone and revoke cuts it off for good"`
+
+### Requirement: Allowing a new phone replaces the paired phone
+
+When a phone awaits confirmation while another phone is paired, the dialog SHALL also say `It replaces "<name of the paired phone>", which loses access.` Allow SHALL make the new phone the only paired phone and revoke the old one. Decline SHALL keep the old phone paired.
+
+#### Scenario: Allowing a new phone replaces the paired phone, and declining keeps it
+
+- **WHEN** phone access is connected to a local relay, test phone "Phone A" has paired, been allowed, received a snapshot and closed, and test phone "Phone B" pairs with a new payload and waits 4 seconds
+- **THEN** the dialog shows "Phone B" and the text `It replaces "Phone A", which loses access.`
+- **WHEN** the user clicks Decline
+- **THEN** Settings shows "Phone A", Phone A connects without the secret and prints `PHONE_OK`, and Phone B connects without the secret and prints `PHONE_FAIL handshake: Refused`
+- **WHEN** test phone "Phone C" pairs with a new payload, the user clicks Allow, and Phone C connects again without the secret
+- **THEN** Phone C prints `PHONE_OK`, Settings shows "Phone C" and not "Phone A", and Phone A connects without the secret and prints `PHONE_FAIL handshake: Refused`
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "allowing a new phone replaces the paired phone, and declining keeps it"`
+
+### Requirement: The relay URL can be changed, and an unreachable relay is shown
+
+Settings SHALL show a "Relay URL" field and a "Save relay URL" button, also while phone access is off. Main SHALL save only a `wss://` URL, or a `ws://` URL whose host is `localhost`, `127.0.0.1` or `[::1]`, and SHALL show "Use a wss:// relay URL. ws:// works only for this Mac." for any other. Saving SHALL restart a running bridge. When a bridge's first two attempts fail before `ready`, the status SHALL read "Can't reach the relay. Check the relay URL." until one reaches `ready`.
+
+#### Scenario: The relay URL can be changed and an unreachable relay is shown
+
+- **WHEN** the app starts with a new profile and the user opens Settings > General
+- **THEN** the "Relay URL" field holds `wss://pi-relay.kirsteins.me`
+- **WHEN** the user saves `http://relay.example`, and then `ws://relay.example`
+- **THEN** each time the section shows "Use a wss:// relay URL. ws:// works only for this Mac.", and the test hook still reports `wss://pi-relay.kirsteins.me`
+- **WHEN** the user saves `ws://127.0.0.1:<port>` for a port nothing listens on, and turns phone access on
+- **THEN** the status reads "Can't reach the relay. Check the relay URL." within 15 seconds
+- **WHEN** the user saves the local relay's URL
+- **THEN** the status reads "Connected to relay" within 15 seconds, and a phone socket in the desktop's room gets `desktop online`
+- **WHEN** the app quits and starts again with the same profile
+- **THEN** the field holds the local relay's URL, and the status reads "Connected to relay"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "the relay url can be changed and an unreachable relay is shown"`
+
+### Requirement: Saved phones survive a restart, and a file that cannot be read is never overwritten
+
+Main SHALL keep the bridge's saved phones in `remote-phones.json` in the profile, as `{"version":1,"saved":...}`, written with `writeFileAtomicQueued` and read with `readJsonWithBackup` through one validator. When neither the file nor its backup reads and validates, main SHALL NOT start the bridge or write the file. While phone access is on, the status SHALL then read "Saved phones can't be read. Repair or remove remote-phones.json."
+
+#### Scenario: A saved phones file that cannot be read is never overwritten
+
+- **WHEN** the app starts with phone access on, `remote-phones.json` holds the cut-off text `{"version":1,"saved":`, and there is no backup file
+- **THEN** the status reads "Saved phones can't be read. Repair or remove remote-phones.json." within 10 seconds, no "pi-gui remote bridge" process is listed, and no "Pair a phone" button is shown
+- **WHEN** the user turns the switch off and on, and the app quits
+- **THEN** the status reads the same text again after the switch is on, the file's bytes are unchanged, and the profile has no other file whose name starts with `remote-phones.json`
+- **WHEN** the app starts again with the file holding `{"version":2,"saved":{}}`, and then quits
+- **THEN** the status reads the same text, and the file's bytes are unchanged
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a saved phones file that cannot be read is never overwritten"`
