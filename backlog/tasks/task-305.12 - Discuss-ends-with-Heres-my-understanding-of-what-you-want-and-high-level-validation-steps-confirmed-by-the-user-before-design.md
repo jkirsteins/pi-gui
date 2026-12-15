@@ -3,10 +3,10 @@ id: TASK-305.12
 title: >-
   Discuss ends with "Here's my understanding of what you want" and high-level
   validation steps, confirmed by the user before design
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T11:07:34Z'
-updated_date: '2026-12-14T23:13:37Z'
+updated_date: '2026-12-15T07:32:44Z'
 labels:
   - lifecycle
 dependencies: []
@@ -70,3 +70,9 @@ Notes:
 
 2026-12-15: Picked up as OpenSpec change `discuss-understanding-confirmation` (Spec task). User decisions: the plugin enforces it (set_stage to design takes the summary, the plugin shows the confirm card and stores the confirmed summary in the task state, and the plugin passes it word for word to the designer). Scenarios and their checks must NOT link to or trace back to the Validation bullets: Validation is ephemeral (tied to this task), the spec is persistent.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #145: https://github.com/jkirsteins/pi-gui/pull/145
+<!-- SECTION:FINAL_SUMMARY:END -->
