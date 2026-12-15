@@ -15,6 +15,8 @@ export interface PhoneCommandHost {
   stop(sessionRef: SessionRef): Promise<unknown>;
 }
 
+export const MAX_COMMAND_ID_CHARS = 128;
+
 function result(id: string, error?: string): Message {
   return {
     type: "command_result",
@@ -34,7 +36,7 @@ function run(task: () => Promise<unknown>): void {
 /** Checks one command from the phone like the matching window request, then hands it on. */
 export function handlePhoneCommand(raw: unknown, host: PhoneCommandHost): Message | undefined {
   const id = (raw as { id?: unknown } | null | undefined)?.id;
-  if (typeof id !== "string" || id.trim() === "") {
+  if (typeof id !== "string" || id.trim() === "" || Array.from(id).length > MAX_COMMAND_ID_CHARS) {
     return undefined;
   }
   let command: ReturnType<typeof expectPhoneCommand>;

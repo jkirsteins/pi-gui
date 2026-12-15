@@ -67,4 +67,15 @@ test("phone commands are checked and an invalid one changes nothing", () => {
     handlePhoneCommand({ thread: "ws:idle", action: text("send", "hi") }, host),
   ).toBeUndefined();
   expect(calls).toHaveLength(4);
+
+  const emptyThread = handlePhoneCommand(command("e1", "", text("send", "hi")), host);
+  expect(emptyThread).toMatchObject({ type: "command_result", content: { id: "e1", ok: false } });
+  const longId = "\u{1F600}".repeat(128);
+  const longAnswer = handlePhoneCommand(command(longId, "", { type: "stop" }), host);
+  expect(longAnswer).toMatchObject({ type: "command_result", content: { id: longId, ok: false } });
+  expect(Buffer.byteLength(JSON.stringify(longAnswer), "utf8")).toBeLessThanOrEqual(65519);
+  expect(
+    handlePhoneCommand(command("x".repeat(129), "ws:busy", { type: "stop" }), host),
+  ).toBeUndefined();
+  expect(calls).toHaveLength(4);
 });
