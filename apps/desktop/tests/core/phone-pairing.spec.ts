@@ -1,0 +1,415 @@
+import { createServer } from "node:net";
+import { readFile, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import {
+  createNamedThread,
+  emitTestSessionEvent,
+  launchDesktop,
+  makeUserDataDir,
+  makeWorkspace,
+  type DesktopHarness,
+} from "../helpers/electron-app";
+import {
+  allowAwaitingPhone,
+  bridgeProcesses,
+  createRemotePairing,
+  newTestPhoneIdentity,
+  openPhoneAccessRow,
+  readPairingCode,
+  remoteBridge,
+  remoteIdentity,
+  roomIdOf,
+  startInteractivePhone,
+  startLocalRelay,
+  startTestPhone,
+  stopStartedRelays,
+  waitForPresence,
+  watchRoom,
+  writeUiState,
+} from "../helpers/remote-bridge";
+import { threadContext, threadUpdate } from "../helpers/state-push-log";
+
+test.afterEach(stopStartedRelays);
+
+test.skip(process.platform !== "darwin", "Phone access runs on macOS only");
+
+const RELAY_ERROR = "Use a wss:// relay URL. ws:// works only for this Mac.";
+const UNREACHABLE = "Can't reach the relay. Check the relay URL.";
+const UNREADABLE = "Saved phones can't be read. Repair or remove remote-phones.json.";
+
+async function expectStatus(window: Page, text: string, timeout: number): Promise<void> {
+  const { row } = await openPhoneAccessRow(window);
+  await expect(row.locator(".settings-row__description")).toHaveText(`Status: ${text}`, {
+    timeout,
+  });
+}
+
+async function launch(
+  userDataDir: string,
+  options: { env?: Record<string, string>; workspacePath?: string } = {},
+): Promise<{ harness: DesktopHarness; window: Page }> {
+  const harness = await launchDesktop(userDataDir, {
+    testMode: "background",
+    ...(options.env ? { envOverrides: options.env } : {}),
+    ...(options.workspacePath ? { initialWorkspaces: [options.workspacePath] } : {}),
+  });
+  return { harness, window: await harness.firstWindow() };
+}
+
+async function profileWithRelay(): Promise<{ userDataDir: string; relayUrl: string }> {
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  await writeUiState(userDataDir, {
+    version: 19,
+    phoneAccessEnabled: true,
+    remoteRelayUrl: relay.url,
+  });
+  return { userDataDir, relayUrl: relay.url };
+}
+
+async function openConnected(window: Page): Promise<void> {
+  await expectStatus(window, "Connected to relay", 15_000);
+}
+
+async function bridgeConnected(harness: DesktopHarness): Promise<void> {
+  await expect
+    .poll(async () => (await remoteBridge(harness)).status, { timeout: 15_000 })
+    .toBe("connected");
+}
+
+function phoneRow(window: Page, name: string) {
+  return window.locator(".settings-row", { hasText: name }).filter({
+    has: window.getByRole("button", { name: "Revoke" }),
+  });
+}
+
+test("a pairing code shows its payload and expiry and works once", async () => {
+  test.setTimeout(240_000);
+  const { userDataDir } = await profileWithRelay();
+  const { harness, window } = await launch(userDataDir, {
+    env: { PI_APP_TEST_PAIRING_TTL_MS: "15000" },
+  });
+  try {
+    await openConnected(window);
+    await window.getByRole("button", { name: "Pair a phone" }).click();
+    await expect(window.getByRole("img", { name: "Pairing code" })).toBeVisible();
+    await expect(window.getByText(/^Expires in 0:1\d$/)).toBeVisible();
+    const code = await readPairingCode(window);
+    expect(code.startsWith("PIR:")).toBe(true);
+
+    const first = await startTestPhone({
+      payload: code,
+      identity: newTestPhoneIdentity(),
+      pair: true,
+      timeoutMs: 4_000,
+    });
+    const dialog = window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(dialog).toContainText("Unnamed phone");
+    await expect(window.getByRole("img", { name: "Pairing code" })).toHaveCount(0);
+    expect((await first.done).stdout).not.toContain("PHONE_OK");
+    const second = await startTestPhone({
+      payload: code,
+      identity: newTestPhoneIdentity(),
+      pair: true,
+      timeoutMs: 8_000,
+    });
+    expect((await second.done).stdout).toContain("PHONE_FAIL handshake: Refused");
+    await dialog.getByRole("button", { name: "Decline", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(window.getByText("No phone paired")).toBeVisible();
+
+    await window.getByRole("button", { name: "Pair a phone" }).click();
+    const before = await readPairingCode(window);
+    await window.waitForTimeout(16_000);
+    await expect(window.getByText("This code expired.")).toBeVisible();
+    await expect(window.getByRole("img", { name: "Pairing code" })).toHaveCount(0);
+    const late = await startTestPhone({
+      payload: before,
+      identity: newTestPhoneIdentity(),
+      pair: true,
+      timeoutMs: 8_000,
+    });
+    expect((await late.done).stdout).toContain("PHONE_FAIL handshake: Refused");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a new phone gets access only after the user allows it, also across a restart", async () => {
+  test.setTimeout(240_000);
+  const { userDataDir } = await profileWithRelay();
+  const identity = newTestPhoneIdentity();
+  let session = await launch(userDataDir);
+  try {
+    await openConnected(session.window);
+    const payload = await createRemotePairing(session.harness);
+    const phone = await startTestPhone({
+      payload,
+      identity,
+      pair: true,
+      name: "Ana's iPhone",
+      timeoutMs: 4_000,
+    });
+    const dialog = session.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toContainText("Ana's iPhone", { timeout: 15_000 });
+    expect((await phone.done).stdout).not.toContain("PHONE_OK");
+    await session.harness.close();
+
+    session = await launch(userDataDir);
+    await bridgeConnected(session.harness);
+    const again = await startTestPhone({ payload, identity, timeoutMs: 4_000 });
+    await expect(session.window.getByRole("dialog", { name: "Allow this phone?" })).toContainText(
+      "Ana's iPhone",
+      { timeout: 15_000 },
+    );
+    expect((await again.done).stdout).not.toContain("PHONE_OK");
+
+    await allowAwaitingPhone(session.window);
+    const allowed = await startTestPhone({ payload, identity, timeoutMs: 20_000 });
+    expect(await allowed.result).toMatch(/^PHONE_OK .*state_snapshot/);
+    await allowed.done;
+    const today = await session.window.evaluate(() => new Date().toLocaleDateString());
+    await openPhoneAccessRow(session.window);
+    await expect(session.window.getByText("Ana's iPhone")).toBeVisible();
+    await expect(session.window.getByText(`Paired ${today}`)).toBeVisible();
+    await session.harness.close();
+
+    session = await launch(userDataDir);
+    await openConnected(session.window);
+    await expect(session.window.getByText("Ana's iPhone")).toBeVisible();
+    await expect(session.window.getByRole("dialog")).toHaveCount(0);
+    const last = await startTestPhone({ payload, identity, timeoutMs: 20_000 });
+    expect(await last.result).toMatch(/^PHONE_OK /);
+    await last.done;
+  } finally {
+    await session.harness.close();
+  }
+});
+
+test("settings shows the paired phone and revoke cuts it off for good", async () => {
+  test.setTimeout(240_000);
+  const { userDataDir } = await profileWithRelay();
+  const workspacePath = await makeWorkspace("phone-pairing-revoke");
+  const identity = newTestPhoneIdentity();
+  let session = await launch(userDataDir, { workspacePath });
+  try {
+    await openConnected(session.window);
+    await createNamedThread(session.window, "Beta");
+    const payload = await createRemotePairing(session.harness);
+    let phone = await startInteractivePhone({
+      payload,
+      identity,
+      pair: true,
+      name: "Work phone",
+    });
+    await allowAwaitingPhone(session.window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next((message) => message.type === "state_snapshot");
+    await openPhoneAccessRow(session.window);
+    await expect(phoneRow(session.window, "Work phone")).toContainText("Connected");
+
+    await phone.close();
+    await expect(phoneRow(session.window, "Work phone")).toContainText("Last seen", {
+      timeout: 15_000,
+    });
+    await expect(phoneRow(session.window, "Work phone")).not.toContainText("Connected");
+
+    phone = await startInteractivePhone({ payload, identity, pair: false });
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next((message) => message.type === "state_snapshot");
+    const count = phone.received.length;
+    await phoneRow(session.window, "Work phone").getByRole("button", { name: "Revoke" }).click();
+    const beta = await threadContext(session.window, "Beta");
+    await emitTestSessionEvent(session.harness, threadUpdate(beta, { title: "Beta renamed" }));
+    await expect(session.window.getByText("No phone paired")).toBeVisible({ timeout: 10_000 });
+    expect(
+      await Promise.race([
+        phone.failure,
+        new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 10_000)),
+      ]),
+    ).toBe("PHONE_FAIL handshake: Refused");
+    expect(phone.received.length).toBe(count);
+    await phone.close();
+    await session.harness.close();
+
+    session = await launch(userDataDir, { workspacePath });
+    await openConnected(session.window);
+    await expect(session.window.getByText("No phone paired")).toBeVisible();
+    const refused = await startTestPhone({ payload, identity, timeoutMs: 15_000 });
+    expect((await refused.done).stdout).toContain("PHONE_FAIL handshake: Refused");
+  } finally {
+    await session.harness.close();
+  }
+});
+
+test("allowing a new phone replaces the paired phone, and declining keeps it", async () => {
+  test.setTimeout(240_000);
+  const { userDataDir } = await profileWithRelay();
+  const { harness, window } = await launch(userDataDir);
+  try {
+    await openConnected(window);
+    const a = newTestPhoneIdentity();
+    const b = newTestPhoneIdentity();
+    const c = newTestPhoneIdentity();
+    const pairA = await startTestPhone({
+      payload: await createRemotePairing(harness),
+      identity: a,
+      pair: true,
+      name: "Phone A",
+    });
+    await allowAwaitingPhone(window);
+    expect(await pairA.result).toMatch(/^PHONE_OK /);
+    await pairA.done;
+
+    const pairB = await startTestPhone({
+      payload: await createRemotePairing(harness),
+      identity: b,
+      pair: true,
+      name: "Phone B",
+      timeoutMs: 4_000,
+    });
+    const dialog = window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toContainText("Phone B", { timeout: 15_000 });
+    await expect(dialog).toContainText('It replaces "Phone A", which loses access.');
+    await pairB.done;
+    await dialog.getByRole("button", { name: "Decline", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await openPhoneAccessRow(window);
+    await expect(window.getByText("Phone A", { exact: true })).toBeVisible();
+    const aAgain = await startTestPhone({
+      payload: await createRemotePairing(harness),
+      identity: a,
+      timeoutMs: 15_000,
+    });
+    expect(await aAgain.result).toMatch(/^PHONE_OK /);
+    await aAgain.done;
+    const bAgain = await startTestPhone({
+      payload: await createRemotePairing(harness),
+      identity: b,
+      timeoutMs: 15_000,
+    });
+    expect((await bAgain.done).stdout).toContain("PHONE_FAIL handshake: Refused");
+
+    const pairC = await startTestPhone({
+      payload: await createRemotePairing(harness),
+      identity: c,
+      pair: true,
+      name: "Phone C",
+      timeoutMs: 30_000,
+    });
+    await allowAwaitingPhone(window);
+    await pairC.done;
+    const cAgain = await startTestPhone({
+      payload: await createRemotePairing(harness),
+      identity: c,
+      timeoutMs: 15_000,
+    });
+    expect(await cAgain.result).toMatch(/^PHONE_OK /);
+    await cAgain.done;
+    await openPhoneAccessRow(window);
+    await expect(window.getByText("Phone C", { exact: true })).toBeVisible();
+    await expect(window.getByText("Phone A", { exact: true })).toHaveCount(0);
+    const aLast = await startTestPhone({
+      payload: await createRemotePairing(harness),
+      identity: a,
+      timeoutMs: 15_000,
+    });
+    expect((await aLast.done).stdout).toContain("PHONE_FAIL handshake: Refused");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("the relay url can be changed and an unreachable relay is shown", async () => {
+  test.setTimeout(240_000);
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  let session = await launch(userDataDir);
+  const field = (window: Page) => window.getByRole("textbox", { name: "Relay URL" });
+  const save = async (window: Page, url: string) => {
+    await field(window).fill(url);
+    await window.getByRole("button", { name: "Save relay URL" }).click();
+  };
+  const watchers: { close(): void }[] = [];
+  try {
+    await openPhoneAccessRow(session.window);
+    await expect(field(session.window)).toHaveValue("wss://pi-relay.kirsteins.me");
+    for (const bad of ["http://relay.example", "ws://relay.example"]) {
+      await save(session.window, bad);
+      await expect(session.window.getByText(RELAY_ERROR)).toBeVisible();
+      expect((await remoteBridge(session.harness)).relayUrl).toBe("wss://pi-relay.kirsteins.me");
+      await field(session.window).fill("x");
+      await expect(session.window.getByText(RELAY_ERROR)).toBeVisible();
+    }
+
+    const closed = await new Promise<number>((resolve) => {
+      const server = createServer();
+      server.listen(0, "127.0.0.1", () => {
+        const { port } = server.address() as { port: number };
+        server.close(() => resolve(port));
+      });
+    });
+    await save(session.window, `ws://127.0.0.1:${closed}`);
+    const { toggle } = await openPhoneAccessRow(session.window);
+    await toggle.click();
+    await expectStatus(session.window, UNREACHABLE, 15_000);
+
+    await save(session.window, relay.url);
+    await expectStatus(session.window, "Connected to relay", 15_000);
+    const identity = await remoteIdentity(session.harness);
+    const watcher = await watchRoom(relay.url, roomIdOf(identity!.relayKey));
+    watchers.push(watcher);
+    await waitForPresence(watcher, "online", 10_000);
+    await session.harness.close();
+
+    session = await launch(userDataDir);
+    await openPhoneAccessRow(session.window);
+    await expect(field(session.window)).toHaveValue(relay.url);
+    await expectStatus(session.window, "Connected to relay", 15_000);
+  } finally {
+    watchers.forEach((watcher) => watcher.close());
+    await session.harness.close();
+  }
+});
+
+test("a saved phones file that cannot be read is never overwritten", async () => {
+  test.setTimeout(240_000);
+  const userDataDir = await makeUserDataDir();
+  await writeUiState(userDataDir, {
+    version: 19,
+    phoneAccessEnabled: true,
+    remoteRelayUrl: "ws://127.0.0.1:9",
+  });
+  const file = join(userDataDir, "remote-phones.json");
+  const remoteFiles = async () =>
+    (await readdir(userDataDir)).filter((name) => name.startsWith("remote-phones.json"));
+
+  await writeFile(file, '{"version":1,"saved":');
+  const original = await readFile(file);
+  let session = await launch(userDataDir);
+  try {
+    await expectStatus(session.window, UNREADABLE, 10_000);
+    expect(await bridgeProcesses(session.harness)).toEqual([]);
+    await expect(session.window.getByRole("button", { name: "Pair a phone" })).toHaveCount(0);
+
+    const { toggle } = await openPhoneAccessRow(session.window);
+    await toggle.click();
+    await expectStatus(session.window, "Off", 10_000);
+    await toggle.click();
+    await expectStatus(session.window, UNREADABLE, 10_000);
+    await session.harness.close();
+    expect((await readFile(file)).equals(original)).toBe(true);
+    expect(await remoteFiles()).toEqual(["remote-phones.json"]);
+
+    const wrong = Buffer.from('{"version":2,"saved":{}}');
+    await writeFile(file, wrong);
+    session = await launch(userDataDir);
+    await expectStatus(session.window, UNREADABLE, 10_000);
+    await session.harness.close();
+    expect((await readFile(file)).equals(wrong)).toBe(true);
+  } finally {
+    await session.harness.close();
+  }
+});
