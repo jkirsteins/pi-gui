@@ -126,6 +126,7 @@ The scenario checks prove: the group is inside the row after the title and withi
 They leave out, as accepted risks:
 
 - The look: spacing, colors, spinner animation, ellipsis.
+- Progress text drawn in the same color as the background behind it, or covered by another element. The test check of visible progress text (tasks.md, review fix round 2) catches the label hidden, transparent, zero-sized, clipped, off screen, or hidden by a filter, clip path or mask. It does not compare the text color with the background, because that background is a mix of partly transparent layers (row hover, sidebar), and it does not hit-test, because tooltips and the pointer can cover the row for a moment in a correct app.
 - The row's selected style together with a quick answer. It cannot occur: the area is hidden for the open thread, and other screens draw no selected row.
 - A merge where the lead does not merge. It uses the same settle rule (the run's end) and is not tested on its own.
 - A real store failure of the task archive. The hook fails inside the same window action through `store.withError`, so only the failure source differs.

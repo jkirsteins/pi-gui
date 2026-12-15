@@ -205,6 +205,7 @@ const failNextRuntimeAnswer = (harness: DesktopHarness, message: string) =>
 
 // Records the lead row's state on every DOM change: `absent`, or `badge|groupName|ariaBusy|statusText`.
 async function recordRowStates(window: Page, sessionId: string): Promise<void> {
+  await window.evaluate(`window.__progressTextShown = ${progressTextShown.toString()};`);
   await window.evaluate((id) => {
     const states: string[] = [];
     (window as unknown as { __rowStates: string[] }).__rowStates = states;
@@ -218,7 +219,12 @@ async function recordRowStates(window: Page, sessionId: string): Promise<void> {
         group?.getAttribute("aria-busy") ?? "",
         (() => {
           const label = group?.querySelector(".action-indicator__label");
-          return label?.checkVisibility() ? (label.textContent ?? "") : "";
+          return label &&
+            (window as unknown as { __progressTextShown(el: Element): string }).__progressTextShown(
+              label,
+            ) === "shown"
+            ? (label.textContent ?? "")
+            : "";
         })(),
       ].join("|");
     };
@@ -241,11 +247,53 @@ async function readRowStates(window: Page): Promise<string[]> {
   ]);
 }
 
+// Runs in the page: "shown", or the first reason the label's text cannot be seen.
+function progressTextShown(label: Element): string {
+  if (!label.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return "hidden";
+  const alpha = (color: string) => {
+    const match = /rgba?\(([^)]+)\)/.exec(color);
+    const parts = match ? match[1]!.split(/[\s,/]+/).filter(Boolean) : [];
+    return parts.length > 3 ? Number.parseFloat(parts[3]!) : 1;
+  };
+  const style = getComputedStyle(label);
+  if (alpha(style.color) === 0 || alpha(style.webkitTextFillColor) === 0) {
+    return "transparent text";
+  }
+  const range = document.createRange();
+  range.selectNodeContents(label);
+  const text = range.getBoundingClientRect();
+  if (text.width < 1 || text.height < 1) return "no text box";
+  for (let el: Element | null = label; el; el = el.parentElement) {
+    const s = getComputedStyle(el);
+    if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+    const box = el.getBoundingClientRect();
+    if (
+      text.left < box.left - 1 ||
+      text.right > box.right + 1 ||
+      text.top < box.top - 1 ||
+      text.bottom > box.bottom + 1
+    ) {
+      return "clipped";
+    }
+  }
+  if (text.left < 0 || text.top < 0 || text.right > innerWidth || text.bottom > innerHeight) {
+    return "off screen";
+  }
+  for (let el: Element | null = label; el; el = el.parentElement) {
+    const s = getComputedStyle(el);
+    if (s.filter !== "none" || s.clipPath !== "none" || s.maskImage !== "none") {
+      return "visual effect";
+    }
+    if (el.classList.contains("session-row")) break;
+  }
+  return "shown";
+}
+
 const progressLabel = (group: Locator) => group.locator(".action-indicator__label");
 
 async function expectProgress(group: Locator, text: string): Promise<void> {
-  await expect(progressLabel(group)).toBeVisible();
   await expect(progressLabel(group)).toHaveText(text);
+  await expect.poll(() => progressLabel(group).evaluate(progressTextShown)).toBe("shown");
 }
 
 async function archivedAtOf(window: Page, sessionId: string): Promise<string | undefined> {

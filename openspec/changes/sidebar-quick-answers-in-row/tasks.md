@@ -77,3 +77,80 @@ E2E commands below use the core/background env of the scenarios' `Verified by` l
 - [ ] RF1.4 Commit the test, helper and product changes of RF1.1 to RF1.3 together with this `tasks.md` edit, push, then run every test in `sidebar-quick-answers.spec.ts`, `apps/desktop/tests/unit/question-dialogs.spec.ts`, `openspec validate sidebar-quick-answers-in-row --strict` and `pnpm check`, and verify all pass.
 
 No finding was refuted.
+
+## Review fix round 2
+
+No scenario text and no `Verified by` command changes in this round. E2E commands use the core/background env of the scenarios' `Verified by` lines.
+
+- [ ] RF2.1 (rule 3: the Review bar covers "the visible progress text". Playwright's `toBeVisible()` and bare `checkVisibility()` ignore opacity, so `.session-row__quick-answer .action-indicator__label { opacity: 0 !important; }` left the Keep open test green; `/tmp/pi-review-147.qP712w/rf1-opacity-zero.log`.) Replace both visibility checks in `apps/desktop/tests/core/sidebar-quick-answers.spec.ts` with one page-side check that covers the whole class of "hidden but counted visible".
+  - Add this module-level function next to `progressLabel`. It runs in the page, so it uses no imports and no outer variables:
+    ```ts
+    // Runs in the page: "shown", or the first reason the label's text cannot be seen.
+    function progressTextShown(label: Element): string {
+      if (!label.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return "hidden";
+      const alpha = (color: string) => {
+        const match = /rgba?\(([^)]+)\)/.exec(color);
+        const parts = match ? match[1]!.split(/[\s,/]+/).filter(Boolean) : [];
+        return parts.length > 3 ? Number.parseFloat(parts[3]!) : 1;
+      };
+      const style = getComputedStyle(label);
+      if (alpha(style.color) === 0 || alpha(style.webkitTextFillColor) === 0) {
+        return "transparent text";
+      }
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const text = range.getBoundingClientRect();
+      if (text.width < 1 || text.height < 1) return "no text box";
+      for (let el: Element | null = label; el; el = el.parentElement) {
+        const s = getComputedStyle(el);
+        if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+        const box = el.getBoundingClientRect();
+        if (
+          text.left < box.left - 1 ||
+          text.right > box.right + 1 ||
+          text.top < box.top - 1 ||
+          text.bottom > box.bottom + 1
+        ) {
+          return "clipped";
+        }
+      }
+      if (text.left < 0 || text.top < 0 || text.right > innerWidth || text.bottom > innerHeight) {
+        return "off screen";
+      }
+      for (let el: Element | null = label; el; el = el.parentElement) {
+        const s = getComputedStyle(el);
+        if (s.filter !== "none" || s.clipPath !== "none" || s.maskImage !== "none") {
+          return "visual effect";
+        }
+        if (el.classList.contains("session-row")) break;
+      }
+      return "shown";
+    }
+    ```
+  - `expectProgress(group, text)` becomes: `await expect(progressLabel(group)).toHaveText(text);` then `await expect.poll(() => progressLabel(group).evaluate(progressTextShown)).toBe("shown");`. Remove its `toBeVisible()` line.
+  - `recordRowStates`: as its first statement, run `await window.evaluate(\`window.__progressTextShown = ${progressTextShown.toString()};\`)` (a string expression, so the page's content security policy does not apply). In the recorder's `read`, replace `label?.checkVisibility() ? (label.textContent ?? "") : ""` with `label && (window as unknown as { __progressTextShown(el: Element): string }).__progressTextShown(label) === "shown" ? (label.textContent ?? "") : ""`. The expected recorder lists stay as they are.
+  - What the check covers, and the reviewer-style mutation that proves each part. For each row, in a scratch edit append the rule to the end of `apps/desktop/src/styles/sidebar.css` (selector `.session-row__quick-answer .action-indicator__label` unless another is given, every declaration with `!important`), run the e2e command of "keep open from the sidebar shows its answer until the card closes", see it exit 1 at the `expect.poll` of `expectProgress`, and revert:
+    1. `display: none` (reason "hidden")
+    2. `visibility: hidden` ("hidden")
+    3. `opacity: 0` ("hidden"; the reviewer's mutation. Also run the merge and archive tests' commands with it: both exit 1)
+    4. selector `.session-row__quick-answer .action-indicator--labelled`, `opacity: 0` (an ancestor; "hidden")
+    5. `width: 0; min-width: 0` (zero width; "clipped")
+    6. `display: block; height: 0` (zero height; "clipped")
+    7. `font-size: 0` ("no text box")
+    8. `color: transparent` ("transparent text")
+    9. `-webkit-text-fill-color: transparent` ("transparent text")
+    10. `max-width: 6px; min-width: 0` (truncated to an ellipsis; "clipped")
+    11. `text-indent: -9999px` ("clipped")
+    12. `transform: translateX(-3000px)` ("clipped" by the sidebar)
+    13. `position: absolute; left: -9999px` ("clipped" by the sidebar)
+    14. `clip-path: inset(50%)` ("visual effect")
+    15. `filter: opacity(0)` ("visual effect")
+    16. `mask-image: linear-gradient(transparent, transparent)` ("visual effect")
+    17. selector `.session-row:has(.session-row__quick-answer)`, `filter: opacity(0)` (the row; "visual effect")
+    After reverting all scratch edits, run the e2e commands of the merge, archive, keep open and failed-archive tests: all exit 0.
+  - What it leaves out, and why (recorded in the design's Review bar): text in the same color as the background behind it (the background is a mix of partly transparent layers, so a color comparison would test the theme, and the Review bar already leaves colors out); text covered by another element (a hit test would fail on tooltips or the pointer covering the row in a correct app); effects on elements above the row (they would hide the whole sidebar, which every sidebar test sees).
+  - Spike evidence for the plan (throwaway clone `/tmp/spike-351` at `2d853181`, the CSS rules injected into the running page instead of rebuilt): with the label of each of the merge ("Merging..."), archive ("Archiving...") and keep open ("Answering...") rows shown normally, the function returns "shown", and the text box equals the label box (no truncation). Each of mutations 1 to 17 returns the reason listed. `color` set to the sidebar's background returns "shown" (left out above). Bare `checkVisibility()` returned true for mutations 2 to 17.
+
+- [ ] RF2.2 Commit RF2.1 with this `tasks.md` edit and the `design.md` Review bar bullet, push, then run every test in `sidebar-quick-answers.spec.ts`, `openspec validate sidebar-quick-answers-in-row --strict` and `pnpm check`, and verify all pass.
+
+No finding was refuted.
