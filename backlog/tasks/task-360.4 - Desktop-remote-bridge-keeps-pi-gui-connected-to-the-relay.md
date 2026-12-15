@@ -1,10 +1,10 @@
 ---
 id: TASK-360.4
 title: Desktop remote bridge keeps pi-gui connected to the relay
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:25Z'
-updated_date: '2026-12-14T23:34:40Z'
+updated_date: '2026-12-15T09:51:32Z'
 labels:
   - remote
   - desktop
@@ -45,3 +45,9 @@ From TASK-360.2 review (PR #136): in the protocol crate, a responder `Accepted` 
 
 OpenSpec change: desktop-remote-bridge
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #148: https://github.com/jkirsteins/pi-gui/pull/148
+<!-- SECTION:FINAL_SUMMARY:END -->
