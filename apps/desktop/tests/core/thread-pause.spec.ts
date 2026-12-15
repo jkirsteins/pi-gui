@@ -160,8 +160,7 @@ async function select(rig: Rig, ref: SessionRef): Promise<void> {
   const titleOf = (sessionId: string) =>
     sessions.find((session) => session.id === sessionId)?.title;
   const parentOf = (sessionId: string): string | undefined =>
-    state.orchestrationChildren.find((child) => child.childSessionId === sessionId)
-      ?.parentSessionId ??
+    state.childThreadLinks.find((link) => link.childSessionId === sessionId)?.parentSessionId ??
     state.workflows.find((workflow) =>
       workflow.nodes.some((node) => node.lead?.sessionId === sessionId),
     )?.sessionId;
@@ -417,8 +416,9 @@ const G_BRIEF = "CHILD: G work";
 
 async function childOf(rig: Rig, parent: SessionRef, brief: string): Promise<SessionRef> {
   const state = await getDesktopState(rig.window);
-  const child = state.orchestrationChildren.find(
-    (entry) => entry.parentSessionId === parent.sessionId && entry.goal.startsWith(brief),
+  // The window's state carries the links (with titles), not the children's goals.
+  const child = state.childThreadLinks.find(
+    (entry) => entry.parentSessionId === parent.sessionId && entry.title.startsWith(brief),
   );
   if (!child) throw new Error(`No child with the brief ${brief}`);
   return { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
