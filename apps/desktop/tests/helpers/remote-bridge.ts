@@ -35,6 +35,8 @@ async function relayModule<T>(file: string): Promise<T> {
   return (await import(url)) as T;
 }
 
+const startedRelays = new Set<LocalRelay>();
+
 /** A relay under `wrangler dev` on 127.0.0.1. Tests never reach the hosted relay. */
 export async function startLocalRelay(
   options: { port?: number; persistDir?: string } = {},
@@ -42,7 +44,31 @@ export async function startLocalRelay(
   const { startRelay } = await relayModule<{
     startRelay(options: { port?: number; persistDir?: string }): Promise<LocalRelay>;
   }>("test/wrangler-dev.mjs");
-  return startRelay(options);
+  const relay = await startRelay(options);
+  const tracked: LocalRelay = {
+    url: relay.url,
+    port: relay.port,
+    persistDir: relay.persistDir,
+    pgid: relay.pgid,
+    stop: (stopOptions) => {
+      startedRelays.delete(tracked);
+      return relay.stop(stopOptions);
+    },
+  };
+  startedRelays.add(tracked);
+  return tracked;
+}
+
+/** Stops every relay a test started and did not stop, even a frozen one. Run it after each test. */
+export async function stopStartedRelays(): Promise<void> {
+  for (const relay of [...startedRelays]) {
+    try {
+      process.kill(-relay.pgid, "SIGCONT");
+    } catch {
+      // the group is already gone
+    }
+    await relay.stop();
+  }
 }
 
 /** A phone socket that watches the room's presence. It sends pings like a phone does. */

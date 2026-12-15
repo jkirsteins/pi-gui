@@ -7,8 +7,11 @@ import {
   openPhoneAccessRow,
   remoteBridge,
   startLocalRelay,
+  stopStartedRelays,
   writeUiState,
 } from "../helpers/remote-bridge";
+
+test.afterEach(stopStartedRelays);
 
 const expectedArch = process.env.PI_APP_TEST_EXPECTED_ARCH;
 const releaseDir = resolve(
@@ -44,6 +47,5 @@ test(`the packaged ${expectedArch ?? "?"} app loads the addon and connects to a 
     expect(await bridgeProcesses(harness)).toHaveLength(1);
   } finally {
     await harness.close();
-    await relay.stop();
   }
 });

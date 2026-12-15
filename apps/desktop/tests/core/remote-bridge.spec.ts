@@ -23,12 +23,15 @@ import {
   runTestPhone,
   simulateResume,
   startLocalRelay,
+  stopStartedRelays,
   startTestPhone,
   waitForPresence,
   watchRoom,
   writeUiState,
   type LocalRelay,
 } from "../helpers/remote-bridge";
+
+test.afterEach(stopStartedRelays);
 
 test.skip(process.platform !== "darwin", "Phone access runs on macOS only");
 
@@ -122,7 +125,6 @@ test("turning phone access on and off starts and ends the bridge", async () => {
   } finally {
     watchers.forEach((watcher) => watcher.close());
     await harness.close();
-    await relay.stop();
   }
 });
 
@@ -176,7 +178,6 @@ test("the bridge comes back in the same room after a restart", async () => {
   } finally {
     watchers.forEach((watcher) => watcher.close());
     await harness.close();
-    await relay.stop();
   }
 });
 
@@ -207,7 +208,6 @@ test("a Rust test phone pairs and gets an encrypted answer", async () => {
     expect(second.code).toBe(0);
   } finally {
     await harness.close();
-    await relay.stop();
   }
 });
 
@@ -252,7 +252,6 @@ test("the bridge reconnects after network loss, a relay restart and wake", async
     if (frozen) process.kill(-relay.pgid, "SIGCONT");
     watchers.forEach((watcher) => watcher.close());
     await harness.close();
-    await relay.stop();
   }
 });
 
@@ -298,7 +297,6 @@ test("a killed bridge shows Stopped unexpectedly and the switch recovers it", as
   } finally {
     await harness.close();
     await model.close();
-    await relay.stop();
   }
 });
 
@@ -329,4 +327,16 @@ test("phone access stays off while saved settings cannot be written", async () =
     phoneAccessEnabled?: boolean;
   };
   expect(saved.phoneAccessEnabled).toBe(true);
+});
+
+test("a relay a test did not stop is stopped after the test", async () => {
+  const { pgid } = await startLocalRelay();
+  await stopStartedRelays();
+  let code: string | undefined;
+  try {
+    process.kill(-pgid, 0);
+  } catch (error) {
+    code = (error as NodeJS.ErrnoException).code;
+  }
+  expect(code).toBe("ESRCH");
 });
