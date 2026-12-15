@@ -4,12 +4,14 @@ title: Answer every pi-gui card from the phone
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:36Z'
+updated_date: '2026-12-15T22:07:00Z'
 labels:
   - remote
   - ios
   - desktop
 dependencies:
   - TASK-360.8
+  - TASK-360.19
 parent_task_id: TASK-360
 priority: medium
 type: feature
