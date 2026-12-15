@@ -163,7 +163,7 @@ Refuted findings: none.
 
 All three findings are accepted. Each task names its blocking rule. For each one, write or change the test first, run it and see it fail, then fix, run it again, commit and push. Commit the spec and design edits of this round with RF2.1.
 
-- [ ] RF2.1 **Saves no longer depend on the backup file (finding 1, rule 1).**
+- [x] RF2.1 **Saves no longer depend on the backup file (finding 1, rule 1).**
   - Why: after round 1 the reader ignores `remote-phones.json.bak`, but `writeFileAtomicQueued` still reads it. A missing primary plus a bad `.bak` gives "no saved phones" on read and "Cannot overwrite invalid saved data" on every write. The fix makes the writer use the same file and rules as the reader, so the two cannot disagree.
   - Test first, in `a saved phones file that cannot be read is never overwritten` (`apps/desktop/tests/core/phone-pairing.spec.ts`). After the existing removal step (primary removed, valid `.bak`, P refused), add the new WHEN/THEN pair of the scenario:
     - Quit, and assert `remote-phones.json` does not exist.
@@ -182,7 +182,7 @@ All three findings are accepted. Each task names its blocking rule. For each one
     - Change nothing else. The owner's `saveQueue` already makes its writes one at a time, and it is the only caller.
   - Run `pnpm check:architecture`.
   - Verify with the scenario's command, and `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/remote-bridge-owner.spec.ts`.
-- [ ] RF2.2 **Unreachable counts failures that Resume does not reset (finding 2, rule 1).**
+- [x] RF2.2 **Unreachable counts failures that Resume does not reset (finding 2, rule 1).**
   - Test first, in `crates/pi-remote-node/tests/bridge.rs`, `the_relay_stays_unreachable_until_ready`. Rewrite it to the reworded scenario:
     - Start, then `closed(1)`. The outputs so far hold `Status { Connecting }` and no `Unreachable`.
     - Feed `Resume`; its outputs hold no `Status`.
@@ -198,7 +198,7 @@ All three findings are accepted. Each task names its blocking rule. For each one
     - `waiting_status()` returns `Reconnecting` if `ever_connected`, else `Unreachable` if `failed_before_ready >= 2`, else `Connecting`.
     - `failures` stays the backoff counter only, and `Resume` keeps resetting it.
   - Verify with `node scripts/check-cargo-test.mjs pi-remote-node bridge the_relay_stays_unreachable_until_ready` and all of `cargo test -p pi-remote-node`.
-- [ ] RF2.3 **A relay URL whose scheme and host are over 200 bytes is refused (finding 3, rule 2).**
+- [x] RF2.3 **A relay URL whose scheme and host are over 200 bytes is refused (finding 3, rule 2).**
   - Test first, in `the relay url can be changed and an unreachable relay is shown`. After the `ws://relay.example` step, add the scenario's new step:
     - Type `"wss://" + Array(4).fill("a".repeat(42) + "\u00e9").join(".")` and click "Save relay URL".
     - Expect the section to show "The relay URL is too long.", and `remoteBridge(harness).relayUrl` to be `wss://pi-relay.kirsteins.me`.
@@ -211,6 +211,6 @@ All three findings are accepted. Each task names its blocking rule. For each one
     - In `phoneAccessSettings()`, set `relayUrl` with this rule: run `relayUrlOf(this.remoteRelayUrl ?? DEFAULT_REMOTE_RELAY_URL)`; use its `url` when it has one, else `DEFAULT_REMOTE_RELAY_URL`. This means a URL saved in ui-state by another route, such as a hand edit, also never reaches the bridge over 200 bytes.
   - Add no renderer message key. The existing "Use a wss://" error is not a key either; the action helper shows the store's `withError` text inline as it is.
   - Verify with the scenario's command.
-- [ ] RF2.4 Run `openspec validate desktop-phone-pairing --strict`, `pnpm check`, `pnpm check:rust` and every `Verified by` command of this change. Commit and push. Tell the lead that the contract changed in this round and that `amend_contract` is needed.
+- [x] RF2.4 Run `openspec validate desktop-phone-pairing --strict`, `pnpm check`, `pnpm check:rust` and every `Verified by` command of this change. Commit and push. Tell the lead that the contract changed in this round and that `amend_contract` is needed.
 
 Refuted findings: none.
