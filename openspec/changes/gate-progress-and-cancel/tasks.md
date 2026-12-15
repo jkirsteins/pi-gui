@@ -10,8 +10,8 @@
 
 ## 3. runGateCheck has a time limit and honours Stop
 
-- [ ] 3.1 Add the test "an independent check that times out or is stopped fails" to `plugins/lifecycle/test/gate-agent.test.ts`, with a `complete` that records its signal and returns a promise that never settles. See it fail.
-- [ ] 3.2 Change `runGateCheck` in `plugins/lifecycle/src/gate-agent.ts` (design decision 3). The new test and the existing `gate-agent.test.ts` tests pass. Commit and push.
+- [x] 3.1 Add the test "an independent check that times out or is stopped fails" to `plugins/lifecycle/test/gate-agent.test.ts`, with a `complete` that records its signal and returns a promise that never settles. See it fail.
+- [x] 3.2 Change `runGateCheck` in `plugins/lifecycle/src/gate-agent.ts` (design decision 3). The new test and the existing `gate-agent.test.ts` tests pass. Commit and push.
 
 ## 4. set_stage and check_gate report progress and stop
 

@@ -81,3 +81,29 @@ test("the design checklist asks about redundant scenarios and scope beyond the p
     );
   }
 });
+
+test("an independent check that times out or is stopped fails", async () => {
+  const seen: AbortSignal[] = [];
+  const never = (_prompt: string, signal: AbortSignal) => {
+    seen.push(signal);
+    return new Promise<string>(() => {});
+  };
+  const t0 = Date.now();
+  const timedOut = await runGateCheck("design", files, never, { timeoutMs: 100 });
+  assert.ok(Date.now() - t0 < 1000);
+  assert.equal(timedOut.pass, false);
+  assert.match(JSON.stringify(timedOut.failures), /timed out/);
+  assert.equal(seen[0].aborted, true);
+
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 100);
+  const t1 = Date.now();
+  const stopped = await runGateCheck("design", files, never, {
+    timeoutMs: 60_000,
+    signal: controller.signal,
+  });
+  assert.ok(Date.now() - t1 < 1000);
+  assert.equal(stopped.pass, false);
+  assert.match(JSON.stringify(stopped.failures), /stopped/);
+  assert.equal(seen[1].aborted, true);
+});
