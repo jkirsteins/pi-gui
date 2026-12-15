@@ -1,10 +1,8 @@
-# thread-pause Specification
-
 ## Purpose
 
 Pause a top-level thread and everything it started at the end of their current steps, keep them resumable across an app restart, and resume them on the user's word. This lets the user quit the app without losing work.
 
-## Requirements
+## ADDED Requirements
 
 ### Requirement: A pause ends a run at the end of its current step
 
@@ -30,6 +28,18 @@ Resuming a thread whose run a pause ended SHALL start a run from its saved sessi
 - **THEN** the model gets exactly one request, whose messages are the user message, the assistant message, the two tool results and the note "Resumed after a pause.", each exactly once and in that order
 - **AND** when a second session's run is stopped during its tool calls and resumed with the cut-off note, its request holds one result for each tool call and the note "Paused: the current step was stopped before it finished." exactly once
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-pause.test.mts "a resumed run sends the saved step once, also after a restart"'`
+
+### Requirement: Resume delivers waiting thread messages before queued messages
+
+A thread message is a message from another thread, a child completion notice, or an epic workflow or pi-gui message. When Resume continues a thread, its first model request SHALL end with the Resume note, then every waiting thread message in the order it arrived. The user's messages and scheduled runs SHALL follow in later requests, in queue order. Each SHALL reach the model exactly once.
+
+#### Scenario: Resume sends waiting thread messages with the note and queued messages after them
+
+- **WHEN** a driver session's run is ended by a pause after a step with one tool call, its queue is then set to the user follow-up "u1", the thread message "T1", the follow-up "s1" with no thread message details, and the thread message "T2", and the session is resumed with the note "Resumed after a pause."
+- **THEN** the model's first request after the resume ends with the tool result, "Resumed after a pause.", "T1" and "T2", in that order, and holds neither "u1" nor "s1"
+- **AND** the model's last request of the run holds "u1" and then "s1" after "T2", and each of the five texts appears in it exactly once
+- **AND** the transcript holds "T1" and "T2" as `custom` items of type `pi-gui.thread-message` with the details they were sent with, and the queue is empty at the end
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-pause.test.mts "resume sends waiting thread messages with the note and queued messages after them"'`
 
 ### Requirement: Pause and Resume on a top-level thread cover its whole tree
 
@@ -58,18 +68,20 @@ A top-level thread has no parent thread and is no workflow's lead. Its tree SHAL
 
 ### Requirement: A paused tree starts nothing until Resume
 
-No thread of a pausing or paused tree SHALL start a run until Resume, also for the user's own message. A run granted before the pause that starts after it SHALL be asked to pause at once. Every message to it SHALL wait in its queue and show as queued, also a start that already waited at the turn gate. On Resume, each queued message SHALL arrive once, in queue order, after the continued run. A paused thread SHALL hold no turn slot and show no turn gate wait, and Resume anyway SHALL NOT start it.
+No thread of a pausing or paused tree SHALL start a run until Resume, also for the user's own message. A run granted before the pause that starts after it SHALL be asked to pause at once. Every message to it SHALL wait: the user's messages and scheduled runs as queued, thread messages out of sight. On Resume each SHALL arrive once, thread messages first. A paused thread SHALL hold no turn slot and show no turn gate wait, and Resume anyway SHALL NOT start it.
 
-#### Scenario: Messages to a paused tree wait in the queue and arrive once on Resume
+#### Scenario: Messages to a paused tree wait out of sight or as queued, and arrive once on Resume
 
 - **WHEN** thread A is idle, its child C, made by `create_child_thread` in A's earlier run, has a held model reply with one tool call, C's own child G, made by `create_child_thread` in C's earlier step, has a held final text reply "G done 2W", and a scheduled task with the instruction "Ping SCHED 3" is bound to C
 - **THEN** A's thread header shows "Pause", and after the user clicks it, C's row has `data-sidebar-indicator="pausing"` and A's header shows "Stop now"
-- **AND** after G's reply is released, G's run ends, G has no pause state, and C's composer shows as queued a thread message that contains "G done 2W"
+- **AND** after G's reply is released, G's run ends and G has no pause state, and with C selected the view has no `queued-composer-message` row and C's transcript has no `thread-message-row` whose `thread-message-preview` reads "Run ended: completed"
 - **AND** after C's reply is released, the rows of A and C have `data-sidebar-indicator="user-paused"` and A's header shows "Resume"
-- **AND** after the test fires the due scheduled tasks, C's composer shows "Ping SCHED 3" as queued
-- **AND** after the user sends "user note 1" in A's composer and the test runs `send_message_to_thread` from another thread B to C with "agent note 2", A's composer shows "user note 1" as queued, `send_message_to_thread` returns the status `queued`, C's composer shows "agent note 2" as queued, and the model gets no request for A or C within 3 seconds
-- **AND** after the user clicks "Resume" in A's header, A's requests hold "user note 1" exactly once, and C's requests hold "Resumed after a pause." and then the notice with "G done 2W", "Ping SCHED 3" and "agent note 2" in the order they were queued, each exactly once
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "messages to a paused tree wait in the queue and arrive once on Resume"`
+- **AND** after the test fires the due scheduled tasks, C's view shows exactly one `queued-composer-message` row, and it reads "Ping SCHED 3"
+- **AND** after the user sends "user note 1" in A's composer and the test runs `send_message_to_thread` from another thread B to A with "agent note A1" and to C with "agent note 2", both tools return the status `queued`, A's view shows exactly one `queued-composer-message` row, which reads "user note 1", C's view still shows only the "Ping SCHED 3" row, neither composer holds any of these texts, and the model gets no request for A or C within 3 seconds
+- **AND** after the user clicks "Resume" in A's header, A's requests hold "agent note A1" and then "user note 1", each exactly once
+- **AND** C's first request after Resume ends with "Resumed after a pause.", the notice with "G done 2W", and "agent note 2", in that order, and C's last request holds "Ping SCHED 3" after them, each of the four exactly once
+- **AND** C's transcript then has one `thread-message-row` whose preview reads "Run ended: completed" and one whose preview reads "agent note 2", A's has one whose preview reads "agent note A1", and no `.timeline-item__bubble` element contains "agent note 2" or "agent note A1"
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "messages to a paused tree wait out of sight or as queued, and arrive once on Resume"`
 
 #### Scenario: The turn gate holds every start of a paused tree
 
@@ -127,12 +139,13 @@ The app SHALL save each pausing or paused tree in `thread-pauses.json` on every 
 
 ### Requirement: A paused tree's queue is saved and survives a restart and a crash
 
-The app SHALL save the queued messages of every thread of a pausing or paused tree, attachments included, on every change, and remove them once Resume has handed them to the thread. After a restart they SHALL show as queued, and Resume SHALL deliver them as within one run. A runtime crash SHALL leave them queued and saved, not moved into the composer. A saved queue that does not decode SHALL stay unchanged, and Resume of its tree SHALL fail with an error naming it.
+The app SHALL save the waiting messages of every thread of a pausing or paused tree, attachments and thread messages included, on every change, and remove them once Resume has handed them over. After a restart they SHALL wait as before the quit, and Resume SHALL deliver them as within one run. A runtime crash SHALL leave them queued and saved, not moved into the composer. A saved queue that does not decode SHALL stay unchanged, and Resume of its tree SHALL fail with an error naming it.
 
 #### Scenario: A saved queue keeps its attachments and is never overwritten when bad
 
-- **WHEN** the pause store saves a paused tree whose thread T has the queued messages "first", with an image attachment, and "second" from another thread, and a new store loads it
-- **THEN** the new store returns T's two messages in order, with the same ids, texts, modes, thread message details and image data
+- **WHEN** the pause store saves a paused tree whose thread T has the queued messages "first", with an image attachment and marked `literal`, "second" from another thread, and "third" from an epic workflow with an app sender and no sender thread ids, and a new store loads it
+- **THEN** the new store returns T's three messages in order, with the same ids, texts, modes, `literal` marks, thread message details and image data
+- **AND** when T's thread also holds the thread message "fourth" that a Stop held for its next run before the pause, the saved queue lists "fourth" before "second" and "third", once
 - **AND** after T's queue is emptied by Resume, a new store loads no queue for T
 - **AND** when T's saved queue holds an unknown field, a new store still loads the tree, Resume of T's tree fails with an error that names T's queue file, the file's bytes are unchanged, and another tree still pauses and resumes
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-pause.spec.ts -g "a saved queue keeps its attachments and is never overwritten when bad"`
@@ -141,9 +154,9 @@ The app SHALL save the queued messages of every thread of a pausing or paused tr
 
 - **WHEN** thread A has a child C made by `create_child_thread`, which runs in A's runtime process, C's model reply with one tool call is held, A's step runs the project extension tool `crash_on_signal`, and the user clicks "Pause" in A's header
 - **AND** C's reply is released, C shows "Paused" while A still pauses, the test runs `send_message_to_thread` from another thread B to C with "queued C 5", the user sends "queued 9" in A's composer, and the test then lets the tool abort A's runtime process
-- **THEN** A and C show "Paused", A's composer shows "queued 9" and C's composer shows "queued C 5" as queued, and neither draft holds its message
+- **THEN** A and C show "Paused", A's view shows exactly one `queued-composer-message` row, which reads "queued 9", C's view shows no `queued-composer-message` row, and neither composer holds "queued 9" or "queued C 5"
 - **AND** after the user clicks "Resume", A's next request holds "Interrupted: the pi runtime stopped unexpectedly" and "Paused: the current step was stopped before it finished." exactly once each, and A's requests hold "queued 9" exactly once
-- **AND** C's next request holds "Resumed after a pause." and then "queued C 5", each exactly once, and no "Interrupted: the pi runtime stopped unexpectedly"
+- **AND** C's first request after Resume ends with "Resumed after a pause." and then "queued C 5", each exactly once in C's requests, it holds no "Interrupted: the pi runtime stopped unexpectedly", and C's transcript then has one `thread-message-row` whose preview reads "queued C 5"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "a crash during a pause keeps the queue and Resume delivers it once"`
 
 ### Requirement: Quitting while threads run offers to pause them
@@ -157,8 +170,8 @@ A quit request while a thread runs SHALL show a prompt that names how many threa
 - **AND** when the app is asked to quit again and the prompt answers "Pause and quit", the window shows "Waiting for 2 threads to finish their step..." and "Quit now"
 - **AND** the user then sends "while waiting 4" with a pasted PNG image in A's composer, and the test runs `send_message_to_thread` from another thread B to C with "agent note 7", which returns the status `queued`
 - **AND** after both replies are released, both tools run, the model gets no next request for A or C, and the app exits on its own with code 0
-- **AND** after the app starts again with the same data, A and C show "Paused", the sidebar shows "1 paused thread", A's composer shows "while waiting 4" with its image as queued and its draft is empty, C's composer shows "agent note 7" as queued, and the model gets no request for A or C within 3 seconds
-- **AND** after the user clicks "Resume" in A's header, A's requests hold A's tool result, then "Resumed after a pause.", then "while waiting 4", each exactly once, and C's requests hold C's tool result, then "Resumed after a pause.", then "agent note 7", each exactly once
+- **AND** after the app starts again with the same data, A and C show "Paused", the sidebar shows "1 paused thread", A's composer shows "while waiting 4" with its image as queued and its draft is empty, with C selected the view has no `queued-composer-message` row and the composer is empty, and the model gets no request for A or C within 3 seconds
+- **AND** after the user clicks "Resume" in A's header, A's requests hold A's tool result, then "Resumed after a pause.", then "while waiting 4", each exactly once, and C's first request after Resume ends with C's tool result, "Resumed after a pause." and "agent note 7", in that order, each exactly once in C's requests, and C's transcript then has one `thread-message-row` whose preview reads "agent note 7"
 - **AND** after A's and C's runs end, a quit request shows no prompt and the app exits within 5 seconds
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "pause and quit waits for the step, and the tree comes back paused with its queue"`
 

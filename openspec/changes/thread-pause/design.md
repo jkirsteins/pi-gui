@@ -208,3 +208,54 @@ The fix plan and an audit of the whole quit path are in `tasks.md`, section "Rev
 - Owner (decision 2): `pause()` puts the tree write and every initial queue write into the store's write chain before its first await. It rejects when the tree write fails. Failed tree and queue writes are recorded and tried again on every `flush()`.
 - Saved queues (decision 2a): the store's `flush()` waits until its write chain is stable, also for writes queued while it waits. The quit flush's 5 s bound still limits it.
 - Quit (decision 6): a Quit now pressed at any point of the pause setup gets every write the setup decided, within the 5 s bound. A failed tree write makes Pause and quit show the error and stay open, with the trees still paused in memory.
+
+## jk merge alignment
+
+The merge of `jk` brought the archived change "transcript-only thread messages" (specs `thread-message-rows`, `thread-messages`, `runtime-recovery`). The user decided that a paused tree follows its rule. The fix plan is in `tasks.md`, section "jk merge alignment".
+
+### What jk does (merged code)
+
+- A thread message is a `SessionQueuedMessage` with `threadMessage` details. `deliverBackgroundInstruction` queues it with mode `steer` (`app-store-composer.ts`), so pi delivers it before follow-ups.
+- Main keeps it in `queuedComposerMessagesBySession`, like any queued message. `resolveQueuedComposerMessages` shows only follow-ups without `threadMessage`, so the window never lists it. Once pi delivers it, the transcript shows its `thread-message-row`.
+- A Stop that ends a run moves the unstarted thread messages out of the driver queue into pi's `nextTurn` list (`holdForNextRun` in `session-supervisor.ts`). The snapshot reports them as `heldThreadMessages`, and main mirrors them in `heldThreadMessagesBySession`. pi's `_prepareRun` puts `nextTurn` messages right after the next run's starting message, in the same model request. `holdForNextRun` skips a message whose id is already held or already in the session.
+- At a crash, `moveQueuedMessagesToDraft` gives the user's queued messages back to the composer. It hands the thread messages, queued and held, to `runtimeRouter.holdThreadMessages`, which holds them in the next process before the thread's first request. This hold lives in memory only.
+- `queueWithPi` hands the driver queue to pi. During a run, a steer is read at pi's next steering poll.
+
+### Why three scenarios failed
+
+- The window never lists a thread message, so the checks that expected one queued failed. The code was right; the scenarios were wrong.
+- Resume hands the queue to pi at `agent_start` (`handQueueOnRunStart`). A steer then lands either in the first request, if the hand-over beats pi's first steering poll, or after the first step. Steers come before follow-ups, so "agent note 2" reached the model before "Ping SCHED 3", not in queue order.
+- After a crash, the thread messages rode in the Resume note's request, so the note was not the last user message.
+
+### Delivery on Resume (decision, now in the spec)
+
+- **A thread whose run the pause ended (listed):** `resumeAfterPause` first takes the unstarted thread messages out of the driver queue. In one queue step it hands them to `holdForNextRun`, and only then sends the note. pi puts them right after the note, in the note's request, in arrival order. Messages a Stop held before the pause come first, as jk does. `holdForNextRun` drops a message already held or already in the session, so each arrives once. The user's messages and scheduled runs stay in the driver queue as follow-ups. They are handed to pi at run start, and pi delivers them one at a time, in queue order, each when the run would otherwise stop.
+- **A thread with no run to continue:** nothing changes. When the gate opens, `startQueuedMessageWhenIdle` starts the first steer, which is the first thread message, as the run's first message. The other thread messages go to pi as steers and the follow-ups after them. Thread messages therefore still come first, in arrival order.
+- This removes the race. The order is fixed by pi's `nextTurn` handling, which jk's Stop path already relies on.
+
+### Durability of thread messages in a paused tree
+
+- **What is saved.** The owner's saved queue for a thread is its held thread messages (`heldThreadMessagesBySession`) followed by its queued messages, without a second copy of any thread message id. Held messages are saved as mode `steer` with no attachments. The owner saves when either list changes for a thread in a pausing or paused tree. Thread messages are therefore in `thread-pause-queues/` from the moment they wait.
+- **Within one app run, no crash.** Queued thread messages wait in the driver queue. `queueHeldFromPi` keeps them out of pi, and the gate holds every start. Held ones wait in pi's `nextTurn` list. Resume delivers both as described above.
+- **After a crash.** For a thread in a pausing or paused tree, `onProcessLost` still skips `moveQueuedMessagesToDraft`. Instead it moves main's held thread messages for that thread into the front of its main queue (no second copy of an id), clears the held entry, and saves. It does this before `threadPauses.processLost`, so the thread is marked unhanded. When the thread opens in the new process, `handSavedQueueToDriver` gives the whole queue, thread messages included, to the driver. jk's in-memory router hold is not used for paused threads. The saved file is the only copy that must survive, so it is the one used.
+- **After a restart.** `threadPauses.load()` puts every saved message into `queuedComposerMessagesBySession`. `resolveQueuedComposerMessages` hides the thread messages and shows the user's and scheduled ones as queued. On open, `handSavedQueueToDriver` hands them over, and Resume delivers them as above. A message that was held in pi before the quit is now a queued thread message, so it arrives with Resume's first run.
+- **Removal.** Unchanged: the queue files go when the tree is deleted after every listed thread resumed (RF1.3). pi saves a `nextTurn` message when the run takes it. A hard kill between Resume and that save is the accepted risk already listed.
+- **Decoder.** jk added `literal` to queued messages and made the thread message sender ids optional. It also added `appSender`, either `{kind:"workflow", parentTask, subtask?}` or `{kind:"pi-gui"}`. The strict queue decoder accepts exactly these fields. Today it rejects them, so a saved queue with a workflow message or a card reply would not load, and Resume of its tree would fail.
+
+### Other specs checked against jk
+
+- `turn-slots` and `runtime-recovery` deltas are restated on jk's current requirement text: "oldest task first", and "queued messages that the user wrote".
+- jk's runtime-recovery requirement "A thread message waiting at a crash goes with the next run" holds for paused trees: the message stays out of sight, is never sent on its own, and reaches the model with Resume's run.
+- jk's "A task keeps its place until its whole tree has been idle for 30 seconds" means a paused tree can lose its place in the gate's order. Resume is the user's start and passes at once, so this changes nothing the spec claims.
+- `child-completion-notice` and `app-quit` deltas still match jk's base text. jk's notice is a thread message, so a notice to a paused parent waits out of sight like any thread message.
+
+### Review bar addition
+
+The scenarios now also prove:
+- Thread messages to a paused tree never show in the queued list or the composer.
+- They arrive once, first and in arrival order, and then show as `thread-message-row`s.
+- Within one run, after a crash and after a restart, they are delivered exactly once on Resume.
+- The decoder accepts jk's new fields.
+- A Stop-held thread message is saved with the tree.
+
+Not proven: delivery of a thread message that a Stop held before the pause, in a thread with nothing else to run, within one app run. It follows jk's own rule and waits for the thread's next run. The proposal claims only that it is saved and, after a restart, waits like other thread messages.

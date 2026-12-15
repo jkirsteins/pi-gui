@@ -58,7 +58,7 @@ Each thread that was running when its family's process crashed or was restarted 
 
 ### Requirement: Queued messages are never sent again on their own
 
-When a family's process crashes or is restarted by the user, the system SHALL move each of its threads' queued messages that the user wrote into that thread's composer draft: their texts appended to the draft text in queue order, each separated by a blank line, and their attachments added to the composer's attachments and saved like any composer attachment. The queue SHALL then be empty. Nothing SHALL be sent until the user sends it. A thread in a pausing or paused tree SHALL instead keep its queue for Resume.
+When a family's process crashes or is restarted by the user, the system SHALL move each of its threads' queued messages that the user wrote into that thread's composer draft: their texts appended to the draft text in queue order, each separated by a blank line, and their attachments added to the composer's attachments and saved like any composer attachment. The queue SHALL then be empty. Nothing SHALL be sent until the user sends it.
 
 #### Scenario: Queued messages go back to the composer and are not sent
 

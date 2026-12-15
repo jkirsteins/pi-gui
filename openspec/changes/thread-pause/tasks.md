@@ -291,3 +291,49 @@ Two gaps besides the reported one (rows 1 to 3): a failed tree write was silent 
     4. **A failed queue write is tried again at the flush.** Tree `R -> C`, R runs, and C has the queue `["retry me"]`. Wrap `store.writeQueue` so its first call for C's key rejects with `new Error("disk full")`. `pause(R)` resolves. After `owner.flush()`, C's queue file holds "retry me". It fails before the fix: nothing tries the write again.
 
 - [x] RF4.4 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each fix that passes, with no rebase or force-push.
+
+## jk merge alignment
+
+The merge of `jk` (fe2d0332) brought jk's rule that a thread message shows only in the transcript. The user decided that a paused tree follows it. See design.md, section "jk merge alignment". The scenarios changed:
+- one added, the driver scenario "Resume sends waiting thread messages with the note and queued messages after them";
+- one renamed and reworded, "Messages to a paused tree wait out of sight or as queued, and arrive once on Resume";
+- three reworded: "A saved queue keeps its attachments and is never overwritten when bad", "A crash during a pause keeps the queue and Resume delivers it once" and "Pause and quit waits for the step, and the tree comes back paused with its queue".
+Write each test change first and see it fail on fe2d0332, then fix the code. Use the command prefixes from round 1.
+
+- [ ] J1 Commit the openspec state the designer left staged, as its own commit "Restore the thread-pause change for the jk merge". It moves `openspec/changes/archive/2026-12-15-thread-pause` back to `openspec/changes/thread-pause` and removes `openspec/specs/thread-pause`. It also undoes the archive's sync into `openspec/specs/{app-quit,child-completion-notice,runtime-recovery,turn-slots}`, so every file under `openspec/specs/` equals `origin/jk` (`git diff origin/jk -- openspec/specs` prints nothing). It also carries the designer's unstaged edits under `openspec/changes/thread-pause/`. Do not run `openspec archive` again; the lead archives at the end.
+
+- [ ] J2 Driver: Resume puts waiting thread messages right after the note. In `packages/pi-sdk-driver/src/session-supervisor.ts` `resumeAfterPause`, after `this.abortQueuedStartWait(record)` and before `record.handQueueOnRunStart` is set, add one queue step:
+  ```ts
+  await this.queueStep(record, async (session) => {
+    const waiting = record.queuedMessages.filter(
+      (message) => message.threadMessage && !record.startedQueuedMessageIds.has(message.id),
+    );
+    record.queuedMessages = record.queuedMessages.filter((message) => !waiting.includes(message));
+    await this.holdForNextRun(record, session, waiting);
+  });
+  ```
+  The rest of `resumeAfterPause` is unchanged: the note starts the run, and pi's `_prepareRun` puts the held messages right after it, and `handQueueOnRunStart` hands the remaining follow-ups to pi. Test: add "resume sends waiting thread messages with the note and queued messages after them" to `packages/pi-sdk-driver/test/thread-pause.test.mts`, as the scenario says. Set the queue with `replaceQueuedMessages` while the session is paused, using `ThreadMessageDetails` for T1 and T2 as `thread-messages.test.mts` builds them. Read the requests from the scripted `streamFunction`. A request's user messages include custom messages converted by pi; match by text. If the test passes before the change, keep the change anyway, because the hand-over at `agent_start` races pi's first steering poll (design.md, "Why three scenarios failed").
+
+- [ ] J3 Owner: save held thread messages with the queue. In `apps/desktop/electron/thread-pause/pause-owner.ts`:
+  - Add `heldThreadMessagesOf(ref: ThreadRef): readonly SessionQueuedMessage[]` to `ThreadPauseHost`. `app-store.ts` wires it to `this.sessionState.heldThreadMessagesBySession.get(sessionKey(ref)) ?? []`.
+  - Add `private savedQueueOf(ref): QueuedComposerMessage[]`. It returns the held messages as `QueuedComposerMessage` (`mode: "steer"`, `attachments: []`, and the other fields copied), then `host.queueOf(ref)`, skipping any message whose `threadMessage.id` is already in the list.
+  - Every place that saves a queue uses `savedQueueOf(ref)`: the initial saves in `pause()`, `queueChanged`, and the retry in `flush()`. Change `queueChanged(ref, messages)` to `queueChanged(ref)`. The `unhanded` check uses `this.host.queueOf(ref).length === 0` in place of the `messages` argument.
+  - In `app-store.ts`, `updateQueuedComposerMessages` calls `threadPauses.queueChanged(sessionRef)` after it updates the map, not before. `updateHeldThreadMessages` also calls it after it updates the map.
+  Test: in `apps/desktop/tests/unit/thread-pause.spec.ts` "a saved queue keeps its attachments and is never overwritten when bad", give the fake host a `held` map. Before `pause()`, set T's held list to the thread message "fourth". The saved file must then list "fourth" before "second" and "third", once each. Also call `queueChanged` with "fourth" in both the held list and the queue, and the file must still list it once.
+
+- [ ] J4 Crash in a paused tree keeps held thread messages. In `app-store.ts` `onProcessLost`, for `cause !== "stop"`, before `this.threadPauses.processLost(refs)`, take each ref with `this.threadPauses.isPaused(ref)` true. Move its `heldThreadMessagesBySession` entry into the front of its `queuedComposerMessagesBySession` list as `QueuedComposerMessage`s (`mode: "steer"`, `attachments: []`), skipping a message whose `threadMessage.id` is already in the queue. Then delete the held entry and call `threadPauses.queueChanged(ref)`. The existing `if (!this.threadPauses.isPaused(sessionRef)) this.moveQueuedMessagesToDraft(sessionRef);` stays. The check is the e2e scenario "a crash during a pause keeps the queue and Resume delivers it once" (J6).
+
+- [ ] J5 Decoder accepts jk's fields. In `apps/desktop/electron/thread-pause/pause-store.ts`:
+  - `decodeQueueFile` adds `"literal"` to the message's known keys. When present it must be a boolean (else fail), and it is kept as it is.
+  - `decodeThreadMessage` checks the keys `id, kind, senderWorkspaceId, senderSessionId, project, title, status, appSender`. `id` and `kind` are required. The other string fields are optional, but a field that is present must be a non-empty string.
+  - `appSender` is optional. When present it must be `{kind:"pi-gui"}` or `{kind:"workflow", parentTask, subtask?}`, with exactly those keys and non-empty strings.
+  - Return the same object shape that `readThreadMessageDetails` in `packages/session-driver/src/thread-message.ts` returns, so a round trip is exact.
+  Test: the unit scenario's "first" message marked `literal: true`, and its "third" message with `appSender: { kind: "workflow", parentTask: "TASK-1" }` and no sender ids, both round-trip exactly. Before the fix, the load reports a queue error.
+
+- [ ] J6 E2e, in `apps/desktop/tests/core/thread-pause.spec.ts`:
+  - Add `expectNoQueuedRows(rig, ref)`, which selects `ref` and expects `queued-composer-message` to have count 0, and `expectThreadMessageRow(rig, ref, preview)`, which expects exactly one `thread-message-row` whose `thread-message-preview` has text `preview`. Use them in place of `expectQueued` for every thread message.
+  - Rename the test "messages to a paused tree wait in the queue and arrive once on Resume" to "messages to a paused tree wait out of sight or as queued, and arrive once on Resume", and rewrite it as the scenario says. B also sends "agent note A1" to A. Check C's first request after Resume by finding the first request for C after the Resume click and reading its last three user messages.
+  - Rewrite the crash and Pause-and-quit tests as their scenarios say.
+  The three scenario commands pass.
+
+- [ ] J7 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`. Also run jk's checks that touch the same paths, with the commands in `openspec/specs/thread-message-rows/spec.md` ("a thread message never shows in the queued list or the composer"), `openspec/specs/runtime-recovery/spec.md` (the three "A thread message waiting at a crash ..." scenarios) and `openspec/specs/thread-messages/spec.md` ("a thread message a stopped run did not take reaches the next run", "a running thread takes thread messages as steer and follow-up, each once"), plus `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each task that passes, with no rebase or force-push.
