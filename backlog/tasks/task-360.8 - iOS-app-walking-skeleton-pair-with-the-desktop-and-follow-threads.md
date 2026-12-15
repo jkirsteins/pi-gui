@@ -4,7 +4,7 @@ title: 'iOS app walking skeleton: pair with the desktop and follow threads'
 status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:34Z'
-updated_date: '2026-12-15T17:49:32Z'
+updated_date: '2026-12-15T22:09:21Z'
 labels:
   - remote
   - ios
@@ -45,4 +45,6 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 Decided by the user on 2026-12-14: the iOS app's bundle id is `me.kirsteins.pi` (team FN5YR78T7X). TASK-360.1 registers this App ID with Push. Never register temporary App IDs.
 
 OpenSpec change: ios-app-walking-skeleton
+
+Decided by the user on 2026-12-16: (1) Markdown and syntax highlighting moved to TASK-360.19; this task shows assistant text as plain paragraphs. (2) This task creates the Xcode project with Swift 6 language mode, strict concurrency checking, and warnings as errors (SWIFT_TREAT_WARNINGS_AS_ERRORS, GCC_TREAT_WARNINGS_AS_ERRORS) in every configuration, test builds included. SwiftLint, swift-format, Rust workspace lints and commit hooks come in TASK-360.20 right after this task.
 <!-- SECTION:NOTES:END -->
