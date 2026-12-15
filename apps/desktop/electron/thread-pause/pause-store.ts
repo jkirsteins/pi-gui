@@ -205,16 +205,18 @@ export class ThreadPauseStore {
   writeQueue(key: string, messages: readonly QueuedComposerMessage[]): Promise<void> {
     return this.enqueue(async () => {
       const path = this.queuePath(key);
+      // Every write first reads the file: a corrupt one is never replaced or removed. All writes
+      // go through this queue, so nothing changes the file between the read and the write.
+      const read = await readJsonWithBackup(path);
+      if (read.corrupted) {
+        fail(`${path} could not be read: the file is not valid JSON; it was left unchanged`);
+      }
       if (messages.length > 0) {
         const contents = `${JSON.stringify({ version: 1, messages }, null, 2)}\n`;
         await writeFileAtomicQueued(path, contents, decodeQueueFile);
         return;
       }
-      const read = await readJsonWithBackup(path);
-      if (read.value === undefined && !read.corrupted) return;
-      if (read.corrupted) {
-        fail(`${path} could not be read: the file is not valid JSON; it was left unchanged`);
-      }
+      if (read.value === undefined) return;
       decodeQueueFile(read.value);
       for (const file of [path, `${path}.bak`]) {
         try {

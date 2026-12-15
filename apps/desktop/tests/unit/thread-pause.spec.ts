@@ -337,6 +337,38 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
     expect(await readFile(`${primary}.bak`, "utf8")).toBe(backupBefore);
   }
 
+  // A corrupt queue file of a thread in no saved tree is never replaced when it is paused later.
+  {
+    const orphanDir = await userDataDir();
+    const orphanStore = new ThreadPauseStore(orphanDir);
+    await orphanStore.writeQueue(key(ref("R")), [message("m1", "correct backup")]);
+    await orphanStore.writeQueue(key(ref("R")), [message("m2", "newer primary before corruption")]);
+    const orphanPath = join(
+      orphanDir,
+      "thread-pause-queues",
+      `${encodeURIComponent(key(ref("R")))}.json`,
+    );
+    const orphanBackup = await readFile(`${orphanPath}.bak`, "utf8");
+    await writeFile(orphanPath, "{truncated");
+    const orphanHost = new FakeHost();
+    const orphanOwner = new ThreadPauseOwner(orphanHost, new ThreadPauseStore(orphanDir));
+    const orphanLoaded = await orphanOwner.load();
+    expect(orphanLoaded.queues.has(key(ref("R")))).toBe(false);
+    orphanHost.running.add(key(ref("R")));
+    orphanHost.queues.set(key(ref("R")), [message("m3", "new queue")]);
+    await orphanOwner.pause(ref("R"));
+    orphanOwner.queueChanged(ref("R"), [message("m4", "newer still")]);
+    await orphanOwner.flush();
+    expect(await readFile(orphanPath, "utf8")).toBe("{truncated");
+    expect(await readFile(`${orphanPath}.bak`, "utf8")).toBe(orphanBackup);
+    await expect(
+      new ThreadPauseStore(orphanDir).writeQueue(key(ref("R")), [message("m5", "direct")]),
+    ).rejects.toThrow(/could not be read/);
+    orphanHost.running.delete(key(ref("R")));
+    orphanOwner.runEnded(ref("R"), { endedByPause: true });
+    await expect(orphanOwner.resume(ref("R"))).rejects.toThrow(encodeURIComponent(key(ref("R"))));
+  }
+
   // A Resume that fails for one thread keeps the tree and every queue.
   {
     const failDir = await userDataDir();

@@ -90,7 +90,7 @@ Every scenario's text and `Verified by` command stay the same. Each fix adds reg
 
 Every scenario's text and `Verified by` command stay the same. Write each regression assertion first, run it on the current code and see it fail, then fix the code. Use the command prefixes from round 1.
 
-- [ ] RF2.1 (round 1 finding 9, still open, rule 1: the quit wait keys are taken after awaits) In `apps/desktop/electron/application/app-store.ts`, rewrite `pauseForQuit` so it takes everything before its first await, in the same synchronous run as the user's answer. `main.ts` already calls it with no await between the dialog's answer and the call; keep that.
+- [x] RF2.1 (round 1 finding 9, still open, rule 1: the quit wait keys are taken after awaits) In `apps/desktop/electron/application/app-store.ts`, rewrite `pauseForQuit` so it takes everything before its first await, in the same synchronous run as the user's answer. `main.ts` already calls it with no await between the dialog's answer and the call; keep that.
   ```ts
   async pauseForQuit(): Promise<void> {
     // Taken before any await: these are the threads running when the user chose.
@@ -116,7 +116,7 @@ Every scenario's text and `Verified by` command stay the same. Write each regres
   - In the `finally`, call `resumePauseSave?.()` too, ignoring errors.
   It fails before the fix: the keys are taken after `pauseAll()` resolves, so E is counted and the notice reads "Waiting for 3 threads" (the reviewer's repro got 2 for 1).
 
-- [ ] RF2.2 (new finding, rule 1: a corrupt queue file is replaced when its thread is paused later) Close the class at the store's write boundary.
+- [x] RF2.2 (new finding, rule 1: a corrupt queue file is replaced when its thread is paused later) Close the class at the store's write boundary.
   - In `apps/desktop/electron/thread-pause/pause-store.ts` `writeQueue`, read the file once at the top of the queued work, for every call: `const read = await readJsonWithBackup(path); if (read.corrupted) fail(\`${path} could not be read: the file is not valid JSON; it was left unchanged\`);`. Then, for a non-empty queue, call `writeFileAtomicQueued(path, contents, decodeQueueFile)` as now. That call refuses a valid JSON file that does not decode. For an empty queue, keep the existing steps after the read: return when nothing is saved, `decodeQueueFile(read.value)`, then unlink both files. All writes go through the store's `enqueue`, so nothing in the process changes the file between the read and the write. No caller can now replace a corrupt primary, with or without a valid `.bak`.
   - In `apps/desktop/electron/thread-pause/pause-owner.ts` `load()`, keep every queue error, not only those of saved members. Replace the second loop with `for (const [key, error] of loaded.queueErrors) queueErrors.set(key, error);`. A thread paused later then still fails Resume with the error that names its file. Queues that decode are still filtered by membership, as now.
   - Remove `skipUnreadableQueue` and its two calls in `saveQueues` and `queueChanged`: the store now refuses those writes, and the existing `.catch` logs the refusal.

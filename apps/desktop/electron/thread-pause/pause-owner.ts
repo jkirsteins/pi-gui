@@ -106,10 +106,7 @@ export class ThreadPauseOwner {
       if (members.has(key)) queues.set(key, messages);
       else drop(key);
     }
-    for (const [key, error] of loaded.queueErrors) {
-      if (members.has(key)) queueErrors.set(key, error);
-      else drop(key);
-    }
+    for (const [key, error] of loaded.queueErrors) queueErrors.set(key, error);
     this.queueErrors = queueErrors;
     for (const key of queues.keys()) this.unhanded.add(key);
     return { trees: loaded.trees, queues, queueErrors };
@@ -358,7 +355,6 @@ export class ThreadPauseOwner {
   queueChanged(ref: ThreadRef, messages: readonly QueuedComposerMessage[]): void {
     if (!this.treeOf(ref)) return;
     if (this.unhanded.has(sessionKey(ref)) && messages.length === 0) return;
-    if (this.skipUnreadableQueue(ref)) return;
     this.store.writeQueue(sessionKey(ref), messages).catch((error: unknown) => {
       console.warn("[thread-pause] saving a queue failed", error);
     });
@@ -374,18 +370,10 @@ export class ThreadPauseOwner {
     this.unhanded.delete(sessionKey(ref));
   }
 
-  /** A queue file that could not be read is never overwritten. */
-  private skipUnreadableQueue(ref: ThreadRef): boolean {
-    const key = sessionKey(ref);
-    if (!this.queueErrors.has(key)) return false;
-    console.warn(`[thread-pause] not saving the queue of ${key}: its saved file could not be read`);
-    return true;
-  }
-
   private async saveQueues(tree: PausedTree): Promise<void> {
     for (const ref of this.threadsOf(tree)) {
       const queue = this.host.queueOf(ref);
-      if (queue.length === 0 || this.skipUnreadableQueue(ref)) continue;
+      if (queue.length === 0) continue;
       await this.store.writeQueue(sessionKey(ref), queue).catch((error: unknown) => {
         console.warn("[thread-pause] saving a queue failed", error);
       });
