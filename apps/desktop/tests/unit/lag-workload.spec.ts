@@ -64,7 +64,8 @@ test.describe("lag workload runner", () => {
     expect(result.exitCode).toBe(0);
     const report = await readFile(join(out, "report.md"), "utf8");
     expect(report).toContain("Noisy: the machine was busy");
-    const rows = report.split("\n").filter((line) => /^\| run-\d /.test(line));
+    const runsTable = report.slice(report.indexOf("## Runs"), report.indexOf("## Extensions"));
+    const rows = runsTable.split("\n").filter((line) => /^\| run-\d /.test(line));
     expect(rows).toHaveLength(2);
     expect(rows.every((row) => row.includes("| noisy |"))).toBe(true);
   });

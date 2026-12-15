@@ -80,6 +80,7 @@ const INTERACTION_EVENTS = new Set([
   "mouseup",
   "pointerdown",
   "pointerup",
+  "pointerover",
 ]);
 /** A tick this late means the machine slept; there is no suspend event in a renderer. */
 const SLEEP_DELAY_MS = 10_000;
