@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
@@ -300,4 +300,33 @@ test("a killed bridge shows Stopped unexpectedly and the switch recovers it", as
     await model.close();
     await relay.stop();
   }
+});
+
+test("phone access stays off while saved settings cannot be written", async () => {
+  test.setTimeout(120_000);
+  const userDataDir = await makeUserDataDir();
+  await writeUiState(userDataDir, {
+    version: 19,
+    phoneAccessEnabled: true,
+    remoteRelayUrl: "ws://127.0.0.1:9",
+  });
+  await mkdir(join(userDataDir, "attachments"), { recursive: true });
+  await writeFile(join(userDataDir, "attachments", "probe.json"), "{");
+  const { harness, window } = await launchWithRelay(userDataDir);
+  try {
+    const { toggle } = await openPhoneAccessRow(window);
+    await expect(toggle).not.toBeChecked();
+    await expectStatus(window, "Off", 5_000);
+    expect(await bridgeProcesses(harness)).toEqual([]);
+    await toggle.click();
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    await expect(toggle).not.toBeChecked();
+    expect(await bridgeProcesses(harness)).toEqual([]);
+  } finally {
+    await harness.close();
+  }
+  const saved = JSON.parse(await readFile(join(userDataDir, "ui-state.json"), "utf8")) as {
+    phoneAccessEnabled?: boolean;
+  };
+  expect(saved.phoneAccessEnabled).toBe(true);
 });

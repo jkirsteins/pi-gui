@@ -2263,10 +2263,15 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  /** Phone access runs only while its switch can be saved. */
+  private phoneAccessEffective(): boolean {
+    return this.phoneAccessEnabled && this.uiStatePersistence.ready;
+  }
+
   /** What the remote bridge owner follows. */
   phoneAccessSettings(): { readonly enabled: boolean; readonly relayUrl: string } {
     return {
-      enabled: this.phoneAccessEnabled,
+      enabled: this.phoneAccessEffective(),
       relayUrl: this.remoteRelayUrl ?? DEFAULT_REMOTE_RELAY_URL,
     };
   }
@@ -2274,8 +2279,12 @@ export class DesktopAppStore {
   /** Turns phone access on or off and saves the switch before the bridge follows it. */
   async setPhoneAccessEnabled(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
-    if (process.platform !== "darwin" || this.phoneAccessEnabled === enabled) {
+    const ready = this.uiStatePersistence.ready;
+    if (process.platform !== "darwin" || (ready && this.phoneAccessEffective() === enabled)) {
       return copyStateSharingChildren(this.state);
+    }
+    if (!ready) {
+      return this.withError("Phone access cannot change while saved settings cannot be written.");
     }
     const previous = this.phoneAccessEnabled;
     this.phoneAccessEnabled = enabled;
@@ -5607,8 +5616,8 @@ export class DesktopAppStore {
     return {
       ...input,
       phoneAccess: {
-        enabled: this.phoneAccessEnabled,
-        status: this.phoneAccessEnabled ? this.phoneAccessStatus : "off",
+        enabled: this.phoneAccessEffective(),
+        status: this.phoneAccessEffective() ? this.phoneAccessStatus : "off",
       },
     };
   }
