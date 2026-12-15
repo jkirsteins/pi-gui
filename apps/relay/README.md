@@ -122,3 +122,25 @@ phone replaced
 phone got offline
 RELAY_SMOKE_OK
 ```
+
+Update, 2026-12-15: the relay now supports phone handover: `admit`, `drop`, close code 4410 and `"version":2` in `ready`. This was a script update through the Cloudflare API (Cloudflare MCP tools) with a new bundle from `wrangler deploy --dry-run --outdir`, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `24fd73533f385ee787acb5fd89f082d3ee672582b51f7b322c5dfd009759f3b3`. The upload had the same `ROOM` binding and no migration, because `v1` was already applied. `workers.dev` and preview URLs stayed off (checked after the upload) and the custom domain was not touched.
+
+Smoke run (after the update):
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20
+```
+
+```text
+desktop ready
+idle 20 s
+phone got online
+phone -> desktop ok
+desktop -> phone ok
+phone replaced
+other phone refused
+admitted phone took over
+phone dropped
+phone got offline
+RELAY_SMOKE_OK
+```
