@@ -1714,6 +1714,7 @@ async function askToPauseThreads(quittingStore: DesktopAppStore): Promise<void> 
   } catch (error) {
     if (quitThreads === "done") return;
     console.error("[main] The quit prompt for running threads failed", error);
+    quittingStore.withError(error).catch(() => undefined);
     quittingStore.clearQuitWait();
   }
   quitThreads = "idle";

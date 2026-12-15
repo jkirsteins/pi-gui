@@ -806,31 +806,56 @@ function exitCodeOf(rig: Rig): Promise<number | null> {
   return new Promise((resolve) => appProcess.once("exit", (code) => resolve(code)));
 }
 
-/** Holds the first write of thread-pauses.json in main until releasePauseSave is called. */
-async function holdPauseSave(rig: Rig): Promise<void> {
-  await rig.harness.electronApp.evaluate(() => {
+type PauseWrite = "tree" | "queue";
+
+/**
+ * Holds the first write of thread-pauses.json ("tree") and/or of a queue file ("queue") in main,
+ * until releasePauseWrite. One wrapper does both: two stacked patches would undo each other.
+ */
+async function holdPauseWrites(rig: Rig, kinds: readonly PauseWrite[]): Promise<void> {
+  await rig.harness.electronApp.evaluate((_, wanted) => {
     const fs = process.getBuiltinModule("node:fs/promises");
     const open = fs.open;
     const mark = globalThis as {
-      pauseSaveHeld?: boolean;
-      resumePauseSave?: () => void;
+      pauseWriteHeld?: Record<string, boolean>;
+      resumePauseWrite?: Record<string, () => void>;
     };
+    mark.pauseWriteHeld = {};
+    mark.resumePauseWrite = {};
+    const patterns: Record<string, RegExp> = {
+      tree: /thread-pauses\.json\..*\.tmp$/,
+      queue: /thread-pause-queues[\\/].*\.json\..*\.tmp$/,
+    };
+    const waiting = new Set<string>(wanted);
     fs.open = (async (...args: Parameters<typeof open>) => {
-      if (typeof args[0] === "string" && /thread-pauses\.json\..*\.tmp$/.test(args[0])) {
-        fs.open = open;
-        mark.pauseSaveHeld = true;
+      const path = args[0];
+      const kind =
+        typeof path === "string"
+          ? [...waiting].find((candidate) => patterns[candidate]!.test(path))
+          : undefined;
+      if (kind) {
+        waiting.delete(kind);
+        if (waiting.size === 0) fs.open = open;
+        mark.pauseWriteHeld![kind] = true;
         await new Promise<void>((resolve) => {
-          mark.resumePauseSave = resolve;
+          mark.resumePauseWrite![kind] = resolve;
         });
       }
       return open.apply(fs, args);
     }) as typeof open;
-  });
+  }, kinds);
 }
 
-const releasePauseSave = (rig: Rig) =>
-  rig.harness.electronApp.evaluate(() =>
-    (globalThis as { resumePauseSave?: () => void }).resumePauseSave?.(),
+const releasePauseWrite = (rig: Rig, kind: PauseWrite) =>
+  rig.harness.electronApp.evaluate((_, which) => {
+    (globalThis as { resumePauseWrite?: Record<string, () => void> }).resumePauseWrite?.[which]?.();
+  }, kind);
+
+const pauseWriteHeld = (rig: Rig, kind: PauseWrite) =>
+  rig.harness.electronApp.evaluate(
+    (_, which) =>
+      (globalThis as { pauseWriteHeld?: Record<string, boolean> }).pauseWriteHeld?.[which] === true,
+    kind,
   );
 
 const C4_BRIEF = "CHILD: C4 work";
@@ -888,20 +913,14 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     expect(await sessionOf(rig, c)).toMatchObject({ status: "running" });
 
     // Hold the write of thread-pauses.json, so a tree can start while Pause and quit is saving.
-    await holdPauseSave(rig);
+    await holdPauseWrites(rig, ["tree"]);
     await askToQuit(rig);
-    await expect
-      .poll(() =>
-        rig.harness.electronApp.evaluate(
-          () => (globalThis as { pauseSaveHeld?: boolean }).pauseSaveHeld === true,
-        ),
-      )
-      .toBe(true);
+    await expect.poll(() => pauseWriteHeld(rig, "tree")).toBe(true);
     // A tree that starts after the choice is not waited for.
     await userSend(rig, e, "unrelated 6");
     await expect.poll(() => requestsOf(rig, "unrelated 6").length).toBe(1);
     await expect.poll(async () => (await sessionOf(rig, e))?.status).toBe("running");
-    await releasePauseSave(rig);
+    await releasePauseWrite(rig, "tree");
     await expect(rig.window.getByTestId("quit-wait")).toContainText(
       "Waiting for 2 threads to finish their step...",
     );
@@ -997,7 +1016,7 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     holds.a.resolve();
     holds.c.resolve();
     holds.e.resolve();
-    await releasePauseSave(rig).catch(() => undefined);
+    await releasePauseWrite(rig, "tree").catch(() => undefined);
     await rig.close();
   }
 });
@@ -1038,21 +1057,26 @@ test("quit now during the wait leaves the tree paused and cut off", async () => 
       .toBe(true);
     const c = await childOf(rig, a, C5_BRIEF);
 
+    // A message queued in A before the quit must reach the disk with the pause.
+    await select(rig, a);
+    await rig.window.getByTestId("composer").fill("before quit 3");
+    await rig.window.getByTestId("composer").press("Enter");
+    await expectQueued(rig, a, "before quit 3");
+
     await mockQuitPrompt(rig, [0]);
-    await holdPauseSave(rig);
+    await holdPauseWrites(rig, ["tree", "queue"]);
     await askToQuit(rig);
-    await expect
-      .poll(() =>
-        rig.harness.electronApp.evaluate(
-          () => (globalThis as { pauseSaveHeld?: boolean }).pauseSaveHeld === true,
-        ),
-      )
-      .toBe(true);
+    await expect.poll(() => pauseWriteHeld(rig, "tree")).toBe(true);
     await expect(rig.window.getByTestId("quit-wait-now")).toBeVisible();
     const exited = exitCodeOf(rig);
     const clicked = Date.now();
     await rig.window.getByTestId("quit-wait-now").click();
-    await releasePauseSave(rig);
+    // Give the quit flush time to look at the writes in the store before the tree write ends.
+    await new Promise<void>((resolve) => setTimeout(resolve, 750));
+    await releasePauseWrite(rig, "tree");
+    await expect.poll(() => pauseWriteHeld(rig, "queue")).toBe(true);
+    expect(await rig.harness.electronApp.evaluate(({ app }) => app.isReady())).toBe(true);
+    await releasePauseWrite(rig, "queue");
     expect(
       await Promise.race([
         exited,
@@ -1070,6 +1094,7 @@ test("quit now during the wait leaves the tree paused and cut off", async () => 
     expect(await noticesIn(rig, a)).toHaveLength(0);
 
     await select(rig, a);
+    await expect(queuedRows(rig).filter({ hasText: "before quit 3" })).toHaveCount(1);
     await rig.window.getByTestId("thread-resume").click();
     // Main opened C when it resumed it, so it shows as running while its reply is held.
     await expandAll(rig);
@@ -1086,6 +1111,17 @@ test("quit now during the wait leaves the tree paused and cut off", async () => 
         ),
       ).toBe(1);
     }
+    await expect
+      .poll(() => requestsOf(rig, "Ask A").some((r) => countOf(r, "before quit 3") === 1))
+      .toBe(true);
+    for (const request of requestsOf(rig, "Ask A")) {
+      expect(countOf(request, "before quit 3")).toBeLessThan(2);
+    }
+    const withQueued = requestsOf(rig, "Ask A").find((r) => countOf(r, "before quit 3") === 1)!;
+    expect(countOf(withQueued, CUT)).toBe(1);
+    expect(userMessages(withQueued).indexOf(CUT)).toBeLessThan(
+      userMessages(withQueued).indexOf("before quit 3"),
+    );
     await expect.poll(async () => (await noticesIn(rig, a)).length, { timeout: 30_000 }).toBe(1);
     const [notice] = await noticesIn(rig, a);
     expect(notice).toContain("Status: completed");
@@ -1096,7 +1132,9 @@ test("quit now during the wait leaves the tree paused and cut off", async () => 
     holds.a.resolve();
     holds.c.resolve();
     holds.cBack.resolve();
-    await releasePauseSave(rig).catch(() => undefined);
+    for (const kind of ["tree", "queue"] as const) {
+      await releasePauseWrite(rig, kind).catch(() => undefined);
+    }
     await rig.close();
   }
 });

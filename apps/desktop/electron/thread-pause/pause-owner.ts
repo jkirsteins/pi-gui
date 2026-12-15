@@ -64,6 +64,8 @@ export class ThreadPauseOwner {
   /** Threads whose saved queue the driver does not hold yet. */
   private readonly unhanded = new Set<string>();
   private resumeInProgress: Promise<unknown> = Promise.resolve();
+  private treesSaveFailed = false;
+  private readonly queueSaveFailed = new Map<string, ThreadRef>();
 
   constructor(
     private readonly host: ThreadPauseHost,
@@ -205,12 +207,23 @@ export class ThreadPauseOwner {
     const running = pauseTreeOf(topology, root).filter((ref) => this.host.isRunning(ref));
     for (const ref of running) tree.threads.set(sessionKey(ref), { ref, cut: true });
     this.trees.set(sessionKey(root), tree);
-    // The requests go out before anything is awaited, so a slow save cannot delay the pause.
+    // Every request and every write starts before anything is awaited, so a quit flush that
+    // begins during the setup waits for all of them.
     const asking = Promise.all(running.map((ref) => this.requestPause(ref)));
-    await this.saveTrees();
-    await this.saveQueues(tree);
+    const treeSave = this.saveTreesOrThrow();
+    // Handled below; this keeps an early failure from counting as unhandled meanwhile.
+    treeSave.catch(() => undefined);
+    const queueSaves = this.threadsOf(tree).flatMap((ref) => {
+      const queue = this.host.queueOf(ref);
+      return queue.length > 0 ? [this.saveQueue(ref, queue)] : [];
+    });
     this.host.changed();
-    await asking;
+    await Promise.all([...queueSaves, asking]);
+    try {
+      await treeSave;
+    } catch (error) {
+      throw new Error(`The paused threads could not be saved: ${reason(error)}`);
+    }
   }
 
   /** Pauses every top-level tree that runs and is not paused; returns the trees it paused. */
@@ -294,6 +307,12 @@ export class ThreadPauseOwner {
   /** Resolves when a Resume in progress has finished, and the pause files are written. */
   async flush(): Promise<void> {
     await this.resumeInProgress.catch(() => undefined);
+    // A write that failed is tried again, so a quit does not leave the pause unsaved.
+    if (this.treesSaveFailed) this.saveTrees().catch(() => undefined);
+    for (const [key, ref] of [...this.queueSaveFailed]) {
+      if (this.treeOf(ref)) this.saveQueue(ref, this.host.queueOf(ref)).catch(() => undefined);
+      else this.queueSaveFailed.delete(key);
+    }
     await this.store.flush();
   }
 
@@ -355,9 +374,7 @@ export class ThreadPauseOwner {
   queueChanged(ref: ThreadRef, messages: readonly QueuedComposerMessage[]): void {
     if (!this.treeOf(ref)) return;
     if (this.unhanded.has(sessionKey(ref)) && messages.length === 0) return;
-    this.store.writeQueue(sessionKey(ref), messages).catch((error: unknown) => {
-      console.warn("[thread-pause] saving a queue failed", error);
-    });
+    this.saveQueue(ref, messages).catch(() => undefined);
   }
 
   /** The thread holds a saved queue the driver does not have; an empty snapshot is not the queue. */
@@ -368,16 +385,6 @@ export class ThreadPauseOwner {
   /** The thread's session was opened and its queue given to the driver. */
   queueHandedOver(ref: ThreadRef): void {
     this.unhanded.delete(sessionKey(ref));
-  }
-
-  private async saveQueues(tree: PausedTree): Promise<void> {
-    for (const ref of this.threadsOf(tree)) {
-      const queue = this.host.queueOf(ref);
-      if (queue.length === 0) continue;
-      await this.store.writeQueue(sessionKey(ref), queue).catch((error: unknown) => {
-        console.warn("[thread-pause] saving a queue failed", error);
-      });
-    }
   }
 
   private async requestPause(ref: ThreadRef): Promise<void> {
@@ -398,9 +405,37 @@ export class ThreadPauseOwner {
     }));
   }
 
+  private async saveTreesOrThrow(): Promise<void> {
+    const saving = this.store.saveTrees(this.serialize());
+    try {
+      await saving;
+      this.treesSaveFailed = false;
+    } catch (error) {
+      this.treesSaveFailed = true;
+      throw error;
+    }
+  }
+
   private saveTrees(): Promise<void> {
-    return this.store.saveTrees(this.serialize()).catch((error: unknown) => {
+    return this.saveTreesOrThrow().catch((error: unknown) => {
       console.warn("[thread-pause] saving the paused trees failed", error);
     });
   }
+
+  private saveQueue(ref: ThreadRef, messages: readonly QueuedComposerMessage[]): Promise<void> {
+    const key = sessionKey(ref);
+    return this.store.writeQueue(key, messages).then(
+      () => {
+        this.queueSaveFailed.delete(key);
+      },
+      (error: unknown) => {
+        this.queueSaveFailed.set(key, ref);
+        console.warn("[thread-pause] saving a queue failed", error);
+      },
+    );
+  }
+}
+
+function reason(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

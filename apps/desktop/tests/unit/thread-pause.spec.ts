@@ -133,6 +133,59 @@ test("a pausing tree records which runs to continue and how", async () => {
     await pausing;
   }
 
+  // The queue write starts with the pause, not after the tree write.
+  {
+    const startDir = await userDataDir();
+    const startHost = new FakeHost();
+    startHost.topologyValue = { childLinks: [link("R", "X")], workflows: [] };
+    startHost.running.add(key(ref("R")));
+    startHost.queues.set(key(ref("R")), [message("q1", "queued R")]);
+    const startStore = new ThreadPauseStore(startDir);
+    const queueKeys: string[] = [];
+    const originalWrite = startStore.writeQueue.bind(startStore);
+    startStore.writeQueue = (queueKey, messages) => {
+      queueKeys.push(queueKey);
+      return originalWrite(queueKey, messages);
+    };
+    const startOwner = new ThreadPauseOwner(startHost, startStore);
+    await startOwner.load();
+    const starting = startOwner.pause(ref("R"));
+    expect(queueKeys).toEqual([key(ref("R"))]);
+    await starting;
+  }
+
+  // A failed tree write rejects the pause and is tried again at the flush.
+  {
+    const failDir = await userDataDir();
+    const failHost = new FakeHost();
+    failHost.topologyValue = { childLinks: [link("R", "X")], workflows: [] };
+    failHost.running.add(key(ref("R")));
+    failHost.queues.set(key(ref("R")), [message("q1", "queued R")]);
+    const failStore = new ThreadPauseStore(failDir);
+    const originalSave = failStore.saveTrees.bind(failStore);
+    let saveCalls = 0;
+    failStore.saveTrees = (trees) => {
+      saveCalls += 1;
+      return saveCalls === 1 ? Promise.reject(new Error("disk full")) : originalSave(trees);
+    };
+    const failOwner = new ThreadPauseOwner(failHost, failStore);
+    await failOwner.load();
+    await expect(failOwner.pause(ref("R"))).rejects.toThrow(
+      /The paused threads could not be saved: disk full/,
+    );
+    expect(failHost.requested).toContain("R");
+    const queueFile = join(
+      failDir,
+      "thread-pause-queues",
+      `${encodeURIComponent(key(ref("R")))}.json`,
+    );
+    expect((await readFile(queueFile, "utf8")).length).toBeGreaterThan(0);
+    await failOwner.flush();
+    expect((await new ThreadPauseStore(failDir).load()).trees.map((tree) => tree.root)).toEqual([
+      ref("R"),
+    ]);
+  }
+
   const dir = await userDataDir();
   const host = new FakeHost();
   const names = ["T1", "T2", "T3", "T4", "T5"];
@@ -308,6 +361,50 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
         : after.events.findIndex((entry) => entry.startsWith("resume:")),
     );
     expect((await new ThreadPauseStore(idleDir).load()).queues.has(key(ref("C")))).toBe(false);
+  }
+
+  // The store's flush waits for writes queued while it waits.
+  {
+    const flushDir = await userDataDir();
+    const flushStore = new ThreadPauseStore(flushDir);
+    const flushing = flushStore.flush();
+    flushStore.writeQueue(key(ref("R")), [message("m1", "late write")]).catch(() => undefined);
+    await flushing;
+    const lateFile = join(
+      flushDir,
+      "thread-pause-queues",
+      `${encodeURIComponent(key(ref("R")))}.json`,
+    );
+    expect(await readFile(lateFile, "utf8")).toContain("late write");
+  }
+
+  // A failed queue write is tried again at the flush.
+  {
+    const retryDir = await userDataDir();
+    const retryHost = new FakeHost();
+    retryHost.topologyValue = { childLinks: [link("R", "C")], workflows: [] };
+    retryHost.running.add(key(ref("R")));
+    retryHost.queues.set(key(ref("C")), [message("r1", "retry me")]);
+    const retryStore = new ThreadPauseStore(retryDir);
+    const retryWrite = retryStore.writeQueue.bind(retryStore);
+    let failed = false;
+    retryStore.writeQueue = (queueKey, messages) => {
+      if (queueKey === key(ref("C")) && !failed) {
+        failed = true;
+        return Promise.reject(new Error("disk full"));
+      }
+      return retryWrite(queueKey, messages);
+    };
+    const retryOwner = new ThreadPauseOwner(retryHost, retryStore);
+    await retryOwner.load();
+    await retryOwner.pause(ref("R"));
+    await retryOwner.flush();
+    const retryFile = join(
+      retryDir,
+      "thread-pause-queues",
+      `${encodeURIComponent(key(ref("C")))}.json`,
+    );
+    expect(await readFile(retryFile, "utf8")).toContain("retry me");
   }
 
   // A corrupt queue file is an error even when its backup is valid, and is never overwritten.

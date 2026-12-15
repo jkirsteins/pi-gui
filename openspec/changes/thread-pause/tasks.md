@@ -151,3 +151,143 @@ Every scenario's text and `Verified by` command stay the same. Write the regress
   It fails before the fix: the click reaches main while `quitThreads` is `"asking"`, `quitNowDuringWait` returns, and after the save is released the app keeps waiting for the held replies. The race then gives "still running" (the reviewer's `/tmp/thread-pause-review.q2nXfZ/round2/apps/desktop/tests/core/pause-review-quit-now-during-save.spec.ts` still showed the notice after 6.5 s).
 
 - [x] RF3.2 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after the fix passes, with no rebase or force-push.
+
+## Review fix round 4
+
+Every scenario's text and `Verified by` command stay the same. Write each regression assertion first, run it on the current code and see it fail, then fix the code. Use the command prefixes from round 1.
+
+### Audit: from the quit prompt's answer to the exit
+
+Facts the audit rests on. They come from the code at 5c1fba82.
+- Pause and quit runs `pauseForQuit()`. It takes the wait keys and calls `pauseAll()` before any await (RF2.1), and main is in `waiting` from the choice on (RF3.1).
+- `pause()` sets the tree in memory and sends the pause requests synchronously. Today it then awaits the tree write, and only after that enqueues the queue writes, one after another.
+- The quit flush runs `flushPersistence()`, which ends with `threadPauses.flush()`. That awaits a Resume in progress, then `store.flush()`, which awaits one snapshot of the store's write chain. The flush runs in parallel with `shutdownRuntimes`, under the 5 s `QUIT_FLUSH_TIMEOUT_MS`.
+- Every pause file and queue write is atomic (temp file, then rename), so a write cut off by the exit leaves the old file.
+- At shutdown, the runtime host unsubscribes every watched session before it closes them (`runtime-host.ts` `closeAndExit`). So shutdown sends main no run events: no `runEnded` removes a listed thread, and no empty queue snapshot deletes a queue file. `sessionClosed` deletes main's in-memory queue directly, without a file write.
+
+| # | Case | Must be on disk at exit | Today | After RF4.1 |
+|---|---|---|---|---|
+| 1 | Pause and quit, then Quit now before the tree write starts | Tree with every running thread `cut: true`, and every member's queue | No. The flush snapshot holds only the tree write; the queue writes are enqueued later and missed | Yes. All writes are enqueued at `pause()`, and the flush waits until the chain is stable |
+| 2 | Quit now during the tree write (the reviewer's repro) | Same as 1 | No (same reason) | Yes |
+| 3 | Quit now during queue write k | Same as 1 | No. Queue writes k+1 and later are not enqueued yet | Yes |
+| 4 | Quit now after `pauseForQuit` resolved (wait notice) | Same as 1, with `cut: false` for runs already ended by the pause | Yes, except writes enqueued during the flush (row 9) | Yes |
+| 5 | Pause and quit, every run ends, the app quits on its own | Tree with `cut: false` for those runs, and the queues | Yes, except row 9 | Yes |
+| 6 | Cancel | No change: nothing was paused | Yes | Yes |
+| 7 | The tree write fails (for example, the disk is full) | Nothing more can be written. The app must not quit as if the pause were saved, and the next quit must try again | No. `pause()` swallows the error, the app quits, and the threads come back unpaused. Their queues sit in files that load as belonging to no saved pause, so they are not shown | `pause()` rejects after sending the requests and trying the queue writes. Pause and quit then shows the error and stays open, with the trees still paused in memory. Every later flush, and so every quit, tries the tree write again |
+| 8 | A queue write fails | Retry at quit; never replace a corrupt queue file (RF2.2) | No retry: the message is only in memory and lost at exit | Logged and retried at every flush. The store still refuses a corrupt file |
+| 9 | A run ends by the pause during setup or during the flush | `cut: false` if its write lands, else `cut: true`. Both are safe: a thread counts as cut off until its pause end is reported | `cut: true` if the `runEnded` write was enqueued after the flush snapshot | The flush waits for every write enqueued before the chain went quiet, within 5 s. Later ones leave `cut: true` |
+| 10 | A thread of a paused tree starts during setup (a start granted just before) | That thread listed `cut: true` | Missed if the `runStarted` write was enqueued after the snapshot | Covered like row 9 |
+| 11 | A thread of an unrelated tree starts during setup | Nothing: neither paused nor waited for, and the quit cuts it off (RF2.1) | Yes | Yes |
+| 12 | Quit now in the first prompt | Nothing new; trees paused earlier are already saved | Yes | Yes |
+| 13 | Normal quit with no running thread | Every paused tree and queue, with in-flight queue writes and a Resume in progress finished | Yes, except a write enqueued during the flush (row 9) | Yes |
+| 14 | A second quit request | Unchanged. `before-quit` holds it in `asking` and `waiting`; during the flush it joins the running flush | Yes | Yes |
+| 15 | `pauseForQuit` rejects after Quit now was pressed | Same as 1, with the tree write tried again at the flush | The app quits without retrying a failed tree write | Retried at the flush (row 7) |
+
+Two gaps besides the reported one (rows 1 to 3): a failed tree write was silent and never retried (row 7, and 15 through it), and a failed queue write was never retried (row 8). Writes enqueued while the flush runs were also missed (rows 9, 10 and 13). The fix closes all three with one shape: every write is in the store's chain the moment it is decided, the flush waits for the whole chain, and failed writes are tried again at the flush.
+
+### Fix
+
+- [x] RF4.1 Pause setup writes go into the store's chain at once, and the quit flush waits for the whole chain.
+  - **Store flush waits until the chain is stable.** In `apps/desktop/electron/thread-pause/pause-store.ts`, replace `flush()` with:
+    ```ts
+    async flush(): Promise<void> {
+      for (;;) {
+        const pending = this.pending;
+        await pending.catch(() => undefined);
+        if (pending === this.pending) return;
+      }
+    }
+    ```
+    Change its comment to "Resolves once no save is queued or running, also ones queued while it waits." The quit flush's existing 5 s bound limits it.
+  - **`pause()` enqueues every write before its first await.** In `apps/desktop/electron/thread-pause/pause-owner.ts`, replace everything from `this.trees.set(...)` to the end of `pause()` with:
+    ```ts
+    this.trees.set(sessionKey(root), tree);
+    // Every request and every write starts before anything is awaited, so a quit flush that
+    // begins during the setup waits for all of them.
+    const asking = Promise.all(running.map((ref) => this.requestPause(ref)));
+    const treeSave = this.saveTreesOrThrow();
+    const queueSaves = this.threadsOf(tree).flatMap((ref) => {
+      const queue = this.host.queueOf(ref);
+      return queue.length > 0 ? [this.saveQueue(ref, queue)] : [];
+    });
+    this.host.changed();
+    await Promise.all([...queueSaves, asking]);
+    try {
+      await treeSave;
+    } catch (error) {
+      throw new Error(`The paused threads could not be saved: ${reason(error)}`);
+    }
+    ```
+    `reason(error)` is `error instanceof Error ? error.message : String(error)`; add it as a module function. `saveTreesOrThrow` and `saveQueue` call the store before their first await, so both writes are in the chain when `pause()` returns its promise. Remove `saveQueues`.
+  - **Failed writes are recorded and tried again.** Add `private treesSaveFailed = false;` and `private readonly queueSaveFailed = new Map<string, ThreadRef>();`.
+    ```ts
+    private async saveTreesOrThrow(): Promise<void> {
+      const saving = this.store.saveTrees(this.serialize());
+      try {
+        await saving;
+        this.treesSaveFailed = false;
+      } catch (error) {
+        this.treesSaveFailed = true;
+        throw error;
+      }
+    }
+    private saveTrees(): Promise<void> {
+      return this.saveTreesOrThrow().catch((error: unknown) => {
+        console.warn("[thread-pause] saving the paused trees failed", error);
+      });
+    }
+    private saveQueue(ref: ThreadRef, messages: readonly QueuedComposerMessage[]): Promise<void> {
+      const key = sessionKey(ref);
+      return this.store.writeQueue(key, messages).then(
+        () => {
+          this.queueSaveFailed.delete(key);
+        },
+        (error: unknown) => {
+          this.queueSaveFailed.set(key, ref);
+          console.warn("[thread-pause] saving a queue failed", error);
+        },
+      );
+    }
+    ```
+    `queueChanged` calls `this.saveQueue(ref, messages)` instead of `store.writeQueue`. Resume's `writeQueue(key, [])` calls stay as they are.
+  - **`flush()` tries failed writes again.** Replace the owner's `flush()` with:
+    ```ts
+    async flush(): Promise<void> {
+      await this.resumeInProgress.catch(() => undefined);
+      if (this.treesSaveFailed) void this.saveTrees();
+      for (const [key, ref] of [...this.queueSaveFailed]) {
+        if (this.treeOf(ref)) void this.saveQueue(ref, this.host.queueOf(ref));
+        else this.queueSaveFailed.delete(key);
+      }
+      await this.store.flush();
+    }
+    ```
+    `flushPersistence` already ends with `await this.threadPauses.flush()`, and main's quit flush already awaits `flushPersistence` within `QUIT_FLUSH_TIMEOUT_MS`. Leave `main.ts`'s flush as it is.
+  - **A failed tree write keeps the app open on Pause and quit.** In `apps/desktop/electron/main.ts` `askToPauseThreads`, in the `catch`, after the `if (quitThreads === "done") return;` line and the log, add `void quittingStore.withError(error);` before `quittingStore.clearQuitWait();`. The app then shows the error and stays open (`quitThreads` goes back to `"idle"` as now), and the trees stay paused in memory. The Pause button already shows a rejected `pauseThread` through its action feedback.
+
+### Regression tests
+
+- [x] RF4.2 E2e, the reviewer's repro with the queue write held, in `apps/desktop/tests/core/thread-pause.spec.ts` test "quit now during the wait leaves the tree paused and cut off".
+  - Replace the helpers `holdPauseSave` and `releasePauseSave` with one patch that can hold both kinds of write. Two separate `fs.open` patches would undo each other when the inner one restores the original.
+    - `holdPauseWrites(rig, kinds: readonly ("tree" | "queue")[])` installs one `fs/promises.open` wrapper in main. A path matching `/thread-pauses\.json\..*\.tmp$/` is a `tree` write; a path matching `/thread-pause-queues[\\/].*\.json\..*\.tmp$/` is a `queue` write. For each kind in `kinds`, it holds the first matching `open` and sets `globalThis.pauseWriteHeld[kind] = true` and `globalThis.resumePauseWrite[kind]`. It puts the original `open` back once every kind in `kinds` has matched once.
+    - `releasePauseWrite(rig, kind)` calls `resumePauseWrite[kind]?.()`.
+    - `pauseWriteHeld(rig, kind)` returns `pauseWriteHeld[kind] === true`.
+    - Use them in "pause and quit waits for the step, and the tree comes back paused with its queue" with `["tree"]`, with no other change to that test.
+  - In "quit now during the wait leaves the tree paused and cut off", while A's reply is held and before the quit, send "before quit 3" in A's composer and expect it queued.
+  - Call `holdPauseWrites(rig, ["tree", "queue"])`, then `askToQuit(rig)` (the prompt answers "Pause and quit"). Poll until the tree write is held. Expect `quit-wait-now` to be visible, start `exited = exitCodeOf(rig)`, note `clicked`, and click it. Then `releasePauseWrite(rig, "tree")`.
+  - Poll until the queue write is held, and assert that the app is still running (`electronApp.evaluate(({ app }) => app.isReady())` is true). Then `releasePauseWrite(rig, "queue")`.
+  - Keep the race of `exited` against 5 s from RF3.1 and the `Date.now() - clicked < 5_000` check.
+  - After the relaunch, A's composer shows "before quit 3" as queued exactly once (`queued-composer-message` rows).
+  - After "Resume", A's requests hold the cut-off note exactly once, then "before quit 3" exactly once.
+  - In the `finally`, release both kinds, ignoring errors. The rest of the test is unchanged.
+  It fails before the fix. The queue write is enqueued only after the tree write ends, and the flush does not wait for it. Either the app exits before the queue write is reached, and the poll fails, or it exits while that write is held. Then the relaunch shows no queued "before quit 3", as in the reviewer's repro `/tmp/thread-pause-review.q2nXfZ/round3/apps/desktop/tests/core/pause-review-quit-before-queue-save.spec.ts`, which saw a saved pause record and no queue file.
+
+- [x] RF4.3 Unit, in `apps/desktop/tests/unit/thread-pause.spec.ts`.
+  - Test "a pausing tree records which runs to continue and how", two new blocks, each with its own dir and owner:
+    1. **The queue write starts with the pause.** R runs with one queued message. Wrap `store.writeQueue` with a spy that records the key and calls the original. Call `pause(R)` without awaiting, and assert at once that the spy recorded R's key. Then await it. It fails before the fix: `writeQueue` is called only after the tree write resolves.
+    2. **A failed tree write rejects the pause and is tried again at the flush.** Wrap `store.saveTrees` so its first call rejects with `new Error("disk full")` and later calls go to the original. `pause(R)` rejects with `/The paused threads could not be saved: disk full/`. `host.requested` holds R and R's queue file exists. After `owner.flush()`, a new `ThreadPauseStore(dir).load()` returns R's tree. It fails before the fix: `pause(R)` resolves, and nothing tries the tree write again.
+  - Test "a saved queue keeps its attachments and is never overwritten when bad", two new blocks:
+    3. **The store's flush waits for writes queued while it waits.** On a fresh store, call `const flushing = store.flush()`, then at once `store.writeQueue(key(R), [m])`. Await `flushing`, then read R's queue file: it holds `m`. It fails before the fix: `flush()` awaits only the chain it saw first, so it resolves before the write reaches the disk, and reading the file fails with ENOENT.
+    4. **A failed queue write is tried again at the flush.** Tree `R -> C`, R runs, and C has the queue `["retry me"]`. Wrap `store.writeQueue` so its first call for C's key rejects with `new Error("disk full")`. `pause(R)` resolves. After `owner.flush()`, C's queue file holds "retry me". It fails before the fix: nothing tries the write again.
+
+- [ ] RF4.4 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each fix that passes, with no rebase or force-push.

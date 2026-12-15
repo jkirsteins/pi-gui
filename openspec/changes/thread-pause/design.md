@@ -200,3 +200,11 @@ The fix plan is in `tasks.md`, section "Review fix round 2" (RF2.1 to RF2.3). No
 ## Review fix round 3
 
 The fix plan is in `tasks.md`, section "Review fix round 3" (RF3.1 and RF3.2). No scenario text or check command changes. Quit (decision 6) changes: main enters `waiting` the moment the user chooses Pause and quit, before the pause save, so Quit now acts from then until the app quits. A Quit now pressed during the save makes main return after the save, and a failed save does not undo it (RF3.1).
+
+## Review fix round 4
+
+The fix plan and an audit of the whole quit path are in `tasks.md`, section "Review fix round 4" (RF4.1 to RF4.4). No scenario text or check command changes. These design decisions change with it:
+
+- Owner (decision 2): `pause()` puts the tree write and every initial queue write into the store's write chain before its first await. It rejects when the tree write fails. Failed tree and queue writes are recorded and tried again on every `flush()`.
+- Saved queues (decision 2a): the store's `flush()` waits until its write chain is stable, also for writes queued while it waits. The quit flush's 5 s bound still limits it.
+- Quit (decision 6): a Quit now pressed at any point of the pause setup gets every write the setup decided, within the 5 s bound. A failed tree write makes Pause and quit show the error and stay open, with the trees still paused in memory.

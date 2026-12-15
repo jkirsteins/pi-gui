@@ -228,9 +228,13 @@ export class ThreadPauseStore {
     });
   }
 
-  /** Resolves once every save started so far has finished. */
+  /** Resolves once no save is queued or running, also ones queued while it waits. */
   async flush(): Promise<void> {
-    await this.pending.catch(() => undefined);
+    for (;;) {
+      const pending = this.pending;
+      await pending.catch(() => undefined);
+      if (pending === this.pending) return;
+    }
   }
 
   private enqueue(work: () => Promise<void>): Promise<void> {
