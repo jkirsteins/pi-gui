@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { SessionExtensionUiStateRecord } from "../../contracts/desktop-state";
 import { PhoneView } from "../../electron/remote/phone-view";
+import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { fakeClock, fakeHost, session, stateOf } from "./phone-fake-host";
 
 const idle = (title: string, id: string, hour: number) =>
@@ -105,5 +106,99 @@ test("every subscribe gets a snapshot and changes are numbered and batched", () 
     ["ws:a", "A"],
     ["ws:b", "B two"],
   ]);
+  view.dispose();
+});
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+const userRow = (text: string) =>
+  ({
+    kind: "message",
+    id: text,
+    role: "user",
+    text,
+    createdAt: "2026-09-21T12:00:00.000Z",
+  }) as unknown as TranscriptMessage;
+
+test("slow, failed and returning transcript reads never leave the phone with a wrong transcript", async () => {
+  const time = fakeClock();
+  const sessions = [idle("A", "a", 13), idle("B", "b", 12)];
+  const fake = fakeHost(stateOf(sessions, { revision: 1 }), time.at);
+  fake.transcripts.set("ws:a", [userRow("a one")]);
+  fake.transcripts.set("ws:b", [userRow("b one")]);
+  let releaseB!: () => void;
+  const heldB = new Promise<void>((resolve) => {
+    releaseB = resolve;
+  });
+  let failA = false;
+  const host = {
+    ...fake.host,
+    getThreadTranscript: async (ref: { workspaceId: string; sessionId: string }) => {
+      const key = `${ref.workspaceId}:${ref.sessionId}`;
+      if (key === "ws:b") await heldB;
+      if (key === "ws:a" && failA) throw new Error("unreadable");
+      return fake.transcripts.get(key);
+    },
+  };
+  const view = new PhoneView(host, time.clock);
+  const last = () => fake.sent[fake.sent.length - 1]!.message;
+  const transcriptThread = (message: Message) =>
+    message.type === "state_snapshot" ? message.content.transcript?.thread : undefined;
+
+  view.receive({ type: "subscribe", content: { thread: "ws:a" } });
+  await flush();
+  expect(fake.sent).toHaveLength(1);
+
+  time.advanceTo(10);
+  fake.setState(stateOf([{ ...sessions[0]!, title: "A renamed" }, sessions[1]!], { revision: 2 }));
+  await flush();
+  time.advanceTo(20);
+  view.receive({ type: "subscribe", content: { thread: "ws:b" } });
+  time.advanceTo(59);
+  await flush();
+  expect(fake.sent).toHaveLength(1);
+  time.advanceTo(60);
+  releaseB();
+  await flush();
+  time.advanceTo(110);
+  await flush();
+  expect(fake.sent).toHaveLength(2);
+  expect(last().type).toBe("state_snapshot");
+  expect(transcriptThread(last())).toBe("ws:b");
+
+  const archivedB = { ...sessions[1]!, archivedAt: "2026-09-21T14:00:00.000Z" };
+  const renamedA = { ...sessions[0]!, title: "A renamed" };
+  fake.setState(stateOf([renamedA, archivedB], { revision: 3 }));
+  await flush();
+  time.advanceTo(170);
+  await flush();
+  fake.transcripts.set("ws:b", [userRow("b changed")]);
+  fake.setState(stateOf([renamedA, sessions[1]!], { revision: 4 }));
+  await flush();
+  time.advanceTo(230);
+  await flush();
+  const returned = last();
+  if (returned.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(returned.content.transcript?.thread).toBe("ws:b");
+  expect(returned.content.transcript?.entries.map((entry) => entry.text)).toEqual(["b changed"]);
+
+  failA = true;
+  const before = fake.sent.length;
+  view.receive({ type: "subscribe", content: { thread: "ws:a" } });
+  await flush();
+  time.advanceTo(290);
+  await flush();
+  expect(fake.sent).toHaveLength(before + 1);
+  const failed = last();
+  if (failed.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(failed.content.threads.length).toBeGreaterThan(0);
+  expect(failed.content.transcript).toBeUndefined();
+
+  failA = false;
+  fake.setState(stateOf([renamedA, sessions[1]!], { revision: 5 }));
+  await flush();
+  time.advanceTo(350);
+  await flush();
+  expect(fake.sent).toHaveLength(before + 2);
+  expect(transcriptThread(last())).toBe("ws:a");
   view.dispose();
 });

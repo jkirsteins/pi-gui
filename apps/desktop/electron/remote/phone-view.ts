@@ -37,10 +37,18 @@ function sameEntry(left: TranscriptEntry, right: TranscriptEntry): boolean {
   return left.kind === right.kind && left.text === right.text && left.streaming === right.streaming;
 }
 
+export const RESEND_SNAPSHOT: unique symbol = Symbol("resend snapshot");
+export type PhoneDiff = PhoneChange | typeof RESEND_SNAPSHOT;
+
 export function diffProjection(
   previous: PhoneProjection,
   next: PhoneProjection,
-): PhoneChange | undefined {
+): PhoneDiff | undefined {
+  // A transcript the phone does not hold (the thread came back, or its read failed before) is
+  // sent whole: a snapshot replaces every entry.
+  if (next.transcript !== undefined && previous.transcript?.thread !== next.transcript.thread) {
+    return RESEND_SNAPSHOT;
+  }
   const change: {
     -readonly [K in keyof PhoneChange]: PhoneChange[K];
   } = {};
@@ -94,7 +102,7 @@ type Clock = Pick<
 
 /** One phone's view of main's state: a snapshot for every subscribe, then numbered changes. */
 export class PhoneView {
-  private readonly scheduler: PushScheduler<PhoneProjection, PhoneChange>;
+  private readonly scheduler: PushScheduler<PhoneProjection, PhoneDiff>;
   private readonly unsubscribers: (() => void)[];
   private subscribed = false;
   private open: SessionRef | undefined;
@@ -106,12 +114,12 @@ export class PhoneView {
     private readonly host: PhoneViewHost,
     clock: Clock = {},
   ) {
-    this.scheduler = new PushScheduler<PhoneProjection, PhoneChange>({
+    this.scheduler = new PushScheduler<PhoneProjection, PhoneDiff>({
       ...clock,
       diff: diffProjection,
       send: (push) =>
         host.send(
-          push.kind === "full"
+          push.kind === "full" || push.delta === RESEND_SNAPSHOT
             ? snapshotMessage(push.seq, push.state)
             : changeMessage(push.seq, push.baseSeq, push.delta, push.state),
         ),
@@ -131,7 +139,7 @@ export class PhoneView {
             ? findSessionByKey(this.host.snapshot(), thread)?.ref
             : undefined;
         this.subscribed = true;
-        this.scheduler.requestFull();
+        this.scheduler.reset();
         this.refresh();
         return;
       }
@@ -187,6 +195,9 @@ export class PhoneView {
           },
         });
       })
-      .catch((error: unknown) => console.error("[phone] transcript failed", error));
+      .catch((error: unknown) => {
+        console.error("[phone] transcript failed", error);
+        if (id === this.refreshId && !this.disposed) this.push(list);
+      });
   }
 }
