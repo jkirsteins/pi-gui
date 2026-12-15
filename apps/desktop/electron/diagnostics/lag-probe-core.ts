@@ -515,7 +515,8 @@ interface IpcRegistrar {
 }
 
 /**
- * Times every IPC handler as `ipc:<channel>`. `handle` listeners are wrapped (a channel has one
+ * Times every IPC handler as `ipc:<channel>`, and Electron's encode of each invoke reply as
+ * `ipc.encode:<channel>`. `handle` listeners are wrapped (a channel has one
  * handler, removed by channel). `on`-style listeners are left alone: Electron dispatches them
  * through the emitter's `emit`, so timing `emit` covers `on`, `once`, `prependListener` and the
  * rest without changing how any listener is added, removed or called.
@@ -523,10 +524,23 @@ interface IpcRegistrar {
 export function wrapIpcRegistrar(registrar: IpcRegistrar, runner: LagSectionRunner): void {
   const handle = registrar.handle.bind(registrar);
   registrar.handle = (channel, listener) =>
-    handle(channel, (...args: unknown[]) =>
-      runner.section(`ipc:${channel}`, () => Reflect.apply(listener, undefined, args) as unknown),
-    );
+    handle(channel, (...args: unknown[]) => {
+      timeReply(args[0], `ipc.encode:${channel}`, runner);
+      return runner.section(
+        `ipc:${channel}`,
+        () => Reflect.apply(listener, undefined, args) as unknown,
+      );
+    });
   timeEmitter(registrar, "ipc:", runner);
+}
+
+/** Times Electron's encode of this invoke's reply, which runs after the handler's promise settles. */
+function timeReply(event: unknown, tag: string, runner: LagSectionRunner): void {
+  const reply = (event as { _replyChannel?: { sendReply?: unknown } } | null)?._replyChannel;
+  const sendReply = reply?.sendReply;
+  if (!reply || typeof sendReply !== "function") return;
+  reply.sendReply = (value: unknown) =>
+    runner.section(tag, () => Reflect.apply(sendReply, reply, [value]) as unknown);
 }
 
 /** Replaces `emitter.emit` so each channel's listeners run as one section named `prefix + channel`. */

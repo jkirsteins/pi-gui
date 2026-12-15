@@ -116,6 +116,131 @@ async function selectSeeded(window: Page): Promise<void> {
 }
 
 test.describe("lag probe in the app", () => {
+  test("invoke reply encoding is timed by channel", async () => {
+    test.setTimeout(120_000);
+    const TAG = "ipc.encode:app:ping";
+    const expectedLast = (n: number) => ({
+      id: `id-${n - 1}`,
+      title: `thread title number ${n - 1}`,
+      tags: ["a", "b", "c"],
+      nested: { at: (n - 1) * 1.5, ok: (n - 1) % 2 === 0, text: "x".repeat(40) },
+    });
+    await withProbe(async ({ window, harness, records }) => {
+      const useItems = async (n: number) => {
+        await harness.electronApp.evaluate(({ ipcMain }, count) => {
+          const workspaces = [];
+          for (let i = 0; i < count; i++)
+            workspaces.push({
+              id: `id-${i}`,
+              title: `thread title number ${i}`,
+              tags: ["a", "b", "c"],
+              nested: { at: i * 1.5, ok: i % 2 === 0, text: "x".repeat(40) },
+            });
+          (globalThis as Record<string, unknown>).__lagProbeTestPayload = { workspaces };
+          ipcMain.removeHandler("app:ping");
+          ipcMain.handle(
+            "app:ping",
+            () => (globalThis as Record<string, unknown>).__lagProbeTestPayload,
+          );
+        }, n);
+      };
+      const pingCount = () =>
+        window.evaluate(async () => {
+          const r = (await (
+            globalThis.window.piApp as unknown as { ping(): Promise<unknown> }
+          ).ping()) as {
+            workspaces: unknown[];
+          };
+          return { count: r.workspaces.length, last: r.workspaces.at(-1) };
+        });
+      const encodeTotalAfter = async (before: number) => {
+        let total = 0;
+        await expect
+          .poll(async () => {
+            const found = summariesOf(await records(), "main")
+              .slice(before)
+              .find((summary) => summary.sections[TAG]);
+            total = found?.sections[TAG]?.total ?? 0;
+            return found !== undefined;
+          })
+          .toBe(true);
+        return total;
+      };
+      const results: number[] = [];
+      for (const n of [50_000, 400_000]) {
+        await useItems(n);
+        const before = summariesOf(await records(), "main").length;
+        const reply = await pingCount();
+        expect(reply.count).toBe(n);
+        expect(reply.last).toEqual(expectedLast(n));
+        results.push(await encodeTotalAfter(before));
+      }
+      const [small, large] = results as [number, number];
+      expect(small).toBeGreaterThan(0);
+      expect(large).toBeGreaterThanOrEqual(3 * small);
+
+      await harness.electronApp.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler("app:ping");
+        ipcMain.handle("app:ping", () => {
+          throw new Error("lag probe test error");
+        });
+      });
+      const beforeError = summariesOf(await records(), "main").length;
+      const message = await window.evaluate(async () => {
+        try {
+          await (globalThis.window.piApp as unknown as { ping(): Promise<unknown> }).ping();
+          return "resolved";
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      });
+      expect(message).toContain("lag probe test error");
+      await expect
+        .poll(async () =>
+          summariesOf(await records(), "main")
+            .slice(beforeError)
+            .some((summary) => (summary.sections[TAG]?.calls ?? 0) >= 1),
+        )
+        .toBe(true);
+      await harness.electronApp.evaluate(() => {
+        (globalThis as Record<string, unknown>).__lagProbeTestPayload = undefined;
+      });
+
+      await expect
+        .poll(async () =>
+          ofType(await records(), "block").some(
+            (block: LagBlockRecord) =>
+              block.process === "main" &&
+              block.sections.some(
+                ([tag, self]) => tag === TAG && self >= 100 && self >= block.delay / 2,
+              ),
+          ),
+        )
+        .toBe(true);
+      const copies = summariesOf(await records(), "main").reduce(
+        (sum, summary) => sum + (summary.sections["state.copy"]?.calls ?? 0),
+        0,
+      );
+      expect(copies).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  test("the reply path is left alone when the probe is off", async () => {
+    await withScene({ PI_GUI_LAG_PROBE: undefined }, async ({ window, harness }) => {
+      await harness.electronApp.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler("app:ping");
+        ipcMain.handle("app:ping", (event) =>
+          String(
+            (event as unknown as { _replyChannel: { sendReply: unknown } })._replyChannel.sendReply,
+          ),
+        );
+      });
+      const reply = await window.evaluate(() =>
+        (globalThis.window.piApp as unknown as { ping(): Promise<unknown> }).ping(),
+      );
+      expect(reply).toBe("function sendReply() { [native code] }");
+    });
+  });
   test("the app records nothing when the probe is off", async () => {
     for (const value of [undefined, "0"]) {
       let userDataDir = "";
