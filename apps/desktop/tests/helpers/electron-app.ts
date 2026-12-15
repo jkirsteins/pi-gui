@@ -968,16 +968,22 @@ export async function seedNamedTextSessionFixture(
 export async function seedLongSessionFixture(
   agentDir: string,
   workspacePath: string,
-  session: { readonly title: string; readonly pairs: number },
+  session: {
+    readonly title: string;
+    readonly pairs: number;
+    /** Writes assistant messages in the shape a model request needs, so the thread can be continued. */
+    readonly replayable?: { readonly provider: string; readonly model: string };
+  },
 ): Promise<{ readonly sessionId: string; readonly title: string }> {
   const { SessionManager } = (await import("@earendil-works/pi-coding-agent")) as {
     SessionManager: {
       create(cwd: string): {
         appendMessage(message: {
           role: "user" | "assistant";
-          content: string;
+          content: string | readonly { type: "text"; text: string }[];
           timestamp: number;
           usage?: object;
+          [field: string]: unknown;
         }): string;
         appendSessionInfo(name: string): string;
         getSessionId(): string;
@@ -995,7 +1001,9 @@ export async function seedLongSessionFixture(
   return withAgentDirEnv(agentDir, async () => {
     const sessionManager = SessionManager.create(workspacePath);
     let timestamp = Date.now();
+    const { replayable } = session;
     for (let index = 0; index < session.pairs; index++) {
+      const answer = `Answer ${index + 1}: part ${index + 1} reads its input, checks it, and writes the result.\n\n- first point of answer ${index + 1}\n- second point of answer ${index + 1}`;
       sessionManager.appendMessage({
         role: "user",
         content: `Question ${index + 1} in ${session.title}: how does part ${index + 1} work?`,
@@ -1003,9 +1011,17 @@ export async function seedLongSessionFixture(
       });
       sessionManager.appendMessage({
         role: "assistant",
-        content: `Answer ${index + 1}: part ${index + 1} reads its input, checks it, and writes the result.\n\n- first point of answer ${index + 1}\n- second point of answer ${index + 1}`,
+        content: replayable ? [{ type: "text" as const, text: answer }] : answer,
         timestamp: (timestamp += 1_000),
         usage,
+        ...(replayable
+          ? {
+              api: "openai-completions",
+              provider: replayable.provider,
+              model: replayable.model,
+              stopReason: "stop",
+            }
+          : {}),
       });
     }
     sessionManager.appendSessionInfo(session.title);
