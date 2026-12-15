@@ -383,7 +383,7 @@ test("a child thread cannot call start_thread", async () => {
     const parent = await s.thread(s.root.id, "Parent 6P");
     await s.call(parent, { prompt: "Say hello." }, "create_child_thread");
     await expect.poll(async () => (await s.state()).childThreadLinks.length).toBe(1);
-    const link = (await s.state()).orchestrationChildren[0]!;
+    const link = (await s.state()).childThreadLinks[0]!;
     const child = { workspaceId: link.childWorkspaceId, sessionId: link.childSessionId };
     const before = (await s.state()).workspaces.length;
     const result = await s.call(child, { title: "Child start 6C", prompt: "Start this." });
