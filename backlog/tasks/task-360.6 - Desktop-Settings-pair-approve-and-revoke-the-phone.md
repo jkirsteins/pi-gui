@@ -1,10 +1,10 @@
 ---
 id: TASK-360.6
 title: 'Desktop Settings: pair, approve and revoke the phone'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:30Z'
-updated_date: '2026-12-15T14:47:26Z'
+updated_date: '2026-12-15T14:47:55Z'
 labels:
   - remote
   - desktop
@@ -46,4 +46,6 @@ Decided by the user on 2026-12-14: a desktop pairs with exactly one phone. A roo
 Decided by the user on 2026-12-15: TASK-360.4 (desktop bridge) adds a minimal Settings "Phone access" row. It has the on/off switch (off by default for new and existing users), one status line (Off / Connecting / Connected to relay / Reconnecting / Stopped unexpectedly) and a stored relay URL setting that defaults to wss://pi-relay.kirsteins.me, with no editing UI. This task grows that row into the full section (pairing QR, confirm/revoke the phone, relay URL editing and errors), so it builds on it rather than building the switch again. Acceptance criterion #1 is mostly delivered by TASK-360.4; this task keeps it covered by its end-to-end tests.
 
 Decided by the user on 2026-12-15 (TASK-360.6): phone handover is keyed to the pairing secret. The new phone's relay id is derived from the one-time pairing secret. While the QR code is open (at most 5 minutes), the desktop tells the relay to admit exactly that id, and the admitted phone replaces the connected one; nobody else can kick the current phone. On Revoke, the desktop tells the relay to drop the phone at once. TASK-360.6 changes the relay, the phone core and the protocol crate as needed, and redeploys the relay through the Cloudflare MCP tools.
+
+OpenSpec change: desktop-phone-pairing. Decided by the user on 2026-12-15: (1) full relay handover keyed to the pairing secret - the new phone's relay id is derived from the one-time secret, the desktop tells the relay to admit exactly that id while the QR is open (max 5 min), the admitted phone replaces the connected one; Revoke also tells the relay to drop the revoked phone. This task may change the relay, crates/pi-remote-core and the protocol crate, and redeploys the hosted relay through the Cloudflare MCP tools. (2) Phone name: optional `name` in the handshake Hello, phone core takes it from the shell; desktop limits length, strips control chars, shows "Unnamed phone" when absent. Do not request the iOS user-assigned-device-name entitlement.
 <!-- SECTION:NOTES:END -->
