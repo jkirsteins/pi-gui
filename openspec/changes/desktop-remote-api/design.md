@@ -350,3 +350,10 @@ Contract changes, for `amend_contract`:
 - Scenario "Every message fits the plaintext limit" gains the short-title fixture for the 100-thread cap.
 - Reworded requirement "Phone commands are checked like window requests" (frames that do not decode, id length), and scenario "Phone commands are checked and an invalid one changes nothing" gains the empty thread, the 128-character id and the 129-character id.
 - Scenario "The desktop uses only the generated protocol types" gains the property-set check.
+
+## Review fix round 2
+
+The reviewer's second pass at `65b08999` closed the 10 findings of round 1 and raised 2 new ones on lines the fixes changed. Both are accepted. The steps are in `tasks.md`, section "Review fix round 2" (R2.1 to R2.3). Neither changes the contract.
+
+- Command ids (finding 1): the requirement says a command whose id has 1 to 128 characters gets one result, and an id of one space has 1 character. The id is the phone's opaque token: main only echoes it. So the code changes, not the contract. An id counts as missing only when it is the empty string, and `expectPhoneCommand` keeps the id as sent, without trimming. Clarifying the spec to reject whitespace-only ids would add a rule nobody needs, so it was not chosen.
+- Quoted keys (finding 2): the guard compared the spelling of each key. `"seq"`, `'seq'` and `seq` name the same property, so the guard now reads the key's value (`name.text`) for identifier, string, number and template keys. The review bar already speaks of property names, so it stays as it is.
