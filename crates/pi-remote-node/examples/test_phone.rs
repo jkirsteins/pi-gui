@@ -1,7 +1,7 @@
 //! A test phone for the desktop bridge. It pairs or reconnects through a relay over plain `ws://`,
 //! sends `subscribe` and waits for an encrypted `state_snapshot`.
 //!
-//! test_phone --payload <PIR:...> --key <64 hex chars> --phone-id <22 chars> [--pair] [--timeout-ms <ms>]
+//! test_phone --payload <PIR:...> --key <64 hex chars> --phone-id <22 chars> [--pair] [--timeout-ms <ms>] [--hold-ms <ms>]
 
 use pi_remote_protocol::{
     Initiator, Message, PairingPayload, SUPPORTED_VERSIONS, Session, StaticKeypair, initiate,
@@ -49,6 +49,7 @@ fn main() {
     let mut phone_id = None;
     let mut pair = false;
     let mut timeout_ms = 30_000u64;
+    let mut hold_ms = 0u64;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = || {
@@ -64,6 +65,11 @@ fn main() {
                 timeout_ms = value()
                     .parse()
                     .unwrap_or_else(|_| fail("--timeout-ms must be a number"))
+            }
+            "--hold-ms" => {
+                hold_ms = value()
+                    .parse()
+                    .unwrap_or_else(|_| fail("--hold-ms must be a number"))
             }
             other => fail(&format!("unknown argument {other}")),
         }
@@ -162,6 +168,8 @@ fn main() {
                                 "PHONE_OK {}",
                                 serde_json::to_string(&snapshot).expect("a message serializes")
                             );
+                            std::io::Write::flush(&mut std::io::stdout()).ok();
+                            hold_open(&mut socket, hold_ms);
                             return;
                         }
                         Ok(_) => {}
@@ -173,6 +181,23 @@ fn main() {
             },
             Frame::Close(frame) => fail(&format!("relay closed the socket: {frame:?}")),
             _ => {}
+        }
+    }
+}
+
+/// Keeps the socket open, pinging, so a test can look at the desktop meanwhile.
+fn hold_open(socket: &mut tungstenite::WebSocket<MaybeTlsStream<TcpStream>>, hold_ms: u64) {
+    let end = Instant::now() + Duration::from_millis(hold_ms);
+    let mut next_ping = Instant::now();
+    while Instant::now() < end {
+        if Instant::now() >= next_ping {
+            if socket.send(Frame::text("ping")).is_err() {
+                return;
+            }
+            next_ping = Instant::now() + Duration::from_secs(2);
+        }
+        if matches!(socket.read(), Err(e) if !matches!(e, WsError::Io(_))) {
+            return;
         }
     }
 }
