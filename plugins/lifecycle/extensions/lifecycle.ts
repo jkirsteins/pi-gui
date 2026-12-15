@@ -1027,32 +1027,37 @@ function lifecycle(
     signal?: AbortSignal,
   ): Promise<Verdict> {
     const target = resolveRole("gate", roleTable);
-    return runGateCheck(kind, files, async (question, callSignal) => {
-      const model = ctx.modelRegistry.find(target.provider, target.modelId);
-      if (!model) throw new Error(`model ${target.provider}/${target.modelId} is not available`);
-      const response = await ctx.modelRegistry.complete(
-        model,
-        {
-          messages: [
-            {
-              role: "user" as const,
-              content: [{ type: "text" as const, text: question }],
-              timestamp: Date.now(),
-            },
-          ],
-        },
-        {
-          reasoningEffort: target.effort,
-          cacheRetention: "none",
-          sessionId: randomUUID(),
-          signal: callSignal,
-        } as never,
-      );
-      return response.content
-        .filter((c): c is { type: "text"; text: string } => c.type === "text")
-        .map((c) => c.text)
-        .join("\n");
-    }, { signal });
+    return runGateCheck(
+      kind,
+      files,
+      async (question, callSignal) => {
+        const model = ctx.modelRegistry.find(target.provider, target.modelId);
+        if (!model) throw new Error(`model ${target.provider}/${target.modelId} is not available`);
+        const response = await ctx.modelRegistry.complete(
+          model,
+          {
+            messages: [
+              {
+                role: "user" as const,
+                content: [{ type: "text" as const, text: question }],
+                timestamp: Date.now(),
+              },
+            ],
+          },
+          {
+            reasoningEffort: target.effort,
+            cacheRetention: "none",
+            sessionId: randomUUID(),
+            signal: callSignal,
+          } as never,
+        );
+        return response.content
+          .filter((c): c is { type: "text"; text: string } => c.type === "text")
+          .map((c) => c.text)
+          .join("\n");
+      },
+      { signal },
+    );
   }
 
   /** The script part of the gate into `stage`. Returns undefined when that step has no gate. */

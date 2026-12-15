@@ -77,15 +77,8 @@ test("set_stage and check_gate report each gate step as it starts", async () => 
 
   publish(h.root);
   const pr: string[] = [];
-  assert.match(
-    await h.call("set_stage", { stage: "pr" }, undefined, texts(pr)),
-    /Stage is now pr/,
-  );
-  assert.deepEqual(pr, [
-    "Check 1 of 2: true",
-    "Check 2 of 2: echo two",
-    "Independent scope check",
-  ]);
+  assert.match(await h.call("set_stage", { stage: "pr" }, undefined, texts(pr)), /Stage is now pr/);
+  assert.deepEqual(pr, ["Check 1 of 2: true", "Check 2 of 2: echo two", "Independent scope check"]);
 });
 
 test("stop ends a gate run, keeps the stage and leaves no process", async () => {

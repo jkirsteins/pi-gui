@@ -419,6 +419,14 @@
   overflow-wrap: anywhere;
 }
 
+.timeline-tool__detail--progress {
+  color: var(--muted-strong);
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .timeline-tool__diff-stats {
   font-family: var(--font-mono);
   font-size: 12px;
