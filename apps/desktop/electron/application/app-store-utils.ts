@@ -422,6 +422,7 @@ export function toSessionQueuedMessages(
         }
       : {}),
     ...(message.threadMessage ? { threadMessage: message.threadMessage } : {}),
+    ...(message.literal ? { literal: true } : {}),
     createdAt: message.createdAt,
     updatedAt: message.updatedAt,
   }));
@@ -448,6 +449,7 @@ export function mergeQueuedComposerMessages(
         message.id,
       ),
       ...(message.threadMessage ? { threadMessage: message.threadMessage } : {}),
+      ...(message.literal ? { literal: true } : {}),
       createdAt: message.createdAt,
       updatedAt: message.updatedAt,
     };

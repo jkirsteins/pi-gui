@@ -381,3 +381,83 @@ await test("stopping a second bang command is not undone by the first one finish
   const items = await app.shellItems();
   assert.equal(items.find((item) => item.command === "sleep 30")?.cancelled, true);
 });
+
+await test("a literal message reaches the model as text and runs no command", async (t) => {
+  let pinged = false;
+  const app = await setUp(t, [
+    (pi) => {
+      pi.registerCommand("ping", {
+        description: "Ping",
+        handler: async () => {
+          pinged = true;
+        },
+      });
+    },
+  ]);
+
+  await app.driver.sendUserMessage(app.ref, { text: "!echo card-ran", literal: true });
+  await app.waitForRuns(1);
+  await app.driver.sendUserMessage(app.ref, { text: "/ping now", literal: true });
+  await app.waitForRuns(2);
+
+  assert.equal((await app.shellItems()).length, 0, "no shell command ran");
+  assert.equal(pinged, false, "no extension command ran");
+  assert.equal(modelRequests.length, 2);
+  assert.match(modelRequests[0] ?? "", /!echo card-ran/);
+  assert.match(modelRequests[1] ?? "", /\/ping now/);
+});
+
+await test("a literal steer while streaming reaches the turn as text", async (t) => {
+  const app = await setUp(t);
+  let openModel!: () => void;
+  modelGate = new Promise<void>((resolve) => {
+    openModel = resolve;
+  });
+  t.after(() => {
+    modelGate = undefined;
+  });
+  const sent = app.driver.sendUserMessage(app.ref, { text: "start" });
+  while (!app.runtime().session.isStreaming) await new Promise((resolve) => setTimeout(resolve, 5));
+
+  const now = new Date().toISOString();
+  await app.driver.replaceQueuedMessages(app.ref, [
+    { id: "card", mode: "steer", text: "!keep it", literal: true, createdAt: now, updatedAt: now },
+  ]);
+
+  modelGate = undefined;
+  openModel();
+  await sent;
+  await app.waitForRuns(1);
+
+  assert.equal((await app.shellItems()).length, 0, "no shell command ran");
+  assert.ok(
+    modelRequests.slice(1).some((request) => request.includes("!keep it")),
+    "a later model request holds the text",
+  );
+});
+
+await test("a literal queued just after the run goes idle is still sent", async (t) => {
+  const app = await setUp(t);
+  await app.driver.sendUserMessage(app.ref, { text: "start" });
+  await app.waitForRuns(1);
+  await app.whenListenersIdle();
+  assert.equal(app.runtime().session.isStreaming, false);
+  const now = new Date().toISOString();
+  await app.driver.replaceQueuedMessages(
+    app.ref,
+    [
+      {
+        id: "card",
+        mode: "steer",
+        text: "card note",
+        literal: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    { restoresArchived: true },
+  );
+  await app.waitForRuns(2);
+  assert.equal(modelRequests.length, 2, JSON.stringify(modelRequests));
+  assert.match(modelRequests[1]!, /card note/);
+});

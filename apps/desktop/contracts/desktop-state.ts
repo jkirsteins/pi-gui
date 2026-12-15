@@ -143,6 +143,8 @@ export interface QueuedComposerMessage {
   readonly attachments: readonly ComposerAttachment[];
   /** Set when another thread sent this message; the queue shows it as a thread message. */
   readonly threadMessage?: ThreadMessageDetails;
+  /** The user's own card text: never a shell command or an extension command. */
+  readonly literal?: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

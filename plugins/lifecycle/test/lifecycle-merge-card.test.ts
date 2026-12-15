@@ -14,7 +14,7 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
-import { writeState, type TaskState } from "../src/state.ts";
+import { readState, writeState, type TaskState } from "../src/state.ts";
 
 const TITLE = "PR #21 is ready. Merge it?";
 
@@ -24,7 +24,9 @@ interface SelectCall {
   title: string;
   options: string[];
   signal: AbortSignal | undefined;
-  answer: (choice: string | undefined) => void;
+  onNote: ((note: string) => void) | undefined;
+  /** Like the host: the note reaches `onNote` before `select` returns the choice. */
+  answer: (choice: string | undefined, note?: string) => void;
 }
 
 interface Sent {
@@ -123,9 +125,22 @@ async function setUp(
     hasUI,
     sessionManager: { getEntries: () => entries, getSessionId: () => "s" },
     ui: {
-      select: (title: string, opts: string[], dialog?: { signal?: AbortSignal }) =>
+      select: (
+        title: string,
+        opts: string[],
+        dialog?: { signal?: AbortSignal; onNote?: (note: string) => void },
+      ) =>
         new Promise<string | undefined>((resolve) => {
-          selects.push({ title, options: opts, signal: dialog?.signal, answer: resolve });
+          selects.push({
+            title,
+            options: opts,
+            signal: dialog?.signal,
+            onNote: dialog?.onNote,
+            answer: (choice, note) => {
+              if (note) dialog?.onNote?.(note);
+              resolve(choice);
+            },
+          });
         }),
       setStatus: () => {},
     },
@@ -151,7 +166,7 @@ async function setUp(
     lifecycle(fakePi as never);
     await fire("session_start");
   };
-  return { fire, selects, sent, restore, ghCalls, emit, reopen };
+  return { fire, selects, sent, restore, ghCalls, emit, reopen, wt };
 }
 
 test("a ready monitor lead is offered the merge card without waiting for the answer", async () => {
@@ -161,7 +176,8 @@ test("a ready monitor lead is offered the merge card without waiting for the ans
     await t.fire("agent_settled");
     assert.equal(t.selects.length, 1);
     assert.equal(t.selects[0]?.title.split("\n")[0], TITLE);
-    assert.deepEqual(t.selects[0]?.options, ["Merge", "Not yet"]);
+    assert.deepEqual(t.selects[0]?.options, ["Merge and archive", "Merge, keep open", "Not yet"]);
+    assert.equal(typeof t.selects[0]?.onNote, "function");
     assert.equal(t.sent.length, 0);
   } finally {
     t.restore();
@@ -186,30 +202,52 @@ test("no merge card when the pull request is not ready, outside monitor, for a w
   }
 });
 
-test("merge sends a displayed merge-approved message that starts a turn, not yet and closing send nothing", async () => {
+test("the merge options record the approval, not yet removes it, and a note reaches the lead", async () => {
   const t = await setUp();
   try {
     await t.fire("agent_settled");
-    t.selects[0]?.answer("Merge");
+    t.selects[0]?.answer("Merge and archive");
     await tick();
     assert.equal(t.sent.length, 1);
-    const [only] = t.sent;
-    assert.equal(only?.message.customType, "merge-approved");
-    assert.equal(only?.message.display, true);
-    assert.match(String(only?.message.content), /PR #21/);
-    assert.equal(only?.options?.triggerTurn, true);
+    const [first] = t.sent;
+    assert.equal(first?.message.customType, "merge-approved");
+    assert.equal(first?.message.display, true);
+    assert.match(String(first?.message.content), /PR #21/);
+    assert.equal(first?.options?.triggerTurn, true);
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
 
     await t.fire("agent_settled");
     assert.equal(t.selects.length, 2);
-    t.selects[1]?.answer("Not yet");
+    t.selects[1]?.answer("Merge, keep open", "bump the version");
     await tick();
+    assert.equal(t.sent.length, 2);
+    assert.equal(t.sent[1]?.message.customType, "merge-approved");
+    assert.match(String(t.sent[1]?.message.content), /The user added: bump the version$/);
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false });
 
     await t.fire("agent_settled");
     assert.equal(t.selects.length, 3);
-    t.selects[2]?.answer(undefined);
+    t.selects[2]?.answer("Not yet");
     await tick();
+    assert.equal(t.sent.length, 2);
+    assert.equal(readState(t.wt)?.mergeApproval, undefined);
 
-    assert.equal(t.sent.length, 1);
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 4);
+    t.selects[3]?.answer("Not yet", "wait for QA");
+    await tick();
+    assert.equal(t.sent.length, 3);
+    const noted = t.sent[2];
+    assert.equal(noted?.message.display, true);
+    assert.equal(noted?.options?.triggerTurn, true);
+    assert.match(String(noted?.message.content), /Not yet/);
+    assert.match(String(noted?.message.content), /wait for QA/);
+
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 5);
+    t.selects[4]?.answer(undefined);
+    await tick();
+    assert.equal(t.sent.length, 3);
   } finally {
     t.restore();
   }
