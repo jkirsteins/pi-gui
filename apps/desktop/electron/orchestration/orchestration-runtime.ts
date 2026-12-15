@@ -51,7 +51,6 @@ export interface StartThreadToolDetails {
   readonly workspaceId?: string;
   readonly sessionId?: string;
   readonly environment?: "worktree" | "local";
-  readonly deliveryStatus?: "queued" | "sent" | "waiting";
   readonly error?: string;
 }
 

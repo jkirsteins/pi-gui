@@ -30,6 +30,7 @@ import type {
   TimelineToolCall,
   TranscriptMessage,
 } from "../../contracts/desktop-state";
+import { canonicalPath, primaryCheckout } from "../platform/worktrees/worktree-manager";
 import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import { latestSessionActivityAt, previewFromTranscript } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
@@ -138,7 +139,11 @@ interface OrchestrationOwnerHost {
     readonly environment: "worktree" | "local";
     readonly title: string;
     readonly kind?: "plan";
-  }): Promise<{ readonly ref: SessionRef }>;
+    readonly startedBy: string;
+    readonly startPoint?: string;
+  }): Promise<{ readonly ref: SessionRef; readonly promptDelivered: () => void }>;
+  /** Test mode: resolves when held start_thread prompts may be delivered. */
+  startThreadPromptGate(): Promise<void>;
   isBuiltinExtensionEnabled(name: string): boolean;
   getQueuedComposerMessages(
     sessionRef: SessionRef,
@@ -173,6 +178,7 @@ interface OrchestrationOwnerHost {
       readonly rollbackOnError: true;
       readonly deliverAs?: "steer" | "followUp";
       readonly threadMessage?: ThreadMessageDetails;
+      readonly startedBy?: "user";
       readonly onHeld?: () => void;
     },
   ): Promise<string | undefined>;
@@ -1015,12 +1021,28 @@ async function startThreadToolResult(
   const project = projectOf(store.orchestrationState().workspaces, callerRef.workspaceId);
   if (!project) return fail("Unknown project for this thread.");
   const environment = project.isGitRepository ? "worktree" : "local";
-  let started: { readonly ref: SessionRef };
+  let rootWorkspaceId = project.id;
+  let startPoint: string | undefined;
+  let started: { readonly ref: SessionRef; readonly promptDelivered: () => void };
   try {
+    if (environment === "worktree") {
+      // The caller may run in a linked worktree that the app lists as its own folder.
+      const primary = await primaryCheckout(project.path);
+      startPoint = primary.head;
+      for (const workspace of store.orchestrationState().workspaces) {
+        if (workspace.rootWorkspaceId) continue;
+        if ((await canonicalPath(workspace.path)) === primary.path) {
+          rootWorkspaceId = workspace.id;
+          break;
+        }
+      }
+    }
     started = await store.startThread({
-      rootWorkspaceId: project.id,
+      rootWorkspaceId,
       environment,
       title: input.title,
+      startedBy: sessionKey(callerRef),
+      ...(startPoint ? { startPoint } : {}),
       ...(input.kind === "plan" ? { kind: "plan" as const } : {}),
     });
   } catch (error) {
@@ -1028,10 +1050,19 @@ async function startThreadToolResult(
   }
   const threadId = sessionKey(started.ref);
   const ids = { threadId, workspaceId: started.ref.workspaceId, sessionId: started.ref.sessionId };
-  const sent = await sendMessageToThreadToolResult(store, callerRef, {
-    threadId,
-    message: input.prompt,
-  });
+  let sent: AgentToolResult<SendMessageToThreadToolDetails>;
+  try {
+    await store.startThreadPromptGate();
+    // Like a user's start, the prompt skips the turn gate, so it is always first.
+    sent = await sendMessageToThreadToolResult(
+      store,
+      callerRef,
+      { threadId, message: input.prompt },
+      { startedBy: "user" },
+    );
+  } finally {
+    started.promptDelivered();
+  }
   if (sent.details?.error) {
     return fail(
       `The thread ${threadId} started, but its prompt was not delivered: ${sent.details.error}`,
@@ -1044,7 +1075,6 @@ async function startThreadToolResult(
     prompt: input.prompt,
     ...ids,
     environment,
-    ...(sent.details?.status ? { deliveryStatus: sent.details.status } : {}),
   };
   return {
     content: [
@@ -1061,6 +1091,7 @@ async function sendMessageToThreadToolResult(
   store: OrchestrationOwnerHost,
   parentRef: SessionRef,
   input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
+  options: { readonly startedBy?: "user" } = {},
 ): Promise<AgentToolResult<SendMessageToThreadToolDetails>> {
   const target = resolveThreadTarget(store, parentRef, input.threadId);
   if (typeof target === "string") {
@@ -1124,6 +1155,7 @@ async function sendMessageToThreadToolResult(
       deliverAs,
       threadMessage,
       onHeld,
+      ...(options.startedBy ? { startedBy: options.startedBy } : {}),
     });
   let waiting = false;
   try {

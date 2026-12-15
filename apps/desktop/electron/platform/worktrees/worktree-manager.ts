@@ -629,7 +629,26 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-async function canonicalPath(pathValue: string): Promise<string> {
+/** The primary checkout of the repository that holds `path`, and its HEAD commit. */
+export async function primaryCheckout(
+  path: string,
+): Promise<{ readonly path: string; readonly head: string }> {
+  const output = await runGit(["-C", path, "worktree", "list", "--porcelain"]);
+  const block = output.split(/\r?\n\r?\n/)[0] ?? "";
+  const lines = block.split(/\r?\n/);
+  const root = lines
+    .find((line) => line.startsWith("worktree "))
+    ?.slice("worktree ".length)
+    .trim();
+  const head = lines
+    .find((line) => line.startsWith("HEAD "))
+    ?.slice("HEAD ".length)
+    .trim();
+  if (!root || !head) throw new Error(`Cannot read the primary checkout of ${path}.`);
+  return { path: await canonicalPath(root), head };
+}
+
+export async function canonicalPath(pathValue: string): Promise<string> {
   const resolved = resolve(pathValue);
   try {
     return await realpath(resolved);

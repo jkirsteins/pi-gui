@@ -1,6 +1,10 @@
 import type { ExtensionFlagValues, SessionRef } from "@pi-gui/session-driver";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
-import { TASK_KIND_FLAG, WORKFLOW_LEAD_FLAG } from "../../contracts/extension-flags";
+import {
+  STARTED_BY_FLAG,
+  TASK_KIND_FLAG,
+  WORKFLOW_LEAD_FLAG,
+} from "../../contracts/extension-flags";
 
 export const PARENT_SESSION_FLAG = "pi-gui-parent-session";
 export const LIFECYCLE_BUILTIN = "pi-gui-lifecycle";
@@ -30,6 +34,14 @@ export function taskKindFlag(
   isBuiltinEnabled: (name: string) => boolean,
 ): ExtensionFlagValues | undefined {
   return isBuiltinEnabled(LIFECYCLE_BUILTIN) ? { [TASK_KIND_FLAG]: "plan" } : undefined;
+}
+
+/** The flag that lets the lifecycle take the lead from the first thread message. Only the lifecycle built-in reads it. */
+export function startedByFlag(
+  callerThreadId: string,
+  isBuiltinEnabled: (name: string) => boolean,
+): ExtensionFlagValues | undefined {
+  return isBuiltinEnabled(LIFECYCLE_BUILTIN) ? { [STARTED_BY_FLAG]: callerThreadId } : undefined;
 }
 
 export function withoutWorkflowLeadFlag(

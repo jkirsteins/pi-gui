@@ -213,6 +213,7 @@ import {
 } from "../conversation/app-store-composer";
 import {
   flagsForOpening,
+  startedByFlag,
   taskKindFlag,
   workflowLeadFlag,
 } from "../orchestration/child-parent-flag";
@@ -693,6 +694,7 @@ export class DesktopAppStore {
         if (held) onHeld?.();
         return ready;
       },
+      startingPrompt: (sessionRef) => this.startingPrompts.get(sessionKey(sessionRef)),
       releaseTurn: (sessionRef) => this.turnGate.release(sessionKey(sessionRef)),
       noteQueuedTurn: (messageId, starter) => this.turnGate.noteQueued(messageId, starter),
       describeSession: (sessionRef) => {
@@ -874,18 +876,39 @@ export class DesktopAppStore {
       subscribeToSessionEvents: (listener) => this.subscribeToSessionEvents(listener),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
-      startThread: (input) => {
-        const appFlags =
-          input.kind === "plan"
-            ? taskKindFlag((name) => !this.disabledBuiltinExtensions.has(name))
-            : undefined;
-        return this.workspaceOwner.startWorktreeThread({
-          rootWorkspaceId: input.rootWorkspaceId,
-          environment: input.environment,
-          title: input.title,
-          ...(appFlags ? { appFlags } : {}),
-        });
+      startThread: async (input) => {
+        const enabled = (name: string) => !this.disabledBuiltinExtensions.has(name);
+        const flags = {
+          ...startedByFlag(input.startedBy, enabled),
+          ...(input.kind === "plan" ? taskKindFlag(enabled) : undefined),
+        };
+        let done!: () => void;
+        const held = new Promise<void>((resolve) => (done = resolve));
+        let key: string | undefined;
+        const promptDelivered = () => {
+          done();
+          if (key !== undefined && this.startingPrompts.get(key) === held)
+            this.startingPrompts.delete(key);
+        };
+        try {
+          const started = await this.workspaceOwner.startWorktreeThread({
+            rootWorkspaceId: input.rootWorkspaceId,
+            environment: input.environment,
+            title: input.title,
+            ...(input.startPoint ? { startPoint: input.startPoint } : {}),
+            ...(Object.keys(flags).length > 0 ? { appFlags: flags } : {}),
+            onCreated: (ref) => {
+              key = sessionKey(ref);
+              this.startingPrompts.set(key, held);
+            },
+          });
+          return { ref: started.ref, promptDelivered };
+        } catch (error) {
+          promptDelivered();
+          throw error;
+        }
       },
+      startThreadPromptGate: () => this.startThreadPromptHold?.promise ?? Promise.resolve(),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
       seedSession: (snapshot) => {
@@ -5655,6 +5678,9 @@ export class DesktopAppStore {
   private readonly sessionEventsReceived = new Map<string, number>();
   /** Test mode: handling of every session event waits for this. */
   private sessionEventHold: Promise<void> = Promise.resolve();
+  private readonly startingPrompts = new Map<string, Promise<void>>();
+  private startThreadPromptHold:
+    { readonly promise: Promise<void>; readonly release: () => void } | undefined;
 
   /** Test mode: how many events reached the store's listener for a thread. */
   /** Test hook: resolves when every completion notice delivery that has begun is over. */
@@ -5677,6 +5703,18 @@ export class DesktopAppStore {
 
   pendingAutoTitleCountForTest(): number {
     return this.sessionState.pendingAutoTitleBySession.size;
+  }
+
+  /** Test mode: holds the prompts of threads that start_thread starts until they are released. */
+  holdStartThreadPromptsForTest(): void {
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => (release = resolve));
+    this.startThreadPromptHold = { promise, release };
+  }
+
+  releaseStartThreadPromptsForTest(): void {
+    this.startThreadPromptHold?.release();
+    this.startThreadPromptHold = undefined;
   }
 
   /** Test mode: holds handling of session events until the returned function is called. */

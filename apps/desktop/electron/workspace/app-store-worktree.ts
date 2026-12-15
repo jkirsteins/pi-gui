@@ -194,7 +194,7 @@ async function createThreadSession(
   // Only a start that chose flags (New thread) replaces the workspace's defaults.
   store.recordExtensionFlags(
     session.ref,
-    extensionFlags.applied,
+    { ...extensionFlags.applied, ...input.appFlags },
     input.extensionFlags === undefined
       ? undefined
       : { workspaceId: input.rootWorkspaceId, chosen: extensionFlags.chosen },
@@ -211,6 +211,8 @@ export async function startWorktreeThread(
     readonly environment?: "worktree" | "local";
     readonly startPoint?: string;
     readonly appFlags?: ExtensionFlagValues;
+    /** Called as soon as the session exists, before the state is published. */
+    readonly onCreated?: (ref: SessionRef) => void;
   },
 ): Promise<{ readonly ref: SessionRef; readonly path: string }> {
   await store.initialize();
@@ -225,6 +227,7 @@ export async function startWorktreeThread(
     sessionTitle: input.title,
     ...(input.appFlags ? { appFlags: input.appFlags } : {}),
   });
+  input.onCreated?.(session.ref);
   await store.refreshState({ refreshWorktrees: environment === "worktree" });
   return { ref: session.ref, path: targetWorkspace.path };
 }

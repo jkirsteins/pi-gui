@@ -154,6 +154,8 @@ interface ConversationOwnerHost {
   ): Promise<void>;
   /** A granted start that did not start a turn. */
   releaseTurn(sessionRef: SessionRef): void;
+  /** Set while a thread that start_thread started waits for its prompt; the user's sends wait for it. */
+  startingPrompt(sessionRef: SessionRef): Promise<void> | undefined;
   /** Tells the gate who queued a message, for when the driver asks about it. */
   noteQueuedTurn(messageId: string, starter: "user" | "agent" | "schedule"): void;
 }
@@ -238,8 +240,8 @@ export interface ConversationOwner {
       readonly alwaysQueue?: boolean;
       /** Set when another thread sent the text; it is then delivered as a thread message. */
       readonly threadMessage?: ThreadMessageDetails;
-      /** Who starts the turn; a scheduled run is held first when the machine is busy. */
-      readonly startedBy?: "agent" | "schedule";
+      /** Who starts the turn; a scheduled run is held first when the machine is busy, and the user's start is never held. */
+      readonly startedBy?: "agent" | "schedule" | "user";
       /** Runs at once when the turn gate holds the start. */
       readonly onHeld?: () => void;
       /** Checked after the thread is ready, right before the message is sent or queued. */
@@ -631,6 +633,7 @@ async function submitComposerToSession(
     }
   }
 
+  if (options.userSubmit === true) await store.startingPrompt(sessionRef);
   const selectedSession = store.sessionFromState(sessionRef);
   // Only the user's own submit brings an archived thread back. The driver refuses the rest too,
   // for an archive that lands after this check.
@@ -934,7 +937,7 @@ async function deliverBackgroundInstruction(
     readonly deliverAs?: "steer" | "followUp";
     readonly alwaysQueue?: boolean;
     readonly threadMessage?: ThreadMessageDetails;
-    readonly startedBy?: "agent" | "schedule";
+    readonly startedBy?: "agent" | "schedule" | "user";
     readonly onHeld?: () => void;
     /** Checked after the thread is ready, right before the message is sent or queued. */
     readonly stillWanted?: () => boolean;
@@ -955,7 +958,7 @@ async function deliverBackgroundInstruction(
   }
   const startedBy = options.startedBy ?? "agent";
   let passedTurnGate = false;
-  if (session.status !== "running" && !options.alwaysQueue) {
+  if (session.status !== "running" && !options.alwaysQueue && startedBy !== "user") {
     await store.passTurnGate(sessionRef, startedBy, options.onHeld);
     passedTurnGate = true;
     session = store.sessionFromState(sessionRef) ?? session;

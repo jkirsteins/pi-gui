@@ -150,6 +150,7 @@ export interface WorkspaceOwner {
     readonly environment?: "worktree" | "local";
     readonly startPoint?: string;
     readonly appFlags?: ExtensionFlagValues;
+    readonly onCreated?: (ref: SessionRef) => void;
   }) => Promise<{ readonly ref: SessionRef; readonly path: string }>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   reconcileWorktrees(): Promise<void>;

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
@@ -16,6 +16,7 @@ import {
   seedAgentDir,
   selectSession,
   waitForTimelineLayout,
+  writeProjectExtension,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -35,6 +36,9 @@ async function setup(
     readonly openspec?: boolean;
     readonly trigger?: StartCall;
     readonly twoModels?: boolean;
+    readonly hold?: Promise<void>;
+    readonly externalWorktree?: boolean;
+    readonly projectExtension?: (userDataDir: string) => string;
   } = {},
 ) {
   const userDataDir = await makeUserDataDir();
@@ -53,10 +57,21 @@ async function setup(
       await git(home, "commit", "-m", "Add OpenSpec");
     }
   }
+  if (options.projectExtension)
+    await writeProjectExtension(home, "recorder.ts", options.projectExtension(userDataDir));
+  const external = options.externalWorktree ? `${home}-external-worktree` : undefined;
+  if (external) {
+    await git(home, "worktree", "add", "-b", "external", external);
+    await writeFile(join(external, "external-only.txt"), "not on the primary checkout\n");
+    await git(external, "add", ".");
+    await git(external, "commit", "-m", "Only in external worktree");
+  }
   const trigger = options.trigger;
   const server = await startScriptedOpenAiServer((request) => {
     if (!request.toolNames.includes("start_thread")) return { text: "Thread title" };
     const last = request.messages[request.messages.length - 1];
+    if (options.hold && last?.content === "Occupy the only slot")
+      return { chunks: ["Holding", " released"], pause: options.hold };
     if (trigger && last?.role === "user" && last.content.includes("TRIGGER"))
       return { tool: "start_thread", args: { ...trigger } };
     return { text: "Noted." };
@@ -96,7 +111,7 @@ async function setup(
   );
   const harness = await launchDesktop(userDataDir, {
     agentDir,
-    initialWorkspaces: [home],
+    initialWorkspaces: [home, ...(external ? [external] : [])],
     scrubProviderEnv: true,
     testMode: "background",
   });
@@ -127,6 +142,9 @@ async function setup(
     thread,
     findSession,
     projectName: basename(home),
+    external,
+    userDataDir,
+    agentDir,
     call: (ref: SessionRef, params: Record<string, unknown>, toolName = "start_thread") =>
       runOrchestrationRuntimeTool(harness, { toolName, sessionRef: ref, params }),
     close: async () => {
@@ -236,13 +254,10 @@ test("the started thread runs the prompt under the caller's origin header", asyn
       "Fix the parser crash 7K.",
     );
     await expect
-      .poll(() =>
-        s.server.requests
-          .filter((r) => r.sessionId === found.session.id)
-          .flatMap((r) => r.messages)
-          .some((m) => m.role === "user" && m.content === expected),
-      )
+      .poll(() => s.server.requests.some((r) => r.sessionId === found.session.id))
       .toBe(true);
+    const first = s.server.requests.find((r) => r.sessionId === found.session.id)!;
+    expect(first.messages.find((m) => m.role === "user")?.content).toBe(expected);
     await selectSession(s.window, "Parser crash 7K");
     await expect(s.window.getByTestId("message-project-origin")).toHaveText(
       "From thread Caller 1A",
@@ -379,6 +394,207 @@ test("a child thread cannot call start_thread", async () => {
     expect(s.findSession(after, "Child start 6C")).toBeUndefined();
     expect(after.workspaces.length).toBe(before);
   } finally {
+    await s.close();
+  }
+});
+
+test("the start_thread prompt starts at once when every turn slot is taken", async () => {
+  test.setTimeout(120_000);
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  const s = await setup({ hold });
+  try {
+    await s.window.evaluate(() =>
+      globalThis.window.piApp.setTurnSlotSettings({ capEnabled: true, cap: 1 }),
+    );
+    const caller = await s.thread(s.root.id, "Slot holder");
+    await sendFromComposer(s, "Slot holder", "Occupy the only slot");
+    await expect
+      .poll(() => s.server.requests.some((r) => r.sessionId === caller.sessionId))
+      .toBe(true);
+    const result = await s.call(caller, { title: "Slot skip 8S", prompt: "Tool initial prompt" });
+    expect(result.details?.error).toBeUndefined();
+    expect(result.details?.deliveryStatus).toBeUndefined();
+    const found = s.findSession(await s.state(), "Slot skip 8S")!;
+    const row = s.window.locator("[data-sidebar-indicator]").filter({ hasText: "Slot skip 8S" });
+    const newRequest = () => s.server.requests.find((r) => r.sessionId === found.session.id);
+    const deadline = Date.now() + 30_000;
+    while (!newRequest() && Date.now() < deadline) {
+      if ((await row.count()) > 0)
+        expect(await row.first().getAttribute("data-sidebar-indicator")).not.toBe("slot");
+      await s.window.waitForTimeout(50);
+    }
+    const expected = formatThreadMessage(
+      {
+        project: s.projectName,
+        threadId: `${caller.workspaceId}:${caller.sessionId}`,
+        title: "Slot holder",
+      },
+      "Tool initial prompt",
+    );
+    expect(newRequest()?.messages.find((m) => m.role === "user")?.content).toBe(expected);
+    await expect(row.first()).not.toHaveAttribute("data-sidebar-indicator", "slot");
+    await sendFromComposer(s, "Slot skip 8S", "User's later message");
+    await expect
+      .poll(() =>
+        s.server.requests.some(
+          (r) =>
+            r.sessionId === found.session.id &&
+            r.messages.some((m) => m.role === "user" && m.content.includes("User's later message")),
+        ),
+      )
+      .toBe(true);
+    expect(newRequest()!.messages.some((m) => m.content.includes("User's later message"))).toBe(
+      false,
+    );
+  } finally {
+    release();
+    await s.close();
+  }
+});
+
+test("a user message sent before the start_thread prompt is delivered comes after it", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    const caller = await s.thread(s.root.id, "Early caller");
+    await s.harness.electronApp.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __PI_APP_TEST_HOOKS: { holdStartThreadPrompts(): void };
+        }
+      ).__PI_APP_TEST_HOOKS.holdStartThreadPrompts(),
+    );
+    const pending = s.call(caller, { title: "Early send 6E", prompt: "Tool initial prompt" });
+    await expect
+      .poll(async () => s.findSession(await s.state(), "Early send 6E") !== undefined)
+      .toBe(true);
+    const found = s.findSession(await s.state(), "Early send 6E")!;
+    await selectSession(s.window, "Early send 6E");
+    await waitForTimelineLayout(s.window);
+    await s.window.getByTestId("composer").click();
+    await s.window.keyboard.type("User's early message");
+    await s.window.keyboard.press("Enter");
+    await expect(s.window.getByTestId("composer")).toHaveText("");
+    await s.harness.electronApp.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __PI_APP_TEST_HOOKS: { releaseStartThreadPrompts(): void };
+        }
+      ).__PI_APP_TEST_HOOKS.releaseStartThreadPrompts(),
+    );
+    const result = await pending;
+    expect(result.details?.error).toBeUndefined();
+    await expect
+      .poll(() =>
+        s.server.requests.some(
+          (r) =>
+            r.sessionId === found.session.id &&
+            r.messages.some((m) => m.content.includes("User's early message")),
+        ),
+      )
+      .toBe(true);
+    const expected = formatThreadMessage(
+      {
+        project: s.projectName,
+        threadId: `${caller.workspaceId}:${caller.sessionId}`,
+        title: "Early caller",
+      },
+      "Tool initial prompt",
+    );
+    const requests = s.server.requests.filter((r) => r.sessionId === found.session.id);
+    expect(requests[0]!.messages.find((m) => m.role === "user")?.content).toBe(expected);
+    expect(requests[0]!.messages.some((m) => m.content.includes("User's early message"))).toBe(
+      false,
+    );
+  } finally {
+    await s.close();
+  }
+});
+
+test("start_thread from a linked worktree the user opened as a folder starts from the primary checkout", async () => {
+  test.setTimeout(120_000);
+  const s = await setup({ externalWorktree: true });
+  try {
+    const linked = (await s.state()).workspaces.find((w) => w.path === s.external)!;
+    const caller = await s.thread(linked.id, "Caller in external worktree");
+    const result = await s.call(caller, { title: "Independent task", prompt: "Check the parser" });
+    expect(result.details?.error).toBeUndefined();
+    const found = s.findSession(await s.state(), "Independent task")!;
+    const primaryHead = await git(s.home, "rev-parse", "HEAD");
+    expect(await git(found.workspace.path, "rev-parse", "HEAD")).toBe(primaryHead);
+    expect(found.workspace.rootWorkspaceId).toBe(s.root.id);
+  } finally {
+    await s.close();
+  }
+});
+
+const flagRecorder = (logPath: string) => String.raw`
+import { appendFileSync } from "node:fs";
+export default function recorder(pi) {
+  pi.registerFlag("pi-gui-task-kind", { type: "string", description: "Task kind" });
+  pi.registerFlag("pi-gui-started-by", { type: "string", description: "Starter" });
+  pi.on("agent_start", async (_e, ctx) => {
+    const kind = pi.getFlag("pi-gui-task-kind");
+    const startedBy = pi.getFlag("pi-gui-started-by");
+    appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({
+      session: ctx.sessionManager.getSessionId(),
+      kind: typeof kind === "string" ? kind : null,
+      startedBy: typeof startedBy === "string" ? startedBy : null,
+    }) + "\n");
+  });
+}
+`;
+
+test("a thread that start_thread started keeps its app flags after a restart", async () => {
+  test.setTimeout(240_000);
+  let logPath = "";
+  const s = await setup({
+    kind: "plain",
+    projectExtension: (userDataDir) => flagRecorder((logPath = join(userDataDir, "flags.log"))),
+  });
+  let relaunched: Awaited<ReturnType<typeof launchDesktop>> | undefined;
+  try {
+    const records = async () =>
+      (await readFile(logPath, "utf8").catch(() => ""))
+        .split("\n")
+        .filter(Boolean)
+        .map(
+          (line) =>
+            JSON.parse(line) as { session: string; kind: string | null; startedBy: string | null },
+        );
+    const caller = await s.thread(s.root.id, "Caller 9R");
+    const result = await s.call(caller, {
+      title: "Flags 9R",
+      prompt: "Keep the flags.",
+      kind: "plan",
+    });
+    expect(result.details?.error).toBeUndefined();
+    const found = s.findSession(await s.state(), "Flags 9R")!;
+    const of = async () => (await records()).filter((r) => r.session === found.session.id);
+    await expect.poll(async () => (await of()).length).toBe(1);
+    await s.harness.close();
+    relaunched = await launchDesktop(s.userDataDir, {
+      agentDir: s.agentDir,
+      initialWorkspaces: [s.home],
+      scrubProviderEnv: true,
+      testMode: "background",
+    });
+    await relaunched.firstWindow();
+    const sent = await runOrchestrationRuntimeTool(relaunched, {
+      toolName: "send_message_to_thread",
+      sessionRef: caller,
+      params: { thread_id: `${found.workspace.id}:${found.session.id}`, message: "Again." },
+    });
+    expect(sent.details?.error).toBeUndefined();
+    await expect.poll(async () => (await of()).length).toBe(2);
+    const callerId = `${caller.workspaceId}:${caller.sessionId}`;
+    for (const record of await of()) {
+      expect(record.kind).toBe("plan");
+      expect(record.startedBy).toBe(callerId);
+    }
+  } finally {
+    if (relaunched) await relaunched.close();
     await s.close();
   }
 });
