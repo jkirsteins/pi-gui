@@ -448,27 +448,26 @@ export async function allowAwaitingPhone(window: Page): Promise<void> {
   await expect(dialog).toHaveCount(0, { timeout: 15_000 });
 }
 
-/** Draws the "Pairing code" image into a canvas in the page and decodes its pixels. */
+/** Screenshots the "Pairing code" image, reads its pixels back in the page and decodes them. */
 export async function readPairingCode(window: Page): Promise<string> {
   const image = window.getByRole("img", { name: "Pairing code" });
   await expect(image).toBeVisible();
-  const pixels = await image.evaluate((svg) => {
-    const size = Number(svg.getAttribute("viewBox")?.split(" ")[2]);
-    const scale = 6;
-    const canvas = document.createElement("canvas");
-    canvas.width = size * scale;
-    canvas.height = size * scale;
-    const context = canvas.getContext("2d")!;
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = "#000000";
-    const d = svg.querySelector("path")?.getAttribute("d") ?? "";
-    for (const match of d.matchAll(/M(\d+) (\d+)h1v1h-1z/g)) {
-      context.fillRect(Number(match[1]) * scale, Number(match[2]) * scale, scale, scale);
-    }
-    const data = context.getImageData(0, 0, canvas.width, canvas.height);
-    return { width: data.width, height: data.height, data: Array.from(data.data) };
-  });
+  const png = await image.screenshot();
+  const pixels = await window.evaluate(
+    async (dataUrl) => {
+      const picture = new Image();
+      picture.src = dataUrl;
+      await picture.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = picture.naturalWidth;
+      canvas.height = picture.naturalHeight;
+      const context = canvas.getContext("2d")!;
+      context.drawImage(picture, 0, 0);
+      const data = context.getImageData(0, 0, canvas.width, canvas.height);
+      return { width: data.width, height: data.height, data: Array.from(data.data) };
+    },
+    `data:image/png;base64,${png.toString("base64")}`,
+  );
   const decoded = jsQR(Uint8ClampedArray.from(pixels.data), pixels.width, pixels.height);
   expect(decoded, "the pairing code decodes").not.toBeNull();
   return decoded!.data;

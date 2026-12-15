@@ -25,8 +25,7 @@ function QrCode({ payload }: { readonly payload: string }) {
     <svg
       role="img"
       aria-label={t("settings.general.phoneAccess.pair.codeLabel")}
-      width={size * MODULE_PIXELS}
-      height={size * MODULE_PIXELS}
+      style={{ width: size * MODULE_PIXELS, height: size * MODULE_PIXELS }}
       viewBox={`0 0 ${size} ${size}`}
       shapeRendering="crispEdges"
     >
