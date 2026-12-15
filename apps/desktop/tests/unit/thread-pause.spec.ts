@@ -320,6 +320,7 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
       },
     }),
   ];
+  queue.push(message("phone-id", "from the phone", { sentFrom: "phone" }));
   const store = new ThreadPauseStore(dir);
   await store.saveTrees([tree, other]);
   await store.writeQueue(key(ref("R")), queue);
@@ -467,6 +468,51 @@ test("a saved queue keeps its attachments and is never overwritten when bad", as
       `${encodeURIComponent(key(ref("C")))}.json`,
     );
     expect(await readFile(retryFile, "utf8")).toContain("retry me");
+  }
+
+  // A queue file whose thread message details or sender mark the shared reader would not accept
+  // is a queue error, and its bytes stay as they were.
+  {
+    const badDir = await userDataDir();
+    const badHost = new FakeHost();
+    const names = ["N1", "N2", "N3"];
+    badHost.topologyValue = { childLinks: names.map((name) => link("R", name)), workflows: [] };
+    const badStore = new ThreadPauseStore(badDir);
+    await badStore.saveTrees([
+      { root: ref("R"), pausedAt: "2026-12-14T10:00:00.000Z", threads: [] },
+    ]);
+    const bodies: Record<string, unknown> = {
+      N1: message("b1", "no sender", { threadMessage: { id: "x1", kind: "message" } }),
+      N2: message("b2", "one app sender id", {
+        threadMessage: {
+          id: "x2",
+          kind: "message",
+          senderWorkspaceId: "w",
+          appSender: { kind: "pi-gui" },
+        },
+      }),
+      N3: { ...message("b3", "laptop"), sentFrom: "laptop" },
+    };
+    const paths: Record<string, string> = {};
+    const bytes: Record<string, string> = {};
+    for (const name of names) {
+      paths[name] = join(
+        badDir,
+        "thread-pause-queues",
+        `${encodeURIComponent(key(ref(name)))}.json`,
+      );
+      await badStore.writeQueue(key(ref(name)), [message("ok", "ok")]);
+      bytes[name] = JSON.stringify({ version: 1, messages: [bodies[name]] });
+      await writeFile(paths[name]!, bytes[name]!);
+    }
+    const badOwner = new ThreadPauseOwner(badHost, new ThreadPauseStore(badDir));
+    const badLoaded = await badOwner.load();
+    for (const name of names) {
+      expect(badLoaded.queueErrors.has(key(ref(name)))).toBe(true);
+      expect(badLoaded.queues.has(key(ref(name)))).toBe(false);
+    }
+    await expect(badOwner.resume(ref("R"))).rejects.toThrow(/could not be read/);
+    for (const name of names) expect(await readFile(paths[name]!, "utf8")).toBe(bytes[name]);
   }
 
   // A corrupt queue file is an error even when its backup is valid, and is never overwritten.

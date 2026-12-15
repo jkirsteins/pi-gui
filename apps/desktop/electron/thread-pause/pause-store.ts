@@ -1,6 +1,11 @@
 import { readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { sessionKey, type AppSender, type ThreadMessageDetails } from "@pi-gui/session-driver";
+import { isDeepStrictEqual } from "node:util";
+import {
+  readThreadMessageDetails,
+  sessionKey,
+  type ThreadMessageDetails,
+} from "@pi-gui/session-driver";
 import type { QueuedComposerMessage } from "../../contracts/desktop-state";
 import { readJsonWithBackup, writeFileAtomicQueued } from "../persistence/atomic-file-write";
 import { decodeAttachments } from "../persistence/attachment-store";
@@ -80,62 +85,57 @@ export function decodePauseFile(value: unknown): SavedPauseTree[] {
   });
 }
 
-function optionalText(value: unknown, path: string): string | undefined {
-  if (value === undefined) return undefined;
-  return text(value, path);
-}
+const THREAD_MESSAGE_KEYS = [
+  "id",
+  "kind",
+  "senderWorkspaceId",
+  "senderSessionId",
+  "project",
+  "title",
+  "status",
+  "appSender",
+] as const satisfies readonly (keyof ThreadMessageDetails)[];
+// Fails typecheck when ThreadMessageDetails gains a field the list above does not name.
+const threadMessageKeysComplete: Exclude<
+  keyof ThreadMessageDetails,
+  (typeof THREAD_MESSAGE_KEYS)[number]
+> extends never
+  ? true
+  : never = true;
+void threadMessageKeysComplete;
 
-function decodeAppSender(value: unknown, path: string): AppSender {
-  if (!isRecord(value)) fail(`${path} must be an object`);
-  if (value.kind === "pi-gui") {
-    exactKeys(value, ["kind"], path);
-    return { kind: "pi-gui" };
-  }
-  if (value.kind !== "workflow") fail(`${path}.kind is not valid`);
-  exactKeys(value, ["kind", "parentTask", "subtask"], path);
-  const subtask = optionalText(value.subtask, `${path}.subtask`);
-  return {
-    kind: "workflow",
-    parentTask: text(value.parentTask, `${path}.parentTask`),
-    ...(subtask === undefined ? {} : { subtask }),
-  };
-}
-
+/** The shared reader is the only schema: it must give back exactly the saved object. */
 function decodeThreadMessage(value: unknown, path: string): ThreadMessageDetails {
   if (!isRecord(value)) fail(`${path} must be an object`);
-  exactKeys(
-    value,
-    [
-      "id",
-      "kind",
-      "senderWorkspaceId",
-      "senderSessionId",
-      "project",
-      "title",
-      "status",
-      "appSender",
-    ],
-    path,
-  );
-  if (value.kind !== "message" && value.kind !== "run-ended") fail(`${path}.kind is not valid`);
-  const senderWorkspaceId = optionalText(value.senderWorkspaceId, `${path}.senderWorkspaceId`);
-  const senderSessionId = optionalText(value.senderSessionId, `${path}.senderSessionId`);
-  const project = optionalText(value.project, `${path}.project`);
-  const title = optionalText(value.title, `${path}.title`);
-  const status = optionalText(value.status, `${path}.status`);
-  return {
-    id: text(value.id, `${path}.id`),
-    kind: value.kind,
-    ...(senderWorkspaceId === undefined ? {} : { senderWorkspaceId }),
-    ...(senderSessionId === undefined ? {} : { senderSessionId }),
-    ...(project === undefined ? {} : { project }),
-    ...(title === undefined ? {} : { title }),
-    ...(status === undefined ? {} : { status }),
-    ...(value.appSender === undefined
-      ? {}
-      : { appSender: decodeAppSender(value.appSender, `${path}.appSender`) }),
-  };
+  exactKeys(value, THREAD_MESSAGE_KEYS, path);
+  const details = readThreadMessageDetails(value);
+  if (!details || !isDeepStrictEqual(details, value)) {
+    fail(`${path} is not a valid thread message`);
+  }
+  return details;
 }
+
+type FieldDecoders = {
+  [K in keyof QueuedComposerMessage]-?: (value: unknown, path: string) => QueuedComposerMessage[K];
+};
+
+// The queue contract's own field list is the schema: a new field fails typecheck until it is
+// decoded here, so the decoder cannot drift from the contract.
+const QUEUED_MESSAGE_FIELDS: FieldDecoders = {
+  id: (value, path) => text(value, path),
+  mode: (value, path) =>
+    value === "steer" || value === "followUp" ? value : fail(`${path} is not valid`),
+  text: (value, path) => (typeof value === "string" ? value : fail(`${path} must be a string`)),
+  attachments: (value) => decodeAttachments(value),
+  threadMessage: (value, path) =>
+    value === undefined ? undefined : decodeThreadMessage(value, path),
+  literal: (value, path) =>
+    value === undefined || typeof value === "boolean" ? value : fail(`${path} must be a boolean`),
+  sentFrom: (value, path) =>
+    value === undefined || value === "phone" ? value : fail(`${path} is not valid`),
+  createdAt: (value, path) => text(value, path),
+  updatedAt: (value, path) => text(value, path),
+};
 
 export function decodeQueueFile(value: unknown): QueuedComposerMessage[] {
   if (!isRecord(value)) fail("expected an object");
@@ -145,28 +145,16 @@ export function decodeQueueFile(value: unknown): QueuedComposerMessage[] {
   return value.messages.map((entry: unknown, index) => {
     const path = `messages[${index}]`;
     if (!isRecord(entry)) fail(`${path} must be an object`);
-    exactKeys(
-      entry,
-      ["id", "mode", "text", "attachments", "threadMessage", "literal", "createdAt", "updatedAt"],
-      path,
-    );
-    if (entry.mode !== "steer" && entry.mode !== "followUp") fail(`${path}.mode is not valid`);
-    if (typeof entry.text !== "string") fail(`${path}.text must be a string`);
-    if (entry.literal !== undefined && typeof entry.literal !== "boolean") {
-      fail(`${path}.literal must be a boolean`);
+    exactKeys(entry, Object.keys(QUEUED_MESSAGE_FIELDS), path);
+    const decoded: Record<string, unknown> = {};
+    for (const [field, decode] of Object.entries(QUEUED_MESSAGE_FIELDS)) {
+      const fieldValue = (decode as (value: unknown, path: string) => unknown)(
+        entry[field],
+        `${path}.${field}`,
+      );
+      if (fieldValue !== undefined) decoded[field] = fieldValue;
     }
-    return {
-      id: text(entry.id, `${path}.id`),
-      mode: entry.mode,
-      text: entry.text,
-      attachments: decodeAttachments(entry.attachments),
-      ...(entry.threadMessage !== undefined
-        ? { threadMessage: decodeThreadMessage(entry.threadMessage, `${path}.threadMessage`) }
-        : {}),
-      ...(entry.literal === undefined ? {} : { literal: entry.literal }),
-      createdAt: text(entry.createdAt, `${path}.createdAt`),
-      updatedAt: text(entry.updatedAt, `${path}.updatedAt`),
-    };
+    return decoded as unknown as QueuedComposerMessage;
   });
 }
 

@@ -342,7 +342,7 @@ Write each test change first and see it fail on fe2d0332, then fix the code. Use
 
 Review of the jk alignment, at 1ccb17c1. Write each regression assertion first, run it on 1ccb17c1 and see it fail, then fix the code. Use the command prefixes from round 1. Only the crash scenario's text changes (A1.4). Every `Verified by` command stays the same.
 
-- [ ] A1.1 (finding 1, rule 1: a queue replacement brings back a thread message already handed to pi's nextTurn list) Close the class in the driver: nothing that has gone to pi's nextTurn list, or is already in the session, can come back into the queue.
+- [x] A1.1 (finding 1, rule 1: a queue replacement brings back a thread message already handed to pi's nextTurn list) Close the class in the driver: nothing that has gone to pi's nextTurn list, or is already in the session, can come back into the queue.
   - In `packages/pi-sdk-driver/src/session-supervisor.ts` `holdForNextRun`, right after `record.heldThreadMessages.push(message)`, add `record.startedQueuedMessageIds.add(message.id)`. This covers both Resume (J2) and jk's Stop path, which have the same race.
   - Add a module function `takenThreadMessage(record, session, message): boolean`. It returns true when `message.threadMessage` is set and either `record.heldThreadMessages` holds a message with the same `threadMessage.id`, or `sessionHasThreadMessage(session, message.threadMessage.id)` is true.
   - In `replaceQueuedMessages`, extend the existing filter to `messages.filter((message) => !record.startedQueuedMessageIds.has(message.id) && !takenThreadMessage(record, session, message))`.
@@ -352,7 +352,7 @@ Review of the jk alignment, at 1ccb17c1. Write each regression assertion first, 
     - The test's existing checks (each text exactly once, T1 and T2 right after the note) must hold, and "u2" must appear exactly once in the last request after "s1".
     - It fails on 1ccb17c1: the repro's first resumed request ended with `[note, A, A]`.
 
-- [ ] A1.2 (finding 2, rule 1: the saved queue decoder accepts thread message details that the shared reader rejects) In `apps/desktop/electron/thread-pause/pause-store.ts`, replace `decodeThreadMessage` and `decodeAppSender` with one rule: the shared reader must give back exactly the saved object.
+- [x] A1.2 (finding 2, rule 1: the saved queue decoder accepts thread message details that the shared reader rejects) In `apps/desktop/electron/thread-pause/pause-store.ts`, replace `decodeThreadMessage` and `decodeAppSender` with one rule: the shared reader must give back exactly the saved object.
   ```ts
   const THREAD_MESSAGE_KEYS = [
     "id", "kind", "senderWorkspaceId", "senderSessionId", "project", "title", "status", "appSender",
@@ -379,7 +379,7 @@ Review of the jk alignment, at 1ccb17c1. Write each regression assertion first, 
     - A new owner's `load()` reports a queue error for each, Resume of their tree rejects naming the file, and both files' bytes are unchanged.
     - It fails on 1ccb17c1: both load as valid (the reviewer's `pause-review-decoder.spec.ts`, test "queue rejects incomplete non-app sender details and app sender with one id").
 
-- [ ] A1.3 (finding 3, rule 1: the decoder rejects a valid phone message) In the same file, make the queue contract's own field list the schema. Replace the hand-written key list and body of `decodeQueueFile`'s message decoding with a decoder map that typecheck forces to cover every field of `QueuedComposerMessage`:
+- [x] A1.3 (finding 3, rule 1: the decoder rejects a valid phone message) In the same file, make the queue contract's own field list the schema. Replace the hand-written key list and body of `decodeQueueFile`'s message decoding with a decoder map that typecheck forces to cover every field of `QueuedComposerMessage`:
   ```ts
   type FieldDecoders = {
     [K in keyof QueuedComposerMessage]-?: (value: unknown, path: string) => QueuedComposerMessage[K];
