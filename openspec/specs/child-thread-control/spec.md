@@ -32,16 +32,6 @@ The system SHALL add a visible note to the stopped child's transcript naming the
 - **THEN** the child's transcript shows a note that its parent stopped it, with the parent's title and "PR merged", and the child stays idle
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/stop-child-thread.spec.ts -g "the stopped child's transcript says its parent stopped it"`
 
-### Requirement: An urgent message reaches a running child before its run ends
-
-The system SHALL accept `urgent: true` on `send_message_to_thread`. For a running recipient, the message SHALL be delivered after the recipient's current tool calls finish and before its next model call, instead of after its run ends.
-
-#### Scenario: Urgent message to a busy child
-
-- **WHEN** a parent sends an urgent message to a child whose run is inside a long tool call and would make further model calls afterwards
-- **THEN** the child's next model call already includes the urgent message, before the child's run ends
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/stop-child-thread.spec.ts -g "an urgent message reaches a running child before its run ends"`
-
 ### Requirement: A parent can archive any idle direct child
 
 The agent tool `archive_child_threads` SHALL archive each given thread that is an idle direct child of the calling thread, whatever its last run outcome: completed, failed, stopped or incomplete. Idle means the child is not running, has no queued messages, and has started its work.
@@ -155,3 +145,21 @@ The `stop_child_thread` guidelines SHALL keep the rule that the tool is used onl
 - **WHEN** the orchestration tools are created
 - **THEN** a `stop_child_thread` guideline still says to use it only when a child's work must end now, a `stop_child_thread` guideline contains "An idle child needs no stop before archive_child_threads.", and no `stop_child_thread` guideline contains "eligible"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/archive-child-threads.spec.ts -g "the stop tool says an idle child needs no stop before archiving"`
+
+### Requirement: A message reaches a running thread before its run ends
+
+For a running recipient, every `send_message_to_thread` message SHALL be delivered after the recipient's current tool calls finish and before its next model call, instead of after its run ends. The tool SHALL have no `urgent` option, and its texts SHALL not mention one.
+
+Why: every message from another thread now steers, so a separate urgent option has nothing left to do.
+
+#### Scenario: A message reaches a busy child before its run ends
+
+- **WHEN** a parent sends a message, with no `urgent` option, to a child whose run is inside a long tool call and would make further model calls afterwards
+- **THEN** the child's next model call already includes the message, before the child's run ends
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/stop-child-thread.spec.ts -g "a message reaches a running child before its run ends"`
+
+#### Scenario: send_message_to_thread offers no urgent option
+
+- **WHEN** the unit test reads the `send_message_to_thread` tool definition
+- **THEN** its parameters have no `urgent` property, and its description, prompt snippet and prompt guidelines do not contain the word "urgent" in any case
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/tool-input-validation.spec.ts -g "send_message_to_thread offers no urgent option"`
