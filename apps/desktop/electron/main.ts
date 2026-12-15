@@ -33,6 +33,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
+import { withActionErrorScope } from "./application/action-error-scope";
 import { DesktopAppStore } from "./application/app-store";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
 import { LOCAL_IMAGE_SCHEME } from "../contracts/local-images";
@@ -147,6 +148,9 @@ let mcpStatusOwner: McpStatusOwner | undefined;
 let sharedMcpServers: SharedMcpServers | undefined;
 let remoteBridgeOwner: RemoteBridgeOwner | undefined;
 /** Test only: while set, a hub that exited is not started again. */
+let taskArchiveGate: { held: Promise<void>; failWith?: string } | undefined;
+let releaseTaskArchiveGate: () => void = () => undefined;
+let taskArchiveWaiting = false;
 let hubRestartGate: Promise<void> | undefined;
 let releaseHubRestarts: () => void = () => undefined;
 let claudeCodeCheck: ClaudeCodeCheck | undefined;
@@ -247,11 +251,29 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
       silentSessionIds.add(ctx.sessionManager.getSessionId());
     },
     archiveTask: async (ctx) => {
-      await store.initialize();
+      // Before any await: main applies the run's end after this request, and the answer waits for the archive.
       const sessionRef = sessionRefFromExtensionContext(ctx);
+      store.noteTaskArchiveRequested(sessionRef);
+      await store.initialize();
       // Run inside a window's action so that window moves off the archived thread.
       const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
-      await windowOwner.runStateAction(window, () => store.archiveSession(sessionRef));
+      const gate = taskArchiveGate;
+      if (gate) {
+        taskArchiveWaiting = true;
+        await gate.held;
+        taskArchiveWaiting = false;
+      }
+      const state = await withActionErrorScope(() =>
+        windowOwner.runStateAction(window, () =>
+          gate?.failWith !== undefined
+            ? store.withError(new Error(gate.failWith))
+            : store.archiveSession(sessionRef),
+        ),
+      );
+      if (state.actionError !== undefined) {
+        store.settleQuickAnswer(sessionRef, state.actionError);
+        throw new Error(state.actionError);
+      }
     },
     standDownTask: async (ctx) => {
       await store.initialize();
@@ -1439,6 +1461,21 @@ app
           mcpServers: () => sharedMcp.copies(),
           expireIdleMcpServers: () => sharedMcp.expireIdle(),
           mcpHub: () => sharedMcp.hubInfo(),
+          holdTaskArchive: () => {
+            const gate: { held: Promise<void>; failWith?: string } = {
+              held: new Promise<void>((resolve) => {
+                releaseTaskArchiveGate = resolve;
+              }),
+            };
+            taskArchiveGate = gate;
+          },
+          taskArchiveHeld: () => taskArchiveWaiting,
+          releaseTaskArchive: (failWith?: string) => {
+            if (taskArchiveGate && failWith !== undefined) taskArchiveGate.failWith = failWith;
+            taskArchiveGate = undefined;
+            releaseTaskArchiveGate();
+          },
+          failNextRuntimeAnswer: (message: string) => store.failNextRuntimeAnswerForTest(message),
           holdHubRestarts: () => {
             hubRestartGate = new Promise<void>((resolve) => {
               releaseHubRestarts = () => {

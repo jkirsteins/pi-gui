@@ -3,10 +3,10 @@ id: TASK-360.5
 title: >-
   Desktop remote API: a paired phone sees and drives threads like one more
   window
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:27Z'
-updated_date: '2026-12-15T09:53:34Z'
+updated_date: '2026-12-15T12:10:12Z'
 labels:
   - remote
   - desktop
@@ -49,3 +49,9 @@ Decided by the user on 2026-12-14: a desktop pairs with exactly one phone. A roo
 
 OpenSpec change: desktop-remote-api
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #150: https://github.com/jkirsteins/pi-gui/pull/150
+<!-- SECTION:FINAL_SUMMARY:END -->

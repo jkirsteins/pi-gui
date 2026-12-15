@@ -97,6 +97,8 @@ export interface WorkspaceOwnerHost {
   /** Deletes the scheduled tasks that target or were created by these threads, recording no error. */
   deleteScheduledTasksOfThreads(threads: readonly SessionRef[]): Promise<void>;
   clearPendingAutoTitle(sessionRef: SessionRef): void;
+  /** Ends the wait of a sidebar quick answer for a thread that is now archived. */
+  settleQuickAnswer(sessionRef: SessionRef): void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
   noteSessionCreated(sessionRef: SessionRef): void;
   buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
@@ -413,6 +415,7 @@ async function archiveThreads(
       await store.stopThreadRunIfBusy(sessionRef, { dropNotice: thread !== notified });
       await store.cancelPendingDialogsForSession(sessionRef, { questions: true });
       await store.driver.archiveSession(sessionRef);
+      store.settleQuickAnswer(sessionRef);
       archived.push(sessionRef);
     }
   } finally {
