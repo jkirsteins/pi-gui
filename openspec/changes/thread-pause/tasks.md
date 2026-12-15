@@ -130,3 +130,24 @@ Every scenario's text and `Verified by` command stay the same. Write each regres
   It fails before the fix: after `pause(R)` the primary holds the new queue.
 
 - [x] RF2.3 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each fix that passes, with no rebase or force-push.
+
+## Review fix round 3
+
+Every scenario's text and `Verified by` command stay the same. Write the regression assertion first, run it on the current code and see it fail, then fix the code. Use the command prefixes from round 1.
+
+- [x] RF3.1 (new finding, rule 1: Quit now pressed during the pause save is lost) Close the class in main: after the user chooses Pause and quit, main accepts Quit now in every state, so no press of the visible button is dropped, whenever the notice shows. Keep the early publish from RF2.1: the notice then shows at once, also during a slow save.
+  - In `apps/desktop/electron/main.ts` `askToPauseThreads`, in the `response === 0` branch, set `quitThreads = "waiting"` before `await quittingStore.pauseForQuit()`, not after it.
+  - Right after that await, add `if (quitThreads !== "waiting") return;`: Quit now was pressed during the save and the app is already quitting. Then create a window if none is open and subscribe `finish`, as now.
+  - At the top of the `catch` block, add `if (quitThreads === "done") return;`, so a failed save after Quit now does not set `quitThreads` back to `"idle"`.
+  - `quitNowDuringWait` stays as it is: it acts in `"waiting"`, which now holds from the user's choice until the app quits.
+  - `before-quit` already holds every other quit request while `quitThreads` is `"waiting"`.
+  - The quit flush (`flushPersistence`, which waits for `threadPauses.flush()`) then waits for the held pause save, inside the existing 5 s `QUIT_FLUSH_TIMEOUT_MS`, so the tree is saved before the app exits.
+  - Leave `app-store.ts` `pauseForQuit` as RF2.1 made it.
+  Regression test: in `apps/desktop/tests/core/thread-pause.spec.ts`:
+  - Move the inline `fs/promises.open` patch of "pause and quit waits for the step, and the tree comes back paused with its queue" into a helper `holdPauseSave(rig): Promise<void>` next to `releasePauseSave`. The helper only installs the patch; each test polls for `pauseSaveHeld` itself. Use the helper in that test, with no other change to it.
+  - In test "quit now during the wait leaves the tree paused and cut off", call `holdPauseSave(rig)` before `askToQuit(rig)`. Poll until `pauseSaveHeld` is true. Expect `quit-wait-now` to be visible. Start `exited = exitCodeOf(rig)`, note `clicked = Date.now()`, click `quit-wait-now`, then call `releasePauseSave(rig)`.
+  - Replace `expect(await exited).toBe(0)` with `expect(await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve("still running"), 5_000))])).toBe(0)`, and keep `expect(Date.now() - clicked).toBeLessThan(5_000)`.
+  - In the `finally`, call `releasePauseSave(rig)` too, ignoring errors. The rest of the test (the relaunch, A and C paused, the cut-off notes, the notice) is unchanged. It also proves that the held tree save still reached disk before the exit.
+  It fails before the fix: the click reaches main while `quitThreads` is `"asking"`, `quitNowDuringWait` returns, and after the save is released the app keeps waiting for the held replies. The race then gives "still running" (the reviewer's `/tmp/thread-pause-review.q2nXfZ/round2/apps/desktop/tests/core/pause-review-quit-now-during-save.spec.ts` still showed the notice after 6.5 s).
+
+- [ ] RF3.2 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after the fix passes, with no rebase or force-push.

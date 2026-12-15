@@ -1694,8 +1694,10 @@ async function askToPauseThreads(quittingStore: DesktopAppStore): Promise<void> 
       return;
     }
     if (response === 0) {
-      await quittingStore.pauseForQuit();
+      // Waiting from the choice on, so a Quit now pressed during the save is not dropped.
       quitThreads = "waiting";
+      await quittingStore.pauseForQuit();
+      if (quitThreads !== "waiting") return;
       if (windowOwner.allWindows().length === 0) createAppWindow();
       const finish = () => {
         if (quitThreads !== "waiting" || !quittingStore.quitWaitDone()) return;
@@ -1710,6 +1712,7 @@ async function askToPauseThreads(quittingStore: DesktopAppStore): Promise<void> 
       return;
     }
   } catch (error) {
+    if (quitThreads === "done") return;
     console.error("[main] The quit prompt for running threads failed", error);
     quittingStore.clearQuitWait();
   }

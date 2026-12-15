@@ -196,3 +196,7 @@ The fix plan is in `tasks.md`, section "Review fix round 2" (RF2.1 to RF2.3). No
 
 - Quit (decision 6): Pause and quit takes the threads to wait for, and the trees to pause, before any await, at the moment the user chooses. `pauseForQuit` no longer awaits `initialize()` (RF2.1).
 - Saved queues (decision 2a): the store refuses every write over a corrupt queue file, so no caller can replace it. The owner keeps every queue error found at load, also for a thread that is in no saved tree yet. The owner's own skip of unreadable queues is removed (RF2.2).
+
+## Review fix round 3
+
+The fix plan is in `tasks.md`, section "Review fix round 3" (RF3.1 and RF3.2). No scenario text or check command changes. Quit (decision 6) changes: main enters `waiting` the moment the user chooses Pause and quit, before the pause save, so Quit now acts from then until the app quits. A Quit now pressed during the save makes main return after the save, and a failed save does not undo it (RF3.1).

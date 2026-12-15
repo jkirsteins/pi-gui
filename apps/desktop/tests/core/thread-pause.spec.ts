@@ -806,6 +806,28 @@ function exitCodeOf(rig: Rig): Promise<number | null> {
   return new Promise((resolve) => appProcess.once("exit", (code) => resolve(code)));
 }
 
+/** Holds the first write of thread-pauses.json in main until releasePauseSave is called. */
+async function holdPauseSave(rig: Rig): Promise<void> {
+  await rig.harness.electronApp.evaluate(() => {
+    const fs = process.getBuiltinModule("node:fs/promises");
+    const open = fs.open;
+    const mark = globalThis as {
+      pauseSaveHeld?: boolean;
+      resumePauseSave?: () => void;
+    };
+    fs.open = (async (...args: Parameters<typeof open>) => {
+      if (typeof args[0] === "string" && /thread-pauses\.json\..*\.tmp$/.test(args[0])) {
+        fs.open = open;
+        mark.pauseSaveHeld = true;
+        await new Promise<void>((resolve) => {
+          mark.resumePauseSave = resolve;
+        });
+      }
+      return open.apply(fs, args);
+    }) as typeof open;
+  });
+}
+
 const releasePauseSave = (rig: Rig) =>
   rig.harness.electronApp.evaluate(() =>
     (globalThis as { resumePauseSave?: () => void }).resumePauseSave?.(),
@@ -866,24 +888,7 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     expect(await sessionOf(rig, c)).toMatchObject({ status: "running" });
 
     // Hold the write of thread-pauses.json, so a tree can start while Pause and quit is saving.
-    await rig.harness.electronApp.evaluate(() => {
-      const fs = process.getBuiltinModule("node:fs/promises");
-      const open = fs.open;
-      const mark = globalThis as {
-        pauseSaveHeld?: boolean;
-        resumePauseSave?: () => void;
-      };
-      fs.open = (async (...args: Parameters<typeof open>) => {
-        if (typeof args[0] === "string" && /thread-pauses\.json\..*\.tmp$/.test(args[0])) {
-          fs.open = open;
-          mark.pauseSaveHeld = true;
-          await new Promise<void>((resolve) => {
-            mark.resumePauseSave = resolve;
-          });
-        }
-        return open.apply(fs, args);
-      }) as typeof open;
-    });
+    await holdPauseSave(rig);
     await askToQuit(rig);
     await expect
       .poll(() =>
@@ -1034,12 +1039,26 @@ test("quit now during the wait leaves the tree paused and cut off", async () => 
     const c = await childOf(rig, a, C5_BRIEF);
 
     await mockQuitPrompt(rig, [0]);
+    await holdPauseSave(rig);
     await askToQuit(rig);
+    await expect
+      .poll(() =>
+        rig.harness.electronApp.evaluate(
+          () => (globalThis as { pauseSaveHeld?: boolean }).pauseSaveHeld === true,
+        ),
+      )
+      .toBe(true);
     await expect(rig.window.getByTestId("quit-wait-now")).toBeVisible();
     const exited = exitCodeOf(rig);
     const clicked = Date.now();
     await rig.window.getByTestId("quit-wait-now").click();
-    expect(await exited).toBe(0);
+    await releasePauseSave(rig);
+    expect(
+      await Promise.race([
+        exited,
+        new Promise((resolve) => setTimeout(() => resolve("still running"), 5_000)),
+      ]),
+    ).toBe(0);
     expect(Date.now() - clicked).toBeLessThan(5_000);
 
     await rig.reopen();
@@ -1077,6 +1096,7 @@ test("quit now during the wait leaves the tree paused and cut off", async () => 
     holds.a.resolve();
     holds.c.resolve();
     holds.cBack.resolve();
+    await releasePauseSave(rig).catch(() => undefined);
     await rig.close();
   }
 });
