@@ -582,6 +582,17 @@ contextBridge.exposeInMainWorld("piApp", {
       sessionId,
       response,
     ) as Promise<DesktopAppState>,
+  answerQuestionCard: (
+    workspaceId: string,
+    sessionId: string,
+    answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
+  ) =>
+    ipcRenderer.invoke(
+      desktopIpc.answerQuestionCard,
+      workspaceId,
+      sessionId,
+      answer,
+    ) as Promise<DesktopAppState>,
   setNotificationPreferences: (preferences: Partial<NotificationPreferences>) =>
     ipcRenderer.invoke(
       desktopIpc.setNotificationPreferences,

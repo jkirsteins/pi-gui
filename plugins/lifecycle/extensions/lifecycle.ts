@@ -17,12 +17,6 @@ import {
   oneLine,
   questionTitle,
 } from "../src/ask.ts";
-import {
-  ARCHIVE_OPTION,
-  ARCHIVE_QUESTION,
-  KEEP_OPTION,
-  shouldOfferArchive,
-} from "../src/archive-offer.ts";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { finishBacklogTask, hasBacklog, setUpBacklog } from "../src/backlog.ts";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../src/approval-title.ts";
@@ -64,6 +58,7 @@ import {
   runChecks,
   specFingerprint,
   type GateResult,
+  type MergedResult,
 } from "../src/gates.ts";
 import { editAllowed, isChangeSpec, protectedTaskFile } from "../src/guard.ts";
 import {
@@ -451,30 +446,71 @@ function lifecycle(
 
   /**
    * Asks the user whether to merge, without waiting: awaiting would keep the lead's run going
-   * until the card is answered. "Merge" starts a turn with a visible `merge-approved` message.
+   * until the card is answered. A Merge option records the user's approval of Done for this pull
+   * request and starts a turn with a visible `merge-approved` message. The card takes a note,
+   * which is not awaited either, so the app hands the typed text to the card itself.
    */
   function offerMerge(ctx: ExtensionContext, number: number, body: string): void {
     const heading = `PR #${number} is ready. Merge it?`;
     const card = new AbortController();
     mergeCard = card;
-    const options: ExtensionUIDialogOptions & { quickAnswer: true } = {
+    let note: string | undefined;
+    const options: ExtensionUIDialogOptions & {
+      quickAnswer: true;
+      onNote: (text: string) => void;
+    } = {
       signal: card.signal,
       quickAnswer: true,
+      onNote: (text) => {
+        note = text;
+      },
     };
+    const root = place?.checkout.root;
     void ctx.ui
-      .select(body ? questionTitle(heading, body) : heading, ["Merge", "Not yet"], options)
+      .select(
+        body ? questionTitle(heading, body) : heading,
+        ["Merge and archive", "Merge, keep open", "Not yet"],
+        options,
+      )
       .then(
         (choice) => {
           if (mergeCard === card) mergeCard = undefined;
-          if (choice !== "Merge" || card.signal.aborted) return;
-          pi.sendMessage(
-            {
-              customType: "merge-approved",
-              content: `The user approved merging PR #${number} from the merge card. Merge it now.`,
-              display: true,
-            },
-            { triggerTurn: true },
-          );
+          if (card.signal.aborted) return;
+          if (choice === "Merge and archive" || choice === "Merge, keep open") {
+            const latest = root ? readState(root) : undefined;
+            if (root && latest) {
+              writeState(root, {
+                ...latest,
+                mergeApproval: { pr: number, archive: choice === "Merge and archive" },
+              });
+            }
+            pi.sendMessage(
+              {
+                customType: "merge-approved",
+                content:
+                  `The user approved merging PR #${number} from the merge card. Merge it now.` +
+                  (note ? `\n\nThe user added: ${note}` : ""),
+                display: true,
+              },
+              { triggerTurn: true },
+            );
+          } else if (choice === "Not yet") {
+            const latest = root ? readState(root) : undefined;
+            if (root && latest?.mergeApproval) {
+              const { mergeApproval: _approval, ...rest } = latest;
+              writeState(root, rest);
+            }
+            if (note) {
+              pi.sendMessage(
+                {
+                  customType: "merge-not-yet",
+                  content: `The user chose "Not yet" on the merge card for PR #${number} and wrote: ${note}`,
+                  display: true,
+                },
+                { triggerTurn: true },
+              );
+            }
+          }
         },
         (error: unknown) => {
           if (mergeCard === card) mergeCard = undefined;
@@ -525,7 +561,11 @@ function lifecycle(
     if (!ready || number === undefined || run !== runs) return;
     if (workflowLead()) {
       if (latest && latest.autoMergeSent !== number && reviewClear(root).ok) {
-        writeState(root, { ...latest, autoMergeSent: number });
+        writeState(root, {
+          ...latest,
+          autoMergeSent: number,
+          mergeApproval: { pr: number, archive: false },
+        });
         pi.sendMessage(
           {
             customType: "merge-approved",
@@ -820,47 +860,15 @@ function lifecycle(
     };
   });
 
-  let archiveCardOpen = false;
+  // Set when the user chose to archive on a Merge or Done card; the app archives the task once
+  // the run that applied Done has settled.
+  let archiveAfterRun = false;
 
-  // The card is not awaited here: waiting would keep the run going while the user decides.
   pi.on("agent_settled", async (event, ctx) => {
-    if (event.aborted || !ctx.hasUI || archiveCardOpen) return;
-    place ??= await locate(ctx);
-    if (!place) return;
-    const state = stateOf(place);
-    const offer = shouldOfferArchive({
-      aborted: event.aborted,
-      hasUI: ctx.hasUI,
-      active: place.active,
-      assignment,
-      state,
-      workflowLead: workflowLead(),
-      cardOpen: archiveCardOpen,
-    });
-    if (!offer) return;
-    archiveCardOpen = true;
-    const root = place.checkout.root;
-    const sessionId = ctx.sessionManager.getSessionId();
-    const archiveOptions: ExtensionUIDialogOptions & { quickAnswer: true } = { quickAnswer: true };
-    const body = cardBody(pushedPrs, state.summary);
-    void ctx.ui
-      .select(
-        body ? questionTitle(ARCHIVE_QUESTION, body) : ARCHIVE_QUESTION,
-        [ARCHIVE_OPTION, KEEP_OPTION],
-        archiveOptions,
-      )
-      .then((answer) => {
-        if (answer === ARCHIVE_OPTION) {
-          pi.events.emit("pi-gui:archive-task", { sessionId });
-        } else if (answer === KEEP_OPTION) {
-          // Read again: set_stage may have written the state while the card was open.
-          writeState(root, { ...(readState(root) ?? state), archiveOffer: "kept" });
-        }
-      })
-      .catch((error: unknown) => console.warn("[lifecycle] archive offer failed:", error))
-      .finally(() => {
-        archiveCardOpen = false;
-      });
+    if (!archiveAfterRun) return;
+    archiveAfterRun = false;
+    if (event.aborted) return;
+    pi.events.emit("pi-gui:archive-task", { sessionId: ctx.sessionManager.getSessionId() });
   });
 
   function workersLine(root: string): string {
@@ -1131,7 +1139,7 @@ function lifecycle(
     name: "ask_user",
     label: "Ask the user",
     description:
-      "Ask the user to decide between 2 to 4 concrete options. The question appears as a card above their message box, with your context as scrollable markdown and one button per option; they can also type their own reply instead. The user has not read your tool calls or reasoning: the context is all they see. Use it whenever you need a decision from the user before you can go on. Do not use it for open questions that have no natural options.",
+      "Ask the user to decide between 2 to 4 concrete options. The question appears as a card above their message box, with your context as scrollable markdown and one row per option; the user can tick one and add text, or answer with text alone. The user has not read your tool calls or reasoning: the context is all they see. Use it whenever you need a decision from the user before you can go on. Do not use it for open questions that have no natural options.",
     parameters: {
       type: "object",
       properties: {
@@ -1219,7 +1227,7 @@ function lifecycle(
     name: "set_stage",
     label: "Set stage",
     description:
-      "Move the task to another lifecycle stage. Runs that step's gate first and refuses when the gate fails. Only the task lead may call it.",
+      "Move the task to another lifecycle stage. Runs that step's gate first and refuses when the gate fails. Only the task lead may call it. Moving to done asks the user on a Done card, unless the user already approved it with a Merge option on the merge card.",
     parameters: {
       type: "object",
       properties: {
@@ -1253,7 +1261,7 @@ function lifecycle(
         summary: {
           type: "string",
           description:
-            'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the archive card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
+            'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the Done card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
         },
         understanding: {
           type: "string",
@@ -1632,6 +1640,7 @@ function lifecycle(
     const forward =
       reopensAsMerged || (!closing && STAGES.indexOf(target) > STAGES.indexOf(current.stage));
     const report: string[] = [];
+    let mergedNumber: number | undefined;
     let approvedChange: string | undefined;
     let approvedTexts: Map<string, string> | undefined;
     let approvedPlan: string | undefined;
@@ -1648,6 +1657,7 @@ function lifecycle(
     if (forward) {
       const gate = await scriptGate(place, target, next);
       if (gate) {
+        mergedNumber = (gate as MergedResult).number;
         report.push(gateText(`Script gate into ${target}`, gate));
         if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
@@ -1787,6 +1797,59 @@ function lifecycle(
     }
     // Back in discuss or design the spec is open again, so the old approval no longer stands.
     if (target === "discuss" || target === "design") delete next.approvedSpec;
+    let archiveOnSettle = false;
+    if (target === "done") {
+      const ending = next.outcome ?? "merged";
+      const before = current.stage === "done" ? (current.outcome ?? "merged") : undefined;
+      const approval = current.mergeApproval;
+      if (before === ending) {
+        // The same ending again: the summary or the reason is updated.
+      } else if (
+        ending === "merged" &&
+        before === undefined &&
+        approval !== undefined &&
+        approval.pr === mergedNumber
+      ) {
+        archiveOnSettle = approval.archive;
+        report.push("Done was approved on the merge card.");
+      } else {
+        const task = next.taskName;
+        const heading =
+          before !== undefined
+            ? `Change how ${task} ended?`
+            : ending === "completed"
+              ? `End ${task} as completed?`
+              : ending === "closed"
+                ? `Close ${task}?`
+                : mergedNumber !== undefined
+                  ? `PR #${mergedNumber} merged. Mark ${task} done?`
+                  : `The pull request is merged. Mark ${task} done?`;
+        const cardText =
+          before !== undefined
+            ? [`From ${before} to ${ending}.`, endingReason].filter(Boolean).join("\n\n")
+            : ending === "merged"
+              ? cardBody(pushedPrs, next.summary, mergedNumber)
+              : [endingReason, next.summary].filter(Boolean).join("\n\n");
+        const choices =
+          before !== undefined
+            ? [CHANGE_ENDING_OPTION]
+            : workflowLead()
+              ? [MARK_DONE_OPTION]
+              : [DONE_ARCHIVE_OPTION, DONE_KEEP_OPTION];
+        const answer = await ctx.ui.select(
+          cardText ? questionTitle(heading, cardText) : heading,
+          choices,
+          { signal },
+        );
+        if (answer === undefined || !choices.includes(answer))
+          return text(
+            `${report.join("\n")}\nThe user did not approve moving the task to done. Stage stays ${current.stage}. Nothing was written. If a reply from them follows as a message, act on it. Otherwise end your turn and wait for them.`.trimStart(),
+          );
+        archiveOnSettle = answer === DONE_ARCHIVE_OPTION && !workflowLead();
+        report.push("The user approved Done.");
+      }
+      delete next.mergeApproval;
+    }
     if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
     // Another session may have changed the task while a gate or card was open.
     const latest = stateOf(place);
@@ -1795,7 +1858,11 @@ function lifecycle(
       latest.kind !== current.kind ||
       latest.change !== current.change ||
       latest.backlogTask !== current.backlogTask ||
-      latest.approvedSpec !== current.approvedSpec
+      latest.approvedSpec !== current.approvedSpec ||
+      (target === "done" &&
+        (latest.outcome !== current.outcome ||
+          latest.mergeApproval?.pr !== current.mergeApproval?.pr ||
+          latest.mergeApproval?.archive !== current.mergeApproval?.archive))
     )
       return text(
         `The task changed while this call was running (stage ${latest.stage}, kind ${kindLabel(latest)}). Nothing was written. Stage stays ${latest.stage}. Read Task state and call set_stage again if it is still needed.`,
@@ -1849,6 +1916,7 @@ function lifecycle(
         );
       }
     }
+    if (archiveOnSettle) archiveAfterRun = true;
     nameLead(place);
     showStage(ctx, target);
     report.push(`Stage is now ${target}.`);
@@ -1881,6 +1949,10 @@ function lifecycle(
   }
 }
 
+const DONE_ARCHIVE_OPTION = "Done and archive";
+const DONE_KEEP_OPTION = "Done, keep open";
+const MARK_DONE_OPTION = "Mark done";
+const CHANGE_ENDING_OPTION = "Change ending";
 const BACKLOG_FILE_OPTION = "File a backlog task";
 const BACKLOG_SKIP_OPTION = "Continue without one";
 function sameTexts(a: Map<string, string>, b: Map<string, string>): boolean {
