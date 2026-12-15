@@ -2,7 +2,7 @@ import type { BacklogTaskSummary } from "../../../contracts/backlog";
 import { splitStageTitle } from "../../../contracts/stage-title";
 
 export type BacklogSort = "manual" | "priority" | "updated" | "newest" | "id";
-export type BacklogGrouping = "status" | "priority" | "milestone" | "none";
+export type BacklogGrouping = "status" | "priority" | "milestone" | "type" | "epic" | "none";
 
 export const BACKLOG_SORTS: readonly { readonly id: BacklogSort; readonly label: string }[] = [
   { id: "manual", label: "Manual order" },
@@ -19,8 +19,37 @@ export const BACKLOG_GROUPINGS: readonly {
   { id: "status", label: "Status" },
   { id: "priority", label: "Priority" },
   { id: "milestone", label: "Milestone" },
+  { id: "type", label: "Type" },
+  { id: "epic", label: "Epic" },
   { id: "none", label: "No grouping" },
 ];
+
+export type BacklogReadiness = "ready" | "blocked";
+
+export interface BacklogFilters {
+  readonly epics: boolean;
+  readonly types: readonly string[];
+  readonly priorities: readonly string[];
+  readonly labels: readonly string[];
+  readonly milestones: readonly string[];
+  readonly readiness: readonly BacklogReadiness[];
+}
+
+export const NO_FILTERS: BacklogFilters = {
+  epics: false,
+  types: [],
+  priorities: [],
+  labels: [],
+  milestones: [],
+  readiness: [],
+};
+
+export interface BacklogFilterOptions {
+  readonly types: readonly string[];
+  readonly priorities: readonly string[];
+  readonly labels: readonly string[];
+  readonly milestones: readonly string[];
+}
 
 export interface BacklogGroup {
   readonly key: string;
@@ -131,11 +160,140 @@ export function orderedStatuses(
   return result;
 }
 
+export function titleCase(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function sameId(left: string, right: string): boolean {
+  return left.toLowerCase() === right.toLowerCase();
+}
+
+/** An epic is a task that another task names as its parent. */
+export function isEpic(task: BacklogTaskSummary, allTasks: readonly BacklogTaskSummary[]): boolean {
+  return allTasks.some(
+    (entry) => entry.parentTaskId !== undefined && sameId(entry.parentTaskId, task.id),
+  );
+}
+
+export function subtaskProgress(
+  task: BacklogTaskSummary,
+  allTasks: readonly BacklogTaskSummary[],
+  statuses: readonly string[],
+): { readonly done: number; readonly total: number } | undefined {
+  const done = doneStatus(statuses);
+  const subtasks = allTasks.filter(
+    (entry) => entry.parentTaskId !== undefined && sameId(entry.parentTaskId, task.id),
+  );
+  if (subtasks.length === 0) return undefined;
+  return { done: subtasks.filter((entry) => entry.status === done).length, total: subtasks.length };
+}
+
+export function applyFilters(
+  tasks: readonly BacklogTaskSummary[],
+  filters: BacklogFilters,
+  allTasks: readonly BacklogTaskSummary[],
+  statuses: readonly string[],
+): readonly BacklogTaskSummary[] {
+  const typeActive = filters.epics || filters.types.length > 0;
+  return tasks.filter((task) => {
+    if (
+      typeActive &&
+      !(filters.epics && isEpic(task, allTasks)) &&
+      !(task.type !== undefined && filters.types.includes(task.type))
+    ) {
+      return false;
+    }
+    if (filters.priorities.length > 0 && !filters.priorities.includes(task.priority ?? "")) {
+      return false;
+    }
+    if (filters.labels.length > 0 && !task.labels.some((label) => filters.labels.includes(label))) {
+      return false;
+    }
+    if (filters.milestones.length > 0 && !filters.milestones.includes(task.milestone ?? "")) {
+      return false;
+    }
+    if (filters.readiness.length > 0) {
+      const matches =
+        (filters.readiness.includes("ready") && task.isReady) ||
+        (filters.readiness.includes("blocked") && isBlocked(task, allTasks, statuses));
+      if (!matches) return false;
+    }
+    return true;
+  });
+}
+
+function distinctSorted(values: readonly (string | undefined)[]): string[] {
+  return [...new Set(values.filter((value): value is string => Boolean(value)))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+}
+
+export function filterOptions(tasks: readonly BacklogTaskSummary[]): BacklogFilterOptions {
+  const known = Object.keys(PRIORITY_RANK);
+  const priorities = distinctSorted(tasks.map((task) => task.priority));
+  return {
+    types: distinctSorted(tasks.map((task) => task.type)),
+    priorities: [
+      ...known.filter((priority) => priorities.includes(priority)),
+      ...priorities.filter((priority) => !known.includes(priority)),
+    ],
+    labels: distinctSorted(tasks.flatMap((task) => task.labels)),
+    milestones: distinctSorted(tasks.map((task) => task.milestone)),
+  };
+}
+
+/** Drops saved choices the shown repository does not offer, so nothing hides tasks without a chip. */
+export function activeFilters(
+  filters: BacklogFilters,
+  options: BacklogFilterOptions,
+): BacklogFilters {
+  return {
+    ...filters,
+    types: filters.types.filter((value) => options.types.includes(value)),
+    priorities: filters.priorities.filter((value) => options.priorities.includes(value)),
+    labels: filters.labels.filter((value) => options.labels.includes(value)),
+    milestones: filters.milestones.filter((value) => options.milestones.includes(value)),
+  };
+}
+
+function groupByEpic(
+  tasks: readonly BacklogTaskSummary[],
+  sorted: readonly BacklogTaskSummary[],
+  allTasks: readonly BacklogTaskSummary[],
+): BacklogGroup[] {
+  const epicKey = (task: BacklogTaskSummary): string | undefined =>
+    task.parentTaskId !== undefined
+      ? task.parentTaskId.toLowerCase()
+      : isEpic(task, allTasks)
+        ? task.id.toLowerCase()
+        : undefined;
+  const keys = new Map<string, string>();
+  for (const task of tasks) {
+    const key = epicKey(task);
+    if (key !== undefined && !keys.has(key)) keys.set(key, task.parentTaskId ?? task.id);
+  }
+  const groups = [...keys.entries()]
+    .sort(([, left], [, right]) => compareIdNumbers(left, right))
+    .map(([key, rawId]) => {
+      const epic = allTasks.find((entry) => entry.id.toLowerCase() === key);
+      const members = sorted.filter((task) => epicKey(task) === key);
+      const epicRow = members.filter((task) => task.id.toLowerCase() === key);
+      return {
+        key,
+        label: epic ? `${epic.id}: ${epic.title}` : rawId,
+        tasks: [...epicRow, ...members.filter((task) => task.id.toLowerCase() !== key)],
+      };
+    });
+  const rest = sorted.filter((task) => epicKey(task) === undefined);
+  return rest.length > 0 ? [...groups, { key: "no-epic", label: "No epic", tasks: rest }] : groups;
+}
+
 export function groupTasks(
   tasks: readonly BacklogTaskSummary[],
   grouping: BacklogGrouping,
   statuses: readonly string[],
   sort: BacklogSort,
+  allTasks: readonly BacklogTaskSummary[] = tasks,
 ): BacklogGroup[] {
   const sorted = sortTasks(tasks, sort);
   const build = (labels: readonly string[], keyOf: (task: BacklogTaskSummary) => string) =>
@@ -157,6 +315,14 @@ export function groupTasks(
       ];
       return build([...milestones, "No milestone"], (task) => task.milestone ?? "No milestone");
     }
+    case "type": {
+      const types = distinctSorted(tasks.map((task) => task.type));
+      return build([...types.map(titleCase), "No type"], (task) =>
+        task.type ? titleCase(task.type) : "No type",
+      );
+    }
+    case "epic":
+      return groupByEpic(tasks, sorted, allTasks);
     case "none":
       return sorted.length > 0 ? [{ key: "all", label: "All tasks", tasks: sorted }] : [];
   }
