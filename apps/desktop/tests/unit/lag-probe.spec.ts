@@ -768,7 +768,12 @@ test.describe("lag probe core", () => {
         { id: "ws-1", name: "one", path: "/tmp/one", sessions: [] } as unknown as WorkspaceRecord,
       ],
     };
+    const clone = globalThis.structuredClone;
     try {
+      globalThis.structuredClone = ((value: unknown, options?: StructuredSerializeOptions) => {
+        h.clock.time += 40;
+        return clone(value, options);
+      }) as typeof structuredClone;
       setActiveLagProbe(undefined);
       const off = copyStateSharingChildren(state);
       setActiveLagProbe(h.probe);
@@ -777,10 +782,11 @@ test.describe("lag probe core", () => {
       const summary = h
         .records()
         .find((r): r is LagSummaryRecord => r.type === "summary" && r.process === "main");
-      expect(summary?.sections["state.copy"]?.calls).toBe(1);
+      expect(summary?.sections["state.copy"]).toMatchObject({ calls: 1, total: 40 });
       expect(off).toEqual(state);
       expect(on).toEqual(state);
     } finally {
+      globalThis.structuredClone = clone;
       setActiveLagProbe(undefined);
     }
   });

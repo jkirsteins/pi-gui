@@ -46,3 +46,21 @@ Replace the handler with `ipcMain.removeHandler("app:ping")` and then `ipcMain.h
 - [ ] 3.2 Run the whole files: the core command without `-g`, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts apps/desktop/tests/unit/lag-report.spec.ts apps/desktop/tests/unit/lag-compare.spec.ts apps/desktop/tests/unit/state-copies.spec.ts`. See every test pass.
 - [ ] 3.3 Run `pnpm --dir apps/desktop run typecheck` and `pnpm check`, and fix what fails.
 - [ ] 3.4 Merge `jk` into the branch (no rebase). Run 3.2 and 3.3 again, then push.
+
+## Review fix round 1
+
+Contract change: the scenario "The full state copy is timed as state.copy" in `specs/lag-probe/spec.md` is reworded. Its WHEN now says each `structuredClone` call advances the fake clock 40 ms. Its THEN now also requires a total self time of 40 ms. The scenario name and its `Verified by` command are unchanged. The Review bar in `design.md` says the clone runs inside the section. Commit the edits to `specs/lag-probe/spec.md`, `design.md` and this file together with R1.1.
+
+- [x] R1.1 Finding (rule 3, accepted): the checks of `state.copy` count calls only, so they pass when the section times an empty callback and the clone runs outside it. Reproduced in a spike outside the worktree: with that mutation applied to a copy of `copyStateSharingChildren`, the probe recorded `state.copy` as `{ calls: 1, total: 0 }`; with the real code and a clone that advances the fake clock 40 ms, it recorded `{ calls: 1, total: 40 }`.
+  - Change only the test "the full state copy is timed as state.copy" in `apps/desktop/tests/unit/lag-probe.spec.ts`. Do not change product code.
+  - Directly before the existing `try`, add `const clone = globalThis.structuredClone;`. As the first line inside the `try`, add:
+    ```ts
+    globalThis.structuredClone = ((value: unknown, options?: StructuredSerializeOptions) => {
+      h.clock.time += 40;
+      return clone(value, options);
+    }) as typeof structuredClone;
+    ```
+    In the existing `finally`, add `globalThis.structuredClone = clone;` before `setActiveLagProbe(undefined);`.
+  - Replace `expect(summary?.sections["state.copy"]?.calls).toBe(1);` with `expect(summary?.sections["state.copy"]).toMatchObject({ calls: 1, total: 40 });`. Keep the two `toEqual(state)` checks.
+  - Why it fails before the fix to the check: with the reviewer's mutation (`section("state.copy", () => undefined)` and the clone after it), `total` is 0, not 40. With the real code it is 40, so the test passes now. To see it fail, apply that mutation locally to `copyStateSharingChildren`, run the test, see it fail on `total`, and revert the mutation before committing.
+  - Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts` and see every test pass. Then commit with the openspec edits above and push.

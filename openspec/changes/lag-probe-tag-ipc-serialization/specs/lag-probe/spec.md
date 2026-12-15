@@ -29,7 +29,7 @@ When the probe is on, main SHALL time each call of `copyStateSharingChildren` as
 
 #### Scenario: The full state copy is timed as state.copy
 
-- **WHEN** the probe core runs with a fake clock, `copyStateSharingChildren` is called once with a state that has one workspace while no probe is active, then the probe is made the active probe and the function is called once more, and the next summary is written
-- **THEN** the summary lists `state.copy` with exactly 1 call
+- **WHEN** the probe core runs with a fake clock, `copyStateSharingChildren` is called once with a state that has one workspace while no probe is active, then the probe is made the active probe and the function is called once more, each `structuredClone` call advances the fake clock 40 ms, and the next summary is written
+- **THEN** the summary lists `state.copy` with exactly 1 call and a total self time of 40 ms
 - **AND** both returned copies equal the state
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-probe.spec.ts -g "the full state copy is timed as state.copy"`

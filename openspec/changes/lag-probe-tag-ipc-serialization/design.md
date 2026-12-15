@@ -125,7 +125,7 @@ The checks prove:
 - Through real Electron 37 IPC, the invoke reply encode is tagged `ipc.encode:<channel>`. The tagged time grows with payload size. In a block caused by a large reply, the tag holds at least half of the delay, so the time is no longer untagged.
 - An error reply still reaches the renderer with its message, and its encode is timed under the same tag. A successful reply arrives whole.
 - With the probe off, Electron's reply function is not replaced, and `copyStateSharingChildren` runs without a `state.copy` section.
-- `copyStateSharingChildren` runs as `state.copy`, in the probe core and in the running app, and returns the same copy.
+- `copyStateSharingChildren` runs as `state.copy`, in the probe core and in the running app, and returns the same copy. The clone itself runs inside the section: the unit check gives the clone a known time on the fake clock and finds that time in `state.copy`.
 
 Accepted risks, not checked:
 
