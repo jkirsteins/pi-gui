@@ -136,3 +136,18 @@ The merge of `jk` (1cd77d02) brought the rule that any thread with no role becom
 
 Refuted: none.
 
+
+## Review fix round 5
+
+A test-only fix, asked for by the user after a clean round 4 review at f10c0d6d. No scenario changes.
+
+- [x] RF5.1 (reviewer observation, rule 3: the window's state never carries child records any more, since `withoutChildRecords` in `apps/desktop/electron/windows/window-owner.ts` empties `orchestrationChildren` in every push and `getState()` reply. So the independence check of "start_thread starts an independent thread in a new worktree of the project" passes even when the new thread is a child of the caller.) The window state carries the same links as `childThreadLinks`, which main derives from `orchestrationChildren` in `orchestrationChildrenState` (`app-store.ts`). Checking `childThreadLinks` therefore checks what the scenario says: the new session is not in main's `orchestrationChildren`.
+  - In `apps/desktop/tests/core/start-thread-tool.spec.ts`, in that test, replace the assertion that reads `state.orchestrationChildren` with:
+    `expect(state.childThreadLinks.some((link) => link.childSessionId === found.session.id), "the started thread is a child thread").toBe(false);`
+  - This is the only vacuous read in the file. The file's other child check, in "a child thread cannot call start_thread", already polls `childThreadLinks` and expects one link, so it cannot pass on an empty list.
+  - Prove the check in a scratch edit, reverted afterwards. In `startThreadToolResult` (`apps/desktop/electron/orchestration/app-store-orchestration.ts`), right after `store.startThread(...)` returns, add:
+    `store.replaceOrchestrationChildren([...store.orchestrationChildren(), { id: "mutant-child", parentWorkspaceId: callerRef.workspaceId, parentSessionId: callerRef.sessionId, childWorkspaceId: started.ref.workspaceId, childSessionId: started.ref.sessionId, title: input.title, status: "running", evidence: [] } as unknown as OrchestrationChildThread]); store.emit();`
+    Run the scenario's Verified by command. It fails with "the started thread is a child thread". Run the same command against the old assertion with the mutant in place, and see it pass, which shows the old check was vacuous. Revert the mutant and see the new assertion pass.
+  - Run every test in `apps/desktop/tests/core/start-thread-tool.spec.ts`, then `pnpm check`, and verify they all pass.
+
+Refuted: none.

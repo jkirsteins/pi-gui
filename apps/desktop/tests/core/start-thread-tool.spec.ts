@@ -219,7 +219,8 @@ test("start_thread starts an independent thread in a new worktree of the project
     expect(await git(linked.path, "rev-parse", "HEAD")).not.toBe(primaryHead);
 
     expect(
-      state.orchestrationChildren.some((child) => child.childSessionId === found.session.id),
+      state.childThreadLinks.some((link) => link.childSessionId === found.session.id),
+      "the started thread is a child thread",
     ).toBe(false);
     expect(state.selectedSessionId).toBe(caller.sessionId);
     await expect(
