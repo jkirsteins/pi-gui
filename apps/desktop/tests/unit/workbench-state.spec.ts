@@ -224,4 +224,14 @@ test("the workflow tab does not count toward the tool limit", () => {
   expect(applyWorkbenchActions(epic, [{ type: "open-tool", tool: extension(99) }]).error).toBe(
     "Close a tool tab before opening another.",
   );
+  const replayed = restoreWorkbenchView(initialWorkbenchView("checkout"), full, [
+    { type: "activate-tool", toolId: "workflow" },
+  ]);
+  expect(replayed.error).toBe("");
+  expect(replayed.view).toMatchObject({
+    visibility: "visible",
+    selection: { kind: "tool", toolId: "workflow" },
+  });
+  expect(replayed.view.tools).toHaveLength(33);
+  expect(decodeTaskWorkbenchTemplate(replayed.view).tools).toHaveLength(33);
 });

@@ -199,3 +199,9 @@ The step-by-step tasks are in tasks.md, section "Review fix round 1". This secti
 - Finding 2 (accepted, rule 1): a saved layout may hold 32 tools. The derived Workflow tab made 33, and the decoder refused the save. New rule: the Workflow tab does not count toward `MAX_WORKBENCH_TOOLS`, in the decoder and in `actionLimitError`. A layout can hold at most one Workflow tab, because duplicate tools are already refused.
 - Finding 3 (accepted, rule 3): test fix only. The summary checks compare each summary item's full text.
 - Finding 4 (accepted, rule 3): the e2e scenario "The board shows in the Workflow tab, not above the transcript" now also checks the saved layout after each selection change. This is a contract change.
+
+## Review fix round 2
+
+The steps are in tasks.md, section "Review fix round 2".
+
+- Finding (accepted, rule 1): round 1 stopped counting existing Workflow tabs, but `actionLimitError` still blocked adding the Workflow tab to a layout with 32 ordinary tools. A Workflow selection made while the saved layout restores is replayed onto the raw saved layout, which has no Workflow tab yet. The add was blocked silently, so the panel went back to hidden with Review saved. One rule now covers every path: the Workflow tab never counts toward `MAX_WORKBENCH_TOOLS`, and adding it is never limited. No shortcut special case.

@@ -95,6 +95,7 @@ function actionLimitError(view: TaskWorkbenchTemplate, action: WorkbenchAction):
   }
   if (
     action.type === "open-tool" &&
+    action.tool.kind !== "workflow" &&
     view.tools.filter((tool) => tool.kind !== "workflow").length >= MAX_WORKBENCH_TOOLS &&
     !view.tools.some((tool) => toolRefId(tool) === toolRefId(action.tool))
   ) {
