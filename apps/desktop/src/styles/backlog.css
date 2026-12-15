@@ -41,7 +41,8 @@
 }
 
 .backlog-picker,
-.backlog-sort {
+.backlog-sort,
+.backlog-filter {
   position: relative;
 }
 
@@ -270,6 +271,43 @@
 .backlog-row__blocked {
   color: var(--warning);
   font-size: 12px;
+}
+
+.backlog-row__type,
+.backlog-row__parent,
+.backlog-row__subtasks {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.backlog-filter-chips {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.backlog-filter-chip {
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.backlog-filter-chip::after {
+  content: " \00d7";
+  color: var(--muted);
+}
+
+.backlog-filter-chips__clear {
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: underline;
 }
 
 .backlog-label {

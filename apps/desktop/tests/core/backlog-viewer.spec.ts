@@ -103,6 +103,54 @@ async function withApp(
   }
 }
 
+/** Alpha plus TASK-1.1 (bug, To Do) and TASK-1.2 (Done) as subtasks of TASK-1. */
+async function withEpicApp(
+  run: (context: {
+    fixture: BacklogFixture;
+    harness: DesktopHarness;
+    window: Page;
+  }) => Promise<void>,
+): Promise<void> {
+  const fixture = await createBacklogFixture();
+  await addFixtureTask(fixture.alpha, "TASK-1.1", "Draft the welcome screen", {
+    parentTaskId: "TASK-1",
+    type: "bug",
+  });
+  await addFixtureTask(fixture.alpha, "TASK-1.2", "Pick the tone", {
+    parentTaskId: "TASK-1",
+    status: "Done",
+  });
+  const { harness, window } = await launchBacklogFixture(fixture);
+  try {
+    await run({ fixture, harness, window });
+  } finally {
+    await harness.close();
+  }
+}
+
+const filterMenu = (window: Page): Locator => window.getByRole("menu", { name: "Filter" });
+const filterChips = (window: Page): Locator => window.getByTestId("backlog-filter-chips");
+
+async function toggleFilter(window: Page, group: string, choice: string): Promise<void> {
+  if (!(await filterMenu(window).isVisible())) {
+    await window.getByTestId("backlog-filter").click();
+  }
+  await filterMenu(window)
+    .getByRole("group", { name: group })
+    .getByRole("menuitemcheckbox", { name: choice, exact: true })
+    .click();
+}
+
+async function closeFilterMenu(window: Page): Promise<void> {
+  await window.keyboard.press("Escape");
+  await expect(filterMenu(window)).toHaveCount(0);
+}
+
+const detailProperty = (window: Page, label: string): Locator =>
+  detail(window).locator(
+    `xpath=.//dt[normalize-space(text())="${label}"]/following-sibling::dd[1]`,
+  );
+
 async function waitForBacklogDiscovery(window: Page): Promise<void> {
   await expect(window.locator(".sidebar__nav")).toHaveAttribute("data-backlog-state", "ready");
 }
@@ -751,4 +799,168 @@ test("the backlog view runs the bundled backlog", async () => {
   } finally {
     await harness.close();
   }
+});
+
+test("the filter menu narrows the list and chips clear it", async () => {
+  await withEpicApp(async ({ window }) => {
+    await openBacklogOn(window, "alpha");
+    await window.getByTestId("backlog-filter").click();
+    const typeItems = filterMenu(window)
+      .getByRole("group", { name: "Type" })
+      .getByRole("menuitemcheckbox");
+    await expect(typeItems).toHaveText(["Epic", "Bug", "Feature"]);
+    const visible = () =>
+      window
+        .locator(".backlog-row")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-task-id")));
+
+    await toggleFilter(window, "Type", "Epic");
+    await expect.poll(visible).toEqual(["TASK-1"]);
+    await toggleFilter(window, "Type", "Feature");
+    await expect.poll(visible).toEqual(["TASK-1", "TASK-3"]);
+    await toggleFilter(window, "Priority", "High");
+    await expect.poll(visible).toEqual(["TASK-3"]);
+    await expect(filterChips(window).locator(".backlog-filter-chip")).toHaveText([
+      "Type: Epic",
+      "Type: Feature",
+      "Priority: High",
+    ]);
+    await closeFilterMenu(window);
+
+    await filterChips(window).getByRole("button", { name: "Remove filter Priority: High" }).click();
+    await expect.poll(visible).toEqual(["TASK-1", "TASK-3"]);
+
+    await window.getByLabel("Search tasks").fill("changelog");
+    await expect(window.getByTestId("backlog-no-tasks")).toHaveText("No tasks match");
+    await window.getByLabel("Search tasks").fill("");
+    await expect.poll(visible).toEqual(["TASK-1", "TASK-3"]);
+
+    await window.getByRole("button", { name: "Board layout" }).click();
+    await expect(window.locator(".backlog-card")).toHaveCount(2);
+    await expect(taskCard(window, "TASK-1")).toBeVisible();
+    await expect(taskCard(window, "TASK-3")).toBeVisible();
+
+    await filterChips(window).getByRole("button", { name: "Clear all" }).click();
+    await expect(filterChips(window)).toHaveCount(0);
+    await expect(window.locator('.backlog-column[data-column="To Do"] .backlog-card')).toHaveCount(
+      4,
+    );
+    await expect(
+      window.locator('.backlog-column[data-column="In Progress"] .backlog-card'),
+    ).toHaveCount(2);
+
+    await window.getByRole("button", { name: "List layout" }).click();
+    await toggleFilter(window, "Priority", "Low");
+    await closeFilterMenu(window);
+    await expect.poll(visible).toEqual(["TASK-5"]);
+    await expect(taskRow(window, "TASK-7")).toHaveCount(0);
+    await setShowDone(window);
+    await expect.poll(visible).toEqual(["TASK-5", "TASK-7"]);
+  });
+});
+
+test("filters survive a restart", async () => {
+  const fixture = await createBacklogFixture();
+  const first = await launchBacklogFixture(fixture);
+  try {
+    await openBacklogOn(first.window, "alpha");
+    await toggleFilter(first.window, "Type", "Feature");
+    await toggleFilter(first.window, "Readiness", "Blocked");
+    await closeFilterMenu(first.window);
+    await expect(backlogRows(first.window)).toHaveCount(1);
+    await expect(taskRow(first.window, "TASK-3")).toBeVisible();
+  } finally {
+    await first.harness.close();
+  }
+  const second = await launchBacklogFixture(fixture);
+  try {
+    await openBacklog(second.window);
+    await expect(filterChips(second.window).locator(".backlog-filter-chip")).toHaveText([
+      "Type: Feature",
+      "Readiness: Blocked",
+    ]);
+    await expect(backlogRows(second.window)).toHaveCount(1);
+    await expect(taskRow(second.window, "TASK-3")).toBeVisible();
+  } finally {
+    await second.harness.close();
+  }
+});
+
+function backlogRows(window: Page): Locator {
+  return window.locator(".backlog-row");
+}
+
+test("a row shows type epic progress and parent", async () => {
+  await withEpicApp(async ({ window }) => {
+    await openBacklogOn(window, "alpha");
+    await expect(taskRow(window, "TASK-1").locator(".backlog-row__subtasks")).toHaveText(
+      "1/2 subtasks",
+    );
+    const child = taskRow(window, "TASK-1.1");
+    await expect(child.locator(".backlog-row__type")).toHaveText("Bug");
+    await expect(child.locator(".backlog-row__parent")).toHaveText("TASK-1");
+    await expect(taskRow(window, "TASK-3").locator(".backlog-row__type")).toHaveText("Feature");
+    const plain = taskRow(window, "TASK-2");
+    await expect(plain.locator(".backlog-row__type")).toHaveCount(0);
+    await expect(plain.locator(".backlog-row__subtasks")).toHaveCount(0);
+    await expect(plain.locator(".backlog-row__parent")).toHaveCount(0);
+  });
+});
+
+test("parent and subtask links open those tasks", async () => {
+  await withEpicApp(async ({ window }) => {
+    await openBacklogOn(window, "alpha");
+    await taskRow(window, "TASK-1").click();
+    await expect(detailProperty(window, "Parent")).toHaveCount(0);
+    await expect(detailProperty(window, "Subtasks").getByRole("button")).toHaveText([
+      "TASK-1.1",
+      "TASK-1.2",
+    ]);
+
+    await expect(taskRow(window, "TASK-1.2")).toHaveCount(0);
+    await detail(window).getByRole("button", { name: "TASK-1.2", exact: true }).click();
+    await expect(window.getByTestId("backlog-detail-id")).toHaveText("TASK-1.2");
+    await expect(taskRow(window, "TASK-1.2")).toBeVisible();
+    await expect(taskRow(window, "TASK-1.2")).toHaveAttribute("aria-selected", "true");
+
+    await detailProperty(window, "Parent")
+      .getByRole("button", { name: "TASK-1", exact: true })
+      .click();
+    await expect(window.getByTestId("backlog-detail-id")).toHaveText("TASK-1");
+
+    await toggleFilter(window, "Type", "Epic");
+    await closeFilterMenu(window);
+    await expect(taskRow(window, "TASK-1.1")).toHaveCount(0);
+    await taskRow(window, "TASK-1").click();
+    await detail(window).getByRole("button", { name: "TASK-1.1", exact: true }).click();
+    await expect(window.getByTestId("backlog-detail-id")).toHaveText("TASK-1.1");
+    await expect(taskRow(window, "TASK-1.1")).toBeVisible();
+    await expect(taskRow(window, "TASK-1.1")).toHaveAttribute("aria-selected", "true");
+    await expect(filterChips(window)).toHaveCount(0);
+  });
+});
+
+test("grouping by epic in the app", async () => {
+  await withEpicApp(async ({ window }) => {
+    await openBacklogOn(window, "alpha");
+    await sortButton(window).click();
+    await expect(
+      window.getByRole("group", { name: "Group by" }).getByRole("menuitemradio"),
+    ).toHaveText(["Status", "Priority", "Milestone", "Type", "Epic", "No grouping"]);
+    await window
+      .getByRole("group", { name: "Group by" })
+      .getByRole("menuitemradio", { name: "Epic", exact: true })
+      .click();
+    await expect(window.locator(".backlog-group__name")).toHaveText([
+      "TASK-1: Write the onboarding copy",
+      "No epic",
+    ]);
+    expect(await rowIds(window, "TASK-1: Write the onboarding copy")).toEqual([
+      "TASK-1",
+      "TASK-1.1",
+    ]);
+    await expect(
+      window.locator('.backlog-group[data-group="No epic"] .backlog-group__count'),
+    ).toHaveText("4");
+  });
 });
