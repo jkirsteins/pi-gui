@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-15T17:33:14Z'
-updated_date: '2026-12-15T18:00:51Z'
+updated_date: '2026-12-15T18:06:27Z'
 labels:
   - desktop
   - performance
@@ -59,4 +59,6 @@ Durable copy: ~/Downloads/lag-results/task-281-39-real-use/ (rec.jsonl = frozen 
 2026-12-15: started as a Spec task in the epic workflow, OpenSpec change `lag-probe-tag-ipc-serialization`. User decision (split): this task builds only the IPC encoding and decoding tags in main (criterion #1) and merges when it passes review. Former criteria #2 (real-use re-measure after TASK-281.40, under 20% untagged main time) and #3 (fix or file every remaining main source over 200 ms) moved to TASK-281.43, which uses the automated real-data workload (TASK-281.42), not a manual recording. Based on current jk, which includes commit 64d05be5 (child records dropped from IPC replies).
 
 2026-12-15: user decisions after the designer's spike: drop decode tags (no JS hook, about 0% of real-use main time); add the state.copy tag around copyStateSharingChildren (about 45% of busy main time), tag only. Criteria #2 and #3 of the original task live in TASK-281.43.
+
+2026-12-15: TASK-281.40 ends as completed with no code change. Its measurement on current jk (with 64d05be5, copy of the user's data, 1.8 MB state) found about 4 ms per full-state reply for the clone and about 2 ms for the encode. The 45% / 18% shares above come from the TASK-281.39 sample, recorded before 64d05be5. The tags stay in scope so TASK-281.43 can see these costs.
 <!-- SECTION:NOTES:END -->
