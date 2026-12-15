@@ -598,12 +598,6 @@ test("a busy machine pauses a scheduled run and a reviewer, then resumes them", 
     await expect(rig.window.getByTestId("turn-wait-resume")).toHaveText("Resume anyway");
     expect(await statusOf(rig, reviewerRef)).toBe("idle");
 
-    releaseA.resolve();
-    await expect
-      .poll(async () => (await messagesOf(rig, a, "assistant")).join("|"), { timeout: 30_000 })
-      .toContain("Reply A (part 1) Reply A (part 2)");
-    await expect.poll(() => statusOf(rig, a)).toBe("idle");
-
     await feedLoad(rig, 1.0, 100);
     await feedLoad(rig, 1.0, 160);
     for (const [ref, text, reply] of [
@@ -618,6 +612,12 @@ test("a busy machine pauses a scheduled run and a reviewer, then resumes them", 
       );
     }
     await expect(rig.window.locator('[data-sidebar-indicator="paused"]')).toHaveCount(0);
+
+    releaseA.resolve();
+    await expect
+      .poll(async () => (await messagesOf(rig, a, "assistant")).join("|"), { timeout: 30_000 })
+      .toContain("Reply A (part 1) Reply A (part 2)");
+    await expect.poll(() => statusOf(rig, a)).toBe("idle");
     await fired;
   } finally {
     releaseA.resolve();
@@ -628,6 +628,7 @@ test("a busy machine pauses a scheduled run and a reviewer, then resumes them", 
 test("a parent shows its child's high-load pause", async () => {
   test.setTimeout(120_000);
   const releaseA = deferred();
+  const releaseC = deferred();
   const reviewerBrief = "Role: reviewer | Effort: high | Task: Check";
   const rig = await startRig(
     (request) => {
@@ -637,6 +638,7 @@ test("a parent shows its child's high-load pause", async () => {
           ? { text: "Noted." }
           : held(releaseA.promise, "Reply A");
       }
+      if (first === "Ask C") return held(releaseC.promise, "Reply C");
       if (first === reviewerBrief) return { text: "Reviewer reply" };
       return undefined;
     },
@@ -644,6 +646,9 @@ test("a parent shows its child's high-load pause", async () => {
   );
   try {
     const a = await newThread(rig, "Thread A");
+    const c = await newThread(rig, "Thread C");
+    await userSend(rig, c, "Ask C");
+    await expect.poll(() => statusOf(rig, c)).toBe("running");
     await userSend(rig, a, "Ask A");
     await expect.poll(() => statusOf(rig, a)).toBe("running");
     await feedLoad(rig, 2.5, 0);
@@ -675,6 +680,7 @@ test("a parent shows its child's high-load pause", async () => {
     await expect(parentRow).not.toHaveAttribute("data-sidebar-indicator", "paused");
   } finally {
     releaseA.resolve();
+    releaseC.resolve();
     await rig.close();
   }
 });
@@ -716,6 +722,41 @@ test("the agent turns settings default, refuse a bad value and survive a restart
     await expect(field(surface, "Turns at once")).toHaveValue("3");
     await expect(field(surface, "Pause when the machine is busy")).toBeChecked();
     await expect(field(surface, "Resume below")).toHaveValue("1.5");
+  } finally {
+    await rig.close();
+  }
+});
+
+test("the load floor setting defaults to 1, refuses a bad value and survives a restart", async () => {
+  test.setTimeout(120_000);
+  const rig = await startRig(() => undefined);
+  const open = async () => {
+    const settings = rig.window.getByRole("button", { name: "Settings", exact: true });
+    if (await settings.count()) await settings.click();
+    await rig.window.getByRole("button", { name: "Agent turns", exact: true }).click();
+    return rig.window.getByTestId("settings-surface");
+  };
+  const floor = (surface: ReturnType<Page["locator"]>) =>
+    surface.getByLabel("Always allow at least", { exact: true });
+  try {
+    let surface = await open();
+    await expect(floor(surface)).toHaveValue("1");
+
+    await floor(surface).fill("0");
+    await floor(surface).press("Enter");
+    await expect(surface).toContainText(
+      "Always allow at least must be a whole number from 1 to 50",
+    );
+
+    await floor(surface).fill("2");
+    await floor(surface).press("Enter");
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).turnSlotSettings.loadFloor)
+      .toBe(2);
+
+    await rig.relaunch();
+    surface = await open();
+    await expect(floor(surface)).toHaveValue("2");
   } finally {
     await rig.close();
   }
@@ -973,11 +1014,17 @@ test("a settings update keeps the value being typed in another field", async () 
 
 test("archiving a paused scheduled run records no run", async () => {
   test.setTimeout(180_000);
-  const rig = await startRig(() => ({ text: "Sched reply" }), {
-    settings: { loadPauseEnabled: true },
-  });
+  const releaseC = deferred();
+  const rig = await startRig(
+    (request) =>
+      firstUser(request) === "Ask C" ? held(releaseC.promise, "Reply C") : { text: "Sched reply" },
+    { settings: { loadPauseEnabled: true } },
+  );
   try {
     const caller = await newThread(rig, "Thread V");
+    const c = await newThread(rig, "Thread C");
+    await userSend(rig, c, "Ask C");
+    await expect.poll(() => statusOf(rig, c)).toBe("running");
     await feedLoad(rig, 2.5, 0);
     const before = new Set(
       (await getDesktopState(rig.window)).workspaces.flatMap((w) => w.sessions.map((s) => s.id)),
@@ -1039,6 +1086,7 @@ test("archiving a paused scheduled run records no run", async () => {
       expect(await messagesOf(rig, ref, "user")).toEqual([]);
     }
   } finally {
+    releaseC.resolve();
     await rig.close();
   }
 });

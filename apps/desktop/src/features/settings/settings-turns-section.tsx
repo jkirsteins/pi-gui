@@ -13,7 +13,7 @@ interface SettingsTurnsSectionProps {
   readonly onSetTurnSlotSettings: (settings: Partial<TurnSlotSettings>) => void;
 }
 
-type NumberField = "cap" | "pauseAbove" | "resumeBelow" | "resumeAfterSeconds";
+type NumberField = "cap" | "pauseAbove" | "resumeBelow" | "resumeAfterSeconds" | "loadFloor";
 
 function draftsOf(settings: TurnSlotSettings): Record<NumberField, string> {
   return {
@@ -21,10 +21,17 @@ function draftsOf(settings: TurnSlotSettings): Record<NumberField, string> {
     pauseAbove: formatLoadMark(settings.pauseAbove),
     resumeBelow: formatLoadMark(settings.resumeBelow),
     resumeAfterSeconds: String(settings.resumeAfterSeconds),
+    loadFloor: String(settings.loadFloor),
   };
 }
 
-const NUMBER_FIELDS = ["cap", "pauseAbove", "resumeBelow", "resumeAfterSeconds"] as const;
+const NUMBER_FIELDS = [
+  "cap",
+  "pauseAbove",
+  "resumeBelow",
+  "resumeAfterSeconds",
+  "loadFloor",
+] as const;
 
 // Each field's text and its refusal live together, so a kept refused value always shows why.
 interface FieldState {
@@ -168,6 +175,12 @@ export function SettingsTurnsSection({
           description={t("settings.turns.resumeAfter.description")}
         >
           {numberInput("resumeAfterSeconds", t("settings.turns.resumeAfter.title"))}
+        </SettingsRow>
+        <SettingsRow
+          title={t("settings.turns.loadFloor.title")}
+          description={t("settings.turns.loadFloor.description")}
+        >
+          {numberInput("loadFloor", t("settings.turns.loadFloor.title"))}
         </SettingsRow>
       </SettingsGroup>
     </>

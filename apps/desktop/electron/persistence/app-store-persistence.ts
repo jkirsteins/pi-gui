@@ -297,6 +297,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "pauseAbove",
       "resumeBelow",
       "resumeAfterSeconds",
+      "loadFloor",
     ];
     knownKeys(turnSlots, keys, "turnSlots");
     for (const key of keys)
@@ -869,6 +870,7 @@ function toTurnSlotSettings(value: unknown): TurnSlotSettings | undefined {
   write("pauseAbove", typeof candidate.pauseAbove === "number");
   write("resumeBelow", typeof candidate.resumeBelow === "number");
   write("resumeAfterSeconds", typeof candidate.resumeAfterSeconds === "number");
+  write("loadFloor", typeof candidate.loadFloor === "number");
   return settings;
 }
 

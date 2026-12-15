@@ -128,7 +128,7 @@ When a row shows the slot or paused mark and the row itself does not wait at the
 
 #### Scenario: A parent shows its child's high-load pause on the real sidebar
 
-- **WHEN** load pause is on, the test feeds a high machine load reading, thread A's own turn has ended, and A's child created with `create_child_thread` with a "Role: reviewer" brief waits for load
+- **WHEN** load pause is on, the test feeds a high machine load reading, thread C's reply is held open so one turn runs and the load floor of 1 starts nothing, thread A's own turn has ended, and A's child created with `create_child_thread` with a "Role: reviewer" brief waits for load
 - **THEN** the A row has `data-sidebar-indicator="paused"`, exactly one element titled "A child thread is paused - high load" and no element titled "Paused - high load", and its `.session-row__status--paused` mark is titled "A child thread is paused - high load" and is the element `document.elementFromPoint()` returns at the mark's center
 - **AND** after the test feeds low load readings and the child gets its reply, the A row no longer has `data-sidebar-indicator="paused"`
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/turn-gate.spec.ts -g "a parent shows its child's high-load pause"`

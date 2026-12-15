@@ -5533,6 +5533,8 @@ export class DesktopAppStore {
       const ref = this.turnRefs.get(key);
       return ref ? this.sessionFromState(ref) : undefined;
     };
+    let parentsSource: readonly unknown[] | undefined;
+    let parents = new Map<string, string>();
     const hasDialog = (key: string) =>
       (this.sessionState.extensionUiBySession.get(key)?.pendingDialogs.length ?? 0) > 0;
     return {
@@ -5551,6 +5553,34 @@ export class DesktopAppStore {
             .filter((session) => session.status === "running")
             .map((session) => sessionKey({ workspaceId: workspace.id, sessionId: session.id })),
         ),
+      taskOf: (key) => {
+        const children = this.state.orchestrationChildren;
+        if (children !== parentsSource) {
+          parentsSource = children;
+          parents = new Map(
+            children.map((child) => [
+              sessionKey({ workspaceId: child.childWorkspaceId, sessionId: child.childSessionId }),
+              sessionKey({
+                workspaceId: child.parentWorkspaceId,
+                sessionId: child.parentSessionId,
+              }),
+            ]),
+          );
+        }
+        const seen = new Set<string>([key]);
+        let top = key;
+        for (let parent = parents.get(top); parent !== undefined && !seen.has(parent);) {
+          seen.add(parent);
+          top = parent;
+          parent = parents.get(top);
+        }
+        return top;
+      },
+      queuedKeys: () =>
+        [...this.sessionState.queuedComposerMessagesBySession]
+          .filter(([, queue]) => queue.length > 0)
+          .map(([key]) => key),
+      now: () => performance.now(),
     };
   }
 
