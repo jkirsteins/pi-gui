@@ -68,12 +68,14 @@ Sharing needs neither. V8's structured clone, which Electron IPC uses, writes an
   ```
 
   The returned function has one identity for the component's life. It holds only the ref, so it pins no render scope. Writing the ref during render matches the existing practice in `App.tsx` (`selectedSessionKeyRef.current = selectedSessionKey`).
+
 - Known links, each wrapped with `useStableCallback`:
   - `focusComposer` and `openSettings` in `App.tsx`.
-  - `resetSlashUi` in `use-slash-menu.tsx`, and every other function that `useSlashMenu` returns and that a memoized callback elsewhere calls.
-  - In `use-app-actions.ts`, `setSessionModel` and the other memoized actions keep their `useCallback`. The stable `focusComposer` they get removes their link to an old App scope.
+  - `resetSlashUi` in `use-slash-menu.tsx`.
+- `use-app-actions.ts` and `use-mention-menu.tsx` do not change. Their memoized callbacks (`setSessionModel`, `handleMentionKeyDown` and others) keep their `useCallback`. The stable `focusComposer`, `openSettings` and `resetSlashUi` they now reach remove their link to an old App scope.
 - `overlayCache` in `desktop-app-state.ts` becomes `const overlayCache = new WeakMap<readonly OptimisticEntry[], { readonly live: DesktopAppState; readonly result: DesktopAppState }>()`, keyed by `model.optimistic`. `overlaidSnapshot` uses the entry only when `entry.live === live`. A replaced optimistic list drops its entry with it.
 - These links come from the helper's heap snapshot of the user's data. The test fixture can show further links. The implementer runs the retention test. While it fails, the implementer saves a heap snapshot at switch 30 from a scratch copy of the test, outside the worktree, and prints the retainers with `EDGE_NAMES=runtimeByWorkspace node --max-old-space-size=8000 /tmp/pigui-mem/analyze.mjs <snapshot> 0`. Each retainer path ends at a function that is new every render and is held by a memoized callback, an effect or a DOM prop. That function gets `useStableCallback`, and the test runs again. Nothing else changes: no new memoization, no change to what renders when.
+- Result in build: the known links and the `WeakMap` overlay cache were enough. The retention test counted 5 live states after switch 5 and 5 after switch 30, so no further function was wrapped.
 - The retention check counts objects with a `runtimeByWorkspace` property in a heap snapshot after forced GC. Every full state and every spread copy of one has that property. Fields with small-integer values, such as `revision`, have no edge in a heap snapshot, so they cannot serve as the marker (spike 5).
 
 ### D. Crash recovery

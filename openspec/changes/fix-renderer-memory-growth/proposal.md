@@ -31,6 +31,6 @@ Out of scope:
 - `apps/desktop/electron/windows/window-owner.ts`: the window projection drops child records. `stateForWindow` always drops them.
 - `apps/desktop/electron/ipc/register-desktop-ipc.ts`: the state request goes through `stateForWindow`.
 - New `apps/desktop/electron/application/runtime-sharing.ts`, called from `serializeEffectiveRuntimeState` in `app-store.ts`.
-- New `apps/desktop/src/lib/use-stable-callback.ts`. Changes in `App.tsx`, `use-app-actions.ts`, `use-slash-menu.tsx`, `use-mention-menu.tsx` and the other hooks the retention check points at. `desktop-app-state.ts` changes its overlay cache.
+- New `apps/desktop/src/lib/use-stable-callback.ts`. `App.tsx` wraps `focusComposer` and `openSettings` with it, and `use-slash-menu.tsx` wraps `resetSlashUi`. `desktop-app-state.ts` changes its overlay cache.
 - New `apps/desktop/electron/windows/renderer-crash-recovery.ts`, attached in `createWindow` in `main.ts`. `window-owner.ts` does not restart publishing for the error page.
 - Tests: new `tests/unit/runtime-sharing.spec.ts`, `tests/core/window-state-payload.spec.ts`, `tests/core/renderer-memory.spec.ts`, `tests/core/renderer-crash-recovery.spec.ts`. The crash test in `tests/core/delta-state-pushes.spec.ts` drops its manual reload.
