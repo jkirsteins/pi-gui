@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -42,16 +42,27 @@ async function waitForGroupExit(pgid, ms) {
   return true;
 }
 
+// With `commit`, the relay runs the code of that git commit (`apps/relay/src` and `wrangler.jsonc`).
 // With both `port` and `persistDir`, the relay starts again in place after `stop({ keep: true })`.
-export async function startRelay({ port: givenPort, persistDir: givenPersistDir } = {}) {
+export async function startRelay({ port: givenPort, persistDir: givenPersistDir, commit } = {}) {
   const port = givenPort ?? (await freePort());
   const temp = givenPersistDir ? undefined : mkdtempSync(path.join(tmpdir(), "pi-relay-"));
   const persistDir = givenPersistDir ?? path.join(temp, "state");
+  let cwd = relayDir;
+  let codeDir;
+  if (commit) {
+    codeDir = mkdtempSync(path.join(tmpdir(), "pi-relay-code-"));
+    execSync(
+      `git archive ${commit} apps/relay/wrangler.jsonc apps/relay/src | tar -x -C "${codeDir}"`,
+      { cwd: path.join(relayDir, "..", ".."), stdio: "pipe" },
+    );
+    cwd = path.join(codeDir, "apps", "relay");
+  }
   const child = spawn(
     wranglerBin,
     ["dev", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", persistDir],
     {
-      cwd: relayDir,
+      cwd,
       env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
@@ -99,6 +110,7 @@ export async function startRelay({ port: givenPort, persistDir: givenPersistDir 
         throw new Error("wrangler dev did not stop");
       }
     }
+    if (codeDir) rmSync(codeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     if (keep || !temp) return persistDir;
     rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     return undefined;

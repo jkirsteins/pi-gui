@@ -12,6 +12,7 @@ if (!baseUrl || !Number.isFinite(idleSeconds)) {
   process.exit(2);
 }
 
+const anotherPhone = { code: 4403, reason: "another phone connected" };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const stops = [];
 
@@ -19,7 +20,7 @@ async function run() {
   const key = relayKey();
   const desktop = await connectDesktop(baseUrl, key);
   stops.push(startPings(desktop));
-  assert.deepEqual(await desktop.nextJson(10_000), { type: "ready", phone: false });
+  assert.deepEqual(await desktop.nextJson(10_000), { type: "ready", phone: false, version: 2 });
   console.log("desktop ready");
 
   await sleep(idleSeconds * 1000);
@@ -54,10 +55,36 @@ async function run() {
   assert.deepEqual(await desktop.nextJson(10_000), { type: "phone-joined" });
   console.log("phone replaced");
 
+  const other = await connectPhone(baseUrl, key.room, phoneId());
+  assert.deepEqual(await other.closedWithin(5000), anotherPhone);
+  assert.equal(second.socket.readyState, WebSocket.OPEN);
+  console.log("other phone refused");
+
+  const admitted = phoneId();
+  desktop.send(JSON.stringify({ type: "admit", phone: admitted, ms: 60000 }));
+  const third = await connectPhone(baseUrl, key.room, admitted);
+  stops.push(startPings(third));
+  assert.deepEqual(await second.closedWithin(5000), anotherPhone);
+  assert.deepEqual(await third.nextJson(10_000), { type: "presence", desktop: "online" });
+  assert.deepEqual(await desktop.nextJson(10_000), { type: "phone-joined" });
+  const toAdmitted = new Uint8Array(randomBytes(3));
+  desktop.send(toAdmitted);
+  assert.deepEqual(await third.nextBinary(10_000), toAdmitted);
+  console.log("admitted phone took over");
+
+  desktop.send(JSON.stringify({ type: "drop", phone: admitted }));
+  assert.deepEqual(await third.closedWithin(5000), { code: 4410, reason: "dropped" });
+  assert.deepEqual(await desktop.nextJson(10_000), { type: "phone-left" });
+  console.log("phone dropped");
+
+  const last = await connectPhone(baseUrl, key.room, id);
+  stops.push(startPings(last));
+  assert.deepEqual(await last.nextJson(10_000), { type: "presence", desktop: "online" });
+  assert.deepEqual(await desktop.nextJson(10_000), { type: "phone-joined" });
   desktop.close();
-  assert.deepEqual(await second.nextJson(10_000), { type: "presence", desktop: "offline" });
+  assert.deepEqual(await last.nextJson(10_000), { type: "presence", desktop: "offline" });
   console.log("phone got offline");
-  second.close();
+  last.close();
 }
 
 try {

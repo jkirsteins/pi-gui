@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,18 +13,7 @@ const relayDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 const repoRoot = path.resolve(relayDir, "..", "..");
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
-test("one command deploys the relay to pi-relay.kirsteins.me", async () => {
-  const rootPackage = readJson(path.join(repoRoot, "package.json"));
-  assert.equal(rootPackage.scripts["relay:deploy"], "pnpm --filter @pi-gui/relay run deploy");
-  const relayPackage = readJson(path.join(relayDir, "package.json"));
-  assert.equal(relayPackage.scripts.deploy, "wrangler deploy");
-  const config = readJson(path.join(relayDir, "wrangler.jsonc"));
-  assert.equal(config.name, "pi-relay");
-  assert.deepEqual(config.routes, [{ pattern: "pi-relay.kirsteins.me", custom_domain: true }]);
-  assert.equal(config.workers_dev, false);
-  assert.deepEqual(config.durable_objects.bindings, [{ name: "ROOM", class_name: "Room" }]);
-  assert.deepEqual(config.migrations, [{ tag: "v1", new_sqlite_classes: ["Room"] }]);
-
+async function withDryRunBundle(fn) {
   const home = mkdtempSync(path.join(tmpdir(), "pi-relay-home-"));
   const outdir = mkdtempSync(path.join(tmpdir(), "pi-relay-out-"));
   try {
@@ -46,10 +36,28 @@ test("one command deploys the relay to pi-relay.kirsteins.me", async () => {
       existsSync(path.join(outdir, "worker.js")),
       `pnpm relay:deploy --dry-run wrote no worker.js:\n${dry.stdout}\n${dry.stderr}`,
     );
+    return await fn(outdir);
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(outdir, { recursive: true, force: true });
   }
+}
+
+test("one command deploys the relay to pi-relay.kirsteins.me", async () => {
+  const rootPackage = readJson(path.join(repoRoot, "package.json"));
+  assert.equal(rootPackage.scripts["relay:deploy"], "pnpm --filter @pi-gui/relay run deploy");
+  const relayPackage = readJson(path.join(relayDir, "package.json"));
+  assert.equal(relayPackage.scripts.deploy, "wrangler deploy");
+  const config = readJson(path.join(relayDir, "wrangler.jsonc"));
+  assert.equal(config.name, "pi-relay");
+  assert.deepEqual(config.routes, [{ pattern: "pi-relay.kirsteins.me", custom_domain: true }]);
+  assert.equal(config.workers_dev, false);
+  assert.deepEqual(config.durable_objects.bindings, [{ name: "ROOM", class_name: "Room" }]);
+  assert.deepEqual(config.migrations, [{ tag: "v1", new_sqlite_classes: ["Room"] }]);
+
+  await withDryRunBundle((outdir) => {
+    assert.ok(existsSync(path.join(outdir, "worker.js")));
+  });
 
   const relay = await startRelay();
   try {
@@ -63,4 +71,39 @@ test("one command deploys the relay to pi-relay.kirsteins.me", async () => {
   } finally {
     await relay.stop();
   }
+});
+
+test("the deployed run records a live handover smoke run of the current bundle", async () => {
+  const hash = await withDryRunBundle((outdir) =>
+    createHash("sha256")
+      .update(readFileSync(path.join(outdir, "worker.js")))
+      .digest("hex"),
+  );
+  const readme = readFileSync(path.join(relayDir, "README.md"), "utf8");
+  const section = readme.slice(readme.indexOf("\n## Deployed run"));
+  assert.ok(section.length > 0, "README has no Deployed run section");
+  const hashes = [...section.matchAll(/\b[0-9a-f]{64}\b/g)];
+  const last = hashes.at(-1);
+  assert.ok(last, "no SHA-256 in the Deployed run section");
+  assert.equal(last[0], hash, "the last recorded SHA-256 is not the current bundle's");
+  const after = section.slice(last.index + 64);
+  const blocks = [...after.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((m) => m[1]);
+  const command = blocks.findIndex((block) =>
+    /^node apps\/relay\/scripts\/smoke\.mjs wss:\/\/pi-relay\.kirsteins\.me(\s.*)?$/m.test(block),
+  );
+  assert.ok(command >= 0, "no smoke command after the recorded hash");
+  const lines = (blocks[command + 1] ?? "").split("\n").map((line) => line.trim());
+  let from = 0;
+  for (const step of [
+    "phone replaced",
+    "other phone refused",
+    "admitted phone took over",
+    "phone dropped",
+  ]) {
+    const at = lines.indexOf(step, from);
+    assert.ok(at >= 0, `smoke output has no "${step}" in order`);
+    from = at + 1;
+  }
+  assert.ok(!lines.some((line) => line.includes("RELAY_SMOKE_FAILED")));
+  assert.equal(lines.filter(Boolean).at(-1), "RELAY_SMOKE_OK");
 });

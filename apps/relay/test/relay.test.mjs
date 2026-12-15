@@ -20,8 +20,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const bytes = (n) => new Uint8Array(randomBytes(n));
 const ready = (phone) => ({ type: "ready", phone, version: 2 });
 const anotherPhone = { code: 4403, reason: "another phone connected" };
-const admit = (desktop, phone, ms) =>
-  desktop.send(JSON.stringify({ type: "admit", phone, ms }));
+const admit = (desktop, phone, ms) => desktop.send(JSON.stringify({ type: "admit", phone, ms }));
 const presence = (desktop) => ({ type: "presence", desktop });
 
 async function withRelay(fn) {
