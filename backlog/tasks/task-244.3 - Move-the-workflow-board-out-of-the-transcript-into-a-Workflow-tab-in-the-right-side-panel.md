@@ -3,10 +3,10 @@ id: TASK-244.3
 title: >-
   Move the workflow board out of the transcript into a Workflow tab in the right
   side panel
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T11:03:01Z'
-updated_date: '2026-12-14T23:02:45Z'
+updated_date: '2026-12-15T10:27:55Z'
 labels:
   - desktop
   - ux
@@ -67,3 +67,9 @@ Related: TASK-219 (built the epic workflow and its board), TASK-244.2 (task tabs
 
 2026-12-15: Picked up as OpenSpec change workflow-board-side-panel, together with TASK-352 (sidebar progress subtitle). Decisions: the right panel does not open on the Workflow tab by default; the Workflow tab shows only in workflow threads; no extra needs-you indicator (AC #3 dropped), because design approvals already reach the user as a card on the workflow lead thread, and the TASK-352 sidebar subtitle is the progress signal.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #149: https://github.com/jkirsteins/pi-gui/pull/149
+<!-- SECTION:FINAL_SUMMARY:END -->
