@@ -202,7 +202,7 @@ fn the_bridge_signs_in_and_sends_heartbeats() {
     }
 }
 
-fn delays(rig: &mut Rig, halves: &[u32], pick_largest: bool) -> Vec<u32> {
+fn delays(rig: &mut Rig, halves: &[u32], pick_largest: bool) -> (Vec<u32>, u32) {
     let mut result = Vec::new();
     rig.feed(BridgeInput::Start);
     let mut conn = 1;
@@ -216,7 +216,7 @@ fn delays(rig: &mut Rig, halves: &[u32], pick_largest: bool) -> Vec<u32> {
         let (next_conn, _) = connect_of(&out);
         conn = next_conn;
     }
-    result
+    (result, conn)
 }
 
 #[test]
@@ -224,14 +224,23 @@ fn the_bridge_reconnects_with_backoff_after_silence_and_on_wake() {
     let halves = [500, 1000, 2000, 4000, 8000, 15000, 15000];
     let mut rig = Rig::new("wss://relay.test", None);
     assert_eq!(
-        delays(&mut rig, &halves, false),
+        delays(&mut rig, &halves, false).0,
         vec![500, 1000, 2000, 4000, 8000, 15000, 15000]
     );
     let mut rig = Rig::new("wss://relay.test", None);
-    assert_eq!(
-        delays(&mut rig, &halves, true),
-        vec![1000, 2000, 4000, 8000, 16000, 30000, 30000]
-    );
+    let (largest, conn) = delays(&mut rig, &halves, true);
+    assert_eq!(largest, vec![1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+
+    // After seven failures, a connection that reaches ready starts the backoff again at attempt 1.
+    rig.feed(BridgeInput::Opened { conn });
+    rig.text(conn, r#"{"type":"challenge","nonce":"n0"}"#);
+    rig.text(conn, r#"{"type":"ready","phone":false}"#);
+    rig.queue_random(&500u32.to_le_bytes());
+    let out = rig.closed(conn);
+    assert!(out.contains(&BridgeOutput::Status {
+        status: RelayStatus::Reconnecting
+    }));
+    assert_eq!(timer_of(&out).1, 1000);
 
     // A connection that reached ready reports Reconnecting and restarts the backoff.
     let mut rig = Rig::new("wss://relay.test", None);
@@ -253,6 +262,17 @@ fn the_bridge_reconnects_with_backoff_after_silence_and_on_wake() {
     assert_eq!(conn, 2);
     let (mut tick, _) = timer_of(&out);
     rig.feed(BridgeInput::Opened { conn });
+    // A relay that answers every ping with pong is never dropped, however many ticks pass.
+    for _ in 0..4 {
+        let out = rig.timer(tick);
+        assert!(out.contains(&BridgeOutput::SendText {
+            conn,
+            text: "ping".into()
+        }));
+        assert!(!out.contains(&BridgeOutput::Close { conn }));
+        tick = timer_of(&out).0;
+        assert_eq!(rig.text(conn, "pong"), vec![]);
+    }
     for _ in 0..2 {
         let out = rig.timer(tick);
         assert!(out.contains(&BridgeOutput::SendText {
