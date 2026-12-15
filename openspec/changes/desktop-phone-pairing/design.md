@@ -121,14 +121,15 @@ Last seen is set when the paired phone's session starts (the `Phone { connected:
 
 ### 8. Unreachable relay
 
-`waiting_status()` returns `Reconnecting` when a connection reached `ready` since the bridge started, else `Unreachable` when `failures >= 2`, else `Connecting`. A refused port gives Unreachable after about 1 second. A host that accepts but never answers gives Unreachable after two silent 15-second timeouts. Once a connection reaches `ready`, the bridge reports Connected and never reports Unreachable again in that run. A later loss shows Reconnecting, as the existing reconnect scenario requires. Main maps `unreachable` to the new `PhoneAccessStatus` `"unreachable"`, shown as "Can't reach the relay. Check the relay URL."
+`waiting_status()` returns `Reconnecting` when a connection reached `ready` since the bridge started, else `Unreachable` once two connections have failed before any `ready` (a flag that `Resume` does not clear, review fix round 1), else `Connecting`. A refused port gives Unreachable after about 1 second. A host that accepts but never answers gives Unreachable after two silent 15-second timeouts. Once a connection reaches `ready`, the bridge reports Connected and never reports Unreachable again in that run. A later loss shows Reconnecting, as the existing reconnect scenario requires. Main maps `unreachable` to the new `PhoneAccessStatus` `"unreachable"`, shown as "Can't reach the relay. Check the relay URL."
 
 ### 9. Saved phones file and the owner (main)
 
 - New `apps/desktop/electron/remote/remote-phones-file.ts`:
   - `remotePhonesPath(userDataDir)` returns `join(userDataDir, "remote-phones.json")`.
   - `decodeRemotePhonesFile(value: unknown): RemotePhonesFile` throws unless: `version === 1`, `saved` is a plain object, `saved.registry` is a plain object, and `saved.phone` and `saved.awaiting` are absent or valid `PhoneRecord`s. A valid record has `key` matching `/^[A-Za-z0-9_-]{43}$/`, `name` absent or a string of at most 64 characters, and `paired_at_ms` and `last_seen_ms` as non-negative safe integers.
-  - `readRemotePhones(userDataDir): Promise<RemotePhonesFile | undefined>` uses `readJsonWithBackup`. A missing file gives `undefined`. A file that is corrupt and not recovered, or one that fails the validator, throws.
+  - `readRemotePhones(userDataDir): Promise<RemotePhonesFile | undefined>` reads only `remote-phones.json`, never the `.bak` file (review fix round 1: a backup holds the state before the last write, so it can bring back a revoked phone). A missing file gives `undefined`. A file that does not parse, or fails the validator, throws.
+  - The validator checks the registry by the rules Rust's `DeviceRegistry` deserializes with, and counts name length in code points (review fix round 1).
   - `writeRemotePhones(userDataDir, file)` calls `writeFileAtomicQueued(path, JSON + "\n", decodeRemotePhonesFile)`.
   - `RemotePhonesFile` is `{ version: 1; saved: { registry: Record<string, unknown>; phone?: PhoneRecord; awaiting?: PhoneRecord } }`, with `PhoneRecord` imported from the generated bridge types.
   - The atomic writer already refuses to replace a corrupt file that it cannot recover (`Cannot overwrite invalid saved data`). This decoder adds the shape check.
@@ -158,7 +159,7 @@ Last seen is set when the paired phone's session starts (the `Phone { connected:
   - `expectPhoneKey(value)` returns the string when it matches `/^[A-Za-z0-9_-]{43}$/`, and otherwise throws `"key must be a phone key"`.
   - `expectRemoteRelayUrl(value)` returns a string of 1 to 200 characters, and otherwise throws `"url must be a string of 1 to 200 characters"`.
 - `DesktopAppStore.setRemoteRelayUrl(url)` runs `relayUrlProblem(url)`. `new URL` must parse; the protocol must be `wss:`, or `ws:` with the hostname `localhost`, `127.0.0.1` or `[::1]`; username, password, search and hash must be empty; and the pathname must be `/`. On any problem it returns `withError("Use a wss:// relay URL. ws:// works only for this Mac.")`.
-- Otherwise `setRemoteRelayUrl` stores the URL as typed, minus a trailing `/`, flushes ui-state with `uiStateOnly` (rolling back when the write fails, like `setPhoneAccessEnabled`), and emits. `owner.sync()` then restarts the bridge (Decision 9). It works on macOS only, like the switch.
+- Otherwise `setRemoteRelayUrl` stores `${parsed.protocol}//${parsed.host}`, the scheme and host of the parsed URL (review fix round 1), flushes ui-state with `uiStateOnly` (rolling back when the write fails, like `setPhoneAccessEnabled`), and emits. `owner.sync()` then restarts the bridge (Decision 9). It works on macOS only, like the switch.
 
 ### 11. Renderer
 
@@ -191,7 +192,7 @@ Last seen is set when the paired phone's session starts (the `Phone { connected:
 - `apps/desktop/tests/helpers/remote-bridge.ts`:
   - A `name` option on `startTestPhone` and `startInteractivePhone`.
   - `allowAwaitingPhone(window)` waits for the dialog "Allow this phone?" and clicks "Allow".
-  - `readPairingCode(window)` draws the "Pairing code" SVG into a canvas in the page, returns its RGBA pixels, and decodes them with `jsqr`. `jsqr@1.4.0` becomes a root dev dependency.
+  - `readPairingCode(window)` takes a screenshot of the "Pairing code" image, draws that PNG into a canvas in the page, returns its RGBA pixels, and decodes them with `jsqr` (review fix round 1: it reads what is on screen). `jsqr@1.4.0` becomes a root dev dependency.
   - `remotePhonesFile(userDataDir)` reads the saved file.
 - The existing scenarios in `remote-bridge.spec.ts` and `remote-api.spec.ts` that pair a test phone call `allowAwaitingPhone` after the phone pairs. Their scenario text is unchanged.
 
@@ -244,7 +245,7 @@ The checks leave out (accepted risks):
 
 ## Size
 
-The change has 13 scenarios: 11 new or changed, and 2 existing scenarios repeated unchanged because their requirement text changed ("A replayed handshake does not count as a connected phone" and "Turning phone access on and off starts and ends the bridge"). The user already split the relay handover into TASK-360.17 (2026-12-15) to keep this one pull request. One change is the right size: each remaining scenario is one acceptance criterion or one rule of the gate that the criteria need.
+The change has 14 scenarios (13, plus one from review fix round 1 for the unreachable status across a wake): 12 new or changed, and 2 existing scenarios repeated unchanged because their requirement text changed ("A replayed handshake does not count as a connected phone" and "Turning phone access on and off starts and ends the bridge"). The user already split the relay handover into TASK-360.17 (2026-12-15) to keep this one pull request. One change is the right size: each remaining scenario is one acceptance criterion or one rule of the gate that the criteria need.
 
 ## Risks
 

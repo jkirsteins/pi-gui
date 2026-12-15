@@ -7,7 +7,7 @@
 #### Scenario: The phone's name reaches the desktop, and a phone without a name sends the old bytes
 
 - **WHEN** one phone pairs with `initiate_with_name` and the name "Ana's iPhone", and another phone pairs with `initiate`, and the desktop's `respond` reads the first message of each
-- **AND** `initiate` and `initiate_with_name` with no name run with the same keys, secret and seed
+- **AND** `initiate` and `initiate_with_name` with no name run with the phone key `[3; 32]`, the desktop key `[2; 32]`, the secret `[5; 16]`, the versions 1 to 1 and the seed `[9; 32]`
 - **THEN** the first `Accepted` has the name "Ana's iPhone" and the second has no name
-- **AND** the two runs with the same seed give byte-identical first messages, and the JSON of a `Hello` with no name has no `name` key
+- **AND** both first messages equal, byte for byte, the first message that `initiate` made with the same inputs before this change (at `jk` commit `0f0f7a89`), recorded in the test as hex
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing the_phone_name_reaches_the_desktop_in_the_handshake`

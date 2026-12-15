@@ -7,7 +7,7 @@ A phone that pairs with a secret SHALL await confirmation. The bridge SHALL save
 #### Scenario: A new phone is held until it is confirmed and then replaces the paired phone
 
 - **WHEN** a bridge starts from saved phones whose paired phone is A, and phone B pairs with the name "Ana's", the character U+0007, " iPhone", a line feed and 100 "x" characters, and sends `subscribe` with thread T, then `page_request`, then `subscribe` with no thread, while main sends a `state_snapshot`
-- **AND** a new bridge starts from the saved phones last reported, B reconnects without the secret and sends `subscribe` with no thread, main sends `confirm` for a key nobody has and then for B, and 5 seconds later the relay sends `phone-left`
+- **AND** a new bridge starts from the saved phones last reported, B reconnects without the secret and sends `subscribe` with thread T, then `page_request`, then `subscribe` with no thread, main sends `confirm` for a key nobody has and then for B, and 5 seconds later the relay sends `phone-left`
 - **AND** phone C then pairs without a name
 - **THEN** after B pairs, the saved phones have A as the paired phone and B as the awaiting phone, with the name "Ana's iPhone" followed by "x" characters up to 64 characters in all, and the test clock's time as its pairing time
 - **AND** before the confirm, neither bridge reports B connected, hands main a message, or sends a frame for main's `state_snapshot`

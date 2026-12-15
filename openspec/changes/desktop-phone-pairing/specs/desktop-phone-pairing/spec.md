@@ -23,14 +23,14 @@ When a phone awaits confirmation, every window SHALL show the dialog "Allow this
 
 #### Scenario: A new phone gets access only after the user allows it, also across a restart
 
-- **WHEN** phone access is connected to a local relay, the test gets a pairing payload through the test hook, and a Rust test phone named "Ana's iPhone" pairs with it and waits 4 seconds for a snapshot
-- **THEN** it gets no snapshot, and the window shows the dialog "Allow this phone?" with "Ana's iPhone"
+- **WHEN** phone access is connected to a local relay, the test gets a pairing payload through the test hook, and a Rust test phone pairs with it with the name N, which is "Ana's iPhone" followed by 52 copies of the character U+1F4F1 (64 characters, 116 UTF-16 code units), and waits 4 seconds for a snapshot
+- **THEN** it gets no snapshot, and the window shows the dialog "Allow this phone?" with N
 - **WHEN** the app quits and starts again with the same profile, and the phone connects again without the secret and waits 4 seconds
-- **THEN** the dialog shows "Ana's iPhone" again, and the phone gets no snapshot
+- **THEN** the dialog shows N again, and the phone gets no snapshot
 - **WHEN** the user clicks Allow, and the phone connects again without the secret
-- **THEN** it prints `PHONE_OK` with a `state_snapshot`, and Settings shows "Ana's iPhone" with "Paired " followed by today's date as the window formats it
+- **THEN** it prints `PHONE_OK` with a `state_snapshot`, and Settings shows N with "Paired " followed by today's date as the window formats it
 - **WHEN** the app quits and starts again with the same profile
-- **THEN** Settings shows "Ana's iPhone", no dialog shows, and the phone connects without the secret and prints `PHONE_OK`
+- **THEN** Settings shows N, no dialog shows, and the phone connects without the secret and prints `PHONE_OK`
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a new phone gets access only after the user allows it, also across a restart"`
 
 ### Requirement: Settings shows the paired phone, and Revoke cuts it off for good
@@ -65,7 +65,7 @@ When a phone awaits confirmation while another phone is paired, the dialog SHALL
 
 ### Requirement: The relay URL can be changed, and an unreachable relay is shown
 
-Settings SHALL show a "Relay URL" field and a "Save relay URL" button, also while phone access is off. Main SHALL save only a `wss://` URL, or a `ws://` URL whose host is `localhost`, `127.0.0.1` or `[::1]`, and SHALL show "Use a wss:// relay URL. ws:// works only for this Mac." for any other. Saving SHALL restart a running bridge. When a bridge's first two attempts fail before `ready`, the status SHALL read "Can't reach the relay. Check the relay URL." until one reaches `ready`.
+Settings SHALL show a "Relay URL" field and a "Save relay URL" button, also while phone access is off. Main SHALL accept only `wss://`, or `ws://` to `localhost`, `127.0.0.1` or `[::1]`, else show "Use a wss:// relay URL. ws:// works only for this Mac.". It SHALL save and use only the scheme and host, and restart a running bridge. When a bridge's first two attempts fail before `ready`, the status SHALL read "Can't reach the relay. Check the relay URL." until one reaches `ready`.
 
 #### Scenario: The relay URL can be changed and an unreachable relay is shown
 
@@ -75,15 +75,23 @@ Settings SHALL show a "Relay URL" field and a "Save relay URL" button, also whil
 - **THEN** each time the section shows "Use a wss:// relay URL. ws:// works only for this Mac.", and the test hook still reports `wss://pi-relay.kirsteins.me`
 - **WHEN** the user saves `ws://127.0.0.1:<port>` for a port nothing listens on, and turns phone access on
 - **THEN** the status reads "Can't reach the relay. Check the relay URL." within 15 seconds
-- **WHEN** the user saves the local relay's URL
+- **WHEN** the user saves the local relay's URL with a space before it and `?` and a space after it
 - **THEN** the status reads "Connected to relay" within 15 seconds, and a phone socket in the desktop's room gets `desktop online`
 - **WHEN** the app quits and starts again with the same profile
-- **THEN** the field holds the local relay's URL, and the status reads "Connected to relay"
+- **THEN** the field holds exactly the local relay's URL, with no space and no `?`, and the status reads "Connected to relay"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "the relay url can be changed and an unreachable relay is shown"`
+
+#### Scenario: The relay stays unreachable until a connection reaches ready, also across a wake
+
+- **WHEN** a bridge starts, its first two connections close before `ready`, the Mac wakes (`Resume`) while it waits to retry, the connection that follows closes before `ready`, the next one reaches `ready`, and that one is lost
+- **THEN** it reports Connecting first, and Unreachable after the second close
+- **AND** from then until `ready` it reports no other status, also on the wake and on the third close
+- **AND** it reports Connected on `ready` and Reconnecting after the loss
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge the_relay_stays_unreachable_until_ready`
 
 ### Requirement: Saved phones survive a restart, and a file that cannot be read is never overwritten
 
-Main SHALL keep the bridge's saved phones in `remote-phones.json` in the profile, as `{"version":1,"saved":...}`, written with `writeFileAtomicQueued` and read with `readJsonWithBackup` through one validator. When neither the file nor its backup reads and validates, main SHALL NOT start the bridge or write the file. While phone access is on, the status SHALL then read "Saved phones can't be read. Repair or remove remote-phones.json."
+Main SHALL keep the bridge's saved phones in `remote-phones.json` in the profile, as `{"version":1,"saved":...}`, written with `writeFileAtomicQueued`. Main SHALL read only that file, never a backup, and check it by the rules the bridge reads it with. A missing file means no saved phones. When the file does not read or check, main SHALL NOT start the bridge or write the file, and while phone access is on the status SHALL read "Saved phones can't be read. Repair or remove remote-phones.json."
 
 #### Scenario: A saved phones file that cannot be read is never overwritten
 
@@ -91,6 +99,10 @@ Main SHALL keep the bridge's saved phones in `remote-phones.json` in the profile
 - **THEN** the status reads "Saved phones can't be read. Repair or remove remote-phones.json." within 10 seconds, no "pi-gui remote bridge" process is listed, and no "Pair a phone" button is shown
 - **WHEN** the user turns the switch off and on, and the app quits
 - **THEN** the status reads the same text again after the switch is on, the file's bytes are unchanged, and the profile has no other file whose name starts with `remote-phones.json`
-- **WHEN** the app starts again with the file holding `{"version":2,"saved":{}}`, and then quits
-- **THEN** the status reads the same text, and the file's bytes are unchanged
+- **WHEN** the app starts again with the file holding `{"version":2,"saved":{}}`, and then quits, and once more with the file holding `{"version":1,"saved":{"registry":{}}}`, and then quits
+- **THEN** each time the status reads the same text, no "pi-gui remote bridge" process is listed, and the file's bytes are unchanged
+- **WHEN** a phone P has paired and been allowed, the app quits, the test copies `remote-phones.json` to `remote-phones.json.bak`, writes the cut-off text into `remote-phones.json`, and the app starts again and quits
+- **THEN** the status reads the same text, no "pi-gui remote bridge" process is listed, and the bytes of both files are unchanged
+- **WHEN** the test removes `remote-phones.json`, keeps `remote-phones.json.bak`, and the app starts again
+- **THEN** the status reads "Connected to relay", Settings shows "No phone paired", and P connects without the secret and prints `PHONE_FAIL handshake: Refused`
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a saved phones file that cannot be read is never overwritten"`
