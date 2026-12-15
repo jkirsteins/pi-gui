@@ -226,6 +226,10 @@ function lifecycle(
     description: "Thread id of the thread whose start_thread call started this one. Set by pi-gui.",
     type: "string",
   });
+  const hasFlag = (name: string): boolean => {
+    const value = pi.getFlag(name);
+    return typeof value === "string" && value.trim() !== "";
+  };
   let place: Place | undefined;
   let assignment: Assignment = { kind: "none" };
   /** The workflow thread's session id when this thread leads a workflow subtask, else undefined. */
@@ -759,8 +763,12 @@ function lifecycle(
   pi.on("before_agent_start", async (event, ctx) => {
     place ??= await locate(ctx);
     if (!place) return;
-    // pi raises no input event for a run that starts on a thread message.
-    if (event.messageType === "custom" && event.message.customType === THREAD_MESSAGE_TYPE) {
+    // pi raises no input event for a run that starts on a thread message. Only a thread pi-gui started for a task (a workflow subtask lead or a start_thread thread) takes its role from one.
+    if (
+      event.messageType === "custom" &&
+      event.message.customType === THREAD_MESSAGE_TYPE &&
+      (hasFlag(STARTED_BY_FLAG) || hasFlag(WORKFLOW_LEAD_FLAG))
+    ) {
       await assignRole(ctx, place, firstUserText(ctx) ?? customMessageText(event.message.content));
     }
     const sections: string[] = [];

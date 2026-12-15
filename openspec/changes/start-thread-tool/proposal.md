@@ -24,6 +24,7 @@ Out of scope: linking the new thread to a backlog task, filing and starting in o
 
 ### Modified Capabilities
 
+- `epic-workflow`: a thread message makes a thread the task lead only when pi-gui started it for that, with the subtask lead flag `pi-gui-workflow-lead` or the `start_thread` flag `pi-gui-started-by`. The requirement came from the `jk` branch and gave the lead to any thread with no role, so a thread that only ran a shell command became a lead on any message from another thread. The delta rewords its scenario to set the workflow flag and adds one scenario for a thread with neither flag.
 - `turn-slots`: the first message of a thread that `start_thread` started is not held at the gate. The delta restates the requirement's existing scenario about a child started over the limit without change, because an OpenSpec MODIFIED requirement replaces the whole requirement. It adds one scenario that proves the exception.
 - `role-instructions`: out-of-scope findings are offered on a two-option card by threads that talk to the user; the lead's backlog upkeep points to it; the babysitter reports out-of-scope comments to the lead.
 
@@ -35,4 +36,5 @@ Out of scope: linking the new thread to a backlog task, filing and starting in o
 - `apps/desktop/electron/workspace/app-store-worktree.ts`, `apps/desktop/electron/workspace/app-store-workspace.ts`, `apps/desktop/electron/application/app-store.ts`: starting an unselected thread in a worktree or locally.
 - `apps/desktop/electron/orchestration/child-parent-flag.ts`: the task kind flag, set only while the lifecycle built-in is on.
 - `plugins/lifecycle/prompts/out-of-scope.md`, `plugins/lifecycle/prompts/out-of-scope-no-backlog.md` (new), `plugins/lifecycle/prompts/lead-backlog.md`, `plugins/lifecycle/prompts/babysitter.md`, `plugins/lifecycle/extensions/lifecycle.ts`.
+- `plugins/lifecycle/extensions/lifecycle.ts`, `plugins/lifecycle/test/lifecycle-thread-message-lead.test.ts`: the thread-message lead rule.
 - Tests: `apps/desktop/tests/core/start-thread-tool.spec.ts` (new), `plugins/lifecycle/test/prompts.test.ts`.

@@ -113,3 +113,26 @@ Reviewer finding at 35ae0014. No scenario changes.
   - Rerun every test in `apps/desktop/tests/core/start-thread-tool.spec.ts`, the unit tests whose stores changed, and `pnpm check`, and verify they all pass.
 
 Refuted: none.
+
+## Review fix round 4
+
+The merge of `jk` (1cd77d02) brought the rule that any thread with no role becomes the lead on its first thread message. The user decided: only threads that pi-gui started for a task. Contract change: a MODIFIED delta in `specs/epic-workflow/spec.md`. Commit it with RF4.1.
+
+- [x] RF4.1 (round 1 finding 1 again, rule 1: a thread that only ran a shell command becomes a permanent lead on any FYI; reproduced in the design spike) In `plugins/lifecycle/extensions/lifecycle.ts`:
+  - Add, next to `workflowThread`, `const hasFlag = (name: string): boolean => { const value = pi.getFlag(name); return typeof value === "string" && value.trim() !== ""; };`.
+  - In `before_agent_start`, change the condition of the thread-message block to `event.messageType === "custom" && event.message.customType === THREAD_MESSAGE_TYPE && (hasFlag(STARTED_BY_FLAG) || hasFlag(WORKFLOW_LEAD_FLAG))`. Keep its body, `await assignRole(ctx, place, firstUserText(ctx) ?? customMessageText(event.message.content));`, as it is. Change its comment to `// pi raises no input event for a run that starts on a thread message. Only a thread pi-gui started for a task (a workflow subtask lead or a start_thread thread) takes its role from one.`
+  - In `plugins/lifecycle/test/lifecycle-thread-message-lead.test.ts`:
+    - Test "a thread started by a thread message becomes the lead": pass `flags: { "pi-gui-workflow-lead": "workflow-session" }` to `harness`, as its reworded scenario says. Keep the rest.
+    - Add the test "a thread message does not make a thread without the workflow or start_thread flag the lead", exactly as its scenario says. Use `harness({ role: "none" })` and the same `beforeAgentStart(text, { messageType: "custom", prompt: undefined, message: { role: "custom", customType: "pi-gui.thread-message", content: text, display: true } })` call with the text "FYI: the other thread is done.". Assert that `systemPrompt` does not include "# Your role: task lead", that `message?.content ?? ""` does not match `/role Lead/`, and that `h.state()` is `undefined`. It fails before the fix: the thread becomes the lead and the state is at discuss.
+  - Do not bring back the round 1 test "a thread message does not make a thread the lead unless start_thread started it". The new test covers the same rule.
+- [ ] RF4.2 Run, and verify they all pass:
+  - `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-thread-message-lead.test.ts "a thread started by a thread message becomes the lead"` and `... "a thread message does not make a thread without the workflow or start_thread flag the lead"`
+  - The whole plugin suite: `pnpm --dir plugins/lifecycle test`. It covers `lifecycle-task-kind.test.ts` (the start_thread lead), `workflow-lead.test.ts`, `prompts.test.ts` and `lifecycle-helpers.test.ts`.
+  - Every test in `apps/desktop/tests/core/epic-workflow.spec.ts`. Its project has OpenSpec, so its subtask leads run the lifecycle and get their brief as a thread message. This proves that workflow leads still lead under the narrower rule.
+  - Every test in `apps/desktop/tests/core/start-thread-tool.spec.ts`. "start_thread starts a Plan task with kind plan and a Spec task by default" proves that start_thread threads still lead. The rest re-checks the start_thread fixes after the `jk` merge.
+  - Every test in `apps/desktop/tests/core/same-project-thread-messages.spec.ts` and `apps/desktop/tests/core/child-completion-notice.spec.ts`, because thread messages reach worktree threads and children there.
+  - `openspec validate start-thread-tool --strict` and `pnpm check`.
+- [x] RF4.3 Before the change is archived again, the main specs need no edit. The designer compared every MODIFIED base in this change with `openspec/specs/` at e0be63d8 (design.md, Review fix round 4). Archive only from a head where `openspec/specs/epic-workflow/spec.md`, `role-instructions/spec.md` and `turn-slots/spec.md` have not changed since e0be63d8 (`git diff e0be63d8 -- openspec/specs/epic-workflow openspec/specs/role-instructions openspec/specs/turn-slots` prints nothing). If one has changed, report it to the lead before archiving.
+
+Refuted: none.
+
