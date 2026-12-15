@@ -65,3 +65,52 @@
 - [ ] 3.2 Regression, unit: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/window-owner-pushes.spec.ts apps/desktop/tests/unit/state-delta.spec.ts apps/desktop/tests/unit/state-copies.spec.ts apps/desktop/tests/unit/desktop-app-state.spec.ts apps/desktop/tests/unit/state-push-scheduler.spec.ts apps/desktop/tests/unit/workspace-runtime-loads.spec.ts`.
 - [ ] 3.3 Regression, core (with the `env -u ...` prefix): `delta-state-pushes`, `render-scope`, `reopen-state`, `multi-window`, `model-scope-toggle`, `enabled-model-globs`, `skills-settings`, `extensions`, `new-thread-project-picker`, `composer-controls`, `sidebar-child-activity`, `instant-thread-selection`, `hydrate-recovery`.
 - [ ] 3.4 `pnpm check`.
+
+## Review fix round 1
+
+- [ ] R1.1 Finding 1, accepted (rule 1, demonstrated defect): View > Reload on the error page leaves the Reload button inert. In `apps/desktop/electron/windows/renderer-crash-recovery.ts`, `attachRendererCrashRecovery`:
+  - Delete `showCrashPage`.
+  - Add `const contents = window.webContents;` and this function, which waits for a click on the document that is loaded now:
+
+    ```ts
+    const awaitReloadClick = (): void => {
+      contents
+        .executeJavaScript("window.__piReloadRequested", true)
+        .then(
+          (requested: unknown) => {
+            if (requested !== true || window.isDestroyed() || !isCrashPageUrl(contents.getURL())) {
+              return;
+            }
+            reloadTimes = [];
+            return loadApp();
+          },
+          // The page went away before a click; its next load waits again.
+          () => undefined,
+        )
+        .catch((error: unknown) => {
+          console.error("[window] renderer recovery failed", error);
+        });
+    };
+    contents.on("did-finish-load", () => {
+      if (isCrashPageUrl(contents.getURL())) awaitReloadClick();
+    });
+    ```
+
+  - In the `render-process-gone` handler, replace `showCrashPage()` with `window.loadURL(crashPageDataUrl())`. Use `contents.on(...)` for that handler too. Everything else in the handler stays.
+  - Every load of the crash page, the first one and each View > Reload, now gets its own wait. The wait on a replaced document never settles (design spike 9), so it starts no load.
+  - Proved by R1.3. The new steps fail on the current code at the last header check, because the button no longer loads the app (design spike 9).
+- [ ] R1.2 Finding 2, accepted (rule 1, demonstrated defect): the 60-second limit reads the wall clock, so a forward clock jump allows a 4th automatic reload. In the same function, change the default of `now` from `Date.now` to `() => performance.now()`. `performance.now()` is monotonic.
+  - New file `apps/desktop/tests/unit/renderer-crash-recovery.spec.ts`, test "a wall clock jump does not allow a fourth automatic reload". Import `EventEmitter` from `node:events` and `attachRendererCrashRecovery` from `../../electron/windows/renderer-crash-recovery`.
+  - Fake `webContents = Object.assign(new EventEmitter(), { getURL: () => "file:///index.html", executeJavaScript: () => new Promise(() => undefined) })`. Fake window `{ webContents, isDestroyed: () => false, loadURL: async () => { pages += 1; } }`. `loadApp = async () => { loads += 1; }`.
+  - Stub the wall clock: `const realNow = Date.now; let wall = realNow(); Date.now = () => wall;` and restore `Date.now = realNow` in `finally`.
+  - Call `attachRendererCrashRecovery(window as never, loadApp)` with no `now` argument. Emit `webContents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 5 })` 3 times, adding 1,000 to `wall` after each. Then add 60,000 to `wall` and emit once more.
+  - Expect `loads` 3 and `pages` 1. Fails on the current code with `loads` 4 and `pages` 0, because the default clock reads the stubbed `Date.now` (design spike 10).
+  - This test is a regression test, not a scenario.
+- [ ] R1.3 Finding 3, accepted (rule 3, a check that misses a failure inside the review bar): the e2e check passes with a mutant that ignores the Reload button and reloads by itself after 3 seconds. In `apps/desktop/tests/core/renderer-crash-recovery.spec.ts`, rewrite the body of "a fourth crash within a minute shows the error page, and reload brings the app back" to follow the reworded scenario. Keep the test name.
+  - Add helpers `pageText(harness)`, which is `readPage(harness, "document.body.innerText")`, and `loadedUrls(harness)`, which reads `__piLoadedUrls` through `harness.electronApp.evaluate`. Keep the `did-finish-load` recorder, the 3 crashes with their header polls, and the 4th crash.
+  - After the 4th crash: poll `pageText` to contain the crash text (30 s). Then `await new Promise((resolve) => setTimeout(resolve, 5_000));` with the comment `// An automatic reload would land in this time; the check is that none does.` Then expect `loadedUrls` to have length 4, the first 3 not starting with `data:` and the 4th starting with `data:`.
+  - Call `BrowserWindow.getAllWindows()[0]!.webContents.reload()` in `harness.electronApp.evaluate`. Poll `(await loadedUrls(harness)).length` to be 5 (30 s). Poll `pageText` to contain the crash text. Expect the `#pi-crash-reload` text to be "Reload".
+  - Click with `executeJavaScript('document.querySelector("#pi-crash-reload").click()')` as now. Poll `headerText` to be "Thread A" (30 s).
+  - Expect `loadedUrls` to have length 6: entries 3 and 4 (0-based) start with `data:`, and entry 5 does not.
+  - Design spike 9 ran this exact sequence: it fails on the reviewer's 3-second mutant (5 loads at the hold check, 4 expected), fails on the current code at the header check after the click, and passes with R1.1 2 of 2 times.
+- [ ] R1.4 The spec edit in `specs/renderer-crash-recovery/spec.md` and this section are already committed. After R1.1 to R1.3, run the scenario's `Verified by` command, the new unit test, both tests in `renderer-crash-recovery.spec.ts`, the crash test in `delta-state-pushes.spec.ts`, `window-owner-pushes.spec.ts`, and `pnpm check`.

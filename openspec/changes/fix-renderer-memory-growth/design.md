@@ -139,3 +139,17 @@ They leave out, as accepted risks:
 - the 60-second period running out (the check crashes 4 times well within it);
 - the look of the error page;
 - main-process memory.
+
+## Review fix round 1
+
+The fix plan is in `tasks.md`, section "Review fix round 1". This section records the decisions and spikes. Where it differs from "D. Crash recovery" above, this section wins.
+
+- **The click wait belongs to each load of the crash page** (finding 1). `showCrashPage` awaited the click on the document it loaded. View > Reload (`main.ts`, View menu) replaces that document, so the wait was lost and the new page's Reload button did nothing. Now main starts a new wait on every `did-finish-load` whose URL is a crash page. The crash handler only loads the page. A simpler design with no page promise was weighed: a button that navigates to the app URL. A `data:` page cannot navigate the top frame to a `file:` URL, so it does not work in packaged builds.
+- **The 60-second limit uses a monotonic clock** (finding 2). The default of `now` is `performance.now()`, not `Date.now`. A change of the system clock no longer moves crashes in or out of the period.
+- **The e2e check proves the page stays and the button acts** (finding 3). It waits 5 seconds on the error page and checks that no load came, reloads the page as View > Reload does, and checks that the click causes exactly one app load. This rewords the scenario "A fourth crash within a minute shows the error page, and Reload brings the app back" and adds one sentence to its requirement. The test name and the `Verified by` command stay.
+- The clock jump gets a unit regression test, not a scenario.
+
+### Spikes
+
+9. **Menu reload and the stronger check** (APFS clone of the reviewer's mutant folder `/tmp/pi-gui-pr151-mutant.uWnSze` at `/tmp/designer-spike/m1`, with a scratch copy of the R1.3 test). On the reviewer's 3-second mutant the test failed at the hold check: 5 loads, 4 expected. On the PR code (mutant reverted in the bundle) it failed after the click: the header stayed empty. With the R1.1 code patched into the bundle it passed 2 of 2 runs, with loads `app app app data data app`. In the reviewer's plain Electron reproduction (`/tmp/designer-spike/r1`, Electron 37.10.3), the R1.1 code restored the app with and without `--menu-reload`. The wait on the replaced document never settled, so it started no load.
+10. **Clock jump** (`/tmp/designer-spike/r1/clock.mjs`). With `Date.now` stubbed to jump 60 s before the 4th crash and no `now` argument: the PR module gave 4 loads and 0 crash pages (exit 1). The module with `performance.now()` gave 3 loads and 1 crash page.
