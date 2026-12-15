@@ -150,4 +150,4 @@ Every scenario's text and `Verified by` command stay the same. Write the regress
   - In the `finally`, call `releasePauseSave(rig)` too, ignoring errors. The rest of the test (the relaunch, A and C paused, the cut-off notes, the notice) is unchanged. It also proves that the held tree save still reached disk before the exit.
   It fails before the fix: the click reaches main while `quitThreads` is `"asking"`, `quitNowDuringWait` returns, and after the save is released the app keeps waiting for the held replies. The race then gives "still running" (the reviewer's `/tmp/thread-pause-review.q2nXfZ/round2/apps/desktop/tests/core/pause-review-quit-now-during-save.spec.ts` still showed the notice after 6.5 s).
 
-- [ ] RF3.2 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after the fix passes, with no rebase or force-push.
+- [x] RF3.2 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after the fix passes, with no rebase or force-push.
