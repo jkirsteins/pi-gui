@@ -161,3 +161,46 @@ fn a_secret_added_twice_is_still_single_use() {
     );
     assert!(!registry.is_known(&second.public));
 }
+
+#[test]
+fn the_phone_name_reaches_the_desktop_in_the_handshake() {
+    let phone = keypair(1);
+    let desktop = keypair(2);
+    let secret = secret(3);
+
+    let mut registry = DeviceRegistry::new();
+    registry.add_pairing(secret, 61_000);
+    let (_, first) = initiate_with_name(
+        &phone,
+        &desktop.public,
+        ALL,
+        Some(&secret),
+        Some("Ana's iPhone"),
+        [7; 32],
+    )
+    .expect("initiate");
+    let named = respond(&desktop, ALL, &mut registry, 1_000, [8; 32], &first)
+        .outcome
+        .expect("accepted");
+    assert_eq!(named.name.as_deref(), Some("Ana's iPhone"));
+
+    let other = keypair(4);
+    registry.add_pairing(secret, 61_000);
+    let (_, first) =
+        initiate(&other, &desktop.public, ALL, Some(&secret), [7; 32]).expect("initiate");
+    let unnamed = respond(&desktop, ALL, &mut registry, 1_000, [8; 32], &first)
+        .outcome
+        .expect("accepted");
+    assert_eq!(unnamed.name, None);
+
+    let (_, plain) = initiate(&phone, &desktop.public, ALL, Some(&secret), [9; 32]).unwrap();
+    let (_, none) =
+        initiate_with_name(&phone, &desktop.public, ALL, Some(&secret), None, [9; 32]).unwrap();
+    assert_eq!(plain, none);
+    let hello = Hello {
+        versions: ALL,
+        pairing_secret: None,
+        name: None,
+    };
+    assert!(serde_json::to_value(&hello).unwrap().get("name").is_none());
+}

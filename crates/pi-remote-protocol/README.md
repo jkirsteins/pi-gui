@@ -21,7 +21,7 @@ The desktop shows a pairing payload in a QR code: relay URL (1 to 200 bytes), ro
 
 The pattern is `Noise_IK_25519_ChaChaPoly_BLAKE2s` with the prologue `pi-remote-protocol`. The phone is the initiator and the desktop is the responder. The phone knows the desktop key from the QR code. There are two messages, one round trip. Each is one binary WebSocket message.
 
-- The first message (phone to desktop) has the JSON of `Hello { versions, pairing_secret }` as its payload. The secret is unpadded base64url and is only present when pairing.
+- The first message (phone to desktop) has the JSON of `Hello { versions, pairing_secret, name }` as its payload. The secret is unpadded base64url and is only present when pairing. The optional `name` is the phone's own name, which the desktop shows when it asks the user to allow the phone. The crate hands it over as sent, and the desktop cleans it.
 - The reply (desktop to phone) has the JSON of `HelloReply`: `accepted { version }`, `incompatible { versions }` or `refused`.
 
 `Hello` and `HelloReply` keep their fields in every version, because a peer must decode them before the version is agreed. They may only gain optional fields.
@@ -90,7 +90,7 @@ The relay is untrusted. It may be run by anyone and may be hacked. An attacker o
 
 Limits:
 
-- The first handshake message has no forward secrecy against a later theft of the desktop private key. It holds only the version range and, once, the pairing secret, which is used up at once. Transport messages have forward secrecy from the ephemeral keys.
+- The first handshake message has no forward secrecy against a later theft of the desktop private key. It holds only the version range, the optional phone name and, once, the pairing secret, which is used up at once. Transport messages have forward secrecy from the ephemeral keys.
 - Someone who sees the QR code before the user scans it can pair first. The secret is single use with a short expiry, and the desktop should confirm each new device.
 - A stolen phone key works until the desktop revokes it.
 - One refused frame ends the session, so a faulty relay costs a reconnect.
