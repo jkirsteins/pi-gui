@@ -46,7 +46,7 @@ import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mc
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
 import { RemoteBridgeOwner } from "./remote/remote-bridge-owner";
-import { readRemoteIdentity } from "./remote/remote-identity";
+import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
 import { projectOf } from "./mcp/project-dir";
 import { SharedMcpServers } from "./mcp/shared-mcp-servers";
 import { installPupSkills } from "./skills/pup-skills";
@@ -1365,6 +1365,7 @@ app
       settings: () => store.phoneAccessSettings(),
       setStatus: (status) => store.setPhoneAccessStatus(status),
       launch: launchBridgeProcess,
+      loadIdentity: loadOrCreateRemoteIdentity,
       log: (message, error) => console.error(message, error),
     });
     remoteBridgeOwner = bridgeOwner;

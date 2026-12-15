@@ -2,7 +2,7 @@ import type { PhoneAccessStatus } from "../../contracts/desktop-state";
 import type { RelayStatus } from "../../../../crates/pi-remote-node/generated/pi-remote-node";
 import type { BridgeToMain } from "./bridge-messages";
 import type { BridgeProcess } from "./bridge-process";
-import { loadOrCreateRemoteIdentity } from "./remote-identity";
+import type { RemoteIdentity } from "./remote-identity";
 
 const RELAY_STATUS_TO_PHONE_ACCESS: Record<`${RelayStatus}`, PhoneAccessStatus> = {
   connecting: "connecting",
@@ -27,6 +27,7 @@ export interface RemoteBridgeOwnerOptions {
   readonly settings: () => RemoteBridgeSettings;
   readonly setStatus: (status: PhoneAccessStatus) => void;
   readonly launch: () => BridgeProcess;
+  readonly loadIdentity: (userDataDir: string) => Promise<RemoteIdentity>;
   /** Reports each start or stop problem, such as an unreadable identity. */
   readonly log?: (message: string, error?: unknown) => void;
 }
@@ -40,6 +41,7 @@ export class RemoteBridgeOwner {
   private starting = false;
   /** True after a crash until the switch goes off, so the crash is not restarted. */
   private stopped = false;
+  private disposed = false;
   private phoneConnected = false;
   private registry: string | undefined;
   private pairing: { resolve: (payload: string) => void; reject: (error: Error) => void }[] = [];
@@ -48,7 +50,7 @@ export class RemoteBridgeOwner {
 
   /** Call after the store's phone access setting may have changed, and once at launch. */
   sync(): void {
-    if (this.options.platform !== "darwin") return;
+    if (this.disposed || this.options.platform !== "darwin") return;
     const { enabled } = this.options.settings();
     if (enabled && !this.child && !this.starting && !this.stopped) {
       this.start().catch((error: unknown) => this.options.log?.("[remote-bridge] start", error));
@@ -84,8 +86,8 @@ export class RemoteBridgeOwner {
     this.starting = true;
     try {
       const { relayUrl } = this.options.settings();
-      const identity = await loadOrCreateRemoteIdentity(this.options.userDataDir);
-      if (!this.options.settings().enabled) return;
+      const identity = await this.options.loadIdentity(this.options.userDataDir);
+      if (this.disposed || !this.options.settings().enabled) return;
       const child = this.options.launch();
       this.child = child;
       child.onMessage((output) => this.onOutput(child, output));
@@ -146,6 +148,8 @@ export class RemoteBridgeOwner {
 
   /** Ends the process without a status change, for app quit. */
   dispose(): void {
+    this.disposed = true;
+    this.rejectPairings();
     const child = this.child;
     this.child = undefined;
     child?.kill();
