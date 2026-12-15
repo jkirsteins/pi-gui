@@ -1999,6 +1999,9 @@ const ThreadSessionRow = memo(
             </button>
           ) : null}
           <button
+            aria-describedby={
+              thread.workflowProgress ? `workflow-progress-${thread.session.id}` : undefined
+            }
             className="session-row__select"
             onClick={(event) => {
               event.stopPropagation();
@@ -2092,6 +2095,16 @@ const ThreadSessionRow = memo(
               </span>
             ) : null}
           </button>
+          {thread.workflowProgress ? (
+            <span
+              id={`workflow-progress-${thread.session.id}`}
+              className="session-row__workflow-progress"
+              data-testid="workflow-progress"
+              title={thread.workflowProgress}
+            >
+              {thread.workflowProgress}
+            </span>
+          ) : null}
           {stageTitle.backlogTask && backlogLinked ? (
             <button
               className="session-row__backlog-task session-row__backlog-task--button"

@@ -6,10 +6,10 @@ import {
 } from "../../../contracts/ipc";
 import { toolRefId, type TaskWorkbenchTemplate, type ToolRef } from "../../../contracts/workbench";
 import type { DesktopExtensionViewInfo } from "../../../contracts/extension-views";
-import { CloseIcon, ExtensionIcon, PlusIcon, SidePanelIcon } from "../../ui/icons";
+import { CloseIcon, ExtensionIcon, PlusIcon, SidePanelIcon, StatusIcon } from "../../ui/icons";
 import { BUILTIN_TOOL_ENTRIES, BUILTIN_TOOLS } from "./builtin-tools";
 import { WorkbenchResizeHandle } from "./workbench-resize-handle";
-import { activeWorkbenchTool } from "./workbench-state";
+import { activeWorkbenchTool, WORKFLOW_TOOL_ID } from "./workbench-state";
 
 interface WorkbenchProps {
   readonly view: TaskWorkbenchTemplate;
@@ -33,11 +33,13 @@ interface WorkbenchProps {
 }
 
 export function workbenchToolLabel(tool: ToolRef): string {
+  if (tool.kind === "workflow") return "Workflow";
   return tool.kind === "extension" ? tool.viewId : BUILTIN_TOOLS[tool.kind].label;
 }
 
 function ToolIcon({ tool }: { readonly tool: ToolRef }) {
   if (tool.kind === "extension") return <ExtensionIcon />;
+  if (tool.kind === "workflow") return <StatusIcon />;
   const { Icon } = BUILTIN_TOOLS[tool.kind];
   return <Icon />;
 }
@@ -101,6 +103,7 @@ export function Workbench({
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, toolId: string) => {
     if (event.key === "Delete" || event.key === "Backspace") {
+      if (toolId === WORKFLOW_TOOL_ID) return;
       event.preventDefault();
       closeAndFocus(toolId);
       return;
@@ -182,17 +185,19 @@ export function Workbench({
                   )}
                   <span>{label}</span>
                 </button>
-                <button
-                  aria-label={`Close ${label} tab`}
-                  className="workbench__tab-close icon-button"
-                  disabled={loading}
-                  onClick={() => closeAndFocus(toolId)}
-                  tabIndex={-1}
-                  title={`Close ${label} tab`}
-                  type="button"
-                >
-                  <CloseIcon />
-                </button>
+                {tool.kind === "workflow" ? null : (
+                  <button
+                    aria-label={`Close ${label} tab`}
+                    className="workbench__tab-close icon-button"
+                    disabled={loading}
+                    onClick={() => closeAndFocus(toolId)}
+                    tabIndex={-1}
+                    title={`Close ${label} tab`}
+                    type="button"
+                  >
+                    <CloseIcon />
+                  </button>
+                )}
               </div>
             );
           })}
