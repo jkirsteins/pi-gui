@@ -1,4 +1,5 @@
-import { writeFile } from "node:fs/promises";
+import { mkdtemp, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
@@ -17,6 +18,7 @@ import {
   waitForTimelineLayout,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { blockingCommand } from "../helpers/stop-work-rig";
 import { startHangingOpenAiServer } from "../helpers/hanging-openai-server";
 import {
   startScriptedOpenAiServer,
@@ -541,6 +543,61 @@ test("a busy parent gets the notice after its current turn", async () => {
       .toBe(true);
   } finally {
     parentMayReply.resolve();
+    await rig.close();
+    await server.close();
+  }
+});
+
+test("a busy parent gets the notice before its next model call", async () => {
+  test.setTimeout(90_000);
+  const gateDir = await mkdtemp(join(tmpdir(), "notice-steer-gate-"));
+  const ask = "Delegate the steered job 9S.";
+  const brief = `${CHILD} steered job 9S`;
+  const server = await startModelServer({
+    child: () => ({ text: "Child done 9S" }),
+    parent: (request) => {
+      if (firstUser(request) !== ask) return undefined;
+      if (lastUser(request) !== ask) return { text: "Noted." };
+      const tools = request.messages.filter((m) => m.role === "tool").length;
+      if (tools === 0) return { tool: "create_child_thread", args: { prompt: brief } };
+      if (tools === 1) return { tool: "bash", args: { command: blockingCommand(gateDir) } };
+      return { text: "Parent finished 9S" };
+    },
+  });
+  const rig = await startRig(server);
+  try {
+    await rig.window.getByTestId("composer").fill(ask);
+    await rig.window.getByTestId("composer").press("Enter");
+    await expect
+      .poll(
+        () =>
+          stat(join(gateDir, "started")).then(
+            () => true,
+            () => false,
+          ),
+        {
+          timeout: 30_000,
+        },
+      )
+      .toBe(true);
+    const child = await theChild(rig);
+    await expect.poll(() => childStatus(rig, child), { timeout: 30_000 }).toBe("idle");
+    await rig.window.waitForTimeout(1_000);
+    await writeFile(join(gateDir, "release"), "");
+
+    const text = await expectOneNoticeWith(rig, "Child done 9S", "Status: completed");
+    const afterBash = server.requests.find(
+      (request) =>
+        firstUser(request) === ask &&
+        request.messages.some((m) => m.role === "tool" && m.content.includes("released")),
+    );
+    expect(afterBash).toBeDefined();
+    const lastTool = afterBash!.messages.map((m) => m.role).lastIndexOf("tool");
+    expect(
+      afterBash!.messages.slice(lastTool + 1).some((m) => m.role === "user" && m.content === text),
+    ).toBe(true);
+  } finally {
+    await writeFile(join(gateDir, "release"), "");
     await rig.close();
     await server.close();
   }

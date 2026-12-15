@@ -9,6 +9,7 @@ import {
   seedAgentDir,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 
 const extensionSource = String.raw`
 import { existsSync } from "node:fs";
@@ -165,7 +166,7 @@ test("renders extension dialogs in the Electron surface and routes responses bac
     await expect(dialog).toContainText("Confirm change?");
     await expect(dialog).toContainText("Approve this change.");
     await expect(dialog.getByTestId("extension-dialog-cancel")).not.toBeFocused();
-    await dialog.getByTestId("extension-dialog-confirm").click();
+    await answerCard(window, "Confirm", undefined, dialog);
     await expect(dialog).toHaveCount(0);
     await expect(window.getByTestId("extension-notices")).toContainText("Confirm accepted");
 
@@ -180,10 +181,12 @@ test("renders extension dialogs in the Electron surface and routes responses bac
     await composer.fill("/dialog-select ");
     await composer.press("Enter");
     await expect(dialog).toContainText("Pick an option");
-    await expect(dialog.getByRole("button", { name: "Alpha", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("checkbox", { name: "Alpha", exact: true })).toBeVisible();
     await expect(window.getByRole("dialog")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Beta", exact: true }).focus();
-    await dialog.getByRole("button", { name: "Beta", exact: true }).press("Enter");
+    await dialog.getByRole("checkbox", { name: "Beta", exact: true }).focus();
+    await dialog.getByRole("checkbox", { name: "Beta", exact: true }).press("Space");
+    await expect(dialog.getByRole("checkbox", { name: "Beta", exact: true })).toBeChecked();
+    await answerCard(window, undefined, undefined, dialog);
     await expect(dialog).toHaveCount(0);
     await expect(window.getByTestId("extension-notices")).toContainText("Selected Beta");
 

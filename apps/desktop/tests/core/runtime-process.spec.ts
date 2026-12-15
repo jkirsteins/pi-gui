@@ -15,10 +15,12 @@ import {
   openExtensionsViaPalette,
   openNewThread,
   pasteTinyPng,
+  runOrchestrationRuntimeTool,
   selectSession,
   startThreadFromSurface,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 import { createStubBrowser } from "../helpers/stub-browser";
 import { installRuntimeFixtureExtension } from "../helpers/runtime-process-fixture";
@@ -1440,6 +1442,339 @@ test("queued messages go back to the composer after a crash and are not sent", a
   }
 });
 
+/** The message lands in thread A's family from thread B, which runs in its own process. */
+async function holdScenario(rig: Rig, names: { a: string; b: string }) {
+  await createNamedThread(rig.window, names.b);
+  const state = await getDesktopState(rig.window);
+  const bRef = { workspaceId: state.selectedWorkspaceId!, sessionId: state.selectedSessionId! };
+  await createNamedThread(rig.window, names.a);
+  const after = await getDesktopState(rig.window);
+  const aId = `${after.selectedWorkspaceId}:${after.selectedSessionId}`;
+  return { bRef, aId };
+}
+
+function userTexts(request: ScriptedChatRequest): string[] {
+  return request.messages.filter((message) => message.role === "user").map((m) => m.content);
+}
+
+/** The thread's next run carries the held message right after its own first message. */
+async function expectHeldWithNextRun(
+  rig: Rig,
+  held: string,
+  barrier: string,
+  since: number,
+): Promise<void> {
+  const { window } = rig;
+  await window.getByTestId("composer").fill("");
+  await send(window, barrier);
+  const row = window.getByTestId("transcript").getByTestId("thread-message-row");
+  await expect(row).toHaveCount(1, { timeout: 30_000 });
+  await expect(row.getByTestId("thread-message-preview")).toHaveText(held);
+  await expect(
+    window.getByTestId("transcript").locator(".timeline-item__bubble", { hasText: held }),
+  ).toHaveCount(0);
+  const forA = rig.model.requests
+    .slice(since)
+    .filter((request) => request.messages.some((message) => message.content === barrier));
+  expect(forA).toHaveLength(1);
+  const users = userTexts(forA[0]!);
+  const at = users.indexOf(barrier);
+  expect(at).toBeGreaterThanOrEqual(0);
+  expect(users[at + 1]).toContain(held);
+}
+
+test("a thread message waiting at a crash goes with the next run and never into the composer", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  const held = "Held hand-over 7H";
+  try {
+    const { bRef, aId } = await holdScenario(rig, { a: "Held A", b: "Held B" });
+    const go = await armCrash(rig, "held");
+    await rig.window.getByTestId("composer").fill("draft");
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("draft");
+    const sent = await runOrchestrationRuntimeTool(rig.harness, {
+      toolName: "send_message_to_thread",
+      sessionRef: bRef,
+      params: { thread_id: aId, message: held },
+    });
+    expect(sent.details?.status).toBe("queued");
+    const requestsBefore = rig.model.requests.length;
+    await writeFile(go, "");
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
+    await expect(rig.window.getByTestId("composer")).toHaveValue("draft");
+    await expect(rig.window.getByTestId("queued-composer-message")).toHaveCount(0);
+    await expect(rig.window.getByTestId("transcript")).not.toContainText(held);
+    await rig.window.waitForTimeout(2_000);
+    expect(
+      rig.model.requests
+        .slice(requestsBefore)
+        .some((request) => request.messages.some((message) => message.content.includes(held))),
+    ).toBe(false);
+    await expectHeldWithNextRun(rig, held, "say barrier", requestsBefore);
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("a thread message waiting at Restart pi goes with the next run and never into the composer", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  const held = "Held after restart 8R";
+  const gate = rig.file("held-restart-gate");
+  const go = rig.file("held-restart-go");
+  try {
+    const { bRef, aId } = await holdScenario(rig, { a: "Held restart A", b: "Held restart B" });
+    await writeFile(gate, "");
+    await send(rig.window, `tool spin_on_signal ${JSON.stringify({ go, gate })}`);
+    await expect(rig.window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run");
+    await rig.window.getByTestId("composer").fill("draft stays");
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).composerDraft)
+      .toBe("draft stays");
+    const sent = await runOrchestrationRuntimeTool(rig.harness, {
+      toolName: "send_message_to_thread",
+      sessionRef: bRef,
+      params: { thread_id: aId, message: held },
+    });
+    expect(sent.details?.status).toBe("queued");
+    await writeFile(go, "");
+    await expect(status(rig.window)).toContainText("pi is busy");
+    const requestsBefore = rig.model.requests.length;
+    await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
+    await expect(rig.window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
+    await expect(status(rig.window)).toHaveCount(0);
+    await expect(rig.window.getByTestId("composer")).toHaveValue("draft stays");
+    await expect(rig.window.getByTestId("queued-composer-message")).toHaveCount(0);
+    await expect(rig.window.getByTestId("transcript")).not.toContainText(held);
+    await rig.window.waitForTimeout(2_000);
+    expect(
+      rig.model.requests
+        .slice(requestsBefore)
+        .some((request) => request.messages.some((message) => message.content.includes(held))),
+    ).toBe(false);
+    await expectHeldWithNextRun(rig, held, "say restarted", requestsBefore);
+  } finally {
+    await rm(gate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("a thread message held by Stop goes with the next run after a crash", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  const held = "Held through stop 4S";
+  try {
+    const { bRef, aId } = await holdScenario(rig, { a: "Held stop A", b: "Held stop B" });
+    const pid = await familyPid(rig, "Held stop A");
+    await send(rig.window, "hang");
+    await expect
+      .poll(() => rig.model.requests.some((r) => r.messages.some((m) => m.content === "hang")))
+      .toBe(true);
+    const sent = await runOrchestrationRuntimeTool(rig.harness, {
+      toolName: "send_message_to_thread",
+      sessionRef: bRef,
+      params: { thread_id: aId, message: held },
+    });
+    expect(sent.details?.status).toBe("queued");
+    await rig.window.getByRole("button", { name: "Stop run", exact: true }).click();
+    await expect(rig.window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
+    const requestsAtStop = rig.model.requests.length;
+    process.kill(pid, "SIGKILL");
+    await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
+    await expect(rig.window.getByTestId("composer")).toHaveValue("");
+    await expect(rig.window.getByTestId("queued-composer-message")).toHaveCount(0);
+    await rig.window.waitForTimeout(2_000);
+    expect(
+      rig.model.requests
+        .slice(requestsAtStop)
+        .some((request) => request.messages.some((message) => message.content.includes(held))),
+    ).toBe(false);
+    await send(rig.window, "say after stop");
+    await expect
+      .poll(
+        () =>
+          rig.model.requests
+            .findLast((r) => r.messages.some((m) => m.content === "say after stop"))
+            ?.messages.filter((m) => m.role === "user" && m.content.includes(held)).length,
+      )
+      .toBe(1);
+    const users = userTexts(
+      rig.model.requests.findLast((r) => r.messages.some((m) => m.content === "say after stop"))!,
+    );
+    expect(users[users.indexOf("say after stop") + 1]).toContain(held);
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("a thread message steers past a queued shell command", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  const held = "Steer behind shell 5S";
+  try {
+    const { bRef, aId } = await holdScenario(rig, { a: "Shell steer A", b: "Shell steer B" });
+    const go = rig.file("shell-steer-go");
+    const gate = rig.file("shell-steer-never");
+    await send(rig.window, `tool spin_on_signal ${JSON.stringify({ go, gate })}`);
+    await expect(rig.window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run");
+    await rig.window.getByTestId("composer").fill("!printf queued_shell");
+    await rig.window.getByTestId("composer").press("Enter");
+    await expect(rig.window.getByTestId("queued-composer-message")).toContainText("queued_shell");
+    const sent = await runOrchestrationRuntimeTool(rig.harness, {
+      toolName: "send_message_to_thread",
+      sessionRef: bRef,
+      params: { thread_id: aId, message: held },
+    });
+    expect(sent.details?.status).toBe("queued");
+    await writeFile(go, "");
+    const next = () =>
+      rig.model.requests.find((r) =>
+        r.messages.some((m) => m.role === "tool" && m.content.includes("released")),
+      );
+    await expect.poll(() => next() !== undefined).toBe(true);
+    expect(next()!.messages.some((m) => m.content.includes(held))).toBe(true);
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("a follow-up that Restart pi cut off goes back to the composer", async () => {
+  test.setTimeout(150_000);
+  let gate = "";
+  const rig = await setUp({
+    reply: (request) => {
+      const user = request.messages.filter((m) => m.role === "user").at(-1)?.content;
+      if (user?.includes("start non-composer run")) {
+        return { tool: "spin_until_released", args: { gate } };
+      }
+      return directives(request);
+    },
+  });
+  gate = rig.file("follow-up-gate");
+  try {
+    const { bRef, aId } = await holdScenario(rig, { a: "Follow A", b: "Follow B" });
+    await writeFile(gate, "");
+    const starter = runOrchestrationRuntimeTool(rig.harness, {
+      toolName: "send_message_to_thread",
+      sessionRef: bRef,
+      params: { thread_id: aId, message: "start non-composer run" },
+    });
+    starter.catch(() => undefined);
+    await expect(status(rig.window)).toContainText("pi is busy");
+    const unsent = "unaccepted follow-up 1F";
+    await rig.window.getByTestId("composer").fill(unsent);
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe(unsent);
+    await rig.window.getByTestId("composer").press("Enter");
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("");
+    await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
+    await starter.catch(() => undefined);
+    await expect(rig.window.getByTestId("composer")).toHaveValue(unsent);
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe(unsent);
+  } finally {
+    await rm(gate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("a refused follow-up and the moved queue both stay in the composer after Restart pi", async () => {
+  test.setTimeout(150_000);
+  let gate = "";
+  let go = "";
+  const rig = await setUp({
+    reply: (request) => {
+      const user = request.messages.filter((m) => m.role === "user").at(-1)?.content;
+      if (user?.includes("start non-composer gated run")) {
+        return { tool: "spin_on_signal", args: { gate, go } };
+      }
+      return directives(request);
+    },
+  });
+  gate = rig.file("refused-gate");
+  go = rig.file("refused-go");
+  const accepted = "accepted follow-up 2A";
+  const refused = "refused follow-up 2R";
+  try {
+    const { bRef, aId } = await holdScenario(rig, { a: "Refused A", b: "Refused B" });
+    await writeFile(gate, "");
+    const starter = runOrchestrationRuntimeTool(rig.harness, {
+      toolName: "send_message_to_thread",
+      sessionRef: bRef,
+      params: { thread_id: aId, message: "start non-composer gated run" },
+    });
+    starter.catch(() => undefined);
+    await expect(rig.window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run");
+    const composer = rig.window.getByTestId("composer");
+    await composer.fill(accepted);
+    await composer.press("Enter");
+    await expect(rig.window.getByTestId("queued-composer-message")).toContainText(accepted);
+    await writeFile(go, "");
+    await expect(status(rig.window)).toContainText("pi is busy");
+    await composer.fill(refused);
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe(refused);
+    await composer.press("Enter");
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("");
+    await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
+    await starter.catch(() => undefined);
+    await expect
+      .poll(async () => {
+        const draft = (await getDesktopState(rig.window)).composerDraft;
+        return [accepted, refused].map((text) => draft.split(text).length - 1);
+      })
+      .toEqual([1, 1]);
+  } finally {
+    await rm(gate, { force: true });
+    await tearDown(rig);
+  }
+});
+
+test("two identical follow-ups both stay in the composer after Restart pi", async () => {
+  test.setTimeout(150_000);
+  let gate = "";
+  let go = "";
+  const rig = await setUp({
+    reply: (request) => {
+      const user = request.messages.filter((m) => m.role === "user").at(-1)?.content;
+      if (user?.includes("start non-composer gated run")) {
+        return { tool: "spin_on_signal", args: { gate, go } };
+      }
+      return directives(request);
+    },
+  });
+  gate = rig.file("same-gate");
+  go = rig.file("same-go");
+  const accepted = "same follow-up 3S";
+  const refused = accepted;
+  try {
+    const { bRef, aId } = await holdScenario(rig, { a: "Same A", b: "Same B" });
+    await writeFile(gate, "");
+    const starter = runOrchestrationRuntimeTool(rig.harness, {
+      toolName: "send_message_to_thread",
+      sessionRef: bRef,
+      params: { thread_id: aId, message: "start non-composer gated run" },
+    });
+    starter.catch(() => undefined);
+    await expect(rig.window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run");
+    const composer = rig.window.getByTestId("composer");
+    await composer.fill(accepted);
+    await composer.press("Enter");
+    await expect(rig.window.getByTestId("queued-composer-message")).toContainText(accepted);
+    await writeFile(go, "");
+    await expect(status(rig.window)).toContainText("pi is busy");
+    await composer.fill(refused);
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe(refused);
+    await composer.press("Enter");
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("");
+    await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
+    await starter.catch(() => undefined);
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).composerDraft)
+      .toBe(`${accepted}\n\n${refused}`);
+  } finally {
+    await rm(gate, { force: true });
+    await tearDown(rig);
+  }
+});
+
 test("a fork made in a thread with a desktop view runs in its own family", async () => {
   test.setTimeout(150_000);
   const rig = await setUp();
@@ -1860,9 +2195,9 @@ test("an agent's forced git command asks the user and runs only after Allow once
     await expect(card).toContainText("git add -f a.md && echo staged-a");
     await expect(card).toContainText(rig.workspacePath);
     expect(staged(rig.workspacePath)).toBe("");
-    await expect(card.getByRole("button", { name: "Refuse" })).toBeVisible();
-    await expect(card.getByRole("button", { name: "Allow once" })).toBeVisible();
-    await rig.window.getByRole("button", { name: "Allow once" }).click();
+    await expect(card.getByRole("checkbox", { name: "Refuse" })).toBeVisible();
+    await expect(card.getByRole("checkbox", { name: "Allow once" })).toBeVisible();
+    await answerCard(rig.window, "Allow once");
     await expect(reply(rig.window, "staged-a").first()).toBeVisible();
     expect(staged(rig.workspacePath)).toBe("a.md\n");
     await send(rig.window, `tool bash ${JSON.stringify({ command: "git add --force b.md" })}`);
@@ -1883,7 +2218,7 @@ test("a refused forced git command does not run", async () => {
       rig.window,
       `tool bash ${JSON.stringify({ command: "git add -f notes.md && echo staged" })}`,
     );
-    await rig.window.getByRole("button", { name: "Refuse" }).click();
+    await answerCard(rig.window, "Refuse");
     await expect(
       reply(rig.window, "The user refused this forced git command").first(),
     ).toBeVisible();

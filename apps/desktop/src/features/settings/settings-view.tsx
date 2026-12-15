@@ -6,6 +6,7 @@ import type {
 import type {
   ModelSettingsScopeMode,
   NotificationPreferences,
+  PhoneAccessState,
   ThemePresetId,
   TurnSlotSettings,
   WorkspaceRecord,
@@ -61,6 +62,8 @@ interface SettingsViewProps {
   readonly onDeleteCustomProvider: (providerId: string) => Promise<ActionOutcome>;
   readonly onSetNotificationPreferences: (preferences: Partial<NotificationPreferences>) => void;
   readonly onSetIntegratedTerminalShell: (shellPath: string) => Promise<ActionOutcome>;
+  readonly phoneAccess?: PhoneAccessState;
+  readonly onSetPhoneAccessEnabled: (enabled: boolean) => void;
   readonly onRequestNotificationPermission: () => void;
   readonly onOpenSystemNotificationSettings: () => void;
   readonly onSetThemeMode: (mode: "system" | "light" | "dark") => void;
@@ -98,6 +101,8 @@ export function SettingsView({
   onDeleteCustomProvider,
   onSetNotificationPreferences,
   onSetIntegratedTerminalShell,
+  phoneAccess,
+  onSetPhoneAccessEnabled,
   onRequestNotificationPermission,
   onOpenSystemNotificationSettings,
   onSetThemeMode,
@@ -166,6 +171,8 @@ export function SettingsView({
               integratedTerminalShell={integratedTerminalShell}
               onSetModelSettingsScopeMode={onSetModelSettingsScopeMode}
               onSetIntegratedTerminalShell={onSetIntegratedTerminalShell}
+              phoneAccess={phoneAccess}
+              onSetPhoneAccessEnabled={onSetPhoneAccessEnabled}
               onToggleSkillCommands={onToggleSkillCommands}
             />
           ) : null}

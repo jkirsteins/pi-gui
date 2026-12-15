@@ -28,7 +28,7 @@ import {
 } from "../helpers/stop-work-rig";
 
 const FOLLOW_UP = "QUEUED FOLLOW-UP: keep going";
-const URGENT = "URGENT: the pull request is merged, stop now";
+const STEER_MESSAGE = "the pull request is merged, stop now";
 
 /** A worker's brief names the directory its bash call waits on: `WORKER GATE=<dir>`. */
 function gateOf(request: ScriptedChatRequest): string | undefined {
@@ -220,11 +220,11 @@ test("the stopped child's transcript says its parent stopped it", async () => {
   }
 });
 
-test("an urgent message reaches a running child before its run ends", async () => {
+test("a message reaches a running child before its run ends", async () => {
   test.setTimeout(120_000);
   const gate = await newGate();
   const rig = await startStopWorkRig({
-    workspacePath: await makeWorkspace("stop-child-urgent"),
+    workspacePath: await makeWorkspace("stop-child-steer"),
     reply,
   });
   try {
@@ -235,7 +235,7 @@ test("an urgent message reaches a running child before its run ends", async () =
     const sent = await runOrchestrationRuntimeTool(rig.harness, {
       toolName: "send_message_to_thread",
       sessionRef: parent,
-      params: { thread_id: child.id, message: URGENT, urgent: true },
+      params: { thread_id: child.id, message: STEER_MESSAGE },
     });
     expect(sent.details?.error).toBeUndefined();
     await release(gate);
@@ -246,7 +246,7 @@ test("an urgent message reaches a running child before its run ends", async () =
       .toBe("idle");
 
     // The first model call after the bash result is still the same run, and it already
-    // carries the urgent message.
+    // carries the message.
     const afterTool = rig.server.requests.find(
       (request) => isWorker(request) && request.messages.some((m) => m.role === "tool"),
     );
@@ -255,7 +255,7 @@ test("an urgent message reaches a running child before its run ends", async () =
     expect(
       afterTool!.messages
         .slice(lastTool + 1)
-        .some((m) => m.role === "user" && m.content.includes(URGENT)),
+        .some((m) => m.role === "user" && m.content.includes(STEER_MESSAGE)),
     ).toBe(true);
     const state = await getDesktopState(rig.window);
     expect(state.lastError).toBeUndefined();

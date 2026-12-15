@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type {
   ExtensionFlagValues,
   SessionConfig,
+  SessionQueuedMessage,
   SessionRunOutcome,
   SessionUsageSnapshot,
 } from "@pi-gui/session-driver";
@@ -55,6 +56,8 @@ export class SessionStateMap {
   readonly composerDraftsBySession = new Map<string, string>();
   readonly composerAttachmentsBySession = new Map<string, ComposerAttachment[]>();
   readonly queuedComposerMessagesBySession = new Map<string, QueuedComposerMessage[]>();
+  /** Thread messages the driver holds for a thread's next run; never shown. */
+  readonly heldThreadMessagesBySession = new Map<string, SessionQueuedMessage[]>();
   readonly queuedComposerEditsBySession = new Map<string, QueuedComposerEditState>();
   readonly sessionConfigBySession = new Map<string, SessionConfig>();
   readonly lastViewedAtBySession = new Map<string, string>();
@@ -105,6 +108,7 @@ export class SessionStateMap {
       this.composerDraftsBySession,
       this.composerAttachmentsBySession,
       this.queuedComposerMessagesBySession,
+      this.heldThreadMessagesBySession,
       this.queuedComposerEditsBySession,
       this.sessionConfigBySession,
       this.lastViewedAtBySession,
@@ -174,6 +178,7 @@ export class SessionStateMap {
     this.composerDraftsBySession.delete(key);
     this.composerAttachmentsBySession.delete(key);
     this.queuedComposerMessagesBySession.delete(key);
+    this.heldThreadMessagesBySession.delete(key);
     this.queuedComposerEditsBySession.delete(key);
     this.sessionConfigBySession.delete(key);
     this.lastViewedAtBySession.delete(key);

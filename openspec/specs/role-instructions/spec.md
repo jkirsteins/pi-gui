@@ -75,12 +75,12 @@ The rules shown to every role (`plugins/lifecycle/prompts/always.md`) SHALL say 
 
 ### Requirement: The lead leaves archiving to the app
 
-The lead's instructions for the Done stage SHALL tell it to report how the task ended (what was merged, what was found, or what was dropped) and SHALL NOT tell it to ask the user about archiving, to call `archive_child_threads`, or to tell the user to archive the lead thread from the sidebar. They SHALL say that the app offers the user to archive the task when the lead's turn ends.
+The lead's instructions for the Done stage SHALL tell it to report how the task ended (what was merged, what was found, or what was dropped) and SHALL NOT tell it to ask the user about archiving, to call `archive_child_threads`, or to tell the user to archive the lead thread from the sidebar. They SHALL say that the user chooses whether to archive on the merge card or the Done card, and that the app archives the task when the lead's turn ends.
 
 #### Scenario: Done step without archive questions
 
 - **WHEN** the lead's Done instructions are read
-- **THEN** they do not mention `archive_child_threads`, archiving worker threads, or archiving from the sidebar, and they say the app offers to archive the task
+- **THEN** they do not mention `archive_child_threads`, archiving worker threads, or archiving from the sidebar, and they contain "Done card", "merge card" and "Done and archive"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead's Done step leaves archiving to the app"`
 
 #### Scenario: Done step reports how the task ended
@@ -235,15 +235,17 @@ The reviewer's instructions SHALL tell it to say in its report to the lead when 
 
 ### Requirement: The lead picks how a task ends
 
-The lead's instructions SHALL have a section "Ending without merging" that tells the lead to end with `outcome: "completed"` when the goal was reached with nothing to merge, and with `outcome: "closed"` (after `gh pr close` on an open pull request) when the user dropped the task or its proof of concept failed. The lead SHALL move to done without asking, never to get past a failing gate. Neither the lead's instructions nor `set_stage` SHALL mention a confirm step for ending a task.
+The lead's section "Ending without merging" SHALL tell it to use `outcome: "completed"` when the goal was reached with nothing to merge, and `outcome: "closed"` (after `gh pr close` on an open pull request) when the task was dropped or its proof of concept failed. The lead SHALL call `set_stage` done without asking in prose, and never to get past a failing gate. The prompt and `set_stage` SHALL say the call is a proposal the user approves on the Done card, never a confirm step.
 
 #### Scenario: Ending instructions in the lead prompt and tool
 
 - **WHEN** the lead's instructions and the `set_stage` tool registered by the lifecycle extension are read
 - **THEN** the lead's instructions contain `outcome: "completed"`, `outcome: "closed"`, `gh pr close`, the phrase "without asking" and the phrase "never to get past a failing gate"
+- **AND** the "Ending without merging" section contains "only a proposal", "Done card", "merge card" and "never treat the task as done", and does not contain "no card is shown"
+- **AND** the `set_stage` tool's description contains "Done card"
 - **AND** the lead's "Ending without merging" and "Done" sections and the `set_stage` tool's description and its `outcome` and `reason` parameter descriptions do not contain the word "confirm" (any case)
 - **AND** the `outcome` parameter's `enum` is exactly `["completed", "closed"]`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead picks one of three endings and moves to done without asking"`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead proposes how a task ends and the user approves it on the Done card"`
 
 ### Requirement: A message from another thread is information, not approval
 
@@ -581,3 +583,23 @@ The reviewer's instructions SHALL require every BLOCKING finding to name the blo
 - **THEN** one line says each BLOCKING finding names the rule it meets and gives its evidence: for rule 1 or 3 the command that was run and its result, for rule 2 the trigger, the invariant it breaks and the consequence
 - **AND** the instructions do not contain "only reasoned from the code"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer names the blocking rule and the evidence of each blocking finding"`
+
+### Requirement: The designer gets the confirmed understanding word for word
+
+When the task state holds an `understanding`, the system prompt of a designer thread of that task SHALL contain a section headed `# The user's confirmed understanding` that holds the stored text exactly, on every run.
+
+#### Scenario: The designer's system prompt carries the stored text
+
+- **WHEN** a designer thread starts a run in a task whose state holds an `understanding` with several lines and a Mermaid block
+- **THEN** its system prompt contains the heading `# The user's confirmed understanding` followed later by the stored text, unchanged
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/understanding.test.ts "the designer's system prompt carries the confirmed understanding word for word"`
+
+### Requirement: The lead's prompts describe the understanding summary
+
+The lead's instructions SHALL tell the lead, in Spec and Plan tasks, to pass an understanding summary of a given shape as `understanding` when leaving discuss, and SHALL describe the confirm card and what to do after a no. They SHALL say the designer gets the confirmed summary word for word. The workflow lead's instructions SHALL say the card goes to the user in the workflow thread.
+
+#### Scenario: Lead and workflow lead prompts describe the summary and its card
+
+- **WHEN** the prompt files `plugins/lifecycle/prompts/lead.md` and `plugins/lifecycle/prompts/workflow-lead.md` are read
+- **THEN** the Discuss section of `lead.md` contains "**Here's my understanding of what you want:**", "Not changing:", "Why:", "mermaid", "**Validation**", "3 to 5", "2 to 4", "no commands, file paths or scenario syntax", "`understanding`", "Spec and Plan", "Does this capture what you want?", "Yes, that's right", "No, needs changes", "File a backlog task" and "call `set_stage` again"; the Design section of `lead.md` contains "word for word"; and `workflow-lead.md` contains "Does this capture what you want?"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead writes an understanding summary and the user confirms it on a card"`

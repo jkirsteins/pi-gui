@@ -26,6 +26,7 @@ export default defineConfig(({ command }) => {
             main: path.resolve(projectRoot, "electron/main.ts"),
             runtime: path.resolve(projectRoot, "electron/runtime/runtime-entry.ts"),
             "mcp-hub": path.resolve(projectRoot, "electron/mcp/hub/mcp-hub-entry.ts"),
+            "remote-bridge": path.resolve(projectRoot, "electron/remote/bridge-entry.ts"),
           },
         },
       },

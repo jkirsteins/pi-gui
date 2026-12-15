@@ -31,21 +31,33 @@ Scope change by the user on 2026-12-13: no CI work in this epic (every check run
 | `apps/ios/`                  | SwiftUI app with an xcodegen `project.yml`, no `package.json` so pnpm ignores it        | TASK-360.8 |
 | `spikes/remote-foundation/`  | The proofs of this task. A later subtask may delete a spike once real code covers it.   | TASK-360.1 |
 
-Only the root `Cargo.toml`, `crates/pi-remote-protocol/` and `spikes/remote-foundation/` exist today.
+Only the root `Cargo.toml`, `crates/pi-remote-protocol/`, `crates/pi-remote-node/`, `apps/relay/` and `spikes/remote-foundation/` exist today.
 
 ## How to check
 
 All commands run from the repository root. Rust lives in `~/.cargo/bin`, which agent shells may not have on `PATH`, so every script here puts it first on `PATH` itself.
 
-| Command                                                                                                 | What it proves                                                        | Time (this Mac)                      |
-| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------ |
-| `pnpm check:rust`                                                                                       | `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` pass | about 1 min cold                     |
-| `bash spikes/remote-foundation/crux-ios/check.sh`                                                       | (a) Crux core in a new iOS simulator                                  | about 5 min cold, 2 warm             |
-| `bash spikes/remote-foundation/napi-electron/check.sh`                                                  | (b) napi-rs addon in the packaged app                                 | about 4 min                          |
-| `node plugins/lifecycle/bin/check.mjs spikes/remote-foundation/relay/test/relay.test.mjs "<test name>"` | (c), (d) and (e) on `wrangler dev`                                    | seconds, plus the Rust build for (e) |
-| `node plugins/lifecycle/bin/check.mjs scripts/remote-architecture-doc.test.mjs "<test name>"`           | this document and the secret scan                                     | under 1 s                            |
+| Command                                                                                                                                                             | What it proves                                                        | Time (this Mac)                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------ |
+| `pnpm check:rust`                                                                                                                                                   | `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` pass | about 1 min cold                     |
+| `bash spikes/remote-foundation/crux-ios/check.sh`                                                                                                                   | (a) Crux core in a new iOS simulator                                  | about 5 min cold, 2 warm             |
+| `bash spikes/remote-foundation/napi-electron/check.sh`                                                                                                              | (b) napi-rs addon in the packaged app                                 | about 4 min                          |
+| `node plugins/lifecycle/bin/check.mjs spikes/remote-foundation/relay/test/relay.test.mjs "<test name>"`                                                             | (c), (d) and (e) on `wrangler dev`                                    | seconds, plus the Rust build for (e) |
+| `node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "<test name>"`                                                                                 | The relay (TASK-360.3) on `wrangler dev`                              | about 1 min for all                  |
+| `node scripts/check-cargo-test.mjs pi-remote-node bridge <test name>`                                                                                               | The Rust bridge state machine with a fixed clock (TASK-360.4)         | seconds                              |
+| `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-bridge.spec.ts` | The desktop bridge on the real Electron surface with a local relay    | about 3 min                          |
+| `node apps/desktop/scripts/check-packaged-remote-bridge.mjs`                                                                                                        | The packaged arm64 and x64 (Rosetta) apps load the addon and connect  | about 6 min                          |
+| `node plugins/lifecycle/bin/check.mjs scripts/remote-architecture-doc.test.mjs "<test name>"`                                                                       | this document and the secret scan                                     | under 1 s                            |
 
 None of them needs a cloud login or the APNs key, and none deploys anything. The relay spike is its own pnpm project: run `pnpm --dir spikes/remote-foundation/relay install --ignore-workspace --frozen-lockfile` once first.
+
+## Relay
+
+The relay Worker (TASK-360.3) is in `apps/relay/`. See [apps/relay/README.md](../apps/relay/README.md) for the protocol, limits, deploy and self-hosting.
+
+## Desktop bridge
+
+The desktop end of the channel (TASK-360.4) is the Rust crate `crates/pi-remote-node/`: a sans-IO bridge state machine plus, behind the cargo feature `node`, a napi-rs addon. Electron main runs it in its own utility process, "pi-gui remote bridge", only while Settings > General > Phone access is on (macOS only). The identity (a Noise key and an Ed25519 relay key) is kept encrypted with Electron `safeStorage`. The spike results and decisions are in [the change's design](../openspec/changes/desktop-remote-bridge/design.md).
 
 ## Assumptions and proof
 

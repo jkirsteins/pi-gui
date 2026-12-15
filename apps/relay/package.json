@@ -1,0 +1,15 @@
+{
+  "name": "@pi-gui/relay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "wrangler types --check && tsc -p tsconfig.json --noEmit",
+    "types": "wrangler types",
+    "dev": "wrangler dev",
+    "test": "node --test test/*.test.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

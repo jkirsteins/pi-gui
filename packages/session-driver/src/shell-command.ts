@@ -25,3 +25,11 @@ export function parseShellCommand(text: string): ParsedShellCommand | undefined 
     .trim();
   return command ? { command, excludeFromContext } : undefined;
 }
+
+/** Whether a message runs a shell command. A literal message (a card's text) never does. */
+export function isShellMessage(message: {
+  readonly text: string;
+  readonly literal?: boolean;
+}): boolean {
+  return !message.literal && parseShellCommand(message.text) !== undefined;
+}

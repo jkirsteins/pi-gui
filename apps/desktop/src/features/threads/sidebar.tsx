@@ -433,9 +433,10 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
         key: quickAnswerKey(thread.workspaceId, thread.session.id),
         label: quickAnswerProgressText(dialog, option) ?? "Answering...",
         run: () =>
-          api.answerQuickQuestion(thread.workspaceId, thread.session.id, {
+          api.answerQuestionCard(thread.workspaceId, thread.session.id, {
             requestId: dialog.requestId,
-            value: option,
+            option,
+            untilOutcome: true,
           }),
       })
         .catch(logUnexpectedActionError)
@@ -2032,6 +2033,9 @@ const ThreadSessionRow = memo(
             </button>
           ) : null}
           <button
+            aria-describedby={
+              thread.workflowProgress ? `workflow-progress-${thread.session.id}` : undefined
+            }
             className="session-row__select"
             onClick={(event) => {
               event.stopPropagation();
@@ -2054,13 +2058,21 @@ const ThreadSessionRow = memo(
               {indicatorVariant === "slot" ? (
                 <span
                   className="session-row__status session-row__status--slot"
-                  title={t("turnSlots.waitingForSlot")}
+                  title={t(
+                    thread.session.turnWait
+                      ? "turnSlots.waitingForSlot"
+                      : "turnSlots.childWaitingForSlot",
+                  )}
                 />
               ) : null}
               {indicatorVariant === "paused" ? (
                 <span
                   className="session-row__status session-row__status--paused"
-                  title={t("turnSlots.pausedHighLoad")}
+                  title={t(
+                    thread.session.turnWait
+                      ? "turnSlots.pausedHighLoad"
+                      : "turnSlots.childPausedHighLoad",
+                  )}
                 />
               ) : null}
               {indicatorVariant === "ready" ? (
@@ -2117,6 +2129,16 @@ const ThreadSessionRow = memo(
               </span>
             ) : null}
           </button>
+          {thread.workflowProgress ? (
+            <span
+              id={`workflow-progress-${thread.session.id}`}
+              className="session-row__workflow-progress"
+              data-testid="workflow-progress"
+              title={thread.workflowProgress}
+            >
+              {thread.workflowProgress}
+            </span>
+          ) : null}
           {stageTitle.backlogTask && backlogLinked ? (
             <button
               className="session-row__backlog-task session-row__backlog-task--button"

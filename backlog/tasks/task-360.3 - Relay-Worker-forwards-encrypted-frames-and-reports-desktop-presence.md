@@ -1,10 +1,10 @@
 ---
 id: TASK-360.3
 title: Relay Worker forwards encrypted frames and reports desktop presence
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:23Z'
-updated_date: '2026-12-14T12:37:35Z'
+updated_date: '2026-12-14T23:22:57Z'
 labels:
   - remote
   - relay
@@ -45,3 +45,9 @@ OpenSpec change: relay-worker
 
 Decided by the user on 2026-12-14: a desktop pairs with exactly one phone. A room holds at most one desktop and one phone, and pairing a new phone replaces and revokes the old one.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #138: https://github.com/jkirsteins/pi-gui/pull/138
+<!-- SECTION:FINAL_SUMMARY:END -->

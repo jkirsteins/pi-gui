@@ -20,6 +20,7 @@ import {
   waitForWorkspaceByPath,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 
 async function launchSeeded(name: string) {
   const userDataDir = await makeUserDataDir();
@@ -360,21 +361,23 @@ test("held answers to a question card and a text prompt run once and failures sh
     });
     const card = window.locator("[data-question-card]");
     await expect(card).toContainText("Pick one");
-    await hold(harness, desktopIpc.respondToHostUiRequest, "forced answer failure");
-    await card.getByRole("button", { name: "Alpha" }).dblclick();
-    await waitForMainIpcCalls(harness, desktopIpc.respondToHostUiRequest, 1);
+    await hold(harness, desktopIpc.answerQuestionCard, "forced answer failure");
+    await card.getByRole("checkbox", { name: "Alpha" }).click();
+    await card.getByTestId("question-card-send").dblclick();
+    await waitForMainIpcCalls(harness, desktopIpc.answerQuestionCard, 1);
     await window.waitForTimeout(300);
-    expect(await readMainIpcCalls(harness, desktopIpc.respondToHostUiRequest)).toBe(1);
+    expect(await readMainIpcCalls(harness, desktopIpc.answerQuestionCard)).toBe(1);
     await expect(card).toHaveAttribute("aria-busy", "true");
-    await expect(card.getByRole("button", { name: "Alpha" })).toBeDisabled();
-    await expect(card.getByRole("button", { name: "Beta" })).toBeDisabled();
+    await expect(card.getByRole("checkbox", { name: "Alpha" })).toBeDisabled();
+    await expect(card.getByRole("checkbox", { name: "Beta" })).toBeDisabled();
+    await expect(card.getByTestId("question-card-send")).toBeDisabled();
     await expect(card.getByRole("status", { name: /^Answering/ })).toBeVisible();
-    await release(harness, desktopIpc.respondToHostUiRequest);
+    await release(harness, desktopIpc.answerQuestionCard);
     await expect(card).toBeVisible();
     await expect(card.getByRole("alert")).toContainText("forced answer failure");
 
     await clearSlowMainIpc(harness);
-    await card.getByRole("button", { name: "Beta" }).click();
+    await answerCard(window, "Beta", undefined, card);
     await expect(card).toHaveCount(0);
 
     await askHost(harness, sessionRef, {
