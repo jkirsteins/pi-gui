@@ -801,6 +801,10 @@ function lifecycle(
       const state = stateOf(place);
       add("always");
       if (assignment.kind === "role") add(assignment.role);
+      if (assignment.kind === "role" && assignment.role === "designer" && state.understanding)
+        sections.push(
+          `# The user's confirmed understanding\nThe user confirmed this summary on a card before design started. It is your starting point. The brief adds the decisions made in discuss.\n\n${state.understanding}`,
+        );
       if (assignment.kind === "helper") add("helper");
       if (workflowLead()) add("workflow-lead");
       add(backlogPrompt);
@@ -1259,6 +1263,11 @@ function lifecycle(
           description:
             'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the Done card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
         },
+        understanding: {
+          type: "string",
+          description:
+            "Required when moving from discuss to design: your understanding summary, in markdown. The user confirms it on a card; only a yes moves the task to design, and the plugin gives the confirmed text to the designer.",
+        },
       },
       required: ["stage"],
     } as never,
@@ -1548,6 +1557,7 @@ function lifecycle(
       outcome?: unknown;
       reason?: unknown;
       summary?: unknown;
+      understanding?: unknown;
     };
     if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
     const target = input.stage;
@@ -1634,6 +1644,16 @@ function lifecycle(
     let approvedChange: string | undefined;
     let approvedTexts: Map<string, string> | undefined;
     let approvedPlan: string | undefined;
+    const leavingDiscuss = forward && current.stage === "discuss" && target === "design";
+    const understanding = typeof input.understanding === "string" ? input.understanding.trim() : "";
+    if (leavingDiscuss && !understanding)
+      return text(
+        'Leaving discuss needs an "understanding": the summary the user confirms on a card. The task state is unchanged.',
+      );
+    if (leavingDiscuss && !ctx.hasUI)
+      return text(
+        "Leaving discuss needs the user's confirmation of the understanding in the app, and this thread has no UI. The task state is unchanged.",
+      );
     if (forward) {
       const gate = await scriptGate(place, target, next);
       if (gate) {
@@ -1674,6 +1694,32 @@ function lifecycle(
           );
         next.backlogOffer = "declined";
         report.push("The user continued without a backlog task.");
+      }
+      if (leavingDiscuss) {
+        const answer = await ctx.ui.select(
+          questionTitle("Does this capture what you want?", understanding),
+          ["Yes, that's right", "No, needs changes"],
+          { signal },
+        );
+        if (answer !== "Yes, that's right") {
+          const latest = stateOf(place);
+          if (
+            next.backlogOffer === "declined" &&
+            current.backlogOffer !== "declined" &&
+            !signal?.aborted &&
+            latest.stage === current.stage &&
+            latest.kind === current.kind &&
+            latest.change === current.change &&
+            latest.backlogTask === current.backlogTask &&
+            latest.approvedSpec === current.approvedSpec
+          )
+            writeState(root, { ...latest, backlogOffer: "declined" });
+          return text(
+            `${report.join("\n")}\nThe user did not confirm the understanding. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Revise the summary with what they said and call set_stage again with the new "understanding".`,
+          );
+        }
+        next.understanding = understanding;
+        report.push("The user confirmed the understanding.");
       }
       if (target === "build" && next.kind === "plan") {
         // The whole plan is the card's message; the card scrolls, so no tabs and no model check.
