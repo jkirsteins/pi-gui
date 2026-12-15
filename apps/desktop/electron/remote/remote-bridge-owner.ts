@@ -139,6 +139,7 @@ export class RemoteBridgeOwner {
       const identity = await this.options.loadIdentity(this.options.userDataDir);
       let phones: RemotePhonesFile | undefined;
       try {
+        await this.saveQueue;
         phones = await this.options.loadPhones(this.options.userDataDir);
       } catch (error) {
         this.options.log?.("[remote-bridge] saved phones cannot be read", error);
