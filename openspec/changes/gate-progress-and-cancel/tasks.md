@@ -5,8 +5,8 @@
 
 ## 2. runChecks reports progress, stops and says when a check timed out
 
-- [ ] 2.1 Add the test "a check killed by its timeout fails and says it timed out" to `plugins/lifecycle/test/gates.test.ts`. Use the existing pushed-repository setup of "build fails on the scenario whose check fails and shows its output", with an exec that passes `git` and `gh` on as that test does and answers the `bash` check command with `{ code: 124, stdout: "", stderr: "", killed: "timeout" }`. Assert the gate fails and a failure names the scenario and matches `/timed out after 30 minutes/`. See it fail.
-- [ ] 2.2 Add `CHECK_TIMEOUT_MS`, `GateRun` and the `run` parameter to `runChecks`, `buildToPr` and `monitorEntry` in `plugins/lifecycle/src/gates.ts` (design decision 2). The test passes with its `Verified by` command. Commit and push.
+- [x] 2.1 Add the test "a check killed by its timeout fails and says it timed out" to `plugins/lifecycle/test/gates.test.ts`. Use the existing pushed-repository setup of "build fails on the scenario whose check fails and shows its output", with an exec that passes `git` and `gh` on as that test does and answers the `bash` check command with `{ code: 124, stdout: "", stderr: "", killed: "timeout" }`. Assert the gate fails and a failure names the scenario and matches `/timed out after 30 minutes/`. See it fail.
+- [x] 2.2 Add `CHECK_TIMEOUT_MS`, `GateRun` and the `run` parameter to `runChecks`, `buildToPr` and `monitorEntry` in `plugins/lifecycle/src/gates.ts` (design decision 2). The test passes with its `Verified by` command. Commit and push.
 
 ## 3. runGateCheck has a time limit and honours Stop
 

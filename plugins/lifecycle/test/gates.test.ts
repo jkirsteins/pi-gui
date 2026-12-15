@@ -123,6 +123,17 @@ test("build fails on the scenario whose check fails and shows its output", async
   assert.match(r.failures.join("\n"), /expected 2 got 3/);
 });
 
+test("a check killed by its timeout fails and says it timed out", async () => {
+  const exec = fake({
+    ...pushed,
+    "bash -lc npm test -- two": { code: 124, stdout: "", stderr: "", killed: "timeout" },
+  });
+  const r = await buildToPr(worktree(twoChecks), "c1", exec);
+  assert.equal(r.ok, false);
+  assert.match(r.failures.join("\n"), /two/);
+  assert.match(r.failures.join("\n"), /timed out after 30 minutes/);
+});
+
 test("the same check command is run once even when several scenarios share it", async () => {
   const calls: string[] = [];
   const shared = twoChecks.replace("npm test -- two", "npm test -- one");
