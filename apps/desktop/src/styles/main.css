@@ -3143,6 +3143,10 @@
   min-height: 0;
 }
 
+.question-card[data-question-card="confirm"] > .question-card__options {
+  flex-shrink: 0;
+}
+
 .question-card__subtask {
   color: var(--muted);
   font-size: 12px;
