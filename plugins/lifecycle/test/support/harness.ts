@@ -25,6 +25,8 @@ export interface Options {
   hasUI?: boolean;
   confirm?: (title: string, message: string) => boolean;
   gate?: (prompt: string) => string;
+  /** The model call of an independent check never answers; it settles only when its signal aborts. */
+  gateHang?: boolean;
   designer?: boolean;
   /** The branch has a commit pushed to a local remote, and a fake `gh` reports an open draft pull request. */
   pushed?: boolean;
@@ -135,6 +137,7 @@ export function harness(options: Options = {}) {
   const selected: { title: string; options: string[]; opts: { askUser?: boolean } | undefined }[] =
     [];
   const prompts: string[] = [];
+  const gateSignals: AbortSignal[] = [];
   const role = options.role ?? "lead";
   const ctx = {
     cwd: options.inPrimary ? main : root,
@@ -154,9 +157,19 @@ export function harness(options: Options = {}) {
       complete: async (
         _model: unknown,
         request: { messages: { content: { text: string }[] }[] },
+        callOptions?: { signal?: AbortSignal },
       ) => {
         const prompt = request.messages[0]?.content[0]?.text ?? "";
         prompts.push(prompt);
+        if (options.gateHang) {
+          const signal = callOptions?.signal;
+          if (signal) gateSignals.push(signal);
+          await new Promise<void>((resolve) => {
+            if (!signal || signal.aborted) resolve();
+            else signal.addEventListener("abort", () => resolve(), { once: true });
+          });
+          return { content: [], stopReason: "aborted" };
+        }
         return { content: [{ type: "text", text: (options.gate ?? (() => PASS))(prompt) }] };
       },
     },
@@ -200,12 +213,21 @@ export function harness(options: Options = {}) {
     asked,
     selected,
     prompts,
+    gateSignals,
     messages,
     write,
     openspecCalls: () => (existsSync(openspecLog) ? readFileSync(openspecLog, "utf8") : ""),
     state: () => readState(root),
     /** Runs the tool and returns its reply text. */
-    async call(name: string, params: unknown, hasUI?: boolean): Promise<string> {
+    async call(
+      name: string,
+      params: unknown,
+      hasUI?: boolean,
+      run: {
+        signal?: AbortSignal;
+        onUpdate?: (update: { content: { type: string; text: string }[] }) => void;
+      } = {},
+    ): Promise<string> {
       await start();
       const tool = tools.get(name);
       if (!tool) throw new Error(`no tool ${name}`);
@@ -214,8 +236,8 @@ export function harness(options: Options = {}) {
         const reply = await tool.execute(
           "call",
           params,
-          new AbortController().signal,
-          undefined,
+          run.signal ?? new AbortController().signal,
+          run.onUpdate,
           useCtx,
         );
         return reply.content.map((part) => part.text).join("\n");

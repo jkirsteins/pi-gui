@@ -169,6 +169,13 @@ export async function pushedState(root: string, exec: Exec): Promise<GateResult>
   return result(failures);
 }
 
+export const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
+
+export interface GateRun {
+  signal?: AbortSignal;
+  onProgress?: (text: string) => void;
+}
+
 /**
  * Runs each distinct check command once and returns one failure per failing scenario. A command
  * that passed on the same code is skipped, and a run on clean code is recorded in the ledger.
@@ -177,30 +184,50 @@ export async function runChecks(
   root: string,
   scenarios: Scenario[],
   exec: Exec,
+  run: GateRun = {},
 ): Promise<string[]> {
   const failures: string[] = [];
   const seen = new Map<string, ExecResult>();
+  const commands = new Set(scenarios.filter((s) => s.verifiedBy).map((s) => s.verifiedBy));
   for (const s of scenarios) {
+    if (run.signal?.aborted) return failures;
     if (!s.verifiedBy) {
       failures.push(`${s.file}:${s.line} scenario "${s.name}" has no check.`);
       continue;
     }
-    let run = seen.get(s.verifiedBy);
-    if (!run) {
+    let result = seen.get(s.verifiedBy);
+    if (!result) {
+      run.onProgress?.(`Check ${seen.size + 1} of ${commands.size}: ${s.verifiedBy}`);
       const before = await codeState(root, exec);
       if (before && (await passedOnSameCode(root, s.verifiedBy, before.tree, exec))) {
-        run = { code: 0, stdout: "", stderr: "" };
+        result = { code: 0, stdout: "", stderr: "" };
       } else {
-        run = await exec("bash", ["-lc", s.verifiedBy], { cwd: root, timeoutMs: 30 * 60 * 1000 });
+        result = await exec("bash", ["-lc", s.verifiedBy], {
+          cwd: root,
+          timeoutMs: CHECK_TIMEOUT_MS,
+          signal: run.signal,
+        });
+        if (result.killed === "abort" || run.signal?.aborted) {
+          failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
+          return failures;
+        }
         const after = before ? await codeState(root, exec) : undefined;
         if (before && after && after.tree === before.tree)
-          recordRun(root, { command: s.verifiedBy, exitCode: run.code, tree: before.tree });
+          recordRun(root, { command: s.verifiedBy, exitCode: result.code, tree: before.tree });
       }
-      seen.set(s.verifiedBy, run);
+      seen.set(s.verifiedBy, result);
     }
-    if (run.code !== 0) {
+    if (result.killed === "abort") {
+      failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
+      return failures;
+    }
+    if (result.killed === "timeout") {
       failures.push(
-        `Scenario "${s.name}" fails: \`${s.verifiedBy}\` exited ${run.code}.\n${tail(run)}`,
+        `Scenario "${s.name}" fails: \`${s.verifiedBy}\` timed out after ${CHECK_TIMEOUT_MS / 60000} minutes and was killed.\n${tail(result)}`,
+      );
+    } else if (result.code !== 0) {
+      failures.push(
+        `Scenario "${s.name}" fails: \`${s.verifiedBy}\` exited ${result.code}.\n${tail(result)}`,
       );
     }
   }
@@ -213,6 +240,7 @@ export async function buildToPr(
   change: string,
   exec: Exec,
   approvedSpec?: string,
+  run: GateRun = {},
 ): Promise<GateResult> {
   const dir = changeDir(root, change);
   if (!existsSync(dir))
@@ -226,7 +254,7 @@ export async function buildToPr(
       "The change's specs changed after the design was approved (the review bar in design.md counts as part of them). Go back to design (set_stage design) and get the changed spec approved again.",
     );
   }
-  failures.push(...(await runChecks(root, scenarios, exec)));
+  failures.push(...(await runChecks(root, scenarios, exec, run)));
   return result(failures);
 }
 
@@ -254,6 +282,7 @@ export async function monitorEntry(
   root: string,
   exec: Exec,
   spec?: { change: string; approvedSpec?: string },
+  run: GateRun = {},
 ): Promise<GateResult> {
   const failures = [...reviewClear(root).failures, ...(await pushedState(root, exec)).failures];
   const pr = await exec("gh", ["pr", "view", "--json", "isDraft"], { cwd: root });
@@ -281,6 +310,7 @@ export async function monitorEntry(
           root,
           parseChange(dir).requirements.flatMap((r) => r.scenarios),
           exec,
+          run,
         )),
       );
     }

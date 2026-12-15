@@ -3801,18 +3801,20 @@ export class SessionSupervisor {
           },
           record,
         );
-      case "tool_execution_update":
+      case "tool_execution_update": {
+        const updateText = partialText(event.partialResult);
         return toDriverEvents(
           {
             type: "toolUpdated" as const,
             sessionRef: record.ref,
             timestamp,
             callId: event.toolCallId,
-            ...(typeof event.partialResult === "string" ? { text: event.partialResult } : {}),
+            ...(updateText !== undefined ? { text: updateText } : {}),
             ...(typeof event.partialResult === "number" ? { progress: event.partialResult } : {}),
           },
           record,
         );
+      }
       case "tool_execution_end":
         return toDriverEvents(
           {
@@ -5055,4 +5057,19 @@ function isRecordBusy(record: ManagedSessionRecord): boolean {
     record.session?.isCompacting === true ||
     record.extensionCommandsRunning > 0
   );
+}
+
+/** The text of a tool update: a plain string, or the text parts of a `{ content }` result joined by newlines. */
+function partialText(partialResult: unknown): string | undefined {
+  if (typeof partialResult === "string") return partialResult;
+  const content = (partialResult as { content?: unknown } | null)?.content;
+  if (!Array.isArray(content)) return undefined;
+  const text = (content as { type?: unknown; text?: unknown }[])
+    .filter(
+      (part): part is { type: "text"; text: string } =>
+        part?.type === "text" && typeof part.text === "string",
+    )
+    .map((part) => part.text)
+    .join("\n");
+  return text || undefined;
 }

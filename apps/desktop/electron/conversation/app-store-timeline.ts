@@ -271,7 +271,7 @@ export function applyTimelineEvent(
         undefined,
         "running",
         undefined,
-        event.text ?? progressLabel(event.progress),
+        latestLine(event.text) ?? progressLabel(event.progress),
       );
       break;
     case "toolFinished":
@@ -487,6 +487,15 @@ function toolLabel(toolName: string, input: unknown): string {
     return detail ? `Explored ${detail}` : `Explored files with ${toolName}`;
   }
   return detail ? `Ran ${toolName}: ${detail}` : `Ran ${toolName}`;
+}
+
+function latestLine(text: string | undefined): string | undefined {
+  const line = text
+    ?.split("\n")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .at(-1);
+  return line ? truncate(line) : undefined;
 }
 
 function progressLabel(progress: number | undefined): string | undefined {
