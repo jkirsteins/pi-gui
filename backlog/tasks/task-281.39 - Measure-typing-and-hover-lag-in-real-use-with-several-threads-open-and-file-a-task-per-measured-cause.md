@@ -3,10 +3,10 @@ id: TASK-281.39
 title: >-
   Measure typing and hover lag in real use with several threads open, and file a
   task per measured cause
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T23:16:12Z'
-updated_date: '2026-12-15T17:33:56Z'
+updated_date: '2026-12-15T17:43:09Z'
 labels:
   - desktop
   - performance
@@ -104,3 +104,9 @@ Machine load: 1006 samples, 261 busy (26%); load1 median 16, max 69 on 10 cores;
 - TASK-281.38 (core test helper teardown): test tooling, unrelated to lag.
 - TASK-281.40, 281.41: filed by this task, matter (see above).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #135: https://github.com/jkirsteins/pi-gui/pull/135
+<!-- SECTION:FINAL_SUMMARY:END -->
