@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { utilityProcess } from "electron";
 import type { BridgeInbound, BridgeToMain } from "./bridge-messages";
+import { wrapBridgeChild } from "./bridge-child";
 
 export interface BridgeProcess {
   readonly pid: number | undefined;
@@ -18,19 +19,10 @@ export const remoteBridgePaths = {
 
 /** Starts the remote bridge in its own utility process (no Dock icon). */
 export function launchBridgeProcess(): BridgeProcess {
-  const child = utilityProcess.fork(remoteBridgePaths.entryPath, [], {
-    serviceName: "pi-gui remote bridge",
-    stdio: "inherit",
-  });
-  return {
-    get pid() {
-      return child.pid;
-    },
-    postMessage: (message) => child.postMessage(message),
-    onMessage: (listener) => child.on("message", (output: BridgeToMain) => listener(output)),
-    onExit: (listener) => child.once("exit", () => listener()),
-    kill: () => {
-      child.kill();
-    },
-  };
+  return wrapBridgeChild(
+    utilityProcess.fork(remoteBridgePaths.entryPath, [], {
+      serviceName: "pi-gui remote bridge",
+      stdio: "inherit",
+    }),
+  );
 }
