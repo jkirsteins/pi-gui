@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T17:33:14Z'
+updated_date: '2026-12-15T17:33:52Z'
 labels:
   - desktop
   - performance
@@ -47,3 +48,9 @@ Scope: tag IPC reply serialization and incoming message deserialization in the l
 - [ ] #2 A lag probe recording of real use with several threads open, made after the full-state reply fix, reports main blocks during active use with under 20% untagged time, in the notes
 - [ ] #3 Every remaining main-process source that blocks over 200 ms during active use is fixed or has its own TASK-281 subtask
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Durable copy: ~/Downloads/lag-results/task-281-39-real-use/ (rec.jsonl = frozen at 18:10, full-recording.jsonl = whole file incl. the sampled minute, report.md, renderer.sample.txt, main.sample.txt, scripts/ with the attribution scripts).
+<!-- SECTION:NOTES:END -->
