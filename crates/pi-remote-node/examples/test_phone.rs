@@ -1,14 +1,19 @@
 //! A test phone for the desktop bridge. It pairs or reconnects through a relay over plain `ws://`,
 //! sends `subscribe` and waits for an encrypted `state_snapshot`.
 //!
-//! test_phone --payload <PIR:...> --key <64 hex chars> --phone-id <22 chars> [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive]
+//! test_phone --payload <PIR:...> --key <64 hex chars> --phone-id <22 chars> [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive] [--name <text>]
+//!
+//! `--name` sends the phone's name in the handshake. Each `desktop online` starts a new handshake,
+//! in any state, and after it the phone subscribes again (or prints `PHONE_READY` again).
+//! A refused handshake prints `PHONE_FAIL handshake: Refused` and exits 1.
 //!
 //! With `--interactive` it does not subscribe by itself. It prints `PHONE_READY` once the session
 //! is open, sends each stdin line (the JSON of one message), prints `PHONE_MSG <json>` for each
 //! message it decrypts, and ends when stdin closes or the timeout passes.
 
 use pi_remote_protocol::{
-    Initiator, Message, PairingPayload, SUPPORTED_VERSIONS, Session, StaticKeypair, initiate,
+    Initiator, Message, PairingPayload, SUPPORTED_VERSIONS, Session, StaticKeypair,
+    initiate_with_name,
 };
 use std::io::{BufRead, Read, Write};
 use std::net::TcpStream;
@@ -57,6 +62,7 @@ fn main() {
     let mut timeout_ms = 30_000u64;
     let mut hold_ms = 0u64;
     let mut interactive = false;
+    let mut name = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = || {
@@ -68,6 +74,7 @@ fn main() {
             "--key" => key = Some(value()),
             "--phone-id" => phone_id = Some(value()),
             "--pair" => pair = true,
+            "--name" => name = Some(value()),
             "--interactive" => interactive = true,
             "--timeout-ms" => {
                 timeout_ms = value()
@@ -157,20 +164,19 @@ fn main() {
                     continue;
                 }
                 if value["desktop"] == "online" {
-                    if matches!(state, State::WaitingForDesktop) {
-                        let (initiator, first) = initiate(
-                            &keypair,
-                            &payload.desktop_key,
-                            SUPPORTED_VERSIONS,
-                            secret.as_ref(),
-                            seed(),
-                        )
-                        .unwrap_or_else(|_| fail("handshake could not start"));
-                        socket
-                            .send(Frame::binary(first))
-                            .unwrap_or_else(|e| fail(&format!("send: {e}")));
-                        state = State::AwaitingReply(Box::new(initiator));
-                    }
+                    let (initiator, first) = initiate_with_name(
+                        &keypair,
+                        &payload.desktop_key,
+                        SUPPORTED_VERSIONS,
+                        secret.as_ref(),
+                        name.as_deref(),
+                        seed(),
+                    )
+                    .unwrap_or_else(|_| fail("handshake could not start"));
+                    socket
+                        .send(Frame::binary(first))
+                        .unwrap_or_else(|e| fail(&format!("send: {e}")));
+                    state = State::AwaitingReply(Box::new(initiator));
                 } else {
                     state = State::WaitingForDesktop;
                 }
