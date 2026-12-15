@@ -350,6 +350,21 @@ test("a card answer keeps its option exactly as sent", () => {
   expect(expectCardAnswer({ requestId: "r", text: " x " })).toEqual({ requestId: "r", text: "x" });
 });
 
+test("a card answer keeps untilOutcome only when it is true", () => {
+  expect(expectCardAnswer({ requestId: "r", option: "A", untilOutcome: true })).toEqual({
+    requestId: "r",
+    option: "A",
+    untilOutcome: true,
+  });
+  for (const untilOutcome of [false, undefined]) {
+    expect(expectCardAnswer({ requestId: "r", option: "A", untilOutcome })).toEqual({
+      requestId: "r",
+      option: "A",
+    });
+  }
+  expect(() => expectCardAnswer({ requestId: "r", option: "A", untilOutcome: "yes" })).toThrow();
+});
+
 test("phone access accepts only a boolean", () => {
   expect(expectPhoneAccessEnabled(true)).toBe(true);
   expect(expectPhoneAccessEnabled(false)).toBe(false);

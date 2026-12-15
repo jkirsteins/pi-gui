@@ -493,6 +493,7 @@ export function expectCardAnswer(value: unknown): {
   readonly requestId: string;
   readonly option?: string;
   readonly text?: string;
+  readonly untilOutcome?: true;
 } {
   const record = expectRecord(value, "answer");
   const requestId = expectNonEmptyString(record.requestId, "answer.requestId");
@@ -503,7 +504,13 @@ export function expectCardAnswer(value: unknown): {
   if (option === undefined && text === undefined) {
     throw new TypeError("answer must contain an option or text");
   }
-  return { requestId, ...(option !== undefined ? { option } : {}), ...(text ? { text } : {}) };
+  const untilOutcome = expectOptionalBoolean(record.untilOutcome, "answer.untilOutcome") === true;
+  return {
+    requestId,
+    ...(option !== undefined ? { option } : {}),
+    ...(text ? { text } : {}),
+    ...(untilOutcome ? { untilOutcome: true as const } : {}),
+  };
 }
 
 export function expectNavigateSessionTreeOptions(value: unknown): NavigateSessionTreeOptions {

@@ -458,10 +458,15 @@ function lifecycle(
     let note: string | undefined;
     const options: ExtensionUIDialogOptions & {
       quickAnswer: true;
+      quickAnswerProgress: Record<string, string>;
       onNote: (text: string) => void;
     } = {
       signal: card.signal,
       quickAnswer: true,
+      quickAnswerProgress: {
+        "Merge and archive": "Merging and archiving...",
+        "Merge, keep open": "Merging...",
+      },
       onNote: (text) => {
         note = text;
       },
