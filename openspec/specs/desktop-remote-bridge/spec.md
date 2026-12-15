@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change desktop-remote-bridge. Update Purpose after archive.
+The desktop end of the phone channel: a Rust bridge (`pi-remote-node`) in its own Electron utility process that signs into the relay, reconnects by itself, answers the paired phone's Noise handshake and passes decrypted messages to main. It is switched by one Phone access row in Settings, keeps its identity encrypted with `safeStorage`, and ships as one universal macOS addon.
 
 ## Requirements
 
