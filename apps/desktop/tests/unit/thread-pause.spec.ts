@@ -701,3 +701,61 @@ test("a pause on a workflow thread covers its running leads and starts no new le
   expect(nodes.find((entry) => entry.taskId === "TASK-1.2")!.lead?.sessionId).toBe("lead-1");
   expect(nodes.find((entry) => entry.taskId === "TASK-1.3")!.lead?.sessionId).toBe("lead-2");
 });
+
+test("idle threads of a paused tree show Paused at once and the top-level thread waits for all", async () => {
+  const dir = await userDataDir();
+  const host = new FakeHost();
+  host.topologyValue = {
+    childLinks: [link("R", "C1"), link("R", "C2"), link("C1", "G1")],
+    workflows: [],
+  };
+  for (const name of ["R", "C1"]) host.running.add(key(ref(name)));
+  const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+  await owner.load();
+  await owner.pause(ref("R"));
+
+  const state = (name: string) => owner.viewOf(ref(name))?.state;
+  expect(["R", "C1", "C2", "G1"].map(state)).toEqual(["pausing", "pausing", "paused", "paused"]);
+  for (const name of ["C1", "C2", "G1"]) {
+    expect(owner.viewOf(ref(name))?.root?.sessionId).toBe("R");
+  }
+  expect(owner.pausedCount()).toBe(0);
+
+  host.running.delete(key(ref("C1")));
+  owner.runEnded(ref("C1"), { endedByPause: true });
+  expect(["R", "C1"].map(state)).toEqual(["pausing", "paused"]);
+  host.running.delete(key(ref("R")));
+  owner.runEnded(ref("R"), { endedByPause: true });
+  expect(["R", "C1", "C2", "G1"].map(state)).toEqual(["paused", "paused", "paused", "paused"]);
+  expect(owner.pausedCount()).toBe(1);
+  expect([...owner.projection().views.keys()].sort()).toEqual(
+    ["R", "C1", "C2", "G1"].map((name) => key(ref(name))).sort(),
+  );
+  await owner.flush();
+
+  // After a restart, the links decide who belongs, so a child added later is paused too.
+  const again = new FakeHost();
+  again.topologyValue = {
+    childLinks: [link("R", "C1"), link("R", "C2"), link("C1", "G1")],
+    workflows: [],
+  };
+  const reloaded = new ThreadPauseOwner(again, new ThreadPauseStore(dir));
+  await reloaded.load();
+  expect(["R", "C1", "C2", "G1"].map((name) => reloaded.viewOf(ref(name))?.state)).toEqual([
+    "paused",
+    "paused",
+    "paused",
+    "paused",
+  ]);
+  again.topologyValue = {
+    childLinks: [...again.topologyValue.childLinks, link("C2", "G2")],
+    workflows: [],
+  };
+  expect(reloaded.viewOf(ref("G2"))?.state).toBe("paused");
+
+  await reloaded.resume(ref("R"));
+  expect(again.resumed.map((entry) => entry.id).sort()).toEqual(["C1", "R"]);
+  for (const name of ["R", "C1", "C2", "G1", "G2"]) {
+    expect(reloaded.viewOf(ref(name))).toBeUndefined();
+  }
+});

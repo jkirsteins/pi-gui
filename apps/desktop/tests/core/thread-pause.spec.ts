@@ -290,6 +290,16 @@ async function expectThreadMessageRow(
   ).toHaveCount(count);
 }
 
+/** The child's header shows Paused and a link to the top-level thread, and no button. */
+async function expectChildHeaderPaused(rig: Rig, ref: SessionRef, rootTitle: string) {
+  await select(rig, ref);
+  await expect(chip(rig)).toContainText("Paused");
+  await expect(rig.window.getByTestId("thread-pause-root")).toHaveText(rootTitle);
+  for (const id of ["thread-pause-button", "thread-stop-now", "thread-resume"]) {
+    await expect(rig.window.getByTestId(id)).toHaveCount(0);
+  }
+}
+
 async function stillFor(rig: Rig, ms: number, count: () => number): Promise<void> {
   const before = count();
   await rig.window.waitForTimeout(ms);
@@ -495,9 +505,14 @@ test("a parent and its child pause together and resume together", async () => {
     await expect(chip(rig)).toContainText(PAUSING);
     await expect(rig.window.getByTestId("thread-stop-now")).toHaveCount(0);
 
-    holds.a.resolve();
+    // The children's runs end first: they are paused while the top-level thread still waits.
     holds.c.resolve();
     holds.g.resolve();
+    for (const ref of [c, g]) {
+      await expect(row(rig, ref)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    }
+    await expect(row(rig, a)).toHaveAttribute("data-sidebar-indicator", "pausing");
+    holds.a.resolve();
     for (const ref of [a, c, g]) {
       await expect(row(rig, ref)).toHaveAttribute("data-sidebar-indicator", "user-paused");
       await expect(row(rig, ref).locator('[title="Paused"]')).toHaveCount(1);
@@ -631,10 +646,14 @@ test("messages to a paused tree wait out of sight or as queued, and arrive once 
     await expect(row(rig, c)).toHaveAttribute("data-sidebar-indicator", "pausing");
     await expect(rig.window.getByTestId("thread-stop-now")).toBeVisible();
 
-    // G's final reply ends its run: it holds no pause state, and its notice waits out of sight.
+    // G's final reply ends its run; its notice waits out of sight.
     holds.g.resolve();
     await expect.poll(async () => (await sessionOf(rig, g))?.status).toBe("idle");
-    expect((await sessionOf(rig, g))?.pause).toBeUndefined();
+    // G is idle now but belongs to the paused tree: Paused, while A waits for C.
+    await expandAll(rig);
+    await expect(row(rig, g)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    await expect(row(rig, a)).toHaveAttribute("data-sidebar-indicator", "pausing");
+    await expectChildHeaderPaused(rig, g, "Thread A");
     await expectNoQueuedRows(rig, c);
     await expectThreadMessageRow(rig, c, "Run ended: completed", 0);
 
@@ -714,6 +733,13 @@ test("messages to a paused tree wait out of sight or as queued, and arrive once 
       expect(lastC.filter((message) => message.includes(text))).toHaveLength(1);
     }
 
+    // After Resume no thread of the tree shows a pause state.
+    for (const ref of [a, c, g]) {
+      await expect(row(rig, ref)).not.toHaveAttribute(
+        "data-sidebar-indicator",
+        /^(pausing|user-paused)$/,
+      );
+    }
     await expectThreadMessageRow(rig, c, "Run ended: completed");
     await expectThreadMessageRow(rig, c, "agent note 2");
     await expect(
@@ -741,7 +767,8 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
       const first = firstUser(request);
       const last = lastUser(request);
       if (first === "Ask A") {
-        if (last === CUT) return { text: "A resumed" };
+        // After the cut-off note A has only to answer; before it A follows its script.
+        if (countOf(request, CUT) > 0) return { text: "A resumed" };
         if (last === "Ask A" && toolResults(request) === 0) {
           return { tool: "create_child_thread", args: { prompt: C3_BRIEF } };
         }
@@ -751,8 +778,8 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
         return { text: "A ok" };
       }
       if (first === C3_BRIEF) {
+        if (countOf(request, RESUMED) > 0) return { text: "C resumed" };
         if (last === C3_BRIEF) return heldTool(hold.promise);
-        if (last === RESUMED) return { text: "C resumed" };
         return { text: "C ok" };
       }
       return undefined;
@@ -769,11 +796,24 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
       .toBe(true);
     const c = await childOf(rig, a, C3_BRIEF);
 
+    // A message sent to C during its run is taken off by Stop: pi holds it for C's next run.
+    const held = await tool(rig, "send_message_to_thread", b, {
+      thread_id: threadId(c),
+      message: "held C 4",
+    });
+    expect(held.details?.status).toBe("queued");
+    await select(rig, c);
+    await rig.window.getByRole("button", { name: "Stop run", exact: true }).click();
+    hold.resolve();
+    await expect.poll(async () => (await sessionOf(rig, c))?.status).toBe("idle");
+
     await select(rig, a);
     await rig.window.getByTestId("thread-pause-button").click();
     await expandAll(rig);
-    hold.resolve();
+    // C is idle, and every thread of a paused tree shows its pause state.
     await expect(row(rig, c)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    await expectChildHeaderPaused(rig, c, "Thread A");
+    await select(rig, a);
     await expect(row(rig, a)).toHaveAttribute("data-sidebar-indicator", "pausing");
 
     const sent = await tool(rig, "send_message_to_thread", b, {
@@ -794,17 +834,20 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
     for (const ref of [a, c]) {
       await select(rig, ref);
       const draft = (await getDesktopState(rig.window)).composerDraft;
-      expect(draft).not.toContain("queued 9");
-      expect(draft).not.toContain("queued C 5");
+      for (const text of ["held C 4", "queued C 5", "queued 9"]) expect(draft).not.toContain(text);
     }
 
     await select(rig, a);
     const mark = rig.server.requests.length;
     await rig.window.getByTestId("thread-resume").click();
-    await expect.poll(() => requestsOf(rig, "Ask A").some((r) => lastUser(r) === CUT)).toBe(true);
-    const resumedA = requestsOf(rig, "Ask A").find((r) => lastUser(r) === CUT)!;
+    await expect.poll(() => requestsOf(rig, "Ask A").some((r) => countOf(r, CUT) > 0)).toBe(true);
+    const resumedA = requestsOf(rig, "Ask A").find((r) => countOf(r, CUT) > 0)!;
     expect(countOf(resumedA, INTERRUPTED)).toBe(1);
     expect(countOf(resumedA, CUT)).toBe(1);
+    // C's stopped run was reported to A while A ran; the notice waited out of sight.
+    expect(userMessages(resumedA).some((message) => message.includes("Status: stopped"))).toBe(
+      true,
+    );
     await expect
       .poll(() => requestsOf(rig, "Ask A").some((r) => countOf(r, "queued 9") === 1))
       .toBe(true);
@@ -815,15 +858,20 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
     await expect
       .poll(() => requestsOf(rig, C3_BRIEF).some((r) => countOf(r, "queued C 5") === 1))
       .toBe(true);
-    const firstC = rig.server.requests
+    const afterResume = rig.server.requests
       .slice(mark)
-      .find((request) => firstUser(request) === C3_BRIEF)!;
-    expect(userMessages(firstC).slice(-2)).toEqual([RESUMED, "queued C 5"]);
+      .filter((request) => firstUser(request) === C3_BRIEF);
+    const users = userMessages(afterResume.at(-1)!);
+    expect(users.filter((message) => message === "held C 4")).toHaveLength(1);
+    expect(users.filter((message) => message === "queued C 5")).toHaveLength(1);
+    expect(users.indexOf("held C 4")).toBeLessThan(users.indexOf("queued C 5"));
     for (const request of requestsOf(rig, C3_BRIEF)) {
       expect(countOf(request, INTERRUPTED)).toBe(0);
+      expect(countOf(request, "held C 4")).toBeLessThan(2);
       expect(countOf(request, "queued C 5")).toBeLessThan(2);
       expect(countOf(request, RESUMED)).toBeLessThan(2);
     }
+    await expectThreadMessageRow(rig, c, "held C 4");
     await expectThreadMessageRow(rig, c, "queued C 5");
   } finally {
     hold.resolve();

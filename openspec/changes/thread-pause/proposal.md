@@ -31,6 +31,8 @@ These were not asked. They are shown here so the user can change them on the app
 10. On Resume, a thread whose run the pause ended gets its waiting thread messages in the same model request as the Resume note, right after it, as the app already does for a thread message held for the next run. Its user messages and scheduled runs follow in later requests.
 11. A thread message that a Stop held for the thread's next run before the pause is saved with the paused tree too, ahead of the thread's other waiting thread messages, so a restart does not lose it. After a restart it waits like the thread's other thread messages.
 12. A paused thread shows no sign that thread messages wait for it (the user's choice; no "messages waiting" hint).
+13. Every thread of a paused tree shows "Paused", also a child that was idle when the pause began (the user's choice, as in their decision 5). A thread still finishing its step shows "Pausing - finishing current step" until its run ends. The top-level thread shows "Pausing" until every thread of its tree has stopped. Resume still continues only the threads whose run the pause ended.
+14. The banner "N paused threads" counts top-level threads whose whole tree has stopped, not their child threads.
 
 ## Capabilities
 

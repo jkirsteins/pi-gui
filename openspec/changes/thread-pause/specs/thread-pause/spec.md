@@ -49,7 +49,8 @@ A top-level thread has no parent thread and is no workflow's lead. Its tree SHAL
 
 - **WHEN** thread A calls `create_child_thread` in an earlier step, its child C calls `create_child_thread` in an earlier step of its own, the next model replies of A, C and grandchild G each with one tool call are held, and the user clicks "Pause" in A's thread header
 - **THEN** the sidebar rows of A, C and G have `data-sidebar-indicator="pausing"` and a status mark titled "Pausing - finishing current step", A's header shows that text and a "Stop now" button, and with G selected G's header shows "Pausing - finishing current step" and no "Stop now" button
-- **AND** after the three replies are released, the three rows have `data-sidebar-indicator="user-paused"` and a status mark titled "Paused", A's header shows "Paused" and a "Resume" button, and the model gets no further request for A, C or G within 3 seconds
+- **AND** after C's and G's replies are released and before A's is, the rows of C and G have `data-sidebar-indicator="user-paused"` and A's row still has `data-sidebar-indicator="pausing"`
+- **AND** after A's reply is released, the three rows have `data-sidebar-indicator="user-paused"` and a status mark titled "Paused", A's header shows "Paused" and a "Resume" button, and the model gets no further request for A, C or G within 3 seconds
 - **AND** the "Paused" status mark's computed border colour equals the value of the CSS variable `--muted-strong` on the document root, and neither its border colour, its background colour nor the text colour of the "Paused" header chip equals the value of `--status-error`
 - **AND** with C selected, and then with G selected, the header shows "Paused" and A's title as a link and no "Pause", "Stop now" or "Resume" button, and clicking the link selects A
 - **AND** A's transcript holds no completion notice for C
@@ -66,6 +67,20 @@ A top-level thread has no parent thread and is no workflow's lead. Its tree SHAL
 - **AND** after W's tree is resumed, the owner continues L and M with the note "Resumed after a pause.", and the runner then starts both waiting subtasks in ordinal order
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-pause.spec.ts -g "a pause on a workflow thread covers its running leads and starts no new lead"`
 
+### Requirement: Every thread of a pausing or paused tree shows its pause state
+
+Every thread of a pausing or paused tree SHALL show a pause state, whether it ran at the pause or not. A thread that runs SHALL show "Pausing - finishing current step" until its run ends, then "Paused". A thread that does not run SHALL show "Paused" at once. The top-level thread SHALL show "Pausing - finishing current step" while any thread of its tree runs, then "Paused". The tree's threads come from its links, also after a restart.
+
+#### Scenario: Idle threads of a paused tree show Paused at once and the top-level thread waits for all
+
+- **WHEN** top-level thread R has children C1 and C2, C1 has a child G1, R and C1 run, C2 and G1 are idle, and the pause owner pauses R
+- **THEN** the owner's views are R pausing, C1 pausing, and C2 and G1 paused, and the views of C1, C2 and G1 name R as their top-level thread
+- **AND** after C1's run is reported as ended by the pause, C1 is paused and R is still pausing, and after R's run ends the same way, R is paused
+- **AND** the paused count is 0 while R is pausing and 1 after, and only R and C1 are continued on Resume
+- **AND** a new owner that loads the saved file with the same links gives R, C1, C2 and G1 the view paused, and after a link from C2 to a new child G2 is added, G2 is paused too
+- **AND** after Resume no thread of the tree has a view
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-pause.spec.ts -g "idle threads of a paused tree show Paused at once and the top-level thread waits for all"`
+
 ### Requirement: A paused tree starts nothing until Resume
 
 No thread of a pausing or paused tree SHALL start a run until Resume, also for the user's own message. A run granted before the pause that starts after it SHALL be asked to pause at once. Every message to it SHALL wait: the user's messages and scheduled runs as queued, thread messages out of sight. On Resume each SHALL arrive once, thread messages first. A paused thread SHALL hold no turn slot and show no turn gate wait, and Resume anyway SHALL NOT start it.
@@ -74,11 +89,11 @@ No thread of a pausing or paused tree SHALL start a run until Resume, also for t
 
 - **WHEN** thread A is idle, its child C, made by `create_child_thread` in A's earlier run, has a held model reply with one tool call, C's own child G, made by `create_child_thread` in C's earlier step, has a held final text reply "G done 2W", and a scheduled task with the instruction "Ping SCHED 3" is bound to C
 - **THEN** A's thread header shows "Pause", and after the user clicks it, C's row has `data-sidebar-indicator="pausing"` and A's header shows "Stop now"
-- **AND** after G's reply is released, G's run ends and G has no pause state, and with C selected the view has no `queued-composer-message` row and C's transcript has no `thread-message-row` whose `thread-message-preview` reads "Run ended: completed"
+- **AND** after G's reply is released, G's run ends, G's row has `data-sidebar-indicator="user-paused"` while A's row still has `data-sidebar-indicator="pausing"`, and with G selected its header shows "Paused" and A's title as a link and no "Pause", "Stop now" or "Resume" button; and with C selected the view has no `queued-composer-message` row and C's transcript has no `thread-message-row` whose `thread-message-preview` reads "Run ended: completed"
 - **AND** after C's reply is released, the rows of A and C have `data-sidebar-indicator="user-paused"` and A's header shows "Resume"
 - **AND** after the test fires the due scheduled tasks, C's view shows exactly one `queued-composer-message` row, and it reads "Ping SCHED 3"
 - **AND** after the user sends "user note 1" in A's composer and the test runs `send_message_to_thread` from another thread B to A with "agent note A1" and to C with "agent note 2", both tools return the status `queued`, A's view shows exactly one `queued-composer-message` row, which reads "user note 1", C's view still shows only the "Ping SCHED 3" row, neither composer holds any of these texts, and the model gets no request for A or C within 3 seconds
-- **AND** after the user clicks "Resume" in A's header, A's requests hold "agent note A1" and then "user note 1", each exactly once
+- **AND** after the user clicks "Resume" in A's header, the rows of A, C and G have no `data-sidebar-indicator` of `pausing` or `user-paused`, and A's requests hold "agent note A1" and then "user note 1", each exactly once
 - **AND** C's first request after Resume ends with "Resumed after a pause.", the notice with "G done 2W", and "agent note 2", in that order, and C's last request holds "Ping SCHED 3" after them, each of the four exactly once
 - **AND** C's transcript then has one `thread-message-row` whose preview reads "Run ended: completed" and one whose preview reads "agent note 2", A's has one whose preview reads "agent note A1", and no `.timeline-item__bubble` element contains "agent note 2" or "agent note A1"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-pause.spec.ts -g "messages to a paused tree wait out of sight or as queued, and arrive once on Resume"`
@@ -105,7 +120,7 @@ No thread of a pausing or paused tree SHALL start a run until Resume, also for t
 
 ### Requirement: Pause all and Resume all
 
-The sidebar's Threads section SHALL show "Pause all" while any top-level tree that is not paused has a running thread. Pause all SHALL pause every such tree and no other. While any tree is paused, the sidebar SHALL show "N paused threads" ("1 paused thread" for one), where N counts paused top-level threads, with a "Resume all" button. Resume all SHALL resume every paused tree.
+The sidebar's Threads section SHALL show "Pause all" while any top-level tree that is not paused has a running thread. Pause all SHALL pause every such tree and no other. While any tree is paused, the sidebar SHALL show "N paused threads" ("1 paused thread" for one), where N counts top-level threads whose whole tree has stopped, not their child threads, with a "Resume all" button. Resume all SHALL resume every paused tree.
 
 #### Scenario: Pause all pauses running trees only and Resume all resumes them
 
@@ -153,7 +168,7 @@ The app SHALL save the waiting messages of every thread of a pausing or paused t
 #### Scenario: A crash during a pause keeps the queue and Resume delivers it once
 
 - **WHEN** thread A has a child C made by `create_child_thread`, which runs in A's runtime process, C's model reply with one tool call is held, A's step runs the project extension tool `crash_on_signal`, and the test runs `send_message_to_thread` from another thread B to C with "held C 4", which returns the status `queued`
-- **AND** the user clicks "Stop run" in C's thread, C becomes idle, and then the user clicks "Pause" in A's header
+- **AND** the user clicks "Stop run" in C's thread, C becomes idle, and then the user clicks "Pause" in A's header, after which C's row has `data-sidebar-indicator="user-paused"` at once and, with C selected, its header shows "Paused" and A's title as a link
 - **AND** C shows "Paused" while A still pauses, the test runs `send_message_to_thread` from B to C with "queued C 5", the user sends "queued 9" in A's composer, and the test then lets the tool abort A's runtime process
 - **THEN** A and C show "Paused", A's view shows exactly one `queued-composer-message` row, which reads "queued 9", C's view shows no `queued-composer-message` row, and neither composer holds "held C 4", "queued C 5" or "queued 9"
 - **AND** after the user clicks "Resume", A's next request holds "Interrupted: the pi runtime stopped unexpectedly" and "Paused: the current step was stopped before it finished." exactly once each, and A's requests hold "queued 9" exactly once

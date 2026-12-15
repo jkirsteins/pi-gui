@@ -139,14 +139,18 @@ export class ThreadPauseOwner {
     return this.threadsOf(tree).some((ref) => this.host.isRunning(ref));
   }
 
+  /** The thread's run is one the pause ended or cut off, which Resume continues. */
+  isListed(ref: ThreadRef): boolean {
+    return this.treeOf(ref)?.threads.has(sessionKey(ref)) ?? false;
+  }
+
   /** The thread's pause display, or undefined when it has none. */
   viewOf(ref: ThreadRef): ThreadPauseView | undefined {
     const tree = this.treeOf(ref);
     if (!tree) return undefined;
     const isRoot = sessionKey(tree.root) === sessionKey(ref);
-    if (!isRoot && !tree.threads.has(sessionKey(ref))) return undefined;
-    // The top-level thread is pausing while any thread of its tree runs; another thread is
-    // paused as soon as its own run has ended.
+    // Every thread of the tree has a view. The top-level thread is pausing while any thread of
+    // its tree runs; another thread is paused as soon as its own run has ended, or at once.
     const running = isRoot ? this.isTreeRunning(tree) : this.host.isRunning(ref);
     const state = running ? "pausing" : "paused";
     return isRoot ? { state } : { state, root: tree.root };
@@ -175,7 +179,7 @@ export class ThreadPauseOwner {
   } {
     const views = new Map<string, ThreadPauseView>();
     for (const tree of this.trees.values()) {
-      for (const ref of [tree.root, ...[...tree.threads.values()].map((entry) => entry.ref)]) {
+      for (const ref of this.threadsOf(tree)) {
         const view = this.viewOf(ref);
         if (view) views.set(sessionKey(ref), view);
       }

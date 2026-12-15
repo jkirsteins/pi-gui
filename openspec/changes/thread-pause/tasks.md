@@ -402,11 +402,35 @@ Review of the jk alignment, at 1ccb17c1. Write each regression assertion first, 
   - Regression test: in the same unit test, the saved round trip gets a fourth queued message with `sentFrom: "phone"`, which must come back equal. Also add one bad file with `sentFrom: "laptop"`, which must be a queue error with its bytes unchanged.
   - It fails on 1ccb17c1 with `messages[0].sentFrom is not a known field` (the reviewer's "a valid queued phone message survives the paused-store round trip").
 
-- [ ] A1.4 (finding 4, rule 3: the crash check never exercises a Stop-held thread message) **Contract change.** The scenario "A crash during a pause keeps the queue and Resume delivers it once" is reworded in `specs/thread-pause/spec.md`. Commit that spec edit with this task. The lead records it with `amend_contract` after the push.
+- [x] A1.4 (finding 4, rule 3: the crash check never exercises a Stop-held thread message) **Contract change.** The scenario "A crash during a pause keeps the queue and Resume delivers it once" is reworded in `specs/thread-pause/spec.md`. Commit that spec edit with this task. The lead records it with `amend_contract` after the push.
   - In `apps/desktop/tests/core/thread-pause.spec.ts`, rewrite that test to the new scenario text, taking the steps from the reviewer's `/tmp/thread-pause-alignment-review.INn4G0/apps/desktop/tests/core/pause-review-held-crash.spec.ts`.
     - While C's held reply runs, B sends "held C 4" to C. The user clicks "Stop run" in C, and C's hold is then released.
     - Then A is paused, B sends "queued C 5" to C, the user sends "queued 9" in A, and the crash follows.
   - A's run is still running when C is stopped, so A gets the child completion notice for C ("Run ended: stopped") as a thread message. On Resume it rides in A's first request after the cut-off note (J2). Script A's replies by checking whether the request contains the cut-off note, not by its last user message.
   - It fails when `keepHeldThreadMessagesQueued` is removed: "held C 4" is lost after the crash, as the reviewer showed. Check that by removing the call once, seeing the test fail, and putting it back.
 
-- [ ] A1.5 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, the jk thread-message checks listed in J7, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each task that passes, with no rebase or force-push.
+- [x] A1.5 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, the jk thread-message checks listed in J7, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each task that passes, with no rebase or force-push.
+
+### Every thread of a paused tree shows its pause state (user decision, contract change)
+
+The user decided that every thread of a pausing or paused tree shows a pause state, as in their decision 5. Before this, only the top-level thread and the listed threads did: those running at the pause, or starting during it. The contract changes:
+- a new requirement, "Every thread of a pausing or paused tree shows its pause state", with its unit scenario;
+- the scenarios "A parent and its child pause together and resume together", "Messages to a paused tree wait out of sight or as queued, and arrive once on Resume" and "A crash during a pause keeps the queue and Resume delivers it once" are extended;
+- the "Pause all and Resume all" requirement now says what the banner counts.
+The listed threads stay as they are internally. They decide only what Resume continues and which note it sends, never what is shown.
+
+- [x] A1.6 Owner views come from tree membership. In `apps/desktop/electron/thread-pause/pause-owner.ts`:
+  - In `viewOf(ref)`, remove the line `if (!isRoot && !tree.threads.has(sessionKey(ref))) return undefined;`. `treeOf(ref)` already finds a tree only for a thread whose top-level thread, through the current links (`pauseRootOf`), has one, so every member gets a view.
+  - The rest stays. The top-level thread is `pausing` while `isTreeRunning(tree)`, else `paused`. Another member is `pausing` while it runs itself, else `paused`, with `root: tree.root`.
+  - In `projection()`, iterate `this.threadsOf(tree)` instead of `[tree.root, ...listed refs]`. `threadsOf` is the topology tree plus listed threads no longer linked, with the root first.
+  - `pausedCount()` is unchanged: it counts top-level threads whose tree has no running thread.
+  - Nothing in Resume changes: it continues the listed threads and prepares listed threads and threads with a queue (RF1.4).
+  - Regression test: add "idle threads of a paused tree show Paused at once and the top-level thread waits for all" to `apps/desktop/tests/unit/thread-pause.spec.ts`, as the scenario says, using the fake host with `childLinks` R->C1, R->C2, C1->G1 (and C2->G2 added later). It fails on 335db0a1: `viewOf(C2)` and `viewOf(G1)` are undefined.
+
+- [x] A1.7 E2e, in `apps/desktop/tests/core/thread-pause.spec.ts`. Change the three tests to their new scenario text:
+  - "a parent and its child pause together and resume together": release C's and G's held replies first, then check that C's and G's rows have `user-paused` while A's row still has `pausing`. Then release A's reply.
+  - "messages to a paused tree wait out of sight or as queued, and arrive once on Resume": after G's reply is released, G's row has `user-paused` while A's row has `pausing`. With G selected, the header chip (`thread-pause`) reads "Paused", the `thread-pause-root` link has A's title, and there is no `thread-pause-button`, `thread-stop-now` or `thread-resume`. After Resume, none of A's, C's or G's rows has `data-sidebar-indicator` `pausing` or `user-paused`.
+  - "a crash during a pause keeps the queue and Resume delivers it once": the variant at `/tmp/tp-a14-variant.ts` is the base. Right after the Pause click, C's row has `user-paused` and C's header shows "Paused" with A's title as the link.
+  The messages and crash tests fail on 335db0a1 (G and C show no pause state). The parent/child steps check the existing rule for running members, and pass before and after.
+
+- [x] A1.8 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit the spec edits with A1.6, and push. The lead then runs `amend_contract`.
