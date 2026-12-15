@@ -9,6 +9,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   pasteTinyPng,
+  clickSession,
   seedLongSessionFixture,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -53,10 +54,11 @@ async function launchPhoneApp(options: {
   reply?: (request: ScriptedChatRequest) => ScriptedReply | Promise<ScriptedReply>;
   seed?: (agentDir: string, workspacePath: string) => Promise<void>;
   userDataDir?: string;
+  workspacePath?: string;
 }) {
   const relay = await startLocalRelay();
   const userDataDir = options.userDataDir ?? (await makeUserDataDir());
-  const workspacePath = await makeWorkspace(options.workspaceName);
+  const workspacePath = options.workspacePath ?? (await makeWorkspace(options.workspaceName));
   await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
   const rig = await startStopWorkRig({
     workspacePath,
@@ -378,5 +380,62 @@ test("phone commands drive a thread and invalid ones change nothing", async () =
     release();
     await phone?.close();
     await rig.close();
+  }
+});
+
+test("a message from the phone is marked in the desktop transcript after a restart", async () => {
+  test.setTimeout(240_000);
+  const first = await launchPhoneApp({ workspaceName: "remote-api-mark" });
+  let phone: InteractivePhone | undefined;
+  let second: Awaited<ReturnType<typeof launchPhoneApp>> | undefined;
+  try {
+    const { rig, harness, window } = first;
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+    phone.send(sendCommand("m1", alphaId, say("send", "from my phone")));
+    expect((await resultOf(phone, "m1")).content.ok).toBe(true);
+    const transcript = window.getByTestId("transcript");
+    await expect(transcript).toContainText("Scripted reply");
+
+    const composer = window.getByTestId("composer");
+    await composer.fill("from my desk");
+    await window.getByTestId("send").click();
+    await expect(
+      transcript.locator(".timeline-item--user", { hasText: "from my desk" }),
+    ).toHaveCount(1);
+    await expect(transcript).toContainText("Scripted reply");
+    await expect.poll(() => rig.server.requests.length).toBeGreaterThanOrEqual(2);
+
+    const expectMarks = async (page: Page) => {
+      const transcriptOf = page.getByTestId("transcript");
+      const phoneRow = transcriptOf.locator(".timeline-item--user", { hasText: "from my phone" });
+      const deskRow = transcriptOf.locator(".timeline-item--user", { hasText: "from my desk" });
+      await expect(phoneRow).toHaveCount(1);
+      await expect(deskRow).toHaveCount(1);
+      await expect(phoneRow.getByTestId("sent-from-phone")).toHaveText("Sent from phone");
+      await expect(deskRow.getByTestId("sent-from-phone")).toHaveCount(0);
+    };
+    await expectMarks(window);
+
+    await phone.close();
+    phone = undefined;
+    await rig.close();
+    second = await launchPhoneApp({
+      workspaceName: "remote-api-mark",
+      userDataDir: first.userDataDir,
+      workspacePath: first.workspacePath,
+    });
+    await clickSession(second.window, "Alpha");
+    await expect(second.window.locator(".chat-header__title")).toHaveText("Alpha");
+    await expectMarks(second.window);
+  } finally {
+    await phone?.close();
+    await second?.rig.close();
+    await first.rig.close().catch(() => undefined);
   }
 });
