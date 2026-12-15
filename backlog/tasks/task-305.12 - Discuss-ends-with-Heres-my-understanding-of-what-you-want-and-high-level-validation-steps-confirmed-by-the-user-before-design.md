@@ -3,10 +3,10 @@ id: TASK-305.12
 title: >-
   Discuss ends with "Here's my understanding of what you want" and high-level
   validation steps, confirmed by the user before design
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T11:07:34Z'
-updated_date: '2026-12-12T11:19:19Z'
+updated_date: '2026-12-14T23:13:37Z'
 labels:
   - lifecycle
 dependencies: []
@@ -67,4 +67,6 @@ Notes:
 2026-12-12: User asked that the understanding summary always carry a visual aid: a Mermaid diagram showing what is understood. Pick whatever is relevant to the task: a flow or lifecycle diagram, an architecture or data-flow diagram, a before/after state diagram, and so on. Skip it only when a diagram is completely irrelevant to the task. The desktop transcript already renders Mermaid code blocks (see apps/desktop/tests/core/mermaid-diagrams.spec.ts). The lifecycle plugin runs in many repositories, so the rule must not depend on pi-gui; in a client that does not render Mermaid, the fenced code block still reads as text.
 
 2026-12-12: TASK-244.4 (High) shows the confirmed understanding summary in an Intent tab in the right side panel, for the lead and all worker threads of the task. Store the confirmed summary somewhere the app can read it, not only in the transcript.
+
+2026-12-15: Picked up as OpenSpec change `discuss-understanding-confirmation` (Spec task). User decisions: the plugin enforces it (set_stage to design takes the summary, the plugin shows the confirm card and stores the confirmed summary in the task state, and the plugin passes it word for word to the designer). Scenarios and their checks must NOT link to or trace back to the Validation bullets: Validation is ephemeral (tied to this task), the spec is persistent.
 <!-- SECTION:NOTES:END -->

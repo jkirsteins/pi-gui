@@ -183,10 +183,6 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.syncWorkspace(path, displayName);
   }
 
-  reconcileWorkspace(workspaceId: WorkspaceId): Promise<SyncWorkspaceResult | undefined> {
-    return this.supervisor.reconcileWorkspace(workspaceId);
-  }
-
   getSessionFilePath(sessionRef: SessionRef): Promise<string | undefined> {
     return this.supervisor.getSessionFilePath(sessionRef);
   }

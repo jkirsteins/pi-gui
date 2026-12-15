@@ -328,9 +328,19 @@ export interface HostUiOutline {
   readonly groups: readonly HostUiOutlineGroup[];
 }
 
+/** The old and new text of an outline entry, for hosts that draw the change themselves. */
+export interface HostUiTextChange {
+  /** Shown before the change, such as "Moved from ADDED to MODIFIED." */
+  readonly note?: string;
+  readonly before: string;
+  readonly after: string;
+}
+
 export interface HostUiOutlineGroup {
   readonly title: string;
   readonly markdown: string;
+  /** Drawn in place of markdown by hosts that can; markdown stays the full text. */
+  readonly change?: HostUiTextChange;
   readonly items: readonly HostUiOutlineItem[];
 }
 
@@ -341,6 +351,8 @@ export interface HostUiOutlineItem {
   readonly badge?: string;
   readonly badgeTone?: HostUiBadgeTone;
   readonly markdown: string;
+  /** Drawn in place of markdown by hosts that can; markdown stays the full text. */
+  readonly change?: HostUiTextChange;
   readonly details: readonly HostUiOutlineDetail[];
 }
 
@@ -349,6 +361,8 @@ export interface HostUiOutlineDetail {
   readonly badge?: string;
   readonly badgeTone?: HostUiBadgeTone;
   readonly markdown: string;
+  /** Drawn in place of markdown by hosts that can; markdown stays the full text. */
+  readonly change?: HostUiTextChange;
 }
 
 export type HostUiRequest =

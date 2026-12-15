@@ -3,9 +3,10 @@ id: TASK-342
 title: >-
   Cards above the composer: options toggle on click, send carries the chosen
   option plus typed context, or text alone
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T11:07:20Z'
+updated_date: '2026-12-14T12:48:43Z'
 labels:
   - desktop
   - ux
@@ -52,3 +53,11 @@ Related: TASK-61 (built the question cards and ask_user, Done), TASK-75 (remove 
 - [ ] #6 Options can be selected and sent with the keyboard alone
 - [ ] #7 End-to-end tests on the Electron app cover toggling an option on and off, option plus text, and text alone, for an ask_user card and for an approval card
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: cards-toggle-options-and-approved-done (Spec task, pi-gui lead thread, 2026-12-14).
+
+Scope widened by the user in the same task: moving a lifecycle task to Done always needs the user's approval on a card; the lead's set_stage done is only a proposal. Flow approved by the user: at most one card per task end. Merge card options 'Merge and archive' / 'Merge, keep open' / 'Not yet' approve Done for that PR and record the archive choice, so no second card after a successful merge. Typed 'merge' or a PR merged outside pi-gui -> one Done card ('Done and archive' / 'Done, keep open'). Completed and closed endings -> one card with the same two options. Changing a finished task's ending -> one card. Epic subtasks: auto-merge under the epic plan's standing approval also counts as Done approval; completed or closed subtasks get a card with only 'Mark done'. The separate 'Task done. Archive this thread?' card is folded into these cards. Cards use a checkbox mark, at most one ticked.
+<!-- SECTION:NOTES:END -->

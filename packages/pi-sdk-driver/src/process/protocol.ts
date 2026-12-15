@@ -88,7 +88,6 @@ export const SESSION_METHODS = [
 
 export const WORKSPACE_METHODS = [
   "syncWorkspace",
-  "reconcileWorkspace",
   "renameWorkspace",
   "removeWorkspace",
   "getSessionFilePath",

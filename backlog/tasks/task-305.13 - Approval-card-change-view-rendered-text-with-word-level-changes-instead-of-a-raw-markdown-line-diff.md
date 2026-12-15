@@ -3,10 +3,10 @@ id: TASK-305.13
 title: >-
   Approval card change view: rendered text with word-level changes instead of a
   raw markdown line diff
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T11:36:28Z'
-updated_date: '2026-12-13T17:22:21Z'
+updated_date: '2026-12-14T22:50:03Z'
 labels:
   - lifecycle
   - approval-card
@@ -77,4 +77,12 @@ Review NOTE from TASK-297 (PR #74, change `rework-approval-delta`). The re-appro
 
 Acceptance criteria of TASK-321:
 - [ ] #1 In the Two panes layout the re-approval reason is visible without a click when the Changes tab opens
+
+OpenSpec change: rich-approval-change-view (pi-gui task 'Rich change view on approval cards'). Scope decided by the user on 2026-12-14: covers Spec re-approval/amendment cards AND the Plan-task amendment card plan diff. Includes the merged TASK-320 and TASK-321 criteria.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #139: https://github.com/jkirsteins/pi-gui/pull/139
+<!-- SECTION:FINAL_SUMMARY:END -->

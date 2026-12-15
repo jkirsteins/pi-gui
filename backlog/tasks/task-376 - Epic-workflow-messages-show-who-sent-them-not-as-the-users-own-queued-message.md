@@ -3,9 +3,10 @@ id: TASK-376
 title: >-
   Epic workflow messages show who sent them, not as the user's own queued
   message
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-14T12:40:39Z'
+updated_date: '2026-12-14T13:07:31Z'
 labels:
   - desktop
   - ux
@@ -42,9 +43,18 @@ Related tasks: TASK-349 (composer keeps showing a delivered queued message as pe
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A subtask question that the workflow sends to a running workflow thread shows in the queued message list as one muted row that names its sender (the workflow and the subtask), not as the user's own queued message, and has no Edit button
-- [ ] #2 After delivery, the subtask question shows in the workflow thread's transcript as a collapsed thread-message row with that sender, not as a user bubble, and expanding it shows the full text including the question id
-- [ ] #3 A subtask-ended-without-merge notice to the workflow thread shows the same way in the queue and the transcript
+- [ ] #1 A subtask question that the workflow sends to the workflow thread never shows in the queued message list or the composer; a running workflow thread is steered with it at once
+- [ ] #2 After delivery, the subtask question shows in the workflow thread's transcript as a collapsed thread-message row whose sender names the epic workflow and the subtask, not as a user bubble, and expanding it shows the full text including the question id
+- [ ] #3 A subtask-ended-without-merge notice to the workflow thread shows the same way: never in the queue or composer, a collapsed row in the transcript
 - [ ] #4 The workflow lead still receives the full message text, and answer_subtask_question still works with the question id in it
 - [ ] #5 A message the user types into the workflow thread still shows as the user's own queued row and bubble
+- [ ] #6 The brief a new subtask lead gets and the 'pi-gui stopped while this thread waited for an answer' notice also show only as collapsed rows with an app sender ('From epic workflow <parent>', 'From pi-gui')
+- [ ] #7 No send_message_to_thread message shows in the queued list or the composer; it steers a running thread at once, and the urgent option is gone
+- [ ] #8 After a crash or Restart pi, a thread message the thread had not received yet is not moved into the composer; it goes with the thread's next run and is never sent on its own
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: transcript-only-thread-messages. Scope widened by the user on 2026-12-14: also the brief a new subtask lead gets and the cut-off questions notice (cutOffQuestionsNotice). Decisions: sender lines name the workflow ("From epic workflow TASK-360, subtask TASK-360.3", "From epic workflow TASK-360", "From pi-gui"), opening the real thread where one exists; every thread message (send_message_to_thread and app-sent) shows only in the transcript, never in the queued list or the composer, and steers a running thread at once (urgent option dropped); after a crash or Restart pi an undelivered thread message is held and sent with the thread's next run, never moved into the composer.
+<!-- SECTION:NOTES:END -->

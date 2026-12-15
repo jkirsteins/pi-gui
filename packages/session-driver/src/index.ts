@@ -20,6 +20,7 @@ export type {
   HostUiOutlineGroup,
   HostUiOutlineItem,
   HostUiOutlineDetail,
+  HostUiTextChange,
   HostUiRequestEvent,
   RunCompletedEvent,
   RunFailedEvent,

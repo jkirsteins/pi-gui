@@ -105,7 +105,6 @@ type WorkspaceOwner = Pick<
   | "reorderWorkspaces"
   | "createWorktree"
   | "removeWorktree"
-  | "syncCurrentWorkspace"
   | "getWorkspacePath"
   | "getWorkspaceRecords"
 >;
@@ -172,6 +171,7 @@ type ScheduledTaskOwner = Pick<
 type SettingsOwner = Pick<
   DesktopAppStore,
   | "refreshRuntime"
+  | "loadWorkspaceRuntime"
   | "setModelSettingsScopeMode"
   | "setDefaultModel"
   | "setDefaultThinkingLevel"
@@ -488,9 +488,6 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.removeWorktree, (event, rawInput: unknown) =>
     run(event, () => owners.workspace.removeWorktree(expectRemoveWorktreeInput(rawInput))),
   );
-  ipcMain.handle(desktopIpc.syncCurrentWorkspace, (event) =>
-    run(event, () => owners.workspace.syncCurrentWorkspace()),
-  );
 
   ipcMain.handle(desktopIpc.selectSession, (event, rawTarget: unknown) => {
     const target = expectSessionTarget(rawTarget);
@@ -588,6 +585,12 @@ export function registerDesktopIpc({
       owners.settings.refreshRuntime(expectOptionalString(rawWorkspaceId, "workspaceId")),
     ),
   );
+  ipcMain.handle(desktopIpc.loadWorkspaceRuntime, (event, rawWorkspaceId: unknown) => {
+    requireWorkspacePath(event, rawWorkspaceId);
+    return owners.settings.loadWorkspaceRuntime(
+      expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+    );
+  });
   ipcMain.handle(desktopIpc.setModelSettingsScopeMode, (event, rawMode: unknown) => {
     const mode = expectModelSettingsScopeMode(rawMode);
     return run(event, () => owners.settings.setModelSettingsScopeMode(mode));

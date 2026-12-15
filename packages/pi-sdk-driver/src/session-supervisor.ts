@@ -728,19 +728,6 @@ export class SessionSupervisor {
   }
 
   /**
-   * Re-scan a workspace's pi session directory from disk and reconcile the
-   * catalog. Thin wrapper over syncWorkspace keyed by workspaceId, for
-   * window-focus / external-change reconcile. Returns undefined if the
-   * workspace is no longer tracked.
-   */
-  async reconcileWorkspace(workspaceId: WorkspaceId): Promise<SyncWorkspaceResult | undefined> {
-    return this.runWorkspaceMutation(workspaceId, async () => {
-      const workspace = await this.touchWorkspaceNow(workspaceId);
-      return workspace ? this.syncWorkspaceNow(workspaceToRef(workspace)) : undefined;
-    });
-  }
-
-  /**
    * Best-effort absolute path of a session's pi `.jsonl` file. Used by the app
    * layer to stat the selected session on window focus and only reload the
    * transcript when the on-disk file actually changed.
@@ -3849,6 +3836,7 @@ export class SessionSupervisor {
       ...(snapshot.archivedAt !== undefined ? { archivedAt: snapshot.archivedAt } : {}),
       ...(snapshot.preview !== undefined ? { previewSnippet: snapshot.preview } : {}),
       ...(record.sessionFile ? { sessionFilePath: record.sessionFile } : {}),
+      ...(snapshot.config?.provider ? { provider: snapshot.config.provider } : {}),
     });
   }
 

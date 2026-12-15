@@ -3,10 +3,10 @@ id: TASK-244.3
 title: >-
   Move the workflow board out of the transcript into a Workflow tab in the right
   side panel
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T11:03:01Z'
-updated_date: '2026-12-12T11:44:09Z'
+updated_date: '2026-12-14T23:02:45Z'
 labels:
   - desktop
   - ux
@@ -58,11 +58,12 @@ Related: TASK-219 (built the epic workflow and its board), TASK-244.2 (task tabs
 <!-- AC:BEGIN -->
 - [ ] #1 In a workflow thread, the transcript shows no workflow board above it, so the transcript uses the full height of the main pane
 - [ ] #2 The right side panel has a Workflow tab in workflow threads that shows every subtask with its status and the design-approval actions the board offers today
-- [ ] #3 When the board needs the user (a pending approval) while the panel is closed or on another tab, the app shows a visible indicator that leads to the Workflow tab
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-12: TASK-352 (High) adds a progress subtitle to the workflow thread's sidebar row. With the board moving into a side-panel tab here, that subtitle is the at-a-glance view; use the same subtask counts for both.
+
+2026-12-15: Picked up as OpenSpec change workflow-board-side-panel, together with TASK-352 (sidebar progress subtitle). Decisions: the right panel does not open on the Workflow tab by default; the Workflow tab shows only in workflow threads; no extra needs-you indicator (AC #3 dropped), because design approvals already reach the user as a card on the workflow lead thread, and the TASK-352 sidebar subtitle is the progress signal.
 <!-- SECTION:NOTES:END -->

@@ -401,12 +401,13 @@ export async function syncAndListWorktrees(
 ): Promise<readonly WorktreeCatalogEntry[]> {
   const inspected = await Promise.all(
     workspaces.map(async (workspace) => {
-      const inspection = await store.worktreeManager
-        .inspectWorkspace(workspace)
-        .catch(() => undefined);
+      const isAppWorktree = await store.isAppWorktreePath(workspace.path);
+      const inspection = isAppWorktree
+        ? undefined
+        : await store.worktreeManager.inspectWorkspace(workspace).catch(() => undefined);
       return {
         workspace,
-        isAppWorktree: await store.isAppWorktreePath(workspace.path),
+        isAppWorktree,
         isMainCheckout: Boolean(
           inspection && inspection.commonDir === join(inspection.canonicalPath, ".git"),
         ),

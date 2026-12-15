@@ -1,0 +1,405 @@
+#![allow(dead_code)]
+use crux_core::{Core, Request};
+use pi_remote_core::*;
+use pi_remote_protocol::*;
+use std::collections::VecDeque;
+
+pub const RELAY: &str = "wss://relay.test/";
+pub const ROOM: &str = "room-1";
+
+#[derive(Default)]
+pub struct Log {
+    pub connects: Vec<(u32, String)>,
+    pub texts: Vec<String>,
+    pub binaries: Vec<Vec<u8>>,
+    pub closes: Vec<u32>,
+    pub stores: Vec<StoreOperation>,
+    pub timers: Vec<u32>,
+    pub randoms: Vec<(u32, Vec<u8>)>,
+    pub renders: usize,
+}
+
+struct Timer {
+    deadline: u64,
+    order: usize,
+    request: Request<TimerOperation>,
+}
+
+pub struct Shell {
+    pub core: Core<RemoteCore>,
+    socket: Option<Request<SocketOperation>>,
+    timers: Vec<Timer>,
+    timer_count: usize,
+    pub now: u64,
+    fill: u8,
+    pub jitter: VecDeque<u32>,
+    pub store: Option<Vec<u8>>,
+    pub log: Log,
+    pub defer_writes: bool,
+    pub writes: Vec<Request<StoreOperation>>,
+}
+
+impl Shell {
+    pub fn new() -> Self {
+        Self::with_store(None)
+    }
+
+    pub fn with_store(store: Option<Vec<u8>>) -> Self {
+        Self {
+            core: Core::new(),
+            socket: None,
+            timers: Vec::new(),
+            timer_count: 0,
+            now: 0,
+            fill: 0,
+            jitter: VecDeque::new(),
+            store,
+            log: Log::default(),
+            defer_writes: false,
+            writes: Vec::new(),
+        }
+    }
+
+    pub fn view(&self) -> ViewModel {
+        self.core.view()
+    }
+
+    pub fn state(&self) -> ConnectionView {
+        self.view().connection
+    }
+
+    pub fn send(&mut self, event: Event) {
+        let effects = self.core.process_event(event);
+        self.run(effects);
+    }
+
+    pub fn socket(&mut self, event: SocketEvent) {
+        let mut request = self.socket.take().expect("a socket request is open");
+        let effects = self.core.resolve(&mut request, event).expect("resolves");
+        self.socket = Some(request);
+        self.run(effects);
+    }
+
+    pub fn text(&mut self, text: &str) {
+        self.socket(SocketEvent::Text { text: text.into() });
+    }
+
+    pub fn presence(&mut self, online: bool) {
+        let state = if online { "online" } else { "offline" };
+        self.text(&format!(r#"{{"type":"presence","desktop":"{state}"}}"#));
+    }
+
+    pub fn closed(&mut self, code: u16) {
+        self.socket(SocketEvent::Closed { code });
+    }
+
+    pub fn advance(&mut self, ms: u64) {
+        let target = self.now + ms;
+        loop {
+            let next = self
+                .timers
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| t.deadline <= target)
+                .min_by_key(|(_, t)| (t.deadline, t.order))
+                .map(|(i, _)| i);
+            let Some(i) = next else { break };
+            let mut timer = self.timers.remove(i);
+            self.now = timer.deadline;
+            let effects = self.core.resolve(&mut timer.request, ()).expect("resolves");
+            self.run(effects);
+        }
+        self.now = target;
+    }
+
+    /// Delivers the desktop's answer to the phone's last frame and returns what the desktop decided.
+    pub fn handshake(&mut self, desktop: &mut FakeDesktop) -> Result<bool, Refusal> {
+        let first = self.log.binaries.last().expect("a handshake frame").clone();
+        let response = desktop.answer(&first);
+        desktop.read_upto = self.log.binaries.len();
+        if let Some(reply) = response.reply {
+            self.socket(SocketEvent::Binary { bytes: reply });
+        }
+        response.outcome
+    }
+
+    pub fn deliver(&mut self, desktop: &mut FakeDesktop, message: &Message) {
+        let bytes = desktop
+            .session
+            .as_mut()
+            .expect("the desktop has a session")
+            .encrypt(message)
+            .expect("encrypts");
+        self.socket(SocketEvent::Binary { bytes });
+    }
+
+    /// Opens the socket, reports the desktop online and runs the handshake.
+    pub fn connect_and_handshake(&mut self, desktop: &mut FakeDesktop) -> Result<bool, Refusal> {
+        self.socket(SocketEvent::Opened);
+        self.presence(true);
+        self.handshake(desktop)
+    }
+
+    fn fill(&mut self, len: u32) -> Vec<u8> {
+        if len == 4 {
+            return self.jitter.pop_front().unwrap_or(0).to_le_bytes().to_vec();
+        }
+        self.fill += 1;
+        vec![self.fill; len as usize]
+    }
+
+    fn run(&mut self, effects: Vec<Effect>) {
+        let mut queue: VecDeque<Effect> = effects.into();
+        while let Some(effect) = queue.pop_front() {
+            match effect {
+                Effect::Render(_) => self.log.renders += 1,
+                Effect::Socket(request) => match request.operation.clone() {
+                    SocketOperation::Connect { conn, url } => {
+                        self.log.connects.push((conn, url));
+                        self.socket = Some(request);
+                    }
+                    SocketOperation::SendText { text, .. } => self.log.texts.push(text),
+                    SocketOperation::SendBinary { bytes, .. } => self.log.binaries.push(bytes),
+                    SocketOperation::Close { conn } => self.log.closes.push(conn),
+                },
+                Effect::Store(mut request) => {
+                    let operation = request.operation.clone();
+                    if self.defer_writes && !matches!(operation, StoreOperation::Load) {
+                        self.writes.push(request);
+                        continue;
+                    }
+                    let output = match &operation {
+                        StoreOperation::Load => StoreOutput::Loaded {
+                            value: self.store.clone(),
+                        },
+                        StoreOperation::Save { value } => {
+                            self.store = Some(value.clone());
+                            StoreOutput::Done
+                        }
+                        StoreOperation::Delete => {
+                            self.store = None;
+                            StoreOutput::Done
+                        }
+                    };
+                    self.log.stores.push(operation);
+                    queue.extend(self.core.resolve(&mut request, output).expect("resolves"));
+                }
+                Effect::Random(mut request) => {
+                    let len = request.operation.len;
+                    let bytes = self.fill(len);
+                    self.log.randoms.push((len, bytes.clone()));
+                    queue.extend(self.core.resolve(&mut request, bytes).expect("resolves"));
+                }
+                Effect::Timer(request) => {
+                    self.log.timers.push(request.operation.ms);
+                    self.timer_count += 1;
+                    self.timers.push(Timer {
+                        deadline: self.now + u64::from(request.operation.ms),
+                        order: self.timer_count,
+                        request,
+                    });
+                }
+            }
+        }
+    }
+
+    pub fn socket_connect_check(&self, url: &str) {
+        assert_eq!(self.log.connects.last().expect("a connect").1, url);
+    }
+
+    pub fn finish_write(&mut self, i: usize) {
+        let mut request = self.writes.remove(i);
+        let operation = request.operation.clone();
+        match &operation {
+            StoreOperation::Save { value } => self.store = Some(value.clone()),
+            StoreOperation::Delete => self.store = None,
+            StoreOperation::Load => panic!("a write was expected"),
+        }
+        self.log.stores.push(operation);
+        let effects = self
+            .core
+            .resolve(&mut request, StoreOutput::Done)
+            .expect("resolves");
+        self.run(effects);
+    }
+
+    pub fn saves(&self) -> usize {
+        self.log
+            .stores
+            .iter()
+            .filter(|s| matches!(s, StoreOperation::Save { .. }))
+            .count()
+    }
+}
+
+pub struct Answer {
+    pub reply: Option<Vec<u8>>,
+    pub outcome: Result<bool, Refusal>,
+}
+
+pub struct FakeDesktop {
+    pub keypair: StaticKeypair,
+    pub registry: DeviceRegistry,
+    pub versions: VersionRange,
+    pub session: Option<Session>,
+    pub device: Option<PublicKey>,
+    pub read_upto: usize,
+    seed: u8,
+}
+
+impl FakeDesktop {
+    pub fn new() -> Self {
+        Self {
+            keypair: StaticKeypair::from_private([9; 32]),
+            registry: DeviceRegistry::new(),
+            versions: SUPPORTED_VERSIONS,
+            session: None,
+            device: None,
+            read_upto: 0,
+            seed: 200,
+        }
+    }
+
+    /// A new desktop process: same keys and a copy of the registry, no session.
+    pub fn restarted(&self) -> Self {
+        Self {
+            keypair: self.keypair.clone(),
+            registry: self.registry.clone(),
+            versions: self.versions,
+            session: None,
+            device: self.device,
+            read_upto: 0,
+            seed: self.seed,
+        }
+    }
+
+    pub fn pairing_code(&mut self, secret: u8, expires_at_ms: u64) -> String {
+        let secret = PairingSecret([secret; 16]);
+        self.registry.add_pairing(secret, expires_at_ms);
+        PairingPayload {
+            relay_url: RELAY.into(),
+            room_id: ROOM.into(),
+            desktop_key: self.keypair.public,
+            secret,
+        }
+        .encode()
+        .expect("payload encodes")
+    }
+
+    pub fn answer(&mut self, first: &[u8]) -> Answer {
+        self.seed = self.seed.wrapping_add(1);
+        let response = respond(
+            &self.keypair,
+            self.versions,
+            &mut self.registry,
+            1_000,
+            [self.seed; 32],
+            first,
+        );
+        self.session = None;
+        let outcome = response.outcome.map(|accepted| {
+            self.device = Some(accepted.device);
+            self.session = Some(accepted.session);
+            accepted.paired
+        });
+        Answer {
+            reply: response.reply,
+            outcome,
+        }
+    }
+
+    /// Decrypts every frame the phone sent since the last read.
+    pub fn read(&mut self, shell: &Shell) -> Vec<Message> {
+        let session = self.session.as_mut().expect("the desktop has a session");
+        let frames = &shell.log.binaries[self.read_upto..];
+        self.read_upto = shell.log.binaries.len();
+        frames
+            .iter()
+            .map(|f| session.decrypt(f).expect("a frame the phone sent decrypts"))
+            .collect()
+    }
+}
+
+pub fn project(id: &str, name: &str) -> Project {
+    Project {
+        id: id.into(),
+        name: name.into(),
+    }
+}
+
+pub fn thread(id: &str, project: &str, title: &str, status: ThreadStatus) -> ThreadSummary {
+    ThreadSummary {
+        id: id.into(),
+        project_id: project.into(),
+        title: title.into(),
+        status,
+        stage: None,
+        backlog_task: None,
+        needs_you: false,
+    }
+}
+
+pub fn entry(index: u32, kind: EntryKind, text: &str, streaming: bool) -> TranscriptEntry {
+    TranscriptEntry {
+        index,
+        kind,
+        text: text.into(),
+        streaming,
+    }
+}
+
+pub fn page(thread: &str, start: u32, entries: Vec<TranscriptEntry>) -> TranscriptPage {
+    TranscriptPage {
+        thread: thread.into(),
+        start,
+        entries,
+    }
+}
+
+pub fn snapshot(
+    seq: u32,
+    projects: Vec<Project>,
+    threads: Vec<ThreadSummary>,
+    transcript: Option<TranscriptPage>,
+) -> Message {
+    Message::StateSnapshot(StateSnapshot {
+        seq,
+        projects,
+        threads,
+        transcript,
+    })
+}
+
+pub fn change(seq: u32, base: u32) -> StateChange {
+    StateChange {
+        seq,
+        base,
+        projects: None,
+        threads: vec![],
+        removed_threads: vec![],
+        thread_order: None,
+        transcript: None,
+    }
+}
+
+/// Pairs a fresh shell with `desktop` and delivers the first snapshot. The shell ends online.
+pub fn paired_online(desktop: &mut FakeDesktop) -> Shell {
+    let mut shell = Shell::new();
+    shell.send(Event::Start);
+    let code = desktop.pairing_code(5, 61_000);
+    shell.send(Event::Pair { code });
+    assert_eq!(shell.connect_and_handshake(desktop), Ok(true));
+    desktop.read(&shell);
+    shell
+}
+
+pub fn phone_id(url: &str) -> &str {
+    url.rsplit_once("/phone/").expect("a phone URL").1
+}
+
+pub fn is_phone_id(id: &str) -> bool {
+    id.len() == 22
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}

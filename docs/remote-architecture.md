@@ -31,7 +31,7 @@ Scope change by the user on 2026-12-13: no CI work in this epic (every check run
 | `apps/ios/`                  | SwiftUI app with an xcodegen `project.yml`, no `package.json` so pnpm ignores it        | TASK-360.8 |
 | `spikes/remote-foundation/`  | The proofs of this task. A later subtask may delete a spike once real code covers it.   | TASK-360.1 |
 
-Only the root `Cargo.toml`, `crates/pi-remote-protocol/` and `spikes/remote-foundation/` exist today.
+Only the root `Cargo.toml`, `crates/pi-remote-protocol/`, `apps/relay/` and `spikes/remote-foundation/` exist today.
 
 ## How to check
 
@@ -43,9 +43,14 @@ All commands run from the repository root. Rust lives in `~/.cargo/bin`, which a
 | `bash spikes/remote-foundation/crux-ios/check.sh`                                                       | (a) Crux core in a new iOS simulator                                  | about 5 min cold, 2 warm             |
 | `bash spikes/remote-foundation/napi-electron/check.sh`                                                  | (b) napi-rs addon in the packaged app                                 | about 4 min                          |
 | `node plugins/lifecycle/bin/check.mjs spikes/remote-foundation/relay/test/relay.test.mjs "<test name>"` | (c), (d) and (e) on `wrangler dev`                                    | seconds, plus the Rust build for (e) |
+| `node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "<test name>"`                     | The relay (TASK-360.3) on `wrangler dev`                              | about 1 min for all                  |
 | `node plugins/lifecycle/bin/check.mjs scripts/remote-architecture-doc.test.mjs "<test name>"`           | this document and the secret scan                                     | under 1 s                            |
 
 None of them needs a cloud login or the APNs key, and none deploys anything. The relay spike is its own pnpm project: run `pnpm --dir spikes/remote-foundation/relay install --ignore-workspace --frozen-lockfile` once first.
+
+## Relay
+
+The relay Worker (TASK-360.3) is in `apps/relay/`. See [apps/relay/README.md](../apps/relay/README.md) for the protocol, limits, deploy and self-hosting.
 
 ## Assumptions and proof
 
