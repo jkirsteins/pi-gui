@@ -14,6 +14,7 @@ import {
   expectNewMcpServerInput,
   expectNotificationPreferences,
   expectOptionalDeliverOptions,
+  expectPhoneAccessEnabled,
   expectSessionTarget,
   expectSetChildSupervisionLoopInput,
   expectStartThreadInput,
@@ -347,4 +348,12 @@ test("a card answer keeps its option exactly as sent", () => {
   });
   expect(() => expectCardAnswer({ requestId: "r", option: "" })).toThrow();
   expect(expectCardAnswer({ requestId: "r", text: " x " })).toEqual({ requestId: "r", text: "x" });
+});
+
+test("phone access accepts only a boolean", () => {
+  expect(expectPhoneAccessEnabled(true)).toBe(true);
+  expect(expectPhoneAccessEnabled(false)).toBe(false);
+  for (const value of ["true", 1, null, undefined]) {
+    expect(() => expectPhoneAccessEnabled(value)).toThrow("enabled must be a boolean");
+  }
 });
