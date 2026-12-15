@@ -38,6 +38,8 @@ export interface RemoteBridgeOwnerOptions {
 export class RemoteBridgeOwner {
   private child: BridgeProcess | undefined;
   private starting = false;
+  /** True after a crash until the switch goes off, so the crash is not restarted. */
+  private stopped = false;
   private phoneConnected = false;
   private registry: string | undefined;
   private pairing: { resolve: (payload: string) => void; reject: (error: Error) => void }[] = [];
@@ -49,15 +51,12 @@ export class RemoteBridgeOwner {
     if (this.options.platform !== "darwin") return;
     const { enabled } = this.options.settings();
     if (enabled && !this.child && !this.starting && !this.stopped) {
-      void this.start();
+      this.start().catch((error: unknown) => this.options.log?.("[remote-bridge] start", error));
     } else if (!enabled) {
       this.stopped = false;
       this.stop();
     }
   }
-
-  /** True after a crash until the switch goes off, so the crash is not restarted. */
-  private stopped = false;
 
   get pid(): number | undefined {
     return this.child?.pid;
