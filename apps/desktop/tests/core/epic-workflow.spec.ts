@@ -1576,7 +1576,9 @@ test("the board shows in the workflow tab, not above the transcript", async () =
 
     await w.getByTestId("workbench-tab-changes").click();
     await w.getByTestId("toggle-side-panel").click();
+    await expect(w.getByTestId("workbench")).toHaveCount(0);
     await w.getByTestId("toggle-side-panel").click();
+    await expect(w.getByTestId("workbench")).toBeVisible();
     await expect(w.getByTestId("workbench-tab-changes")).toHaveAttribute("aria-selected", "true");
     await expect
       .poll(() => savedSelection(w, s.workflowRef))
