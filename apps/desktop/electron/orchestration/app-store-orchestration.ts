@@ -178,7 +178,6 @@ interface OrchestrationOwnerHost {
     text: string,
     options: {
       readonly rollbackOnError: true;
-      readonly deliverAs?: "steer" | "followUp";
       readonly threadMessage?: ThreadMessageDetails;
       readonly startedBy?: "user";
       readonly onHeld?: () => void;
@@ -237,7 +236,7 @@ export interface OrchestrationOwner {
   ): Promise<AgentToolResult<ReadThreadToolDetails>>;
   sendMessageToThreadToolResult(
     parentRef: SessionRef,
-    input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
+    input: { readonly threadId: string; readonly message: string },
   ): Promise<AgentToolResult<SendMessageToThreadToolDetails>>;
   stopChildThreadToolResult(
     parentRef: SessionRef,
@@ -1092,7 +1091,7 @@ async function startThreadToolResult(
 async function sendMessageToThreadToolResult(
   store: OrchestrationOwnerHost,
   parentRef: SessionRef,
-  input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
+  input: { readonly threadId: string; readonly message: string },
   /** start_thread's first message: it skips the turn gate and the starting-prompt hold, and always names the sender's title. */
   options: { readonly startingPrompt?: true } = {},
 ): Promise<AgentToolResult<SendMessageToThreadToolDetails>> {
@@ -1150,14 +1149,10 @@ async function sendMessageToThreadToolResult(
     },
     input.message,
   );
-  // An urgent message steers a running recipient: pi hands it over once the current tool
-  // calls finish, before the next model call. For an idle recipient it makes no difference.
-  const deliverAs = input.urgent ? "steer" : "followUp";
   // The receiver may be mid-edit by the user, so its composer is left alone.
   const deliver = (onHeld: () => void) =>
     store.deliverBackgroundInstruction(target.sessionRef, delivered, {
       rollbackOnError: true,
-      deliverAs,
       threadMessage,
       onHeld,
       ...(options.startingPrompt ? { startedBy: "user" as const } : {}),

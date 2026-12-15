@@ -12,6 +12,7 @@ import {
   startThreadFromSurface,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 import type { ScriptedChatRequest } from "../helpers/scripted-openai-server";
 import {
   blockingCommand,
@@ -118,6 +119,9 @@ async function launchTask(): Promise<{ rig: StopWorkRig; lead: SessionRef }> {
 async function moveToDone(rig: StopWorkRig): Promise<void> {
   await rig.window.getByTestId("composer").fill(MOVE_TO_DONE);
   await rig.window.keyboard.press("Enter");
+  const card = rig.window.getByRole("region", { name: "PR #7 merged. Mark Ship it done?" });
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await answerCard(rig.window, "Done, keep open", undefined, card);
   await expect(
     rig.window
       .locator(".timeline-item--assistant .message__content")

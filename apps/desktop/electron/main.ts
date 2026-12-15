@@ -7,6 +7,7 @@ import {
   nativeImage,
   nativeTheme,
   net,
+  powerMonitor,
   protocol,
   shell,
   type MenuItemConstructorOptions,
@@ -43,6 +44,9 @@ import { resolveBundledTools, writeToolLaunchers, type BundledTools } from "./bu
 import { BacklogOwner } from "./platform/backlog/backlog-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { launchHubProcess } from "./mcp/hub/hub-process";
+import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
+import { RemoteBridgeOwner } from "./remote/remote-bridge-owner";
+import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
 import { projectOf } from "./mcp/project-dir";
 import { SharedMcpServers } from "./mcp/shared-mcp-servers";
 import { installPupSkills } from "./skills/pup-skills";
@@ -139,6 +143,7 @@ let extensionViewOwner: DesktopExtensionViewOwner | undefined;
 let windowOwner: WindowOwner;
 let mcpStatusOwner: McpStatusOwner | undefined;
 let sharedMcpServers: SharedMcpServers | undefined;
+let remoteBridgeOwner: RemoteBridgeOwner | undefined;
 /** Test only: while set, a hub that exited is not started again. */
 let hubRestartGate: Promise<void> | undefined;
 let releaseHubRestarts: () => void = () => undefined;
@@ -1012,6 +1017,10 @@ if (augmentedPath.changed && !(appTestMode && process.env.PI_APP_TEST_EXACT_PATH
 }
 
 app.setName("pi");
+// Tests never touch the real Keychain: safeStorage still runs, against a mock one.
+if (process.env.PI_APP_TEST_MODE) {
+  app.commandLine.appendSwitch("use-mock-keychain");
+}
 // Chromium writes its bounce-tracking database last at shutdown; under load that held quit for up to a minute.
 const disabledFeatures = app.commandLine.getSwitchValue("disable-features");
 app.commandLine.appendSwitch(
@@ -1354,6 +1363,19 @@ app
     });
     claudeCodeCheck.check().catch(reportClaudeCodeCheckFailure);
     themeManager.setMode(store.snapshot().themeMode);
+    const bridgeOwner = new RemoteBridgeOwner({
+      platform: process.platform,
+      userDataDir: configuredUserDataDir,
+      settings: () => store.phoneAccessSettings(),
+      setStatus: (status) => store.setPhoneAccessStatus(status),
+      launch: launchBridgeProcess,
+      loadIdentity: loadOrCreateRemoteIdentity,
+      log: (message, error) => console.error(message, error),
+    });
+    remoteBridgeOwner = bridgeOwner;
+    const handlePowerResume = () => bridgeOwner.resume();
+    powerMonitor.on("resume", handlePowerResume);
+    store.subscribe(() => bridgeOwner.sync());
     endOwners();
     integratedTerminalShell = (await store.getState()).integratedTerminalShell;
     const endIpc = beginSection("startup.ipc");
@@ -1376,6 +1398,16 @@ app
     if (appTestMode) {
       Object.assign(globalThis, {
         __PI_APP_TEST_HOOKS: {
+          remoteBridge: () => ({
+            pid: bridgeOwner.pid,
+            status: store.snapshot().phoneAccess?.status,
+            phoneConnected: bridgeOwner.connectedPhone,
+            relayUrl: store.phoneAccessSettings().relayUrl,
+            ...remoteBridgePaths,
+          }),
+          remoteIdentity: () => readRemoteIdentity(configuredUserDataDir),
+          createRemotePairing: () => bridgeOwner.createPairing(),
+          simulateResume: handlePowerResume,
           startupRefreshHeld: () => startupRefreshHeld,
           releaseStartupRefresh: () => releaseStartupRefresh?.(),
           pendingAutoTitleCount: () => store.pendingAutoTitleCountForTest(),
@@ -1735,6 +1767,7 @@ app.on("before-quit", (event) => {
     return;
   }
   sharedMcpServers?.dispose();
+  remoteBridgeOwner?.dispose();
   mcpStatusOwner?.dispose();
   stopNotifications?.();
   stopNotifications = undefined;

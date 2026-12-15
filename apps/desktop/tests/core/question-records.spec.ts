@@ -11,6 +11,7 @@ import {
   waitForWorkspaceByPath,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 
 const PROVIDER_ID = "record-test";
 const MODEL_ID = "scripted";
@@ -137,7 +138,7 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
     const card = window.getByRole("region", { name: "Pick a color" });
     await expect(card).toBeVisible();
     await expect(records).toHaveCount(0);
-    await card.getByRole("button", { name: "Blue" }).click();
+    await answerCard(window, "Blue", undefined, card);
     await expect(records).toHaveCount(1);
     const first = records.first();
     await expect(first.getByTestId("question-record-heading")).toHaveText("Pick a color");

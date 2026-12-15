@@ -35,6 +35,8 @@ export interface SessionQueuedMessage {
   readonly attachments?: readonly SessionAttachment[];
   /** Set when another thread sent this message; it is then delivered as a thread message. */
   readonly threadMessage?: ThreadMessageDetails;
+  /** The user's own text from a question card: never a shell command, an extension command or a prompt template. */
+  readonly literal?: boolean;
   readonly createdAt: Timestamp;
   readonly updatedAt: Timestamp;
 }
@@ -57,6 +59,8 @@ export interface SessionSnapshot {
   readonly config?: SessionConfig;
   readonly runningRunId?: RunId;
   readonly queuedMessages?: readonly SessionQueuedMessage[];
+  /** Thread messages held for the next run; never shown. */
+  readonly heldThreadMessages?: readonly SessionQueuedMessage[];
   readonly usage?: SessionUsageSnapshot;
   /** Absent until the session has an assistant reply. */
   readonly lastRunOutcome?: SessionRunOutcome;
@@ -154,6 +158,8 @@ export interface SessionMessageInput {
    * refused; this one brings the session back from the archive.
    */
   readonly restoresArchived?: boolean;
+  /** The user's own text from a question card: never a shell command, an extension command or a prompt template. */
+  readonly literal?: boolean;
 }
 
 export interface CreateSessionOptions {
@@ -298,10 +304,13 @@ export type HostUiResponse =
   | {
       readonly requestId: string;
       readonly value: string;
+      /** Text the user typed with the answer, for a question that takes a note. */
+      readonly note?: string;
     }
   | {
       readonly requestId: string;
       readonly confirmed: boolean;
+      readonly note?: string;
     }
   | {
       readonly requestId: string;
@@ -385,6 +394,8 @@ export type HostUiRequest =
       readonly allowMultiple?: boolean;
       /** The sender marked the card safe to answer from the thread's sidebar row. */
       readonly quickAnswer?: boolean;
+      /** The sender takes the text typed with the answer (`onNote`). */
+      readonly takesNote?: boolean;
       /** The lifecycle's ask_user question. */
       readonly askUser?: boolean;
       readonly timeoutMs?: number;

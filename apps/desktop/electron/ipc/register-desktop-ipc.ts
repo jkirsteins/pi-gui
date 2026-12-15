@@ -46,6 +46,7 @@ import {
   expectCustomProviderConfig,
   expectCustomProviderProbeInput,
   expectForkThreadInput,
+  expectCardAnswer,
   expectHostUiResponse,
   expectMcpCardActionRequest,
   expectMcpRefreshMode,
@@ -56,6 +57,7 @@ import {
   expectNavigateSessionTreeOptions,
   expectNonEmptyString,
   expectNotificationPreferences,
+  expectPhoneAccessEnabled,
   expectTurnSlotSettings,
   expectOptionalDeliverOptions,
   expectOptionalString,
@@ -137,6 +139,7 @@ type ConversationOwner = Pick<
   | "getSessionTree"
   | "navigateSessionTree"
   | "respondToHostUiRequest"
+  | "answerQuestionCard"
   | "setSessionModel"
   | "setSessionThinkingLevel"
   | "withError"
@@ -193,6 +196,7 @@ type SettingsOwner = Pick<
   | "setTurnSlotSettings"
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
+  | "setPhoneAccessEnabled"
   | "getSkillFilePath"
   | "getExtensionFilePath"
 >;
@@ -872,6 +876,19 @@ export function registerDesktopIpc({
         ),
       ),
   );
+  ipcMain.handle(
+    desktopIpc.answerQuestionCard,
+    (event, rawWorkspaceId: unknown, rawSessionId: unknown, rawAnswer: unknown) =>
+      immediate(event, () =>
+        owners.conversation.answerQuestionCard(
+          {
+            workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+            sessionId: expectNonEmptyString(rawSessionId, "sessionId"),
+          },
+          expectCardAnswer(rawAnswer),
+        ),
+      ),
+  );
   ipcMain.handle(desktopIpc.setNotificationPreferences, (event, rawPreferences: unknown) =>
     run(event, () =>
       owners.settings.setNotificationPreferences(expectNotificationPreferences(rawPreferences)),
@@ -897,6 +914,11 @@ export function registerDesktopIpc({
       capabilities.setTransparency(enabled);
       return state;
     });
+  });
+
+  ipcMain.handle(desktopIpc.setPhoneAccessEnabled, (event, rawEnabled: unknown) => {
+    const enabled = expectPhoneAccessEnabled(rawEnabled);
+    return run(event, () => owners.settings.setPhoneAccessEnabled(enabled));
   });
 
   registerTerminalIpc(windows, capabilities);

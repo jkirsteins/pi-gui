@@ -105,7 +105,9 @@ test("the lead's Done step leaves archiving to the app", () => {
   assert.doesNotMatch(done, /archive_child_threads/);
   assert.doesNotMatch(done, /worker threads/i);
   assert.doesNotMatch(done, /sidebar/i);
-  assert.match(done, /the app offers (the user )?to archive the task/i);
+  for (const phrase of ["Done card", "merge card", "Done and archive"])
+    assert.ok(done.includes(phrase), `Done step lacks ${phrase}`);
+  assert.match(done, /the app archives the task when your turn ends/i);
   assert.match(done, /do not ask (the user )?about archiving/i);
 });
 
@@ -306,13 +308,22 @@ test("the lead stops the babysitter before merging", () => {
   assert.ok(merge > stop, "the babysitter must be stopped before gh pr merge");
 });
 
-test("the lead picks one of three endings and moves to done without asking", async () => {
+test("the lead proposes how a task ends and the user approves it on the Done card", async () => {
   const lead = read("lead.md");
   assert.match(lead, /outcome: "completed"/);
   assert.match(lead, /outcome: "closed"/);
   assert.match(lead, /gh pr close/);
   assert.match(lead, /without asking/);
   assert.match(lead, /never to get past a failing gate/);
+  const ending = section(lead, "Ending without merging");
+  for (const phrase of [
+    "only a proposal",
+    "Done card",
+    "merge card",
+    "never treat the task as done",
+  ])
+    assert.ok(ending.includes(phrase), `Ending step lacks ${phrase}`);
+  assert.ok(!ending.includes("no card is shown"));
   const tools = new Map<string, { description: string; parameters: any }>();
   const fakePi = new Proxy(
     {
@@ -327,6 +338,7 @@ test("the lead picks one of three endings and moves to done without asking", asy
   assert.ok(setStage, "set_stage is registered");
   const props = setStage.parameters.properties;
   assert.deepEqual(props.outcome.enum, ["completed", "closed"]);
+  assert.match(setStage.description, /Done card/);
   for (const text of [
     section(lead, "Ending without merging"),
     section(lead, "Done"),
@@ -842,4 +854,42 @@ test("the shared rules point to helper threads and forbid other agent CLIs throu
     "through bash",
   ])
     assert.ok(always.includes(text), text);
+});
+
+test("the lead writes an understanding summary and the user confirms it on a card", () => {
+  const lead = read("lead.md");
+  const discuss = section(lead, "Discuss");
+  for (const phrase of [
+    "**Here's my understanding of what you want:**",
+    "Not changing:",
+    "Why:",
+    "mermaid",
+    "**Validation**",
+    "3 to 5",
+    "2 to 4",
+    "no commands, file paths or scenario syntax",
+    "`understanding`",
+    "Spec and Plan",
+    "Does this capture what you want?",
+    "Yes, that's right",
+    "No, needs changes",
+    "File a backlog task",
+    "call `set_stage` again",
+  ])
+    assert.ok(discuss.includes(phrase), phrase);
+  assert.ok(section(lead, "Design").includes("word for word"));
+  assert.ok(
+    !discuss.includes("pass only the `task_name`"),
+    "Plan leads must still pass understanding",
+  );
+  const card = read("workflow-lead.md")
+    .split("\n")
+    .find((line) => line.includes("Does this capture what you want?"));
+  assert.ok(card, "workflow-lead.md names the understanding card");
+  for (const phrase of [
+    "go to the user in the workflow thread",
+    "Only the user's answer",
+    "confirms an understanding",
+  ])
+    assert.ok(card.includes(phrase), phrase);
 });

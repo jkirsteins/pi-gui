@@ -1,0 +1,308 @@
+import { execFile, spawn } from "node:child_process";
+import { createHash, createPrivateKey, createPublicKey, randomBytes } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { expect, type Page } from "@playwright/test";
+import type { PhoneAccessStatus } from "../../contracts/desktop-state";
+import type { DesktopHarness } from "./electron-app";
+
+const repoRoot = resolve(__dirname, "..", "..", "..", "..");
+const cargoEnv = {
+  ...process.env,
+  PATH: `${join(homedir(), ".cargo", "bin")}${delimiter}${process.env.PATH ?? ""}`,
+};
+
+export interface LocalRelay {
+  readonly url: string;
+  readonly port: number;
+  readonly persistDir: string;
+  readonly pgid: number;
+  stop(options?: { keep?: boolean }): Promise<string | undefined>;
+}
+
+export interface RelayClient {
+  nextJson(ms?: number): Promise<Record<string, unknown>>;
+  close(): void;
+}
+
+export const DEFAULT_RELAY_URL = "wss://pi-relay.kirsteins.me";
+
+async function relayModule<T>(file: string): Promise<T> {
+  const url = pathToFileURL(join(repoRoot, "apps", "relay", file)).href;
+  return (await import(url)) as T;
+}
+
+const startedRelays = new Set<LocalRelay>();
+
+/** A relay under `wrangler dev` on 127.0.0.1. Tests never reach the hosted relay. */
+export async function startLocalRelay(
+  options: { port?: number; persistDir?: string } = {},
+): Promise<LocalRelay> {
+  const { startRelay } = await relayModule<{
+    startRelay(options: { port?: number; persistDir?: string }): Promise<LocalRelay>;
+  }>("test/wrangler-dev.mjs");
+  const relay = await startRelay(options);
+  const tracked: LocalRelay = {
+    url: relay.url,
+    port: relay.port,
+    persistDir: relay.persistDir,
+    pgid: relay.pgid,
+    stop: (stopOptions) => {
+      startedRelays.delete(tracked);
+      return relay.stop(stopOptions);
+    },
+  };
+  startedRelays.add(tracked);
+  return tracked;
+}
+
+/** Stops every relay a test started and did not stop, even a frozen one. Run it after each test. */
+export async function stopStartedRelays(): Promise<void> {
+  for (const relay of [...startedRelays]) {
+    try {
+      process.kill(-relay.pgid, "SIGCONT");
+    } catch {
+      // the group is already gone
+    }
+    await relay.stop();
+  }
+}
+
+/** A phone socket that watches the room's presence. It sends pings like a phone does. */
+export async function watchRoom(
+  relayUrl: string,
+  room: string,
+): Promise<RelayClient & { stopPings(): void }> {
+  const client = await relayModule<{
+    connectPhone(url: string, room: string, id: string): Promise<RelayClient>;
+    startPings(client: unknown, ms?: number): () => void;
+    phoneId(): string;
+  }>("scripts/relay-client.mjs");
+  const watcher = await client.connectPhone(relayUrl, room, client.phoneId());
+  const stopPings = client.startPings(watcher, 2000);
+  return {
+    nextJson: (ms) => watcher.nextJson(ms),
+    close: () => {
+      stopPings();
+      watcher.close();
+    },
+    stopPings,
+  };
+}
+
+/** Reads presence messages until the desktop is `state`, or fails after `ms`. */
+export async function waitForPresence(
+  client: RelayClient,
+  desktop: "online" | "offline",
+  ms: number,
+): Promise<void> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new Error(`The desktop was not ${desktop} within ${ms} ms`);
+    const message = await client.nextJson(left);
+    if (message.type === "presence" && message.desktop === desktop) return;
+  }
+}
+
+/** The room id of a relay key: unpadded base64url of the SHA-256 of the Ed25519 public key. */
+export function roomIdOf(relayKey: string): string {
+  const pkcs8Prefix = Buffer.from("302e020100300506032b657004220420", "hex");
+  const privateKey = createPrivateKey({
+    key: Buffer.concat([pkcs8Prefix, Buffer.from(relayKey, "base64url")]),
+    format: "der",
+    type: "pkcs8",
+  });
+  const publicKey = createPublicKey(privateKey).export({ format: "jwk" }).x as string;
+  return createHash("sha256").update(Buffer.from(publicKey, "base64url")).digest("base64url");
+}
+
+export interface RemoteBridgeInfo {
+  readonly pid?: number;
+  readonly status?: PhoneAccessStatus;
+  readonly phoneConnected: boolean;
+  readonly relayUrl: string;
+  readonly entryPath: string;
+  readonly addonPath: string;
+}
+
+interface Hooks {
+  remoteBridge(): RemoteBridgeInfo;
+  remoteIdentity(): Promise<{ noiseKey: string; relayKey: string } | undefined>;
+  createRemotePairing(): Promise<string>;
+  simulateResume(): void;
+}
+
+export function remoteBridge(harness: DesktopHarness): Promise<RemoteBridgeInfo> {
+  return harness.electronApp.evaluate(() =>
+    (globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }).__PI_APP_TEST_HOOKS.remoteBridge(),
+  );
+}
+
+export function remoteIdentity(
+  harness: DesktopHarness,
+): Promise<{ noiseKey: string; relayKey: string } | undefined> {
+  return harness.electronApp.evaluate(() =>
+    (globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }).__PI_APP_TEST_HOOKS.remoteIdentity(),
+  );
+}
+
+export function createRemotePairing(harness: DesktopHarness): Promise<string> {
+  return harness.electronApp.evaluate(() =>
+    (
+      globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }
+    ).__PI_APP_TEST_HOOKS.createRemotePairing(),
+  );
+}
+
+export function simulateResume(harness: DesktopHarness): Promise<void> {
+  return harness.electronApp.evaluate(() =>
+    (globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }).__PI_APP_TEST_HOOKS.simulateResume(),
+  );
+}
+
+export interface AppProcess {
+  readonly pid: number;
+  readonly type: string;
+  /** The name given to `utilityProcess.fork` as `serviceName`. */
+  readonly name?: string;
+}
+
+export function appProcesses(harness: DesktopHarness): Promise<AppProcess[]> {
+  return harness.electronApp.evaluate(({ app }) =>
+    app.getAppMetrics().map((metric) => ({
+      pid: metric.pid,
+      type: metric.type,
+      name: metric.name,
+    })),
+  );
+}
+
+export const BRIDGE_SERVICE_NAME = "pi-gui remote bridge";
+
+export async function bridgeProcesses(harness: DesktopHarness): Promise<AppProcess[]> {
+  return (await appProcesses(harness)).filter((entry) => entry.name === BRIDGE_SERVICE_NAME);
+}
+
+export function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+export async function writeUiState(
+  userDataDir: string,
+  state: Record<string, unknown>,
+): Promise<void> {
+  await mkdir(userDataDir, { recursive: true });
+  await writeFile(join(userDataDir, "ui-state.json"), JSON.stringify(state));
+}
+
+/** The "Phone access" switch and its row in Settings > General. */
+export async function openPhoneAccessRow(window: Page) {
+  const surface = window.getByTestId("settings-surface");
+  if (!(await surface.isVisible())) {
+    await window.keyboard.press(process.platform === "darwin" ? "Meta+," : "Control+,");
+    await expect(surface).toBeVisible();
+  }
+  await window.getByRole("button", { name: "General", exact: true }).click();
+  const toggle = window.getByRole("switch", { name: "Phone access" });
+  return {
+    toggle,
+    row: window.locator(".settings-row", { has: toggle }),
+  };
+}
+
+const testPhonePath = join(repoRoot, "target", "release", "examples", "test_phone");
+let testPhoneBuild: Promise<void> | undefined;
+
+/** Builds the Rust test phone once per test process. */
+export function buildTestPhone(): Promise<void> {
+  testPhoneBuild ??= promisify(execFile)(
+    "cargo",
+    ["build", "--locked", "--release", "-p", "pi-remote-node", "--example", "test_phone"],
+    { cwd: repoRoot, env: cargoEnv },
+  ).then(() => undefined);
+  return testPhoneBuild;
+}
+
+export interface TestPhoneIdentity {
+  readonly keyHex: string;
+  readonly phoneId: string;
+}
+
+export function newTestPhoneIdentity(): TestPhoneIdentity {
+  return {
+    keyHex: randomBytes(32).toString("hex"),
+    phoneId: randomBytes(16).toString("base64url"),
+  };
+}
+
+export interface TestPhoneRun {
+  readonly code: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+export interface RunningTestPhone {
+  /** Resolves when the phone exits. */
+  readonly done: Promise<TestPhoneRun>;
+  /** Resolves with the first stdout line starting with `PHONE_`. */
+  readonly result: Promise<string>;
+  kill(): void;
+}
+
+/** Starts the Rust test phone. `holdMs` keeps its socket open after it printed PHONE_OK. */
+export async function startTestPhone(options: {
+  payload: string;
+  identity: TestPhoneIdentity;
+  pair?: boolean;
+  holdMs?: number;
+  timeoutMs?: number;
+}): Promise<RunningTestPhone> {
+  await buildTestPhone();
+  const args = [
+    "--payload",
+    options.payload,
+    "--key",
+    options.identity.keyHex,
+    "--phone-id",
+    options.identity.phoneId,
+    "--timeout-ms",
+    String(options.timeoutMs ?? 60_000),
+  ];
+  if (options.pair) args.push("--pair");
+  if (options.holdMs) args.push("--hold-ms", String(options.holdMs));
+  const child = spawn(testPhonePath, args, { stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = "";
+  let stderr = "";
+  let onResult: (line: string) => void = () => undefined;
+  const result = new Promise<string>((resolveResult) => {
+    onResult = resolveResult;
+  });
+  child.stdout.on("data", (chunk: Buffer) => {
+    stdout += chunk.toString();
+    const line = stdout.split("\n").find((entry) => entry.startsWith("PHONE_"));
+    if (line) onResult(line);
+  });
+  child.stderr.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+  const done = new Promise<TestPhoneRun>((resolveDone) => {
+    child.once("exit", (code) => resolveDone({ code, stdout, stderr }));
+  });
+  return { done, result, kill: () => child.kill() };
+}
+
+/** Runs the test phone to its end. */
+export async function runTestPhone(
+  options: Parameters<typeof startTestPhone>[0],
+): Promise<TestPhoneRun> {
+  return (await startTestPhone(options)).done;
+}

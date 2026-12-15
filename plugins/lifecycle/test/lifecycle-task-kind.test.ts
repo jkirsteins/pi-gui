@@ -39,15 +39,6 @@ test("a first message makes a thread that start_thread started the lead of a Pla
   }
 });
 
-test("a thread message does not make a thread the lead unless start_thread started it", async () => {
-  const h = harness({ role: "none" });
-  const run = await h.beforeAgentStartFromThread(
-    '[Message from project "p" in thread "a:b" titled "T"]\n\nFYI: done.',
-  );
-  assert.doesNotMatch(run.message?.content ?? "", /role Lead/);
-  assert.equal(h.state(), undefined);
-});
-
 test("the plan flag does not change a task that already exists", async () => {
   const h = harness({
     flag: "plan",

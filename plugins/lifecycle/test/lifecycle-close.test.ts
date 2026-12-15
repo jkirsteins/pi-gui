@@ -52,7 +52,7 @@ async function setup(gh: GhReply, taskName = "drop it") {
   const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
   let name: string | undefined;
   const emitted: { channel: string; data: unknown }[] = [];
-  const asked: { title: string; message: string }[] = [];
+  const asked: { title: string; options: string[] }[] = [];
   const fakePi = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
@@ -83,9 +83,10 @@ async function setup(gh: GhReply, taskName = "drop it") {
       getSessionId: () => "lead-1",
     },
     ui: {
-      confirm: async (title: string, message: string) => {
-        asked.push({ title, message });
-        return true;
+      // The user approves every Done card; a switch of ending is answered "Change ending".
+      select: async (title: string, options: string[]) => {
+        asked.push({ title, options });
+        return options.includes("Change ending") ? "Change ending" : "Done, keep open";
       },
     },
   };
@@ -133,16 +134,23 @@ const close = {
   summary: "Dropped.",
 };
 
-test("completing a task without merging moves it to done without a card", async () => {
+test("completing a task moves it to done after the user approves the card", async () => {
   const t = await setup("none", "look into it");
   try {
-    const reply = await t.call(complete);
-    assert.equal(t.asked.length, 0);
+    const reply = await t.call({ ...complete, summary: "Found it." });
+    assert.equal(t.asked.length, 1);
+    const [card] = t.asked;
+    assert.equal(card?.title.split("\n")[0], "End look into it as completed?");
+    assert.equal(
+      (card?.title ?? "").split("\n").slice(1).join("\n").trim(),
+      "root cause found\n\nFound it.",
+    );
+    assert.deepEqual(card?.options, ["Done and archive", "Done, keep open"]);
     assert.deepEqual(readState(t.wt), {
       stage: "done",
       taskName: "look into it",
       outcome: "completed",
-      summary: "Found the cause.",
+      summary: "Found it.",
       reason: "root cause found",
     });
     assert.equal(t.name(), "[Done] look into it");
@@ -179,11 +187,13 @@ test("stopping the run while the pull request is checked leaves the task unchang
   }
 });
 
-test("closing a task without merging moves it to done without a card", async () => {
+test("closing a task moves it to done after the user approves the card", async () => {
   const t = await setup("none");
   try {
     const reply = await t.call(close);
-    assert.equal(t.asked.length, 0);
+    assert.equal(t.asked.length, 1);
+    assert.equal(t.asked[0]?.title.split("\n")[0], "Close drop it?");
+    assert.match(t.asked[0]?.title ?? "", /fixed elsewhere/);
     assert.deepEqual(readState(t.wt), {
       stage: "done",
       taskName: "drop it",
@@ -305,7 +315,16 @@ test("the lead can switch a finished task between endings", async () => {
     });
     assert.equal(t.name(), "[Merged] drop it");
 
-    assert.deepEqual(t.emitted, [{ channel: "pi-gui:task-done", data: { sessionId: "lead-1" } }]);
+    await t.call({ stage: "done", summary: "New recap." });
+    assert.equal(readState(t.wt)?.summary, "New recap.");
+
+    assert.equal(t.asked.length, 3);
+    assert.deepEqual(t.asked[0]?.options, ["Done and archive", "Done, keep open"]);
+    for (const index of [1, 2]) {
+      assert.equal(t.asked[index]?.title.split("\n")[0], "Change how drop it ended?");
+      assert.deepEqual(t.asked[index]?.options, ["Change ending"]);
+    }
+    assert.deepEqual(t.emitted, signalled);
   } finally {
     t.done();
   }

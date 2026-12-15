@@ -28,6 +28,7 @@ export default [
       "**/.wrangler/**",
       "spikes/remote-foundation/crux-ios/apple/generated/**",
       "crates/pi-remote-protocol/generated/**",
+      "crates/pi-remote-node/generated/**",
       "examples/desktop-extensions/*/dist/**",
       // Generated output lives at repository/workspace roots, never anywhere
       // named "release" or "build" inside product source.
@@ -170,5 +171,6 @@ export default [
     "examples/desktop-extensions/tsconfig.lint.json",
   ),
   typedProject(["apps/website/**/*.{ts,tsx,mts,cts}"], "apps/website/tsconfig.json"),
+  typedProject(["apps/relay/**/*.{ts,tsx,mts,cts}"], "apps/relay/tsconfig.json"),
   typedProject(["video/**/*.{ts,tsx,mts,cts}"], "video/tsconfig.lint.json"),
 ];

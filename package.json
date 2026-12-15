@@ -7,6 +7,7 @@
   "scripts": {
     "postinstall": "node scripts/check-electron-install.mjs",
     "dev": "pnpm --filter @pi-gui/desktop dev",
+    "relay:deploy": "pnpm --filter @pi-gui/relay run deploy",
     "build": "pnpm --filter @pi-gui/desktop run build && pnpm --filter @pi-gui/website run build",
     "marketing:media": "pnpm --filter @pi-gui/desktop run demo:product-media",
     "marketing:capture": "pnpm --filter @pi-gui/desktop run demo:showcase-captures",

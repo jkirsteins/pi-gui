@@ -251,7 +251,14 @@ export default function App() {
     clearComposerDraftForSubmit,
   } = useComposerDraftSync({ api, snapshot, selectedSession: workbenchTarget });
   const extensionViews = useExtensionViews({ api, target: workbenchTarget });
-  const workbench = useWorkbench({ api, target: workbenchTarget });
+  const workflowKeys = useMemo(
+    () =>
+      new Set(
+        (snapshot?.workflows ?? []).map((entry) => `${entry.workspaceId}:${entry.sessionId}`),
+      ),
+    [snapshot?.workflows],
+  );
+  const workbench = useWorkbench({ api, target: workbenchTarget, workflowKeys });
   // Tracked while the panel is closed too, so a chord that opens it shows the hints.
   const sidePanelTabHintsVisible = useSidePanelTabHintsVisible(api?.platform ?? "linux");
   const workbenchTargetRef = useRef(workbenchTarget);
@@ -844,6 +851,7 @@ export default function App() {
   const extensionDialogs = {
     cards: threadCardList,
     onRespond: appActions.respondToDialog,
+    onSend: appActions.answerCard,
     canReply:
       selectedSession?.status === "running" &&
       firstQuestionCard?.owner.workspaceId === selectedWorkspace?.id &&
@@ -1143,12 +1151,6 @@ export default function App() {
                   {schemaSkew.visible ? (
                     <SchemaSkewNotice onDismiss={() => schemaSkew.dismiss(selectedSessionKey)} />
                   ) : null}
-                  <WorkflowPane
-                    snapshot={snapshot}
-                    api={api}
-                    runStateAction={runStateAction}
-                    onOpen={handleSelectSession}
-                  />
                   <ConversationTimeline
                     key={selectedSessionKey}
                     transcript={pins.timeline}
@@ -1332,6 +1334,13 @@ export default function App() {
                 onPrepareTaskDraftPendingChange={
                   extensionHostActions.handlePrepareTaskDraftPendingChange
                 }
+              />
+            ) : activeTool?.kind === "workflow" ? (
+              <WorkflowPane
+                snapshot={snapshot}
+                api={api}
+                runStateAction={runStateAction}
+                onOpen={handleSelectSession}
               />
             ) : activeTool && activeTool.kind !== "extension" ? (
               renderBuiltinToolPanel(activeTool.kind, {
