@@ -24,6 +24,7 @@ async function main() {
   );
 
   await run("pnpm", ["run", "build:bundled-tools"], desktopDir);
+  await run("pnpm", ["run", "build:remote-addon"], desktopDir);
 
   const children = [
     start(
