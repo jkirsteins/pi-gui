@@ -35,7 +35,7 @@ import {
   visibleThreadShortcutOrder,
   type ThreadListEntry,
   type ThreadSidebarModel,
-} from "../features/threads/thread-groups";
+} from "../../contracts/thread-groups";
 import type { ThreadAction, ThreadActionId } from "../features/threads/thread-actions";
 import { dismissThreadShortcutHints } from "../features/threads/thread-shortcut-hints";
 import { dismissSidePanelTabHints } from "../features/workbench/side-panel-tab-hints";

@@ -18,7 +18,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import type { PiDesktopApi } from "../../contracts/ipc";
-import { splitStageTitle } from "../../src/features/threads/stage-title";
+import { splitStageTitle } from "../../contracts/stage-title";
 import type {
   DesktopAppState,
   NewThreadEnvironment,

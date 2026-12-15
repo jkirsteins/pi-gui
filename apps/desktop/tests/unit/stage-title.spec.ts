@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { splitStageTitle } from "../../src/features/threads/stage-title";
+import { splitStageTitle } from "../../contracts/stage-title";
 
 test("a lead thread's stage tag is split from its title", () => {
   expect(splitStageTitle("[Build] check-specs command")).toEqual({

@@ -1,5 +1,5 @@
 import type { BacklogTaskSummary } from "../../../contracts/backlog";
-import { splitStageTitle } from "../threads/stage-title";
+import { splitStageTitle } from "../../../contracts/stage-title";
 
 export type BacklogSort = "manual" | "priority" | "updated" | "newest" | "id";
 export type BacklogGrouping = "status" | "priority" | "milestone" | "none";

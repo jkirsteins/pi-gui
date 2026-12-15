@@ -60,7 +60,7 @@ import {
   buildThreadSidebarModel,
   sessionThreadKey,
   type ThreadListEntry,
-} from "../features/threads/thread-groups";
+} from "../../contracts/thread-groups";
 import { Sidebar, useExpandedThreads } from "../features/threads/sidebar";
 import { ScriptRunSurface } from "../features/project-runs/run-view";
 import { ThreadSwitcher } from "../features/threads/thread-switcher";

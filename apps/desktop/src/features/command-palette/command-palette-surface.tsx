@@ -5,7 +5,7 @@ import { sessionLastInteractedAt } from "../../../contracts/thread-recency";
 import { formatRelativeTime } from "../../lib/string-utils";
 import { ChatIcon, FileIcon, FolderIcon, ModelIcon } from "../../ui/icons";
 import type { ComposerModelOption } from "../conversation/composer-commands";
-import type { ThreadListEntry } from "../threads/thread-groups";
+import type { ThreadListEntry } from "../../../contracts/thread-groups";
 import { CommandPalette, type PaletteSection } from "./command-palette";
 import { rankPaths } from "./fuzzy-match";
 import type { PaletteAction, PaletteMode } from "./palette-actions";

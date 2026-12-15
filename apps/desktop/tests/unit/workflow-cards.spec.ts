@@ -10,7 +10,7 @@ import { notificationTarget, threadCards } from "../../contracts/workflow-cards"
 import {
   buildThreadSidebarModel,
   type ThreadListEntry,
-} from "../../src/features/threads/thread-groups";
+} from "../../contracts/thread-groups";
 
 const WS = "ws";
 const ref = (sessionId: string) => ({ workspaceId: WS, sessionId });

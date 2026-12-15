@@ -4,7 +4,7 @@ import type { WorkflowNodeView, WorkflowView } from "../../contracts/workflows";
 import {
   workflowCounts,
   workflowProgressText,
-} from "../../src/features/workflows/workflow-progress";
+} from "../../contracts/workflow-progress";
 
 const WS = "ws";
 
