@@ -1,38 +1,104 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 
 export interface ExecResult {
   code: number;
   stdout: string;
   stderr: string;
+  killed?: "timeout" | "abort";
 }
 export type Exec = (
   cmd: string,
   args: string[],
-  options: { cwd: string; timeoutMs?: number; input?: string; env?: Record<string, string> },
+  options: {
+    cwd: string;
+    timeoutMs?: number;
+    input?: string;
+    env?: Record<string, string>;
+    signal?: AbortSignal;
+  },
 ) => Promise<ExecResult>;
 
-/** Runs a command and reports its exit code instead of throwing. */
+const MAX_OUTPUT = 16 * 1024 * 1024;
+const KILL_GRACE_MS = 2000;
+const CLOSE_WAIT_MS = 1000;
+
+/** Runs a command in its own process group and reports its exit code instead of throwing. */
 export const nodeExec: Exec = (cmd, args, options) =>
   new Promise((resolve) => {
-    const child = execFile(
-      cmd,
-      args,
-      {
-        cwd: options.cwd,
-        timeout: options.timeoutMs ?? 0,
-        maxBuffer: 16 * 1024 * 1024,
-        ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
-      },
-      (error, stdout, stderr) => {
-        const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
-        resolve({
-          code,
-          stdout: String(stdout),
-          stderr: String(stderr) || (error && code === 1 ? error.message : ""),
-        });
-      },
-    );
-    if (options.input !== undefined) child.stdin?.end(options.input);
+    if (options.signal?.aborted) {
+      resolve({ code: 130, stdout: "", stderr: "", killed: "abort" });
+      return;
+    }
+    const win = process.platform === "win32";
+    const child = spawn(cmd, args, {
+      cwd: options.cwd,
+      detached: !win,
+      stdio: ["pipe", "pipe", "pipe"],
+      ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
+    });
+    let stdout = "";
+    let stderr = "";
+    let killed: "timeout" | "abort" | undefined;
+    let done = false;
+    const timers: NodeJS.Timeout[] = [];
+    const finish = (result: ExecResult) => {
+      if (done) return;
+      done = true;
+      for (const t of timers) clearTimeout(t);
+      options.signal?.removeEventListener("abort", onAbort);
+      resolve(result);
+    };
+    const keepTail = (text: string) => (text.length > MAX_OUTPUT ? text.slice(-MAX_OUTPUT) : text);
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => (stdout = keepTail(stdout + d)));
+    child.stderr.on("data", (d: string) => (stderr = keepTail(stderr + d)));
+    const signalGroup = (sig: NodeJS.Signals) => {
+      try {
+        if (win || child.pid === undefined) child.kill(sig);
+        else process.kill(-child.pid, sig);
+      } catch {
+        // already gone
+      }
+    };
+    const killedResult = (): ExecResult => ({
+      code: killed === "timeout" ? 124 : 130,
+      stdout,
+      stderr,
+      killed,
+    });
+    const kill = (reason: "timeout" | "abort") => {
+      if (killed || done) return;
+      killed = reason;
+      signalGroup("SIGTERM");
+      timers.push(
+        setTimeout(() => {
+          signalGroup("SIGKILL");
+          timers.push(
+            setTimeout(() => {
+              child.stdout.destroy();
+              child.stderr.destroy();
+              finish(killedResult());
+            }, CLOSE_WAIT_MS),
+          );
+        }, KILL_GRACE_MS),
+      );
+    };
+    function onAbort() {
+      kill("abort");
+    }
+    if (options.timeoutMs && options.timeoutMs > 0) {
+      timers.push(setTimeout(() => kill("timeout"), options.timeoutMs));
+    }
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    child.on("error", (error) => finish({ code: 1, stdout, stderr: stderr || error.message }));
+    child.on("close", (code) => {
+      if (killed) return finish(killedResult());
+      finish({ code: code ?? 1, stdout, stderr });
+    });
+    child.stdin.on("error", () => {});
+    if (options.input !== undefined) child.stdin.end(options.input);
+    else child.stdin.end();
   });
 
 /** A program to run in place of a tool's bare name: the program, its leading arguments and its environment. */
