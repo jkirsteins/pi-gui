@@ -12,14 +12,14 @@ All spikes ran on this machine (10 cores, macOS, load average 36 to 41 from othe
 
 `~/Downloads/lag-results/task-281-39-real-use/main.sample.txt` is a macOS `sample` of main at 1 ms. Electron Framework is stripped, so the names are wrong, but the offsets inside each function are exact. The spike app uses the same Electron build. I ran each IPC path alone in the spike app under `sample`, and matched the call chain offsets.
 
-| Call chain (leaf first)                                                                                  | What it is in the spike                        | Real-use samples (main thread) |
-| -------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------ |
-| `ValueDeserializer::ReadValue +276` <- `node::worker::Message::Deserialize +1200`                        | `structuredClone` in JS, decode half           | 2993                           |
-| `ValueSerializer::WriteValue +232` <- `node::worker::Message::Serialize +260`                            | `structuredClone` in JS, encode half           | 2157                           |
-| `ValueSerializer::WriteValue +232` <- `xDestroy +41144` <- `+40888` <- `+11940`                          | invoke reply encode (`_replyChannel.sendReply`) | 2117                           |
-| `ValueSerializer::WriteValue +232` <- `xDestroy +41144` <- `+40888` <- `~AsyncWrap +476272`              | `webContents.send` encode                      | 2                              |
-| `ValueDeserializer::ReadValue +276` <- `xDestroy +41988` <- `+41816` <- `~AsyncWrap +265256`             | utility process message decode                 | 5                              |
-| `ValueDeserializer::ReadValue +276` <- `xDestroy +41988` <- `+41816` <- `GetNodeId +98984`               | renderer -> main message decode                | 0                              |
+| Call chain (leaf first)                                                                      | What it is in the spike                         | Real-use samples (main thread) |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------ |
+| `ValueDeserializer::ReadValue +276` <- `node::worker::Message::Deserialize +1200`            | `structuredClone` in JS, decode half            | 2993                           |
+| `ValueSerializer::WriteValue +232` <- `node::worker::Message::Serialize +260`                | `structuredClone` in JS, encode half            | 2157                           |
+| `ValueSerializer::WriteValue +232` <- `xDestroy +41144` <- `+40888` <- `+11940`              | invoke reply encode (`_replyChannel.sendReply`) | 2117                           |
+| `ValueSerializer::WriteValue +232` <- `xDestroy +41144` <- `+40888` <- `~AsyncWrap +476272`  | `webContents.send` encode                       | 2                              |
+| `ValueDeserializer::ReadValue +276` <- `xDestroy +41988` <- `+41816` <- `~AsyncWrap +265256` | utility process message decode                  | 5                              |
+| `ValueDeserializer::ReadValue +276` <- `xDestroy +41988` <- `+41816` <- `GetNodeId +98984`   | renderer -> main message decode                 | 0                              |
 
 Main was busy for about 11,500 of the 37,220 samples. So:
 
@@ -40,8 +40,12 @@ Electron 37 bundles `lib/browser/ipc-dispatch.ts` in its framework. I read it fr
 
 ```js
 const handler = ipcMain._invokeHandlers.get(channel);
-try { result = await Promise.resolve(handler(event, ...args)); event._replyChannel.sendReply({ result }); }
-catch (error) { event._replyChannel.sendReply({ error: error.toString() }); }
+try {
+  result = await Promise.resolve(handler(event, ...args));
+  event._replyChannel.sendReply({ result });
+} catch (error) {
+  event._replyChannel.sendReply({ error: error.toString() });
+}
 ```
 
 `sendReply` encodes the reply synchronously. Our `ipcMain.handle` wrapper gets the same `event`. So it can replace `event._replyChannel.sendReply` on that one event with a function that calls the original inside a section. Measured in the spike, with payloads of items shaped as in the e2e test:
@@ -78,7 +82,10 @@ In `wrapIpcRegistrar` (`lag-probe-core.ts`), the `handle` wrapper first wraps th
 registrar.handle = (channel, listener) =>
   handle(channel, (...args: unknown[]) => {
     timeReply(args[0], `ipc.encode:${channel}`, runner);
-    return runner.section(`ipc:${channel}`, () => Reflect.apply(listener, undefined, args) as unknown);
+    return runner.section(
+      `ipc:${channel}`,
+      () => Reflect.apply(listener, undefined, args) as unknown,
+    );
   });
 ```
 

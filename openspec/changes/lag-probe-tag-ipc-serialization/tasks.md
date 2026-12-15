@@ -8,7 +8,12 @@ Payload used by the core tests: build it in main inside `harness.electronApp.eva
 ```js
 const workspaces = [];
 for (let i = 0; i < n; i++)
-  workspaces.push({ id: `id-${i}`, title: `thread title number ${i}`, tags: ["a", "b", "c"], nested: { at: i * 1.5, ok: i % 2 === 0, text: "x".repeat(40) } });
+  workspaces.push({
+    id: `id-${i}`,
+    title: `thread title number ${i}`,
+    tags: ["a", "b", "c"],
+    nested: { at: i * 1.5, ok: i % 2 === 0, text: "x".repeat(40) },
+  });
 globalThis.__lagProbeTestPayload = { workspaces };
 ```
 
@@ -24,7 +29,7 @@ Replace the handler with `ipcMain.removeHandler("pi-gui:ping")` and then `ipcMai
   - Poll until a main `block` record has a section `ipc.encode:pi-gui:ping` with self time of at least 100 ms. Expect that self time to be at least half of the block's `delay`.
   - Expect the sum over all main summaries of `sections["state.copy"]?.calls ?? 0` to be at least 1 (`store.snapshot()` runs at window creation).
   - Give the test `test.setTimeout(120_000)`.
-  Run the core command and see it fail on the missing tag.
+    Run the core command and see it fail on the missing tag.
 - [x] 1.2 Write the core test "the reply path is left alone when the probe is off" in the same `test.describe`. Use `withScene({ PI_GUI_LAG_PROBE: undefined }, ...)`. Set the `pi-gui:ping` handler to `(event) => String(event._replyChannel.sendReply)`. Expect the renderer's `ping()` to return exactly `function sendReply() { [native code] }`. Run the core command and see it pass. It must also pass after task 1.3.
 - [x] 1.3 In `apps/desktop/electron/diagnostics/lag-probe-core.ts`, add `timeReply` and call it from the `handle` wrapper of `wrapIpcRegistrar`, exactly as `design.md` "Reply encode section" shows. Update the doc comment of `wrapIpcRegistrar` to say it also times reply encoding as `ipc.encode:<channel>`. Run both core tests from 1.1 and 1.2 and see them pass. Run the whole unit file `apps/desktop/tests/unit/lag-probe.spec.ts` and see it pass unchanged.
 - [x] 1.4 Commit this change folder with the code, then push and open the draft pull request against `jk`.
