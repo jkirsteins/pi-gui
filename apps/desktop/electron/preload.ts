@@ -582,6 +582,17 @@ contextBridge.exposeInMainWorld("piApp", {
       sessionId,
       response,
     ) as Promise<DesktopAppState>,
+  answerQuestionCard: (
+    workspaceId: string,
+    sessionId: string,
+    answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
+  ) =>
+    ipcRenderer.invoke(
+      desktopIpc.answerQuestionCard,
+      workspaceId,
+      sessionId,
+      answer,
+    ) as Promise<DesktopAppState>,
   setNotificationPreferences: (preferences: Partial<NotificationPreferences>) =>
     ipcRenderer.invoke(
       desktopIpc.setNotificationPreferences,
@@ -608,6 +619,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<DesktopAppState>,
   setEnableTransparency: (enabled: boolean) =>
     ipcRenderer.invoke(desktopIpc.setEnableTransparency, enabled) as Promise<DesktopAppState>,
+  setPhoneAccessEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke(desktopIpc.setPhoneAccessEnabled, enabled) as Promise<DesktopAppState>,
   setThemePresetId: (presetId: ThemePresetId) =>
     ipcRenderer.invoke(desktopIpc.setThemePresetId, presetId) as Promise<DesktopAppState>,
   ensureTerminalPanel: (

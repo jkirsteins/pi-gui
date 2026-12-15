@@ -51,6 +51,18 @@ fn generated_types_match_the_rust_envelope() {
         "\"command\"",
         "\"command_result\"",
         "\"push_registration\"",
+        "\"subscribe\"",
+        "\"page_request\"",
+        "\"transcript_page\"",
+        "export interface Project",
+        "export interface ThreadSummary",
+        "export enum ThreadStatus",
+        "export interface TranscriptEntry",
+        "export enum EntryKind",
+        "export interface TranscriptPage",
+        "export interface StateSnapshot",
+        "export interface StateChange",
+        "export type ThreadAction",
     ] {
         assert!(typescript.contains(needle), "TypeScript lacks {needle}");
     }

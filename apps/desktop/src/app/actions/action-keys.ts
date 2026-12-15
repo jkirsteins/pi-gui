@@ -118,6 +118,7 @@ export const NOTIFICATION_PERMISSION_REQUEST_KEY = "notification-permission-requ
 export const NOTIFICATION_SETTINGS_OPEN_KEY = "notification-settings-open";
 export const SETTINGS_MODEL_SCOPE_KEY = "settings-model-scope";
 export const SETTINGS_TERMINAL_SHELL_KEY = "settings-terminal-shell";
+export const SETTINGS_PHONE_ACCESS_KEY = "settings-phone-access";
 export const settingsSkillCommandsKey = (workspaceId: string) =>
   `settings-skill-commands:${workspaceId}`;
 export const settingsDefaultModelKey = (workspaceId: string) =>

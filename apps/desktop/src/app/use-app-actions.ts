@@ -106,6 +106,31 @@ export function useAppActions(params: UseAppActionsParams) {
     [api, runStateAction, focusComposer],
   );
 
+  const answerCard = useCallback(
+    (card: ThreadCard, answer: { readonly option?: string; readonly text?: string }) => {
+      if (!api) {
+        return;
+      }
+      const { workspaceId: ownerWorkspaceId, sessionId: ownerSessionId } = card.owner;
+      void runStateAction({
+        key: hostUiResponseKey(ownerWorkspaceId, ownerSessionId, card.dialog.requestId),
+        label: "Answering...",
+        run: () =>
+          api.answerQuestionCard(ownerWorkspaceId, ownerSessionId, {
+            requestId: card.dialog.requestId,
+            ...answer,
+          }),
+      })
+        .then((outcome) => {
+          if (outcome.kind === "succeeded") {
+            focusComposer();
+          }
+        })
+        .catch(logUnexpectedActionError);
+    },
+    [api, runStateAction, focusComposer],
+  );
+
   const createScheduledTaskWithPi = useCallback(() => {
     if (!api) {
       return;
@@ -184,6 +209,7 @@ export function useAppActions(params: UseAppActionsParams) {
     setSessionModel,
     setSessionThinking,
     respondToDialog,
+    answerCard,
     createScheduledTaskWithPi,
     submitScheduledTask,
     closeScheduledEditor,

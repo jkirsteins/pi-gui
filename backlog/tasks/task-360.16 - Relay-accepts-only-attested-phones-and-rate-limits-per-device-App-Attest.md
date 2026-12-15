@@ -4,6 +4,7 @@ title: Relay accepts only attested phones and rate-limits per device (App Attest
 status: To Do
 assignee: []
 created_date: '2026-12-14T12:41:08Z'
+updated_date: '2026-12-14T16:48:16Z'
 labels:
   - remote
   - relay
@@ -46,3 +47,9 @@ Related tasks: TASK-360.3, TASK-360.6, TASK-360.8, TASK-360.13, TASK-360.14
 - [ ] #5 Simulator, tests and demo mode use a bypass that only a relay configured for development accepts, and the production relay refuses it
 - [ ] #6 The self-hosting docs explain the App Attest setting, and tests in the Workers runtime cover every criterion above with recorded attestation fixtures
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decided by the user on 2026-12-14: agents deploy the relay through the Cloudflare MCP tools, uploading the bundle built by wrangler with no login. They never ask the user for `wrangler login`. `pnpm relay:deploy` (wrangler) is the documented one-command deploy for self-hosters only, and its check is a dry run.
+<!-- SECTION:NOTES:END -->

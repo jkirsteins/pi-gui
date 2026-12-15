@@ -1,10 +1,10 @@
 ---
 id: TASK-360.4
 title: Desktop remote bridge keeps pi-gui connected to the relay
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:25Z'
-updated_date: '2026-12-14T11:32:41Z'
+updated_date: '2026-12-15T09:51:32Z'
 labels:
   - remote
   - desktop
@@ -42,4 +42,12 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 
 <!-- SECTION:NOTES:BEGIN -->
 From TASK-360.2 review (PR #136): in the protocol crate, a responder `Accepted` result does not prove the phone is live, because a recorded reconnect first message can be replayed to a fresh responder. Show a phone as connected only after its first transport frame decrypts. See crates/pi-remote-protocol/README.md.
+
+OpenSpec change: desktop-remote-bridge
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #148: https://github.com/jkirsteins/pi-gui/pull/148
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -130,6 +130,14 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.appendThreadNote(sessionRef, note);
   }
 
+  /** Thread messages kept out of sight until the thread's next run. */
+  holdThreadMessagesForNextRun(
+    sessionRef: SessionRef,
+    messages: readonly SessionQueuedMessage[],
+  ): Promise<void> {
+    return this.supervisor.holdThreadMessagesForNextRun(sessionRef, messages);
+  }
+
   setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
     return this.supervisor.setSessionModel(sessionRef, selection);
   }

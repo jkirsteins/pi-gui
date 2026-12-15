@@ -88,7 +88,9 @@ import {
   type NotificationPreferences,
   type OrchestrationChildThread,
   type QueuedComposerMessage,
+  type PhoneAccessStatus,
   type RemoveWorktreeInput,
+  DEFAULT_REMOTE_RELAY_URL,
   type SendChildThreadFollowUpInput,
   type SetChildSupervisionLoopInput,
   type SelectedTranscriptRecord,
@@ -431,6 +433,9 @@ export class DesktopAppStore {
   private readonly sharedMcp: DesktopAppStoreOptions["sharedMcp"];
   /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
   private readonly bundledMcpServerSwitches = new Map<string, boolean>();
+  private phoneAccessEnabled = false;
+  private remoteRelayUrl: string | undefined;
+  private phoneAccessStatus: PhoneAccessStatus = "off";
   private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
   private readonly holdStartupRefresh: DesktopAppStoreOptions["holdStartupRefresh"];
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
@@ -538,6 +543,7 @@ export class DesktopAppStore {
             // A pausing or paused tree keeps its queue, saved, for Resume.
             if (!this.threadPauses.isPaused(sessionRef)) this.moveQueuedMessagesToDraft(sessionRef);
             if (this.sessionFromState(sessionRef)?.status === "running") {
+              this.interruptedRuns.add(sessionKey(sessionRef));
               this.markSessionInterrupted(sessionRef);
             }
           }
@@ -679,6 +685,12 @@ export class DesktopAppStore {
         pendingQuestion(
           this.sessionState.extensionUiBySession.get(sessionKey(sessionRef))?.pendingDialogs,
         ) !== undefined,
+      pendingDialog: (sessionRef, requestId) =>
+        this.sessionState.extensionUiBySession
+          .get(sessionKey(sessionRef))
+          ?.pendingDialogs.find((dialog) => dialog.requestId === requestId),
+      respondToHostUiRequest: (sessionRef, response) =>
+        this.respondToHostUiRequest(sessionRef, response),
       mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
       runtimeAcceptsCommands: (sessionRef) => this.runtimeRouter.acceptsCommands(sessionRef),
       closePendingQuestions: (sessionRef) =>
@@ -700,6 +712,7 @@ export class DesktopAppStore {
         return ready;
       },
       releaseTurn: (sessionRef) => this.turnGate.release(sessionKey(sessionRef)),
+      consumeInterruptedRun: (sessionRef) => this.interruptedRuns.delete(sessionKey(sessionRef)),
       noteQueuedTurn: (messageId, starter) => this.turnGate.noteQueued(messageId, starter),
       describeSession: (sessionRef) => {
         const workspaceEntry = this.state.workspaces.find(
@@ -990,8 +1003,21 @@ export class DesktopAppStore {
           ...(appFlags ? { appFlags } : {}),
         });
       },
-      deliver: (ref, text) =>
-        this.conversationOwner.deliverBackgroundInstruction(ref, text, { alwaysQueue: true }),
+      deliver: (ref, text, sender) =>
+        this.conversationOwner.deliverBackgroundInstruction(ref, text, {
+          alwaysQueue: true,
+          threadMessage: {
+            id: randomUUID(),
+            kind: "message",
+            appSender: sender.appSender,
+            ...(sender.thread
+              ? {
+                  senderWorkspaceId: sender.thread.workspaceId,
+                  senderSessionId: sender.thread.sessionId,
+                }
+              : {}),
+          },
+        }),
     });
 
     this.threadPauses = new ThreadPauseOwner(
@@ -1693,6 +1719,13 @@ export class DesktopAppStore {
     return this.conversationOwner.runExtensionCommand(sessionRef, command);
   }
 
+  async answerQuestionCard(
+    sessionRef: SessionRef,
+    answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.answerQuestionCard(sessionRef, answer);
+  }
+
   /** Shows why a card button did nothing, as the same toast an extension's notify uses. */
   reportExtensionActionFailure(sessionRef: SessionRef, error: unknown): DesktopAppState {
     const message = error instanceof Error ? error.message : String(error);
@@ -1844,7 +1877,7 @@ export class DesktopAppStore {
 
   async sendMessageToThreadToolResult(
     parentRef: SessionRef,
-    input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
+    input: { readonly threadId: string; readonly message: string },
   ) {
     await this.initialize();
     return this.orchestrationOwner.sendMessageToThreadToolResult(parentRef, input);
@@ -2383,6 +2416,50 @@ export class DesktopAppStore {
     };
     this.schedulePersistUiState();
     return this.emit();
+  }
+
+  /** Phone access runs only while its switch can be saved. */
+  private phoneAccessEffective(): boolean {
+    return this.phoneAccessEnabled && this.uiStatePersistence.ready;
+  }
+
+  /** What the remote bridge owner follows. */
+  phoneAccessSettings(): { readonly enabled: boolean; readonly relayUrl: string } {
+    return {
+      enabled: this.phoneAccessEffective(),
+      relayUrl: this.remoteRelayUrl ?? DEFAULT_REMOTE_RELAY_URL,
+    };
+  }
+
+  /** Turns phone access on or off and saves the switch before the bridge follows it. */
+  async setPhoneAccessEnabled(enabled: boolean): Promise<DesktopAppState> {
+    await this.initialize();
+    const ready = this.uiStatePersistence.ready;
+    if (process.platform !== "darwin" || (ready && this.phoneAccessEffective() === enabled)) {
+      return copyStateSharingChildren(this.state);
+    }
+    if (!ready) {
+      return this.withError("Phone access cannot change while saved settings cannot be written.");
+    }
+    const previous = this.phoneAccessEnabled;
+    this.phoneAccessEnabled = enabled;
+    try {
+      await this.uiStatePersistence.flushNow({ uiStateOnly: true });
+    } catch (error) {
+      this.phoneAccessEnabled = previous;
+      return this.withError(error);
+    }
+    this.phoneAccessStatus = enabled ? "connecting" : "off";
+    this.state = { ...this.state, lastError: undefined, revision: this.state.revision + 1 };
+    return this.emit();
+  }
+
+  /** The remote bridge owner reports how the bridge is doing. */
+  setPhoneAccessStatus(status: PhoneAccessStatus): void {
+    if (this.phoneAccessStatus === status) return;
+    this.phoneAccessStatus = status;
+    this.state = { ...this.state, revision: this.state.revision + 1 };
+    this.emit();
   }
 
   async setThemeMode(themeMode: ThemeMode): Promise<DesktopAppState> {
@@ -3477,6 +3554,9 @@ export class DesktopAppStore {
     for (const name of persisted.disabledBuiltinExtensions ?? []) {
       this.disabledBuiltinExtensions.add(name);
     }
+    this.phoneAccessEnabled = persisted.phoneAccessEnabled ?? false;
+    this.remoteRelayUrl = persisted.remoteRelayUrl;
+    this.phoneAccessStatus = this.phoneAccessEnabled ? "connecting" : "off";
     this.bundledMcpServerSwitches.clear();
     for (const [name, enabled] of Object.entries(persisted.bundledMcpServerSwitches ?? {})) {
       this.bundledMcpServerSwitches.set(name, enabled);
@@ -3981,6 +4061,11 @@ export class DesktopAppStore {
             cutOffQuestionsNotice(picked),
             {
               alwaysQueue: true,
+              threadMessage: {
+                id: randomUUID(),
+                kind: "message",
+                appSender: { kind: "pi-gui" },
+              },
               stillWanted: () =>
                 cutOffQuestions(
                   this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
@@ -4004,6 +4089,9 @@ export class DesktopAppStore {
       await this.catalogStore.sessions.upsertSession({ ...entry, status: "idle" });
     }
   }
+
+  /** Threads whose run a lost process cut off; the send that started it must not hand its text back. */
+  private readonly interruptedRuns = new Set<string>();
 
   /** Threads of a lost process: their next use reloads the transcript the new process wrote. */
   private readonly transcriptsToReload = new Set<string>();
@@ -4046,6 +4134,7 @@ export class DesktopAppStore {
       this.updateSessionConfig(sessionRef, snapshot.config);
       this.updateLastRunOutcome(snapshot);
       this.updateQueuedComposerMessages(sessionRef, snapshot.queuedMessages);
+      this.updateHeldThreadMessages(sessionRef, snapshot.heldThreadMessages);
       await this.handSavedQueueToDriver(sessionRef);
     }
     await this.ensureSessionSubscribed(sessionRef);
@@ -4891,6 +4980,7 @@ export class DesktopAppStore {
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
           this.updateQueuedComposerMessages(event.sessionRef, event.snapshot.queuedMessages);
+          this.updateHeldThreadMessages(event.sessionRef, event.snapshot.heldThreadMessages);
           await this.refreshSessionCommands(event.sessionRef);
           break;
         case "sessionUpdated":
@@ -4901,6 +4991,7 @@ export class DesktopAppStore {
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
           this.updateQueuedComposerMessages(event.sessionRef, event.snapshot.queuedMessages);
+          this.updateHeldThreadMessages(event.sessionRef, event.snapshot.heldThreadMessages);
           if (event.snapshot.status !== "running") {
             this.refreshSessionCommandsCoalesced(event.sessionRef);
           }
@@ -4923,6 +5014,7 @@ export class DesktopAppStore {
           this.sessionState.sessionCommandsBySession.delete(key);
           this.sessionState.sessionUsageBySession.delete(key);
           this.sessionState.queuedComposerMessagesBySession.delete(key);
+          this.sessionState.heldThreadMessagesBySession.delete(key);
           this.sessionState.queuedComposerEditsBySession.delete(key);
           this.clearPendingAutoTitle(event.sessionRef);
           this.pendingRuntimeCommandsBySession.delete(key);
@@ -5536,6 +5628,8 @@ export class DesktopAppStore {
       collapsedWorkspaceIds:
         this.state.collapsedWorkspaceIds.length > 0 ? this.state.collapsedWorkspaceIds : undefined,
       enableTransparency: this.state.enableTransparency,
+      phoneAccessEnabled: this.phoneAccessEnabled || undefined,
+      remoteRelayUrl: this.remoteRelayUrl,
     };
   }
 
@@ -5645,7 +5739,11 @@ export class DesktopAppStore {
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
     this.turnGate.update();
     this.state = this.withThreadPause(
-      this.withTurnWait(this.withRuntimeStatus({ ...this.state, revision: this.publishRevision })),
+      this.withTurnWait(
+        this.withPhoneAccess(
+          this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+        ),
+      ),
     );
     // Same reasoning as projectStateForView: listeners only read the snapshot or
     // send it over IPC, so it does not need a defensive deep copy.
@@ -5751,6 +5849,8 @@ export class DesktopAppStore {
       const ref = this.turnRefs.get(key);
       return ref ? this.sessionFromState(ref) : undefined;
     };
+    let parentsSource: readonly unknown[] | undefined;
+    let parents = new Map<string, string>();
     const hasDialog = (key: string) =>
       (this.sessionState.extensionUiBySession.get(key)?.pendingDialogs.length ?? 0) > 0;
     return {
@@ -5772,6 +5872,46 @@ export class DesktopAppStore {
       isPaused: (key) => {
         const ref = this.turnRefs.get(key);
         return ref ? this.threadPauses.isPaused(ref) : false;
+      },
+      taskOf: (key) => {
+        const children = this.state.orchestrationChildren;
+        if (children !== parentsSource) {
+          parentsSource = children;
+          parents = new Map(
+            children.map((child) => [
+              sessionKey({ workspaceId: child.childWorkspaceId, sessionId: child.childSessionId }),
+              sessionKey({
+                workspaceId: child.parentWorkspaceId,
+                sessionId: child.parentSessionId,
+              }),
+            ]),
+          );
+        }
+        const seen = new Set<string>([key]);
+        let top = key;
+        for (let parent = parents.get(top); parent !== undefined && !seen.has(parent);) {
+          seen.add(parent);
+          top = parent;
+          parent = parents.get(top);
+        }
+        return top;
+      },
+      queuedKeys: () =>
+        [...this.sessionState.queuedComposerMessagesBySession]
+          .filter(([, queue]) => queue.length > 0)
+          .map(([key]) => key),
+      now: () => performance.now(),
+    };
+  }
+
+  /** Phone access shows only on macOS, where the remote bridge runs. */
+  private withPhoneAccess(input: DesktopAppState): DesktopAppState {
+    if (process.platform !== "darwin") return input;
+    return {
+      ...input,
+      phoneAccess: {
+        enabled: this.phoneAccessEffective(),
+        status: this.phoneAccessEffective() ? this.phoneAccessStatus : "off",
       },
     };
   }
@@ -5912,27 +6052,48 @@ export class DesktopAppStore {
    * each separated by a blank line, their attachments join the composer's, and the queue empties.
    */
   private moveQueuedMessagesToDraft(sessionRef: SessionRef): void {
-    const queued = this.getQueuedComposerMessages(sessionRef);
-    if (queued.length === 0) return;
+    const all = this.getQueuedComposerMessages(sessionRef);
     const key = sessionKey(sessionRef);
-    const draft = [
-      this.sessionState.composerDraftsBySession.get(key) ?? "",
-      ...queued.map((m) => m.text),
-    ]
-      .filter((part) => part.trim())
-      .join("\n\n");
-    this.setComposerDraftForSession(sessionRef, draft, "queued-message-edit");
-    const attachments = queued.flatMap((message) => message.attachments);
-    if (attachments.length > 0) {
-      const next = [
-        ...(this.sessionState.composerAttachmentsBySession.get(key) ?? []),
-        ...attachments,
-      ];
-      this.sessionState.composerAttachmentsBySession.set(key, next);
-      // Saved like any composer attachment, so they survive a relaunch.
-      this.persistComposerAttachments(key, next).catch((error: unknown) =>
-        console.warn("[app-store] saving the moved queued attachments failed", error),
-      );
+    const held = this.sessionState.heldThreadMessagesBySession.get(key) ?? [];
+    if (all.length === 0 && held.length === 0) return;
+    // A thread message is not the user's: it never goes into the composer. It is held out of
+    // sight and goes to the model with the thread's next run. Messages the driver already held
+    // come first; each id is kept once.
+    const seen = new Set<string>();
+    const threadMessages = [
+      ...held,
+      ...toSessionQueuedMessages(all.filter((message) => message.threadMessage)),
+    ].filter((message) => {
+      const id = message.threadMessage?.id;
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    if (threadMessages.length > 0) {
+      this.runtimeRouter.holdThreadMessages(sessionRef, threadMessages);
+    }
+    this.sessionState.heldThreadMessagesBySession.delete(key);
+    const queued = all.filter((message) => !message.threadMessage);
+    if (queued.length > 0) {
+      const draft = [
+        this.sessionState.composerDraftsBySession.get(key) ?? "",
+        ...queued.map((m) => m.text),
+      ]
+        .filter((part) => part.trim())
+        .join("\n\n");
+      this.setComposerDraftForSession(sessionRef, draft, "queued-message-edit");
+      const attachments = queued.flatMap((message) => message.attachments);
+      if (attachments.length > 0) {
+        const next = [
+          ...(this.sessionState.composerAttachmentsBySession.get(key) ?? []),
+          ...attachments,
+        ];
+        this.sessionState.composerAttachmentsBySession.set(key, next);
+        // Saved like any composer attachment, so they survive a relaunch.
+        this.persistComposerAttachments(key, next).catch((error: unknown) =>
+          console.warn("[app-store] saving the moved queued attachments failed", error),
+        );
+      }
     }
     this.sessionState.queuedComposerMessagesBySession.delete(key);
     this.sessionState.queuedComposerEditsBySession.delete(key);
@@ -6384,7 +6545,7 @@ export class DesktopAppStore {
     return (
       this.sessionState.queuedComposerMessagesBySession
         .get(sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }))
-        ?.filter((message) => message.mode === "followUp")
+        ?.filter((message) => message.mode === "followUp" && !message.threadMessage)
         .map((message) => ({
           ...message,
           attachments: cloneComposerAttachments(message.attachments),
@@ -6475,6 +6636,18 @@ export class DesktopAppStore {
     const editState = this.sessionState.queuedComposerEditsBySession.get(key);
     if (editState && !next.some((message) => message.id === editState.messageId)) {
       this.sessionState.queuedComposerEditsBySession.delete(key);
+    }
+  }
+
+  private updateHeldThreadMessages(
+    sessionRef: SessionRef,
+    held: readonly SessionQueuedMessage[] | undefined,
+  ): void {
+    const key = sessionKey(sessionRef);
+    if (held && held.length > 0) {
+      this.sessionState.heldThreadMessagesBySession.set(key, [...held]);
+    } else {
+      this.sessionState.heldThreadMessagesBySession.delete(key);
     }
   }
 

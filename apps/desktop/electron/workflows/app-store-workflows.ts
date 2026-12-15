@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { HostUiResponse, SessionRef } from "@pi-gui/session-driver";
+import type { AppSender, HostUiResponse, SessionRef } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
 import { splitQuestionTitle } from "../../contracts/question-dialogs";
 import { isWorkflowQuestion } from "../../contracts/workflow-cards";
@@ -19,6 +19,12 @@ import { fetchBase, readProjectBase } from "../platform/files/base-branch-sync";
 import { nextStarts, subtaskResult } from "./workflow-scheduler";
 
 const run = promisify(execFile);
+
+export interface WorkflowSender {
+  readonly appSender: AppSender;
+  /** The thread behind the message, when one exists. */
+  readonly thread?: SessionRef;
+}
 
 export interface WorkflowOwnerHost {
   workflows(): readonly WorkflowRecord[];
@@ -42,7 +48,7 @@ export interface WorkflowOwnerHost {
     workflowSessionId: string;
   }): Promise<{ ref: SessionRef; path: string }>;
   /** Puts a message on the thread's queue and resolves once it is queued; an idle thread starts it. Never waits for a run. */
-  deliver(ref: SessionRef, text: string): Promise<unknown>;
+  deliver(ref: SessionRef, text: string, sender: WorkflowSender): Promise<unknown>;
   /** Publishes the board state again, without saving. */
   publishWorkflows(): void;
   /** A thread's open cards, oldest first. */
@@ -68,8 +74,8 @@ export function questionNotice(
 ): string {
   const { heading, context } = splitQuestionTitle(dialog.title);
   return [
-    `Subtask ${node.taskId} (${node.title}) of the epic workflow for ${workflow.parentTask} asks a question with ask_user. Its lead waits for the answer.`,
     `Question: ${heading}`,
+    `Subtask ${node.taskId} (${node.title}) of the epic workflow for ${workflow.parentTask} asks this with ask_user. Its lead waits for the answer.`,
     ...(context ? ["Context:", context] : []),
     `Options: ${dialog.options.join(" | ")}`,
     `Question id: ${dialog.requestId}`,
@@ -146,8 +152,8 @@ export function createWorkflowOwner(
 
   let sends: Promise<void> = Promise.resolve();
   /** Every message to a workflow thread goes one at a time. */
-  function send(ref: SessionRef, text: string): Promise<void> {
-    const next = sends.then(() => host.deliver(ref, text).then(() => undefined));
+  function send(ref: SessionRef, text: string, sender: WorkflowSender): Promise<void> {
+    const next = sends.then(() => host.deliver(ref, text, sender).then(() => undefined));
     sends = next.catch(() => undefined);
     return next;
   }
@@ -182,7 +188,14 @@ export function createWorkflowOwner(
           if (relayed.has(dialog.requestId)) continue;
           relayed.add(dialog.requestId);
           try {
-            await send(threadOf(workflow), questionNotice(workflow, node, dialog));
+            await send(threadOf(workflow), questionNotice(workflow, node, dialog), {
+              appSender: {
+                kind: "workflow",
+                parentTask: workflow.parentTask,
+                subtask: node.taskId,
+              },
+              thread: lead,
+            });
           } catch (error) {
             relayed.delete(dialog.requestId);
             console.error("[workflows] could not relay a lead's question", error);
@@ -250,7 +263,11 @@ export function createWorkflowOwner(
     const node = workflow?.nodes.find((entry) => entry.taskId === taskId);
     if (!workflow || !node) return;
     try {
-      await send(threadOf(workflow), endingNotice(workflow, node, ending));
+      const lead = leadRef(node);
+      await send(threadOf(workflow), endingNotice(workflow, node, ending), {
+        appSender: { kind: "workflow", parentTask: workflow.parentTask, subtask: node.taskId },
+        ...(lead ? { thread: lead } : {}),
+      });
     } catch (error) {
       console.error("[workflows] could not tell the workflow thread", error);
     }
@@ -337,7 +354,10 @@ export function createWorkflowOwner(
         host.publishWorkflows();
         try {
           try {
-            await host.deliver(lead.ref, briefText(workflow, node));
+            await host.deliver(lead.ref, briefText(workflow, node), {
+              appSender: { kind: "workflow", parentTask: workflow.parentTask },
+              thread: threadOf(workflow),
+            });
           } catch (error) {
             const reason = `The lead thread started but could not get its task: ${error instanceof Error ? error.message : String(error)}`;
             await patch(id, node.taskId, { ...link, status: "failed", error: reason });

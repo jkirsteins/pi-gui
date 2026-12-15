@@ -168,7 +168,6 @@ interface OrchestrationOwnerHost {
     text: string,
     options: {
       readonly rollbackOnError: true;
-      readonly deliverAs?: "steer" | "followUp";
       readonly threadMessage?: ThreadMessageDetails;
       readonly onHeld?: () => void;
     },
@@ -222,7 +221,7 @@ export interface OrchestrationOwner {
   ): Promise<AgentToolResult<ReadThreadToolDetails>>;
   sendMessageToThreadToolResult(
     parentRef: SessionRef,
-    input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
+    input: { readonly threadId: string; readonly message: string },
   ): Promise<AgentToolResult<SendMessageToThreadToolDetails>>;
   stopChildThreadToolResult(
     parentRef: SessionRef,
@@ -977,7 +976,7 @@ async function readThreadToolResult(
 async function sendMessageToThreadToolResult(
   store: OrchestrationOwnerHost,
   parentRef: SessionRef,
-  input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
+  input: { readonly threadId: string; readonly message: string },
 ): Promise<AgentToolResult<SendMessageToThreadToolDetails>> {
   const target = resolveThreadTarget(store, parentRef, input.threadId);
   if (typeof target === "string") {
@@ -1031,14 +1030,10 @@ async function sendMessageToThreadToolResult(
     },
     input.message,
   );
-  // An urgent message steers a running recipient: pi hands it over once the current tool
-  // calls finish, before the next model call. For an idle recipient it makes no difference.
-  const deliverAs = input.urgent ? "steer" : "followUp";
   // The receiver may be mid-edit by the user, so its composer is left alone.
   const deliver = (onHeld: () => void) =>
     store.deliverBackgroundInstruction(target.sessionRef, delivered, {
       rollbackOnError: true,
-      deliverAs,
       threadMessage,
       onHeld,
     });

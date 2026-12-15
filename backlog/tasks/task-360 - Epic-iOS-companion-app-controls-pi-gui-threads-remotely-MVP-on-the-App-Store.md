@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:16Z'
-updated_date: '2026-12-14T12:37:46Z'
+updated_date: '2026-12-14T16:48:06Z'
 labels:
   - ios
   - remote
@@ -71,4 +71,6 @@ Scope change by the user, 2026-12-13: no CI work in this epic (every check runs 
 Decided by the user on 2026-12-14: the iOS app's bundle id is `me.kirsteins.pi` (team FN5YR78T7X). TASK-360.1 registers this App ID with Push. Never register temporary App IDs.
 
 Decided by the user on 2026-12-14: a desktop pairs with exactly one phone. A room holds at most one desktop and one phone, and pairing a new phone replaces and revokes the old one. Several phones per desktop is out of scope for the MVP.
+
+Decided by the user on 2026-12-14: agents deploy the relay through the Cloudflare MCP tools, uploading the bundle built by wrangler with no login. They never ask the user for `wrangler login`. `pnpm relay:deploy` (wrangler) is the documented one-command deploy for self-hosters only, and its check is a dry run.
 <!-- SECTION:NOTES:END -->

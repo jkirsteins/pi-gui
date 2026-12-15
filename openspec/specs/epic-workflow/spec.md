@@ -14,7 +14,7 @@ pi-gui SHALL offer threads the tool `propose_epic_plan` (parent task, concurrenc
 
 - **WHEN** in the desktop app a project with OpenSpec and a backlog has the parent task TASK-1 with subtasks TASK-1.1 (status Done), TASK-1.2 and TASK-1.3, and a scripted model in a Local thread calls `propose_epic_plan` with the edge "TASK-1.3 waits on TASK-1.2" and concurrency 2
 - **THEN** a card titled "Run TASK-1 as a workflow?" shows exactly two table rows: one for TASK-1.2 with "-" in that row's last cell, and one for TASK-1.3 with "TASK-1.2" in that row's last cell; it also shows TASK-1.1 as done, and "Concurrency: 2"
-- **AND** after the user confirms, that thread's sidebar row contains a `.session-row__workflow` badge reading "Workflow", no other row contains one, and the thread view shows the board with the heading "Workflow: TASK-1"
+- **AND** after the user confirms, that thread's sidebar row contains a `.session-row__workflow` badge reading "Workflow", no other row contains one, and after the user opens the side panel's Workflow tab it shows the board with the heading "Workflow: TASK-1"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "the plan card makes the thread a workflow thread"`
 
 #### Scenario: Plans that are refused or declined store nothing
@@ -102,7 +102,7 @@ When `propose_epic_plan` runs in a thread whose workspace is a worktree of a pro
 #### Scenario: A task worktree thread runs its project's epic as a workflow
 
 - **WHEN** in the project from "The plan card makes the thread a workflow thread", the primary checkout has an uncommitted change that renames TASK-1.2 to "Second in the primary checkout", the user starts a Worktree thread with the prompt "Run TASK-1 as a workflow", the scripted model calls `propose_epic_plan` with the plan from that scenario, and the user confirms the card
-- **THEN** the new worktree's backlog still names TASK-1.2 "Second", and the card "Run TASK-1 as a workflow?" shows two table rows and lists "TASK-1.2: Second in the primary checkout" and "TASK-1.3: Third"; after the confirm the thread view shows the heading "Workflow: TASK-1"
+- **THEN** the new worktree's backlog still names TASK-1.2 "Second", and the card "Run TASK-1 as a workflow?" shows two table rows and lists "TASK-1.2: Second in the primary checkout" and "TASK-1.3: Third"; after the confirm and after the user opens the side panel's Workflow tab, it shows the heading "Workflow: TASK-1"
 - **AND** the app state holds exactly one workflow, and its thread is the Worktree thread
 - **AND** TASK-1.2's lead runs in a new worktree whose root workspace is the project's primary checkout, whose folder sits in the same parent folder as the calling thread's worktree, and whose `HEAD` equals the newest commit on the origin's base branch
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a task worktree thread runs its project's epic as a workflow"`
@@ -195,16 +195,18 @@ When the runner saves a subtask as failed, or as merged because its lead ended w
 - **WHEN** a workflow with concurrency 3 has: TASK-1.2 saved running, whose lead's task state is at done with outcome closed and reason "fixed elsewhere"; TASK-1.3 saved running with no lead, as after a restart during its start; TASK-1.4 waiting, whose lead start throws "no worktree"; TASK-1.5 waiting, whose lead starts but whose first message fails with "session closed"; and TASK-1.6 waiting on TASK-1.2; the fake workflow thread takes each message 20 ms after it is sent; and the runner runs once, then once more, then a new runner over the saved records runs once
 - **THEN** after the first run TASK-1.2, TASK-1.3, TASK-1.4 and TASK-1.5 are saved failed, TASK-1.5 keeps its lead, and TASK-1.6 has no lead
 - **AND** after all three runs the workflow thread got exactly four messages, and none was sent before the one before it was taken; the one about TASK-1.2 contains "without a merge", "closed", "fixed elsewhere", "TASK-1.6", "ask_user" and "update_epic_plan"; the one about TASK-1.3 contains "pi-gui stopped while starting this lead"; the one about TASK-1.4 contains "no worktree"; the one about TASK-1.5 contains "could not start" and "session closed"
+- **AND** each of the four was sent with the app sender epic workflow "TASK-1" and its own subtask; the ones about TASK-1.2 and TASK-1.5 name that subtask's lead thread as the thread behind them, and the ones about TASK-1.3 and TASK-1.4 name no thread
+- **AND** the first message to TASK-1.5's lead was sent with the app sender epic workflow "TASK-1" and no subtask, and names the workflow thread as the thread behind it
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "a failed subtask wakes the workflow thread once"`
 
 ### Requirement: The runner does not wait for a lead's first run
 
-The runner SHALL put each message to a lead or the workflow thread on that thread's queue, also when it is idle, and wait only until it is queued, never for a run; an idle thread starts it. The lead SHALL be saved on the subtask only after its first message is queued. If that fails, the subtask SHALL be saved failed with its lead and the workflow thread told. A subtask cut off by a restart before its lead was saved SHALL fail as a cut-off start, with no second lead.
+The runner SHALL put each message to a lead or the workflow thread on that thread's queue as a thread message, also when it is idle, and wait only until it is queued, never for a run; an idle thread starts it. The lead SHALL be saved on the subtask only after its first message is queued. If that fails, the subtask SHALL be saved failed with its lead and the workflow thread told. A subtask cut off by a restart before its lead was saved SHALL fail as a cut-off start, with no second lead.
 
 #### Scenario: A workflow message is queued, also on an idle thread
 
-- **WHEN** the conversation owner delivers a message with `alwaysQueue` to an idle fake thread whose `sendUserMessage` never resolves; and once more to an idle fake thread whose `replaceQueuedMessages` fails with "session closed"
-- **THEN** the first delivery resolves, `replaceQueuedMessages` got a list whose last entry has that text and mode followUp, and `sendUserMessage` was never called
+- **WHEN** the conversation owner delivers a message with `alwaysQueue` and thread-message details D to an idle fake thread whose `sendUserMessage` never resolves; and once more to an idle fake thread whose `replaceQueuedMessages` fails with "session closed"
+- **THEN** the first delivery resolves, `replaceQueuedMessages` got a list whose last entry has that text, mode steer and the thread-message details D, and `sendUserMessage` was never called
 - **AND** the second delivery rejects with an error that contains "session closed"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-delivery.spec.ts -g "a workflow message is queued, also on an idle thread"`
 
@@ -235,13 +237,14 @@ pi-gui SHALL offer the tool `update_epic_plan`. Its description SHALL say to ask
 
 ### Requirement: A lead's question goes to the workflow thread
 
-When the lead of a workflow subtask calls `ask_user`, pi-gui SHALL NOT show the question to the user. It SHALL send the workflow thread one message per question, with the subtask's ID and title, the question, its context, its options and a question id. The workflow agent's answer SHALL become the result of the lead's `ask_user` call, and SHALL be shown in the workflow thread with the subtask, the question, the answer, who decided and a one-line reason.
+When the lead of a workflow subtask calls `ask_user`, pi-gui SHALL NOT show the question to the user. It SHALL send the workflow thread one message per question that starts with the question and holds the subtask's ID and title, the context, the options and a question id. The workflow agent's answer SHALL become the result of the lead's `ask_user` call, and SHALL be shown in the workflow thread with the subtask, the question, the answer, who decided and a one-line reason.
 
 #### Scenario: A lead's question is answered through the workflow thread
 
 - **WHEN** in the desktop app the workflow of TASK-1 runs, the scripted model of TASK-1.2's lead calls `ask_user` with the question "Which database?", the context "Both work." and the options "Postgres" and "SQLite", and the scripted model of the workflow thread, once the test lets it, answers the message it got by calling `answer_subtask_question` with the question id from that message, the answer "Postgres", `decided_by` "workflow" and the reason "The epic names Postgres."
 - **THEN** while the question is open, the TASK-1.2 lead thread, when selected, shows no `[data-question-card]` and no dialog, its sidebar row does not have `data-sidebar-indicator` "waiting", and the board row of TASK-1.2 reads "Running"
-- **AND** the workflow thread's transcript has a user message that contains "TASK-1.2", "Second", "Which database?", "Both work.", "Postgres", "SQLite" and "answer_subtask_question"
+- **AND** the workflow thread's transcript has exactly one `thread-message-row` element for the question, its `message-project-origin` element reads "From epic workflow TASK-1, subtask TASK-1.2", its `thread-message-preview` element reads "Question: Which database?", no `.timeline-item__bubble` element contains "Which database?", the view has no `queued-composer-message` row, and the transcript item's text contains "TASK-1.2", "Second", "Which database?", "Both work.", "Postgres", "SQLite", "Question id:" and "answer_subtask_question"
+- **AND** after the user expands that row and clicks its `thread-message-open` button, the selected thread is TASK-1.2's lead thread
 - **AND** the workflow thread's transcript then shows a `workflow-answer` message that contains "TASK-1.2", "Second", "Which database?", "Postgres", "the workflow agent" and "The epic names Postgres."
 - **AND** the next model request of TASK-1.2's lead holds a tool result that contains `The workflow thread answered "Which database?" with: Postgres` and "counts as the user's answer"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a lead's question is answered through the workflow thread"`
@@ -278,7 +281,7 @@ Every open card of a workflow lead other than an `ask_user` question (confirm, p
 
 - **WHEN** in the desktop app the workflow of TASK-1 runs with no edges and a project extension that makes TASK-1.2's lead open a confirm card "Approve design: A", TASK-1.3's lead open a pick card "Which store?" with the options "Disk" and "Memory", and TASK-1.4's lead open a text prompt "Which region?", and the user selects the workflow thread once all three are open
 - **THEN** the workflow thread shows one `[data-question-card]`, whose `[data-testid="question-card-subtask"]` reads "TASK-1.2 Second" and that contains "Approve design: A", and no dialog
-- **AND** after the user clicks Confirm, it shows only the card labelled "TASK-1.3 Third" with "Which store?"; after the user clicks "Disk", it shows no question card and one dialog "Which region?" labelled "TASK-1.4 Fourth"; after the user types "eu" and submits, the extension's log shows that TASK-1.2's lead got confirmed, TASK-1.3's lead got "Disk" and TASK-1.4's lead got "eu"
+- **AND** after the user ticks "Confirm" and clicks Send, it shows only the card labelled "TASK-1.3 Third" with "Which store?"; after the user ticks "Disk" and clicks Send, it shows no question card and one dialog "Which region?" labelled "TASK-1.4 Fourth"; after the user types "eu" and submits, the extension's log shows that TASK-1.2's lead got confirmed, TASK-1.3's lead got "Disk" and TASK-1.4's lead got "eu"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a lead's cards are answered in the workflow thread"`
 
 ### Requirement: A lead thread asks the user nothing
@@ -443,3 +446,79 @@ An open step with both merged rows and rows that are not merged SHALL fold its m
 - **AND** after the first click, the fold has `aria-expanded="true"`, Step 2's rows are [TASK-1.2, TASK-1.4], and the TASK-1.2 row reads "Done"
 - **AND** after the second click, the fold has `aria-expanded="false"` and Step 2's rows are [TASK-1.4]
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "merged rows fold inside an open step"`
+
+### Requirement: Workflow messages show as rows from the epic workflow
+
+A lead's brief SHALL show in the lead thread as a thread-message row from the epic workflow, with the workflow thread behind it. A lead's question and a subtask-ended notice SHALL show in the workflow thread as a row from the epic workflow and the subtask, with the subtask's lead thread behind it when the subtask has a lead. None of them SHALL show as a user bubble or in the queued message list.
+
+Why: the user never wrote these messages, and must not see or edit them as their own.
+
+#### Scenario: Workflow messages show as rows from the epic workflow
+
+- **WHEN** in the desktop app the workflow of TASK-1 starts TASK-1.2's lead, the user opens that lead thread, and then TASK-1.2's lead ends with outcome closed and the runner runs
+- **THEN** the lead's transcript has exactly one `thread-message-row` element, its `message-project-origin` element reads "From epic workflow TASK-1", its `thread-message-preview` element starts with "Work on backlog task TASK-1.2", and no `.timeline-item__bubble` element contains "Work on backlog task"
+- **AND** after the user expands that row and clicks its `thread-message-open` button, the selected thread is the workflow thread
+- **AND** the workflow thread's transcript then has a `thread-message-row` element whose `message-project-origin` element reads "From epic workflow TASK-1, subtask TASK-1.2" and whose `thread-message-preview` element contains "ended without a merge", no `.timeline-item__bubble` element contains "ended without a merge", and the view has no `queued-composer-message` row
+- **AND** after the user expands that row and clicks its `thread-message-open` button, the selected thread is TASK-1.2's lead thread
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "workflow messages show as rows from the epic workflow"`
+
+### Requirement: A lead started by a thread message leads its task
+
+When a thread in a task worktree has no role yet and starts a run on a `pi-gui.thread-message` custom message, the lifecycle SHALL assign its role from that message, as it does from a typed first message. A thread that is not a child and whose message has no role header SHALL become the task lead.
+
+Why: the brief a new subtask lead gets is now a thread message, not a user message, and pi raises no input event for it.
+
+#### Scenario: A thread started by a thread message becomes the lead
+
+- **WHEN** the lifecycle extension runs in a task worktree that has OpenSpec and no task state, the thread has no saved role, no parent and no user message, and a run starts on a custom message of type `pi-gui.thread-message` with the text "Work on backlog task TASK-9.1: Parser. It is a subtask of TASK-9."
+- **THEN** the system prompt the extension returns for that run contains "# Your role: task lead"
+- **AND** the worktree's task state is at stage "discuss"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-thread-message-lead.test.ts "a thread started by a thread message becomes the lead"`
+
+### Requirement: The board lives in a Workflow tab of the side panel
+
+A workflow thread's main pane SHALL show no board. The side panel SHALL show the full board in a "Workflow" tab: first, not closable, only in workflow threads, not in the "Add tab" chooser. Selecting a workflow thread SHALL NOT open the panel. With no saved layout the first open SHALL select the tab; otherwise the saved selection SHALL win. Board summary items SHALL stay on one line.
+
+#### Scenario: The board shows in the Workflow tab, not above the transcript
+
+- **WHEN** in the desktop app the epic TASK-1 has the subtasks TASK-1.1 (Done), TASK-1.2, TASK-1.3 and TASK-1.4, where TASK-1.4 waits on TASK-1.3, with concurrency 2, and a project extension opens the confirm card "Approve design: A" with the message "Design A is ready." in TASK-1.2's lead only; the user runs TASK-1 as a workflow from the Local thread "Epic workflow" and confirms, and the leads of TASK-1.2 and TASK-1.3 have started and TASK-1.2's card is open; the user selects the "Epic workflow" row; then clicks "Toggle side panel"; then clicks the Review tab, clicks "Toggle side panel" twice and clicks the Workflow tab; then creates the Local thread "Plain thread", clicks "Toggle side panel" and clicks "Add tab"
+- **THEN** after selecting the row, no `workbench` element exists, `.canvas--thread` holds no `workflow-board`, and the height of `.timeline-pane--thread` is at least 90% of the height of `.canvas--thread`
+- **AND** after the toggle, the panel's tabs read "Workflow" and "Review", in this order, the Workflow tab has `aria-selected="true"`, and there is no button named "Close Workflow tab"
+- **AND** after the two toggles, the Review tab has `aria-selected="true"`
+- **AND** the workflow thread's saved layout, read with `getTaskWorkbenchTemplate`, has the selection `workflow` after the first toggle, the selection `changes` after the two toggles, and the selection `workflow` after the click on the Workflow tab
+- **AND** after the click on the Workflow tab, the panel holds the `workflow-board` with the heading "Workflow: TASK-1"; the rows read TASK-1.2 "Needs you", TASK-1.3 "Running" and TASK-1.4 "Waiting on TASK-1.3"; `workflow-designs` contains "A" and "Design A is ready." and a button "Approve 1 design"
+- **AND** every `span` child of `workflow-summary` is less than twice its computed font size high
+- **AND** in "Plain thread", the panel's only tab reads "Review", no `workbench-tab-workflow` exists, and `workbench-chooser` has no button named "Workflow"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "the board shows in the workflow tab, not above the transcript"`
+
+#### Scenario: A saved Workflow tab is kept for workflow threads only and cannot be closed
+
+- **WHEN** `decodeTaskWorkbenchTemplate` gets a saved layout with the tools `changes` and `workflow` and the selection `workflow`; `withWorkflowTab` gets that layout with `workflowThread` true, and then false; `effectiveWorkbenchView` gets the default layout from `initialWorkbenchView` three times: with `workflowThread` true and `hasSavedLayout` false, with `workflowThread` true and `hasSavedLayout` true, and with `workflowThread` false and `hasSavedLayout` false; `reduceWorkbench` gets a `close-tool` action for `workflow` on the decoded layout, and an `activate-tool` action for `workflow` on the default layout
+- **THEN** the decoded layout has the tools [changes, workflow] and the selection `workflow`
+- **AND** with true the tools are [workflow, changes] and the selection is still `workflow`; with false the tools are [changes] and the selection is `changes`
+- **AND** `effectiveWorkbenchView` returns, in order: a hidden layout with the tools [workflow, changes] and the selection `workflow`; a hidden layout with the tools [workflow, changes] and the selection `changes`; and the default layout object itself
+- **AND** the `close-tool` action returns the same layout object
+- **AND** the `activate-tool` action returns a visible layout with the tools [changes, workflow] and the selection `workflow`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workbench-state.spec.ts -g "a saved workflow tab is kept for workflow threads only and cannot be closed"`
+
+### Requirement: A workflow thread's sidebar row shows the epic's progress
+
+A workflow thread's sidebar row SHALL show the subtitle "<merged> of <total> merged", then " - <n> needs you", " - <n> failed", " - <n> running" for each n above zero, counted like the board summary. It SHALL update live, end in an ellipsis instead of wrapping, and give its full text as tooltip and accessible description. No other row SHALL show it.
+
+#### Scenario: Progress counts and subtitle text
+
+- **WHEN** `workflowCounts` and `workflowProgressText` get a workflow with seven subtasks: two merged, one running whose lead has an open confirm card, one running whose lead has no open card, one failed and two waiting; and then a workflow with three waiting subtasks
+- **THEN** the first counts are total 7, merged 2, needs you 1, failed 1 and running 1, and the text is "2 of 7 merged - 1 needs you - 1 failed - 1 running"
+- **AND** the second text is "0 of 3 merged"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-progress.spec.ts -g "progress counts and subtitle text"`
+
+#### Scenario: The sidebar row shows workflow progress and updates live
+
+- **WHEN** the workflow from "The board shows in the Workflow tab, not above the transcript" has started the leads of TASK-1.2 and TASK-1.3, and TASK-1.2's card is open; the user selects the "Epic workflow" row and clicks "Toggle side panel"; then creates and selects the Local thread "Plain thread"; then TASK-1.3's lead state becomes stage done and the runner runs; then the user selects the "Epic workflow" row again
+- **THEN** in the Workflow tab, `workflow-summary` first reads "1 of 4 done", "1 needs you" and "1 running", and contains no "failed"
+- **AND** the sidebar holds exactly one `workflow-progress` element, inside the "Epic workflow" row, and it reads "1 of 4 merged - 1 needs you - 1 running"
+- **AND** its `title` attribute is that text, and the row's `.session-row__select` button has that text as its accessible description
+- **AND** at the default sidebar width its `scrollWidth` is greater than its `clientWidth`, its computed `text-overflow` is "ellipsis", and its height is less than twice its computed font size
+- **AND** after the runner runs, while "Plain thread" is still selected, it reads "2 of 4 merged - 1 needs you - 1 running"
+- **AND** after the user selects the "Epic workflow" row again, the Workflow tab is selected and `workflow-summary` reads "2 of 4 done", "1 needs you" and "1 running", and contains no "failed"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "the sidebar row shows workflow progress and updates live"`

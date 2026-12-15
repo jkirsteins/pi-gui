@@ -6,6 +6,7 @@ import {
   shellDraftMode,
 } from "@pi-gui/session-driver";
 import type {
+  HostUiResponse,
   SessionConfig,
   SessionQueuedMessage,
   SessionRef,
@@ -18,6 +19,7 @@ import type {
   DesktopAppState,
   ExtensionCommandCompatibilityRecord,
   QueuedComposerMessage,
+  SessionExtensionDialogRecord,
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
@@ -76,6 +78,15 @@ interface ConversationOwnerHost {
   runtimeForWorkspace(workspaceId: string): RuntimeSnapshot | undefined;
   initialize(): Promise<void>;
   hasPendingQuestion(sessionRef: SessionRef): boolean;
+  /** An open card of the thread, by request id. */
+  pendingDialog(
+    sessionRef: SessionRef,
+    requestId: string,
+  ): SessionExtensionDialogRecord | undefined;
+  respondToHostUiRequest(
+    sessionRef: SessionRef,
+    response: HostUiResponse,
+  ): Promise<DesktopAppState>;
   /** Why the thread's MCP card keeps its composer from sending, if it does. */
   mcpSendBlock(sessionRef: SessionRef): string | undefined;
   runtimeAcceptsCommands(sessionRef: SessionRef): boolean;
@@ -156,6 +167,8 @@ interface ConversationOwnerHost {
   isThreadPaused(sessionRef: SessionRef): boolean;
   /** A granted start that did not start a turn. */
   releaseTurn(sessionRef: SessionRef): void;
+  /** True once, when the thread's run was cut off by its process being lost. */
+  consumeInterruptedRun(sessionRef: SessionRef): boolean;
   /** Tells the gate who queued a message, for when the driver asks about it. */
   noteQueuedTurn(messageId: string, starter: "user" | "agent" | "schedule"): void;
 }
@@ -195,6 +208,11 @@ export interface ConversationOwner {
     options?: { readonly deliverAs?: "steer" | "followUp" },
   ): Promise<DesktopAppState>;
   composerSubmitNeedsSenderView(sessionRef: SessionRef | undefined, textInput: string): boolean;
+  /** Sends a question card: its ticked option, its typed text, or both. */
+  answerQuestionCard(
+    sessionRef: SessionRef,
+    answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
+  ): Promise<DesktopAppState>;
   /**
    * Runs an extension command for a card button. It is not a user message: nothing is added
    * to the thread or taken from the composer, and the driver refuses anything that is not an
@@ -235,7 +253,6 @@ export interface ConversationOwner {
     text: string,
     options?: {
       readonly rollbackOnError?: boolean;
-      readonly deliverAs?: "steer" | "followUp";
       /** Queue the message even when the thread is idle; it then starts it. */
       readonly alwaysQueue?: boolean;
       /** Set when another thread sent the text; it is then delivered as a thread message. */
@@ -266,6 +283,7 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       steerQueuedComposerMessage(store, sessionRef, messageId),
     submitComposer: (sessionRef, text, options) => submitComposer(store, sessionRef, text, options),
     runExtensionCommand: (sessionRef, command) => runExtensionCommand(store, sessionRef, command),
+    answerQuestionCard: (sessionRef, answer) => answerQuestionCard(store, sessionRef, answer),
     composerSubmitNeedsSenderView: (sessionRef, text) =>
       sessionRef
         ? composerSubmitNeedsSenderView(
@@ -599,9 +617,12 @@ async function submitComposerToSession(
     /** The person's own action that is not a composer submit; it skips the turn gate only. */
     readonly startedBy?: "user";
     readonly onHeld?: () => void;
+    /** Text typed on a question card: it leaves the composer's draft, attachments and edit alone. */
+    readonly cardText?: { readonly closesQuestions: boolean };
   } = {},
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
+  const cardText = options.cardText;
   const key = sessionKey(sessionRef);
   // The user's submit reopens a thread whose process was lost. Only a slash command also waits
   // for the session's commands from the runtime; other text shows in the thread at once.
@@ -614,8 +635,8 @@ async function submitComposerToSession(
   const allowCommands = options.allowCommands ?? true;
   // `!cmd` and `!!cmd` run a shell command. Only the person typing can start one: a message
   // from an agent or a schedule is never run as a command.
-  const shell = parseShellCommand(text);
-  if (shellDraftMode(text) !== undefined) {
+  const shell = cardText ? undefined : parseShellCommand(text);
+  if (!cardText && shellDraftMode(text) !== undefined) {
     if (options.userSubmit !== true) throw new Error(SHELL_FROM_AGENT_ERROR);
     // Nothing to run: nothing is sent and the draft stays.
     if (!shell) return store.emit();
@@ -633,6 +654,7 @@ async function submitComposerToSession(
     }
   }
 
+  store.consumeInterruptedRun(sessionRef);
   const selectedSession = store.sessionFromState(sessionRef);
   // Only the user's own submit brings an archived thread back. The driver refuses the rest too,
   // for an archive that lands after this check.
@@ -661,8 +683,10 @@ async function submitComposerToSession(
       paused = true;
     }
   }
-  const editingState = store.getQueuedComposerEditState(sessionRef);
+  const editingState = cardText ? undefined : store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
+  let sentAsPrompt = false;
+  let draftCleared = false;
   try {
     if (resolvedRuntimeSlashCommand) {
       const learnedCompatibility = store.getLearnedRuntimeCommandCompatibility(
@@ -693,8 +717,12 @@ async function submitComposerToSession(
         userSubmit: options.userSubmit === true,
         hasQuestion: store.hasPendingQuestion(sessionRef),
       });
-      const deliverAs = shell ? "followUp" : delivery.deliverAs;
-      const closesQuestions = shell ? false : delivery.closesQuestions;
+      const deliverAs = cardText ? "steer" : shell ? "followUp" : delivery.deliverAs;
+      const closesQuestions = cardText
+        ? cardText.closesQuestions
+        : shell
+          ? false
+          : delivery.closesQuestions;
       await serializeQueueWrite(store, sessionRef, async () => {
         const nextMessage = buildQueuedComposerMessage({
           existing: editingState
@@ -705,6 +733,7 @@ async function submitComposerToSession(
           text,
           attachments: shell ? [] : attachments,
           mode: deliverAs,
+          ...(cardText ? { literal: true } : {}),
         });
         const nextQueuedMessages = editingState
           ? replaceQueuedComposerMessage(
@@ -712,11 +741,17 @@ async function submitComposerToSession(
               editingState.messageId,
               nextMessage,
             )
-          : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
+          : cardText
+            ? // Card text goes first: pi hands steers to the model one at a time, in queue order.
+              [nextMessage, ...store.getQueuedComposerMessages(sessionRef)]
+            : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
 
-        store.conversationState.composerDraftsBySession.delete(key);
-        if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
-        store.setQueuedComposerEditState(sessionRef, undefined);
+        if (!cardText) {
+          store.conversationState.composerDraftsBySession.delete(key);
+          draftCleared = true;
+          if (!shell) store.conversationState.composerAttachmentsBySession.delete(key);
+          store.setQueuedComposerEditState(sessionRef, undefined);
+        }
         const nextSessionQueuedMessages = toSessionQueuedMessages(nextQueuedMessages);
         optimisticSteerMessage =
           deliverAs === "steer"
@@ -747,7 +782,7 @@ async function submitComposerToSession(
           console.error("[main] closing the answered question failed", error);
         });
       }
-      if (!shell) await store.persistComposerAttachments(key, []);
+      if (!shell && !cardText) await store.persistComposerAttachments(key, []);
       return store.refreshState({
         clearLastError: true,
         markSelectedSessionViewed: false,
@@ -765,8 +800,14 @@ async function submitComposerToSession(
       await sendExtensionCommand(store, sessionRef, text);
     } else {
       try {
+        sentAsPrompt = true;
         await sendMessageToSession(store, sessionRef, text, attachments, {
+          onDraftCleared: () => {
+            draftCleared = true;
+          },
           restoresArchived: options.userSubmit === true,
+          keepsComposer: cardText !== undefined,
+          literal: cardText !== undefined,
         });
       } catch (error) {
         // The app showed the thread idle while pi still runs its turn: queue like a running thread.
@@ -775,6 +816,7 @@ async function submitComposerToSession(
           !resolvedRuntimeSlashCommand &&
           isSessionBusyError(error)
         ) {
+          sentAsPrompt = false;
           return await queueForRunningTurn();
         }
         throw error;
@@ -795,14 +837,26 @@ async function submitComposerToSession(
     if (resolvedRuntimeSlashCommand) {
       store.finishRuntimeCommandExecution(sessionRef);
     }
-    if (resolvedRuntimeSlashCommand?.source === "extension") {
+    // The message was taken and its run was cut off with the process. The crash handler already
+    // moved the queue into the composer, so handing the sent text back would replace that draft.
+    // Card text still throws, so its card stays open.
+    if (sentAsPrompt && store.consumeInterruptedRun(sessionRef) && !cardText) return store.emit();
+    if (cardText) {
+      // The composer was never touched, so there is nothing to hand back.
+    } else if (resolvedRuntimeSlashCommand?.source === "extension") {
       // The command path cleared the shown draft before sending, so hand the text back there too.
       store.setComposerDraftForSession(sessionRef, textInput, "command");
-    } else if (textInput && !store.conversationState.composerDraftsBySession.get(key)) {
-      // A draft saved meanwhile is newer: a crash hands the thread's queue back to it.
-      store.conversationState.composerDraftsBySession.set(key, textInput);
+    } else if (textInput) {
+      // The draft can already hold queued messages that a lost process handed back.
+      const current = draftCleared
+        ? (store.conversationState.composerDraftsBySession.get(key) ?? "")
+        : "";
+      store.conversationState.composerDraftsBySession.set(
+        key,
+        current.trim() === "" ? textInput : `${current}\n\n${textInput}`,
+      );
     }
-    if (attachments.length > 0) {
+    if (!cardText && attachments.length > 0) {
       store.conversationState.composerAttachmentsBySession.set(
         key,
         cloneComposerAttachments(attachments),
@@ -815,6 +869,95 @@ async function submitComposerToSession(
     if (optimisticSteerMessage) {
       removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
     }
+    if (cardText) throw error;
+    return store.withSessionError(sessionRef, error);
+  }
+}
+
+/** The text typed on a card reaches the thread as the user's own message, not through its composer. */
+function deliverCardText(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  text: string,
+  options: { readonly closesQuestions: boolean },
+): Promise<DesktopAppState> {
+  return submitComposerToSession(store, sessionRef, text, [], {
+    userSubmit: true,
+    allowCommands: false,
+    cardText: options,
+  });
+}
+
+async function answerQuestionCard(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  answer: { readonly requestId: string; readonly option?: string; readonly text?: string },
+): Promise<DesktopAppState> {
+  await store.initialize();
+  const { requestId, option } = answer;
+  const text = answer.text?.trim() || undefined;
+  const dialog = store.pendingDialog(sessionRef, requestId);
+  if (!dialog || (dialog.kind !== "select" && dialog.kind !== "confirm")) {
+    return store.refreshState({ clearLastError: true });
+  }
+  if (option !== undefined) {
+    const known = dialog.kind === "select" ? dialog.options.includes(option) : option === "Confirm";
+    if (!known) return store.withError(new Error(`"${option}" is not an option of this card.`));
+  }
+  const running = store.sessionFromState(sessionRef)?.status === "running";
+  const pick: HostUiResponse | undefined =
+    option === undefined
+      ? undefined
+      : dialog.kind === "select"
+        ? { requestId, value: option }
+        : { requestId, confirmed: true };
+
+  if (pick) {
+    if (!text) return store.respondToHostUiRequest(sessionRef, pick);
+    if (dialog.kind === "select" && dialog.takesNote === true) {
+      return store.respondToHostUiRequest(sessionRef, { ...pick, note: text });
+    }
+    if (running) {
+      // The card is answered only once its text is in the turn, so a refused write leaves it open.
+      const failed = await tryDeliverCardText(store, sessionRef, text, false);
+      if (failed) return failed;
+      return store.respondToHostUiRequest(sessionRef, pick);
+    }
+    await store.respondToHostUiRequest(sessionRef, pick);
+    return (
+      (await tryDeliverCardText(store, sessionRef, text, false)) ??
+      store.refreshState({ clearLastError: true })
+    );
+  }
+
+  if (!text) return store.refreshState({ clearLastError: true });
+  const close = () =>
+    store.pendingDialog(sessionRef, requestId)
+      ? store.respondToHostUiRequest(sessionRef, { requestId, cancelled: true })
+      : store.refreshState({ clearLastError: true });
+  if (running) {
+    const failed = await tryDeliverCardText(store, sessionRef, text, true);
+    if (failed) return failed;
+    return close();
+  }
+  await close();
+  return (
+    (await tryDeliverCardText(store, sessionRef, text, false)) ??
+    store.refreshState({ clearLastError: true })
+  );
+}
+
+/** Delivers a card's text; a failure becomes the thread's error and is returned, else undefined. */
+async function tryDeliverCardText(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  text: string,
+  closesQuestions: boolean,
+): Promise<DesktopAppState | undefined> {
+  try {
+    await deliverCardText(store, sessionRef, text, { closesQuestions });
+    return undefined;
+  } catch (error) {
     return store.withSessionError(sessionRef, error);
   }
 }
@@ -938,7 +1081,6 @@ async function deliverBackgroundInstruction(
   text: string,
   options: {
     readonly rollbackOnError?: boolean;
-    readonly deliverAs?: "steer" | "followUp";
     readonly alwaysQueue?: boolean;
     readonly threadMessage?: ThreadMessageDetails;
     readonly startedBy?: "agent" | "schedule";
@@ -986,7 +1128,7 @@ async function deliverBackgroundInstruction(
       const nextMessage = buildQueuedComposerMessage({
         text: instruction,
         attachments: [],
-        mode: options.deliverAs ?? "followUp",
+        mode: options.threadMessage ? "steer" : "followUp",
         ...(options.threadMessage ? { threadMessage: options.threadMessage } : {}),
       });
       const nextQueuedMessages = [...store.getQueuedComposerMessages(sessionRef), nextMessage];
@@ -1062,6 +1204,12 @@ async function sendMessageToSession(
     readonly rollbackOptimisticMessageOnError?: boolean;
     /** Set only for the user's own composer submit. */
     readonly restoresArchived?: boolean;
+    /** Called when the draft was taken out of the composer for this send. */
+    readonly onDraftCleared?: () => void;
+    /** The text is not from the composer, so its draft and attachments stay. */
+    readonly keepsComposer?: boolean;
+    /** The text is never run as a shell or extension command. */
+    readonly literal?: boolean;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -1087,8 +1235,13 @@ async function sendMessageToSession(
       );
   if (!shell) store.publishSelectedTranscriptFor(sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
-  store.conversationState.composerDraftsBySession.delete(key);
-  if (!shell) {
+  if (options.keepsComposer !== true) {
+    store.conversationState.composerDraftsBySession.delete(key);
+    options.onDraftCleared?.();
+  }
+  if (options.keepsComposer === true) {
+    // The composer's attachments stay where they are.
+  } else if (!shell) {
     store.conversationState.composerAttachmentsBySession.delete(key);
     await store.persistComposerAttachments(key, []);
   } else if (
@@ -1107,6 +1260,7 @@ async function sendMessageToSession(
       text,
       attachments: shell ? [] : toSessionAttachments(attachments),
       ...(options.restoresArchived === true ? { restoresArchived: true } : {}),
+      ...(options.literal === true ? { literal: true } : {}),
     });
   } catch (error) {
     if (rollbackOptimisticMessageOnError && optimisticMessageId) {
@@ -1126,6 +1280,7 @@ function buildQueuedComposerMessage(options: {
   readonly attachments: readonly ComposerAttachment[];
   readonly mode: "steer" | "followUp";
   readonly threadMessage?: ThreadMessageDetails;
+  readonly literal?: boolean;
   readonly existing?: QueuedComposerMessage;
 }): QueuedComposerMessage {
   const timestamp = new Date().toISOString();
@@ -1135,6 +1290,7 @@ function buildQueuedComposerMessage(options: {
     mode: options.mode,
     attachments: cloneComposerAttachments(options.attachments),
     ...(options.threadMessage ? { threadMessage: options.threadMessage } : {}),
+    ...(options.literal ? { literal: true } : {}),
     createdAt: options.existing?.createdAt ?? timestamp,
     updatedAt: timestamp,
   };

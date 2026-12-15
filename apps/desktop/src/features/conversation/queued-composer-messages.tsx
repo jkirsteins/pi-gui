@@ -16,14 +16,9 @@ import { useActionStatuses, usePendingKeys } from "../../app/actions/use-desktop
 import { FileIcon } from "../../ui/icons";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
 import { parseAnnotatedPrompt } from "./annotations/annotation-prompt";
-import { summarizeThreadMessage } from "../../../contracts/thread-message";
 
 function queuedPreview(message: QueuedComposerMessage): string {
   const { text } = message;
-  if (message.threadMessage) {
-    const summary = summarizeThreadMessage(message.threadMessage, text);
-    return `${summary.sender} · ${summary.preview}`;
-  }
   const annotated = parseAnnotatedPrompt(text);
   if (!annotated) return text;
   const count = annotated.annotations.length;
@@ -120,7 +115,7 @@ function QueuedMessageRow({
   return (
     <>
       <div
-        className={`queued-composer-message ${editing ? "queued-composer-message--editing" : ""} ${message.threadMessage ? "queued-composer-message--thread" : ""}`}
+        className={`queued-composer-message ${editing ? "queued-composer-message--editing" : ""}`}
         data-testid="queued-composer-message"
         aria-busy={pendingKeys.size > 0 || undefined}
       >
@@ -140,8 +135,8 @@ function QueuedMessageRow({
                 Steer
               </button>
             ) : null}
-            {/* Annotations cannot be reattached, and an origin header must stay intact. */}
-            {parseAnnotatedPrompt(message.text) || message.threadMessage ? null : (
+            {/* Annotations cannot be reattached. */}
+            {parseAnnotatedPrompt(message.text) ? null : (
               <button
                 type="button"
                 disabled={pending(queuedMessageEditKey)}

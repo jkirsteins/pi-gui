@@ -52,6 +52,7 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     passTurnGate: () => Promise.resolve(),
     isThreadPaused: () => false,
     releaseTurn: () => undefined,
+    consumeInterruptedRun: () => false,
     noteQueuedTurn: () => undefined,
     getQueuedComposerEditState: () => undefined,
     setQueuedComposerEditState: () => undefined,

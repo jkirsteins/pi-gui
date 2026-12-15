@@ -55,6 +55,7 @@ import type { RuntimeCommandRecord } from "@pi-gui/session-driver/runtime-types"
 import { isMissingFileError, JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
 import {
+  isShellMessage,
   parseShellCommand,
   QUESTION_RECORD_CUSTOM_TYPE,
   questionOf,
@@ -109,6 +110,9 @@ import { normalizeRuntimeCommandName, skillCommandName } from "./runtime-command
 import {
   buildSnapshot,
   snapshotQueuedMessages,
+  snapshotHeldThreadMessages,
+  sessionHasThreadMessage,
+  unsavedHeldThreadMessages,
   chainRecoveringEventQueue,
   createWorkspaceRef,
   deriveSessionConfig,
@@ -324,6 +328,8 @@ interface ManagedSessionRecord {
   /** A Resume run started: once pi's run is active, its queue is handed to pi. */
   handQueueOnRunStart: (() => void) | undefined;
   queuedMessages: SessionQueuedMessage[];
+  /** Thread messages handed to pi for its next run; reported to main so a crash keeps them. */
+  heldThreadMessages: SessionQueuedMessage[];
   /** Taken off the queue to start a turn; shown in the transcript when pi starts it. */
   startingQueuedMessage: SessionQueuedMessage | undefined;
   queuedStartScheduled: boolean;
@@ -340,6 +346,8 @@ interface ManagedSessionRecord {
    * queue change sent from it must not queue it again.
    */
   startedQueuedMessageIds: Set<string>;
+  /** Literal messages queued while pi was idle: pi's queue has no copy, so they are not delivered yet. */
+  unhandedLiteralIds: Set<string>;
   /** Every queued message id this record accepted, so a late edit is not taken for a send. */
   acceptedQueuedMessageIds: Set<string>;
   /** Starting a queued message failed; it waits for the person's next send or queue change. */
@@ -1252,7 +1260,10 @@ export class SessionSupervisor {
   private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<void> {
     const session = this.requireSession(record);
     const isExtensionCommand =
-      !input.threadMessage && !input.note && this.isExtensionCommand(session, input.text);
+      !input.threadMessage &&
+      !input.note &&
+      !input.literal &&
+      this.isExtensionCommand(session, input.text);
     // Checked here, with no await since the send's last one, so an archive that landed
     // meanwhile is never undone by a message that is not the user's.
     if (refusedWhileArchived(record, input)) {
@@ -1261,7 +1272,10 @@ export class SessionSupervisor {
     if (input.extensionCommandOnly && !isExtensionCommand) {
       throw new Error(`${input.text.trim().split(/\s/, 1)[0]} is not an extension command`);
     }
-    const shell = input.threadMessage || input.note ? undefined : parseShellCommand(input.text);
+    const shell =
+      input.threadMessage || input.note || input.literal
+        ? undefined
+        : parseShellCommand(input.text);
     if (shell && !session.isStreaming) return this.sendShellCommand(record, session, input, shell);
     if (session.isStreaming && !isExtensionCommand && !input.deliverAs) {
       throw Object.assign(
@@ -1575,7 +1589,12 @@ export class SessionSupervisor {
           );
         if (!session.isStreaming) throw finished();
         // Added to pi's queue as it is, in a queue step so it can't interleave with a change.
-        if (input.deliverAs === "steer" && !input.threadMessage && parseShellCommand(input.text)) {
+        if (
+          input.deliverAs === "steer" &&
+          !input.threadMessage &&
+          !input.literal &&
+          parseShellCommand(input.text)
+        ) {
           throw new Error("A shell command cannot steer a running turn. Queue it as a follow-up.");
         }
         const entry = queuedMessageFromInput(input, record.updatedAt);
@@ -1588,7 +1607,7 @@ export class SessionSupervisor {
             refused = await undoRefusedSend();
             return;
           }
-          record.queuedMessages = [...record.queuedMessages, entry];
+          record.queuedMessages = threadMessagesBeforeShell([...record.queuedMessages, entry]);
           try {
             // A shell command, and what is queued behind it, waits in the app (see queueWithPi).
             if (!record.queueHeldFromPi && heldByPi(record.queuedMessages).includes(entry)) {
@@ -1633,6 +1652,7 @@ export class SessionSupervisor {
           } else {
             await session.prompt(promptText, {
               ...(images && images.length > 0 ? { images } : {}),
+              ...(input.literal ? { expandPromptTemplates: false } : {}),
               source: "interactive",
             });
           }
@@ -1718,7 +1738,11 @@ export class SessionSupervisor {
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     this.requireSession(record);
-    if (messages.some((message) => message.mode === "steer" && parseShellCommand(message.text))) {
+    if (
+      messages.some(
+        (message) => message.mode === "steer" && !message.threadMessage && isShellMessage(message),
+      )
+    ) {
       throw new Error("A shell command cannot steer a running turn. Queue it as a follow-up.");
     }
     // Messages new to the queue that are not the user's. Each is checked again, with nothing
@@ -1746,7 +1770,9 @@ export class SessionSupervisor {
             throw new Error(ARCHIVED_THREAD_ERROR);
           }
         }
-        record.queuedMessages = next.map((message) => cloneQueuedMessage(message));
+        record.queuedMessages = threadMessagesBeforeShell(
+          next.map((message) => cloneQueuedMessage(message)),
+        );
         record.queuedStartFailed = false;
         // A newly queued message from the user brings the thread back from the archive, as a
         // direct send does. Editing, removing, or a late copy of a message accepted before
@@ -1794,7 +1820,7 @@ export class SessionSupervisor {
       session.clearQueue();
       // A pause keeps pi's queue empty: pi would continue the run to deliver from it.
       if (record.queueHeldFromPi) return;
-      await this.queueWithPi(session, record.queuedMessages, refuse);
+      await this.queueWithPi(record, session, record.queuedMessages, refuse);
     });
   }
 
@@ -1819,14 +1845,20 @@ export class SessionSupervisor {
   }
 
   private async queueWithPi(
+    record: ManagedSessionRecord,
     session: AgentSession,
     messages: readonly SessionQueuedMessage[],
     refuse?: (message: SessionQueuedMessage) => boolean,
   ): Promise<void> {
+    record.unhandedLiteralIds.clear();
     // A shell command never goes to pi's queue, and neither does anything behind it: pi would
     // run those in the turn, ahead of the command.
     for (const message of heldByPi(messages)) {
       if (refuse?.(message)) continue;
+      if (message.literal && !session.isStreaming) {
+        record.unhandedLiteralIds.add(message.id);
+        continue;
+      }
       await this.queueMessageWithPi(session, message);
     }
   }
@@ -1903,6 +1935,7 @@ export class SessionSupervisor {
           // Shown in the transcript when pi starts it (see takeStartingQueuedMessage).
           record.startingQueuedMessage = starting;
           record.startedQueuedMessageIds.add(starting.id);
+          record.unhandedLiteralIds.delete(starting.id);
           started = true;
           // pi's queue is cleared before the prompt reads it. sendReadyMessage marks the session
           // busy before its first await, so nothing else starts a turn in between.
@@ -1911,6 +1944,7 @@ export class SessionSupervisor {
             text: starting.text,
             ...(starting.attachments ? { attachments: starting.attachments } : {}),
             ...(starting.threadMessage ? { threadMessage: starting.threadMessage } : {}),
+            ...(starting.literal ? { literal: true } : {}),
             refusesArchived: true,
           });
           sent.catch(() => undefined);
@@ -2031,6 +2065,32 @@ export class SessionSupervisor {
     await Promise.race([started, done]);
   }
 
+  /**
+   * Hands thread messages to pi for the thread's next run. A message already held, or already in
+   * the session, is skipped; the held list is updated before any await so overlapping calls
+   * cannot hold one twice.
+   */
+  private async holdForNextRun(
+    record: ManagedSessionRecord,
+    session: AgentSession,
+    messages: readonly SessionQueuedMessage[],
+  ): Promise<void> {
+    for (const message of messages) {
+      const details = message.threadMessage;
+      if (!details) continue;
+      if (
+        record.heldThreadMessages.some((held) => held.threadMessage?.id === details.id) ||
+        sessionHasThreadMessage(session, details.id)
+      ) {
+        continue;
+      }
+      record.heldThreadMessages.push(message);
+      await session.sendCustomMessage(threadCustomMessage(message.text, details), {
+        deliverAs: "nextTurn",
+      });
+    }
+  }
+
   async cancelCurrentRun(
     sessionRef: SessionRef,
     options: { readonly keepQueue?: boolean } = {},
@@ -2063,10 +2123,13 @@ export class SessionSupervisor {
     record.session?.clearQueue();
     if (!options.keepQueue) {
       record.queueHeldFromPi = false;
-      record.queuedMessages = [];
+      // A thread message the stopped run did not take is not the user's to retype: it waits for
+      // the thread's next run.
+      await this.holdForNextRun(record, record.session, takeUnstartedThreadMessages(record));
       // Again after queue changes already on their way, so none of them refills it.
-      this.changeQueue(record, () => {
-        record.queuedMessages = [];
+      this.queueStep(record, async (session) => {
+        await this.holdForNextRun(record, session, takeUnstartedThreadMessages(record));
+        session.clearQueue();
       }).catch(() => undefined);
     }
     record.runningRunId = undefined;
@@ -2090,6 +2153,21 @@ export class SessionSupervisor {
       { customType: note.customType, content: note.text, display: true },
       { triggerTurn: false },
     );
+  }
+
+  /**
+   * Holds thread messages out of sight until the thread's next run, which carries them after its
+   * first message. Nothing is shown, saved or sent until then.
+   */
+  async holdThreadMessagesForNextRun(
+    sessionRef: SessionRef,
+    messages: readonly SessionQueuedMessage[],
+  ): Promise<void> {
+    const record = await this.ensureRecord(sessionRef);
+    const session = this.requireSession(record);
+    await this.holdForNextRun(record, session, messages);
+    record.updatedAt = nowIso();
+    await this.emit(record, sessionUpdatedEvent(record));
   }
 
   async setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
@@ -2485,6 +2563,7 @@ export class SessionSupervisor {
       pauseEndedStep: false,
       handQueueOnRunStart: undefined,
       queuedMessages: [],
+      heldThreadMessages: [],
       startingQueuedMessage: undefined,
       queuedStartScheduled: false,
       piQueueSync: Promise.resolve(),
@@ -2492,6 +2571,7 @@ export class SessionSupervisor {
       sendsSettling: 0,
       queueStepsPending: 0,
       startedQueuedMessageIds: new Set(),
+      unhandedLiteralIds: new Set(),
       acceptedQueuedMessageIds: new Set(),
       queuedStartFailed: false,
       closed: false,
@@ -2919,8 +2999,10 @@ export class SessionSupervisor {
     };
 
     return {
-      select: (title, options, opts) =>
-        createDialogPromise(
+      select: (title, options, opts) => {
+        const onNote = (opts as { readonly onNote?: unknown } | undefined)?.onNote as
+          ((note: string) => void) | undefined;
+        return createDialogPromise(
           opts,
           undefined,
           (requestId) => ({
@@ -2934,15 +3016,23 @@ export class SessionSupervisor {
             ...((opts as { askUser?: unknown } | undefined)?.askUser === true
               ? { askUser: true }
               : {}),
+            ...(typeof onNote === "function" ? { takesNote: true } : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
-          (response) =>
-            "cancelled" in response && response.cancelled
-              ? undefined
-              : "value" in response
-                ? response.value
-                : undefined,
-        ),
+          (response) => {
+            if ("cancelled" in response && response.cancelled) return undefined;
+            if (!("value" in response)) return undefined;
+            if (typeof onNote === "function" && response.note) {
+              try {
+                onNote(response.note);
+              } catch (error) {
+                console.error("A question's onNote failed", error);
+              }
+            }
+            return response.value;
+          },
+        );
+      },
       confirm: (title, message, opts) => {
         const tabs = confirmTabs(opts);
         return createDialogPromise(
@@ -3119,6 +3209,16 @@ export class SessionSupervisor {
           : [],
     );
     const text = injectFileAttachmentPreamble(message.text, message.attachments);
+    if (message.literal) {
+      if (!session.isStreaming) return;
+      await session.prompt(text, {
+        expandPromptTemplates: false,
+        streamingBehavior: message.mode,
+        source: "interactive",
+        ...(images ? { images: [...images] } : {}),
+      });
+      return;
+    }
     if (message.mode === "steer") {
       await session.steer(text, images ? [...images] : undefined);
       return;
@@ -4659,6 +4759,7 @@ function queuedMessageFromInput(
         }
       : {}),
     ...(input.threadMessage ? { threadMessage: input.threadMessage } : {}),
+    ...(input.literal ? { literal: true } : {}),
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -4681,7 +4782,9 @@ function forgetDeliveredQueuedMessages(
   const waiting = record.queuedMessages.slice(inPi.length);
   // pi does not list queued custom messages, so a thread message counts as delivered only once
   // pi announced its start (message_start, by id).
-  const plain = inPi.filter((message) => !message.threadMessage);
+  const plain = inPi.filter(
+    (message) => !message.threadMessage && !record.unhandedLiteralIds.has(message.id),
+  );
   const steers = plain.filter((message) => message.mode === "steer");
   const followUps = plain.filter((message) => message.mode === "followUp");
   const held = new Set([
@@ -4689,7 +4792,9 @@ function forgetDeliveredQueuedMessages(
     ...followUps.slice(Math.max(0, followUps.length - session.getFollowUpMessages().length)),
   ]);
   const keeps = (message: SessionQueuedMessage) =>
-    message.threadMessage ? !record.startedQueuedMessageIds.has(message.id) : held.has(message);
+    message.threadMessage
+      ? !record.startedQueuedMessageIds.has(message.id)
+      : record.unhandedLiteralIds.has(message.id) || held.has(message);
   for (const message of inPi) {
     if (!keeps(message)) record.startedQueuedMessageIds.add(message.id);
   }
@@ -4699,8 +4804,22 @@ function forgetDeliveredQueuedMessages(
 
 /** The messages pi's own queue holds: those before the first queued shell command. */
 function heldByPi(messages: readonly SessionQueuedMessage[]): SessionQueuedMessage[] {
-  const shell = messages.findIndex((message) => parseShellCommand(message.text));
+  const shell = messages.findIndex((message) => !message.threadMessage && isShellMessage(message));
   return shell === -1 ? [...messages] : messages.slice(0, shell);
+}
+
+/** A shell command runs after the turn, so no thread message may wait behind the first one. */
+function threadMessagesBeforeShell(
+  messages: readonly SessionQueuedMessage[],
+): SessionQueuedMessage[] {
+  const cut = messages.findIndex((message) => !message.threadMessage && isShellMessage(message));
+  if (cut === -1) return [...messages];
+  const rest = messages.slice(cut);
+  return [
+    ...messages.slice(0, cut),
+    ...rest.filter((message) => message.threadMessage),
+    ...rest.filter((message) => !message.threadMessage),
+  ];
 }
 
 /** pi's first user message after a queued message started a turn is that message. */
@@ -4732,6 +4851,15 @@ function takeStartedThreadMessage(
   record.queuedMessages = record.queuedMessages.filter((message) => message !== queued);
   record.updatedAt = timestamp;
   return queued;
+}
+
+/** The queued thread messages the run has not taken; the queue is emptied in the same step. */
+function takeUnstartedThreadMessages(record: ManagedSessionRecord): SessionQueuedMessage[] {
+  const taken = record.queuedMessages.filter(
+    (message) => message.threadMessage && !record.startedQueuedMessageIds.has(message.id),
+  );
+  record.queuedMessages = [];
+  return taken;
 }
 
 function threadCustomMessage(text: string, details: ThreadMessageDetails) {
@@ -4814,10 +4942,16 @@ function withCurrentQueue(
   ) {
     return event;
   }
-  const { queuedMessages: _built, ...rest } = event.snapshot;
+  const { queuedMessages: _built, heldThreadMessages: _held, ...rest } = event.snapshot;
+  // pi saves a thread message only after its message_end hooks ran; until then it stays held.
+  record.heldThreadMessages = unsavedHeldThreadMessages(record.session, record.heldThreadMessages);
   return {
     ...event,
-    snapshot: { ...rest, ...snapshotQueuedMessages(record.queuedMessages) },
+    snapshot: {
+      ...rest,
+      ...snapshotQueuedMessages(record.queuedMessages),
+      ...snapshotHeldThreadMessages(record.heldThreadMessages),
+    },
   };
 }
 

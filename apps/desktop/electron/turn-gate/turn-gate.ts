@@ -13,7 +13,15 @@ export interface TurnGateFacts {
   runningKeys(): Iterable<string>;
   /** The thread is in a pausing or paused tree: nothing starts in it before Resume. */
   isPaused(key: string): boolean;
+  /** The key of the thread's top-level ancestor, or the key itself. */
+  taskOf(key: string): string;
+  /** Keys of threads with a queued message. */
+  queuedKeys(): Iterable<string>;
+  now(): number;
 }
+
+/** A task loses its place after its whole tree has been idle this long. */
+export const TASK_IDLE_GRACE_MS = 30_000;
 
 interface StartRequest {
   readonly key: string;
@@ -41,6 +49,11 @@ export class TurnGate {
   /** Thread key -> the driver message of the grant, undefined for a main grant. */
   private readonly reservations = new Map<string, string | undefined>();
   private reasons = new Map<string, TurnWaitReason>();
+  private nextRank = 0;
+  /** Task key -> its rank; a lower rank started earlier. */
+  private readonly ranks = new Map<string, number>();
+  /** Task key -> when its whole tree was first seen idle. */
+  private readonly idleSince = new Map<string, number>();
   private readonly starters = new Map<string, TurnStarter>();
 
   constructor(
@@ -217,7 +230,45 @@ export class TurnGate {
     return keys.size;
   }
 
+  private rankTask(task: string): void {
+    if (!this.ranks.has(task)) this.ranks.set(task, this.nextRank++);
+  }
+
+  private trackTasks(): void {
+    const running = [...this.facts.runningKeys()];
+    if (this.ranks.size === 0 && running.length === 0 && this.reservations.size === 0) {
+      return;
+    }
+    const now = this.facts.now();
+    const busy = new Set<string>();
+    for (const key of [
+      ...running,
+      ...this.facts.queuedKeys(),
+      ...this.reservations.keys(),
+      ...this.requests.map((request) => request.key),
+    ]) {
+      busy.add(this.facts.taskOf(key));
+    }
+    for (const task of [...this.ranks.keys()]) {
+      const since = this.idleSince.get(task);
+      const expired = since !== undefined && now - since >= TASK_IDLE_GRACE_MS;
+      if (busy.has(task)) {
+        this.idleSince.delete(task);
+        if (expired) this.ranks.delete(task);
+      } else if (expired) {
+        this.ranks.delete(task);
+        this.idleSince.delete(task);
+      } else if (since === undefined) {
+        this.idleSince.set(task, now);
+      }
+    }
+    for (const key of [...running, ...this.reservations.keys()]) {
+      this.rankTask(this.facts.taskOf(key));
+    }
+  }
+
   private walk(): void {
+    this.trackTasks();
     if (this.requests.length === 0 && this.reservations.size === 0) {
       this.reasons = new Map();
       return;
@@ -231,7 +282,25 @@ export class TurnGate {
     const reasons = new Map<string, TurnWaitReason>();
     const seen = new Set<string>();
     let used = this.used();
-    for (const request of [...this.requests].sort((a, b) => a.order - b.order)) {
+    // Ranked tasks by rank, then unranked tasks by their first request; within a task, by order.
+    const firstOrder = new Map<string, number>();
+    for (const request of this.requests) {
+      const task = this.facts.taskOf(request.key);
+      firstOrder.set(task, Math.min(firstOrder.get(task) ?? request.order, request.order));
+    }
+    const sortKey = (request: StartRequest): [number, number, number] => {
+      const task = this.facts.taskOf(request.key);
+      const rank = this.ranks.get(task);
+      return rank !== undefined
+        ? [0, rank, request.order]
+        : [1, firstOrder.get(task) ?? request.order, request.order];
+    };
+    const sorted = [...this.requests].sort((a, b) => {
+      const [a0, a1, a2] = sortKey(a);
+      const [b0, b1, b2] = sortKey(b);
+      return a0 - b0 || a1 - b1 || a2 - b2;
+    });
+    for (const request of sorted) {
       // A paused tree starts nothing, not even the user's own start, and shows no wait reason.
       if (this.facts.isPaused(request.key)) {
         if (request.source === "main") {
@@ -257,13 +326,19 @@ export class TurnGate {
       if (this.reservations.has(request.key)) {
         continue;
       }
-      if (this.loadHigh && !request.exempt && request.priority === "low") {
+      if (
+        this.loadHigh &&
+        !request.exempt &&
+        request.priority === "low" &&
+        used >= this.settings.loadFloor
+      ) {
         reasons.set(request.key, "load");
         continue;
       }
       if (request.priority === "user" || !this.settings.capEnabled || used < this.settings.cap) {
         this.requests = this.requests.filter((candidate) => candidate !== request);
         this.reservations.set(request.key, request.messageId);
+        this.rankTask(this.facts.taskOf(request.key));
         reasons.delete(request.key);
         used += 1;
         request.resolve();

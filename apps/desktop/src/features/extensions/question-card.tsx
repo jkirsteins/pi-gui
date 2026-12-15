@@ -4,7 +4,7 @@ import type { SessionExtensionDialogRecord } from "../../../contracts/desktop-st
 import { isQuestionDialog, splitQuestionTitle } from "../../../contracts/question-dialogs";
 import type { ThreadCard } from "../../../contracts/workflow-cards";
 import { MessageMarkdown } from "../conversation/message-markdown";
-import { FoldedOutline, OutlinePanes, useShowsPanes } from "./tab-outline";
+import { FoldedOutline, hasTextChange, OutlinePanes, useShowsPanes } from "./tab-outline";
 import { ExtensionDialog } from "./extension-session-ui";
 import { hostUiResponseKey } from "../../app/actions/action-keys";
 import {
@@ -26,12 +26,19 @@ function useCardStatuses(card: ThreadCard | undefined): readonly ActionStatus[] 
 interface PendingDialogsProps {
   readonly cards: readonly ThreadCard[];
   readonly onRespond: (card: ThreadCard, response: HostUiResponse) => void;
+  /** Sends a card: its ticked option, its typed text, or both. */
+  readonly onSend?: (card: ThreadCard, answer: CardAnswer) => void;
   /** The thread is running, so a typed reply answers its question. */
   readonly canReply?: boolean;
 }
 
+export interface CardAnswer {
+  readonly option?: string;
+  readonly text?: string;
+}
+
 /** The thread's oldest open question, as a card. Nothing when there is none. */
-export function PendingQuestionCard({ cards, onRespond, canReply }: PendingDialogsProps) {
+export function PendingQuestionCard({ cards, onRespond, onSend, canReply }: PendingDialogsProps) {
   const card = cards.find((entry) => isQuestionDialog(entry.dialog));
   const statuses = useCardStatuses(card);
   return card ? (
@@ -41,6 +48,7 @@ export function PendingQuestionCard({ cards, onRespond, canReply }: PendingDialo
       dialog={card.dialog}
       subtask={card.subtask}
       onRespond={(response) => onRespond(card, response)}
+      onSend={(answer) => onSend?.(card, answer)}
       canReply={canReply}
     />
   ) : null;
@@ -62,27 +70,31 @@ export function ModalPrompt({ cards, onRespond }: PendingDialogsProps) {
   ) : null;
 }
 
+const CONFIRM_OPTION = "Confirm";
+
 /**
  * A question from the thread's agent or an extension, drawn above the composer. It does not take
  * focus or cover the thread: the user can read on, switch threads, or type a reply instead.
+ * Options tick like checkboxes (one at a time) and nothing is answered until Send.
  */
 export function QuestionCard({
   dialog,
   subtask,
   onRespond,
+  onSend,
   canReply = false,
-  onAnswerText,
   statuses = [],
 }: {
   readonly statuses?: readonly ActionStatus[];
   readonly dialog: SessionExtensionDialogRecord;
   readonly subtask?: ThreadCard["subtask"];
   readonly onRespond: (response: HostUiResponse) => void;
+  readonly onSend: (answer: CardAnswer) => void;
   readonly canReply?: boolean;
-  /** Adds a typed-answer field to a select card. */
-  readonly onAnswerText?: (text: string) => void;
 }) {
   const titleId = useId();
+  const [ticked, setTicked] = useState<string | undefined>();
+  const [text, setText] = useState("");
   const busy = isActionBusy(statuses);
   if (dialog.kind !== "confirm" && dialog.kind !== "select") {
     return null;
@@ -91,6 +103,16 @@ export function QuestionCard({
   const body = [context, dialog.kind === "confirm" ? dialog.message?.trim() : ""]
     .filter(Boolean)
     .join("\n\n");
+  const options = dialog.kind === "select" ? dialog.options : [CONFIRM_OPTION];
+  const typed = text.trim();
+  const canSend = !busy && (ticked !== undefined || typed !== "");
+  const send = () => {
+    if (!canSend) return;
+    onSend({
+      ...(ticked !== undefined ? { option: ticked } : {}),
+      ...(typed ? { text: typed } : {}),
+    });
+  };
 
   return (
     <section
@@ -115,37 +137,53 @@ export function QuestionCard({
           <MessageMarkdown text={body} />
         </div>
       ) : null}
-      {dialog.kind === "select" ? (
-        <div className="question-card__options" data-testid="question-card-options">
-          {dialog.options.map((option) => (
+      <div className="question-card__options" data-testid="question-card-options">
+        {options.map((option) => {
+          const isTicked = ticked === option;
+          return (
             <button
-              className="button button--secondary question-card__option"
+              aria-checked={isTicked}
+              className={`question-card__option${isTicked ? " question-card__option--ticked" : ""}`}
               key={option}
+              role="checkbox"
               type="button"
               disabled={busy}
-              onClick={() => onRespond({ requestId: dialog.requestId, value: option })}
+              onClick={() => setTicked(isTicked ? undefined : option)}
             >
-              {option}
+              <span className="question-card__mark" aria-hidden="true" />
+              <span className="question-card__option-label">{option}</span>
             </button>
-          ))}
-        </div>
-      ) : null}
-      {dialog.kind === "select" && onAnswerText ? (
-        <TypedAnswerForm disabled={busy} onSubmit={onAnswerText} />
-      ) : null}
+          );
+        })}
+      </div>
+      <div className="question-card__answer">
+        <textarea
+          aria-label="Add more context"
+          className="question-card__answer-input"
+          data-testid="question-card-text"
+          placeholder="Add more context, if you want..."
+          rows={1}
+          value={text}
+          disabled={busy}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            send();
+          }}
+        />
+        <button
+          className="button button--primary"
+          data-testid="question-card-send"
+          disabled={!canSend}
+          type="button"
+          onClick={send}
+        >
+          Send
+        </button>
+      </div>
       <div className="question-card__actions">
         <ActionPendingIndicator statuses={statuses} />
-        {dialog.kind === "confirm" ? (
-          <button
-            className="button button--primary"
-            data-testid="extension-dialog-confirm"
-            disabled={busy}
-            type="button"
-            onClick={() => onRespond({ requestId: dialog.requestId, confirmed: true })}
-          >
-            Confirm
-          </button>
-        ) : null}
         <button
           className="button button--ghost question-card__dismiss"
           data-testid="extension-dialog-cancel"
@@ -169,40 +207,10 @@ export function QuestionCard({
   );
 }
 
-function TypedAnswerForm({
-  disabled,
-  onSubmit,
-}: {
-  readonly disabled: boolean;
-  readonly onSubmit: (text: string) => void;
-}) {
-  const [text, setText] = useState("");
-  const answer = text.trim();
-  return (
-    <form
-      className="question-card__answer"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (answer && !disabled) onSubmit(answer);
-      }}
-    >
-      <input
-        aria-label="Your answer"
-        className="question-card__answer-input"
-        type="text"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-      />
-      <button className="button button--secondary" type="submit" disabled={disabled || !answer}>
-        Use answer
-      </button>
-    </form>
-  );
-}
-
 function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) {
   const baseId = useId();
   const [selected, setSelected] = useState(0);
+  const [source, setSource] = useState(false);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const outline = tabs[selected]?.outline;
   const { bodyRef, panes } = useShowsPanes(outline !== undefined);
@@ -229,26 +237,38 @@ function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) {
 
   return (
     <>
-      <div className="question-card__tabs" role="tablist">
-        {tabs.map((tab, index) => (
+      <div className="question-card__tab-row">
+        <div className="question-card__tabs" role="tablist">
+          {tabs.map((tab, index) => (
+            <button
+              aria-controls={`${baseId}-panel`}
+              aria-selected={index === selected}
+              className={`question-card__tab${index === selected ? " question-card__tab--active" : ""}`}
+              id={`${baseId}-tab-${index}`}
+              key={index}
+              onClick={() => select(index)}
+              onKeyDown={(event) => onKeyDown(event, index)}
+              ref={(button) => {
+                tabRefs.current[index] = button;
+              }}
+              role="tab"
+              tabIndex={index === selected ? 0 : -1}
+              type="button"
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        {outline && hasTextChange(outline) ? (
           <button
-            aria-controls={`${baseId}-panel`}
-            aria-selected={index === selected}
-            className={`question-card__tab${index === selected ? " question-card__tab--active" : ""}`}
-            id={`${baseId}-tab-${index}`}
-            key={index}
-            onClick={() => select(index)}
-            onKeyDown={(event) => onKeyDown(event, index)}
-            ref={(button) => {
-              tabRefs.current[index] = button;
-            }}
-            role="tab"
-            tabIndex={index === selected ? 0 : -1}
+            aria-pressed={source}
+            className="question-card__source-toggle"
             type="button"
+            onClick={() => setSource(!source)}
           >
-            {tab.label}
+            Source diff
           </button>
-        ))}
+        ) : null}
       </div>
       <div
         aria-labelledby={`${baseId}-tab-${selected}`}
@@ -261,9 +281,9 @@ function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) {
       >
         {outline ? (
           panes ? (
-            <OutlinePanes outline={outline} />
+            <OutlinePanes outline={outline} source={source} />
           ) : (
-            <FoldedOutline outline={outline} />
+            <FoldedOutline outline={outline} source={source} />
           )
         ) : (
           <MessageMarkdown text={tabs[selected]?.markdown ?? ""} />

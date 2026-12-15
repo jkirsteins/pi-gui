@@ -133,14 +133,20 @@ function started(taskId: string, ordinal: number, state: Record<string, unknown>
 test("a failed subtask wakes the workflow thread once", async () => {
   const { project } = makeRepo();
   const messages: string[] = [];
+  const senders: { text: string; sender: Parameters<WorkflowOwnerHost["deliver"]>[2] }[] = [];
+  const briefs: Parameters<WorkflowOwnerHost["deliver"]>[2][] = [];
   let taking = false;
   let overlap = false;
-  const deliver: WorkflowOwnerHost["deliver"] = async (to, text) => {
-    if (to.sessionId === "lead-1.5") throw new Error("session closed");
+  const deliver: WorkflowOwnerHost["deliver"] = async (to, text, sender) => {
+    if (to.sessionId === "lead-1.5") {
+      briefs.push(sender);
+      throw new Error("session closed");
+    }
     if (to.sessionId !== "wf") return;
     if (taking) overlap = true;
     taking = true;
     messages.push(text);
+    senders.push({ text, sender });
     await new Promise((resolve) => setTimeout(resolve, 20));
     taking = false;
   };
@@ -194,6 +200,20 @@ test("a failed subtask wakes the workflow thread once", async () => {
   expect(about("TASK-1.4")).toContain("no worktree");
   for (const word of ["could not start", "session closed"])
     expect(about("TASK-1.5")).toContain(word);
+
+  const senderOf = (id: string) =>
+    senders.find((entry) => entry.text.includes(`Subtask ${id} `))!.sender;
+  const from = (subtask: string) => ({ kind: "workflow", parentTask: "TASK-1", subtask });
+  expect(senderOf("TASK-1.2")).toEqual({
+    appSender: from("TASK-1.2"),
+    thread: ref("lead-TASK-1.2"),
+  });
+  expect(senderOf("TASK-1.3")).toEqual({ appSender: from("TASK-1.3") });
+  expect(senderOf("TASK-1.4")).toEqual({ appSender: from("TASK-1.4") });
+  expect(senderOf("TASK-1.5")).toEqual({ appSender: from("TASK-1.5"), thread: ref("lead-1.5") });
+  expect(briefs).toEqual([
+    { appSender: { kind: "workflow", parentTask: "TASK-1" }, thread: ref("wf") },
+  ]);
 });
 
 test("a completed subtask counts as merged, also in a record saved before", async () => {

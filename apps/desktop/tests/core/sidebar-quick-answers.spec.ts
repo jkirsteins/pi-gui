@@ -26,7 +26,6 @@ import {
 
 const run = promisify(execFile);
 const MERGE_QUESTION = "PR #21 is ready. Merge it?";
-const ARCHIVE_QUESTION = "Task done. Archive this thread?";
 const APPROVAL = "The user approved merging PR #21 from the merge card. Merge it now.";
 
 // Only model streaming is scripted; the app's built-in lifecycle plugin runs in the thread. Each
@@ -93,10 +92,8 @@ export default function scriptedProvider(pi) {
 }
 `;
 
-const QUESTIONS = { monitor: MERGE_QUESTION, done: ARCHIVE_QUESTION } as const;
-
-async function launchLead(stage: "monitor" | "done", options: { quickAnswers: boolean }) {
-  const question = QUESTIONS[stage];
+async function launchLead(stage: "monitor", options: { quickAnswers: boolean }) {
+  const question = MERGE_QUESTION;
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   const repo = await makeGitWorkspace("sidebar-quick-answers");
@@ -221,7 +218,11 @@ test("merge from the sidebar sends merge-approved and closes the card", async ()
     await expect(groupUnderRow).toBeVisible();
     await expect(groupUnderRow).toHaveAccessibleName(MERGE_QUESTION);
     await expect(groupUnderRow).toContainText(MERGE_QUESTION);
-    await expect(groupUnderRow.getByRole("button")).toHaveText(["Merge", "Not yet"]);
+    await expect(groupUnderRow.getByRole("button")).toHaveText([
+      "Merge and archive",
+      "Merge, keep open",
+      "Not yet",
+    ]);
     const rowBox = await row.boundingBox();
     const groupBox = await groupUnderRow.boundingBox();
     const sidebarBox = await window.locator(".sidebar").boundingBox();
@@ -236,7 +237,7 @@ test("merge from the sidebar sends merge-approved and closes the card", async ()
     }
 
     const [answeredId] = await pendingDialogIds(window);
-    await groupUnderRow.getByRole("button", { name: "Merge", exact: true }).click();
+    await groupUnderRow.getByRole("button", { name: "Merge, keep open", exact: true }).click();
 
     await expect.poll(() => pendingDialogIds(window)).not.toContain(answeredId);
     await expect(quickAnswer).toHaveCount(0);
@@ -276,7 +277,7 @@ test("a press on a quick answer does not answer the card that replaces it", asyn
     await expect(groupUnderRow).toHaveAttribute("data-request-id", answeredId!);
     await slowMainIpc(harness, { channels: [desktopIpc.respondToHostUiRequest], hold: true });
 
-    const merge = groupUnderRow.getByRole("button", { name: "Merge", exact: true });
+    const merge = groupUnderRow.getByRole("button", { name: "Merge and archive", exact: true });
     const box = (await merge.boundingBox())!;
     await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await window.mouse.down();
@@ -296,7 +297,7 @@ test("a press on a quick answer does not answer the card that replaces it", asyn
           kind: "select",
           requestId: "replacement",
           title: MERGE_QUESTION,
-          options: ["Merge", "Not yet"],
+          options: ["Merge and archive", "Merge, keep open", "Not yet"],
           quickAnswer: true,
         },
       },
@@ -312,36 +313,6 @@ test("a press on a quick answer does not answer the card that replaces it", asyn
     await expect.poll(responses).toContainEqual({ requestId: "replacement", value: "Not yet" });
     expect(await responses()).toEqual([{ requestId: "replacement", value: "Not yet" }]);
     await releaseMainIpc(harness, desktopIpc.respondToHostUiRequest);
-  } finally {
-    await harness.close();
-  }
-});
-
-test("archive task from the sidebar archives the lead", async () => {
-  test.setTimeout(120_000);
-  const { harness, window, lead, quickAnswer, groupUnderRow } = await launchLead("done", {
-    quickAnswers: true,
-  });
-  try {
-    await openNewThread(window);
-    await expect(quickAnswer).toHaveCount(1);
-    await expect(groupUnderRow).toBeVisible();
-    await expect(groupUnderRow).toHaveAccessibleName(ARCHIVE_QUESTION);
-    await expect(groupUnderRow.getByRole("button")).toHaveText(["Archive task", "Keep open"]);
-
-    await groupUnderRow.getByRole("button", { name: "Archive task", exact: true }).click();
-
-    await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        return state.workspaces
-          .flatMap((workspace) => workspace.sessions)
-          .find((session) => session.id === lead.sessionId)?.archivedAt;
-      })
-      .toBeTruthy();
-    await expect.poll(() => pendingDialogCount(window)).toBe(0);
-    await expectNewThreadScreen(window);
-    await expect(quickAnswer).toHaveCount(0);
   } finally {
     await harness.close();
   }

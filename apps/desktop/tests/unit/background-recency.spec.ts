@@ -33,6 +33,7 @@ function deliveryHost(status: "idle" | "running") {
     passTurnGate: () => Promise.resolve(),
     isThreadPaused: () => false,
     releaseTurn: () => undefined,
+    consumeInterruptedRun: () => false,
     noteQueuedTurn: () => undefined,
     recordUserMessageRecency: (ref: SessionRef) => {
       stamps.push(ref);

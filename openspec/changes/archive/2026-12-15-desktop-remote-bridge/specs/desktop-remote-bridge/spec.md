@@ -1,0 +1,154 @@
+## ADDED Requirements
+
+### Requirement: The Rust bridge signs into the relay and sends heartbeats
+
+The bridge in `crates/pi-remote-node` SHALL connect to `<relay URL without a trailing slash>/v1/rooms/<room id>/desktop`, where the room id is the unpadded base64url SHA-256 of its Ed25519 relay public key. It SHALL send `ping` when the socket opens and every 5 seconds. It SHALL answer the relay's challenge with an Ed25519 signature over `pi-relay-auth-v1\n<room id>\n<nonce>`. It SHALL report Connecting until the first `ready` and Connected after a `ready`.
+
+#### Scenario: The bridge signs in and sends heartbeats
+
+- **WHEN** the bridge starts with the relay URL `wss://relay.test/`, its socket opens, the relay sends `{"type":"challenge","nonce":"<n>"}` and then `{"type":"ready","phone":false}`, and 10 seconds of heartbeat ticks pass
+- **THEN** it asks to connect to `wss://relay.test/v1/rooms/<room id>/desktop` with the room id made from its relay key, and reports Connecting
+- **AND** it sends `ping` when the socket opens, then an `auth` message whose `key` is its Ed25519 public key and whose `signature` verifies over `pi-relay-auth-v1\n<room id>\n<n>`
+- **AND** it reports Connected after `ready`, and sends `ping` at each 5-second tick
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge the_bridge_signs_in_and_sends_heartbeats`
+
+### Requirement: The Rust bridge reconnects with backoff
+
+After a lost connection the bridge SHALL wait a random delay between half and all of `min(1000 * 2^(n-1), 30000)` ms before attempt n, start again at attempt 1 after a `ready`, and report Reconnecting once a connection that reached `ready` is lost. It SHALL drop a socket after three heartbeat ticks with no message from the relay, also while it is connecting. On wake from sleep it SHALL open a new connection at once. It SHALL ignore events of a socket it has dropped.
+
+#### Scenario: The bridge reconnects with backoff, after silence and on wake
+
+- **WHEN** the bridge's connection fails again and again with the random bytes giving the smallest delays, then with the largest delays, then reaches `ready` and is closed once more
+- **AND** a connection gets no message for three heartbeat ticks, once after the socket opened and once while it is still connecting
+- **AND** the bridge is told the Mac woke, once while it waits to retry and once while it is connected
+- **THEN** the delays before attempts 1 to 7 are 500, 1000, 2000, 4000, 8000, 15000 and 15000 ms with the smallest values, and 1000, 2000, 4000, 8000, 16000, 30000 and 30000 ms with the largest
+- **AND** it reports Reconnecting after the closed connection that had reached `ready`, and the next delay is between 500 and 1000 ms
+- **AND** after three silent ticks it closes that socket and waits to retry
+- **AND** on wake it asks for a new connection at once, closing the connected socket first, and events of the old socket change nothing
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge the_bridge_reconnects_with_backoff_after_silence_and_on_wake`
+
+### Requirement: The phone counts as connected only after its first frame decrypts
+
+The bridge SHALL answer a phone's first handshake message with the reply from `pi-remote-protocol`. It SHALL report the phone connected only when a later frame decrypts in that session, and hand each decrypted message to main. It SHALL encrypt main's messages to the connected phone and drop them while no phone is connected. It SHALL drop the session on `ready`, `phone-joined`, `phone-left`, a frame that does not decrypt and a lost connection.
+
+#### Scenario: A replayed handshake does not count as a connected phone
+
+- **WHEN** a known phone sends its first handshake message, then a `subscribe` frame, and main sends a `state_snapshot`
+- **AND** after `phone-joined` someone sends a copy of that first handshake message and then a frame that does not decrypt
+- **AND** after `phone-left` main sends another message
+- **THEN** the bridge sends the handshake reply and reports nothing about the phone until the `subscribe` frame decrypts, then reports the phone connected and hands `subscribe` to main
+- **AND** the `state_snapshot` reaches the phone as one frame that the phone's session decrypts
+- **AND** the copied handshake message gets a reply, but the bridge never reports the phone connected and hands nothing to main for it
+- **AND** after `phone-left` it reports the phone disconnected and sends no frame for main's message
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge a_replayed_handshake_does_not_count_as_a_connected_phone`
+
+### Requirement: The bridge makes pairing secrets and reports the device registry
+
+The bridge SHALL start from the device registry it is given. When main asks for a pairing, it SHALL make a 16-byte secret that expires after 5 minutes and return the pairing payload text with the relay URL, the room id and its Noise public key. It SHALL report the registry as JSON each time the registry changes.
+
+#### Scenario: A phone pairs with a new secret and later reconnects from the reported registry
+
+- **WHEN** main asks for a pairing, a phone pairs with that payload, a second payload is used 5 minutes and 1 ms after it was made, and a new bridge starts from the registry JSON last reported and the paired phone reconnects without a secret
+- **THEN** the payload decodes to the bridge's relay URL, room id and Noise public key
+- **AND** the bridge reports the registry after making each secret and after the phone paired, and the pairing opens a session
+- **AND** the late payload is refused
+- **AND** the new bridge accepts the reconnecting phone
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge a_phone_pairs_and_later_reconnects_from_the_reported_registry`
+
+### Requirement: The bridge's TypeScript types are generated from Rust
+
+The JSON types that pass between the Rust bridge and its JS shell SHALL be generated from the Rust types into `crates/pi-remote-node/generated/pi-remote-node.ts`, and the desktop SHALL use only those types for them.
+
+#### Scenario: The committed types match the Rust types
+
+- **WHEN** the types are generated from `crates/pi-remote-node/src/io.rs`
+- **THEN** the output equals the committed `generated/pi-remote-node.ts` and declares `BridgeConfig`, `BridgeInput`, `BridgeOutput` and `RelayStatus`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node generated generated_types_match_the_rust_io`
+
+### Requirement: Phone access is off by default and the bridge runs only while it is on
+
+On macOS, Settings > General SHALL show a "Phone access" row with a switch and a status: Off, Connecting, Connected to relay, Reconnecting or Stopped unexpectedly. Phone access SHALL be off, and the relay URL SHALL be `wss://pi-relay.kirsteins.me`, for new profiles and for profiles saved before this change. Main SHALL run the bridge utility process, named "pi-gui remote bridge", only while phone access is on, and SHALL end it when phone access is turned off.
+
+#### Scenario: Turning phone access on and off starts and ends the bridge
+
+- **WHEN** the app starts with a new profile, and again with a profile whose saved ui-state predates phone access
+- **THEN** each time the "Phone access" switch is off, the status reads "Off", the app's process metrics list no "pi-gui remote bridge" process, and the test hook reports the relay URL main would use as `wss://pi-relay.kirsteins.me`
+- **WHEN** the app starts with a profile whose saved relay URL is a local relay, and the user turns the switch on
+- **THEN** the status reads "Connected to relay" within 15 seconds, the metrics list a "pi-gui remote bridge" process of type "Utility" whose pid is not main's, and a phone socket in the desktop's room gets `desktop online`
+- **WHEN** the user turns the switch off
+- **THEN** the status reads "Off", that pid is no longer alive within 5 seconds, and the phone socket gets `desktop offline` within 5 seconds
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-bridge.spec.ts -g "turning phone access on and off starts and ends the bridge"`
+
+### Requirement: The switch and the desktop identity survive a restart, and the keys are encrypted
+
+Main SHALL save the switch with the ui-state. It SHALL make the desktop identity (a 32-byte Noise private key and a 32-byte Ed25519 relay key) once, and keep it in `remote-identity` in the profile, encrypted with Electron `safeStorage`. A restart with phone access on SHALL start the bridge with the same identity, so the room stays the same.
+
+#### Scenario: The bridge comes back in the same room after a restart
+
+- **WHEN** phone access is on and connected to a local relay, and the app quits and starts again with the same profile
+- **THEN** without user action the status reads "Connected to relay", and a phone socket in the room of the first run gets `desktop online`
+- **AND** the saved ui-state has phone access on
+- **AND** `remote-identity` starts with `v10`, and holds neither private key as raw bytes or as hex, base64 or base64url text
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-bridge.spec.ts -g "the bridge comes back in the same room after a restart"`
+
+### Requirement: A phone gets an encrypted answer from main through the relay
+
+Main SHALL receive each message the bridge decrypts from the phone, and SHALL reach the phone only through the bridge. Until the remote API exists, main SHALL answer each `subscribe` with `{"type":"state_snapshot","content":{"seq":1,"projects":[],"threads":[]}}`.
+
+#### Scenario: A Rust test phone pairs and gets an encrypted answer
+
+- **WHEN** phone access is connected to a local relay, the test gets a pairing payload from main through the test hook, and the Rust test phone pairs with it and sends `subscribe` as its first frame
+- **AND** the test phone then runs again with the same key, without the secret
+- **THEN** each run decrypts a `state_snapshot` with `seq` 1 and no projects or threads, prints `PHONE_OK` and exits 0
+- **AND** after the first run main reports the phone connected
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-bridge.spec.ts -g "a Rust test phone pairs and gets an encrypted answer"`
+
+### Requirement: The desktop reconnects without user action
+
+With phone access on, the desktop SHALL get back to "Connected to relay" by itself after network loss, a relay redeploy and wake from sleep. Main SHALL pass Electron's `powerMonitor` `resume` event to the bridge.
+
+#### Scenario: The bridge reconnects after network loss, a relay restart and wake
+
+- **WHEN** phone access is connected to a local relay, and the relay's processes are frozen with SIGSTOP for 25 seconds and then resumed
+- **THEN** the status reads "Reconnecting" before they resume, and "Connected to relay" within 45 seconds after
+- **WHEN** the relay is stopped and started again on the same port and state folder
+- **THEN** the status reads "Reconnecting", then "Connected to relay" within 45 seconds of the relay being ready, and the Rust test phone, paired before, reconnects and prints `PHONE_OK`
+- **WHEN** the test hook runs main's handler for `powerMonitor` `resume`
+- **THEN** a phone socket in the room gets `desktop online` again within 3 seconds, and the status reads "Connected to relay"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-bridge.spec.ts -g "the bridge reconnects after network loss, a relay restart and wake"`
+
+### Requirement: A bridge crash is shown and leaves the app working
+
+When the bridge process exits while phone access is on and main did not stop it, main SHALL show "Stopped unexpectedly" and SHALL NOT start it again by itself. Threads and windows SHALL keep working. Turning the switch off and on again, or restarting the app, SHALL start a new bridge with the same identity and device registry.
+
+#### Scenario: A killed bridge shows Stopped unexpectedly and the switch recovers it
+
+- **WHEN** phone access is connected to a local relay, a Rust test phone has paired, and the bridge process is killed with SIGKILL
+- **THEN** the status reads "Stopped unexpectedly" within 5 seconds, and for 5 more seconds no "pi-gui remote bridge" process appears
+- **AND** the window stays open, and a thread sends a message to the scripted model and shows its reply
+- **WHEN** the user turns the switch off and on again
+- **THEN** the status reads "Connected to relay", and the Rust test phone reconnects without the secret and prints `PHONE_OK`
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-bridge.spec.ts -g "a killed bridge shows Stopped unexpectedly and the switch recovers it"`
+
+### Requirement: The renderer gets phone access only through one validated call
+
+The renderer SHALL change phone access only through the preload method `setPhoneAccessEnabled(enabled)`, which main SHALL accept only with a boolean. The renderer SHALL get the status only through the state push. The repository architecture checks SHALL pass.
+
+#### Scenario: Only a boolean passes, and the architecture checks pass
+
+- **WHEN** the IPC validation for `setPhoneAccessEnabled` gets `true`, `false`, `"true"`, `1`, `null` and no value
+- **THEN** it accepts `true` and `false` and rejects the rest
+- **AND** `pnpm check:architecture` and `pnpm test:guards` pass
+- **Verified by:** `pnpm check:architecture && pnpm test:guards && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/ipc-request-validation.spec.ts -g "phone access accepts only a boolean"`
+
+### Requirement: The packaged app loads the addon on arm64 and x64
+
+Acceptance criterion 3 of TASK-360.4, set by the user, asks that the addon builds and loads in packaged pi-gui for macOS arm64 and x64, proven by a packaged-app smoke test. So the desktop build SHALL make one universal addon that holds an arm64 and an x86_64 slice, and the packaged macOS app SHALL carry it. A packaged app of either architecture SHALL load it in the bridge process and connect to the relay.
+
+#### Scenario: The packaged arm64 and x64 apps connect to a local relay
+
+- **WHEN** the check script builds the desktop, packages it for arm64 and for x64 into separate folders, and runs the packaged smoke test against each with a local relay, the x64 app under Rosetta
+- **THEN** the built addon has exactly the architectures arm64 and x86_64
+- **AND** in each app, main's `process.arch` is the packaged architecture, the bridge entry and addon lie inside the app bundle, and after the user turns phone access on in Settings the status reads "Connected to relay"
+- **AND** the script exits non-zero when any of this fails
+- **Verified by:** `node apps/desktop/scripts/check-packaged-remote-bridge.mjs`
