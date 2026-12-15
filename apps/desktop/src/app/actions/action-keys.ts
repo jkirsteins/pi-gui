@@ -104,6 +104,9 @@ export const SCHEDULED_TASK_INTERVIEW_KEY = "scheduled-task-interview";
 export const hostUiResponseKey = (workspaceId: string, sessionId: string, requestId: string) =>
   `host-ui-response:${workspaceId}:${sessionId}:${requestId}`;
 
+export const quickAnswerKey = (workspaceId: string, sessionId: string) =>
+  `quick-answer:${workspaceId}:${sessionId}`;
+
 // Settings, Skills and Extensions
 export const SETTINGS_THEME_MODE_KEY = "settings-theme-mode";
 export const SETTINGS_THEME_PRESET_KEY = "settings-theme-preset";
