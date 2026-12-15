@@ -10,9 +10,25 @@ pub struct BridgeConfig {
     pub noise_key: String,
     /// The 32-byte Ed25519 seed.
     pub relay_key: String,
-    /// A `DeviceRegistry` as JSON. None means an empty registry.
+    /// The bridge's saved phones (`SavedPhones`) as JSON. None means none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub registry: Option<String>,
+    pub saved: Option<String>,
+    /// How long a pairing secret is valid. None means 300000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pairing_ttl_ms: Option<u32>,
+}
+
+/// A paired phone, or one that awaits confirmation. `key` is its Noise public key, unpadded base64url.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PhoneRecord {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[typeshare(serialized_as = "number")]
+    pub paired_at_ms: u64,
+    #[typeshare(serialized_as = "number")]
+    pub last_seen_ms: u64,
 }
 
 /// How far the relay connection has got.
@@ -23,6 +39,7 @@ pub enum RelayStatus {
     Connecting,
     Connected,
     Reconnecting,
+    Unreachable,
 }
 
 /// An event for the bridge.
@@ -55,6 +72,12 @@ pub enum BridgeInput {
         message: String,
     },
     CreatePairing,
+    Confirm {
+        device: String,
+    },
+    Revoke {
+        device: String,
+    },
 }
 
 /// What the bridge wants done. The first five are for the JS shell, the rest go to main.
@@ -91,11 +114,13 @@ pub enum BridgeOutput {
     Received {
         message: String,
     },
-    Registry {
-        registry: String,
+    /// The JSON of the bridge's `SavedPhones`, sent each time it changes.
+    Saved {
+        saved: String,
     },
-    /// The `PIR:...` pairing text.
+    /// The `PIR:...` pairing text and the milliseconds until its secret expires.
     Pairing {
         payload: String,
+        expires_in_ms: u32,
     },
 }

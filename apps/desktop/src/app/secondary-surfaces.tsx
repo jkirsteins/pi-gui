@@ -6,7 +6,10 @@ import {
   NOTIFICATION_PERMISSION_REQUEST_KEY,
   NOTIFICATION_SETTINGS_OPEN_KEY,
   SETTINGS_MODEL_SCOPE_KEY,
+  PHONE_PAIRING_KEY,
+  PHONE_REVOKE_KEY,
   SETTINGS_PHONE_ACCESS_KEY,
+  SETTINGS_REMOTE_RELAY_URL_KEY,
   SETTINGS_TERMINAL_SHELL_KEY,
   SETTINGS_THEME_MODE_KEY,
   SETTINGS_THEME_PRESET_KEY,
@@ -387,6 +390,29 @@ export function SecondarySurfaces({
     }).catch(logUnexpectedActionError);
   };
 
+  const phoneActions = {
+    onSetPhoneAccessEnabled: handleSetPhoneAccessEnabled,
+    onSetRemoteRelayUrl: (url: string) =>
+      runStateAction({
+        key: SETTINGS_REMOTE_RELAY_URL_KEY,
+        label: "Saving relay URL...",
+        run: () => api.setRemoteRelayUrl(url),
+      }),
+    onCreatePhonePairing: () =>
+      runAction({
+        key: PHONE_PAIRING_KEY,
+        label: "Making a pairing code...",
+        run: () => api.createPhonePairing(),
+      }),
+    onRevokePhone: (key: string) => {
+      void runAction({
+        key: PHONE_REVOKE_KEY,
+        label: "Revoking phone...",
+        run: () => api.revokePhone(key),
+      }).catch(logUnexpectedActionError);
+    },
+  };
+
   const handleSetNotificationPreferences = (
     preferences: Partial<DesktopAppState["notificationPreferences"]>,
   ) => {
@@ -560,7 +586,7 @@ export function SecondarySurfaces({
           onSetNotificationPreferences={handleSetNotificationPreferences}
           onSetIntegratedTerminalShell={handleSetIntegratedTerminalShell}
           phoneAccess={snapshot.phoneAccess}
-          onSetPhoneAccessEnabled={handleSetPhoneAccessEnabled}
+          phoneActions={phoneActions}
           onRequestNotificationPermission={handleRequestNotificationPermission}
           onOpenSystemNotificationSettings={handleOpenSystemNotificationSettings}
           onSetScopedModelPatterns={handleSetScopedModelPatterns}

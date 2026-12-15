@@ -11,7 +11,8 @@ pub use envelope::{
     ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage, VersionRange,
 };
 pub use handshake::{
-    Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate, respond,
+    Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate,
+    initiate_with_name, respond,
 };
 pub use keys::{PairingSecret, PublicKey, StaticKeypair};
 pub use payload::{PairingPayload, PayloadError};

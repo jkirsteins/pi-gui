@@ -34,6 +34,10 @@ impl DeviceRegistry {
         self.revoked.insert(*key);
     }
 
+    pub fn known_devices(&self) -> Vec<PublicKey> {
+        self.known.iter().copied().collect()
+    }
+
     pub fn is_known(&self, key: &PublicKey) -> bool {
         self.known.contains(key)
     }

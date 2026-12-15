@@ -15,10 +15,12 @@ public struct VersionRange: Codable {
 public struct Hello: Codable {
 	public let versions: VersionRange
 	public let pairing_secret: String?
+	public let name: String?
 
-	public init(versions: VersionRange, pairing_secret: String?) {
+	public init(versions: VersionRange, pairing_secret: String?, name: String?) {
 		self.versions = versions
 		self.pairing_secret = pairing_secret
+		self.name = name
 	}
 }
 

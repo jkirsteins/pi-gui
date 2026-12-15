@@ -1,6 +1,10 @@
 mod common;
 use common::*;
+use data_encoding::HEXLOWER;
 use pi_remote_protocol::*;
+
+// initiate() at jk 0f0f7a89, before Hello had a name.
+const PRE_NAME_FIRST_MESSAGE: &str = "9a901e98b74b375182a19f0c732aba9d2cff0fb949ca9ab04cfda8143228455cc8eb3bb8f8061e9378e72606cd83c70dcd29a873c40003f254258047c938f467d54e32030b4a5276fc697b27da44ed17dda5f8063d9535c64624328069edffc0908db162e3e0ff0f2a4f10e60666f2ca5daad76ca30a0127d6204824e272aec1632b1262496ceb8f78235bb34ffc75a97960365f29452a5abd04209f3c3fe5d59c7f6bcf5d4c087b";
 
 fn hello(id: &str) -> Message {
     Message::Command {
@@ -160,4 +164,53 @@ fn a_secret_added_twice_is_still_single_use() {
         Some(Refusal::InvalidPairingSecret(second.public))
     );
     assert!(!registry.is_known(&second.public));
+}
+
+#[test]
+fn the_phone_name_reaches_the_desktop_in_the_handshake() {
+    let phone = keypair(1);
+    let desktop = keypair(2);
+    let secret = secret(3);
+
+    let mut registry = DeviceRegistry::new();
+    registry.add_pairing(secret, 61_000);
+    let (_, first) = initiate_with_name(
+        &phone,
+        &desktop.public,
+        ALL,
+        Some(&secret),
+        Some("Ana's iPhone"),
+        [7; 32],
+    )
+    .expect("initiate");
+    let named = respond(&desktop, ALL, &mut registry, 1_000, [8; 32], &first)
+        .outcome
+        .expect("accepted");
+    assert_eq!(named.name.as_deref(), Some("Ana's iPhone"));
+
+    let other = keypair(4);
+    registry.add_pairing(secret, 61_000);
+    let (_, first) =
+        initiate(&other, &desktop.public, ALL, Some(&secret), [7; 32]).expect("initiate");
+    let unnamed = respond(&desktop, ALL, &mut registry, 1_000, [8; 32], &first)
+        .outcome
+        .expect("accepted");
+    assert_eq!(unnamed.name, None);
+
+    let phone = StaticKeypair::from_private([3; 32]);
+    let desktop = StaticKeypair::from_private([2; 32]);
+    let secret = PairingSecret([5; 16]);
+    let versions = VersionRange { min: 1, max: 1 };
+    let (_, plain) = initiate(&phone, &desktop.public, versions, Some(&secret), [9; 32]).unwrap();
+    let (_, none) = initiate_with_name(
+        &phone,
+        &desktop.public,
+        versions,
+        Some(&secret),
+        None,
+        [9; 32],
+    )
+    .unwrap();
+    assert_eq!(HEXLOWER.encode(&plain), PRE_NAME_FIRST_MESSAGE);
+    assert_eq!(HEXLOWER.encode(&none), PRE_NAME_FIRST_MESSAGE);
 }

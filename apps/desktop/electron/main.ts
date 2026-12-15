@@ -50,6 +50,7 @@ import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process"
 import { PhoneView } from "./remote/phone-view";
 import { RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
+import { readRemotePhones, writeRemotePhones } from "./remote/remote-phones-file";
 import { projectOf } from "./mcp/project-dir";
 import { SharedMcpServers } from "./mcp/shared-mcp-servers";
 import { installPupSkills } from "./skills/pup-skills";
@@ -166,6 +167,12 @@ let notificationPermissionService: NotificationPermissionService | undefined;
 let terminalService: TerminalService | undefined;
 let integratedTerminalShell = "";
 let applicationRelaunchRequested = false;
+
+/** Test mode only: how long a pairing secret lasts, from PI_APP_TEST_PAIRING_TTL_MS. */
+function testPairingTtlMs(): number | undefined {
+  const value = Number(process.env.PI_APP_TEST_PAIRING_TTL_MS);
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
 
 function requestApplicationRelaunch(): void {
   if (applicationRelaunchRequested) {
@@ -1396,6 +1403,10 @@ app
       setStatus: (status) => store.setPhoneAccessStatus(status),
       launch: launchBridgeProcess,
       loadIdentity: loadOrCreateRemoteIdentity,
+      loadPhones: readRemotePhones,
+      savePhones: writeRemotePhones,
+      setPhones: (phones) => store.setPhoneAccessPhones(phones),
+      pairingTtlMs: appTestMode ? testPairingTtlMs() : undefined,
       log: (message, error) => console.error(message, error),
       phone: {
         connected: () => {
@@ -1456,7 +1467,7 @@ app
             ...remoteBridgePaths,
           }),
           remoteIdentity: () => readRemoteIdentity(configuredUserDataDir),
-          createRemotePairing: () => bridgeOwner.createPairing(),
+          createRemotePairing: async () => (await bridgeOwner.createPairing()).payload,
           simulateResume: handlePowerResume,
           startupRefreshHeld: () => startupRefreshHeld,
           releaseStartupRefresh: () => releaseStartupRefresh?.(),
@@ -1635,6 +1646,7 @@ app
         scheduledTasks: store,
         scriptRuns: store,
         settings: store,
+        phonePairing: bridgeOwner,
         mcp: mcpStatusOwner,
         mcpCards: store,
         claudeCode: claudeCodeCheck,

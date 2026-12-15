@@ -1,11 +1,12 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey, randomBytes } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { expect, type Page } from "@playwright/test";
+import jsQR from "jsqr";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { PhoneAccessStatus } from "../../contracts/desktop-state";
 import type { DesktopHarness } from "./electron-app";
@@ -266,6 +267,7 @@ export async function startTestPhone(options: {
   pair?: boolean;
   holdMs?: number;
   timeoutMs?: number;
+  name?: string;
 }): Promise<RunningTestPhone> {
   await buildTestPhone();
   const args = [
@@ -279,6 +281,7 @@ export async function startTestPhone(options: {
     String(options.timeoutMs ?? 60_000),
   ];
   if (options.pair) args.push("--pair");
+  if (options.name !== undefined) args.push("--name", options.name);
   if (options.holdMs) args.push("--hold-ms", String(options.holdMs));
   const child = spawn(testPhonePath, args, { stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "";
@@ -314,6 +317,8 @@ export interface InteractivePhone {
   next(match: (message: Message) => boolean, timeoutMs?: number): Promise<Message>;
   /** Every message received so far, taken or not. */
   readonly received: readonly Message[];
+  /** Resolves with the first `PHONE_FAIL` line the phone prints. */
+  readonly failure: Promise<string>;
   close(): Promise<void>;
 }
 
@@ -322,6 +327,7 @@ export async function startInteractivePhone(options: {
   payload: string;
   identity: TestPhoneIdentity;
   pair: boolean;
+  name?: string;
 }): Promise<InteractivePhone> {
   await buildTestPhone();
   const args = [
@@ -336,12 +342,17 @@ export async function startInteractivePhone(options: {
     "--interactive",
   ];
   if (options.pair) args.push("--pair");
+  if (options.name !== undefined) args.push("--name", options.name);
   const child = spawn(testPhonePath, args, { stdio: ["pipe", "pipe", "pipe"] });
   const received: Message[] = [];
   const taken = new Set<Message>();
   const waiting: { match: (message: Message) => boolean; resolve: (message: Message) => void }[] =
     [];
   let failure: string | undefined;
+  let onFailure: (line: string) => void = () => undefined;
+  const failurePromise = new Promise<string>((resolveFailure) => {
+    onFailure = resolveFailure;
+  });
   let stdout = "";
   let stderr = "";
   let ready: () => void = () => undefined;
@@ -368,6 +379,7 @@ export async function startInteractivePhone(options: {
       if (line === "PHONE_READY") ready();
       else if (line.startsWith("PHONE_FAIL")) {
         failure = line;
+        onFailure(line);
         failed(new Error(line));
       } else if (line.startsWith("PHONE_MSG ")) {
         received.push(JSON.parse(line.slice("PHONE_MSG ".length)) as Message);
@@ -385,6 +397,7 @@ export async function startInteractivePhone(options: {
   await readyPromise;
   return {
     received,
+    failure: failurePromise,
     send: (message) => {
       child.stdin.write(`${JSON.stringify(message)}\n`);
     },
@@ -425,4 +438,49 @@ export async function startInteractivePhone(options: {
       }
     },
   };
+}
+
+/** Waits for the dialog "Allow this phone?" and clicks Allow. */
+export async function allowAwaitingPhone(window: Page): Promise<void> {
+  const dialog = window.getByRole("dialog", { name: "Allow this phone?" });
+  await expect(dialog).toBeVisible({ timeout: 15_000 });
+  await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+}
+
+/** Screenshots the "Pairing code" image, reads its pixels back in the page and decodes them. */
+export async function readPairingCode(window: Page): Promise<string> {
+  const image = window.getByRole("img", { name: "Pairing code" });
+  await expect(image).toBeVisible();
+  const png = await image.screenshot();
+  const pixels = await window.evaluate(
+    async (dataUrl) => {
+      const picture = new Image();
+      picture.src = dataUrl;
+      await picture.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = picture.naturalWidth;
+      canvas.height = picture.naturalHeight;
+      const context = canvas.getContext("2d")!;
+      context.drawImage(picture, 0, 0);
+      const data = context.getImageData(0, 0, canvas.width, canvas.height);
+      return { width: data.width, height: data.height, data: Array.from(data.data) };
+    },
+    `data:image/png;base64,${png.toString("base64")}`,
+  );
+  const decoded = jsQR(Uint8ClampedArray.from(pixels.data), pixels.width, pixels.height);
+  expect(decoded, "the pairing code decodes").not.toBeNull();
+  return decoded!.data;
+}
+
+/** The saved phones file in the profile, parsed. */
+export async function remotePhonesFile(userDataDir: string): Promise<{
+  version: number;
+  saved: {
+    registry: Record<string, unknown>;
+    phone?: { key: string; name?: string };
+    awaiting?: { key: string; name?: string };
+  };
+}> {
+  return JSON.parse(await readFile(join(userDataDir, "remote-phones.json"), "utf8")) as never;
 }
