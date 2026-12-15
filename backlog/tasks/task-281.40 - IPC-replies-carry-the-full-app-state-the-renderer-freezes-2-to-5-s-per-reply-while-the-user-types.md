@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-15T17:33:05Z'
-updated_date: '2026-12-15T18:05:54Z'
+updated_date: '2026-12-15T18:10:15Z'
 labels:
   - desktop
   - performance
@@ -76,4 +76,6 @@ Setup: throwaway clone of jk at cc375c4e (includes 64d05be5), own Electron user 
 - AC #1 and #2 are not met as written: replies still carry the full state (1.8 MB), costing about 6 ms in main and about 20 ms in the renderer per reply, under the user's 50 ms rule. User decision: end as completed, do not build the draft-write fix. AC #3 (user recording) was replaced by the automated measurement above.
 - Gaps: no credentials (real runtime parts may be bigger), no streaming threads, empty workspace folders (no git data). TASK-281.43 re-measures with those covered.
 - Artifacts: ~/Downloads/lag-results/task-281-40-measure/ (spike-pass1-3.json, lag probe recordings and reports, r40-spike.spec.ts).
+
+Temp data copy kept for TASK-281.42 (user decision 2026-12-15): /private/tmp/r40 (4.2 GB, chmod 700) holds copies of the user's thread transcripts, sessions, catalog and child records, without credential files. TASK-281.42 may reuse it read-only or work on its own copy of it, never change it in place.
 <!-- SECTION:NOTES:END -->
