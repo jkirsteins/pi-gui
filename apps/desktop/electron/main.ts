@@ -295,6 +295,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
       await store.initialize();
       return store.createChildThreadToolResult(sessionRefFromExtensionContext(ctx), input);
     },
+    startThread: async (ctx, input) => {
+      await store.initialize();
+      return store.startThreadToolResult(sessionRefFromExtensionContext(ctx), input);
+    },
     listThreads: async (ctx, input) => {
       await store.initialize();
       return store.listThreadsToolResult(sessionRefFromExtensionContext(ctx), input.workspace);
@@ -1499,6 +1503,10 @@ app
             releaseSessionEvents = store.holdSessionEventsForTest();
           },
           releaseSessionEvents: () => releaseSessionEvents?.(),
+          startingPromptWaits: (sessionRef: SessionRef) =>
+            store.startingPromptWaitsForTest(sessionRef),
+          holdStartThreadPrompts: () => store.holdStartThreadPromptsForTest(),
+          releaseStartThreadPrompts: () => store.releaseStartThreadPromptsForTest(),
           holdScheduledUiStateSaves: () => store.holdScheduledUiStateSavesForTest(),
           roundTripRuntime: (sessionRef: SessionRef) => store.roundTripForTest(sessionRef),
           runtimeEntry: () => runtimeEntryPath,

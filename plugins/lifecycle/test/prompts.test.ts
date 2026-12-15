@@ -670,6 +670,81 @@ test("the lead gives a reason when it takes an approved spec back to design", ()
   );
 });
 
+test("only threads that talk to the user get the out-of-scope instructions", async () => {
+  const withBacklog = read("out-of-scope.md");
+  const without = read("out-of-scope-no-backlog.md");
+  assert.equal(withBacklog.split("\n")[0], "# Out-of-scope findings");
+  assert.equal(without.split("\n")[0], "# Out-of-scope findings");
+  const linesOf = (text: string) => text.split("\n");
+  const onlyIn = (text: string, word: string, start: string) => {
+    const hits = linesOf(text).filter((line) => line.includes(word));
+    assert.ok(hits.length > 0, `no line mentions ${word}`);
+    for (const line of hits) assert.ok(line.startsWith(start), `${word} outside: ${line}`);
+  };
+  const callLine = (text: string, options: string) => {
+    const line = linesOf(text).find((l) => l.startsWith("- Call `ask_user`."));
+    assert.ok(line?.includes(`Give the options ${options}.`), "ask_user line");
+  };
+  for (const text of [withBacklog, without]) assert.ok(text.includes("one card per finding"));
+  callLine(withBacklog, '"File a backlog task" and "Start a new thread"');
+  assert.ok(
+    linesOf(withBacklog).includes(
+      "- Do neither before the user picks. If the user closes the card, do nothing more for that finding.",
+    ),
+  );
+  onlyIn(withBacklog, "task_create", '- On "File a backlog task", create it with `task_create`');
+  onlyIn(withBacklog, "start_thread", '- On "Start a new thread", call `start_thread`');
+  callLine(without, '"Start a new thread" and "Not now"');
+  assert.ok(
+    linesOf(without).includes(
+      '- On "Not now", or if the user closes the card, do nothing more for that finding.',
+    ),
+  );
+  onlyIn(without, "start_thread", '- On "Start a new thread", call `start_thread`');
+  assert.ok(!without.includes("File a backlog task"));
+
+  const { harness } = await import("./support/harness.ts");
+  const systemPrompt = async (
+    options: Parameters<typeof harness>[0],
+    backlog: boolean,
+    first = false,
+  ) => {
+    const h = harness(options);
+    if (backlog) {
+      mkdirSync(join(h.main, "backlog"), { recursive: true });
+      writeFileSync(join(h.main, "backlog", "config.yml"), "project_name: x\n");
+    }
+    if (first) await h.input();
+    return (await h.beforeAgentStart()).systemPrompt ?? "";
+  };
+  const has = (text: string) => text.split("\n").includes("# Out-of-scope findings");
+  const parent = { "pi-gui-parent-session": "parent" };
+  const a = await systemPrompt({ role: "lead", state: { stage: "discuss" } }, true);
+  const b = await systemPrompt({ role: "lead", state: { stage: "discuss" } }, false);
+  const c = await systemPrompt({ role: "none", inPrimary: true }, true);
+  const d = await systemPrompt({ role: "implementer", state: { stage: "build" } }, true);
+  const e = await systemPrompt(
+    { role: "none", flags: parent, state: { stage: "build" } },
+    true,
+    true,
+  );
+  const f = await systemPrompt({ role: "none", inPrimary: true, flags: parent }, true);
+  assert.ok(a.includes(withBacklog.trim()), "lead with a backlog");
+  assert.ok(b.includes(without.trim()), "lead without a backlog");
+  assert.ok(c.includes(withBacklog.trim()), "thread with no parent in the primary checkout");
+  assert.ok(!has(d), "implementer");
+  assert.ok(!has(e), "helper");
+  assert.ok(!has(f), "child in the primary checkout");
+});
+
+test("the babysitter reports out-of-scope comments to the lead", () => {
+  const text = read("babysitter.md");
+  const line = text.split("\n").find((l) => l.startsWith("   - out of scope:"));
+  assert.ok(line, "out-of-scope line");
+  assert.ok(line.includes("report it to the lead with `send_message_to_thread`"));
+  assert.ok(!text.includes("create a backlog task"));
+});
+
 test("the lead keeps the backlog in step with the task", async () => {
   const upkeep = read("lead-backlog.md");
   assert.equal(upkeep.split("\n")[0], "# Backlog upkeep");
@@ -677,7 +752,7 @@ test("the lead keeps the backlog in step with the task", async () => {
     "task_search",
     "backlog_task",
     "In Progress",
-    "ask the user when you find it",
+    "Out-of-scope findings",
     "Done",
     "finalSummary",
     "Duplicate of",
@@ -693,6 +768,7 @@ test("the lead keeps the backlog in step with the task", async () => {
     .find((line) => line.startsWith("- When the task ends as `closed`"));
   assert.ok(closedLine, "closed-ending line");
   assert.doesNotMatch(closedLine, /\bask\b/i);
+  assert.ok(!upkeep.includes("ask the user when you find it"));
 
   const lead = read("lead.md");
   assert.ok(!lead.includes("\n## Backlog\n"), "lead.md has no Backlog section");

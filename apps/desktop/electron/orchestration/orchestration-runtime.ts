@@ -19,6 +19,8 @@ export const archiveChildThreadsToolName = "archive_child_threads";
 export const archiveChildThreadsAction = "pi_gui_archive_child_threads";
 export const stopChildThreadToolName = "stop_child_thread";
 export const stopChildThreadAction = "pi_gui_stop_child_thread";
+export const startThreadToolName = "start_thread";
+export const startThreadAction = "pi_gui_start_thread";
 
 /** Every pi-gui thread tool. Their names are not file or search tools, whatever they contain. */
 export const orchestrationToolNames: ReadonlySet<string> = new Set([
@@ -28,6 +30,7 @@ export const orchestrationToolNames: ReadonlySet<string> = new Set([
   sendMessageToThreadToolName,
   archiveChildThreadsToolName,
   stopChildThreadToolName,
+  startThreadToolName,
 ]);
 
 export interface StopChildThreadToolDetails {
@@ -36,6 +39,18 @@ export interface StopChildThreadToolDetails {
   readonly reason: string;
   /** Whether the child had a run or queued messages to stop. */
   readonly stopped?: boolean;
+  readonly error?: string;
+}
+
+export interface StartThreadToolDetails {
+  readonly action: typeof startThreadAction;
+  readonly title: string;
+  readonly prompt: string;
+  /** "<workspaceId>:<sessionId>" */
+  readonly threadId?: string;
+  readonly workspaceId?: string;
+  readonly sessionId?: string;
+  readonly environment?: "worktree" | "local";
   readonly error?: string;
 }
 
@@ -174,6 +189,10 @@ export interface OrchestrationRuntimeBridge {
     ctx: ExtensionContext,
     input: { readonly threadId: string; readonly message: string },
   ) => Promise<AgentToolResult<SendMessageToThreadToolDetails>>;
+  readonly startThread: (
+    ctx: ExtensionContext,
+    input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+  ) => Promise<AgentToolResult<StartThreadToolDetails>>;
   readonly stopChildThread: (
     ctx: ExtensionContext,
     input: { readonly threadId: string; readonly reason: string },
@@ -186,6 +205,7 @@ type OrchestrationToolDetails =
   | ListThreadsToolDetails
   | ReadThreadToolDetails
   | SendMessageToThreadToolDetails
+  | StartThreadToolDetails
   | StopChildThreadToolDetails;
 
 function createCreateChildThreadTool(
@@ -217,6 +237,53 @@ function createCreateChildThreadTool(
         throw new Error("create_child_thread requires a non-empty prompt.");
       }
       return bridge.createChildThread(ctx, { prompt, toolCallId });
+    },
+  };
+}
+
+function createStartThreadTool(
+  bridge: OrchestrationRuntimeBridge,
+): ToolDefinition<any, OrchestrationToolDetails> {
+  return {
+    name: startThreadToolName,
+    label: "Start thread",
+    description:
+      "Start a new, independent pi-gui thread in this project, as if the user clicked New thread: in a new git worktree (in the folder itself when the project is not a git repository). It is not a child: it runs on its own and does not report back. Child threads cannot use it.",
+    promptSnippet:
+      "start_thread: start an independent new thread in this project for separate work.",
+    promptGuidelines: [
+      "Use start_thread only when the user chose to start a new thread for a piece of work, for example on an out-of-scope card.",
+      "Write the prompt so the new thread can work without this one: what you found, where (files, commands, errors), why it matters, and what is out of scope. The app adds a line that names this thread.",
+    ],
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Short thread title, shown in the sidebar." },
+        prompt: {
+          type: "string",
+          description: "What the new thread should do, with all the context it needs.",
+        },
+        kind: {
+          type: "string",
+          enum: ["spec", "plan"],
+          description: "Task kind in a project that uses the task lifecycle. Default spec.",
+        },
+      },
+      required: ["title", "prompt"],
+    },
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const record = isRecord(params) ? params : {};
+      const title = stringParam(record, "title") ?? "";
+      const prompt = stringParam(record, "prompt") ?? "";
+      const kind = record["kind"];
+      const fail = (error: string): AgentToolResult<StartThreadToolDetails> => ({
+        content: [{ type: "text", text: error }],
+        details: { action: startThreadAction, title, prompt, error },
+      });
+      if (!title || !prompt) return fail("start_thread requires a title and a prompt.");
+      if (kind !== undefined && kind !== "spec" && kind !== "plan")
+        return fail("kind must be spec or plan.");
+      return bridge.startThread(ctx, { title, prompt, ...(kind ? { kind } : {}) });
     },
   };
 }
@@ -450,6 +517,7 @@ export function createOrchestrationRuntimeTools(
 ): readonly ToolDefinition<any, OrchestrationToolDetails>[] {
   return [
     createCreateChildThreadTool(bridge),
+    createStartThreadTool(bridge),
     createListThreadsTool(bridge),
     createReadThreadTool(bridge),
     createSendMessageToThreadTool(bridge),

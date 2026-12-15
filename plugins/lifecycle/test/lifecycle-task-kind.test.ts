@@ -21,6 +21,24 @@ test("the plan flag makes a new task a Plan, anything else a Spec", async () => 
   }
 });
 
+test("a first message makes a thread that start_thread started the lead of a Plan or Spec task", async () => {
+  for (const flag of ["plan", undefined]) {
+    const h = harness({
+      ...(flag ? { flag } : {}),
+      role: "none",
+      flags: { "pi-gui-started-by": "w:caller" },
+    });
+    const header =
+      '[Message from project "p" in thread "a:b" titled "T"]\n\nRole: designer | Effort: high | Task: X';
+    const run = await h.beforeAgentStartFromThread(header);
+    assert.match(
+      run.message?.content ?? "",
+      new RegExp(`role Lead, kind ${flag ? "Plan" : "Spec"}`),
+    );
+    assert.deepEqual(h.state(), { stage: "discuss", ...(flag ? { kind: "plan" } : {}) });
+  }
+});
+
 test("the plan flag does not change a task that already exists", async () => {
   const h = harness({
     flag: "plan",
