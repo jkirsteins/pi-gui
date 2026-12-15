@@ -681,10 +681,18 @@ fn a_new_phone_is_held_until_it_is_confirmed() {
     let (mut session, _, out) = open_phone_session(&mut fresh, &b, None, 32);
     assert_eq!(out.len(), 1);
     let subscribe = Message::Subscribe { thread: None };
-    assert_eq!(
-        fresh.binary(1, &session.encrypt(&subscribe).unwrap()),
-        vec![]
-    );
+    for message in [
+        Message::Subscribe {
+            thread: Some("T".into()),
+        },
+        Message::PageRequest {
+            thread: "T".into(),
+            before: 5,
+        },
+        subscribe.clone(),
+    ] {
+        assert_eq!(fresh.binary(1, &session.encrypt(&message).unwrap()), vec![]);
+    }
     assert_eq!(fresh.feed(send), vec![]);
 
     fresh.env.now = 2_000;
