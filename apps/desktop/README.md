@@ -6,6 +6,8 @@ macOS is the primary desktop UI verification target. Pull-request CI runs the Co
 
 ## Setup
 
+On macOS the desktop build also builds a Rust addon for the remote bridge, so it needs Rust (`rustup`, with `cargo` in `~/.cargo/bin`). The build adds the `aarch64-apple-darwin` and `x86_64-apple-darwin` targets itself and stops with a message when `cargo` is missing. Other platforms skip the addon.
+
 Install workspace dependencies once:
 
 ```bash
