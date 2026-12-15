@@ -4,7 +4,7 @@ title: Relay accepts only attested phones and rate-limits per device (App Attest
 status: To Do
 assignee: []
 created_date: '2026-12-14T12:41:08Z'
-updated_date: '2026-12-15T14:47:29Z'
+updated_date: '2026-12-15T14:59:34Z'
 labels:
   - remote
   - relay
@@ -13,6 +13,7 @@ labels:
 dependencies:
   - TASK-360.3
   - TASK-360.8
+  - TASK-360.17
 references:
   - >-
     https://developer.apple.com/documentation/devicecheck/establishing-your-app-s-integrity
