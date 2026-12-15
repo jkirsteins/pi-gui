@@ -11,7 +11,7 @@ The iOS companion app (epic TASK-360) must follow and drive pi-gui threads while
 - Every message the desktop sends fits the protocol's 65519-byte plaintext limit. The desktop picks the page size, trims long entries and limits the thread list.
 - A user message sent from the phone shows "Sent from phone" in the desktop transcript. The mark is kept in the thread's pi session file as a pi-gui custom entry, so it survives a restart.
 - The window push scheduler's timing and numbering become a generic push scheduler that the window scheduler and the phone view both use.
-- `splitStageTitle` and the sidebar's folder list move from renderer code to `apps/desktop/contracts/` so main can use them.
+- Three renderer files move to `apps/desktop/contracts/` so main can use the sidebar's own rules: `stage-title.ts` and `thread-groups.ts` from `src/features/threads/`, and `workflow-progress.ts` from `src/features/workflows/`, which `thread-groups.ts` imports. Only their import paths change.
 - The Rust test phone gets an interactive mode for end-to-end tests.
 
 ## Capabilities
@@ -26,7 +26,8 @@ The iOS companion app (epic TASK-360) must follow and drive pi-gui threads while
 
 ## Impact
 
-- New: `apps/desktop/electron/remote/phone-projection.ts`, `phone-view.ts`, `phone-commands.ts`, `apps/desktop/electron/windows/push-scheduler.ts`, `apps/desktop/contracts/stage-title.ts`, `apps/desktop/contracts/thread-folders.ts`, unit tests under `apps/desktop/tests/unit/`, `apps/desktop/tests/core/remote-api.spec.ts`, `packages/pi-sdk-driver/test/sent-from-phone.test.mts`, `scripts/remote-protocol-types.test.mjs`.
+- New: `apps/desktop/electron/remote/phone-projection.ts`, `phone-view.ts`, `phone-commands.ts`, `apps/desktop/electron/windows/push-scheduler.ts`, unit tests under `apps/desktop/tests/unit/`, `apps/desktop/tests/core/remote-api.spec.ts`, `packages/pi-sdk-driver/test/sent-from-phone.test.mts`, `scripts/remote-protocol-types.test.mjs`.
+- Moved, import paths only: `apps/desktop/src/features/threads/stage-title.ts` and `thread-groups.ts` and `apps/desktop/src/features/workflows/workflow-progress.ts` to `apps/desktop/contracts/`, with every file and unit test that imports them.
 - Changed: `remote-bridge-owner.ts`, `state-push-scheduler.ts`, `main.ts`, `app-store.ts` (a transcript getter for one thread), `app-store-composer.ts` (a phone send path), `request-validation.ts` (the phone command validator), `packages/session-driver` (an optional `sentFrom` field on messages and queued messages), `packages/pi-sdk-driver` (writes and reads the mark), the timeline user row, the sidebar files that used the moved helpers, `crates/pi-remote-node/examples/test_phone.rs`, `apps/desktop/tests/helpers/remote-bridge.ts`, `docs/remote-architecture.md`, the root `package.json` guard list.
 - No change to `crates/pi-remote-protocol`, `crates/pi-remote-core`, the relay or the bridge's Rust state machine. The wire types stay as TASK-360.7 defined them.
 - Out of scope: answering cards, starting threads, pairing UI, push notifications, size hardening beyond the plaintext limit, CI.
