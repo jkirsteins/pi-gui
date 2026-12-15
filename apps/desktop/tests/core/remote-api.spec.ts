@@ -14,6 +14,7 @@ import {
   type DesktopHarness,
 } from "../helpers/electron-app";
 import {
+  allowAwaitingPhone,
   createRemotePairing,
   newTestPhoneIdentity,
   openPhoneAccessRow,
@@ -72,7 +73,13 @@ async function launchPhoneApp(options: {
 async function pairInteractive(harness: DesktopHarness, window: Page): Promise<InteractivePhone> {
   await turnOn(window);
   const payload = await createRemotePairing(harness);
-  return startInteractivePhone({ payload, identity: newTestPhoneIdentity(), pair: true });
+  const phone = await startInteractivePhone({
+    payload,
+    identity: newTestPhoneIdentity(),
+    pair: true,
+  });
+  await allowAwaitingPhone(window);
+  return phone;
 }
 
 async function archiveGamma(window: Page): Promise<void> {

@@ -5,8 +5,18 @@ export interface BridgeConfig {
 	noise_key: string;
 	/** The 32-byte Ed25519 seed. */
 	relay_key: string;
-	/** A `DeviceRegistry` as JSON. None means an empty registry. */
-	registry?: string;
+	/** The bridge's saved phones (`SavedPhones`) as JSON. None means none. */
+	saved?: string;
+	/** How long a pairing secret is valid. None means 300000. */
+	pairing_ttl_ms?: number;
+}
+
+/** A paired phone, or one that awaits confirmation. `key` is its Noise public key, unpadded base64url. */
+export interface PhoneRecord {
+	key: string;
+	name?: string;
+	paired_at_ms: number;
+	last_seen_ms: number;
 }
 
 /** An event for the bridge. */
@@ -35,7 +45,13 @@ export type BridgeInput =
 	| { type: "send", content: {
 	message: string;
 }}
-	| { type: "create_pairing", content?: undefined };
+	| { type: "create_pairing", content?: undefined }
+	| { type: "confirm", content: {
+	device: string;
+}}
+	| { type: "revoke", content: {
+	device: string;
+}};
 
 /** What the bridge wants done. The first five are for the JS shell, the rest go to main. */
 export type BridgeOutput = 
@@ -68,12 +84,14 @@ export type BridgeOutput =
 	| { type: "received", content: {
 	message: string;
 }}
-	| { type: "registry", content: {
-	registry: string;
+	/** The JSON of the bridge's `SavedPhones`, sent each time it changes. */
+	| { type: "saved", content: {
+	saved: string;
 }}
-	/** The `PIR:...` pairing text. */
+	/** The `PIR:...` pairing text and the milliseconds until its secret expires. */
 	| { type: "pairing", content: {
 	payload: string;
+	expires_in_ms: number;
 }};
 
 /** How far the relay connection has got. */
@@ -81,5 +99,6 @@ export enum RelayStatus {
 	Connecting = "connecting",
 	Connected = "connected",
 	Reconnecting = "reconnecting",
+	Unreachable = "unreachable",
 }
 

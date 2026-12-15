@@ -26,6 +26,7 @@ import { SettingsNotificationsSection } from "./settings-notifications-section";
 import { SettingsProvidersSection } from "./settings-providers-section";
 import { type SettingsSection, settingsSectionDefinition } from "./settings-sections";
 import { SettingsTurnsSection } from "./settings-turns-section";
+import type { SettingsPhoneSectionProps } from "./settings-phone-section";
 import { SettingsShortcutsSection } from "./settings-shortcuts-section";
 
 export type { SettingsSection } from "./settings-sections";
@@ -63,7 +64,7 @@ interface SettingsViewProps {
   readonly onSetNotificationPreferences: (preferences: Partial<NotificationPreferences>) => void;
   readonly onSetIntegratedTerminalShell: (shellPath: string) => Promise<ActionOutcome>;
   readonly phoneAccess?: PhoneAccessState;
-  readonly onSetPhoneAccessEnabled: (enabled: boolean) => void;
+  readonly phoneActions: Omit<SettingsPhoneSectionProps, "phoneAccess">;
   readonly onRequestNotificationPermission: () => void;
   readonly onOpenSystemNotificationSettings: () => void;
   readonly onSetThemeMode: (mode: "system" | "light" | "dark") => void;
@@ -102,7 +103,7 @@ export function SettingsView({
   onSetNotificationPreferences,
   onSetIntegratedTerminalShell,
   phoneAccess,
-  onSetPhoneAccessEnabled,
+  phoneActions,
   onRequestNotificationPermission,
   onOpenSystemNotificationSettings,
   onSetThemeMode,
@@ -172,7 +173,7 @@ export function SettingsView({
               onSetModelSettingsScopeMode={onSetModelSettingsScopeMode}
               onSetIntegratedTerminalShell={onSetIntegratedTerminalShell}
               phoneAccess={phoneAccess}
-              onSetPhoneAccessEnabled={onSetPhoneAccessEnabled}
+              phoneActions={phoneActions}
               onToggleSkillCommands={onToggleSkillCommands}
             />
           ) : null}

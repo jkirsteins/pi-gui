@@ -13,6 +13,7 @@ import {
 import {
   DEFAULT_RELAY_URL,
   bridgeProcesses,
+  allowAwaitingPhone,
   createRemotePairing,
   isAlive,
   newTestPhoneIdentity,
@@ -72,10 +73,12 @@ async function turnOn(window: Page): Promise<void> {
 }
 
 /** Pairs a Rust test phone and returns its identity and the payload used. */
-async function pairTestPhone(harness: DesktopHarness) {
+async function pairTestPhone(harness: DesktopHarness, window: Page) {
   const identity = newTestPhoneIdentity();
   const payload = await createRemotePairing(harness);
-  const run = await runTestPhone({ payload, identity, pair: true });
+  const phone = await startTestPhone({ payload, identity, pair: true });
+  await allowAwaitingPhone(window);
+  const run = await phone.done;
   expect(run.stdout, run.stderr).toContain("PHONE_OK");
   expect(run.code).toBe(0);
   return { identity, payload };
@@ -193,6 +196,7 @@ test("a Rust test phone pairs and gets an encrypted answer", async () => {
     const payload = await createRemotePairing(harness);
 
     const first = await startTestPhone({ payload, identity, pair: true, holdMs: 10_000 });
+    await allowAwaitingPhone(window);
     const line = await first.result;
     expect(line).toMatch(/^PHONE_OK /);
     expect(JSON.parse(line.slice("PHONE_OK ".length))).toEqual({
@@ -221,7 +225,7 @@ test("the bridge reconnects after network loss, a relay restart and wake", async
   const watchers: { close(): void }[] = [];
   try {
     await turnOn(window);
-    const phone = await pairTestPhone(harness);
+    const phone = await pairTestPhone(harness, window);
 
     // Network loss: the relay's processes stop answering, then resume.
     process.kill(-relay.pgid, "SIGSTOP");
@@ -266,7 +270,7 @@ test("a killed bridge shows Stopped unexpectedly and the switch recovers it", as
   const { harness, window } = await launchWithRelay(userDataDir, { agentDir, workspacePath });
   try {
     await turnOn(window);
-    const phone = await pairTestPhone(harness);
+    const phone = await pairTestPhone(harness, window);
 
     const [bridge] = await bridgeProcesses(harness);
     expect(bridge).toBeDefined();
