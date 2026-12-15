@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { writeState } from "../src/state.ts";
 import { harness } from "./support/harness.ts";
+
+function withBacklog<T extends { main: string }>(app: T): T {
+  mkdirSync(join(app.main, "backlog"), { recursive: true });
+  writeFileSync(join(app.main, "backlog", "config.yml"), "project_name: t\n");
+  return app;
+}
 
 const STATE_FILE = ".pi-gui/bundled-plugins/lifecycle/state.json";
 const stateText = (root: string) => readFileSync(join(root, STATE_FILE), "utf8");
@@ -22,14 +29,14 @@ const UNDERSTANDING = [
 ].join("\n");
 
 test("leaving discuss without an understanding or without a UI is refused without a card", async () => {
-  const a = harness({ state: { stage: "discuss", taskName: "T" } });
+  const a = withBacklog(harness({ state: { stage: "discuss", taskName: "T" } }));
   const beforeA = stateText(a.root);
   const replyA = await a.call("set_stage", { stage: "design", change: "x" });
   assert.ok(replyA.includes('"understanding"'));
   assert.equal(a.selected.length, 0);
   assert.equal(stateText(a.root), beforeA);
 
-  const b = harness({ state: { stage: "discuss", taskName: "T" }, hasUI: false });
+  const b = withBacklog(harness({ state: { stage: "discuss", taskName: "T" }, hasUI: false }));
   const beforeB = stateText(b.root);
   const replyB = await b.call("set_stage", {
     stage: "design",
@@ -90,4 +97,12 @@ test("the designer's system prompt carries the confirmed understanding word for 
   const heading = systemPrompt.indexOf("# The user's confirmed understanding");
   assert.ok(heading >= 0);
   assert.ok(systemPrompt.indexOf(UNDERSTANDING, heading) > heading);
+  const SECOND =
+    "**Here's my understanding of what you want:**\nFor the designer.\n- Second summary.";
+  writeState(app.root, { ...app.state()!, understanding: SECOND });
+  const again = (await app.beforeAgentStart()).systemPrompt ?? "";
+  const heading2 = again.indexOf("# The user's confirmed understanding");
+  assert.ok(heading2 >= 0);
+  assert.ok(again.indexOf(SECOND, heading2) > heading2);
+  assert.ok(!again.includes(UNDERSTANDING));
 });

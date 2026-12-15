@@ -265,10 +265,15 @@ test("a backlog task recorded while the card is open is kept", async () => {
 
 test("the backlog task card comes before the understanding card and its decline is kept", async () => {
   const wt = worktree();
-  const app = load(wt, [FILE, SKIP, undefined], undefined, [
-    "No, needs changes",
-    "Yes, that's right",
-  ]);
+  let renameOnCard = false;
+  const app = load(
+    wt,
+    [FILE, SKIP, undefined],
+    () => {
+      if (renameOnCard) writeState(wt, { ...state(wt), taskName: "Renamed" });
+    },
+    ["No, needs changes", "Yes, that's right"],
+  );
   await app.firstMessage("Let's fix the pnpm check.");
   await app.setStage({ stage: "discuss", task_name: "Fix pnpm check" });
   const call = () =>
@@ -279,12 +284,16 @@ test("the backlog task card comes before the understanding card and its decline 
   assert.deepEqual(titles(), ['File a backlog task for "Fix pnpm check"?']);
 
   app.cards.length = 0;
+  renameOnCard = true;
   const second = await call();
+  renameOnCard = false;
   assert.deepEqual(titles(), ['File a backlog task for "Fix pnpm check"?', CONFIRM]);
   assert.match(second, /Stage stays discuss/);
   assert.equal(state(wt).stage, "discuss");
   assert.equal(state(wt).backlogOffer, "declined");
   assert.equal("understanding" in state(wt), false);
+  assert.equal(state(wt).taskName, "Renamed");
+  assert.equal("change" in state(wt), false);
 
   app.cards.length = 0;
   assert.match(await call(), /Stage is now design/);

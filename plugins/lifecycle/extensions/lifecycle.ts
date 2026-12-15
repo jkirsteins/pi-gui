@@ -1692,18 +1692,12 @@ function lifecycle(
           { signal },
         );
         if (answer !== "Yes, that's right") {
-          const latest = stateOf(place);
           if (
             next.backlogOffer === "declined" &&
             current.backlogOffer !== "declined" &&
-            !signal?.aborted &&
-            latest.stage === current.stage &&
-            latest.kind === current.kind &&
-            latest.change === current.change &&
-            latest.backlogTask === current.backlogTask &&
-            latest.approvedSpec === current.approvedSpec
+            !signal?.aborted
           )
-            writeState(root, { ...current, backlogOffer: "declined" });
+            writeState(root, { ...stateOf(place), backlogOffer: "declined" });
           return text(
             `${report.join("\n")}\nThe user did not confirm the understanding. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Revise the summary with what they said and call set_stage again with the new "understanding".`,
           );

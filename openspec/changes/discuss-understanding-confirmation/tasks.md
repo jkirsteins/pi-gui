@@ -30,3 +30,39 @@ Run `pnpm install` in the worktree first. Without it, `prompts.test.ts` and two 
 
 - [ ] 4.1 Pass an `understanding` in the discuss-to-design calls of "a recorded backlog task stays when later set_stage calls omit it" (`test/backlog-task.test.ts`) and "set_stage ignores a kind parameter" (`test/lifecycle-switch-task-kind.test.ts`). Change nothing else in them.
 - [ ] 4.2 Run `pnpm --filter pi-lifecycle test` and confirm it passes. If another test fails only because it leaves discuss without an `understanding`, pass one in that call. Do not change the rule.
+
+## Review fix round 1
+
+All five findings are accepted. No scenario text and no `Verified by` command changes, so the contract stays as approved. Every fix tightens a test that an existing scenario already runs, or fixes a line the requirement already rules out. All paths are under `plugins/lifecycle/`. For R1.1 and R1.2, write the test change first, run its scenario command on the current code, and confirm it fails as the step says. Then make the fix and run it again. R1.3 to R1.5 close check gaps: their tests pass on the current code and fail on the mutation each step names. The designer confirmed this on a scratch copy: with all five steps applied, the four scenario commands pass, the reviewer's mutations (writing `next`, refusals after the backlog card, the designer section on the first run only, the workflow routing rule removed) each fail their check, and the full plugin suite passes (421 pass, 0 fail).
+
+- [x] R1.1 A stale write after a rejected understanding (finding 1, rule 1: the reviewer's harness run lost a rename made while the card was open). In `setStage` in `extensions/lifecycle.ts`, in the `if (answer !== "Yes, that's right")` branch of the understanding card, replace the `latest` comparison and `writeState(root, { ...current, backlogOffer: "declined" })` with this:
+  ```ts
+  if (next.backlogOffer === "declined" && current.backlogOffer !== "declined" && !signal?.aborted)
+    writeState(root, { ...stateOf(place), backlogOffer: "declined" });
+  ```
+  Keep the `return text(...)` that follows unchanged. Why this is enough: the state is read fresh right before the write, with no `await` between them, and only `backlogOffer` is added. A change another session made while the card was open stays. Nothing from this call (`change`, `task_name`, `understanding`) reaches disk. The field comparison is no longer needed, because one added field cannot undo another session's write.
+  Test: in `test/backlog-offer.test.ts`, test "the backlog task card comes before the understanding card and its decline is kept". Add `let renameOnCard = false;` before `load`. Pass this as the third argument of `load`, in place of `undefined`: `() => { if (renameOnCard) writeState(wt, { ...state(wt), taskName: "Renamed" }); }`. Set `renameOnCard = true` right before `const second = await call();`, and set it to `false` right after. After the existing asserts on the second call, add `assert.equal(state(wt).taskName, "Renamed");` and `assert.equal("change" in state(wt), false);`. Keep everything else. On the current code the first new assert fails, because the write of `current` puts back "Fix pnpm check". The second assert fails if the code writes `next`, because the call passes `change: "fix-x"`.
+- [x] R1.2 A Plan lead is told to leave out `understanding` (finding 2, rule 2: the Discuss bullet says "A Plan task has no change name: pass only the `task_name`". A Plan lead that follows it is refused and shows the user no card. This breaks the requirement "The lead's prompts describe the understanding summary", which says to pass `understanding` in Spec and Plan tasks). In `prompts/lead.md`, Discuss section, replace the sentence `A Plan task has no change name: pass only the \`task_name\`.` with `A Plan task has no change name: leave out \`change\` and pass the rest.` Change nothing else in the bullet.
+  Test: in `test/prompts.test.ts`, test "the lead writes an understanding summary and the user confirms it on a card", add `assert.ok(!discuss.includes("pass only the \`task_name\`"), "Plan leads must still pass understanding");`. It fails on the current `lead.md`.
+- [x] R1.3 The refusal test has no backlog (finding 3, rule 3: the reviewer moved the two refusals after the backlog card, and the check still passed). In `test/understanding.test.ts`, test "leaving discuss without an understanding or without a UI is refused without a card", give both harnesses a backlog in the primary checkout. Right after each `harness(...)` call (`a` and `b`), and before the `before` text is read, add `mkdirSync(join(x.main, "backlog"), { recursive: true }); writeFileSync(join(x.main, "backlog", "config.yml"), "project_name: t\n");`, with `x` being `a` or `b`. Import `mkdirSync` and `writeFileSync` from `node:fs`. Keep every assert. The existing `selected.length === 0` asserts now fail if a refusal comes after the backlog card. No product code changes: the refusals already run before the `forward` branch.
+- [x] R1.4 The designer test runs once (finding 4, rule 3: the requirement says "on every run", and a guard on the first run only still passed). In `test/understanding.test.ts`, test "the designer's system prompt carries the confirmed understanding word for word", after the existing asserts add a second run with a changed summary:
+  ```ts
+  const SECOND = "**Here's my understanding of what you want:**\nFor the designer.\n- Second summary.";
+  writeState(app.root, { ...app.state()!, understanding: SECOND });
+  const again = (await app.beforeAgentStart()).systemPrompt ?? "";
+  const heading2 = again.indexOf("# The user's confirmed understanding");
+  assert.ok(heading2 >= 0);
+  assert.ok(again.indexOf(SECOND, heading2) > heading2);
+  assert.ok(!again.includes(UNDERSTANDING));
+  ```
+  Import `writeState` from `../src/state.ts`. No product code changes: `before_agent_start` already reads the state on every run.
+- [x] R1.5 The workflow prompt check reads only the card title (finding 5, rule 3: the reviewer kept the title, replaced the routing rule with "answer it yourself", and the check still passed. The review bar covers the prompt rules). In `test/prompts.test.ts`, test "the lead writes an understanding summary and the user confirms it on a card", replace `assert.ok(read("workflow-lead.md").includes("Does this capture what you want?"));` with:
+  ```ts
+  const card = read("workflow-lead.md").split("\n").find((line) => line.includes("Does this capture what you want?"));
+  assert.ok(card, "workflow-lead.md names the understanding card");
+  for (const phrase of ["go to the user in the workflow thread", "Only the user's answer", "confirms an understanding"])
+    assert.ok(card.includes(phrase), phrase);
+  ```
+  No prompt change: the current bullet in `prompts/workflow-lead.md` already has these phrases. Confirm the test fails on a scratch copy of the bullet with "go to the user in the workflow thread" removed, then restore it.
+  For R1.3, confirm the same way: on a scratch copy, move the two refusal `if`s from before `if (forward)` to just before the understanding card, and the test must fail. For R1.4, on a scratch copy, add `firstRun &&` to the designer section's `if` in `before_agent_start`, and the test must fail.
+- [x] R1.6 Run the scenario commands of "the backlog task card comes before the understanding card and its decline is kept", "leaving discuss without an understanding or without a UI is refused without a card", "the designer's system prompt carries the confirmed understanding word for word" and "the lead writes an understanding summary and the user confirms it on a card", then `pnpm --filter pi-lifecycle test`. All must pass. Commit and push.

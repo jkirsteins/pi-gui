@@ -790,5 +790,18 @@ test("the lead writes an understanding summary and the user confirms it on a car
   ])
     assert.ok(discuss.includes(phrase), phrase);
   assert.ok(section(lead, "Design").includes("word for word"));
-  assert.ok(read("workflow-lead.md").includes("Does this capture what you want?"));
+  assert.ok(
+    !discuss.includes("pass only the `task_name`"),
+    "Plan leads must still pass understanding",
+  );
+  const card = read("workflow-lead.md")
+    .split("\n")
+    .find((line) => line.includes("Does this capture what you want?"));
+  assert.ok(card, "workflow-lead.md names the understanding card");
+  for (const phrase of [
+    "go to the user in the workflow thread",
+    "Only the user's answer",
+    "confirms an understanding",
+  ])
+    assert.ok(card.includes(phrase), phrase);
 });
