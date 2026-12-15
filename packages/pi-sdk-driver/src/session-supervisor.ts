@@ -110,6 +110,8 @@ import {
   buildSnapshot,
   snapshotQueuedMessages,
   snapshotHeldThreadMessages,
+  sessionHasThreadMessage,
+  unsavedHeldThreadMessages,
   chainRecoveringEventQueue,
   createWorkspaceRef,
   deriveSessionConfig,
@@ -1586,7 +1588,7 @@ export class SessionSupervisor {
             refused = await undoRefusedSend();
             return;
           }
-          record.queuedMessages = [...record.queuedMessages, entry];
+          record.queuedMessages = threadMessagesBeforeShell([...record.queuedMessages, entry]);
           try {
             // A shell command, and what is queued behind it, waits in the app (see queueWithPi).
             if (heldByPi(record.queuedMessages).includes(entry)) {
@@ -1737,7 +1739,9 @@ export class SessionSupervisor {
             throw new Error(ARCHIVED_THREAD_ERROR);
           }
         }
-        record.queuedMessages = next.map((message) => cloneQueuedMessage(message));
+        record.queuedMessages = threadMessagesBeforeShell(
+          next.map((message) => cloneQueuedMessage(message)),
+        );
         record.queuedStartFailed = false;
         // A newly queued message from the user brings the thread back from the archive, as a
         // direct send does. Editing, removing, or a late copy of a message accepted before
@@ -3542,15 +3546,6 @@ export class SessionSupervisor {
           const queuedMessage = details
             ? takeStartedThreadMessage(record, details.id, timestamp)
             : undefined;
-          if (
-            details &&
-            record.heldThreadMessages.some((m) => m.threadMessage?.id === details.id)
-          ) {
-            record.heldThreadMessages = record.heldThreadMessages.filter(
-              (m) => m.threadMessage?.id !== details.id,
-            );
-            record.updatedAt = timestamp;
-          }
           if (queuedMessage) {
             record.startedQueuedMessageIds.add(queuedMessage.id);
             this.updatePreviewFromMessage(record, event.message);
@@ -4653,8 +4648,26 @@ function forgetDeliveredQueuedMessages(
 
 /** The messages pi's own queue holds: those before the first queued shell command. */
 function heldByPi(messages: readonly SessionQueuedMessage[]): SessionQueuedMessage[] {
-  const shell = messages.findIndex((message) => parseShellCommand(message.text));
+  const shell = messages.findIndex(
+    (message) => !message.threadMessage && parseShellCommand(message.text),
+  );
   return shell === -1 ? [...messages] : messages.slice(0, shell);
+}
+
+/** A shell command runs after the turn, so no thread message may wait behind the first one. */
+function threadMessagesBeforeShell(
+  messages: readonly SessionQueuedMessage[],
+): SessionQueuedMessage[] {
+  const cut = messages.findIndex(
+    (message) => !message.threadMessage && parseShellCommand(message.text),
+  );
+  if (cut === -1) return [...messages];
+  const rest = messages.slice(cut);
+  return [
+    ...messages.slice(0, cut),
+    ...rest.filter((message) => message.threadMessage),
+    ...rest.filter((message) => !message.threadMessage),
+  ];
 }
 
 /** pi's first user message after a queued message started a turn is that message. */
@@ -4695,17 +4708,6 @@ function takeUnstartedThreadMessages(record: ManagedSessionRecord): SessionQueue
   );
   record.queuedMessages = [];
   return taken;
-}
-
-function sessionHasThreadMessage(session: AgentSession, id: string): boolean {
-  return session.sessionManager.getEntries().some((entry) => {
-    const custom = entry as { type?: string; customType?: string; details?: unknown };
-    return (
-      custom.type === "custom_message" &&
-      custom.customType === THREAD_MESSAGE_CUSTOM_TYPE &&
-      readThreadMessageDetails(custom.details)?.id === id
-    );
-  });
 }
 
 function threadCustomMessage(text: string, details: ThreadMessageDetails) {
@@ -4789,6 +4791,8 @@ function withCurrentQueue(
     return event;
   }
   const { queuedMessages: _built, heldThreadMessages: _held, ...rest } = event.snapshot;
+  // pi saves a thread message only after its message_end hooks ran; until then it stays held.
+  record.heldThreadMessages = unsavedHeldThreadMessages(record.session, record.heldThreadMessages);
   return {
     ...event,
     snapshot: {

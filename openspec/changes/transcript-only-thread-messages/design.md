@@ -182,7 +182,8 @@ The checks prove:
 - a run-ended notice steers a running parent: it reaches the parent's first model request after its current tool call, not only after the run's final reply (e2e, child-completion-notice);
 - after Stop a thread message is not dropped, starts nothing, and goes with the next run (driver test), also when the process crashes before that run (e2e, runtime-process);
 - a thread message goes to pi once: two overlapping Stops, and a hand-over of a message the session already has, add no copy (driver tests, review fix round 1);
-- a thread message steers past a queued user shell command, and a follow-up that Restart pi cut off goes back to the composer (e2e, runtime-process, review fix round 1);
+- a thread message steers past a queued user shell command, whatever the queue order (driver test, review fix round 2; e2e, runtime-process, review fix round 1), and a follow-up that Restart pi cut off goes back to the composer together with the queue the crash handler moved there (e2e, runtime-process, review fix rounds 1 and 2);
+- a held thread message stays reported to main until pi has saved it (driver test, review fix round 2);
 - a thread started by a thread message becomes the lead (plugin test);
 - a person's own message is still a bubble and a queued row with Edit (existing scenario "A person's own message that starts with the origin line stays a bubble", unchanged).
 
@@ -227,4 +228,22 @@ After Stop, pi was the only holder of a held message, so a crash of that process
 ### D13. Only the send that started the cut-off run skips the hand-back (finding 1)
 
 The `interruptedRuns` mark from 5fb8cd15 is right only for a submit whose own prompt started the run that the lost process cut off. A submit that queued a follow-up, or one whose queue write never reached the process, must hand its text back as before. `submitComposerToSession` records `sentAsPrompt` when it sends the message as a new prompt, and its catch skips the hand-back only when `sentAsPrompt` is true and the mark was set.
+
+## Review fix round 2
+
+The reviewer checked fix round 1 at 7fb538dd. Findings 1 to 4 are fixed. Finding 5 stays open, and the reviewer raised two new findings on lines that round 1 changed. All three reproduce: the Electron tests in `review-round2.spec.ts` fail, and so does the driver test "a queued user shell command does not block thread steering" in `review-repros.mts`. All three are accepted under rule 1 (demonstrated defect). The tasks are in `tasks.md`, section "Review fix round 2". These decisions replace D11's removal step and D12, and extend D13.
+
+The R1.10 claim was wrong: main does send the order [shell, thread message]. The user can edit a queued follow-up in place into a `!` command after a thread message was queued behind it.
+
+### D14. The driver keeps thread messages ahead of the first shell command (finding 5, replaces D12)
+
+The driver owns the rule. It does not depend on the order main sends. A module function `threadMessagesBeforeShell(messages)` finds the first message that is a shell command and is not a thread message. When there is none, it returns the list as is. Otherwise it keeps everything before that message, then the thread messages that come after it, in their order, then the other messages that come after it, in their order. The driver applies it each time it sets `record.queuedMessages` from new input: in `replaceQueuedMessages`, and where a queued send appends its entry. `heldByPi` finds the first shell command only among messages that are not thread messages. So no thread message is ever behind the cut, and the prefix rule of `heldByPi` and `forgetDeliveredQueuedMessages` still holds. Main's insertion from D12 in `deliverBackgroundInstruction` is removed, because the driver now covers every path. Main's mirror takes the driver's order from the next snapshot, and the queued list never shows thread messages, so the user sees no change.
+
+### D15. A refused message is added to the draft, not put in its place (finding 6, extends D13)
+
+When a submit fails and its text goes back to the composer, the text is added after the current draft, with a blank line between them, instead of replacing it. The draft already holds the user's queued messages, which the crash handler moved there. The text is put in on its own when the draft is empty or already equals the submitted text, which happens when the submit failed before it cleared the draft. The order of the two parts depends on which runs first, the crash handler or the catch. Both parts are kept, each once.
+
+### D16. A held message leaves the report only once pi has saved it (finding 7, replaces D11's removal step)
+
+pi announces a message to listeners on `message_start` and saves its entry only after the `message_end` hooks have run. So D11's removal on `message_start` dropped the message from main's mirror while pi had neither saved it nor sent it to the model. The removal on `message_start` goes. Instead, the reported list is computed when a snapshot is sent: `heldThreadMessages` minus the messages whose id the session's entries already hold (`sessionHasThreadMessage`, from D10). The driver also prunes `record.heldThreadMessages` the same way at that moment. A snapshot event is sent from the driver's event queue, after the synchronous code in which pi saves the entry, so the `sessionUpdated` that `message_end` already emits carries the pruned list. If pi never saves the message, main keeps it, and D10 drops it at a hand-over once the session has it.
 

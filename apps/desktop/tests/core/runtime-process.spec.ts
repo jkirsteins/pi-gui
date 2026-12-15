@@ -1675,6 +1675,57 @@ test("a follow-up that Restart pi cut off goes back to the composer", async () =
   }
 });
 
+test("a refused follow-up and the moved queue both stay in the composer after Restart pi", async () => {
+  test.setTimeout(150_000);
+  let gate = "";
+  let go = "";
+  const rig = await setUp({
+    reply: (request) => {
+      const user = request.messages.filter((m) => m.role === "user").at(-1)?.content;
+      if (user?.includes("start non-composer gated run")) {
+        return { tool: "spin_on_signal", args: { gate, go } };
+      }
+      return directives(request);
+    },
+  });
+  gate = rig.file("refused-gate");
+  go = rig.file("refused-go");
+  const accepted = "accepted follow-up 2A";
+  const refused = "refused follow-up 2R";
+  try {
+    const { bRef, aId } = await holdScenario(rig, { a: "Refused A", b: "Refused B" });
+    await writeFile(gate, "");
+    const starter = runOrchestrationRuntimeTool(rig.harness, {
+      toolName: "send_message_to_thread",
+      sessionRef: bRef,
+      params: { thread_id: aId, message: "start non-composer gated run" },
+    });
+    starter.catch(() => undefined);
+    await expect(rig.window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run");
+    const composer = rig.window.getByTestId("composer");
+    await composer.fill(accepted);
+    await composer.press("Enter");
+    await expect(rig.window.getByTestId("queued-composer-message")).toContainText(accepted);
+    await writeFile(go, "");
+    await expect(status(rig.window)).toContainText("pi is busy");
+    await composer.fill(refused);
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe(refused);
+    await composer.press("Enter");
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("");
+    await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
+    await starter.catch(() => undefined);
+    await expect
+      .poll(async () => {
+        const draft = (await getDesktopState(rig.window)).composerDraft;
+        return [accepted, refused].map((text) => draft.split(text).length - 1);
+      })
+      .toEqual([1, 1]);
+  } finally {
+    await rm(gate, { force: true });
+    await tearDown(rig);
+  }
+});
+
 test("a fork made in a thread with a desktop view runs in its own family", async () => {
   test.setTimeout(150_000);
   const rig = await setUp();

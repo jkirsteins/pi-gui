@@ -151,6 +151,39 @@ export function snapshotQueuedMessages(messages: readonly SessionQueuedMessage[]
     : {};
 }
 
+interface SessionWithEntries {
+  readonly sessionManager?: { getEntries?(): readonly unknown[] };
+}
+
+/** True once the session's entries hold the thread message with this id. */
+export function sessionHasThreadMessage(
+  session: SessionWithEntries | undefined,
+  id: string,
+): boolean {
+  return (
+    session?.sessionManager?.getEntries?.().some((entry) => {
+      const custom = entry as { type?: string; customType?: string; details?: unknown };
+      return (
+        custom.type === "custom_message" &&
+        custom.customType === THREAD_MESSAGE_CUSTOM_TYPE &&
+        readThreadMessageDetails(custom.details)?.id === id
+      );
+    }) ?? false
+  );
+}
+
+/** The held messages pi has not saved yet; all of them when there is no session. */
+export function unsavedHeldThreadMessages(
+  session: SessionWithEntries | undefined,
+  held: readonly SessionQueuedMessage[],
+): SessionQueuedMessage[] {
+  if (!session) return [...held];
+  return held.filter(
+    (message) =>
+      !message.threadMessage || !sessionHasThreadMessage(session, message.threadMessage.id),
+  );
+}
+
 /** The `heldThreadMessages` field of a snapshot: copies, and absent when none are held. */
 export function snapshotHeldThreadMessages(messages: readonly SessionQueuedMessage[] | undefined): {
   heldThreadMessages?: SessionQueuedMessage[];
@@ -176,7 +209,12 @@ export function buildSnapshot(source: SnapshotSource): SessionSnapshot {
     ...(source.usage ? { usage: source.usage } : {}),
     ...(outcome ? { lastRunOutcome: outcome } : {}),
     ...snapshotQueuedMessages(source.queuedMessages),
-    ...snapshotHeldThreadMessages(source.heldThreadMessages),
+    ...snapshotHeldThreadMessages(
+      unsavedHeldThreadMessages(
+        source.session as unknown as SessionWithEntries | undefined,
+        source.heldThreadMessages ?? [],
+      ),
+    ),
   };
 }
 

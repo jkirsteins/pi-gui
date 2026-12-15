@@ -801,7 +801,14 @@ async function submitComposerToSession(
       // The command path cleared the shown draft before sending, so hand the text back there too.
       store.setComposerDraftForSession(sessionRef, textInput, "command");
     } else if (textInput) {
-      store.conversationState.composerDraftsBySession.set(key, textInput);
+      // The draft can already hold queued messages that a lost process handed back.
+      const current = store.conversationState.composerDraftsBySession.get(key) ?? "";
+      store.conversationState.composerDraftsBySession.set(
+        key,
+        current.trim() === "" || current.trim() === textInput.trim()
+          ? textInput
+          : `${current}\n\n${textInput}`,
+      );
     }
     if (attachments.length > 0) {
       store.conversationState.composerAttachmentsBySession.set(
@@ -982,15 +989,7 @@ async function deliverBackgroundInstruction(
         mode: options.threadMessage ? "steer" : "followUp",
         ...(options.threadMessage ? { threadMessage: options.threadMessage } : {}),
       });
-      const current = store.getQueuedComposerMessages(sessionRef);
-      // A shell command runs after the turn, so a steer goes ahead of it.
-      const shellAt = options.threadMessage
-        ? current.findIndex((message) => Boolean(parseShellCommand(message.text)))
-        : -1;
-      const nextQueuedMessages =
-        shellAt === -1
-          ? [...current, nextMessage]
-          : [...current.slice(0, shellAt), nextMessage, ...current.slice(shellAt)];
+      const nextQueuedMessages = [...store.getQueuedComposerMessages(sessionRef), nextMessage];
       store.noteQueuedTurn(nextMessage.id, startedBy);
       try {
         await store.driver.replaceQueuedMessages(
