@@ -85,8 +85,13 @@ test("the desktop uses only the generated protocol types", () => {
 function propertyNames(node) {
   return node.members
     .flatMap((member) =>
-      ts.isPropertySignature(member) && member.name && !ts.isComputedPropertyName(member.name)
-        ? [member.name.getText()]
+      ts.isPropertySignature(member) &&
+      member.name &&
+      (ts.isIdentifier(member.name) ||
+        ts.isStringLiteral(member.name) ||
+        ts.isNumericLiteral(member.name) ||
+        ts.isNoSubstitutionTemplateLiteral(member.name))
+        ? [member.name.text]
         : [],
     )
     .sort();
@@ -105,12 +110,16 @@ function shapesOf(source) {
   return shapes.filter((shape) => shape.names.length > 0);
 }
 
-test("no desktop file hand-copies a generated protocol shape", () => {
-  const kept = new Set(
+function keptShapes() {
+  return new Set(
     shapesOf(parse(generatedRelative))
       .filter((shape) => shape.names.length >= 3 || shape.names.some((name) => name.includes("_")))
       .map((shape) => shape.names.join(",")),
   );
+}
+
+test("no desktop file hand-copies a generated protocol shape", () => {
+  const kept = keptShapes();
   assert.ok(kept.size > 0, "generated shapes are read");
   const copies = [];
   for (const relative of desktopFiles()) {
@@ -123,4 +132,15 @@ test("no desktop file hand-copies a generated protocol shape", () => {
     }
   }
   assert.deepEqual(copies, []);
+});
+
+test("a copy with quoted keys counts as a copy", () => {
+  const text = `interface Copy {
+    "seq": number; 'base': number; projects?: unknown; threads?: unknown;
+    removed_threads?: string[]; thread_order?: string[]; transcript?: unknown;
+  }`;
+  const source = ts.createSourceFile("fixture.ts", text, ts.ScriptTarget.Latest, true);
+  const shapes = shapesOf(source);
+  assert.equal(shapes.length, 1);
+  assert.ok(keptShapes().has(shapes[0].names.join(",")));
 });

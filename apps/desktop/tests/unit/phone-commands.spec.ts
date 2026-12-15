@@ -77,5 +77,9 @@ test("phone commands are checked and an invalid one changes nothing", () => {
   expect(
     handlePhoneCommand(command("x".repeat(129), "ws:busy", { type: "stop" }), host),
   ).toBeUndefined();
+  expect(handlePhoneCommand(command(" ", "ws:idle", text("send", "")), host)).toEqual({
+    type: "command_result",
+    content: { id: " ", ok: false, error: expect.stringMatching(/\S/) },
+  });
   expect(calls).toHaveLength(4);
 });

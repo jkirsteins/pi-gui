@@ -640,8 +640,10 @@ export type PhoneCommandInput = Extract<Message, { type: "command" }>["content"]
 export function expectPhoneCommand(value: unknown): PhoneCommandInput {
   const record = expectRecord(value, "command");
   const action = expectRecord(record.action, "command.action");
+  const id = expectString(record.id, "command.id");
+  if (id === "") throw new TypeError("command.id must not be empty");
   const base = {
-    id: expectNonEmptyString(record.id, "command.id"),
+    id,
     thread: expectNonEmptyString(record.thread, "command.thread"),
   };
   switch (action.type) {
