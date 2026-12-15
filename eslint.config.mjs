@@ -170,5 +170,6 @@ export default [
     "examples/desktop-extensions/tsconfig.lint.json",
   ),
   typedProject(["apps/website/**/*.{ts,tsx,mts,cts}"], "apps/website/tsconfig.json"),
+  typedProject(["apps/relay/**/*.{ts,tsx,mts,cts}"], "apps/relay/tsconfig.json"),
   typedProject(["video/**/*.{ts,tsx,mts,cts}"], "video/tsconfig.lint.json"),
 ];
