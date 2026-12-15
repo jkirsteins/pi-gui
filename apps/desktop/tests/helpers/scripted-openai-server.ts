@@ -35,12 +35,16 @@ export type ScriptedReply =
       readonly tool: string;
       readonly args: Readonly<Record<string, unknown>>;
       readonly argumentChunkSize?: number;
+      /** The reply stays open after its tool call until this settles. */
+      readonly hold?: Promise<void>;
     }
   | {
       readonly tools: readonly {
         readonly tool: string;
         readonly args: Readonly<Record<string, unknown>>;
       }[];
+      /** The reply stays open after its tool calls until this settles. */
+      readonly hold?: Promise<void>;
     }
   | { readonly status: number; readonly error: string };
 
@@ -168,6 +172,7 @@ export async function startScriptedOpenAiServer(
           );
           toolArgumentChunks += 1;
         }
+        await next.hold;
         chunk({}, "tool_calls");
       } else if ("tool" in next) {
         calls += 1;
@@ -185,6 +190,7 @@ export async function startScriptedOpenAiServer(
           },
           null,
         );
+        await next.hold;
         chunk({}, "tool_calls");
       } else if ("tools" in next) {
         chunk(
@@ -202,6 +208,7 @@ export async function startScriptedOpenAiServer(
           },
           null,
         );
+        await next.hold;
         chunk({}, "tool_calls");
       } else if ("chunks" in next) {
         const [first, ...rest] = next.chunks;

@@ -17,6 +17,10 @@ export const threadActionKeys = (workspaceId: string, sessionId: string): readon
 export const turnResumeKey = (workspaceId: string, sessionId: string) =>
   `turn-resume:${workspaceId}:${sessionId}`;
 export const TURN_SLOT_SETTINGS_KEY = "turn-slot-settings";
+export const threadPauseKey = (workspaceId: string, sessionId: string) =>
+  `thread-pause:${workspaceId}:${sessionId}`;
+export const PAUSE_ALL_KEY = "thread-pause-all";
+export const RESUME_ALL_KEY = "thread-resume-all";
 
 export const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed";
 export const THREAD_GROUPING_KEY = "thread-grouping";

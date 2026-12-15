@@ -47,7 +47,16 @@ export interface ThreadListEntry {
 }
 
 export type ThreadIndicator =
-  "waiting" | "running" | "slot" | "paused" | "ready" | "failed" | "unseen" | "none";
+  | "waiting"
+  | "pausing"
+  | "user-paused"
+  | "running"
+  | "slot"
+  | "paused"
+  | "ready"
+  | "failed"
+  | "unseen"
+  | "none";
 
 function anyNested(
   thread: ThreadListEntry,
@@ -58,8 +67,9 @@ function anyNested(
 
 /**
  * The one status mark a thread's row shows. First match wins: own question, nested
- * question (not for a "[Done]", "[Merged]" or "[Closed]" row), own run, a start waiting at the
- * turn gate, a "[Ready]" title, nested run, nested turn-gate wait, own failure, own unseen update.
+ * question (not for a "[Done]", "[Merged]" or "[Closed]" row), the thread's own pause state,
+ * own run, a start waiting at the turn gate, a "[Ready]" title, nested run, nested turn-gate
+ * wait, own failure, own unseen update.
  */
 export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   const stage = splitStageTitle(thread.session.title).stage;
@@ -67,6 +77,9 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   if (!finished) {
     if (thread.awaitingAnswer) return "waiting";
     if (anyNested(thread, (entry) => Boolean(entry.awaitingAnswer))) return "waiting";
+  }
+  if (thread.session.pause) {
+    return thread.session.pause.state === "pausing" ? "pausing" : "user-paused";
   }
   if (thread.session.status === "running") return "running";
   if (thread.session.turnWait) return thread.session.turnWait === "load" ? "paused" : "slot";
