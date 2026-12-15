@@ -3,10 +3,10 @@ id: TASK-281.40
 title: >-
   IPC replies carry the full app state: the renderer freezes 2 to 5 s per reply
   while the user types
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T17:33:05Z'
-updated_date: '2026-12-15T18:10:15Z'
+updated_date: '2026-12-15T18:13:48Z'
 labels:
   - desktop
   - performance
@@ -79,3 +79,9 @@ Setup: throwaway clone of jk at cc375c4e (includes 64d05be5), own Electron user 
 
 Temp data copy kept for TASK-281.42 (user decision 2026-12-15): /private/tmp/r40 (4.2 GB, chmod 700) holds copies of the user's thread transcripts, sessions, catalog and child records, without credential files. TASK-281.42 may reuse it read-only or work on its own copy of it, never change it in place.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Completed without a merge: Measured on current jk (cc375c4e, includes 64d05be5) with a read-only copy of the user's data: 231 workspaces, 861 threads, 3 passes, machine load 33 to 47 on 10 cores. Draft-write, select-session, set-active-view and getState replies are each about 1.8 MB (v8 size). Each costs about 4 ms clone plus 2 ms encode in main and causes no renderer block of 50 ms or more. getState's whole round trip is 23 ms median and 26 ms max. 33 draft writes while typing caused 0 long tasks and no slow keydowns. Commit 64d05be5 already fixed the cause by dropping child records from replies. AC #1 and #2 are not met as written, because replies still carry 1.8 MB of state, about 6 ms in main and about 20 ms in the renderer, under the user's 50 ms rule. Gaps: no credentials, no streaming, empty workspace folders. TASK-281.43 re-measures with those covered. User chose not to build the draft-write fix.
+<!-- SECTION:FINAL_SUMMARY:END -->
