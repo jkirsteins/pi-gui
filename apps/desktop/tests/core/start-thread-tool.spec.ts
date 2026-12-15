@@ -598,3 +598,82 @@ test("a thread that start_thread started keeps its app flags after a restart", a
     await s.close();
   }
 });
+
+test("start_thread from a linked worktree the user opened as a folder names the caller's title", async () => {
+  test.setTimeout(120_000);
+  const s = await setup({ externalWorktree: true });
+  try {
+    const linked = (await s.state()).workspaces.find((w) => w.path === s.external)!;
+    const caller = await s.thread(linked.id, "Caller in external worktree");
+    const result = await s.call(caller, { title: "Independent task", prompt: "Check the parser" });
+    expect(result.details?.error).toBeUndefined();
+    await selectSession(s.window, "Independent task");
+    const origin = s.window.getByTestId("message-project-origin");
+    await expect(origin).toBeVisible();
+    expect(await origin.innerText()).toBe("From thread Caller in external worktree");
+  } finally {
+    await s.close();
+  }
+});
+
+const promptHooks = (s: Setup, action: "holdStartThreadPrompts" | "releaseStartThreadPrompts") =>
+  s.harness.electronApp.evaluate((_app, name) => {
+    const hooks = (globalThis as unknown as { __PI_APP_TEST_HOOKS: Record<string, () => void> })
+      .__PI_APP_TEST_HOOKS;
+    hooks[name]!();
+  }, action);
+
+test("a thread message sent before the start_thread prompt is delivered comes after it", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    const starter = await s.thread(s.root.id, "Starter");
+    const sender = await s.thread(s.root.id, "Later sender");
+    await promptHooks(s, "holdStartThreadPrompts");
+    const started = s.call(starter, { title: "Open for messages", prompt: "Tool starts first." });
+    await expect
+      .poll(async () => s.findSession(await s.state(), "Open for messages") !== undefined)
+      .toBe(true);
+    const found = s.findSession(await s.state(), "Open for messages")!;
+    const fyi = s.call(
+      sender,
+      { thread_id: `${found.workspace.id}:${found.session.id}`, message: "Later FYI." },
+      "send_message_to_thread",
+    );
+    await Promise.race([
+      expect
+        .poll(() => s.server.requests.some((r) => r.sessionId === found.session.id), {
+          timeout: 3_000,
+        })
+        .toBe(true)
+        .catch(() => undefined),
+      new Promise((resolve) => setTimeout(resolve, 3_000)),
+    ]);
+    await promptHooks(s, "releaseStartThreadPrompts");
+    expect((await started).details?.error).toBeUndefined();
+    expect((await fyi).details?.error).toBeUndefined();
+    await expect
+      .poll(() =>
+        s.server.requests.some(
+          (r) =>
+            r.sessionId === found.session.id &&
+            r.messages.some((m) => m.content.includes("Later FYI.")),
+        ),
+      )
+      .toBe(true);
+    const expected = formatThreadMessage(
+      {
+        project: s.projectName,
+        threadId: `${starter.workspaceId}:${starter.sessionId}`,
+        title: "Starter",
+      },
+      "Tool starts first.",
+    );
+    const first = s.server.requests.find((r) => r.sessionId === found.session.id)!;
+    expect(first.messages.find((m) => m.role === "user")?.content).toBe(expected);
+    expect(first.messages.some((m) => m.content.includes("Later FYI."))).toBe(false);
+  } finally {
+    await promptHooks(s, "releaseStartThreadPrompts").catch(() => undefined);
+    await s.close();
+  }
+});

@@ -908,6 +908,7 @@ export class DesktopAppStore {
           throw error;
         }
       },
+      startingPrompt: (sessionRef) => this.startingPrompts.get(sessionKey(sessionRef)),
       startThreadPromptGate: () => this.startThreadPromptHold?.promise ?? Promise.resolve(),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),

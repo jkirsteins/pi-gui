@@ -144,6 +144,8 @@ interface OrchestrationOwnerHost {
   }): Promise<{ readonly ref: SessionRef; readonly promptDelivered: () => void }>;
   /** Test mode: resolves when held start_thread prompts may be delivered. */
   startThreadPromptGate(): Promise<void>;
+  /** Set while a thread that start_thread started waits for its prompt. */
+  startingPrompt(sessionRef: SessionRef): Promise<void> | undefined;
   isBuiltinExtensionEnabled(name: string): boolean;
   getQueuedComposerMessages(
     sessionRef: SessionRef,
@@ -1058,7 +1060,7 @@ async function startThreadToolResult(
       store,
       callerRef,
       { threadId, message: input.prompt },
-      { startedBy: "user" },
+      { startingPrompt: true },
     );
   } finally {
     started.promptDelivered();
@@ -1091,7 +1093,8 @@ async function sendMessageToThreadToolResult(
   store: OrchestrationOwnerHost,
   parentRef: SessionRef,
   input: { readonly threadId: string; readonly message: string; readonly urgent?: boolean },
-  options: { readonly startedBy?: "user" } = {},
+  /** start_thread's first message: it skips the turn gate and the starting-prompt hold, and always names the sender's title. */
+  options: { readonly startingPrompt?: true } = {},
 ): Promise<AgentToolResult<SendMessageToThreadToolDetails>> {
   const target = resolveThreadTarget(store, parentRef, input.threadId);
   if (typeof target === "string") {
@@ -1109,11 +1112,13 @@ async function sendMessageToThreadToolResult(
   if (shellDraftMode(input.message.trim()) !== undefined) {
     return sendMessageToThreadErrorResult(input.threadId, input.message, SHELL_FROM_AGENT_ERROR);
   }
+  // A message from another thread waits for a starting prompt, which the prompt itself skips.
+  if (!options.startingPrompt) await store.startingPrompt(target.sessionRef);
 
   const workspaces = store.orchestrationState().workspaces;
   const senderProject = projectOf(workspaces, parentRef.workspaceId);
   const targetProject = projectOf(workspaces, target.sessionRef.workspaceId);
-  const crossProject = senderProject?.id !== targetProject?.id;
+  const crossProject = !options.startingPrompt && senderProject?.id !== targetProject?.id;
   const reporterBefore = store
     .orchestrationChildren()
     .find(
@@ -1155,7 +1160,7 @@ async function sendMessageToThreadToolResult(
       deliverAs,
       threadMessage,
       onHeld,
-      ...(options.startedBy ? { startedBy: options.startedBy } : {}),
+      ...(options.startingPrompt ? { startedBy: "user" as const } : {}),
     });
   let waiting = false;
   try {
