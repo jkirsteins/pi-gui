@@ -4,9 +4,11 @@ import {
   createNamedThread,
   emitTestSessionEvent,
   getDesktopState,
+  getSelectedTranscript,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  pasteTinyPng,
   seedLongSessionFixture,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -225,6 +227,153 @@ test("a phone opens a thread, pages back and follows streaming without changing 
     release();
     await phone.next((message) => streamingEntry(message, "part one part two", false));
     await expectWindowKeepsThread(window, "Alpha", otherId);
+  } finally {
+    release();
+    await phone?.close();
+    await rig.close();
+  }
+});
+
+const sendCommand = (
+  id: string,
+  thread: string,
+  action: Extract<Message, { type: "command" }>["content"]["action"],
+): Message => ({ type: "command", content: { id, thread, action } });
+const say = (type: "send" | "steer" | "queue", text: string) => ({
+  type,
+  content: { text },
+});
+const resultOf = async (phone: InteractivePhone, id: string) =>
+  (await phone.next(
+    (message) => message.type === "command_result" && message.content.id === id,
+  )) as Extract<Message, { type: "command_result" }>;
+
+test("phone commands drive a thread and invalid ones change nothing", async () => {
+  test.setTimeout(240_000);
+  let release!: () => void;
+  const pause = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-commands",
+    reply: (request) => {
+      const last = userMessages(request).at(-1);
+      if (last === "phone start") return { chunks: ["part one", " part two"], pause };
+      if (last === "phone hang") return { hang: true };
+      return { text: "Scripted reply" };
+    },
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Gamma");
+    const gamma = await threadContext(window, "Gamma");
+    const gammaId = `${gamma.sessionRef.workspaceId}:${gamma.sessionRef.sessionId}`;
+    await archiveThread(window, "Gamma");
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+    const alphaStatus = async () =>
+      (await getDesktopState(window)).workspaces
+        .flatMap((workspace) => workspace.sessions)
+        .find((session) => session.id === alpha.sessionRef.sessionId)?.status;
+
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+
+    phone.send(sendCommand("c1", alphaId, say("send", "phone start")));
+    expect(await resultOf(phone, "c1")).toEqual({
+      type: "command_result",
+      content: { id: "c1", ok: true },
+    });
+    const transcript = window.getByTestId("transcript");
+    await expect(
+      transcript.locator(".timeline-item--user", { hasText: "phone start" }),
+    ).toHaveCount(1);
+    await expect(transcript).toContainText("part one");
+    await expect.poll(alphaStatus).toBe("running");
+
+    const composer = window.getByTestId("composer");
+    await composer.fill("desk queued");
+    await composer.press("Enter");
+    const card = window.getByTestId("queued-composer-message").first();
+    await expect(card).toContainText("desk queued");
+    await composer.fill("keep me");
+    await pasteTinyPng(window, "keep-me.png");
+    await expect(window.locator(".composer-attachment__preview")).toHaveAttribute(
+      "title",
+      "keep-me.png",
+    );
+    await card.getByRole("button", { name: "Edit" }).click();
+    await expect(window.getByTestId("queued-composer-editing")).toContainText(
+      "Editing queued message",
+    );
+    await expect(composer).toHaveValue("desk queued");
+    const deskQueued = (await getDesktopState(window)).queuedComposerMessages.find(
+      (message) => message.text === "desk queued",
+    );
+    expect(deskQueued).toBeDefined();
+    expect((await getDesktopState(window)).editingQueuedMessageId).toBe(deskQueued!.id);
+
+    phone.send(sendCommand("c2", alphaId, say("steer", "phone steer")));
+    phone.send(sendCommand("c3", alphaId, say("queue", "phone queue")));
+    expect((await resultOf(phone, "c2")).content.ok).toBe(true);
+    expect((await resultOf(phone, "c3")).content.ok).toBe(true);
+    await expect
+      .poll(async () =>
+        (await getDesktopState(window)).queuedComposerMessages.map((message) => message.text),
+      )
+      .toEqual(["desk queued", "phone queue"]);
+    await expect(
+      transcript.locator(".timeline-item--user", { hasText: "phone steer" }),
+    ).toHaveCount(1);
+    await expect(window.getByTestId("queued-composer-editing")).toContainText(
+      "Editing queued message",
+    );
+    await expect(composer).toHaveValue("desk queued");
+    expect((await getDesktopState(window)).editingQueuedMessageId).toBe(deskQueued!.id);
+
+    await window.getByRole("button", { name: "Cancel" }).click();
+    release();
+    await expect(composer).toHaveValue("keep me");
+    await expect(window.locator(".composer-attachment__preview")).toHaveAttribute(
+      "title",
+      "keep-me.png",
+    );
+    await expect.poll(alphaStatus).toBe("idle");
+    const allUserTexts = () =>
+      rig.server.requests.map((request) => userMessages(request).join("\u0000"));
+    await expect.poll(() => allUserTexts().some((text) => text.includes("phone queue"))).toBe(true);
+    const last = userMessages(rig.server.requests.at(-1)!);
+    expect(last.indexOf("phone steer")).toBeGreaterThanOrEqual(0);
+    expect(last.indexOf("phone steer")).toBeLessThan(last.indexOf("phone queue"));
+    for (const text of ["phone steer", "phone queue"]) {
+      const row = transcript.locator(".timeline-item--user", { hasText: text });
+      await expect(row).toHaveCount(1);
+      await expect(row.locator(".timeline-item__attachments")).toHaveCount(0);
+    }
+
+    phone.send(sendCommand("c4", alphaId, say("send", "phone hang")));
+    expect((await resultOf(phone, "c4")).content.ok).toBe(true);
+    await expect.poll(() => rig.server.pendingRequestCount()).toBe(1);
+    await expect.poll(alphaStatus).toBe("running");
+    phone.send(sendCommand("c5", alphaId, { type: "stop" }));
+    expect((await resultOf(phone, "c5")).content.ok).toBe(true);
+    await expect.poll(alphaStatus).not.toBe("running");
+
+    const requestsBefore = rig.server.requests.length;
+    const transcriptBefore = JSON.stringify((await getSelectedTranscript(window))?.transcript);
+    phone.send(sendCommand("c6", "nope:nope", say("send", "nowhere")));
+    phone.send(sendCommand("c7", gammaId, say("send", "to the archive")));
+    for (const id of ["c6", "c7"]) {
+      const result = await resultOf(phone, id);
+      expect(result.content.ok).toBe(false);
+      expect(result.content.error?.length ?? 0).toBeGreaterThan(0);
+    }
+    expect(rig.server.requests).toHaveLength(requestsBefore);
+    expect(JSON.stringify((await getSelectedTranscript(window))?.transcript)).toBe(
+      transcriptBefore,
+    );
   } finally {
     release();
     await phone?.close();
