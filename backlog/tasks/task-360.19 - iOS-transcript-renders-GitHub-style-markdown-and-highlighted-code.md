@@ -4,11 +4,13 @@ title: iOS transcript renders GitHub-style markdown and highlighted code
 status: To Do
 assignee: []
 created_date: '2026-12-15T22:06:50Z'
+updated_date: '2026-12-15T22:09:17Z'
 labels:
   - ios
   - remote
 dependencies:
   - TASK-360.8
+  - TASK-360.20
 parent_task_id: TASK-360
 priority: medium
 type: feature
