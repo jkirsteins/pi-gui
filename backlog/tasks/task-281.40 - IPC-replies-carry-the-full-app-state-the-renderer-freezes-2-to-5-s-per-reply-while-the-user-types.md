@@ -3,10 +3,10 @@ id: TASK-281.40
 title: >-
   IPC replies carry the full app state: the renderer freezes 2 to 5 s per reply
   while the user types
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T17:33:05Z'
-updated_date: '2026-12-15T17:33:48Z'
+updated_date: '2026-12-15T17:47:40Z'
 labels:
   - desktop
   - performance
@@ -57,4 +57,6 @@ Out of scope: main-process stalls that are not reply serialization (separate sub
 
 <!-- SECTION:NOTES:BEGIN -->
 Durable copy: ~/Downloads/lag-results/task-281-39-real-use/ (rec.jsonl = frozen at 18:10, full-recording.jsonl = whole file incl. the sampled minute, report.md, renderer.sample.txt, main.sample.txt, scripts/ with the attribution scripts).
+
+2026-12-15: started as a Spec task, OpenSpec change `ipc-replies-without-full-state`. User decision (via workflow): measure first, automatically, on current jk (has 64d05be5, child records already out of replies) with a read-only temp copy of the user's pi data; full scope only if a draft-write, selection or view-switch reply still causes a renderer block over 50 ms, else narrow or end as completed. AC #3 (user recording) replaced by automated checks; no check may need a user recording.
 <!-- SECTION:NOTES:END -->
