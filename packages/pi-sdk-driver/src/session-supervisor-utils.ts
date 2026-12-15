@@ -1,5 +1,9 @@
 import { basename } from "node:path";
-import { THREAD_MESSAGE_CUSTOM_TYPE, readThreadMessageDetails } from "@pi-gui/session-driver";
+import {
+  SENT_FROM_CUSTOM_TYPE,
+  THREAD_MESSAGE_CUSTOM_TYPE,
+  readThreadMessageDetails,
+} from "@pi-gui/session-driver";
 import {
   sessionEntryToContextMessages,
   type CustomEntry,
@@ -437,7 +441,36 @@ export function transcriptFromSession(
       transcript[index] = { ...item, outcome: { type: "closed" } };
     }
   }
-  return [...transcript, ...pinsFromBranch(sessionManager.getBranch())];
+  const branch = sessionManager.getBranch();
+  const phoneMessageIds = phoneMessageIdsFromBranch(branch);
+  const marked =
+    phoneMessageIds.size === 0
+      ? transcript
+      : transcript.map((item) =>
+          item.kind === "message" &&
+          item.role === "user" &&
+          item.sourceMessageId !== undefined &&
+          phoneMessageIds.has(item.sourceMessageId)
+            ? { ...item, sentFrom: "phone" as const }
+            : item,
+        );
+  return [...marked, ...pinsFromBranch(branch)];
+}
+
+/** Entries whose parent is a "sent from phone" mark: the user messages the phone sent. */
+function phoneMessageIdsFromBranch(
+  branch: ReturnType<SessionManager["getBranch"]>,
+): ReadonlySet<string> {
+  const marks = new Set(
+    branch.flatMap((entry) =>
+      entry.type === "custom" && entry.customType === SENT_FROM_CUSTOM_TYPE ? [entry.id] : [],
+    ),
+  );
+  return new Set(
+    branch.flatMap((entry) =>
+      entry.parentId !== null && marks.has(entry.parentId) ? [entry.id] : [],
+    ),
+  );
 }
 
 function transcriptFromSources(

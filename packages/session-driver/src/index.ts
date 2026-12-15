@@ -103,6 +103,7 @@ export {
   EXTENSION_PIN_CUSTOM_TYPE,
   isCardEntryItem,
   QUESTION_RECORD_CUSTOM_TYPE,
+  SENT_FROM_CUSTOM_TYPE,
   questionOf,
 } from "./transcript.js";
 export type { ExtensionAction, ExtensionActionType } from "./extension-actions.js";
