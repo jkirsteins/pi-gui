@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T14:59:08Z'
+updated_date: '2026-12-15T15:05:10Z'
 labels:
   - remote
   - relay
@@ -50,3 +51,28 @@ Related tasks: TASK-360.3, TASK-360.6, TASK-360.7, TASK-360.16
 - [ ] #5 Tests in the Workers runtime, cargo tests and Electron end-to-end tests cover every criterion above
 - [ ] #6 The hosted relay is redeployed through the Cloudflare MCP tools and a live smoke run of admit, replace and drop against the hosted relay is recorded in the relay README
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Carried over by the TASK-360.6 designer (2026-12-15). Details of the handover design and spikes that the description does not hold.
+
+**Relay wire changes** (spiked in a copy of apps/relay under wrangler dev 4.173.1):
+- Desktop text messages, accepted only from an authenticated desktop: `{"type":"admit","phone":"<22 base64url>","ms":<n>}` (ms capped at 300000) and `{"type":"drop","phone":"<id>"}`. The admitted id and its expiry live only in the desktop socket's attachment (serializeAttachment), so they survive hibernation and are never written to Durable Object storage.
+- `drop` closes the live phone socket only when its id matches, with the new close code 4410 `dropped`, and the desktop gets `phone-left`.
+- An admitted id that connects while another phone is live closes the old phone with 4403 `another phone connected` (not 4409, so the old phone's core shows "in use elsewhere" instead of stopping as replaced). The desktop gets `phone-joined` and no `phone-left`.
+- `phone-joined` carries `"phone":"<id>"`, and `ready` carries a `"version":2` field. A desktop that sees `ready` without `version` treats the relay as out of date (criterion #4).
+- Spike results: a not-admitted id still got 4403; the admitted id replaced phone A and the desktop's next frame reached only the new phone; phone A could not come back while the admitted phone was in (4403); `drop` of another id did nothing; `drop` of the live id gave 4410 plus `phone-left`.
+- Storage check: the admitted id was in no file under the persist folder's `v3/do/`. It IS in miniflare's local trace store (`v3/observability/...`) because request URLs are traced there. The existing "relay keeps no data" test already looks only under `v3/do/`; keep the new check scoped the same way, and add admit and drop to that test's session so it still proves "stores nothing".
+- Not yet spiked: an admit whose `ms` has passed must no longer evict. Test it.
+
+**Phone id:** the first 16 bytes of SHA-256("pi-remote-phone-id-v1\n" || 16-byte secret), as unpadded base64url (22 characters). Spiked with sha2 0.11. The relay learns nothing about the secret from it. The core replaces its `RandomOperation { len: 16 }` phone-id step with this derivation. The stored credentials keep the derived id for reconnects.
+
+**Phone name in the core (moved here from TASK-360.6):** TASK-360.6 adds the optional `name` to `Hello` in the protocol crate and shows it on the desktop, tested with the Rust test phone's `--name` flag. This task makes `crates/pi-remote-core` take the device name from the shell at pairing (for example `Event::Pair { code, name: Option<String> }`) and send it in `Hello`. Spike: an old `Hello` type parses a `Hello` with `name` (serde ignores unknown fields); a 64-character name of 4-byte characters gives a 338-byte Hello.
+
+**Bridge:** sends `admit` with the derived id when main creates a pairing, and clears it when the QR code closes. On Revoke it sends `drop` with the revoked phone's relay id, so the registry entry must keep that id: compute it from the pairing secret at pairing time. A phone core with a random id has no derivable id; for it, drop is skipped and the bridge-side revoke from TASK-360.6 still applies.
+
+**Rollout:** 1) deploy the relay first (old desktops ignore the new `ready` and `phone-joined` fields and never send admit or drop; a desktop's other text was ignored before). 2) ship the desktop. 3) ship the phone core. No phone app has shipped yet.
+
+**Deploy check:** extend `apps/relay/scripts/smoke.mjs` with admit, replace and drop steps, so `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me` exits non-zero when they fail. Record the run in the README's `## Deployed run`. Add 4410 to `limits.ts` and the README close-code table (the readme test checks one row per code).
+<!-- SECTION:NOTES:END -->
