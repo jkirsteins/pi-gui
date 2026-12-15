@@ -47,6 +47,7 @@ import { BacklogOwner } from "./platform/backlog/backlog-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
+import { PhoneView } from "./remote/phone-view";
 import { RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
 import { projectOf } from "./mcp/project-dir";
@@ -1379,7 +1380,8 @@ app
     });
     claudeCodeCheck.check().catch(reportClaudeCodeCheckFailure);
     themeManager.setMode(store.snapshot().themeMode);
-    const bridgeOwner = new RemoteBridgeOwner({
+    let phoneView: PhoneView | undefined;
+    const bridgeOwner: RemoteBridgeOwner = new RemoteBridgeOwner({
       platform: process.platform,
       userDataDir: configuredUserDataDir,
       settings: () => store.phoneAccessSettings(),
@@ -1387,6 +1389,30 @@ app
       launch: launchBridgeProcess,
       loadIdentity: loadOrCreateRemoteIdentity,
       log: (message, error) => console.error(message, error),
+      phone: {
+        connected: () => {
+          phoneView?.dispose();
+          phoneView = new PhoneView({
+            snapshot: () => store.snapshot(),
+            subscribe: (listener) => store.subscribe(listener),
+            subscribeToExtensionUi: (listener) => store.subscribeToExtensionUi(listener),
+            getThreadTranscript: (sessionRef) => store.getThreadTranscript(sessionRef),
+            send: (message) => bridgeOwner.sendToPhone(message),
+            commands: {
+              snapshot: () => store.snapshot(),
+              sendBlock: (sessionRef) => store.phoneSendBlock(sessionRef),
+              submit: (sessionRef, text, deliverAs) =>
+                store.submitPhoneMessage(sessionRef, text, deliverAs),
+              stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
+            },
+          });
+        },
+        disconnected: () => {
+          phoneView?.dispose();
+          phoneView = undefined;
+        },
+        received: (message) => phoneView?.receive(message),
+      },
     });
     remoteBridgeOwner = bridgeOwner;
     const handlePowerResume = () => bridgeOwner.resume();

@@ -1676,6 +1676,40 @@ export class DesktopAppStore {
     return this.conversationOwner.submitComposer(sessionRef, textInput, options);
   }
 
+  /** The text from the paired phone, sent like a user message that leaves the composer alone. */
+  async submitPhoneMessage(
+    sessionRef: SessionRef,
+    text: string,
+    deliverAs: "steer" | "followUp" | undefined,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.submitComposerToSession(sessionRef, text, [], {
+      ...(deliverAs ? { deliverAs } : {}),
+      userSubmit: true,
+      allowCommands: false,
+      sentFrom: "phone",
+    });
+  }
+
+  phoneSendBlock(sessionRef: SessionRef): string | undefined {
+    return this.mcpCards.sendBlock(sessionRef);
+  }
+
+  /** The thread's cached transcript for the phone. It selects nothing and marks nothing viewed. */
+  async getThreadTranscript(
+    sessionRef: SessionRef,
+  ): Promise<readonly TranscriptMessage[] | undefined> {
+    await this.initialize();
+    if (!this.sessionFromState(sessionRef)) {
+      return undefined;
+    }
+    const key = sessionKey(sessionRef);
+    if (this.transcriptsToReload.delete(key)) {
+      this.sessionState.loadedTranscriptKeys.delete(key);
+    }
+    await this.ensureTranscriptLoaded(sessionRef);
+    return this.sessionState.transcriptCache.get(key) ?? [];
+  }
+
   composerSubmitNeedsSenderView(sessionRef: SessionRef | undefined, textInput: string): boolean {
     return this.conversationOwner.composerSubmitNeedsSenderView(sessionRef, textInput);
   }

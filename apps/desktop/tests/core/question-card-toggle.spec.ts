@@ -120,7 +120,7 @@ export default function toggle(pi) {
 }
 `;
 
-type Message = { role: string; text: string };
+type RequestMessage = { role: string; text: string };
 
 async function setup() {
   const userDataDir = await makeUserDataDir();
@@ -163,7 +163,7 @@ async function setup() {
     harness,
     window,
     logDir,
-    requests: () => read<Message[]>("requests.jsonl"),
+    requests: () => read<RequestMessage[]>("requests.jsonl"),
     approvals: () => read<{ approved: boolean }>("approvals.jsonl"),
   };
 }

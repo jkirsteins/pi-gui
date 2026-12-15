@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { ThreadSwitcherState } from "./hooks/use-thread-switcher";
-import { sessionThreadKey } from "./thread-groups";
+import { sessionThreadKey } from "../../../contracts/thread-groups";
 
 interface ThreadSwitcherProps {
   readonly state: ThreadSwitcherState;

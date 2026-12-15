@@ -37,6 +37,8 @@ export interface SessionQueuedMessage {
   readonly threadMessage?: ThreadMessageDetails;
   /** The user's own text from a question card: never a shell command, an extension command or a prompt template. */
   readonly literal?: boolean;
+  /** Set when the message came from the paired phone. */
+  readonly sentFrom?: "phone";
   readonly createdAt: Timestamp;
   readonly updatedAt: Timestamp;
 }
@@ -160,6 +162,8 @@ export interface SessionMessageInput {
   readonly restoresArchived?: boolean;
   /** The user's own text from a question card: never a shell command, an extension command or a prompt template. */
   readonly literal?: boolean;
+  /** Set when the message came from the paired phone; the driver marks it in the session file. */
+  readonly sentFrom?: "phone";
 }
 
 export interface CreateSessionOptions {

@@ -1,4 +1,4 @@
-import { sessionThreadKey, type ThreadListEntry } from "./thread-groups";
+import { sessionThreadKey, type ThreadListEntry } from "../../../contracts/thread-groups";
 
 // Renderer-local view state, shared by every window through localStorage.
 const STORAGE_KEY = "pi-gui:thread-switcher-order:v1";

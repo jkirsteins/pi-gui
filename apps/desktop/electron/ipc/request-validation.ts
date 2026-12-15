@@ -3,6 +3,10 @@ import {
   type ExtensionFlagValues,
   type HostUiResponse,
 } from "@pi-gui/session-driver";
+import type {
+  Message,
+  ThreadAction,
+} from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { ExtensionActionRequest } from "../../contracts/extension-actions";
 import type { NavigateSessionTreeOptions } from "@pi-gui/session-driver/types";
 import type { RuntimeSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
@@ -636,4 +640,32 @@ export function expectExtensionActionRequest(raw: unknown): ExtensionActionReque
   const action = parseExtensionAction(input.action);
   if (!action) throw new Error("pi-gui does not support this button's action");
   return { target: expectSessionTarget(input.target), action };
+}
+
+export type PhoneCommandInput = Extract<Message, { type: "command" }>["content"];
+
+export function expectPhoneCommand(value: unknown): PhoneCommandInput {
+  const record = expectRecord(value, "command");
+  const action = expectRecord(record.action, "command.action");
+  const id = expectString(record.id, "command.id");
+  if (id === "") throw new TypeError("command.id must not be empty");
+  const base = {
+    id,
+    thread: expectNonEmptyString(record.thread, "command.thread"),
+  };
+  switch (action.type) {
+    case "send":
+    case "steer":
+    case "queue": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: { type: action.type, content: { text: expectString(content.text, "text") } },
+      };
+    }
+    case "stop":
+      return { ...base, action: { type: "stop" } };
+    default:
+      throw new TypeError("Unknown action");
+  }
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ThreadListEntry } from "../thread-groups";
+import type { ThreadListEntry } from "../../../../contracts/thread-groups";
 import { dismissThreadShortcutHints } from "../thread-shortcut-hints";
 
 /** A quick Ctrl-Tab tap swaps threads without flashing the overlay. */
