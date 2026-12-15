@@ -268,6 +268,29 @@ async function expectQueued(rig: Rig, ref: SessionRef, text: string): Promise<vo
   await expect(queuedRows(rig)).not.toHaveCount(0);
 }
 
+/** The thread's view lists no queued message: thread messages are never shown there. */
+async function expectNoQueuedRows(rig: Rig, ref: SessionRef): Promise<void> {
+  await select(rig, ref);
+  await expect(queuedRows(rig)).toHaveCount(0);
+}
+
+/** The thread's transcript has exactly one thread message row with this preview. */
+async function expectThreadMessageRow(
+  rig: Rig,
+  ref: SessionRef,
+  preview: string,
+  count = 1,
+): Promise<void> {
+  await select(rig, ref);
+  await expect(
+    rig.window.getByTestId("thread-message-row").filter({
+      has: rig.window
+        .getByTestId("thread-message-preview")
+        .filter({ hasText: new RegExp(`^${preview.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }),
+    }),
+  ).toHaveCount(count);
+}
+
 async function stillFor(rig: Rig, ms: number, count: () => number): Promise<void> {
   const before = count();
   await rig.window.waitForTimeout(ms);
@@ -550,7 +573,7 @@ test("a parent and its child pause together and resume together", async () => {
 const C2_BRIEF = "CHILD: C2 work";
 const G2_BRIEF = "CHILD: G2 work";
 
-test("messages to a paused tree wait in the queue and arrive once on Resume", async () => {
+test("messages to a paused tree wait out of sight or as queued, and arrive once on Resume", async () => {
   test.setTimeout(180_000);
   const holds = { c: deferred(), g: deferred() };
   const rig = await startRig({
@@ -608,12 +631,12 @@ test("messages to a paused tree wait in the queue and arrive once on Resume", as
     await expect(row(rig, c)).toHaveAttribute("data-sidebar-indicator", "pausing");
     await expect(rig.window.getByTestId("thread-stop-now")).toBeVisible();
 
-    // G's final reply ends its run: it holds no pause state, and its notice waits in C's queue.
+    // G's final reply ends its run: it holds no pause state, and its notice waits out of sight.
     holds.g.resolve();
     await expect.poll(async () => (await sessionOf(rig, g))?.status).toBe("idle");
     expect((await sessionOf(rig, g))?.pause).toBeUndefined();
-    await select(rig, c);
-    await expectQueued(rig, c, "G done 2W");
+    await expectNoQueuedRows(rig, c);
+    await expectThreadMessageRow(rig, c, "Run ended: completed", 0);
 
     holds.c.resolve();
     await expect(row(rig, a)).toHaveAttribute("data-sidebar-indicator", "user-paused");
@@ -625,15 +648,32 @@ test("messages to a paused tree wait in the queue and arrive once on Resume", as
       () => undefined,
     );
     await expectQueued(rig, c, "Ping SCHED 3");
+    await expect(queuedRows(rig)).toHaveCount(1);
+    await expect(queuedRows(rig)).toContainText("Ping SCHED 3");
 
     await userSend(rig, a, "user note 1");
-    const sent = await tool(rig, "send_message_to_thread", b, {
+    const toA = await tool(rig, "send_message_to_thread", b, {
+      thread_id: threadId(a),
+      message: "agent note A1",
+    });
+    const toC = await tool(rig, "send_message_to_thread", b, {
       thread_id: threadId(c),
       message: "agent note 2",
     });
-    expect(sent.details?.status).toBe("queued");
+    expect(toA.details?.status).toBe("queued");
+    expect(toC.details?.status).toBe("queued");
     await expectQueued(rig, a, "user note 1");
-    await expectQueued(rig, c, "agent note 2");
+    await expect(queuedRows(rig)).toHaveCount(1);
+    await expect(queuedRows(rig)).toContainText("user note 1");
+    await expectQueued(rig, c, "Ping SCHED 3");
+    await expect(queuedRows(rig)).toHaveCount(1);
+    for (const ref of [a, c]) {
+      await select(rig, ref);
+      const draft = (await getDesktopState(rig.window)).composerDraft;
+      for (const text of ["user note 1", "agent note A1", "agent note 2", "Ping SCHED 3"]) {
+        expect(draft).not.toContain(text);
+      }
+    }
     await stillFor(
       rig,
       3_000,
@@ -641,31 +681,48 @@ test("messages to a paused tree wait in the queue and arrive once on Resume", as
     );
 
     await select(rig, a);
+    const mark = rig.server.requests.length;
     await rig.window.getByTestId("thread-resume").click();
     await expect
       .poll(() =>
-        requestsOf(rig, C2_BRIEF).some((r) =>
-          ["agent note 2", "Ping SCHED 3", "G done 2W"].every((text) =>
-            userMessages(r).some((message) => message.includes(text)),
-          ),
+        requestsOf(rig, "Ask A").some(
+          (r) => countOf(r, "agent note A1") === 1 && countOf(r, "user note 1") === 1,
         ),
       )
       .toBe(true);
-    await expect
-      .poll(() => requestsOf(rig, "Ask A").some((r) => countOf(r, "user note 1") === 1))
-      .toBe(true);
-    const lastC = requestsOf(rig, C2_BRIEF).at(-1)!;
-    const users = userMessages(lastC);
-    const at = (text: string) => users.findIndex((message) => message.includes(text));
-    expect(at(RESUMED)).toBeGreaterThan(-1);
-    expect(at(RESUMED)).toBeLessThan(at("G done 2W"));
-    expect(at("G done 2W")).toBeLessThan(at("Ping SCHED 3"));
-    expect(at("Ping SCHED 3")).toBeLessThan(at("agent note 2"));
-    for (const text of [RESUMED, "G done 2W", "Ping SCHED 3", "agent note 2"]) {
-      expect(users.filter((message) => message.includes(text))).toHaveLength(1);
-    }
-    for (const request of requestsOf(rig, "Ask A"))
+    const aLast = userMessages(requestsOf(rig, "Ask A").at(-1)!);
+    expect(aLast.indexOf("agent note A1")).toBeLessThan(aLast.indexOf("user note 1"));
+    for (const request of requestsOf(rig, "Ask A")) {
       expect(countOf(request, "user note 1")).toBeLessThan(2);
+      expect(countOf(request, "agent note A1")).toBeLessThan(2);
+    }
+
+    await expect
+      .poll(() => requestsOf(rig, C2_BRIEF).some((r) => countOf(r, "Ping SCHED 3") === 1))
+      .toBe(true);
+    const firstC = rig.server.requests
+      .slice(mark)
+      .find((request) => firstUser(request) === C2_BRIEF)!;
+    const tail = userMessages(firstC).slice(-3);
+    expect(tail[0]).toBe(RESUMED);
+    expect(tail[1]).toContain("G done 2W");
+    expect(tail[2]).toBe("agent note 2");
+    const lastC = userMessages(requestsOf(rig, C2_BRIEF).at(-1)!);
+    const at = (text: string) => lastC.findIndex((message) => message.includes(text));
+    expect(at("Ping SCHED 3")).toBeGreaterThan(at("agent note 2"));
+    for (const text of [RESUMED, "G done 2W", "agent note 2", "Ping SCHED 3"]) {
+      expect(lastC.filter((message) => message.includes(text))).toHaveLength(1);
+    }
+
+    await expectThreadMessageRow(rig, c, "Run ended: completed");
+    await expectThreadMessageRow(rig, c, "agent note 2");
+    await expect(
+      rig.window.locator(".timeline-item__bubble", { hasText: "agent note 2" }),
+    ).toHaveCount(0);
+    await expectThreadMessageRow(rig, a, "agent note A1");
+    await expect(
+      rig.window.locator(".timeline-item__bubble", { hasText: "agent note A1" }),
+    ).toHaveCount(0);
   } finally {
     for (const hold of Object.values(holds)) hold.resolve();
     await rig.close();
@@ -731,12 +788,18 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
     await expect(row(rig, a)).toHaveAttribute("data-sidebar-indicator", "user-paused");
     await expect(row(rig, c)).toHaveAttribute("data-sidebar-indicator", "user-paused");
     await expectQueued(rig, a, "queued 9");
-    await expectQueued(rig, c, "queued C 5");
-    expect((await getDesktopState(rig.window)).composerDraft).not.toContain("queued");
-    await select(rig, c);
-    expect((await getDesktopState(rig.window)).composerDraft).not.toContain("queued");
+    await expect(queuedRows(rig)).toHaveCount(1);
+    await expect(queuedRows(rig)).toContainText("queued 9");
+    await expectNoQueuedRows(rig, c);
+    for (const ref of [a, c]) {
+      await select(rig, ref);
+      const draft = (await getDesktopState(rig.window)).composerDraft;
+      expect(draft).not.toContain("queued 9");
+      expect(draft).not.toContain("queued C 5");
+    }
 
     await select(rig, a);
+    const mark = rig.server.requests.length;
     await rig.window.getByTestId("thread-resume").click();
     await expect.poll(() => requestsOf(rig, "Ask A").some((r) => lastUser(r) === CUT)).toBe(true);
     const resumedA = requestsOf(rig, "Ask A").find((r) => lastUser(r) === CUT)!;
@@ -750,19 +813,18 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
     }
 
     await expect
-      .poll(() => requestsOf(rig, C3_BRIEF).some((r) => lastUser(r) === RESUMED))
-      .toBe(true);
-    await expect
       .poll(() => requestsOf(rig, C3_BRIEF).some((r) => countOf(r, "queued C 5") === 1))
       .toBe(true);
+    const firstC = rig.server.requests
+      .slice(mark)
+      .find((request) => firstUser(request) === C3_BRIEF)!;
+    expect(userMessages(firstC).slice(-2)).toEqual([RESUMED, "queued C 5"]);
     for (const request of requestsOf(rig, C3_BRIEF)) {
       expect(countOf(request, INTERRUPTED)).toBe(0);
       expect(countOf(request, "queued C 5")).toBeLessThan(2);
       expect(countOf(request, RESUMED)).toBeLessThan(2);
     }
-    const lastC = requestsOf(rig, C3_BRIEF).at(-1)!;
-    const users = userMessages(lastC);
-    expect(users.indexOf(RESUMED)).toBeLessThan(users.indexOf("queued C 5"));
+    await expectThreadMessageRow(rig, c, "queued C 5");
   } finally {
     hold.resolve();
     await writeFile(files.go, "").catch(() => undefined);
@@ -958,10 +1020,12 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     await expect(queuedRows(rig).locator(".queued-composer-attachment--image")).toHaveCount(1);
     // The draft shown is the selected thread's; it can lag the row click for a moment.
     await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("");
-    await expectQueued(rig, c, "agent note 7");
+    await expectNoQueuedRows(rig, c);
+    expect((await getDesktopState(rig.window)).composerDraft).toBe("");
     await stillFor(rig, 3_000, counts);
 
     await select(rig, a);
+    const mark = rig.server.requests.length;
     await rig.window.getByTestId("thread-resume").click();
     for (const [first, queuedText, tools] of [
       ["Ask A", "while waiting 4", 2],
@@ -980,6 +1044,13 @@ test("pause and quit waits for the step, and the tree comes back paused with its
       expect(last.messages.filter((m) => m.role === "tool")).toHaveLength(tools);
       for (const request of requestsOf(rig, first)) expect(mentions(request)).toBeLessThan(2);
     }
+    // C's first request after Resume ends with its tool result, the note and the thread message.
+    const firstC = rig.server.requests
+      .slice(mark)
+      .find((request) => firstUser(request) === C4_BRIEF)!;
+    expect(firstC.messages.at(-3)?.role).toBe("tool");
+    expect(userMessages(firstC).slice(-2)).toEqual([RESUMED, "agent note 7"]);
+    await expectThreadMessageRow(rig, c, "agent note 7");
 
     // Every run the queued messages and notices start has ended.
     await expect

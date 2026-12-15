@@ -524,7 +524,10 @@ export class DesktopAppStore {
       },
       onProcessLost: (refs, cause) => {
         for (const sessionRef of refs) this.turnGate.release(sessionKey(sessionRef));
-        if (cause !== "stop") this.threadPauses.processLost(refs);
+        if (cause !== "stop") {
+          for (const sessionRef of refs) this.keepHeldThreadMessagesQueued(sessionRef);
+          this.threadPauses.processLost(refs);
+        }
         if (cause !== "stop") {
           // Nobody can answer the dead process's questions, its turns are over, and its queue is
           // handed back to the user: nothing is ever sent again on its own.
@@ -6639,6 +6642,36 @@ export class DesktopAppStore {
     if (editState && !next.some((message) => message.id === editState.messageId)) {
       this.sessionState.queuedComposerEditsBySession.delete(key);
     }
+  }
+
+  /**
+   * A crash in a pausing or paused tree: the thread messages a Stop held in the dead process
+   * join the front of the thread's queue, so they are saved and handed to the next process.
+   */
+  private keepHeldThreadMessagesQueued(sessionRef: SessionRef): void {
+    if (!this.threadPauses.isPaused(sessionRef)) return;
+    const key = sessionKey(sessionRef);
+    const held = this.sessionState.heldThreadMessagesBySession.get(key) ?? [];
+    if (held.length === 0) return;
+    const queue = this.sessionState.queuedComposerMessagesBySession.get(key) ?? [];
+    const queuedIds = new Set(
+      queue.flatMap((entry) => (entry.threadMessage ? [entry.threadMessage.id] : [])),
+    );
+    const moved: QueuedComposerMessage[] = held
+      .filter((entry) => !entry.threadMessage || !queuedIds.has(entry.threadMessage.id))
+      .map((entry) => ({
+        id: entry.id,
+        mode: "steer" as const,
+        text: entry.text,
+        attachments: [],
+        ...(entry.threadMessage ? { threadMessage: entry.threadMessage } : {}),
+        ...(entry.literal ? { literal: true } : {}),
+        createdAt: entry.createdAt,
+        updatedAt: entry.updatedAt,
+      }));
+    this.sessionState.queuedComposerMessagesBySession.set(key, [...moved, ...queue]);
+    this.sessionState.heldThreadMessagesBySession.delete(key);
+    this.threadPauses.queueChanged(sessionRef);
   }
 
   private updateHeldThreadMessages(
