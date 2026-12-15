@@ -524,7 +524,7 @@ test("keep open from the sidebar shows its answer until the card closes", async 
       ),
     );
     expect(states[1]).toMatch(/\|\|\|$/);
-    expect((await readTaskState()).archiveOffer).toBe("kept");
+    await expect.poll(async () => (await readTaskState()).archiveOffer).toBe("kept");
     expect(await archivedAtOf(window, lead.sessionId)).toBeFalsy();
   } finally {
     await harness.close();
