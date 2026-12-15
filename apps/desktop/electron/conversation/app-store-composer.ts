@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   isSessionBusyError,
-  isShellMessage,
   parseShellCommand,
   sessionKey,
   shellDraftMode,
@@ -733,7 +732,8 @@ async function submitComposerToSession(
               nextMessage,
             )
           : cardText
-            ? insertBeforeShell(store.getQueuedComposerMessages(sessionRef), nextMessage)
+            ? // Card text goes first: pi hands steers to the model one at a time, in queue order.
+              [nextMessage, ...store.getQueuedComposerMessages(sessionRef)]
             : [...store.getQueuedComposerMessages(sessionRef), nextMessage];
 
         if (!cardText) {
@@ -1256,17 +1256,6 @@ function buildQueuedComposerMessage(options: {
     createdAt: options.existing?.createdAt ?? timestamp,
     updatedAt: timestamp,
   };
-}
-
-/** Card text goes ahead of the first queued shell command, which holds back what follows it. */
-function insertBeforeShell(
-  queue: readonly QueuedComposerMessage[],
-  message: QueuedComposerMessage,
-): QueuedComposerMessage[] {
-  const shell = queue.findIndex((entry) => isShellMessage(toSessionQueuedMessages([entry])[0]!));
-  return shell === -1
-    ? [...queue, message]
-    : [...queue.slice(0, shell), message, ...queue.slice(shell)];
 }
 
 function replaceQueuedComposerMessage(

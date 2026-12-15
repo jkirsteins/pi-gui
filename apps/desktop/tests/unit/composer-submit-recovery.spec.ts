@@ -174,3 +174,25 @@ test("card text is queued literal and ahead of a queued shell command", async ()
     ["!ls", "followUp", undefined],
   ]);
 });
+
+test("card text goes ahead of an earlier queued steer", async () => {
+  const { host, calls } = deliveryHost({ archived: false, status: "running" });
+  const stamp = "2026-09-21T00:00:00.000Z";
+  host.getQueuedComposerMessages = () => [
+    {
+      id: "prior",
+      mode: "steer",
+      text: "prior steer",
+      attachments: [],
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  ];
+  const owner = createConversationOwner(host as never);
+  await owner.answerQuestionCard(sessionRef, { requestId: "r", option: "A", text: "card note" });
+  const queued = calls.find((call) => call.kind === "queue")?.messages ?? [];
+  expect(queued.map((message) => [message.text, message.literal])).toEqual([
+    ["card note", true],
+    ["prior steer", undefined],
+  ]);
+});

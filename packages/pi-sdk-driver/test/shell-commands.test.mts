@@ -435,3 +435,29 @@ await test("a literal steer while streaming reaches the turn as text", async (t)
     "a later model request holds the text",
   );
 });
+
+await test("a literal queued just after the run goes idle is still sent", async (t) => {
+  const app = await setUp(t);
+  await app.driver.sendUserMessage(app.ref, { text: "start" });
+  await app.waitForRuns(1);
+  await app.whenListenersIdle();
+  assert.equal(app.runtime().session.isStreaming, false);
+  const now = new Date().toISOString();
+  await app.driver.replaceQueuedMessages(
+    app.ref,
+    [
+      {
+        id: "card",
+        mode: "steer",
+        text: "card note",
+        literal: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    { restoresArchived: true },
+  );
+  await app.waitForRuns(2);
+  assert.equal(modelRequests.length, 2, JSON.stringify(modelRequests));
+  assert.match(modelRequests[1]!, /card note/);
+});

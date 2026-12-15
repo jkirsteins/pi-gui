@@ -204,3 +204,14 @@ The fix plans are in `tasks.md`, section "Review fix round 1". No scenario text 
 | 7. Duplicate labels show two ticked rows | Refuted (NOTE) | `select` returns only the label, so both rows give the same answer. No material consequence. |
 
 Card text is now "literal" (RF1.3, RF1.4): a new `literal` flag on `SessionMessageInput` and `SessionQueuedMessage`. Such text is never a shell command, an extension command or a prompt template. It is queued before any queued shell command. A delivery that fails leaves the card open with its tick and text.
+
+## Review fix round 2
+
+The fix plans are in `tasks.md`, section "Review fix round 2". No scenario text and no `Verified by` command changed, so the contract is unchanged. Every new test is a regression test.
+
+| Finding | Verdict | Reason |
+| --- | --- | --- |
+| 1. A literal card reply queued just after the run went idle is dropped | Accepted, rule 1 | The reviewer's driver test fails, and passes for an ordinary message. pi got no copy, so the delivery count treats it as delivered. Fix: the driver records literal messages pi was never given and keeps them until they start. |
+| 2. Card text arrives one request after an earlier steer | Accepted, rule 1 | The reviewer's Electron test fails. pi delivers steers one at a time in queue order. Fix: card text goes to the front of the queue. This also replaces the round 1 insertion before shell commands, so it is less code. |
+
+One delivery path for both was considered: handing the text to the driver with the answer and letting it steer or start a turn. It would bypass main's turn gate, queue list and transcript rows, so it is a larger change than these two fixes.

@@ -324,6 +324,8 @@ interface ManagedSessionRecord {
    * queue change sent from it must not queue it again.
    */
   startedQueuedMessageIds: Set<string>;
+  /** Literal messages queued while pi was idle: pi's queue has no copy, so they are not delivered yet. */
+  unhandedLiteralIds: Set<string>;
   /** Every queued message id this record accepted, so a late edit is not taken for a send. */
   acceptedQueuedMessageIds: Set<string>;
   /** Starting a queued message failed; it waits for the person's next send or queue change. */
@@ -1788,7 +1790,7 @@ export class SessionSupervisor {
       // An update that changed nothing returns false, and pi's queue is left as it is.
       if (update(session) === false) return;
       session.clearQueue();
-      await this.queueWithPi(session, record.queuedMessages, refuse);
+      await this.queueWithPi(record, session, record.queuedMessages, refuse);
     });
   }
 
@@ -1813,14 +1815,20 @@ export class SessionSupervisor {
   }
 
   private async queueWithPi(
+    record: ManagedSessionRecord,
     session: AgentSession,
     messages: readonly SessionQueuedMessage[],
     refuse?: (message: SessionQueuedMessage) => boolean,
   ): Promise<void> {
+    record.unhandedLiteralIds.clear();
     // A shell command never goes to pi's queue, and neither does anything behind it: pi would
     // run those in the turn, ahead of the command.
     for (const message of heldByPi(messages)) {
       if (refuse?.(message)) continue;
+      if (message.literal && !session.isStreaming) {
+        record.unhandedLiteralIds.add(message.id);
+        continue;
+      }
       await this.queueMessageWithPi(session, message);
     }
   }
@@ -1896,6 +1904,7 @@ export class SessionSupervisor {
           // Shown in the transcript when pi starts it (see takeStartingQueuedMessage).
           record.startingQueuedMessage = starting;
           record.startedQueuedMessageIds.add(starting.id);
+          record.unhandedLiteralIds.delete(starting.id);
           started = true;
           // pi's queue is cleared before the prompt reads it. sendReadyMessage marks the session
           // busy before its first await, so nothing else starts a turn in between.
@@ -2414,6 +2423,7 @@ export class SessionSupervisor {
       sendsSettling: 0,
       queueStepsPending: 0,
       startedQueuedMessageIds: new Set(),
+      unhandedLiteralIds: new Set(),
       acceptedQueuedMessageIds: new Set(),
       queuedStartFailed: false,
       closed: false,
@@ -4608,7 +4618,9 @@ function forgetDeliveredQueuedMessages(
   const waiting = record.queuedMessages.slice(inPi.length);
   // pi does not list queued custom messages, so a thread message counts as delivered only once
   // pi announced its start (message_start, by id).
-  const plain = inPi.filter((message) => !message.threadMessage);
+  const plain = inPi.filter(
+    (message) => !message.threadMessage && !record.unhandedLiteralIds.has(message.id),
+  );
   const steers = plain.filter((message) => message.mode === "steer");
   const followUps = plain.filter((message) => message.mode === "followUp");
   const held = new Set([
@@ -4616,7 +4628,9 @@ function forgetDeliveredQueuedMessages(
     ...followUps.slice(Math.max(0, followUps.length - session.getFollowUpMessages().length)),
   ]);
   const keeps = (message: SessionQueuedMessage) =>
-    message.threadMessage ? !record.startedQueuedMessageIds.has(message.id) : held.has(message);
+    message.threadMessage
+      ? !record.startedQueuedMessageIds.has(message.id)
+      : record.unhandedLiteralIds.has(message.id) || held.has(message);
   for (const message of inPi) {
     if (!keeps(message)) record.startedQueuedMessageIds.add(message.id);
   }

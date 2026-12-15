@@ -14,7 +14,7 @@ import {
 import { answerCard } from "../helpers/question-cards";
 
 const extensionSource = (logDir: string) => String.raw`
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 
 const LOG = ${JSON.stringify(logDir)};
@@ -87,6 +87,12 @@ export default function toggle(pi) {
     description: "Ask the user to pick an option",
     parameters: { type: "object", properties: { options: { type: "array", items: { type: "string" } } } },
     async execute(_id, params, signal, _onUpdate, ctx) {
+      // A test that needs a steer queued before the card opens creates hold-card first.
+      if (existsSync(LOG + "/hold-card")) {
+        appendFileSync(LOG + "/ask-started", "ready");
+        for (let i = 0; i < 2000 && !existsSync(LOG + "/open-card"); i++)
+          await new Promise((resolve) => setTimeout(resolve, 10));
+      }
       const choice = await ctx.ui.select("Which database?", params.options, { signal });
       return {
         content: [{
@@ -130,6 +136,7 @@ async function setup() {
       enabledModels: ["toggle-test/scripted"],
       packages: [],
       cacheWarming: "off",
+      steeringMode: "one-at-a-time",
       compaction: { enabled: false },
     }),
   );
@@ -155,6 +162,7 @@ async function setup() {
   return {
     harness,
     window,
+    logDir,
     requests: () => read<Message[]>("requests.jsonl"),
     approvals: () => read<{ approved: boolean }>("approvals.jsonl"),
   };
@@ -306,6 +314,36 @@ test("text alone closes the card unanswered and reaches the thread as a reply", 
       .poll(async () => (await requests()).at(-1)?.at(-1))
       .toEqual({ role: "user", text: "not like this" });
     await expect(card(window)).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("card option and text reach one model request even with an earlier steer", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, logDir, requests } = await setup();
+  try {
+    await writeFile(join(logDir, "hold-card"), "1");
+    await createNamedThread(window, "Steer ordering");
+    await sendComposer(window, "start ask two");
+    await expect
+      .poll(() => readFile(join(logDir, "ask-started"), "utf8").catch(() => ""))
+      .toBe("ready");
+    const composer = window.getByTestId("composer");
+    await composer.fill("prior steer");
+    await composer.press("Control+Enter");
+    await expect(composer).toHaveValue("");
+    await writeFile(join(logDir, "open-card"), "go");
+    await expect(card(window)).toBeVisible();
+    await answerCard(window, "SQLite", "card note");
+    await expect(card(window)).toHaveCount(0);
+    await expect.poll(async () => (await requests()).length).toBeGreaterThanOrEqual(3);
+    const withAnswer = (await requests()).find((request) =>
+      request.some((entry) => entry.role === "toolResult" && entry.text === "picked SQLite"),
+    );
+    expect(
+      withAnswer?.filter((entry) => entry.role === "user").map((entry) => entry.text),
+    ).toContain("card note");
   } finally {
     await harness.close();
   }
