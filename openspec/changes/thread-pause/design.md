@@ -189,3 +189,10 @@ The fix plan is in `tasks.md`, section "Review fix round 1" (RF1.1 to RF1.11). N
 - Saved queues (decision 2a): a queue file whose primary is corrupt is an error even when its `.bak` is valid. It is never written or removed (RF1.5).
 - Workflows (decision 5): the runner checks the pause again after the awaits of a lead start (RF1.7).
 - Quit (decision 6): Pause and quit waits only for the threads that ran when the user chose it (RF1.9).
+
+## Review fix round 2
+
+The fix plan is in `tasks.md`, section "Review fix round 2" (RF2.1 to RF2.3). No scenario text or check command changes. These design decisions change with it:
+
+- Quit (decision 6): Pause and quit takes the threads to wait for, and the trees to pause, before any await, at the moment the user chooses. `pauseForQuit` no longer awaits `initialize()` (RF2.1).
+- Saved queues (decision 2a): the store refuses every write over a corrupt queue file, so no caller can replace it. The owner keeps every queue error found at load, also for a thread that is in no saved tree yet. The owner's own skip of unreadable queues is removed (RF2.2).

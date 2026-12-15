@@ -2301,9 +2301,8 @@ export class DesktopAppStore {
 
   /** Pause and quit: pauses every tree with running work and shows the wait notice. */
   async pauseForQuit(): Promise<void> {
-    await this.initialize();
-    await this.threadPauses.pauseAll();
-    // Only the threads that ran when the user chose are waited for; a tree started later is not.
+    // Taken before any await: these are the threads running when the user chose. A tree that
+    // starts later is neither paused nor waited for.
     this.quitWait = new Set(
       this.state.workspaces.flatMap((workspace) =>
         workspace.sessions
@@ -2311,6 +2310,15 @@ export class DesktopAppStore {
           .map((session) => sessionKey({ workspaceId: workspace.id, sessionId: session.id })),
       ),
     );
+    const pausing = this.threadPauses.pauseAll();
+    this.emit();
+    try {
+      await pausing;
+    } catch (error) {
+      this.quitWait = undefined;
+      this.emit();
+      throw error;
+    }
     this.emit();
   }
 

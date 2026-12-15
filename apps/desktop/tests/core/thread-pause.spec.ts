@@ -806,6 +806,11 @@ function exitCodeOf(rig: Rig): Promise<number | null> {
   return new Promise((resolve) => appProcess.once("exit", (code) => resolve(code)));
 }
 
+const releasePauseSave = (rig: Rig) =>
+  rig.harness.electronApp.evaluate(() =>
+    (globalThis as { resumePauseSave?: () => void }).resumePauseSave?.(),
+  );
+
 const C4_BRIEF = "CHILD: C4 work";
 const C5_BRIEF = "CHILD: C5 work";
 
@@ -860,7 +865,38 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     expect(await sessionOf(rig, a)).toMatchObject({ status: "running" });
     expect(await sessionOf(rig, c)).toMatchObject({ status: "running" });
 
+    // Hold the write of thread-pauses.json, so a tree can start while Pause and quit is saving.
+    await rig.harness.electronApp.evaluate(() => {
+      const fs = process.getBuiltinModule("node:fs/promises");
+      const open = fs.open;
+      const mark = globalThis as {
+        pauseSaveHeld?: boolean;
+        resumePauseSave?: () => void;
+      };
+      fs.open = (async (...args: Parameters<typeof open>) => {
+        if (typeof args[0] === "string" && /thread-pauses\.json\..*\.tmp$/.test(args[0])) {
+          fs.open = open;
+          mark.pauseSaveHeld = true;
+          await new Promise<void>((resolve) => {
+            mark.resumePauseSave = resolve;
+          });
+        }
+        return open.apply(fs, args);
+      }) as typeof open;
+    });
     await askToQuit(rig);
+    await expect
+      .poll(() =>
+        rig.harness.electronApp.evaluate(
+          () => (globalThis as { pauseSaveHeld?: boolean }).pauseSaveHeld === true,
+        ),
+      )
+      .toBe(true);
+    // A tree that starts after the choice is not waited for.
+    await userSend(rig, e, "unrelated 6");
+    await expect.poll(() => requestsOf(rig, "unrelated 6").length).toBe(1);
+    await expect.poll(async () => (await sessionOf(rig, e))?.status).toBe("running");
+    await releasePauseSave(rig);
     await expect(rig.window.getByTestId("quit-wait")).toContainText(
       "Waiting for 2 threads to finish their step...",
     );
@@ -877,11 +913,6 @@ test("pause and quit waits for the step, and the tree comes back paused with its
       message: "agent note 7",
     });
     expect(sent.details?.status).toBe("queued");
-
-    // A tree that starts after the choice is not waited for.
-    await userSend(rig, e, "unrelated 6");
-    await expect.poll(() => requestsOf(rig, "unrelated 6").length).toBe(1);
-    await expect.poll(async () => (await sessionOf(rig, e))?.status).toBe("running");
 
     const counts = () => requestsOf(rig, "Ask A").length + requestsOf(rig, C4_BRIEF).length;
     const before = counts();
@@ -901,7 +932,8 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     await select(rig, a);
     await expect(queuedRows(rig).filter({ hasText: "while waiting 4" })).toHaveCount(1);
     await expect(queuedRows(rig).locator(".queued-composer-attachment--image")).toHaveCount(1);
-    expect((await getDesktopState(rig.window)).composerDraft).toBe("");
+    // The draft shown is the selected thread's; it can lag the row click for a moment.
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("");
     await expectQueued(rig, c, "agent note 7");
     await stillFor(rig, 3_000, counts);
 
@@ -960,6 +992,7 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     holds.a.resolve();
     holds.c.resolve();
     holds.e.resolve();
+    await releasePauseSave(rig).catch(() => undefined);
     await rig.close();
   }
 });

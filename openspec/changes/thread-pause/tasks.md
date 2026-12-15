@@ -85,3 +85,48 @@ Every scenario's text and `Verified by` command stay the same. Each fix adds reg
   The check: every `apps/desktop/tests/core/thread-pause.spec.ts` scenario command passes, and `grep -n "piApp" apps/desktop/tests/core/thread-pause.spec.ts` prints nothing.
 
 - [x] RF1.11 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, plus `apps/desktop/tests/unit/workflow-runner.spec.ts`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each fix that passes, with no rebase or force-push.
+
+## Review fix round 2
+
+Every scenario's text and `Verified by` command stay the same. Write each regression assertion first, run it on the current code and see it fail, then fix the code. Use the command prefixes from round 1.
+
+- [ ] RF2.1 (round 1 finding 9, still open, rule 1: the quit wait keys are taken after awaits) In `apps/desktop/electron/application/app-store.ts`, rewrite `pauseForQuit` so it takes everything before its first await, in the same synchronous run as the user's answer. `main.ts` already calls it with no await between the dialog's answer and the call; keep that.
+  ```ts
+  async pauseForQuit(): Promise<void> {
+    // Taken before any await: these are the threads running when the user chose.
+    this.quitWait = new Set(<sessionKeys of every session with status "running">);
+    const pausing = this.threadPauses.pauseAll();
+    this.emit();
+    try {
+      await pausing;
+    } catch (error) {
+      this.quitWait = undefined;
+      this.emit();
+      throw error;
+    }
+    this.emit();
+  }
+  ```
+  Remove `await this.initialize()` from it: the quit prompt shows only when `runningThreadCount()` is above 0, so the store has already started. `ThreadPauseOwner.pauseAll()` already picks its roots and runs each `pause()` up to its first await when it is called (RF1.6), so the paused trees are also fixed at that moment. A tree that starts later is neither paused nor waited for, and the quit cuts it off.
+  Regression test: in `apps/desktop/tests/core/thread-pause.spec.ts` test "pause and quit waits for the step, and the tree comes back paused with its queue", move E's start to before the wait notice:
+  - Before the second `askToQuit`, patch `fs/promises.open` in main with `rig.harness.electronApp.evaluate`, as the reviewer's `/tmp/thread-pause-review.q2nXfZ/round1/apps/desktop/tests/core/pause-review-quit-snapshot-race.spec.ts` does. The patch holds the first `open` whose path matches `/thread-pauses\.json\..*\.tmp$/`, puts the original back, and sets `globalThis.pauseSaveHeld = true` and `globalThis.resumePauseSave`.
+  - Call `askToQuit(rig)` (the prompt answers "Pause and quit"), and poll until `pauseSaveHeld` is true.
+  - Move the existing E step ("unrelated 6" in E's composer, then E running) here, while the write is held. Then call `resumePauseSave()`.
+  - The existing assertion that the notice reads "Waiting for 2 threads to finish their step..." must then pass. The rest of the test is unchanged: the "while waiting 4" and "agent note 7" sends, A's and C's releases, the exit on its own while E's reply is held, and the relaunch.
+  - In the `finally`, call `resumePauseSave?.()` too, ignoring errors.
+  It fails before the fix: the keys are taken after `pauseAll()` resolves, so E is counted and the notice reads "Waiting for 3 threads" (the reviewer's repro got 2 for 1).
+
+- [ ] RF2.2 (new finding, rule 1: a corrupt queue file is replaced when its thread is paused later) Close the class at the store's write boundary.
+  - In `apps/desktop/electron/thread-pause/pause-store.ts` `writeQueue`, read the file once at the top of the queued work, for every call: `const read = await readJsonWithBackup(path); if (read.corrupted) fail(\`${path} could not be read: the file is not valid JSON; it was left unchanged\`);`. Then, for a non-empty queue, call `writeFileAtomicQueued(path, contents, decodeQueueFile)` as now. That call refuses a valid JSON file that does not decode. For an empty queue, keep the existing steps after the read: return when nothing is saved, `decodeQueueFile(read.value)`, then unlink both files. All writes go through the store's `enqueue`, so nothing in the process changes the file between the read and the write. No caller can now replace a corrupt primary, with or without a valid `.bak`.
+  - In `apps/desktop/electron/thread-pause/pause-owner.ts` `load()`, keep every queue error, not only those of saved members. Replace the second loop with `for (const [key, error] of loaded.queueErrors) queueErrors.set(key, error);`. A thread paused later then still fails Resume with the error that names its file. Queues that decode are still filtered by membership, as now.
+  - Remove `skipUnreadableQueue` and its two calls in `saveQueues` and `queueChanged`: the store now refuses those writes, and the existing `.catch` logs the refusal.
+  Regression test: in `apps/desktop/tests/unit/thread-pause.spec.ts` test "a saved queue keeps its attachments and is never overwritten when bad", add a block from the reviewer's repro `/tmp/thread-pause-review.q2nXfZ/round1/apps/desktop/tests/unit/pause-review-corrupt-orphan.spec.ts`:
+  - R is in no saved tree. Write R's queue `["correct backup"]`, then `["newer primary before corruption"]`, and overwrite the primary with `{truncated`. Keep the `.bak` bytes.
+  - A new owner's `load()` returns no queue for R.
+  - R then runs with the queue `["new queue"]`. `pause(R)`, `queueChanged(R, [m])` and `flush()` follow.
+  - The primary still reads `{truncated` and the `.bak` bytes are unchanged.
+  - A direct `store.writeQueue(key(R), [m])` rejects with `/could not be read/`.
+  - After R's run ends by the pause, `resume(R)` rejects with a message that contains R's queue file name.
+  It fails before the fix: after `pause(R)` the primary holds the new queue.
+
+- [ ] RF2.3 Run every `Verified by` command in `openspec/changes/thread-pause/specs/`, `pnpm typecheck` and `pnpm format:check`. All pass. Commit and push after each fix that passes, with no rebase or force-push.
