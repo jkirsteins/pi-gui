@@ -1,0 +1,53 @@
+---
+id: TASK-281.40
+title: >-
+  IPC replies carry the full app state: the renderer freezes 2 to 5 s per reply
+  while the user types
+status: To Do
+assignee: []
+created_date: '2026-12-15T17:33:05Z'
+labels:
+  - desktop
+  - performance
+  - renderer
+dependencies: []
+references:
+  - TASK-281.39
+  - TASK-281.5
+  - TASK-275
+  - apps/desktop/electron/preload.ts
+  - apps/desktop/src/features/conversation/hooks/use-composer-draft-sync.ts
+  - apps/desktop/electron/ipc/register-desktop-ipc.ts
+parent_task_id: TASK-281
+priority: high
+type: bug
+ordinal: 482000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: measured by TASK-281.39 on 2026-12-15 in real use (branch build of current jk plus the hover probe, 83 min, several threads open and streaming). This is the main cause of the typing lag and a large part of the hover lag the user reports.
+
+Recording: ~/Library/Application Support/pi/lag-probe/2026-12-15T15-47-07-38112.jsonl (copy and native samples in /tmp/lag-281-39: rec.jsonl, report.md, renderer.sample.txt, main.sample.txt).
+
+Numbers:
+- 142 slow keydowns in the composer, median 1.5 s (calm machine: 21, median 2.1 s; busy machine: 121, median 1.4 s). Handling takes 5 ms or less; the time is input delay.
+- 91 to 92% of slow-keydown time falls inside renderer blocks of 1 s or more. 41% (calm) to 66% (busy) of slow-hover time too.
+- 47 renderer blocks of 2.2 to 2.8 s (one 7.6 s), about 118 s in total, about 99% untagged (not render, not state push). Same size on a calm and a busy machine (median 2.3 s and 2.5 s), so machine load is not the cause.
+- They only occur while the user acts. While threads streamed with the user away (minutes 11 to 82), no renderer block went over about 110 ms. Delta state pushes (TASK-275) are cheap.
+- 60 s native sample while the user typed (271 slow keydowns, median 2.2 s): renderer blocks of 3.5 to 4.9 s every about 6 s, one per `update-composer-draft` call (5 per 30 s). On the renderer main thread, 59% of samples are in one microtask that runs a deep recursive native call setting object properties (Electron contextBridge copying a promise result into the page), and 7% in ValueDeserializer (decoding the IPC reply). JavaScript itself is about 4%. Renderer memory went from 1.8 GB to 3.6 GB during that minute.
+
+Cause: `updateComposerDraft` (preload.ts) and 74 preload calls in total resolve to the full `DesktopAppState`. Main serializes it, the renderer deserializes it, and contextBridge deep-copies it into the page. The state includes `orchestrationChildren` (TASK-281.5 measured 507 children, about 30 MB, mostly evidence). use-composer-draft-sync.ts reads only `state.composerDraft` from the reply.
+
+Fix direction (designer decides): IPC replies return only what the caller needs (for the draft write, an acknowledgement or the draft), and the renderer gets state through the delta pushes; or keep large data such as orchestration child evidence out of the state the renderer receives. Start with the calls made while typing and hovering.
+
+Out of scope: main-process stalls that are not reply serialization (separate subtask).
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Writing a composer draft while typing does not send the full app state to the renderer, checked by an automated test
+- [ ] #2 No IPC reply made by typing, hovering, selecting a thread or switching views carries the full app state, checked by an automated test or a static check
+- [ ] #3 A lag probe recording of typing in the composer with several threads open on the user's real data shows no renderer block over 500 ms while typing, with the numbers in the notes
+<!-- AC:END -->
