@@ -28,13 +28,13 @@ export interface TaskState {
   outcome?: "closed" | "completed";
   /** Why the task ended without a merged pull request; set together with outcome. */
   reason?: string;
-  /** The user chose "Keep open" on the archive card; the card is not shown again. */
-  archiveOffer?: "kept";
+  /** The user approved Done for this pull request on the merge card, or the workflow merged it on its standing approval. */
+  mergeApproval?: { pr: number; archive: boolean };
   /** The user chose to continue without a backlog task when leaving discuss; never asked again. */
   backlogOffer?: "declined";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
   mergeReady?: boolean;
-  /** The lead's recap for the merge and archive cards. */
+  /** The lead's recap for the merge and Done cards. */
   summary?: string;
   /** PR number the workflow's standing merge approval was sent for, while that pull request stays ready. */
   autoMergeSent?: number;
@@ -100,6 +100,17 @@ export async function findCheckout(cwd: string, exec: Exec): Promise<Checkout | 
   return { root, primary, isTaskWorktree: root !== primary };
 }
 
+function isMergeApproval(value: unknown): value is { pr: number; archive: boolean } {
+  const approval = value as { pr?: unknown; archive?: unknown } | null | undefined;
+  return (
+    typeof approval === "object" &&
+    approval !== null &&
+    Number.isInteger(approval.pr) &&
+    (approval.pr as number) > 0 &&
+    typeof approval.archive === "boolean"
+  );
+}
+
 export function readState(root: string): TaskState | undefined {
   try {
     const raw = JSON.parse(readFileSync(join(taskDir(root), "state.json"), "utf8")) as Record<
@@ -117,7 +128,7 @@ export function readState(root: string): TaskState | undefined {
       ...(raw.kind === "plan" ? { kind: "plan" as const } : {}),
       ...(raw.outcome === "closed" || raw.outcome === "completed" ? { outcome: raw.outcome } : {}),
       ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
-      ...(raw.archiveOffer === "kept" ? { archiveOffer: "kept" as const } : {}),
+      ...(isMergeApproval(raw.mergeApproval) ? { mergeApproval: raw.mergeApproval } : {}),
       ...(raw.backlogOffer === "declined" ? { backlogOffer: "declined" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
       ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),

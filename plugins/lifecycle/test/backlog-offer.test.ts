@@ -167,7 +167,7 @@ test("no backlog task card when a task is passed, recorded, or the task ends", a
   assert.equal(recorded.cards.length, 0);
 
   const endingWt = worktree();
-  const ending = await lead(endingWt, []);
+  const ending = await lead(endingWt, ["Done, keep open"]);
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-gh-")));
   writeFileSync(
     join(bin, "gh"),
@@ -189,7 +189,10 @@ test("no backlog task card when a task is passed, recorded, or the task ends", a
   }
   assert.equal(state(endingWt).stage, "done");
   assert.equal(state(endingWt).outcome, "closed");
-  assert.equal(ending.cards.length, 0);
+  assert.deepEqual(
+    ending.cards.map((card) => card.title.split("\n")[0]),
+    ["Close Fix pnpm check?"],
+  );
 });
 
 test("no backlog task card in a project without a backlog", async () => {

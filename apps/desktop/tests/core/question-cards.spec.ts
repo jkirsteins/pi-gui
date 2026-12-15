@@ -13,6 +13,7 @@ import {
   selectSession,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
 
@@ -107,7 +108,7 @@ test("a question is a card above the composer and leaves the thread usable", asy
     await expect(composer).toHaveValue("still typing");
     await expect(card).toBeVisible();
 
-    await card.getByTestId("extension-dialog-confirm").click();
+    await answerCard(window, "Confirm", undefined, card);
     await expect(card).toHaveCount(0);
     await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
     await expect(composer).toHaveValue("still typing");
@@ -162,7 +163,7 @@ test("a confirmation with tabs opens on the first tab and switches between them"
     );
     await expect(panel).toContainText("Specs text with scenarios");
 
-    await card.getByTestId("extension-dialog-confirm").click();
+    await answerCard(window, "Confirm", undefined, card);
     await expect(card).toHaveCount(0);
     await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
   } finally {
@@ -272,7 +273,7 @@ test("a question's context under its first line renders as scrollable markdown",
     expect(await body.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
       true,
     );
-    await expect(card.getByRole("button", { name: "TASK-125", exact: true })).toBeVisible();
+    await expect(card.getByRole("checkbox", { name: "TASK-125", exact: true })).toBeVisible();
   } finally {
     await harness.close();
   }
@@ -318,7 +319,7 @@ test("a question survives switching threads and marks its thread as waiting", as
 
     await selectSession(window, "Asking thread");
     await expect(card).toContainText("Which way should this go?");
-    await card.getByRole("button", { name: "Lazy picker", exact: true }).click();
+    await answerCard(window, "Lazy picker", undefined, card);
     await expect(card).toHaveCount(0);
     await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
     await expect(sidebarRow(window, "Asking thread")).not.toHaveAttribute(

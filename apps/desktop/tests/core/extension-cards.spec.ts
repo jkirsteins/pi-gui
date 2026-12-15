@@ -12,6 +12,7 @@ import {
   waitForWorkspaceByPath,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 
 const PROVIDER_ID = "card-test";
 const MODEL_ID = "scripted";
@@ -175,7 +176,7 @@ test("extension cards appear live beside a streaming reply, survive relaunch onc
     const cardBox = await card.boundingBox();
     expect(cardBox!.y + cardBox!.height).toBeLessThanOrEqual(replyBox!.y);
 
-    await confirmation.getByTestId("extension-dialog-confirm").click();
+    await answerCard(window, "Confirm", undefined, confirmation);
     await expect(assistant).toHaveText(["Checking CI. The search test fails on a blank query."]);
     await expect(window.getByTestId("send")).not.toHaveAttribute("aria-label", "Stop run");
     await expect(card).toHaveCount(1);

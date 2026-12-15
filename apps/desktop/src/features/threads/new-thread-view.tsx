@@ -29,7 +29,7 @@ import type {
   ModelOnboardingState,
   ModelOnboardingSettingsSection,
 } from "../settings/model-onboarding";
-import { QuestionCard } from "../extensions/question-card";
+import { RefineQuestionCard } from "./refine-question-card";
 import type { usePromptRefine } from "./hooks/use-prompt-refine";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
@@ -218,14 +218,12 @@ export function NewThreadView({
         <div className="new-thread__composer composer">
           <div className="conversation conversation--composer">
             {promptRefine.dialog ? (
-              <QuestionCard
+              <RefineQuestionCard
                 key={promptRefine.dialog.requestId}
                 dialog={promptRefine.dialog}
-                onRespond={(response) => {
-                  if ("value" in response) promptRefine.answer(response.value);
-                  else promptRefine.skip();
-                }}
+                onPick={promptRefine.answer}
                 onAnswerText={promptRefine.answer}
+                onSkip={promptRefine.skip}
               />
             ) : null}
             <ComposerSurface

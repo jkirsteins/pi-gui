@@ -13,6 +13,7 @@ import {
   waitForWorkspaceByPath,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 
 const run = promisify(execFile);
 const QUESTION =
@@ -119,7 +120,7 @@ test("a task-worktree thread without OpenSpec shows Lifecycle off and the setup 
     await expect(options.first()).toHaveText(SETUP_OPTION);
     await expect(window.getByTestId("extension-dock-summary")).toHaveText(OFF_STATUS);
 
-    await options.filter({ hasText: CONTINUE_OPTION }).click();
+    await answerCard(window, CONTINUE_OPTION, undefined, card);
     await expect(card).toHaveCount(0);
     await expect(window.locator(".timeline-item--assistant .message__content")).toHaveText([
       "Working without the lifecycle.",
@@ -166,7 +167,7 @@ test("setup from the card runs the bundled openspec", async () => {
   });
   try {
     await replaceToolLaunchers(harness, { openspec: standIn });
-    await card.locator(".question-card__option", { hasText: SETUP_OPTION }).click();
+    await answerCard(card.page(), SETUP_OPTION, undefined, card);
     await expect.poll(head, { timeout: 60_000 }).not.toBe(primaryHead);
     const added = (
       await run("git", ["diff", "--name-status", `${primaryHead}..HEAD`], { cwd: repo })
@@ -205,7 +206,7 @@ test("a failed setup shows Lifecycle setup failed and holds the thread until the
   );
   try {
     await replaceToolLaunchers(harness, { openspec: standIn });
-    await card.locator(".question-card__option", { hasText: SETUP_OPTION }).click();
+    await answerCard(window, SETUP_OPTION, undefined, card);
     const recovery = window.getByRole("region", { name: /^Lifecycle setup failed/ });
     await expect(recovery).toBeVisible({ timeout: 60_000 });
     await expect(recovery.locator(".question-card__option")).toHaveText([
@@ -228,7 +229,7 @@ test("a failed setup shows Lifecycle setup failed and holds the thread until the
     await expect(recovery).toBeVisible({ timeout: 30_000 });
     await expect(window.locator(".timeline-item--assistant")).toHaveCount(0);
 
-    await recovery.locator(".question-card__option", { hasText: CONTINUE_OPTION }).click();
+    await answerCard(window, CONTINUE_OPTION, undefined, recovery);
     await expect(window.locator(".timeline-item--assistant .message__content")).toHaveText([
       "Working without the lifecycle.",
     ]);

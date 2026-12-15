@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   expectAppView,
+  expectCardAnswer,
   expectCreateScheduledTaskInput,
   expectCustomProviderConfig,
   expectForkThreadInput,
@@ -337,4 +338,13 @@ test("IPC request validation rejects a malformed MCP card click", () => {
     "server must be a string",
   );
   expect(() => expectMcpCardActionRequest({ server: "a", action: "skip" })).toThrow("target");
+});
+
+test("a card answer keeps its option exactly as sent", () => {
+  expect(expectCardAnswer({ requestId: "r", option: "A " })).toEqual({
+    requestId: "r",
+    option: "A ",
+  });
+  expect(() => expectCardAnswer({ requestId: "r", option: "" })).toThrow();
+  expect(expectCardAnswer({ requestId: "r", text: " x " })).toEqual({ requestId: "r", text: "x" });
 });
