@@ -4,7 +4,7 @@ title: Answer every pi-gui card from the phone
 status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:36Z'
-updated_date: '2026-12-16T13:09:51Z'
+updated_date: '2026-12-16T13:15:50Z'
 labels:
   - remote
   - ios
@@ -12,6 +12,7 @@ labels:
 dependencies:
   - TASK-360.8
   - TASK-360.19
+  - TASK-417
 parent_task_id: TASK-360
 priority: medium
 type: feature
@@ -41,4 +42,6 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: phone-cards
+
+User decision (from TASK-417): the phone follows the inline question model. Question content shows in the phone transcript (open while waiting, folded to its outcome after, with the subtask label in workflow threads), and the phone card holds only the answer controls. Builds on TASK-417's question records, so it merges after TASK-417.
 <!-- SECTION:NOTES:END -->
