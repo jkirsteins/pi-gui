@@ -1,0 +1,31 @@
+---
+id: TASK-423.5
+title: Implementer at low effort first, retry at high after a failed gate or CI run
+status: To Do
+assignee: []
+created_date: '2026-12-16T12:12:14Z'
+labels:
+  - cost-optimization
+  - lifecycle
+dependencies: []
+parent_task_id: TASK-423
+priority: low
+type: enhancement
+ordinal: 522000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Part of TASK-423. Moved here from TASK-422.
+
+The implementer runs on claude-bridge/claude-sonnet-5-5 at medium and is about a quarter of Claude plan spend. Anthropic's 2026 cost guide reports that running at low effort and re-running failures at high gives "about 40% lower cost... at the same pass rate", given a reliable failure signal (https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence). The lifecycle has such signals: every scenario has a "Verified by" command run by the pr gate, and CI runs on every push. Today lead.md's effort rule picks medium by default and allows high only after a worker skipped work (with a Reason: line).
+
+Idea: default the implementer brief to low; when the pr gate or CI fails on its work, raise effort to high for the retry. Open questions: raising effort on the same implementer thread (one implementer per task is enforced) or per-message effort; interaction with the Reason: rule and the 3-attempt cap (TASK-398); whether low effort raises the failure rate enough to erase the saving. Measure before and after with ~/.pi/agent/sessions/*.jsonl.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 The implementer starts at low effort by default and a retry after a failed pr gate or CI run uses high effort
+- [ ] #2 A before and after comparison of implementer tokens per merged task and gate failure rate is recorded in the task notes
+<!-- AC:END -->
