@@ -195,31 +195,40 @@ async function signing() {
     Pi: {
       DEVELOPMENT_TEAM: "FN5YR78T7X",
       CODE_SIGN_STYLE: "Automatic",
-      CODE_SIGN_ENTITLEMENTS: "Pi/Pi.entitlements",
       PRODUCT_BUNDLE_IDENTIFIER: "me.kirsteins.pi",
     },
     PiUITests: { DEVELOPMENT_TEAM: "" },
   };
+  const entitlementFiles = { Debug: "Pi/Pi.entitlements", Release: "Pi/PiRelease.entitlements" };
   for (const [target, values] of Object.entries(expected)) {
     for (const configuration of ["Debug", "Release"]) {
       const read = await settings(target, configuration);
-      for (const [key, value] of Object.entries(values)) {
+      const wantedValues =
+        target === "Pi"
+          ? { ...values, CODE_SIGN_ENTITLEMENTS: entitlementFiles[configuration] }
+          : values;
+      for (const [key, value] of Object.entries(wantedValues)) {
         if (read(key) !== value)
           fail(`${target} ${configuration}: ${key} is "${read(key)}", expected "${value}".`);
       }
     }
   }
-  const entitlements = path.join(iosDir, "Pi", "Pi.entitlements");
-  if (!fs.existsSync(entitlements)) fail("apps/ios/Pi/Pi.entitlements does not exist.");
-  const json = spawnSync("plutil", ["-convert", "json", "-o", "-", entitlements], {
-    encoding: "utf8",
-  });
-  if (json.status !== 0) fail(`Pi.entitlements is not a property list: ${json.stderr}`);
-  const found = JSON.stringify(JSON.parse(json.stdout));
-  const wanted = JSON.stringify({
-    "com.apple.developer.devicecheck.appattest-environment": "development",
-  });
-  if (found !== wanted) fail(`Pi.entitlements holds ${found}, expected ${wanted}.`);
+  for (const [file, environment] of [
+    ["Pi.entitlements", "development"],
+    ["PiRelease.entitlements", "production"],
+  ]) {
+    const entitlements = path.join(iosDir, "Pi", file);
+    if (!fs.existsSync(entitlements)) fail(`apps/ios/Pi/${file} does not exist.`);
+    const json = spawnSync("plutil", ["-convert", "json", "-o", "-", entitlements], {
+      encoding: "utf8",
+    });
+    if (json.status !== 0) fail(`${file} is not a property list: ${json.stderr}`);
+    const found = JSON.stringify(JSON.parse(json.stdout));
+    const wanted = JSON.stringify({
+      "com.apple.developer.devicecheck.appattest-environment": environment,
+    });
+    if (found !== wanted) fail(`${file} holds ${found}, expected ${wanted}.`);
+  }
   process.stdout.write("ok: only Pi signs, with team FN5YR78T7X and the App Attest entitlement\n");
 }
 

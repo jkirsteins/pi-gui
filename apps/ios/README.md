@@ -74,7 +74,7 @@ Known limit: `pre-commit` checks the working copy path before it writes the form
 
 Simulator builds are signed to run locally (`CODE_SIGN_IDENTITY=-`, no team). Unsigned builds cannot use the Keychain (error -34018). Nothing there registers an App ID or touches an Apple developer account.
 
-The `Pi` target is development-signed for team `FN5YR78T7X` (automatic signing, bundle id `me.kirsteins.pi`) with the App Attest entitlement `com.apple.developer.devicecheck.appattest-environment` set to `development` (`Pi/Pi.entitlements`). `PiUITests` has no team, so no build registers another App ID. `node apps/ios/scripts/ios.mjs signing` checks all of this. Only `record-app-attest` signs for a real device, and only `Pi`. Never run it for any device but the one you name with `--device`.
+The `Pi` target is signed for team `FN5YR78T7X` (automatic signing, bundle id `me.kirsteins.pi`) with the App Attest entitlement `com.apple.developer.devicecheck.appattest-environment`. Debug sets it to `development` (`Pi/Pi.entitlements`), Release to `production` (`Pi/PiRelease.entitlements`). `PiUITests` has no team, so no build registers another App ID. `node apps/ios/scripts/ios.mjs signing` checks all of this. Only `record-app-attest` signs for a real device, and only `Pi`. Never run it for any device but the one you name with `--device`.
 
 ## Pair the simulator
 
