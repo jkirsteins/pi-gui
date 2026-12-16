@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { confirmTabs } from "./confirm-tabs.js";
 import {
   SENT_FROM_CUSTOM_TYPE,
   THREAD_MESSAGE_CUSTOM_TYPE,
@@ -18,6 +19,7 @@ import type {
   HostUiResponse,
   QuestionRecordOutcome,
   QuestionRecordQuestion,
+  QuestionRecordSubtask,
   SessionAttachment,
   SessionConfig,
   SessionErrorInfo,
@@ -447,9 +449,23 @@ function parseQuestionRecordQuestion(value: unknown): QuestionRecordQuestion | u
       : undefined;
   }
   if (value.kind === "confirm" && typeof value.message === "string") {
-    return { kind: "confirm", title: value.title, message: value.message };
+    const tabs = confirmTabs({ tabs: value.tabs });
+    return {
+      kind: "confirm",
+      title: value.title,
+      message: value.message,
+      ...(tabs ? { tabs } : {}),
+    };
   }
   return undefined;
+}
+
+function parseQuestionRecordSubtask(value: unknown): QuestionRecordSubtask | undefined {
+  if (!isRecord(value)) return undefined;
+  const { taskId, title } = value;
+  return typeof taskId === "string" && taskId && typeof title === "string" && title
+    ? { taskId, title }
+    : undefined;
 }
 
 function parseQuestionRecordOutcome(value: unknown): QuestionRecordOutcome | undefined {
@@ -540,6 +556,7 @@ function transcriptFromSources(
         const question = parseQuestionRecordQuestion(data.question);
         if (!question) continue;
         const outcome = parseQuestionRecordOutcome(data.outcome);
+        const subtask = parseQuestionRecordSubtask(data.subtask);
         questionIndexByRequestId.set(data.requestId, transcript.length);
         const item: SessionTranscriptQuestion = {
           kind: "question",
@@ -547,6 +564,7 @@ function transcriptFromSources(
           requestId: data.requestId,
           createdAt: entry.timestamp || fallbackTimestamp,
           question,
+          ...(subtask ? { subtask } : {}),
           ...(outcome ? { outcome } : {}),
         };
         transcript.push(item);
