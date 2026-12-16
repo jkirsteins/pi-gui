@@ -3,10 +3,10 @@ id: TASK-360.17
 title: >-
   Relay hands the room to the newly paired phone and drops a revoked phone at
   once
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T14:59:08Z'
-updated_date: '2026-12-15T18:04:14Z'
+updated_date: '2026-12-16T02:37:10Z'
 labels:
   - remote
   - relay
@@ -80,3 +80,9 @@ OpenSpec change: relay-phone-handover
 
 User decision 2026-12-15 (via workflow thread): criterion #1 reworded from 'while the QR code is open' to 'while that code's one-time secret is valid and unused'. Closing the QR panel by hand does not end the admit; cancelling the secret on panel close is a separate backlog task.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #156: https://github.com/jkirsteins/pi-gui/pull/156
+<!-- SECTION:FINAL_SUMMARY:END -->
