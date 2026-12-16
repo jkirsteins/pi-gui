@@ -230,18 +230,8 @@ Estimate: about 1050 lines of product code, 1100 lines of tests and 250 generate
 
 ## Review fix round 1
 
-Review of PR #171 at `19401cd4`: 6 BLOCKING findings, all checked against the code and reproduced with the reviewer's `/tmp/pi-gui-pr171-review.1WHorp/cards.cjs`. All are accepted. The fix plan is in tasks.md, `## Review fix round 1`.
+Review of PR #171 at `19401cd4` raised 6 findings. The user rejected the contract amendment ("keep spec as-is ... its too granular for the spec"). The specs and the review bar stay as approved.
 
-1. **Stale window Cancel (accepted, rule 1).** `applyHostUiResponse` removes the dialog before the runtime replies. During that gap `AppStore.respondToHostUiRequest` found no question dialog and sent the window's Cancel to the runtime, past the claim. The routing moves into the owner: `closeQuestionCard` is the window's only entry. It passes an open text prompt through and sends nothing for a gone card. The race test now reaches the code that routes. This replaces the review bar's "routing of the window's Dismiss IPC" gap.
-2. **Rejected runtime response (accepted, rule 1).** The phone got `ok` true, and the claim kept a winner that never acted. The host now has a throwing `sendHostUiResponse`. The composer notes a rejection, gives the claim back and returns the error to the phone. The window keeps today's behaviour: the card is gone locally and the error shows.
-3. **Board Approve recorded as "closed" (accepted, rule 1).** The claim's outcome now comes from the response itself: a value or `confirmed` is a pick.
-4. **Oversized `command_result` (accepted, rule 1).** Every `command_result` error is cut to 1000 characters.
-5. **Section from the thread just left (accepted, rule 1).** `subscribe` forgets the last projection. Page and section requests are then answered only from the new thread's projection.
-6. **Round-trip not in the scenario's check (accepted, rule 3).** The protocol scenario's `Verified by` now also runs `messages_serialized_before_cards_read_and_write_unchanged`.
-
-Contract changes in this round:
-- user-questions, "The first answer to a card wins": the requirement names the board's Approve. "An answer that leaves the card open" becomes "an answer that does not reach the thread". The scenario gains four steps: the stale Cancel, the board Approve, the runtime rejection and a text prompt passing through `closeQuestionCard`.
-- desktop-remote-api: "A card opens, its sections page in full and it closes, in numbered changes" gains the stale section step. "A card answer from the phone takes the window's path" gains the 66000-byte option step.
-- remote-protocol: "The committed generated types match the Rust types" has a second command in its `Verified by`.
-
-How the phone learns the winner is unchanged: the losing `command_result` and the projected outcome. A refused answer is not a winner, so it gives no "Answered on ..." message.
+- The code fixes R1.1 to R1.4 in tasks.md stand: findings 1 to 5 (stale window Cancel, rejected runtime response, board Approve recorded as closed, oversized `command_result`, section from the thread just left).
+- The extra test steps for them stay in the tests only. They are not scenario text.
+- The user closed finding 6. The remote-protocol scenario keeps its approved `Verified by`. The round-trip test `messages_serialized_before_cards_read_and_write_unchanged` stays in the crate and runs with its other tests.

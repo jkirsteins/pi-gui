@@ -2,7 +2,7 @@
 
 ### Requirement: The first answer to a card wins
 
-Main SHALL let only the first answer to an open question card act, from a window (Send, a quick answer, Dismiss, Cancel or the board's Approve) or from the phone. The first answer SHALL claim the card before anything is delivered. A later answer SHALL change nothing. A window answer that loses SHALL act as an answer to a closed card does today. A phone answer that loses SHALL get `ok` false with a message that names the winner. An answer that does not reach the thread SHALL give the claim back.
+Main SHALL let only the first answer to an open question card act, from a window (Send, a quick answer, Dismiss or Cancel) or from the phone. The first answer SHALL claim the card before anything is delivered. A later answer SHALL change nothing. A window answer that loses SHALL act as an answer to a closed card does today. A phone answer that loses SHALL get `ok` false with a message that names the winner. An answer that leaves the card open SHALL give the claim back.
 
 #### Scenario: The first answer wins and a later one changes nothing
 
@@ -19,12 +19,4 @@ Main SHALL let only the first answer to an open question card act, from a window
 - **THEN** the phone gets `ok` false with "the driver refused it", the card is still open, and a window send of "SQLite" then answers it
 - **WHEN** a card is closed by Stop and the phone then answers it
 - **THEN** the phone gets `ok` false with "This card is already closed."
-- **WHEN** on a new confirmation card of the idle thread the phone answers option 0 while the runtime's response is held, the window clicks Cancel through `closeQuestionCard`, which the window's IPC calls for every response, and the response is then released
-- **THEN** the host recorded one response, `confirmed` true, for that card, and the phone gets `ok` true
-- **WHEN** on a new confirmation card of the idle thread the window sends `confirmed` true through `closeQuestionCard`, as the workflow board's Approve does, and the phone then answers option 0
-- **THEN** the phone gets `ok` false with "Answered on the desktop: Confirm"
-- **WHEN** on a new confirmation card of the idle thread the runtime rejects the response with "runtime rejected the response" and the phone answers option 0, and then answers option 0 again
-- **THEN** the first answer gets `ok` false with "runtime rejected the response", and the second gets `ok` false with "This card is already closed."
-- **WHEN** the window answers an open text prompt with the value "typed" through `closeQuestionCard`
-- **THEN** the host records that response
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/card-answer-race.spec.ts -g "the first answer wins and a later one changes nothing"`
