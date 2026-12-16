@@ -66,7 +66,7 @@ The repository SHALL hold a spike Worker with a SQLite-backed Durable Object per
 
 ### Requirement: The remote architecture doc records the decisions, the layout and the proofs
 
-`docs/remote-architecture.md` SHALL record the epic's confirmed decisions, the repository layout, each assumption's result with versions and commands, and the evidence of the one-time cloud runs. A failed assumption SHALL name its replacement and the user's agreement. `docs/architecture.md` SHALL link to it. No secret SHALL be committed.
+`docs/remote-architecture.md` SHALL record the epic's confirmed decisions, the repository layout, each assumption's result with versions and commands, and the evidence of the one-time cloud runs. A failed assumption SHALL name its replacement and the user's agreement. `docs/architecture.md` SHALL link to it. No secret SHALL be committed. Known test data SHALL be allowed only by its exact value, never by its folder.
 
 #### Scenario: Each assumption has a result, versions and commands
 
@@ -98,5 +98,13 @@ The repository SHALL hold a spike Worker with a SQLite-backed Durable Object per
 #### Scenario: No secret is committed
 
 - **WHEN** every file tracked by git is read
-- **THEN** none holds a PEM private key, a run of 100 or more hex digits such as an APNs device token, or a `PUSH_BEARER` value, and no tracked file name ends in `.p8`
+- **THEN** none holds a PEM private key, a run of 100 or more hex digits, or a `PUSH_BEARER` value, and no tracked file name ends in `.p8`
+- **AND** a hex run is ignored only when its exact value is on the allow-list of known test data, and each allow-list entry says why it is allowed
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/remote-architecture-doc.test.mjs "no APNs key, device token or bearer secret is committed"`
+
+#### Scenario: Planted secrets are caught
+
+- **WHEN** the secret scan reads three planted files that are not on disk: one with a PEM private key header, one with an unlisted run of 100 or more hex digits, and one with a `PUSH_BEARER` value
+- **THEN** the scan reports each planted file with its rule
+- **AND** the test builds every planted value at run time, so the test file holds no literal secret
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/remote-architecture-doc.test.mjs "planted secrets are caught"`
