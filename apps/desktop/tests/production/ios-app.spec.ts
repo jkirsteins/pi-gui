@@ -143,10 +143,16 @@ test("the simulator app answers a card, loses a race to the desktop, and follows
     reply: (request) => {
       const last = userMessages(request).at(-1);
       if (!endsWithToolResult(request) && last === "start") {
-        return { tool: "ask_choice", args: { heading: "Which database?", options: ["Postgres", "SQLite"] } };
+        return {
+          tool: "ask_choice",
+          args: { heading: "Which database?", options: ["Postgres", "SQLite"] },
+        };
       }
       if (!endsWithToolResult(request) && last === "again") {
-        return { tool: "ask_choice", args: { heading: "Which cache?", options: ["Redis", "None"] } };
+        return {
+          tool: "ask_choice",
+          args: { heading: "Which cache?", options: ["Redis", "None"] },
+        };
       }
       return { text: "Done." };
     },
