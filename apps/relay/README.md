@@ -215,3 +215,22 @@ unpaired phone refused
 desktop got no phone
 RELAY_SMOKE_OK
 ```
+
+Update, 2026-12-16 (review fixes): `drop` now ends the desktop's admit for that phone id, and in production any proof with a `dev` field is closed with 4445. This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `c1ee205e2c3380727a6e010de7495f13d215da4bbba19a156d06234c4730e337`. The upload had the one `ROOM` binding (read back from the script settings), no vars and no migration. `workers.dev` and preview URLs stayed off and the custom domain was not touched.
+
+Smoke run (after the update):
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
+RELAY_SMOKE_OK
+```
