@@ -1,10 +1,10 @@
 ---
 id: TASK-423.1
 title: 'Role defaults: designer and task lead at medium effort, babysitter on Sonnet'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T12:11:24Z'
-updated_date: '2026-12-16T12:31:59Z'
+updated_date: '2026-12-16T12:44:12Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -43,3 +43,9 @@ OpenSpec change: role-defaults-medium-effort
 
 The table's lead entry (medium) has no effect on real lead threads yet: pi-gui starts task and subtask leads with the new-thread model and effort, and nothing applies roles.json's lead entry. Criterion #1 holds for the table lookup only, not as a real lead saving. A follow-up filed by the workflow thread under TASK-423 will apply it; TASK-423.2 waits on that follow-up.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #167: https://github.com/jkirsteins/pi-gui/pull/167
+<!-- SECTION:FINAL_SUMMARY:END -->
