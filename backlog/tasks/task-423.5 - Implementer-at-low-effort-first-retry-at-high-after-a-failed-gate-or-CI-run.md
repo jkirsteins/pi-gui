@@ -4,7 +4,7 @@ title: Implementer at low effort first, retry at high after a failed gate or CI 
 status: To Do
 assignee: []
 created_date: '2026-12-16T12:12:14Z'
-updated_date: '2026-12-16T12:27:47Z'
+updated_date: '2026-12-16T12:30:14Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -47,4 +47,6 @@ Design options considered:
 2. The lead raises effort with a message line in both cases. One mechanism, but nothing enforces it.
 3. Only the plugin, only for gate failures; CI out of scope. Smallest, but meets only half of AC #1.
 In all options, once raised, the implementer stays at high for the rest of the task, and the 3-attempt cap (TASK-398) stays as it is. roles.json implementer effort would go medium -> low, and lead.md's implementer effort rule would change to match.
+
+Lifecycle task "Implementer low-then-high effort retry" was dropped: Deferred by the user; the low-then-high implementer retry waits until after 423.1, 423.2 and 423.3
 <!-- SECTION:NOTES:END -->
