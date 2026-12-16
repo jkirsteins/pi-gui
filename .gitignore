@@ -50,3 +50,4 @@ index.html
 # iOS app: generated bindings and Xcode project
 /apps/ios/generated/
 /apps/ios/*.xcodeproj/
+/apps/ios/Pi.xcworkspace/xcuserdata/
