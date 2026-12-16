@@ -46,7 +46,7 @@ fn screen_and_banner_follow_the_connection() {
         BannerTone::Neutral,
     );
     let code = desktop.pairing_code(5, 61_000);
-    shell.send(Event::Pair { code });
+    shell.send(Event::Pair { code, name: None });
     assert_eq!(shell.view().screen, ScreenView::Pairing { busy: true });
     expect(&shell, "Connecting", None, BannerTone::Neutral);
 
@@ -123,7 +123,7 @@ fn screen_and_banner_follow_the_connection() {
         let code = desktop.pairing_code(5, 61_000);
         let mut shell = Shell::new();
         shell.send(Event::Start);
-        shell.send(Event::Pair { code });
+        shell.send(Event::Pair { code, name: None });
         shell.connect_and_handshake(&mut desktop).unwrap_err();
         expect(&shell, "Update needed", Some(detail), BannerTone::Error);
         assert_eq!(shell.view().screen, ScreenView::Pairing { busy: false });

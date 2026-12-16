@@ -14,7 +14,7 @@ struct PairView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("pairing-code")
-                Button("Pair") { core.send(.pair(code: code)) }
+                Button("Pair") { core.send(.pair(code: code, name: nil)) }
                     .disabled(busy)
                     .accessibilityIdentifier("pair")
                 Button("Scan QR code") { scanning = true }
@@ -37,7 +37,7 @@ struct PairView: View {
             }
         }
         .sheet(isPresented: $scanning) {
-            ScannerSheet { scanned in core.send(.pair(code: scanned)) }
+            ScannerSheet { scanned in core.send(.pair(code: scanned, name: nil)) }
         }
     }
 
