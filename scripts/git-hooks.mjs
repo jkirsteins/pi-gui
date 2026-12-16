@@ -16,15 +16,17 @@ const isRust = (file) => file.endsWith(".rs");
 const swiftConfigs = ["apps/ios/.swiftlint.yml", "apps/ios/.swift-format"];
 const cargoFiles = ["Cargo.toml", "Cargo.lock"];
 
-function gitBuffer(args, input) {
-  return spawnSync("git", args, { env, input });
-}
+class HookError extends Error {}
 
-function gitText(args) {
-  const result = spawnSync("git", args, { env, encoding: "utf8" });
-  if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+function git(args, input) {
+  const result = spawnSync("git", args, { env, input, maxBuffer: 256 * 1024 * 1024 });
+  if (result.status !== 0) {
+    throw new HookError(`git ${args[0]} failed: ${result.stderr.toString("utf8").trim()}`);
+  }
   return result.stdout;
 }
+
+const gitText = (args) => git(args).toString("utf8");
 
 function formatBytes(file, bytes, tools) {
   const [command, args] = isSwift(file)
@@ -44,12 +46,18 @@ function formatBytes(file, bytes, tools) {
 function stageFormatted(file, staged, formatted) {
   const entry = gitText(["ls-files", "-s", "-z", "--", file]).split("\0")[0];
   const [mode] = entry.split(" ");
-  const written = gitBuffer(["hash-object", "-w", "--stdin"], formatted);
-  const oid = written.stdout.toString("utf8").trim();
-  gitBuffer(["update-index", "--cacheinfo", `${mode},${oid},${file}`]);
+  const oid = git(["hash-object", "-w", "--stdin"], formatted).toString("utf8").trim();
+  git(["update-index", "--cacheinfo", `${mode},${oid},${file}`]);
   process.stdout.write(`pre-commit: formatted ${file}\n`);
 
-  if (!fs.existsSync(file)) return;
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return;
+  if (!stat.isFile()) {
+    process.stdout.write(
+      `pre-commit: ${file} is formatted in the commit; its working tree copy is not a regular file, so it is unchanged.\n`,
+    );
+    return;
+  }
   const working = fs.readFileSync(file);
   if (working.equals(staged)) {
     fs.writeFileSync(file, formatted);
@@ -90,7 +98,7 @@ async function preCommit() {
   for (const file of [...swift, ...rust]) {
     const entry = gitText(["ls-files", "-s", "-z", "--", file]).split("\0")[0];
     const oid = entry.split(/\s/)[1];
-    const staged = gitBuffer(["cat-file", "blob", oid]).stdout;
+    const staged = git(["cat-file", "blob", oid]);
     const formatted = formatBytes(file, staged, tools);
     if (formatted === null) formatFailed = true;
     else if (!formatted.equals(staged)) stageFormatted(file, staged, formatted);
@@ -172,14 +180,16 @@ function prePush(remoteName) {
     if (!localOid || /^0+$/.test(localOid)) continue;
     const files = gitText([
       "log",
+      "-z",
       "--format=",
       "--name-only",
+      "--no-renames",
       "--diff-merges=first-parent",
       localOid,
       "--not",
       `--remotes=${remoteName}`,
     ])
-      .split("\n")
+      .split("\0")
       .filter(Boolean);
     for (const file of files) {
       if (isSwift(file) || swiftConfigs.includes(file)) ios = true;
@@ -205,7 +215,13 @@ function prePush(remoteName) {
 }
 
 const [hook, ...args] = process.argv.slice(2);
-process.chdir(gitText(["rev-parse", "--show-toplevel"]).trim());
-if (hook === "pre-commit") process.exit(await preCommit());
-else if (hook === "pre-push") process.exit(prePush(args[0] ?? "origin"));
-else process.exit(0);
+try {
+  process.chdir(gitText(["rev-parse", "--show-toplevel"]).trim());
+  if (hook === "pre-commit") process.exit(await preCommit());
+  else if (hook === "pre-push") process.exit(prePush(args[0] ?? "origin"));
+  else process.exit(0);
+} catch (error) {
+  if (!(error instanceof HookError)) throw error;
+  process.stderr.write(`${hook}: blocked because ${error.message}\n`);
+  process.exit(1);
+}

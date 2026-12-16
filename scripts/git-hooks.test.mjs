@@ -122,9 +122,22 @@ test("install writes path-free hooks into the shared hooks folder", () => {
     }
     assert.equal(fs.readFileSync(path.join(hooks, "pre-push"), "utf8"), foreign);
 
+    fs.utimesSync(shimPath, 1000, 1000);
+    const firstIno = fs.statSync(shimPath).ino;
     const second = install(linked);
     assert.equal(second.status, 0, second.stderr);
     assert.equal(fs.readFileSync(shimPath, "utf8"), shim);
+    assert.equal(fs.statSync(shimPath).ino, firstIno);
+    assert.equal(fs.statSync(shimPath).mtimeMs, 1000000);
+
+    fs.writeFileSync(shimPath, "#!/bin/sh\n# pi-gui git hook. Old version.\nexit 0\n");
+    const staleIno = fs.statSync(shimPath).ino;
+    const third = install(linked);
+    assert.equal(third.status, 0, third.stderr);
+    assert.equal(fs.readFileSync(shimPath, "utf8"), shim);
+    assert.notEqual(fs.statSync(shimPath).ino, staleIno);
+    assert.equal(fs.statSync(shimPath).mode & 0o777, 0o755);
+    assert.ok(!fs.readdirSync(hooks).some((name) => name.endsWith(".tmp")));
 
     git(root, ["worktree", "add", "-q", "--detach", path.join(base, "old"), "HEAD~1"]);
     const old = path.join(base, "old");
@@ -250,6 +263,23 @@ test("pre-commit formats and re-stages only the staged part of Swift and Rust fi
     const status = git(linked, ["status", "--porcelain"]).stdout.split("\n").filter(Boolean).sort();
     assert.deepEqual(status, [` M ${swiftFile}`, ` M ${rustFile}`].sort());
     assert.equal(git(linked, ["stash", "list"]).stdout, stashBefore);
+
+    const stagedLink = rustProbe("          30");
+    write(linked, rustFile, stagedLink);
+    git(linked, ["add", rustFile]);
+    const outside = path.join(linked, "important.txt");
+    fs.writeFileSync(outside, stagedLink);
+    fs.rmSync(path.join(linked, rustFile));
+    fs.symlinkSync(outside, path.join(linked, rustFile));
+    const expectedLink = run("rustfmt", ["--edition", "2024", "--emit", "stdout"], {
+      cwd: linked,
+      input: stagedLink,
+    }).stdout;
+    const linkCommit = git(linked, ["commit", "-q", "-m", "symlink"]);
+    assert.equal(linkCommit.status, 0, `${linkCommit.stdout}\n${linkCommit.stderr}`);
+    assert.equal(git(linked, ["show", `HEAD:${rustFile}`]).stdout, expectedLink);
+    assert.ok(fs.lstatSync(path.join(linked, rustFile)).isSymbolicLink());
+    assert.equal(fs.readFileSync(outside, "utf8"), stagedLink);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
@@ -262,15 +292,11 @@ test("pre-commit blocks a commit on a SwiftLint or clippy finding", () => {
     const head = () => git(root, ["rev-parse", "HEAD"]).stdout.trim();
     const before = head();
 
-    write(
-      root,
-      "apps/ios/Pi/Probe.swift",
-      swiftProbe("        try! JSONSerialization.data(withJSONObject: [String]()).count"),
-    );
+    write(root, "apps/ios/Pi/Probe.swift", swiftProbe("        //comment\n        1"));
     git(root, ["add", "apps/ios/Pi/Probe.swift"]);
     const swiftCommit = git(root, ["commit", "-q", "-m", "swift finding"], { allowFailure: true });
     assert.notEqual(swiftCommit.status, 0);
-    assert.match(`${swiftCommit.stdout}\n${swiftCommit.stderr}`, /force_try/);
+    assert.match(`${swiftCommit.stdout}\n${swiftCommit.stderr}`, /comment_spacing/);
     assert.equal(head(), before);
     git(root, ["reset", "-q", "--hard"]);
 
@@ -284,6 +310,25 @@ test("pre-commit blocks a commit on a SwiftLint or clippy finding", () => {
     assert.notEqual(rustCommit.status, 0);
     assert.match(`${rustCommit.stdout}\n${rustCommit.stderr}`, /cast_possible_truncation/);
     assert.equal(head(), before);
+
+    git(root, ["reset", "-q", "--hard"]);
+    write(root, "crates/probe/src/lib.rs", rustProbe("          1"));
+    git(root, ["add", "crates/probe/src/lib.rs"]);
+    const stagedBefore = git(root, ["show", ":crates/probe/src/lib.rs"]).stdout;
+    const lock = path.resolve(
+      root,
+      git(root, ["rev-parse", "--git-path", "index.lock"]).stdout.trim(),
+    );
+    fs.writeFileSync(lock, "");
+    try {
+      const hook = git(root, ["hook", "run", "pre-commit"], { allowFailure: true });
+      assert.notEqual(hook.status, 0);
+      assert.doesNotMatch(`${hook.stdout}${hook.stderr}`, /formatted/);
+      assert.equal(git(root, ["show", ":crates/probe/src/lib.rs"]).stdout, stagedBefore);
+      assert.equal(read(root, "crates/probe/src/lib.rs"), rustProbe("          1"));
+    } finally {
+      fs.rmSync(lock, { force: true });
+    }
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
@@ -334,6 +379,15 @@ test("pre-push runs only the checks for the languages the pushed commits touch",
     git(root, ["checkout", "-q", "-b", "ios"]);
     commit("apps/ios/Pi/A.swift", "enum A {}\n");
     commit("b.ts", "export const b = 1;\n");
+    assert.equal(push("ios").status, 0);
+    assert.deepEqual(ran(), ["ios"]);
+
+    const unicode = "apps/ios/Pi/\u00c4.swift";
+    commit(unicode, "enum B {}\n");
+    assert.equal(push("ios").status, 0);
+    assert.deepEqual(ran(), ["ios"]);
+    git(root, ["mv", unicode, "nonSwift.txt"]);
+    git(root, ["commit", "-q", "--no-verify", "-m", "rename"]);
     assert.equal(push("ios").status, 0);
     assert.deepEqual(ran(), ["ios"]);
 

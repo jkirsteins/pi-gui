@@ -26,14 +26,18 @@ function install() {
   fs.mkdirSync(folder, { recursive: true });
   for (const name of ["pre-commit", "pre-push"]) {
     const file = path.join(folder, name);
-    if (fs.existsSync(file) && !fs.readFileSync(file, "utf8").includes(marker)) {
+    const current = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    if (current === shim && (fs.statSync(file).mode & 0o777) === 0o755) continue;
+    if (current !== null && !current.includes(marker)) {
       process.stdout.write(
         `pi-gui: left the existing ${name} hook in ${folder} alone; the pi-gui checks will not run on ${name}.\n`,
       );
       continue;
     }
-    fs.writeFileSync(file, shim);
-    fs.chmodSync(file, 0o755);
+    const temp = `${file}.pi-gui-${process.pid}.tmp`;
+    fs.writeFileSync(temp, shim, { mode: 0o755 });
+    fs.chmodSync(temp, 0o755);
+    fs.renameSync(temp, file);
   }
 }
 
