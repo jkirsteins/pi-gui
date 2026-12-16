@@ -3,9 +3,10 @@ id: TASK-423.7
 title: >-
   Apply the role table's lead model and effort when pi-gui creates a task or
   subtask lead thread
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T12:31:51Z'
+updated_date: '2026-12-16T12:48:10Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -38,3 +39,9 @@ Related tasks: TASK-423.1, TASK-423.2, TASK-181 (per-role model and effort overr
 - [ ] #2 A subtask lead started by an epic workflow runs on the role table's lead model and effort
 - [ ] #3 The rule for an explicit composer choice versus the table is written in the spec and tested
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: lead-model-from-role-table
+<!-- SECTION:NOTES:END -->
