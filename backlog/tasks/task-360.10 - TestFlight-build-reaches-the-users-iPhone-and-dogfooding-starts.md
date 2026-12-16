@@ -4,7 +4,7 @@ title: TestFlight build reaches the user's iPhone and dogfooding starts
 status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:39Z'
-updated_date: '2026-12-16T21:23:17Z'
+updated_date: '2026-12-16T22:14:36Z'
 labels:
   - remote
   - ios
@@ -58,4 +58,6 @@ Checked by the workflow thread on 2026-12-16: the ASC API works with key 3VV9UBJ
 The user created the App Store Connect app record on 2026-12-16, confirmed through the API: app id 6848133447, name "PadPi", bundle id me.kirsteins.pi, SKU pi-gui, primary locale en-US. The bundle id was already registered as "XC me kirsteins pi" with Push Notifications and App Attest. Nothing more is needed from the user before uploading.
 
 OpenSpec change: ios-testflight-release
+
+Decided by the user on 2026-12-16: TestFlight builds come from an on-demand Xcode Cloud workflow that the user creates in Xcode. Agents make the repo Xcode Cloud-buildable (ci_post_clone.sh for xcodegen, the pinned Rust toolchain and the BoltFFI bindings), open the project in Xcode for the user, then trigger builds through the App Store Connect API (POST /v1/ciBuildRuns) and see them into TestFlight internal testing. Info.plist carries ITSAppUsesNonExemptEncryption=YES plus ITSEncryptionExportComplianceCode once encryption declaration 76f822d9-7101-4c1a-a5a8-ca120617619a (proprietary No, third-party Yes, French store Yes, state CREATED with no code yet) has one. This replaces the local upload path. The epic's 'no CI' decision still applies to GitHub CI.
 <!-- SECTION:NOTES:END -->
