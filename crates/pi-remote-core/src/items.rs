@@ -19,6 +19,7 @@ pub(crate) fn items(mirror: &Mirror) -> Vec<ItemView> {
                     .map(|r| r.blocks.clone())
                     .unwrap_or_default(),
             }),
+            EntryKind::Question => {}
             EntryKind::Tool => {
                 let row = ToolRowView {
                     index: entry.index,

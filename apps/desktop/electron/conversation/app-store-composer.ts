@@ -7,6 +7,7 @@ import {
 } from "@pi-gui/session-driver";
 import type {
   HostUiResponse,
+  QuestionRecordOutcome,
   SessionConfig,
   SessionQueuedMessage,
   SessionRef,
@@ -24,7 +25,9 @@ import type {
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
 import { assertComposerAttachmentsAccepted } from "../../contracts/composer-attachments";
-import { composerDelivery } from "../../contracts/question-dialogs";
+import { composerDelivery, isQuestionDialog } from "../../contracts/question-dialogs";
+import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands";
+import { CardClaims, lostMessage, type CardAnswerer, type CardClaim } from "./card-claims";
 import {
   formatSessionConfigStatus,
   composerSubmitNeedsSenderView,
@@ -83,10 +86,10 @@ interface ConversationOwnerHost {
     sessionRef: SessionRef,
     requestId: string,
   ): SessionExtensionDialogRecord | undefined;
-  respondToHostUiRequest(
-    sessionRef: SessionRef,
-    response: HostUiResponse,
-  ): Promise<DesktopAppState>;
+  /** Drops the card and sends the response to the runtime; rejects when the runtime does. */
+  sendHostUiResponse(sessionRef: SessionRef, response: HostUiResponse): Promise<void>;
+  /** Lets only the first answer to a question card act. */
+  readonly cardClaims: CardClaims;
   /** Answers a sidebar quick answer: the runtime first, then returns when the outcome lands. */
   answerQuickQuestion(sessionRef: SessionRef, response: HostUiResponse): Promise<DesktopAppState>;
   /** Why the thread's MCP card keeps its composer from sending, if it does. */
@@ -225,6 +228,10 @@ export interface ConversationOwner {
     },
     attachmentsFrom?: SessionRef,
   ): Promise<DesktopAppState>;
+  /** Dismisses a choice or cancels a confirmation from the window. */
+  closeQuestionCard(sessionRef: SessionRef, response: HostUiResponse): Promise<DesktopAppState>;
+  /** Answers or closes a card for the phone with the same effect as the window. */
+  answerCardFromPhone(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
   /**
    * Runs an extension command for a card button. It is not a user message: nothing is added
    * to the thread or taken from the composer, and the driver refuses anything that is not an
@@ -300,6 +307,8 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
     runExtensionCommand: (sessionRef, command) => runExtensionCommand(store, sessionRef, command),
     answerQuestionCard: (sessionRef, answer, attachmentsFrom) =>
       answerQuestionCard(store, sessionRef, answer, attachmentsFrom),
+    closeQuestionCard: (sessionRef, response) => closeQuestionCard(store, sessionRef, response),
+    answerCardFromPhone: (sessionRef, answer) => answerCardFromPhone(store, sessionRef, answer),
     composerSubmitNeedsSenderView: (sessionRef, text) =>
       sessionRef
         ? composerSubmitNeedsSenderView(
@@ -934,31 +943,185 @@ function deliverCardText(
   });
 }
 
+type CardAnswer = {
+  readonly requestId: string;
+  readonly option?: string;
+  readonly text?: string;
+  readonly withAttachments?: boolean;
+  readonly untilOutcome?: boolean;
+};
+type CardOutcome =
+  | { readonly state: DesktopAppState; readonly refused?: string }
+  | { readonly lost: CardClaim | undefined };
+interface CardAttempt {
+  refused?: string;
+}
+
+async function respondToCard(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  response: HostUiResponse,
+  attempt: CardAttempt,
+): Promise<DesktopAppState> {
+  try {
+    await store.sendHostUiResponse(sessionRef, response);
+  } catch (error) {
+    attempt.refused = error instanceof Error ? error.message : String(error);
+    return store.withError(error);
+  }
+  return store.refreshState({ clearLastError: true });
+}
+
+function responseOutcome(response: HostUiResponse): QuestionRecordOutcome {
+  if ("value" in response) return { type: "picked", option: response.value };
+  if ("confirmed" in response) {
+    return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
+  }
+  return { type: "closed" };
+}
+
+const cardKey = (sessionRef: SessionRef, requestId: string) =>
+  `${sessionKey(sessionRef)}:${requestId}`;
+
 async function answerQuestionCard(
   store: ComposerStore,
   sessionRef: SessionRef,
-  answer: {
-    readonly requestId: string;
-    readonly option?: string;
-    readonly text?: string;
-    readonly withAttachments?: boolean;
-    readonly untilOutcome?: boolean;
-  },
+  answer: CardAnswer,
   attachmentsFrom?: SessionRef,
 ): Promise<DesktopAppState> {
+  const outcome = await answerCardAs(store, sessionRef, answer, attachmentsFrom, "desktop");
+  if ("state" in outcome) return outcome.state;
+  if (answer.text?.trim() || answer.withAttachments === true) {
+    throw new Error(CARD_CLOSED_ERROR);
+  }
+  return store.refreshState({ clearLastError: true });
+}
+
+async function closeQuestionCard(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  response: HostUiResponse,
+): Promise<DesktopAppState> {
+  const dialog = store.pendingDialog(sessionRef, response.requestId);
+  if (dialog && !isQuestionDialog(dialog)) return respondToCard(store, sessionRef, response, {});
+  const outcome = await closeCardAs(store, sessionRef, response, "desktop");
+  return "state" in outcome ? outcome.state : store.refreshState({ clearLastError: true });
+}
+
+async function closeCardAs(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  response: HostUiResponse,
+  by: CardAnswerer,
+): Promise<CardOutcome> {
+  const { requestId } = response;
+  const dialog = store.pendingDialog(sessionRef, requestId);
+  const key = cardKey(sessionRef, requestId);
+  if (!dialog || !isQuestionDialog(dialog)) return { lost: store.cardClaims.decided(key) };
+  const lost = store.cardClaims.take(key, {
+    by,
+    outcome: responseOutcome(response),
+  });
+  if (lost) return { lost };
+  const attempt: CardAttempt = {};
+  try {
+    const state = await respondToCard(store, sessionRef, response, attempt);
+    return { state, ...(attempt.refused !== undefined ? { refused: attempt.refused } : {}) };
+  } finally {
+    finishAttempt(store, sessionRef, requestId, attempt);
+  }
+}
+
+function finishAttempt(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  requestId: string,
+  attempt: CardAttempt,
+): void {
+  const key = cardKey(sessionRef, requestId);
+  if (attempt.refused !== undefined || store.pendingDialog(sessionRef, requestId)) {
+    store.cardClaims.release(key);
+  } else {
+    store.cardClaims.finish(key);
+  }
+}
+
+async function answerCardFromPhone(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  answer: PhoneCardAnswer,
+): Promise<CardAnswerResult> {
+  const { requestId } = answer;
+  const key = cardKey(sessionRef, requestId);
+  try {
+    await store.initialize();
+    const dialog = store.pendingDialog(sessionRef, requestId);
+    if (!dialog) return { ok: false, error: lostMessage(store.cardClaims.decided(key)) };
+    if (dialog.kind !== "select" && dialog.kind !== "confirm") {
+      return { ok: false, error: "This is not a card." };
+    }
+    let outcome: CardOutcome;
+    if ("dismiss" in answer) {
+      outcome = await closeCardAs(
+        store,
+        sessionRef,
+        dialog.kind === "select" ? { requestId, cancelled: true } : { requestId, confirmed: false },
+        "phone",
+      );
+    } else {
+      const labels = dialog.kind === "select" ? dialog.options : ["Confirm"];
+      const option = answer.option === undefined ? undefined : labels[answer.option];
+      if (answer.option !== undefined && option === undefined) {
+        return { ok: false, error: "Unknown option." };
+      }
+      outcome = await answerCardAs(
+        store,
+        sessionRef,
+        {
+          requestId,
+          ...(option !== undefined ? { option } : {}),
+          ...(answer.text !== undefined ? { text: answer.text } : {}),
+        },
+        undefined,
+        "phone",
+      );
+    }
+    if ("lost" in outcome) return { ok: false, error: lostMessage(outcome.lost) };
+    if (outcome.refused !== undefined) return { ok: false, error: outcome.refused };
+    if (!store.pendingDialog(sessionRef, requestId)) return { ok: true };
+    return {
+      ok: false,
+      error:
+        store.conversationState.sessionErrorsBySession.get(sessionKey(sessionRef))?.message ??
+        "The answer did not reach the thread.",
+    };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function answerCardAs(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  answer: CardAnswer,
+  attachmentsFrom: SessionRef | undefined,
+  by: CardAnswerer,
+): Promise<CardOutcome> {
   await store.initialize();
   const { requestId, option } = answer;
   const text = answer.text?.trim() || undefined;
+  const key = cardKey(sessionRef, requestId);
   const dialog = store.pendingDialog(sessionRef, requestId);
   if (!dialog || (dialog.kind !== "select" && dialog.kind !== "confirm")) {
-    if (text !== undefined || answer.withAttachments === true) {
-      throw new Error(CARD_CLOSED_ERROR);
-    }
-    return store.refreshState({ clearLastError: true });
+    return { lost: store.cardClaims.decided(key) };
   }
   if (option !== undefined) {
     const known = dialog.kind === "select" ? dialog.options.includes(option) : option === "Confirm";
-    if (!known) return store.withError(new Error(`"${option}" is not an option of this card.`));
+    if (!known) {
+      return {
+        state: await store.withError(new Error(`"${option}" is not an option of this card.`)),
+      };
+    }
   }
   const running = store.sessionFromState(sessionRef)?.status === "running";
   const pick: HostUiResponse | undefined =
@@ -987,36 +1150,51 @@ async function answerQuestionCard(
       closesQuestions,
     );
 
-  if (pick) {
-    const answerPick = () =>
-      note
-        ? store.respondToHostUiRequest(sessionRef, { ...pick, note })
-        : !text && answer.untilOutcome
-          ? store.answerQuickQuestion(sessionRef, pick)
-          : store.respondToHostUiRequest(sessionRef, pick);
-    if (!hasMessage) return answerPick();
-    if (running) {
-      // The card is answered only once its text is in the turn, so a refused write leaves it open.
-      const failed = await deliver(false);
-      if (failed) return failed;
-      return answerPick();
+  const attempt: CardAttempt = {};
+  const runCardAnswer = async (): Promise<DesktopAppState> => {
+    if (pick) {
+      const answerPick = () =>
+        note
+          ? respondToCard(store, sessionRef, { ...pick, note }, attempt)
+          : !text && answer.untilOutcome
+            ? store.answerQuickQuestion(sessionRef, pick)
+            : respondToCard(store, sessionRef, pick, attempt);
+      if (!hasMessage) return answerPick();
+      if (running) {
+        // The card is answered only once its text is in the turn, so a refused write leaves it open.
+        const failed = await deliver(false);
+        if (failed) return failed;
+        return answerPick();
+      }
+      await answerPick();
+      return (await deliver(false)) ?? store.refreshState({ clearLastError: true });
     }
-    await answerPick();
-    return (await deliver(false)) ?? store.refreshState({ clearLastError: true });
-  }
 
-  if (!hasMessage) return store.refreshState({ clearLastError: true });
-  const close = () =>
-    store.pendingDialog(sessionRef, requestId)
-      ? store.respondToHostUiRequest(sessionRef, { requestId, cancelled: true })
-      : store.refreshState({ clearLastError: true });
-  if (running) {
-    const failed = await deliver(true);
-    if (failed) return failed;
-    return close();
+    const close = () =>
+      store.pendingDialog(sessionRef, requestId)
+        ? respondToCard(store, sessionRef, { requestId, cancelled: true }, attempt)
+        : store.refreshState({ clearLastError: true });
+    if (running) {
+      const failed = await deliver(true);
+      if (failed) return failed;
+      return close();
+    }
+    await close();
+    return (await deliver(false)) ?? store.refreshState({ clearLastError: true });
+  };
+
+  if (!pick && !hasMessage) return { state: await store.refreshState({ clearLastError: true }) };
+  const lost = store.cardClaims.take(key, {
+    by,
+    outcome: option !== undefined ? { type: "picked", option } : { type: "closed" },
+  });
+  if (lost) return { lost };
+  try {
+    const state = await runCardAnswer();
+    return { state, ...(attempt.refused !== undefined ? { refused: attempt.refused } : {}) };
+  } finally {
+    finishAttempt(store, sessionRef, requestId, attempt);
   }
-  await close();
-  return (await deliver(false)) ?? store.refreshState({ clearLastError: true });
 }
 
 /** Delivers a card's message; a failure becomes the thread's error and is returned, else undefined. */

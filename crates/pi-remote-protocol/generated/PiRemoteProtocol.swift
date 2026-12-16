@@ -1,5 +1,38 @@
 import Foundation
 
+/// How a card is closed without picking an option.
+public enum CardClose: String, Codable {
+	/// Dismiss a choice.
+	case dismiss
+	/// Cancel a confirmation.
+	case cancel
+}
+
+/// An open card the user can answer: only what is needed to answer it.
+public struct Card: Codable {
+	/// The request id of the question.
+	public let id: String
+	/// The id of the thread that owns the card; answers go to it.
+	public let thread: String
+	/// The subtask the card belongs to, in a workflow thread.
+	public let subtask: String?
+	/// The heading of the question.
+	public let heading: String
+	/// The options, in order; a confirmation has one, "Confirm".
+	public let options: [String]
+	/// How the card closes without an option.
+	public let close: CardClose
+
+	public init(id: String, thread: String, subtask: String?, heading: String, options: [String], close: CardClose) {
+		self.id = id
+		self.thread = thread
+		self.subtask = subtask
+		self.heading = heading
+		self.options = options
+		self.close = close
+	}
+}
+
 /// An inclusive range of protocol versions a peer supports.
 public struct VersionRange: Codable {
 	/// The lowest protocol version.
@@ -39,6 +72,50 @@ public struct Project: Codable {
 	public init(id: String, name: String) {
 		self.id = id
 		self.name = name
+	}
+}
+
+/// What a question record holds besides its heading, which is the entry text.
+public struct QuestionEntry: Codable {
+	/// The request id of the question; it is the id of its card while open.
+	public let id: String
+	/// The subtask the question belongs to, in a workflow thread.
+	public let subtask: String?
+	/// How the question closed; none while it is open.
+	public let outcome: String?
+	/// The labels of the sections of the record; an empty label is the unnamed section.
+	public let sections: [String]?
+
+	public init(id: String, subtask: String?, outcome: String?, sections: [String]?) {
+		self.id = id
+		self.subtask = subtask
+		self.outcome = outcome
+		self.sections = sections
+	}
+}
+
+/// A page of one section of a question record.
+public struct SectionPage: Codable {
+	/// The thread of the record.
+	public let thread: String
+	/// The request id of the record.
+	public let question: String
+	/// The index of the section in the entry's `sections`.
+	public let section: UInt32
+	/// The UTF-8 byte offset the text starts at.
+	public let offset: UInt32
+	/// The UTF-8 byte length of the whole section.
+	public let total: UInt32
+	/// The text of the page, whole characters.
+	public let text: String
+
+	public init(thread: String, question: String, section: UInt32, offset: UInt32, total: UInt32, text: String) {
+		self.thread = thread
+		self.question = question
+		self.section = section
+		self.offset = offset
+		self.total = total
+		self.text = text
 	}
 }
 
@@ -88,6 +165,8 @@ public enum EntryKind: String, Codable {
 	case assistant
 	/// An entry of a tool call.
 	case tool
+	/// A question record: a card the user was asked, open or closed.
+	case question
 }
 
 /// One numbered entry of a thread transcript.
@@ -100,12 +179,15 @@ public struct TranscriptEntry: Codable {
 	public let text: String
 	/// Whether the entry is still being written.
 	public let streaming: Bool
+	/// The question record, for an entry of kind `question`.
+	public let question: QuestionEntry?
 
-	public init(index: UInt32, kind: EntryKind, text: String, streaming: Bool) {
+	public init(index: UInt32, kind: EntryKind, text: String, streaming: Bool, question: QuestionEntry?) {
 		self.index = index
 		self.kind = kind
 		self.text = text
 		self.streaming = streaming
+		self.question = question
 	}
 }
 
@@ -141,8 +223,10 @@ public struct StateChange: Codable {
 	public let thread_order: [String]?
 	/// A new transcript page, when one is needed.
 	public let transcript: TranscriptPage?
+	/// The new card list of the subscribed thread, when it changed; empty once the card closed.
+	public let cards: [Card]?
 
-	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?) {
+	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?) {
 		self.seq = seq
 		self.base = base
 		self.projects = projects
@@ -150,6 +234,7 @@ public struct StateChange: Codable {
 		self.removed_threads = removed_threads
 		self.thread_order = thread_order
 		self.transcript = transcript
+		self.cards = cards
 	}
 }
 
@@ -163,12 +248,15 @@ public struct StateSnapshot: Codable {
 	public let threads: [ThreadSummary]
 	/// The transcript page of the subscribed thread, when there is one.
 	public let transcript: TranscriptPage?
+	/// The open card of the subscribed thread, if any.
+	public let cards: [Card]?
 
-	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?) {
+	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?) {
 		self.seq = seq
 		self.projects = projects
 		self.threads = threads
 		self.transcript = transcript
+		self.cards = cards
 	}
 }
 
@@ -282,6 +370,25 @@ public struct MessagePageRequestInner: Codable {
 	}
 }
 
+/// Generated type representing the anonymous struct variant `SectionRequest` of the `Message` Rust enum
+public struct MessageSectionRequestInner: Codable {
+	/// The thread of the record.
+	public let thread: String
+	/// The request id of the record.
+	public let question: String
+	/// The index of the section.
+	public let section: UInt32
+	/// The UTF-8 byte offset to start at.
+	public let offset: UInt32
+
+	public init(thread: String, question: String, section: UInt32, offset: UInt32) {
+		self.thread = thread
+		self.question = question
+		self.section = section
+		self.offset = offset
+	}
+}
+
 /// Generated type representing the anonymous struct variant `Command` of the `Message` Rust enum
 public struct MessageCommandInner: Codable {
 	/// The id that ties the result to the command.
@@ -337,6 +444,10 @@ public enum Message: Codable {
 	case pageRequest(MessagePageRequestInner)
 	/// A page of a transcript.
 	case transcriptPage(TranscriptPage)
+	/// Asks for a page of one section of a question record.
+	case sectionRequest(MessageSectionRequestInner)
+	/// A page of a section of a question record.
+	case sectionPage(SectionPage)
 	/// A command the phone sends for a thread.
 	case command(MessageCommandInner)
 	/// The desktop's answer to a command.
@@ -351,6 +462,8 @@ public enum Message: Codable {
 			stateChange = "state_change",
 			pageRequest = "page_request",
 			transcriptPage = "transcript_page",
+			sectionRequest = "section_request",
+			sectionPage = "section_page",
 			command,
 			commandResult = "command_result",
 			pushRegistration = "push_registration"
@@ -394,6 +507,16 @@ public enum Message: Codable {
 					self = .transcriptPage(content)
 					return
 				}
+			case .sectionRequest:
+				if let content = try? container.decode(MessageSectionRequestInner.self, forKey: .content) {
+					self = .sectionRequest(content)
+					return
+				}
+			case .sectionPage:
+				if let content = try? container.decode(SectionPage.self, forKey: .content) {
+					self = .sectionPage(content)
+					return
+				}
 			case .command:
 				if let content = try? container.decode(MessageCommandInner.self, forKey: .content) {
 					self = .command(content)
@@ -434,6 +557,12 @@ public enum Message: Codable {
 			try container.encode(content, forKey: .content)
 		case .transcriptPage(let content):
 			try container.encode(CodingKeys.transcriptPage, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .sectionRequest(let content):
+			try container.encode(CodingKeys.sectionRequest, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .sectionPage(let content):
+			try container.encode(CodingKeys.sectionPage, forKey: .type)
 			try container.encode(content, forKey: .content)
 		case .command(let content):
 			try container.encode(CodingKeys.command, forKey: .type)
@@ -478,6 +607,32 @@ public struct ThreadActionQueueInner: Codable {
 		self.text = text
 	}
 }
+
+/// Generated type representing the anonymous struct variant `Answer` of the `ThreadAction` Rust enum
+public struct ThreadActionAnswerInner: Codable {
+	/// The request id of the card.
+	public let card: String
+	/// The index of the chosen option.
+	public let option: UInt32?
+	/// Text typed with the answer.
+	public let text: String?
+
+	public init(card: String, option: UInt32?, text: String?) {
+		self.card = card
+		self.option = option
+		self.text = text
+	}
+}
+
+/// Generated type representing the anonymous struct variant `Dismiss` of the `ThreadAction` Rust enum
+public struct ThreadActionDismissInner: Codable {
+	/// The request id of the card.
+	public let card: String
+
+	public init(card: String) {
+		self.card = card
+	}
+}
 /// What the phone asks a thread to do.
 public enum ThreadAction: Codable {
 	/// Send text to the thread.
@@ -488,12 +643,18 @@ public enum ThreadAction: Codable {
 	case queue(ThreadActionQueueInner)
 	/// Stop the running thread.
 	case stop
+	/// Answer an open card with an option, a text, or both.
+	case answer(ThreadActionAnswerInner)
+	/// Dismiss a choice or cancel a confirmation.
+	case dismiss(ThreadActionDismissInner)
 
 	enum CodingKeys: String, CodingKey, Codable {
 		case send,
 			steer,
 			queue,
-			stop
+			stop,
+			answer,
+			dismiss
 	}
 
 	private enum ContainerCodingKeys: String, CodingKey {
@@ -522,6 +683,16 @@ public enum ThreadAction: Codable {
 			case .stop:
 				self = .stop
 				return
+			case .answer:
+				if let content = try? container.decode(ThreadActionAnswerInner.self, forKey: .content) {
+					self = .answer(content)
+					return
+				}
+			case .dismiss:
+				if let content = try? container.decode(ThreadActionDismissInner.self, forKey: .content) {
+					self = .dismiss(content)
+					return
+				}
 			}
 		}
 		throw DecodingError.typeMismatch(ThreadAction.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ThreadAction"))
@@ -541,6 +712,12 @@ public enum ThreadAction: Codable {
 			try container.encode(content, forKey: .content)
 		case .stop:
 			try container.encode(CodingKeys.stop, forKey: .type)
+		case .answer(let content):
+			try container.encode(CodingKeys.answer, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .dismiss(let content):
+			try container.encode(CodingKeys.dismiss, forKey: .type)
+			try container.encode(content, forKey: .content)
 		}
 	}
 }

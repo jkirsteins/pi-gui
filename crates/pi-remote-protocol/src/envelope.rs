@@ -100,6 +100,73 @@ pub enum EntryKind {
     Assistant,
     /// An entry of a tool call.
     Tool,
+    /// A question record: a card the user was asked, open or closed.
+    Question,
+}
+
+/// What a question record holds besides its heading, which is the entry text.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct QuestionEntry {
+    /// The request id of the question; it is the id of its card while open.
+    pub id: String,
+    /// The subtask the question belongs to, in a workflow thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtask: Option<String>,
+    /// How the question closed; none while it is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// The labels of the sections of the record; an empty label is the unnamed section.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<String>,
+}
+
+/// How a card is closed without picking an option.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CardClose {
+    /// Dismiss a choice.
+    Dismiss,
+    /// Cancel a confirmation.
+    Cancel,
+}
+
+/// An open card the user can answer: only what is needed to answer it.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Card {
+    /// The request id of the question.
+    pub id: String,
+    /// The id of the thread that owns the card; answers go to it.
+    pub thread: String,
+    /// The subtask the card belongs to, in a workflow thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtask: Option<String>,
+    /// The heading of the question.
+    pub heading: String,
+    /// The options, in order; a confirmation has one, "Confirm".
+    pub options: Vec<String>,
+    /// How the card closes without an option.
+    pub close: CardClose,
+}
+
+/// A page of one section of a question record.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SectionPage {
+    /// The thread of the record.
+    pub thread: String,
+    /// The request id of the record.
+    pub question: String,
+    /// The index of the section in the entry's `sections`.
+    pub section: u32,
+    /// The UTF-8 byte offset the text starts at.
+    pub offset: u32,
+    /// The UTF-8 byte length of the whole section.
+    pub total: u32,
+    /// The text of the page, whole characters.
+    pub text: String,
 }
 
 /// One numbered entry of a thread transcript.
@@ -114,6 +181,9 @@ pub struct TranscriptEntry {
     pub text: String,
     /// Whether the entry is still being written.
     pub streaming: bool,
+    /// The question record, for an entry of kind `question`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<QuestionEntry>,
 }
 
 /// A run of transcript entries; `entries[i].index == start + i`.
@@ -141,6 +211,9 @@ pub struct StateSnapshot {
     /// The transcript page of the subscribed thread, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript: Option<TranscriptPage>,
+    /// The open card of the subscribed thread, if any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cards: Vec<Card>,
 }
 
 /// A numbered change that applies to the push numbered `base`.
@@ -166,6 +239,9 @@ pub struct StateChange {
     /// A new transcript page, when one is needed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript: Option<TranscriptPage>,
+    /// The new card list of the subscribed thread, when it changed; empty once the card closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cards: Option<Vec<Card>>,
 }
 
 /// What the phone asks a thread to do.
@@ -190,6 +266,22 @@ pub enum ThreadAction {
     },
     /// Stop the running thread.
     Stop,
+    /// Answer an open card with an option, a text, or both.
+    Answer {
+        /// The request id of the card.
+        card: String,
+        /// The index of the chosen option.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        option: Option<u32>,
+        /// Text typed with the answer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+    /// Dismiss a choice or cancel a confirmation.
+    Dismiss {
+        /// The request id of the card.
+        card: String,
+    },
 }
 
 /// A message sent through an open session.
@@ -221,6 +313,19 @@ pub enum Message {
     },
     /// A page of a transcript.
     TranscriptPage(TranscriptPage),
+    /// Asks for a page of one section of a question record.
+    SectionRequest {
+        /// The thread of the record.
+        thread: String,
+        /// The request id of the record.
+        question: String,
+        /// The index of the section.
+        section: u32,
+        /// The UTF-8 byte offset to start at.
+        offset: u32,
+    },
+    /// A page of a section of a question record.
+    SectionPage(SectionPage),
     /// A command the phone sends for a thread.
     Command {
         /// The id that ties the result to the command.

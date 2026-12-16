@@ -219,6 +219,8 @@ import {
   createConversationOwner,
   type ConversationOwner,
 } from "../conversation/app-store-composer";
+import { CardClaims } from "../conversation/card-claims";
+import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands";
 import {
   flagsForOpening,
   startedByFlag,
@@ -503,6 +505,7 @@ export class DesktopAppStore {
   private selectionEpoch = 0;
   private refreshStateDepth = 0;
   private readonly conversationOwner: ConversationOwner;
+  private readonly cardClaims = new CardClaims();
   private readonly workspaceOwner: WorkspaceOwner;
   private readonly orchestrationOwner: OrchestrationOwner;
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
@@ -778,8 +781,8 @@ export class DesktopAppStore {
         this.sessionState.extensionUiBySession
           .get(sessionKey(sessionRef))
           ?.pendingDialogs.find((dialog) => dialog.requestId === requestId),
-      respondToHostUiRequest: (sessionRef, response) =>
-        this.respondToHostUiRequest(sessionRef, response),
+      sendHostUiResponse: (sessionRef, response) => this.sendHostUiResponse(sessionRef, response),
+      cardClaims: this.cardClaims,
       answerQuickQuestion: (sessionRef, response) => this.answerQuickQuestion(sessionRef, response),
       mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
       runtimeAcceptsCommands: (sessionRef) => this.runtimeRouter.acceptsCommands(sessionRef),
@@ -4831,13 +4834,20 @@ export class DesktopAppStore {
     sessionRef: SessionRef,
     response: HostUiResponse,
   ): Promise<DesktopAppState> {
+    return this.conversationOwner.closeQuestionCard(sessionRef, response);
+  }
+
+  async answerCardFromPhone(
+    sessionRef: SessionRef,
+    answer: PhoneCardAnswer,
+  ): Promise<CardAnswerResult> {
+    return this.conversationOwner.answerCardFromPhone(sessionRef, answer);
+  }
+
+  async sendHostUiResponse(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
     this.removePendingExtensionDialog(sessionRef, response.requestId);
     this.clearExtensionDialogTimeout(sessionRef, response.requestId);
-
-    return this.withErrorHandling(async () => {
-      await this.driver.respondToHostUiRequest(sessionRef, response);
-      return this.refreshState({ clearLastError: true });
-    });
+    await this.driver.respondToHostUiRequest(sessionRef, response);
   }
 
   private async refreshSessionCommands(sessionRef: SessionRef): Promise<void> {

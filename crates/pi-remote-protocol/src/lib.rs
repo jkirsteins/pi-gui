@@ -9,8 +9,9 @@ mod rng;
 mod session;
 
 pub use envelope::{
-    EntryKind, Hello, HelloReply, Message, Project, StateChange, StateSnapshot, ThreadAction,
-    ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage, VersionRange,
+    Card, CardClose, EntryKind, Hello, HelloReply, Message, Project, QuestionEntry, SectionPage,
+    StateChange, StateSnapshot, ThreadAction, ThreadStatus, ThreadSummary, TranscriptEntry,
+    TranscriptPage, VersionRange,
 };
 pub use handshake::{
     Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate,

@@ -1,6 +1,7 @@
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import {
   EntryKind,
+  type Card,
   ThreadStatus,
   type Message,
   type Project,
@@ -9,9 +10,18 @@ import {
   type TranscriptEntry,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState, SessionRecord, SessionStatus } from "../../contracts/desktop-state";
+import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
 import { splitStageTitle } from "../../contracts/stage-title";
 import { buildThreadSidebarModel, threadIndicator } from "../../contracts/thread-groups";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
+import { threadCards } from "../../contracts/workflow-cards";
+import {
+  LABEL_MAX_CHARS,
+  cutChars,
+  phoneCard,
+  questionContent,
+  type QuestionSection,
+} from "./phone-questions";
 
 export const MAX_PLAINTEXT_BYTES = 65519;
 export const PAGE_SIZE = 50;
@@ -24,6 +34,8 @@ export const TRIMMED_SUFFIX = " [trimmed]";
 export interface PhoneTranscript {
   readonly thread: string;
   readonly entries: readonly TranscriptEntry[];
+  /** The sections of each listed question record, by request id. */
+  readonly questions: ReadonlyMap<string, readonly QuestionSection[]>;
 }
 
 export interface PhoneProjection {
@@ -31,6 +43,8 @@ export interface PhoneProjection {
   readonly threads: readonly ThreadSummary[];
   /** All projected entries of the open thread, when one is open and listed. */
   readonly transcript?: PhoneTranscript;
+  /** The open thread's card; empty when it has none. */
+  readonly cards: readonly Card[];
 }
 
 export type PhoneChange = Omit<StateChange, "seq" | "base">;
@@ -96,11 +110,25 @@ export function projectThreads(
   return { projects, threads };
 }
 
-export function projectTranscript(
+/** The first question card of the thread's view, as the window draws it. */
+export function projectCards(state: DesktopAppState, ref: SessionRef): Card[] {
+  const card = threadCards(state, ref).find((entry) => isQuestionDialog(entry.dialog));
+  return card ? [phoneCard(card)] : [];
+}
+
+type KeptEntry = {
+  kind: EntryKind;
+  text: string;
+  running: boolean;
+  question?: NonNullable<TranscriptEntry["question"]>;
+  sections?: readonly QuestionSection[];
+};
+
+function keepTranscript(
   transcript: readonly TranscriptMessage[],
-  status: SessionStatus,
-): TranscriptEntry[] {
-  const kept: { kind: EntryKind; text: string; running: boolean }[] = [];
+  openIds: ReadonlySet<string>,
+): KeptEntry[] {
+  const kept: KeptEntry[] = [];
   for (const item of transcript) {
     if (item.kind === "message") {
       if (item.role === "user")
@@ -114,8 +142,35 @@ export function projectTranscript(
         text: item.label || item.toolName,
         running: item.status === "running",
       });
+    } else if (item.kind === "question") {
+      const open = openIds.has(item.requestId);
+      if (!open && !item.outcome) continue;
+      const content = questionContent(item);
+      kept.push({
+        kind: EntryKind.Question,
+        text: content.heading,
+        running: false,
+        sections: content.sections,
+        question: {
+          id: item.requestId,
+          ...(content.subtask ? { subtask: content.subtask } : {}),
+          ...(!open && item.outcome
+            ? { outcome: cutChars(questionOutcomeLabel(item.outcome), LABEL_MAX_CHARS) }
+            : {}),
+          sections: content.sections.map((section) => cutChars(section.label, LABEL_MAX_CHARS)),
+        },
+      });
     }
   }
+  return kept;
+}
+
+export function projectTranscript(
+  transcript: readonly TranscriptMessage[],
+  status: SessionStatus,
+  openIds: ReadonlySet<string> = new Set(),
+): TranscriptEntry[] {
+  const kept = keepTranscript(transcript, openIds);
   return kept.map((entry, index) => ({
     index,
     kind: entry.kind,
@@ -124,7 +179,20 @@ export function projectTranscript(
       entry.kind === EntryKind.Tool
         ? entry.running
         : entry.kind === EntryKind.Assistant && status === "running" && index === kept.length - 1,
+    ...(entry.question ? { question: entry.question } : {}),
   }));
+}
+
+/** The sections of every question record `projectTranscript` lists, by request id. */
+export function projectQuestionSections(
+  transcript: readonly TranscriptMessage[],
+  openIds: ReadonlySet<string>,
+): Map<string, readonly QuestionSection[]> {
+  const sections = new Map<string, readonly QuestionSection[]>();
+  for (const entry of keepTranscript(transcript, openIds)) {
+    if (entry.question && entry.sections) sections.set(entry.question.id, entry.sections);
+  }
+  return sections;
 }
 
 function fitPage(
@@ -144,8 +212,13 @@ function fitPage(
 }
 
 export function snapshotMessage(seq: number, projection: PhoneProjection): Message {
-  const { projects, threads, transcript } = projection;
-  const base = { seq, projects: [...projects], threads: [...threads] };
+  const { projects, threads, transcript, cards } = projection;
+  const base = {
+    seq,
+    projects: [...projects],
+    threads: [...threads],
+    ...(cards.length > 0 ? { cards: [...cards] } : {}),
+  };
   if (!transcript) {
     return { type: "state_snapshot", content: base };
   }
@@ -197,4 +270,48 @@ export function findSessionByKey(
     }
   }
   return undefined;
+}
+
+/** The page of a section of an open question record starting at a byte offset, or nothing for a bad request. */
+export function sectionMessage(
+  projection: PhoneProjection | undefined,
+  thread: string,
+  question: string,
+  section: number,
+  offset: number,
+): Message | undefined {
+  const transcript = projection?.transcript;
+  if (!transcript || transcript.thread !== thread) return undefined;
+  if (!Number.isInteger(section) || !Number.isInteger(offset) || offset < 0) return undefined;
+  const markdown = transcript.questions.get(question)?.[section]?.markdown;
+  if (markdown === undefined) return undefined;
+  const bytes = Buffer.from(markdown, "utf8");
+  const isStart = (at: number) => at >= bytes.length || (bytes[at]! & 0xc0) !== 0x80;
+  if (offset > bytes.length || !isStart(offset)) return undefined;
+  const pageAt = (end: number): Message => ({
+    type: "section_page",
+    content: {
+      thread,
+      question,
+      section,
+      offset,
+      total: bytes.length,
+      text: bytes.subarray(offset, end).toString("utf8"),
+    },
+  });
+  const snap = (end: number) => {
+    let at = end;
+    while (at > offset && !isStart(at)) at -= 1;
+    return at;
+  };
+  const fits = (end: number) => messageBytes(pageAt(snap(end))) <= MAX_PLAINTEXT_BYTES;
+  // The largest end whose text, cut back to a whole character, fits.
+  let low = offset;
+  let high = bytes.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (fits(mid)) low = mid;
+    else high = mid - 1;
+  }
+  return pageAt(snap(low));
 }
