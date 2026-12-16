@@ -112,16 +112,24 @@ rustup installs the toolchain and targets pinned in `rust-toolchain.toml` on fir
 
 **`ascRequest(method, apiPath, body)`.** Generalize `ascGet` into this (same JWT). `ascGet(apiPath)` calls `ascRequest("GET", apiPath)`. Add `ascAll(apiPath)`: follows `links.next` and returns every item of `data`.
 
-**`findWorkflow()`** (shared):
+**`apps/ios/xcode-cloud.json`** (new, not secret): `{"workflowId": "13315CBD-54EA-4612-9EC8-2FF66DF0D090"}`. The workflow is found by this id, never by name (the user keeps the workflow's name as it is).
 
-1. `GET /v1/ciProducts?filter[app]=6848133447&fields[ciProducts]=name`. Fail with `No Xcode Cloud product for PadPi yet. Create the workflow in Xcode: see apps/ios/README.md.` unless there is exactly one. (Do not use `include=primaryRepositories` on `/v1/ciProducts`: in ragetetris an orphan product made it return 500.)
-2. `GET /v1/ciProducts/<id>/workflows?fields[ciWorkflows]=name,isEnabled`. Take the workflow named exactly `TestFlight`. Fail with `No enabled Xcode Cloud workflow named TestFlight.` unless it exists and `isEnabled` is true.
-3. Return the product id and the workflow id.
+**`findWorkflow()`** (shared): read `workflowId` from that file. `GET /v1/ciWorkflows/<workflowId>?fields[ciWorkflows]=name,isEnabled,containerFilePath,branchStartCondition,manualBranchStartCondition,actions`. Fail with `Xcode Cloud workflow <id> from apps/ios/xcode-cloud.json was not found.` on HTTP 404. Return the workflow id and its attributes. It does not look up the product.
+
+**`workflowProblems(attributes)`** (shared) returns one text per difference from the agreed setup, empty when it matches:
+
+- `isEnabled` is true.
+- `containerFilePath` is `apps/ios/Pi.xcworkspace`.
+- `branchStartCondition.source` has `isAllMatch` false and `patterns` exactly `[{"pattern":"jk","isPrefix":false}]` (every push to `jk` builds).
+- `manualBranchStartCondition.source.isAllMatch` is true (any branch by hand).
+- `actions` has exactly one item: `actionType` `ARCHIVE`, `scheme` `Pi`, `platform` `IOS`, `buildDistributionAudience` `INTERNAL_ONLY`.
+
+The TestFlight Internal Testing post-action to group "Internal" is not in the API's workflow attributes, so no command can read it. The `IN_BETA_TESTING` state of the build, and the group's `hasAccessToAllBuilds`, cover the result.
 
 **`testflight`** (root script `ios:testflight`, unchanged name):
 
 1. Fail with `Commit your changes first.` when `git status --porcelain --untracked-files=no` prints anything. `branch` = `git rev-parse --abbrev-ref HEAD`; fail on `HEAD`. Run `git fetch origin <branch>`; fail with `Push <branch> first: Xcode Cloud builds what GitHub has.` unless `git rev-parse HEAD` equals `git rev-parse origin/<branch>`.
-2. `findWorkflow()`. Then `GET /v1/ciProducts/<product>/primaryRepositories?fields[scmRepositories]=ownerName,repositoryName`; take the one item. `ascAll("/v1/scmRepositories/<repo>/gitReferences?fields[scmGitReferences]=name,kind,isDeleted&limit=200")`; take the item with `kind` `BRANCH`, `name` equal to `branch` and `isDeleted` false. Fail with `Xcode Cloud does not list branch <branch> yet. Wait a minute and run this again.` when there is none.
+2. `findWorkflow()`. Fail with each text of `workflowProblems` when it returns any. Then `GET /v1/ciWorkflows/<workflow>/repository?fields[scmRepositories]=ownerName,repositoryName`. `ascAll("/v1/scmRepositories/<repo>/gitReferences?fields[scmGitReferences]=name,kind,isDeleted&limit=200")`; take the item with `kind` `BRANCH`, `name` equal to `branch` and `isDeleted` false. Fail with `Xcode Cloud does not list branch <branch> yet. Wait a minute and run this again.` when there is none.
 3. `POST /v1/ciBuildRuns` with `{"data":{"type":"ciBuildRuns","relationships":{"workflow":{"data":{"type":"ciWorkflows","id":"<workflow>"}},"sourceBranchOrTag":{"data":{"type":"scmGitReferences","id":"<ref>"}}}}}`. Print `started Xcode Cloud build <number>`.
 4. Every 30 seconds, at most 90 minutes: `GET /v1/ciBuildRuns/<run>?fields[ciBuildRuns]=number,executionProgress,completionStatus,sourceCommit`. Print each change of `executionProgress`. When it is `COMPLETE`, fail unless `completionStatus` is `SUCCEEDED`; on failure print, for each action of `GET /v1/ciBuildRuns/<run>/actions`, the `message` of each issue from `GET /v1/ciBuildActions/<action>/issues`. Fail unless `sourceCommit.commitSha` equals `HEAD`.
 5. `GET /v1/ciBuildRuns/<run>/builds`; take the one build id. Every 30 seconds, at most 60 minutes: `GET /v1/builds/<id>?include=buildBetaDetail&fields[builds]=version,processingState&fields[buildBetaDetails]=internalBuildState`. Fail when `processingState` is `INVALID` or `FAILED`, naming `/v1/apps/6848133447/buildUploads`. Stop waiting when `processingState` is `VALID` and `internalBuildState` is not `PROCESSING`. Fail unless it is `IN_BETA_TESTING` (for example `MISSING_EXPORT_COMPLIANCE`).
@@ -129,9 +137,9 @@ rustup installs the toolchain and targets pinned in `rust-toolchain.toml` on fir
 
 **`testflight-status`** (the check of scenario 2, read only):
 
-1. `findWorkflow()`.
-2. `GET /v1/ciWorkflows/<workflow>/buildRuns?sort=-number&limit=20&fields[ciBuildRuns]=number,completionStatus,sourceCommit`. Take the first run with `completionStatus` `SUCCEEDED`. Fail with `No successful Xcode Cloud build of workflow TestFlight yet.` when there is none.
-3. Let `commit` be its `sourceCommit.commitSha`. Fail with `Run git fetch: commit <commit> is not here.` unless `git cat-file -e <commit>^{commit}` exits 0. Fail with `The newest TestFlight build is from <commit>, and the app changed since in: <paths>` unless `git diff --quiet <commit> HEAD -- apps/ios/Pi apps/ios/project.yml crates/pi-remote-core crates/pi-remote-protocol` exits 0.
+1. `findWorkflow()`. Fail with each text of `workflowProblems`, one per line, when it returns any.
+2. `GET /v1/ciWorkflows/<workflow>/buildRuns?sort=-number&limit=20&fields[ciBuildRuns]=number,completionStatus,sourceCommit`. Take the first run with `completionStatus` `SUCCEEDED`. Fail with `No successful run of Xcode Cloud workflow <id> yet.` when there is none.
+3. Let `commit` be its `sourceCommit.commitSha`. Fail with `Run git fetch: commit <commit> is not here.` unless `git cat-file -e <commit>^{commit}` exits 0. Fail with `The newest successful run built <commit>, and the app changed since in: <paths>` unless `git diff --quiet <commit> HEAD -- apps/ios/Pi apps/ios/project.yml crates/pi-remote-core crates/pi-remote-protocol` exits 0.
 4. `GET /v1/ciBuildRuns/<run>/builds`, then `GET /v1/builds/<id>?include=buildBetaDetail&fields[builds]=version,processingState&fields[buildBetaDetails]=internalBuildState`. Fail unless `processingState` is `VALID` and `internalBuildState` is `IN_BETA_TESTING`, naming the state.
 5. Print `ok: Xcode Cloud build <number> (build <version>, commit <commit>) is VALID and IN_BETA_TESTING for internal testers` and exit 0.
 
@@ -180,7 +188,7 @@ It cuts the dark rounded square out of the macOS icon and fills the corners with
 
 ### 8. Docs (`apps/ios/README.md`, section `## TestFlight release`)
 
-A short intro and the commands (`pnpm ios:testflight`, `node apps/ios/scripts/ios.mjs testflight-status`, `node apps/ios/scripts/ios.mjs generate`). Then what Xcode Cloud needs: the committed `Pi.xcworkspace`, `ci_scripts/ci_post_clone.sh` (what it installs and builds), the workflow `TestFlight` with the steps of Decision 10, App Store Connect's access to the GitHub repository `jkirsteins/pi-gui`, and that Xcode Cloud owns the build numbers, so never upload a local build. Then a table with one row per item: what it is, where it lives, who makes it.
+A short intro and the commands (`pnpm ios:testflight`, `node apps/ios/scripts/ios.mjs testflight-status`, `node apps/ios/scripts/ios.mjs generate`). Then what Xcode Cloud needs: the committed `Pi.xcworkspace`, `ci_scripts/ci_post_clone.sh` (what it installs and builds), the workflow (found by the id in `xcode-cloud.json`, its settings as in Decision 10), that every push to jk builds and goes to TestFlight internal testing (once this change is merged; before that only task branches built by hand), App Store Connect's access to the GitHub repository `jkirsteins/pi-gui`, and that Xcode Cloud owns the build numbers, so never upload a local build. Then a table with one row per item: what it is, where it lives, who makes it.
 
 | Item                                                                                                              | Where it lives                                                                            |
 | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -188,7 +196,7 @@ A short intro and the commands (`pnpm ios:testflight`, `node apps/ios/scripts/io
 | API key `3VV9UBJX9L`, issuer `7c4a2934-306b-4167-b087-30af3e9dea1c` (override with `ASC_KEY_ID`, `ASC_ISSUER_ID`) | `~/.appstoreconnect/private_keys/AuthKey_3VV9UBJX9L.p8`, never in the repository          |
 | `Cloud Managed Apple Distribution` certificate                                                                    | Apple's cloud; Xcode Cloud signs with it; no local file                                   |
 | App Store provisioning profile "iOS Team Store Provisioning Profile: me.kirsteins.pi"                             | Managed by Xcode Cloud                                                                    |
-| Xcode Cloud workflow `TestFlight` and its access to GitHub `jkirsteins/pi-gui`                                    | App Store Connect                                                                         |
+| Xcode Cloud workflow (id in `apps/ios/xcode-cloud.json`) and its access to GitHub `jkirsteins/pi-gui`             | App Store Connect                                                                         |
 | `Apple Development` certificate (Debug device builds, `record-app-attest`)                                        | The login keychain                                                                        |
 | App Attest environment                                                                                            | `Pi/Pi.entitlements` (Debug, development), `PiRelease.entitlements` (Release, production) |
 | Export compliance: `ITSAppUsesNonExemptEncryption` false, as in the user's other apps                             | `project.yml`                                                                             |
@@ -204,20 +212,17 @@ The section also has one line naming the existing declaration `76f822d9-7101-4c1
 
 Spike 1: `pnpm relay:deploy --dry-run --outdir` on the current code gives a `worker.js` with SHA-256 `c1ee205e2c3380727a6e010de7495f13d215da4bbba19a156d06234c4730e337`. The script deployed on Cloudflare (read through the Cloudflare API, the multipart part `worker.js`) has the same SHA-256, and the one `ROOM` binding. The last record in `apps/relay/README.md` is the same hash. The live smoke passed. The existing scenario "the deployed run records a live smoke run of the current bundle in production mode" of the `relay` capability passes and stays the guard. If a relay source change lands on `jk` before this task ends, the implementer redeploys through the Cloudflare MCP tools as the relay README describes, never with `wrangler login` or `wrangler deploy`.
 
-### 10. The user creates the workflow (once, in Xcode)
+### 10. The Xcode Cloud workflow (made by the user)
 
-The implementer runs `node apps/ios/scripts/ios.mjs generate` in this worktree, pushes the branch with the workspace and `ci_scripts`, and runs `open apps/ios/Pi.xcworkspace`. The lead then gives the user these steps:
+The user made the workflow in Xcode: id `13315CBD-54EA-4612-9EC8-2FF66DF0D090`, product found by `filter[app]=6848133447`, `containerFilePath` `apps/ios/Pi.xcworkspace`, scheme `Pi`. Its settings (user decision, 2026-12-16):
 
-1. In Xcode: Product > Xcode Cloud > Create Workflow. Pick the app `Pi` (product "PadPi").
-2. When asked, grant Xcode Cloud access to the GitHub repository `jkirsteins/pi-gui` (App Store Connect installs its GitHub app).
-3. Name the workflow exactly `TestFlight`.
-4. Start Conditions: delete the default "Branch Changes" condition. Add "Manual Start" for any branch (custom branches: any). The command starts it on `pi/task-360-10-testfl-8f71eb` now, and later on any branch.
-5. Environment: the newest released Xcode (27.0).
-6. Actions: Archive - iOS, scheme `Pi`, Deployment Preparation "TestFlight (Internal Testing Only)".
-7. Post-Actions: TestFlight Internal Testing, group "Internal".
-8. Save. Do not start a build; the command does.
+1. Start condition Branch Changes on `jk` only: every push to `jk` builds and goes to TestFlight. `main` is stale. Builds on `jk` work only after this change is merged, because `jk` has no workspace and no `ci_scripts` until then (run #1 on `main` failed for that reason).
+2. Start condition Manual Start for any branch: task branches build on demand with `pnpm ios:testflight`.
+3. One action: Archive - iOS, Deployment Preparation "TestFlight (Internal Testing Only)". No Build action.
+4. Post-action TestFlight Internal Testing, group "Internal".
+5. The name stays as the user set it. Commands use the id only.
 
-Then the implementer runs `pnpm ios:testflight`.
+The implementer does not ask the user to redo settings. `testflight-status` reads them (`workflowProblems`), and the implementer reports any difference to the lead. Spike 16 read the workflow after the user's update: all checked settings match, and its name is `TestFlight`.
 
 ## Risks / Trade-offs
 
@@ -247,18 +252,21 @@ Then the implementer runs `pnpm ios:testflight`.
 13. **Post-clone in a clean environment.** In a `git archive` copy of commit `4a3aa0b8` with `ios.mjs generate` and the Decision 5 script added: `env -i HOME=<empty> USER=$USER PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin CI_PRIMARY_REPOSITORY_PATH=<copy> bash apps/ios/ci_scripts/ci_post_clone.sh` exited 0 in about 4 minutes and wrote `Pi.xcodeproj` with the `Pi` scheme. Without `USER`, xcodegen fails with "Couldn't find current username". xcodegen and node were already in `/opt/homebrew/bin`, so `brew install` was not exercised. Then `xcodebuild -list -workspace Pi.xcworkspace` showed the scheme `Pi`, and `xcodebuild archive -workspace Pi.xcworkspace -scheme Pi -configuration Release` succeeded.
 14. **Compliance with the declaration filed.** Declaration `76f822d9-...` is `CREATED`, `codeValue` null, no document. The IPA exported from spike 13's archive (`ITSAppUsesNonExemptEncryption` true, no code) still fails `altool --validate-app` with 90592: "The export compliance key value [] in the app's Info.plist doesn't match the key value of the app's export compliance documentation".
 15. **No non-exempt encryption.** In a `git archive` copy of `4a3aa0b8` with `ITSAppUsesNonExemptEncryption: false` and the workspace added: the Release archive through `Pi.xcworkspace` succeeded, the export succeeded, and `xcrun altool --validate-app` printed `VERIFY SUCCEEDED with no errors` (no upload). The archived `Info.plist` has `ITSAppUsesNonExemptEncryption` false.
+16. **Workflow settings.** `GET /v1/ciWorkflows/13315CBD-54EA-4612-9EC8-2FF66DF0D090` returned `branchStartCondition` with the one pattern `jk` (`isPrefix` false), `manualBranchStartCondition` `isAllMatch` true, one action `ARCHIVE` scheme `Pi` `INTERNAL_ONLY`, `containerFilePath` `apps/ios/Pi.xcworkspace`, `isEnabled` true, name `TestFlight`. It has no field for post-actions.
 
 ## Review bar
 
 The checks prove:
 
 - The Debug and Release signing settings and both entitlement files (`ios.mjs signing`).
-- That the newest successful run of the Xcode Cloud workflow `TestFlight` built a commit whose app code equals `HEAD`, and that its build is processed and cleared for internal testers, which also proves the export compliance setting was accepted (`testflight-status`). This also proves the icon, orientations, privacy manifest and compliance code were enough, because App Store Connect rejects the upload otherwise.
+- That the workflow named in `xcode-cloud.json` has the agreed start conditions, container and single internal-only Archive action, and that its newest successful run built a commit whose app code equals `HEAD`, and that its build is processed and cleared for internal testers, which also proves the export compliance setting was accepted (`testflight-status`). This also proves the icon, orientations, privacy manifest and compliance code were enough, because App Store Connect rejects the upload otherwise.
 - That pi-gui runs from the primary checkout's `release/mac-arm64/pi-gui.app` and was reopened after the swap, and that this app has the phone addon and was built from a commit whose desktop, packages, bridge, protocol and lifecycle files equal `HEAD` (`check-running-build.mjs`).
 - The docs list and the absence of key files and private key text in tracked files.
 - That the user's confirmation is in the task notes.
 
 They leave out, as accepted risks:
+
+- The workflow's TestFlight post-action and Xcode version: the API does not show them.
 
 - That the uploaded build really carries the production App Attest entitlement. Xcode Cloud archives Release, which uses `PiRelease.entitlements` (scenario 1), but no check reads the uploaded build. The user's pairing through the hosted relay exercises it.
 - That `ci_post_clone.sh` works on Xcode Cloud before the first cloud run. Scenario 2 fails until a cloud build succeeds, so a broken script shows there.

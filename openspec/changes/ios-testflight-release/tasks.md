@@ -46,6 +46,10 @@
 - [ ] 7.1 Update `release-docs.test.mjs` to the changed docs scenario. See it fail.
 - [ ] 7.2 Rewrite the `## TestFlight release` section of `apps/ios/README.md` as in Decision 8: remove the local upload text, add Xcode Cloud (workspace, `ci_post_clone.sh`, the workflow steps of Decision 10, GitHub access, build numbers), the `ITSAppUsesNonExemptEncryption` false setting and one line with the existing declaration id. Run the check until it passes. Commit and push.
 
+## 7a. Workflow by id (Decisions 5 and 10)
+
+- [ ] 7a.1 Add `apps/ios/xcode-cloud.json`. Change `findWorkflow` to read the id from it, and add `workflowProblems`, used by `testflight` and `testflight-status` as in Decision 5. Change the README's workflow steps to Decision 10 and say every push to jk goes to TestFlight. Change the docs test to the changed docs scenario. Run `node plugins/lifecycle/bin/check.mjs apps/ios/scripts/release-docs.test.mjs "the readme lists every signing item and the repository holds no key"` and `node apps/ios/scripts/ios.mjs testflight-status` (it may fail only for a missing successful run; report any workflow difference to the lead). Commit and push.
+
 ## 8. The user creates the workflow (Decision 10)
 
 - [ ] 8.1 Run `node apps/ios/scripts/ios.mjs generate` in this worktree, make sure the branch is pushed, and run `open apps/ios/Pi.xcworkspace`. Report to the lead with the steps of Decision 10 and the branch `pi/task-360-10-testfl-8f71eb`. Wait for the lead.

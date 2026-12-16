@@ -116,15 +116,15 @@ cargo run --release --locked -p pi-remote-core --example markdown_cost
 
 TestFlight builds come from Xcode Cloud, never from a local upload: Xcode Cloud owns the build numbers, and a local upload with its own number would block them. Three commands:
 
-- `pnpm ios:testflight` starts the Xcode Cloud workflow `TestFlight` on the pushed branch (the tree must be clean and `HEAD` pushed), waits for the cloud build, then waits until App Store Connect has processed the build and cleared it for internal testers.
-- `node apps/ios/scripts/ios.mjs testflight-status` reads App Store Connect (read only) and fails unless the newest successful `TestFlight` build is from the app's current code, processed and available to internal testers.
+- `pnpm ios:testflight` starts the Xcode Cloud workflow named by its id in `apps/ios/xcode-cloud.json` on the pushed branch (the tree must be clean and `HEAD` pushed), waits for the cloud build, then waits until App Store Connect has processed the build and cleared it for internal testers.
+- `node apps/ios/scripts/ios.mjs testflight-status` reads App Store Connect (read only) and fails unless the workflow has the agreed settings and the newest successful run is from the app's current code, processed and available to internal testers.
 - `node apps/ios/scripts/ios.mjs generate` builds the Rust core, its bindings and `Pi.xcodeproj` (the same step Xcode Cloud runs after the clone).
 
 What Xcode Cloud needs:
 
 - The committed `Pi.xcworkspace`, which points at the generated, git-ignored `Pi.xcodeproj`. Xcode Cloud needs a container file in the repository.
 - `ci_scripts/ci_post_clone.sh`: installs xcodegen, node and rustup when missing, then runs `ios.mjs generate`. It adds about 5 minutes to each cloud build.
-- The workflow `TestFlight`, made once in Xcode (Product > Xcode Cloud > Create Workflow, app `Pi`): start condition Manual Start on any branch, the newest released Xcode, action Archive - iOS, scheme `Pi`, Deployment Preparation "TestFlight (Internal Testing Only)", post-action TestFlight Internal Testing for the group "Internal".
+- The Xcode Cloud workflow, made once by the user in Xcode (Product > Xcode Cloud > Create Workflow, app `Pi`). Commands find it only by its id in `xcode-cloud.json` (`13315CBD-54EA-4612-9EC8-2FF66DF0D090`); its name does not matter. Settings: start condition Branch Changes on `jk` only, so every push to jk builds and goes to TestFlight (this works once the workspace and `ci_scripts` are on `jk`); start condition Manual Start on any branch, so task branches build with `pnpm ios:testflight`; one action, Archive - iOS, scheme `Pi`, Deployment Preparation "TestFlight (Internal Testing Only)"; post-action TestFlight Internal Testing for the group "Internal". `testflight` and `testflight-status` fail when the settings differ (the post-action is not readable through the API).
 - App Store Connect's access to the GitHub repository `jkirsteins/pi-gui`, granted when the workflow is made.
 
 | Item                                                                                                              | Where it lives                                                                            |
@@ -133,7 +133,7 @@ What Xcode Cloud needs:
 | API key `3VV9UBJX9L`, issuer `7c4a2934-306b-4167-b087-30af3e9dea1c` (override with `ASC_KEY_ID`, `ASC_ISSUER_ID`) | `~/.appstoreconnect/private_keys/AuthKey_3VV9UBJX9L.p8`, never in the repository          |
 | `Cloud Managed Apple Distribution` certificate                                                                    | Apple's cloud; Xcode Cloud signs with it; no local file                                   |
 | App Store provisioning profile "iOS Team Store Provisioning Profile: me.kirsteins.pi"                             | Managed by Xcode Cloud                                                                    |
-| Xcode Cloud workflow `TestFlight` and its access to GitHub `jkirsteins/pi-gui`                                    | App Store Connect                                                                         |
+| Xcode Cloud workflow (id in `xcode-cloud.json`) and its access to GitHub `jkirsteins/pi-gui`                      | App Store Connect                                                                         |
 | `Apple Development` certificate (Debug device builds, `record-app-attest`)                                        | The login keychain                                                                        |
 | App Attest environment                                                                                            | `Pi/Pi.entitlements` (Debug, development), `PiRelease.entitlements` (Release, production) |
 | Export compliance: `ITSAppUsesNonExemptEncryption` false, as in the user's other apps                             | `project.yml`                                                                             |

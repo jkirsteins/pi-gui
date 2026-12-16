@@ -612,7 +612,7 @@ function requireAscKey() {
 }
 
 // Calls the App Store Connect API with an ES256 token made from the key file. Prints no key material.
-async function ascRequest(method, apiPath, body) {
+async function ascRequest(method, apiPath, body, { allow404 = false } = {}) {
   requireAscKey();
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
@@ -639,6 +639,7 @@ async function ascRequest(method, apiPath, body) {
     },
     body: body ? JSON.stringify(body) : undefined,
   });
+  if (allow404 && response.status === 404) return null;
   const json = await response.json().catch(() => ({}));
   if (!response.ok) {
     const details = (json.errors ?? []).map((error) => error.detail).join("; ");
@@ -659,20 +660,52 @@ async function ascAll(apiPath) {
   return items;
 }
 
+// Reads the workflow whose id apps/ios/xcode-cloud.json names. Never looks it up by name.
 async function findWorkflow() {
-  const products = (await ascGet(`/v1/ciProducts?filter[app]=${ascAppId}&fields[ciProducts]=name`))
-    .data;
-  if (products?.length !== 1)
-    fail(
-      "No Xcode Cloud product for PadPi yet. Create the workflow in Xcode: see apps/ios/README.md.",
+  const { workflowId } = JSON.parse(fs.readFileSync(path.join(iosDir, "xcode-cloud.json"), "utf8"));
+  const apiPath = `/v1/ciWorkflows/${workflowId}?fields[ciWorkflows]=name,isEnabled,containerFilePath,branchStartCondition,manualBranchStartCondition,actions`;
+  const response = await ascRequest("GET", apiPath, undefined, { allow404: true });
+  if (response === null)
+    fail(`Xcode Cloud workflow ${workflowId} from apps/ios/xcode-cloud.json was not found.`);
+  return { workflow: workflowId, attributes: response.data.attributes };
+}
+
+// One text per difference from the agreed workflow setup; empty when it matches.
+export function workflowProblems(attributes) {
+  const problems = [];
+  if (attributes.isEnabled !== true) problems.push("The workflow is not enabled.");
+  if (attributes.containerFilePath !== "apps/ios/Pi.xcworkspace")
+    problems.push(
+      `The workflow's container is ${attributes.containerFilePath}, not apps/ios/Pi.xcworkspace.`,
     );
-  const product = products[0].id;
-  const workflows = (
-    await ascGet(`/v1/ciProducts/${product}/workflows?fields[ciWorkflows]=name,isEnabled`)
-  ).data;
-  const workflow = (workflows ?? []).find((item) => item.attributes.name === "TestFlight");
-  if (!workflow?.attributes.isEnabled) fail("No enabled Xcode Cloud workflow named TestFlight.");
-  return { product, workflow: workflow.id };
+  const branch = attributes.branchStartCondition?.source;
+  if (
+    branch?.isAllMatch !== false ||
+    JSON.stringify(branch?.patterns) !== JSON.stringify([{ pattern: "jk", isPrefix: false }])
+  )
+    problems.push("The workflow does not start on every push to jk (and only jk).");
+  if (attributes.manualBranchStartCondition?.source?.isAllMatch !== true)
+    problems.push("The workflow cannot be started by hand on any branch.");
+  const actions = attributes.actions ?? [];
+  const [action] = actions;
+  if (
+    actions.length !== 1 ||
+    action.actionType !== "ARCHIVE" ||
+    action.scheme !== "Pi" ||
+    action.platform !== "IOS" ||
+    action.buildDistributionAudience !== "INTERNAL_ONLY"
+  )
+    problems.push(
+      "The workflow must have exactly one action: an iOS archive of scheme Pi for internal testing only.",
+    );
+  return problems;
+}
+
+async function checkedWorkflow() {
+  const found = await findWorkflow();
+  const problems = workflowProblems(found.attributes);
+  if (problems.length > 0) fail(problems.join("\n"));
+  return found.workflow;
 }
 
 const buildDetailPath = (id) =>
@@ -703,13 +736,13 @@ async function testflight() {
   const head = gitOut(["rev-parse", "HEAD"]);
   if (head !== gitOut(["rev-parse", `origin/${branch}`]))
     fail(`Push ${branch} first: Xcode Cloud builds what GitHub has.`);
-  const { product, workflow } = await findWorkflow();
+  const workflow = await checkedWorkflow();
   const repository = (
     await ascGet(
-      `/v1/ciProducts/${product}/primaryRepositories?fields[scmRepositories]=ownerName,repositoryName`,
+      `/v1/ciWorkflows/${workflow}/repository?fields[scmRepositories]=ownerName,repositoryName`,
     )
-  ).data?.[0];
-  if (!repository) fail("The Xcode Cloud product has no repository.");
+  ).data;
+  if (!repository) fail("The Xcode Cloud workflow has no repository.");
   const references = await ascAll(
     `/v1/scmRepositories/${repository.id}/gitReferences?fields[scmGitReferences]=name,kind,isDeleted&limit=200`,
   );
@@ -786,13 +819,13 @@ async function testflight() {
 
 // Fails unless the newest successful Xcode Cloud build of the app is processed, available to internal testers and from the app's current code.
 async function testflightStatus() {
-  const { workflow } = await findWorkflow();
+  const workflow = await checkedWorkflow();
   const run = (
     await ascGet(
       `/v1/ciWorkflows/${workflow}/buildRuns?sort=-number&limit=20&fields[ciBuildRuns]=number,completionStatus,sourceCommit`,
     )
   ).data.find((item) => item.attributes.completionStatus === "SUCCEEDED");
-  if (!run) fail("No successful Xcode Cloud build of workflow TestFlight yet.");
+  if (!run) fail(`No successful run of Xcode Cloud workflow ${workflow} yet.`);
   const commit = run.attributes.sourceCommit?.commitSha ?? "";
   if (spawnSync("git", ["cat-file", "-e", `${commit}^{commit}`], { cwd: repoRoot }).status !== 0)
     fail(`Run git fetch: commit ${commit} is not here.`);
@@ -807,7 +840,7 @@ async function testflightStatus() {
       .status !== 0
   )
     fail(
-      `The newest TestFlight build is from ${commit}, and the app changed since in: ${gitOut([
+      `The newest successful run built ${commit}, and the app changed since in: ${gitOut([
         "diff",
         "--name-only",
         commit,
