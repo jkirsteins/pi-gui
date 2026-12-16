@@ -4,7 +4,7 @@ title: Answer every pi-gui card from the phone
 status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:36Z'
-updated_date: '2026-12-16T13:15:50Z'
+updated_date: '2026-12-16T13:34:57Z'
 labels:
   - remote
   - ios
@@ -44,4 +44,6 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 OpenSpec change: phone-cards
 
 User decision (from TASK-417): the phone follows the inline question model. Question content shows in the phone transcript (open while waiting, folded to its outcome after, with the subtask label in workflow threads), and the phone card holds only the answer controls. Builds on TASK-417's question records, so it merges after TASK-417.
+
+Split decided by the user on 2026-12-16: this task keeps the desktop and protocol half of the `phone-cards` design (scenarios 1 to 7, about 2100 lines), including the first-answer-wins race fix and the end-to-end run with a Rust test phone. The phone core, demo and iOS half (scenarios 8 to 12) moved to TASK-360.26, which waits on this task. TASK-360.10 waits on TASK-360.26.
 <!-- SECTION:NOTES:END -->
