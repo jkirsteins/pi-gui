@@ -175,7 +175,9 @@ test("a design approval card keeps Confirm, Send, Cancel and the message box on 
   try {
     const window = await harness.firstWindow();
     await createNamedThread(window, "Asking thread");
-    await window.evaluate(() => globalThis.localStorage.setItem("pi-gui:approval-spec-layout", "folded"));
+    await window.evaluate(() =>
+      globalThis.localStorage.setItem("pi-gui:approval-spec-layout", "folded"),
+    );
     await setWindowSize(harness, window);
     const sessionRef = await selectedSessionRef(window);
     const composer = window.getByTestId("composer");
@@ -187,7 +189,10 @@ test("a design approval card keeps Confirm, Send, Cancel and the message box on 
     const body = card.getByTestId("question-card-body");
     const expectControlsOnScreen = async () => {
       await expectInsideWindow(window, card.getByRole("tablist"));
-      await expectInsideWindow(window, card.getByRole("checkbox", { name: "Confirm", exact: true }));
+      await expectInsideWindow(
+        window,
+        card.getByRole("checkbox", { name: "Confirm", exact: true }),
+      );
       await expectInsideWindow(window, window.getByTestId("composer"));
       await expectInsideWindow(window, window.getByTestId("send"));
       await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));

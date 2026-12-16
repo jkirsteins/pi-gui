@@ -261,7 +261,9 @@ test("a card that takes a note gets the text, and its files go as the user's mes
     ["respond", { requestId: "r", value: "A", note: "why" }],
   ]);
   expect(running.calls.find((call) => call.kind === "queue")?.messages?.[0]?.mode).toBe("steer");
-  expect(running.host.conversationState.composerAttachmentsBySession.get("ws:sess")).toBeUndefined();
+  expect(
+    running.host.conversationState.composerAttachmentsBySession.get("ws:sess"),
+  ).toBeUndefined();
 
   const idle = prepare("idle");
   await createConversationOwner(idle.host as never).answerQuestionCard(

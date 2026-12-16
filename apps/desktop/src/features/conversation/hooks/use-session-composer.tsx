@@ -45,6 +45,7 @@ import { formatAnnotatedPrompt } from "../annotations/annotation-prompt";
 import type { TranscriptAnnotations } from "../annotations/use-transcript-annotations";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import type { ThreadCard } from "../../../../contracts/workflow-cards";
+import type { OpenQuestion } from "../../extensions/use-open-question";
 import type { CardAnswer } from "../../extensions/question-card";
 
 interface UseSessionComposerParams {
@@ -74,11 +75,7 @@ interface UseSessionComposerParams {
   readonly onNewThreadComposerError: (message: string) => void;
   readonly annotations: TranscriptAnnotations;
   /** The open question card the message box answers, with its ticked option. */
-  readonly openQuestion?: {
-    readonly card: ThreadCard;
-    readonly key: string;
-    readonly ticked?: string;
-  };
+  readonly openQuestion?: OpenQuestion;
   /** Answers a card; resolves true when the card closed. */
   readonly answerCard: (card: ThreadCard, answer: CardAnswer) => Promise<boolean>;
 }
@@ -236,13 +233,15 @@ export function useSessionComposer(params: UseSessionComposerParams) {
         ...(ticked !== undefined ? { option: ticked } : {}),
         ...(text ? { text } : {}),
         ...(composerAttachments.length > 0 ? { withAttachments: true as const } : {}),
-      }).then((closed) => {
-        if (closed) {
-          if (composerDraftRef.current === sent) setComposerDraft("");
-        } else {
-          taken?.undo();
-        }
-      });
+      })
+        .then((closed) => {
+          if (closed) {
+            if (composerDraftRef.current === sent) setComposerDraft("");
+          } else {
+            taken?.undo();
+          }
+        })
+        .catch(logUnexpectedActionError);
       return;
     }
     if (selectedSession.status === "running" && !hasComposerInput) {

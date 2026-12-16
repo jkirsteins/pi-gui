@@ -126,9 +126,8 @@ export function useAppActions(params: UseAppActionsParams) {
           if (outcome.kind !== "succeeded") return false;
           focusComposer();
           const open =
-            outcome.state.sessionExtensionUiBySession[
-              `${ownerWorkspaceId}:${ownerSessionId}`
-            ]?.pendingDialogs ?? [];
+            outcome.state.sessionExtensionUiBySession[`${ownerWorkspaceId}:${ownerSessionId}`]
+              ?.pendingDialogs ?? [];
           return !open.some((dialog) => dialog.requestId === card.dialog.requestId);
         })
         .catch((error) => {

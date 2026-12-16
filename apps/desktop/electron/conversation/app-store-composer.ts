@@ -945,10 +945,12 @@ async function answerQuestionCard(
         : { requestId, confirmed: true };
 
   const attachments = attachmentsFrom
-    ? [...(store.conversationState.composerAttachmentsBySession.get(sessionKey(attachmentsFrom)) ?? [])]
+    ? [
+        ...(store.conversationState.composerAttachmentsBySession.get(sessionKey(attachmentsFrom)) ??
+          []),
+      ]
     : [];
-  const note =
-    pick && dialog.kind === "select" && dialog.takesNote === true ? text : undefined;
+  const note = pick && dialog.kind === "select" && dialog.takesNote === true ? text : undefined;
   const messageText = note ? "" : (text ?? "");
   const hasMessage = messageText !== "" || attachments.length > 0;
   const deliver = (closesQuestions: boolean) =>

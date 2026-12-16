@@ -416,7 +416,9 @@ test("the card and the message box share one border, one text field and one send
       return [style.borderTopWidth, style.borderLeftWidth, style.borderRightWidth];
     });
     expect(cardBorders).toEqual(["0px", "0px", "0px"]);
-    const surfaceBorder = await surface.evaluate((element) => getComputedStyle(element).borderTopWidth);
+    const surfaceBorder = await surface.evaluate(
+      (element) => getComputedStyle(element).borderTopWidth,
+    );
     expect(surfaceBorder).not.toBe("0px");
     await expect(window.locator("footer.composer textarea")).toHaveCount(1);
   } finally {
@@ -432,8 +434,12 @@ test("without a card the message box sends as before", async () => {
     await sendComposer(window, "start ask two");
     await answerCard(window, "Postgres");
     await expect(card(window)).toHaveCount(0);
-    await expect(window.getByTestId("composer-surface").locator("[data-question-card]")).toHaveCount(0);
-    await expect(window.getByTestId("composer-surface")).not.toHaveClass(/composer__surface--question/);
+    await expect(
+      window.getByTestId("composer-surface").locator("[data-question-card]"),
+    ).toHaveCount(0);
+    await expect(window.getByTestId("composer-surface")).not.toHaveClass(
+      /composer__surface--question/,
+    );
     await expect(sendButton(window)).toHaveAttribute("aria-label", "Send message");
     await expect(sendButton(window)).toBeDisabled();
     const composer = window.getByTestId("composer");
