@@ -128,6 +128,8 @@ TASK-423.2 can reuse `applyLeadModel` or the same pattern (read flags, set the m
 
 A worker whose model cannot be set is blocked, because a worker on the wrong model breaks the cost rule. A lead is the user's own thread. Blocking it would leave the user with a thread that does nothing until they sign in. So the lead keeps the thread's model, leads, and the message tells the user how to get the table model. The lead table entry has no `fallback`, so no fallback model is tried.
 
+"Not available" means only that `ctx.modelRegistry.find` returns nothing or `pi.setModel` returns `false`. A signed-out Claude Code is not detected: pi still sets the bridge model, so the lead runs on it, as workers do. Signing in to Claude Code is up to the user (decided by the user in review round 1).
+
 ### 6. Tests
 
 New file `plugins/lifecycle/test/lifecycle-lead-model.test.ts`. Build its own fixture like `lifecycle-model-fallback.test.ts`: a git repo with `openspec/config.yaml` committed, a task worktree from `git worktree add`, a fake `pi` and a fake `ctx`. The fake `pi`:
