@@ -2,7 +2,7 @@ use crux_core::capability::Operation;
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 
-pub use crate::effect::*;
+pub use crate::effect::{Effect, EffectFfi};
 
 /// A WebSocket request the shell performs.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

@@ -14,7 +14,7 @@ const packageDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
   "tools",
-  "swift-format",
+  "pi-ios-tools",
 );
 
 export function toolsDir() {
@@ -75,52 +75,57 @@ async function ensureSwiftlint(tools) {
   return binary;
 }
 
-function ensureSwiftFormat(tools) {
+export function ensureSwiftFormat(tools) {
+  const manifest = fs.readFileSync(path.join(packageDir, "Package.swift"));
   const resolved = fs.readFileSync(path.join(packageDir, "Package.resolved"));
-  const dir = path.join(
-    tools,
-    `swift-format-${swiftFormatVersion}-${sha256(resolved).slice(0, 12)}`,
-  );
+  const key = crypto
+    .createHash("sha256")
+    .update(manifest)
+    .update(Buffer.from([0]))
+    .update(resolved)
+    .digest("hex")
+    .slice(0, 12);
+  const dir = path.join(tools, `swift-format-${swiftFormatVersion}-${key}`);
   const binary = path.join(dir, "swift-format");
   const isGood = () => versionOf(binary, ["--version"]) === swiftFormatVersion;
   if (isGood()) return binary;
   process.stderr.write(
     `Building the pinned swift-format ${swiftFormatVersion} once. This takes about 4 minutes.\n`,
   );
-  // SwiftPM cannot resolve the package inside a worktree, so build from a copy next to the build products.
-  const source = path.join(tools, `swift-format-${swiftFormatVersion}-source`);
-  fs.rmSync(source, { recursive: true, force: true });
-  fs.cpSync(packageDir, source, {
-    recursive: true,
-    filter: (file) => !file.includes(`${path.sep}.build`),
-  });
-  const scratch = path.join(tools, `swift-format-${swiftFormatVersion}-build`);
-  const build = spawnSync(
-    "swift",
-    [
-      "build",
-      "-c",
-      "release",
-      "--product",
-      "swift-format",
-      "--package-path",
-      source,
-      "--scratch-path",
-      scratch,
-      "--force-resolved-versions",
-    ],
-    { stdio: ["ignore", process.stderr, process.stderr] },
-  );
-  if (build.status !== 0) throw new Error("Building swift-format failed.");
-  const temp = fs.mkdtempSync(path.join(tools, "tmp-swift-format-"));
+  fs.mkdirSync(tools, { recursive: true });
+  const work = fs.mkdtempSync(path.join(tools, "tmp-swift-format-"));
   try {
-    fs.copyFileSync(path.join(scratch, "release", "swift-format"), path.join(temp, "swift-format"));
-    if (versionOf(path.join(temp, "swift-format"), ["--version"]) !== swiftFormatVersion) {
+    const source = path.join(work, "pi-ios-tools");
+    fs.mkdirSync(source);
+    fs.writeFileSync(path.join(source, "Package.swift"), manifest);
+    fs.writeFileSync(path.join(source, "Package.resolved"), resolved);
+    const scratch = path.join(work, "build");
+    const build = spawnSync(
+      "swift",
+      [
+        "build",
+        "-c",
+        "release",
+        "--product",
+        "swift-format",
+        "--package-path",
+        source,
+        "--scratch-path",
+        scratch,
+        "--force-resolved-versions",
+      ],
+      { stdio: ["ignore", process.stderr, process.stderr] },
+    );
+    if (build.status !== 0) throw new Error("Building swift-format failed.");
+    const out = path.join(work, "out");
+    fs.mkdirSync(out);
+    fs.copyFileSync(path.join(scratch, "release", "swift-format"), path.join(out, "swift-format"));
+    if (versionOf(path.join(out, "swift-format"), ["--version"]) !== swiftFormatVersion) {
       throw new Error(`The built swift-format does not print ${swiftFormatVersion}`);
     }
-    publish(temp, dir, isGood);
+    publish(out, dir, isGood);
   } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
+    fs.rmSync(work, { recursive: true, force: true });
   }
   return binary;
 }

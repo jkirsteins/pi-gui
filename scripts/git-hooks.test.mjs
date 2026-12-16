@@ -69,9 +69,8 @@ function makeRepo({ withHookScripts = true } = {}) {
       "apps/ios/scripts/swift-tools.mjs",
       "apps/ios/.swiftlint.yml",
       "apps/ios/.swift-format",
-      "apps/ios/tools/swift-format/Package.swift",
-      "apps/ios/tools/swift-format/Package.resolved",
-      "apps/ios/tools/swift-format/Sources",
+      "apps/ios/tools/pi-ios-tools/Package.swift",
+      "apps/ios/tools/pi-ios-tools/Package.resolved",
       "rust-toolchain.toml",
     ]) {
       copy(root, file);
@@ -343,7 +342,8 @@ test("pre-push runs only the checks for the languages the pushed commits touch",
     copy(root, "scripts/git-hooks.mjs");
     copy(root, "scripts/install-git-hooks.mjs");
     copy(root, "apps/ios/scripts/swift-tools.mjs");
-    copy(root, "apps/ios/tools/swift-format/Package.resolved");
+    copy(root, "apps/ios/tools/pi-ios-tools/Package.swift");
+    copy(root, "apps/ios/tools/pi-ios-tools/Package.resolved");
     write(root, "scripts/check-rust.mjs", stub("rust"));
     write(root, "apps/ios/scripts/ios.mjs", stub("ios"));
     git(root, ["add", "-A"]);

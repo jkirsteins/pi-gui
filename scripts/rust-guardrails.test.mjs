@@ -55,7 +55,29 @@ test("the Rust toolchain is pinned to the workspace rust-version", () => {
 });
 
 test("every workspace crate inherits the shared lints", () => {
-  assert.ok(clippyFlags.includes("--all-features"));
+  const probeDir = mkdtempSync(path.join(tmpdir(), "rust-all-features-"));
+  try {
+    copyFileSync(
+      path.join(repoRoot, "rust-toolchain.toml"),
+      path.join(probeDir, "rust-toolchain.toml"),
+    );
+    writeFileSync(
+      path.join(probeDir, "Cargo.toml"),
+      '[package]\nname = "probe"\nversion = "0.1.0"\nedition = "2024"\n\n[features]\nextra = []\n',
+    );
+    mkdirSync(path.join(probeDir, "src"));
+    writeFileSync(
+      path.join(probeDir, "src", "lib.rs"),
+      '//! Probe crate.\n\n/// Returns one.\n#[cfg(feature = "extra")]\n#[must_use]\npub fn extra() -> u8 {\n    return 1;\n}\n',
+    );
+    const lock = run("cargo", ["generate-lockfile"], probeDir);
+    assert.equal(lock.status, 0, lock.stderr);
+    const checked = run("node", [path.join(repoRoot, "scripts", "check-rust.mjs")], probeDir);
+    assert.notEqual(checked.status, 0, "check:rust must lint feature-gated code");
+    assert.match(`${checked.stdout}${checked.stderr}`, /needless_return/);
+  } finally {
+    rmSync(probeDir, { recursive: true, force: true });
+  }
   const meta = run("cargo", ["metadata", "--no-deps", "--format-version", "1", "--locked"]);
   assert.equal(meta.status, 0, meta.stderr);
   const packages = JSON.parse(meta.stdout).packages;
@@ -72,6 +94,31 @@ test("every workspace crate inherits the shared lints", () => {
   const clippyLints = section("workspace.lints.clippy");
   assert.match(clippyLints, /^pedantic\s*=\s*\{\s*level\s*=\s*"deny",\s*priority\s*=\s*-1\s*\}/m);
   assert.match(clippyLints, /^allow_attributes_without_reason\s*=\s*"deny"/m);
+
+  const folders = packages.map((pkg) => path.relative(repoRoot, path.dirname(pkg.manifest_path)));
+  const tracked = run("git", ["ls-files", "-z", "--", ...folders])
+    .stdout.split("\0")
+    .filter((file) => file.endsWith(".rs"));
+  const effectFile = "crates/pi-remote-core/src/effect.rs";
+  const optedOut = tracked.filter((file) => {
+    if (file.startsWith("spikes/") || file === effectFile) return false;
+    const text = readFileSync(path.join(repoRoot, file), "utf8");
+    return [...text.matchAll(/#!?\[\s*(allow|expect)\s*\(([^)]*)\)/g)].some((match) =>
+      match[2].split(",").some((lint) => lint.trim() === "missing_docs"),
+    );
+  });
+  assert.deepEqual(optedOut, []);
+  const effectText = readFileSync(path.join(repoRoot, effectFile), "utf8");
+  assert.deepEqual(
+    (effectText.match(/^\s*pub\b.*$/gm) ?? []).map((line) => line.trim()),
+    ["pub enum Effect {"],
+  );
+  const reexports = tracked
+    .filter((file) => file.startsWith("crates/pi-remote-core/src/"))
+    .flatMap((file) => readFileSync(path.join(repoRoot, file), "utf8").split("\n"))
+    .map((line) => line.trim())
+    .filter((line) => /\bpub\s+use\s+(crate::)?effect::/.test(line));
+  assert.deepEqual(reexports, ["pub use crate::effect::{Effect, EffectFfi};"]);
 });
 
 test("the workspace lints reject planted violations", () => {

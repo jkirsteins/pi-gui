@@ -36,7 +36,7 @@ SwiftLint 0.65.1 runs in strict mode with `apps/ios/.swiftlint.yml`. The release
 
 ### swift-format
 
-swift-format 604.0.0 checks the layout with `apps/ios/.swift-format` (4 spaces, line length 120, every other key written out). It has no release binary, so it is built once from the package in `apps/ios/tools/swift-format` (its `Package.resolved` pins every dependency by commit). The first build takes about 4 minutes.
+swift-format 604.0.0 checks the layout with `apps/ios/.swift-format` (4 spaces, line length 120, every other key written out). It has no release binary, so it is built once from the package in `apps/ios/tools/pi-ios-tools` (its `Package.resolved` pins every dependency by commit). The first build takes about 4 minutes.
 
 ### The tools cache
 

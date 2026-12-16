@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { ensureSwiftTools, swiftFormatVersion, swiftlintVersion } from "./swift-tools.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -75,8 +75,8 @@ test("check:ios fails on a planted SwiftLint finding and on a planted swift-form
       spawnSync("node", [iosScript, "lint", temp], { cwd: repoRoot, env, encoding: "utf8" });
     const probes = {
       "LintProbe.swift": [
-        "import Foundation\n\nfunc lintProbe() -> Data {\n    try! JSONSerialization.data(withJSONObject: [String]())\n}\n",
-        "force_try",
+        "func lintProbe() -> Int {\n    //comment\n    1\n}\n",
+        "comment_spacing",
       ],
       "FormatProbe.swift": ["func formatProbe() -> Int {\n  1\n}\n", "Indentation"],
     };
@@ -176,4 +176,84 @@ test("the iOS README lists every guardrail and the pinned versions", () => {
   ];
   for (const text of required)
     assert.ok(section.includes(text), `the Guardrails section lacks ${text}`);
+});
+
+const fakeSwift = `#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --package-path) pkg=$2; shift ;;
+    --scratch-path) scratch=$2; shift ;;
+  esac
+  shift
+done
+touch "$FAKE_SWIFT_BARRIER/$$"
+i=0
+while [ "$(ls "$FAKE_SWIFT_BARRIER" | wc -l | tr -d ' ')" -lt 2 ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+sum=$(shasum -a 256 "$pkg/Package.resolved" | cut -d ' ' -f 1)
+mkdir -p "$scratch/release"
+printf '#!/bin/sh\\necho 604.0.0\\n# resolved %s\\n' "$sum" > "$scratch/release/swift-format"
+chmod +x "$scratch/release/swift-format"
+`;
+
+test("first-time swift-format builds with different pins each get their own pin", async () => {
+  const temp = tempDir();
+  try {
+    const tools = path.join(temp, "tools");
+    const barrier = path.join(temp, "barrier");
+    const bin = path.join(temp, "bin");
+    for (const dir of [tools, barrier, bin]) fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(bin, "swift"), fakeSwift, { mode: 0o755 });
+    const realResolved = fs.readFileSync(
+      path.join(iosDir, "tools", "pi-ios-tools", "Package.resolved"),
+      "utf8",
+    );
+    const runs = ["a", "b"].map((name) => {
+      const resolved = name === "b" ? `${realResolved}\n` : realResolved;
+      const scripts = path.join(temp, name, "apps", "ios", "scripts");
+      const pkg = path.join(temp, name, "apps", "ios", "tools", "pi-ios-tools");
+      fs.mkdirSync(scripts, { recursive: true });
+      fs.mkdirSync(pkg, { recursive: true });
+      const module = path.join(scripts, "swift-tools.mjs");
+      fs.copyFileSync(path.join(iosDir, "scripts", "swift-tools.mjs"), module);
+      fs.copyFileSync(
+        path.join(iosDir, "tools", "pi-ios-tools", "Package.swift"),
+        path.join(pkg, "Package.swift"),
+      );
+      fs.writeFileSync(path.join(pkg, "Package.resolved"), resolved);
+      const sum = crypto.createHash("sha256").update(resolved).digest("hex");
+      const child = spawn(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          "const m = await import(process.argv[1]); process.stdout.write(m.ensureSwiftFormat(process.env.PI_GUI_TOOLS_DIR));",
+          pathToFileURL(module).href,
+        ],
+        {
+          env: {
+            ...env,
+            PATH: `${bin}${path.delimiter}${env.PATH}`,
+            PI_GUI_TOOLS_DIR: tools,
+            FAKE_SWIFT_BARRIER: barrier,
+          },
+        },
+      );
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (chunk) => (stdout += chunk));
+      child.stderr.on("data", (chunk) => (stderr += chunk));
+      return new Promise((resolve) =>
+        child.on("close", (code) => resolve({ code, stdout, stderr, sum })),
+      );
+    });
+    const [a, b] = await Promise.all(runs);
+    assert.equal(a.code, 0, a.stderr);
+    assert.equal(b.code, 0, b.stderr);
+    assert.notEqual(a.stdout, b.stdout);
+    for (const result of [a, b]) {
+      assert.ok(fs.readFileSync(result.stdout, "utf8").includes(result.sum), result.stdout);
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 });
