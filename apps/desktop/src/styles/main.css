@@ -854,6 +854,10 @@
   border-color: color-mix(in srgb, var(--status-warning) 45%, var(--line));
 }
 
+.composer .composer__surface--question textarea {
+  max-height: 120px;
+}
+
 .composer__surface--question:focus-within {
   border-color: var(--focus-ring-border);
 }
@@ -3142,7 +3146,7 @@
 }
 
 .composer__surface--question > .question-card {
-  max-height: max(160px, calc(100vh - 420px));
+  max-height: max(160px, calc(100vh - 320px));
   padding: 0 0 12px;
   margin-bottom: 10px;
   border: 0;

@@ -205,7 +205,9 @@ export function ComposerPanel({
     .join(" ");
   const hasComposerInput =
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
-  const hasSendInput = questionAnswer ? questionAnswer.ticked || hasComposerInput : hasComposerInput;
+  const hasSendInput = questionAnswer
+    ? questionAnswer.ticked || hasComposerInput
+    : hasComposerInput;
   const primaryActionIsStop = selectedSession.status === "running" && !hasSendInput;
 
   const sendKey = composerSendKey(workspaceId, selectedSession.id);
@@ -343,18 +345,27 @@ export function ComposerPanel({
                   <ActionPendingIndicator statuses={sendStopStatuses} />
                   <button
                     aria-label={primaryActionIsStop ? "Stop run" : "Send message"}
-                    aria-busy={(primaryActionIsStop ? stopPending : sendPending || cardPending) || undefined}
+                    aria-busy={
+                      (primaryActionIsStop
+                        ? stopPending
+                        : questionAnswer
+                          ? cardPending
+                          : sendPending) || undefined
+                    }
                     title={mcp?.sendBlocked && !primaryActionIsStop ? blockedTooltip : undefined}
                     className="button button--primary button--cta-icon"
                     data-testid="send"
                     type="button"
                     disabled={
                       cardPending ||
-                      (primaryActionIsStop ? stopPending : sendPending) ||
-                      (!primaryActionIsStop &&
-                        (!hasSendInput ||
-                          (!questionAnswer &&
-                            (modelOnboarding.requiresModelSelection || mcp?.sendBlocked))))
+                      (primaryActionIsStop
+                        ? stopPending
+                        : questionAnswer
+                          ? !hasSendInput
+                          : sendPending ||
+                            !hasSendInput ||
+                            modelOnboarding.requiresModelSelection ||
+                            mcp?.sendBlocked)
                     }
                     onClick={(event) => {
                       // The second click of a double click on Send can land on the Stop button.

@@ -96,8 +96,8 @@ test("a very long confirmation keeps its buttons and the message box on screen",
   try {
     const card = window.locator("[data-question-card]");
     await expectInsideWindow(window, card.getByRole("checkbox", { name: "Confirm", exact: true }));
-    await expectInsideWindow(window, card.getByTestId("question-card-text"));
-    await expectInsideWindow(window, card.getByTestId("question-card-send"));
+    await expectInsideWindow(window, window.getByTestId("composer"));
+    await expectInsideWindow(window, window.getByTestId("send"));
     await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
     await expectInsideWindow(window, window.getByTestId("composer"));
 
@@ -188,8 +188,8 @@ test("a design approval card keeps Confirm, Send, Cancel and the message box on 
     const expectControlsOnScreen = async () => {
       await expectInsideWindow(window, card.getByRole("tablist"));
       await expectInsideWindow(window, card.getByRole("checkbox", { name: "Confirm", exact: true }));
-      await expectInsideWindow(window, card.getByTestId("question-card-text"));
-      await expectInsideWindow(window, card.getByTestId("question-card-send"));
+      await expectInsideWindow(window, window.getByTestId("composer"));
+      await expectInsideWindow(window, window.getByTestId("send"));
       await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
     };
 
@@ -232,8 +232,8 @@ test("a choice with many options keeps Dismiss and the message box on screen", a
     const last = card.getByRole("checkbox", { name: "Option 80", exact: true });
     await last.scrollIntoViewIfNeeded();
     await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
-    await expectInsideWindow(window, card.getByTestId("question-card-text"));
-    await expectInsideWindow(window, card.getByTestId("question-card-send"));
+    await expectInsideWindow(window, window.getByTestId("composer"));
+    await expectInsideWindow(window, window.getByTestId("send"));
     await expectInsideWindow(window, last);
     await answerCard(window, "Option 80", undefined, card);
     await expect(card).toHaveCount(0);
@@ -254,10 +254,10 @@ test("a long choice with a long note keeps its controls and the message box on s
   });
   try {
     const card = window.locator("[data-question-card]");
-    const note = card.getByTestId("question-card-text");
+    const note = window.getByTestId("composer");
     await note.fill(Array.from({ length: 10 }, (_, i) => `Note ${i + 1}`).join("\n"));
     await expectInsideWindow(window, note);
-    await expectInsideWindow(window, card.getByTestId("question-card-send"));
+    await expectInsideWindow(window, window.getByTestId("send"));
     await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
     await expectInsideWindow(window, window.getByTestId("composer"));
   } finally {

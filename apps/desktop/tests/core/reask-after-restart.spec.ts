@@ -196,10 +196,9 @@ test("a choice open when the app is killed is asked again after launch", async (
     await sendComposer(window, "start pick");
     await expect(window.getByRole("region", { name: "Which database?" })).toBeVisible();
     await expect.poll(openMarks).toBe(1);
-    // A tick and typed text that were not sent are not kept.
+    // A tick that was not sent is not kept.
     const cut = window.getByRole("region", { name: "Which database?" });
     await cut.getByRole("checkbox", { name: "SQLite", exact: true }).click();
-    await cut.getByTestId("question-card-text").fill("half done");
     noted = (await requests()).length;
     await killApp(first);
   } catch (error) {
@@ -235,7 +234,6 @@ test("a choice open when the app is killed is asked again after launch", async (
     const clicked = (await requests()).length;
     const reasked = window.getByRole("region", { name: "Which database?" });
     await expect(reasked.getByRole("checkbox", { checked: true })).toHaveCount(0);
-    await expect(reasked.getByTestId("question-card-text")).toHaveValue("");
     await answerCard(window, "Postgres", undefined, reasked);
     await expect.poll(async () => (await requests()).length).toBeGreaterThan(clicked);
     expect((await requests())[clicked]).toEqual({ role: "toolResult", text: "picked Postgres" });
