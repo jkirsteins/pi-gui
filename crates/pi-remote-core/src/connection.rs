@@ -1,12 +1,14 @@
 use crate::app::{Cmd, Model};
-use crate::credentials::Credentials;
+use crate::credentials::{Credentials, RelayKey};
 use crate::effects::*;
 use crate::view::{ConnectionView, VersionView};
 use crux_core::{Command, render::render};
+use data_encoding::BASE64URL_NOPAD;
 use pi_remote_protocol::{
     Initiator, InitiatorError, Message, PairingSecret, PublicKey, SUPPORTED_VERSIONS,
     StaticKeypair, initiate_with_name,
 };
+use sha2::{Digest, Sha256};
 
 pub const NOT_CONFIRMED: &str = "Not confirmed: the connection was lost.";
 const HEARTBEAT_MS: u32 = 5000;
@@ -19,15 +21,23 @@ pub enum CloseRule {
     Replaced,
     /// Another phone holds the room: show it and keep the normal backoff.
     OtherPhone,
+    /// The relay will not take this phone: end the pairing, with no retry.
+    Refused,
 }
 
 pub const RELAY_CLOSE_RULES: &[(u16, &str, CloseRule)] = &[
     (4409, "replaced", CloseRule::Replaced),
     (4403, "another phone connected", CloseRule::OtherPhone),
+    (4445, "bypass refused", CloseRule::Refused),
+    (4446, "not admitted", CloseRule::Refused),
+    (4447, "not paired", CloseRule::Refused),
 ];
 
 struct Target {
     url: String,
+    room_id: String,
+    phone_id: String,
+    relay_key: Option<RelayKey>,
     keypair: StaticKeypair,
     desktop: PublicKey,
     secret: Option<PairingSecret>,
@@ -39,6 +49,20 @@ pub(crate) struct PendingPairing {
     pub key: Option<[u8; 32]>,
     pub phone_id: String,
     pub name: Option<String>,
+    /// The key the relay accepted for this pairing.
+    pub relay_key: Option<RelayKey>,
+}
+
+fn challenge(text: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    if value["type"] != "challenge" {
+        return None;
+    }
+    value["nonce"].as_str().map(str::to_owned)
+}
+
+fn client_data_hash(room_id: &str, phone_id: &str, nonce: &str) -> Vec<u8> {
+    Sha256::digest(format!("pi-relay-phone-v1\n{room_id}\n{phone_id}\n{nonce}")).to_vec()
 }
 
 fn presence(text: &str) -> Option<bool> {
@@ -58,6 +82,9 @@ impl Model {
         if let Some(creds) = &self.creds {
             return Some(Target {
                 url: creds.url(),
+                room_id: creds.room_id.clone(),
+                phone_id: creds.phone_id.clone(),
+                relay_key: creds.relay_key.clone(),
                 keypair: creds.keypair(),
                 desktop: creds.desktop_key,
                 secret: None,
@@ -72,6 +99,9 @@ impl Model {
                 &pending.payload.room_id,
                 &pending.phone_id,
             ),
+            room_id: pending.payload.room_id.clone(),
+            phone_id: pending.phone_id.clone(),
+            relay_key: pending.relay_key.clone(),
             keypair: StaticKeypair::from_private(key),
             desktop: pending.payload.desktop_key,
             secret: Some(pending.payload.secret),
@@ -89,6 +119,7 @@ impl Model {
         self.live = true;
         self.waiting = false;
         self.hb_pings = 0;
+        self.sent_key = None;
         let conn = self.conn;
         Command::stream_from_shell(SocketOperation::Connect {
             conn,
@@ -125,6 +156,76 @@ impl Model {
             bytes,
         })
         .into()
+    }
+
+    fn send_text(&self, text: String) -> Cmd {
+        Command::notify_shell(SocketOperation::SendText {
+            conn: self.conn,
+            text,
+        })
+        .into()
+    }
+
+    fn on_challenge(&mut self, nonce: &str) -> Cmd {
+        let Some(target) = self.target() else {
+            return Command::done();
+        };
+        let hash = client_data_hash(&target.room_id, &target.phone_id, nonce);
+        let conn = self.conn;
+        let operation = match target.relay_key {
+            Some(RelayKey::Dev) => {
+                return self.send_text(format!(
+                    r#"{{"type":"assert","key":"{}","dev":true}}"#,
+                    target.phone_id
+                ));
+            }
+            Some(RelayKey::Apple(key)) => match BASE64URL_NOPAD.decode(key.as_bytes()) {
+                Ok(key) => AttestOperation::Assert {
+                    key,
+                    client_data_hash: hash,
+                },
+                Err(_) => return self.drop_socket(),
+            },
+            None => AttestOperation::Attest {
+                client_data_hash: hash,
+            },
+        };
+        Command::request_from_shell(operation)
+            .then_send(move |output| Event::Proof { conn, output })
+    }
+
+    pub(crate) fn on_proof(&mut self, conn: u32, output: AttestOutput) -> Cmd {
+        if conn != self.conn || !self.live {
+            return Command::done();
+        }
+        let Some(target) = self.target() else {
+            return Command::done();
+        };
+        match (output, target.relay_key) {
+            (AttestOutput::Attested { key, attestation }, None) => {
+                let key = BASE64URL_NOPAD.encode(&key);
+                let text = format!(
+                    r#"{{"type":"attest","key":"{key}","attestation":"{}"}}"#,
+                    BASE64URL_NOPAD.encode(&attestation)
+                );
+                self.sent_key = Some(RelayKey::Apple(key));
+                self.send_text(text)
+            }
+            (AttestOutput::Asserted { assertion }, Some(RelayKey::Apple(key))) => {
+                self.send_text(format!(
+                    r#"{{"type":"assert","key":"{key}","assertion":"{}"}}"#,
+                    BASE64URL_NOPAD.encode(&assertion)
+                ))
+            }
+            (AttestOutput::Unsupported, None) => {
+                self.sent_key = Some(RelayKey::Dev);
+                self.send_text(format!(
+                    r#"{{"type":"attest","key":"{}","dev":true}}"#,
+                    target.phone_id
+                ))
+            }
+            _ => self.drop_socket(),
+        }
     }
 
     fn ping(&mut self) -> Cmd {
@@ -244,10 +345,21 @@ impl Model {
             }
             SocketEvent::Text { text } => {
                 self.hb_pings = 0;
-                match presence(&text) {
-                    Some(true) => self.on_desktop_online(),
-                    Some(false) => self.on_desktop_offline(),
-                    None => Command::done(),
+                if let Some(nonce) = challenge(&text) {
+                    return self.on_challenge(&nonce);
+                }
+                let Some(online) = presence(&text) else {
+                    return Command::done();
+                };
+                if let Some(pending) = self.pending.as_mut()
+                    && let Some(key) = self.sent_key.take()
+                {
+                    pending.relay_key = Some(key);
+                }
+                if online {
+                    self.on_desktop_online()
+                } else {
+                    self.on_desktop_offline()
                 }
             }
             SocketEvent::Binary { bytes } => {
@@ -265,6 +377,7 @@ impl Model {
                         Command::done()
                     }
                     Some((_, _, CloseRule::OtherPhone)) => self.lost(true),
+                    Some((_, _, CloseRule::Refused)) => self.refused(),
                     None => self.lost(false),
                 }
             }
@@ -352,6 +465,7 @@ impl Model {
                         &pending.phone_id,
                         pending.payload.desktop_key,
                         pending.key.unwrap_or_default(),
+                        pending.relay_key,
                     );
                     cmds.push(self.write_store(StoreOperation::Save {
                         value: creds.encode(),
@@ -377,19 +491,25 @@ impl Model {
                 };
                 self.close_socket()
             }
-            Err(InitiatorError::Refused) => {
-                if self.creds.take().is_some() {
-                    self.state = ConnectionView::Revoked;
-                    let delete = self.write_store(StoreOperation::Delete);
-                    self.close_socket().and(delete)
-                } else {
-                    self.pending = None;
-                    self.state = ConnectionView::Unpaired;
-                    self.pairing_error = Some(crate::view::PairingError::Refused);
-                    self.close_socket()
-                }
-            }
+            Err(InitiatorError::Refused) => self.refused(),
             Err(InitiatorError::Handshake) => self.drop_socket(),
+        }
+    }
+
+    /// The desktop or the relay will not have this phone: revoke saved credentials, or fail the pairing.
+    fn refused(&mut self) -> Cmd {
+        self.session_end();
+        self.fresh_start = false;
+        self.one_try = false;
+        if self.creds.take().is_some() {
+            self.state = ConnectionView::Revoked;
+            let delete = self.write_store(StoreOperation::Delete);
+            self.close_socket().and(delete)
+        } else {
+            self.pending = None;
+            self.state = ConnectionView::Unpaired;
+            self.pairing_error = Some(crate::view::PairingError::Refused);
+            self.close_socket()
         }
     }
 }

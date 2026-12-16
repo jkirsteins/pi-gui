@@ -19,8 +19,8 @@
 
 ## 3. Phone core (Decision 10)
 
-- [ ] 3.1 Teach the fake relay in `crates/pi-remote-core/tests/common/mod.rs` to send a challenge and to answer the App Attest effect. Write `pairing_attests_a_new_key_and_later_connections_assert` and `without_app_attest_the_core_sends_the_development_proof` in `tests/pairing.rs`, and `relay_refusals_end_the_pairing_and_proof_errors_retry` in `tests/connection.rs`, from their scenarios. See them fail.
-- [ ] 3.2 Implement Decision 10. Run the three `Verified by` commands of `specs/remote-client-core/spec.md`, all of `cargo test -p pi-remote-core`, `cargo test -p pi-remote-core --features facet_typegen --test typegen` and `node scripts/check-remote-core-portable.mjs`. Commit and push.
+- [x] 3.1 Teach the fake relay in `crates/pi-remote-core/tests/common/mod.rs` to send a challenge and to answer the App Attest effect. Write `pairing_attests_a_new_key_and_later_connections_assert` and `without_app_attest_the_core_sends_the_development_proof` in `tests/pairing.rs`, and `relay_refusals_end_the_pairing_and_proof_errors_retry` in `tests/connection.rs`, from their scenarios. See them fail.
+- [x] 3.2 Implement Decision 10. Run the three `Verified by` commands of `specs/remote-client-core/spec.md`, all of `cargo test -p pi-remote-core`, `cargo test -p pi-remote-core --features facet_typegen --test typegen` and `node scripts/check-remote-core-portable.mjs`. Commit and push.
 
 ## 4. Test phone, bridge and desktop tests (Decision 12)
 

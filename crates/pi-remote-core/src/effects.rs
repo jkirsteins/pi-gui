@@ -61,6 +61,31 @@ impl Operation for TimerOperation {
     type Output = ();
 }
 
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum AttestOperation {
+    Attest {
+        client_data_hash: Vec<u8>,
+    },
+    Assert {
+        key: Vec<u8>,
+        client_data_hash: Vec<u8>,
+    },
+}
+
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum AttestOutput {
+    Attested { key: Vec<u8>, attestation: Vec<u8> },
+    Asserted { assertion: Vec<u8> },
+    Unsupported,
+    Failed,
+}
+
+impl Operation for AttestOperation {
+    type Output = AttestOutput;
+}
+
 #[effect(facet_typegen)]
 #[derive(Debug)]
 pub enum Effect {
@@ -69,6 +94,7 @@ pub enum Effect {
     Store(StoreOperation),
     Random(RandomOperation),
     Timer(TimerOperation),
+    Attest(AttestOperation),
 }
 
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
@@ -123,6 +149,12 @@ pub enum Event {
     Socket {
         conn: u32,
         event: SocketEvent,
+    },
+    #[serde(skip)]
+    #[facet(skip)]
+    Proof {
+        conn: u32,
+        output: AttestOutput,
     },
     #[serde(skip)]
     #[facet(skip)]

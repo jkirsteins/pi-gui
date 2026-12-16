@@ -1,5 +1,5 @@
 use crate::connection::PendingPairing;
-use crate::credentials::Credentials;
+use crate::credentials::{Credentials, RelayKey};
 use crate::demo::DemoHost;
 use crate::effects::*;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
@@ -27,6 +27,8 @@ pub struct Model {
     pub(crate) timer_gen: u32,
     pub(crate) one_try: bool,
     pub(crate) hb_pings: u32,
+    /// A new key sent in an `attest` on this connection that the relay has not accepted yet.
+    pub(crate) sent_key: Option<RelayKey>,
     pub(crate) handshake: Option<Initiator>,
     pub(crate) session: Option<Session>,
     pub(crate) mirror: Mirror,
@@ -178,6 +180,7 @@ impl Model {
             key: None,
             phone_id,
             name,
+            relay_key: None,
         });
         self.state = ConnectionView::Connecting;
         self.fresh_start = true;
@@ -267,6 +270,7 @@ impl Model {
             Event::Socket { conn, event } => self.on_socket(conn, event),
             Event::Seed { epoch, bytes } => self.on_seed(epoch, bytes),
             Event::Jitter { generation, bytes } => self.on_jitter(generation, bytes),
+            Event::Proof { conn, output } => self.on_proof(conn, output),
             Event::RetryDue(generation) => self.on_retry_due(generation),
             Event::HeartbeatDue(conn) => self.on_heartbeat(conn),
             Event::OpenThread { thread } => {
