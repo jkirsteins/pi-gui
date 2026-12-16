@@ -275,7 +275,8 @@ test("send delivers the ticked option and the typed text together", async () => 
         { role: "toolResult", text: "picked SQLite" },
         { role: "user", text: "keep it small" },
       ]);
-    await expect(card(window).getByRole("tab")).toHaveCount(2);
+    await expect(window.getByTestId("question-record").last().getByRole("tab")).toHaveCount(2);
+    await expect(card(window).getByRole("tab")).toHaveCount(0);
     await answerCard(window, "Confirm", "rename the flag");
     await expect(card(window)).toHaveCount(0);
     await expect

@@ -16,6 +16,7 @@ import {
   writeSolidPng,
   writeTextFile,
 } from "../helpers/electron-app";
+import { askWithRecord } from "../helpers/question-cards";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
 
@@ -36,16 +37,11 @@ async function imageFolder(): Promise<string> {
 
 /** Asks the way `ask_user` does: a select whose context sits below the title's first line. */
 async function askSelect(harness: Harness, sessionRef: SessionRef, context: string) {
-  await emitTestSessionEvent(harness, {
-    type: "hostUiRequest",
-    sessionRef,
-    timestamp: new Date().toISOString(),
-    request: {
-      kind: "select",
-      requestId: "image-card",
-      title: `Which mockup?\n\n${context}`,
-      options: ["A", "B"],
-    },
+  await askWithRecord(harness, sessionRef, {
+    kind: "select",
+    requestId: "image-card",
+    title: `Which mockup?\n\n${context}`,
+    options: ["A", "B"],
   });
 }
 
@@ -103,7 +99,7 @@ async function shot(window: Page, name: string) {
   }
 }
 
-test("local markdown images show inline in messages and question cards", async () => {
+test("local markdown images show inline in messages and question records", async () => {
   test.setTimeout(90_000);
   const dir = await imageFolder();
   const { harness, window, sessionRef } = await launchWithAssistantMessage(
@@ -135,7 +131,7 @@ test("local markdown images show inline in messages and question cards", async (
       sessionRef,
       `![Card](${dir}/big.png)\n\n![Wide](${dir}/wide.png)\n\nPick one.`,
     );
-    const body = window.getByTestId("question-card-body");
+    const body = window.getByTestId("question-record-body");
     const cardImage = body.getByRole("img", { name: "Card" });
     await expect(cardImage).toHaveAttribute("src", /^pi-gui-local-image:\/\//);
     await expect.poll(() => naturalWidth(cardImage)).toBe(1600);
@@ -284,7 +280,7 @@ test("the image viewer steps through the images of one message", async () => {
 
     await askSelect(harness, sessionRef, `![Card](${dir}/steps.png)`);
     await window
-      .getByTestId("question-card-body")
+      .getByTestId("question-record-body")
       .getByRole("button", { name: "View steps.png" })
       .click();
     await expect(name).toHaveText("steps.png");
@@ -325,7 +321,7 @@ test("an image that is still loading when the viewer opens is not in its group",
         sessionRef,
         `![First](${dir}/first.png)\n\n![Missing](${dir}/missing.png)\n\n![Last](${dir}/last.png)`,
       );
-      const body = window.getByTestId("question-card-body");
+      const body = window.getByTestId("question-record-body");
       await expect
         .poll(() =>
           harness.electronApp.evaluate(
