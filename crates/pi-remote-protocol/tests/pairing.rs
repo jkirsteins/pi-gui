@@ -1,3 +1,5 @@
+//! Tests for pairing and the handshake.
+
 mod common;
 use common::*;
 use data_encoding::HEXLOWER;

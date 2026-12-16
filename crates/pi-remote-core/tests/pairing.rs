@@ -1,3 +1,5 @@
+//! Tests for pairing and the end of a session.
+
 mod common;
 use common::*;
 use pi_remote_core::*;
@@ -105,7 +107,10 @@ fn pair_refused(desktop: &mut FakeDesktop, code: String) -> Shell {
     shell.connect_and_handshake(desktop).unwrap_err();
     shell
 }
-
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 #[test]
 fn ending_answers_stop_retrying() {
     // (a) text that is not a pairing code
@@ -330,7 +335,7 @@ fn hash(room: &str, phone: &str, nonce: &str) -> Vec<u8> {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    data_encoding::HEXLOWER.encode(bytes)
 }
 
 fn b64(bytes: &[u8]) -> String {

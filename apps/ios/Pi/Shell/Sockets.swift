@@ -75,14 +75,19 @@ final class Sockets: NSObject, URLSessionWebSocketDelegate {
         task.closeCode == .invalid ? 1006 : UInt16(task.closeCode.rawValue)
     }
 
-    nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+    nonisolated func urlSession(
+        _ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?
+    ) {
         let id = webSocketTask.taskIdentifier
         Task { @MainActor in
             if let conn = self.connections[id] { self.emit(conn, .opened) }
         }
     }
 
-    nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+    nonisolated func urlSession(
+        _ session: URLSession, webSocketTask: URLSessionWebSocketTask,
+        didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?
+    ) {
         let id = webSocketTask.taskIdentifier
         let code = closeCode == .invalid ? UInt16(1006) : UInt16(closeCode.rawValue)
         Task { @MainActor in

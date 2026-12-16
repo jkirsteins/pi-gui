@@ -1,6 +1,9 @@
 use crate::app::{Cmd, Model};
 use crate::credentials::{Credentials, RelayKey};
-use crate::effects::*;
+use crate::effects::{
+    AttestOperation, AttestOutput, Event, RandomOperation, SocketEvent, SocketOperation,
+    StoreOperation, TimerOperation,
+};
 use crate::view::{ConnectionView, VersionView};
 use crux_core::{Command, render::render};
 use data_encoding::BASE64URL_NOPAD;
@@ -25,6 +28,7 @@ pub enum CloseRule {
     Refused,
 }
 
+/// The relay close codes and how the phone reacts to each.
 pub const RELAY_CLOSE_RULES: &[(u16, &str, CloseRule)] = &[
     (4409, "replaced", CloseRule::Replaced),
     (4403, "another phone connected", CloseRule::OtherPhone),
@@ -286,6 +290,10 @@ impl Model {
         let attempt = self.failed.max(1);
         let cap = (1000u64 << (attempt - 1).min(10)).min(30_000);
         let half = cap / 2;
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "the value is at most half of the 30_000 ms cap, which fits in u32"
+        )]
         let ms = (half + u64::from(r) % (half + 1)) as u32;
         Command::request_from_shell(TimerOperation { ms })
             .then_send(move |()| Event::RetryDue(generation))

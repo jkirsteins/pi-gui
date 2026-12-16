@@ -1,3 +1,5 @@
+//! Tests that the generated TypeScript and Swift types match the protocol.
+
 use std::collections::{BTreeMap, HashMap};
 use typeshare_core::context::{ParseContext, ParseFileContext};
 use typeshare_core::language::{Language, Swift, TypeScript};

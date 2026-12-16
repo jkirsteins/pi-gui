@@ -231,6 +231,10 @@ impl DemoHost {
                     thread.summary.status = ThreadStatus::Idle;
                 } else {
                     let text = thread.queued.remove(0);
+                    #[allow(
+                        clippy::cast_possible_truncation,
+                        reason = "a demo transcript never holds 2^32 entries"
+                    )]
                     let next = thread.entries.len() as u32;
                     thread.entries.push(TranscriptEntry {
                         index: next,
@@ -273,6 +277,10 @@ impl DemoHost {
     }
 
     fn latest_page(&self, id: &str) -> Option<TranscriptPage> {
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a demo transcript never holds 2^32 entries"
+        )]
         let len = self.thread(id)?.entries.len() as u32;
         self.page_from(id, len.saturating_sub(PAGE))
     }
@@ -316,6 +324,10 @@ impl DemoHost {
             return refuse("Unknown thread.");
         };
         let running = thread.summary.status == ThreadStatus::Running;
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a demo transcript never holds 2^32 entries"
+        )]
         let first_new = thread.entries.len() as u32;
         let mut from = first_new;
         match action {

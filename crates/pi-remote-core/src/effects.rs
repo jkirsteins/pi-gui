@@ -1,41 +1,93 @@
-use crux_core::{capability::Operation, macros::effect, render::RenderOperation};
+use crux_core::capability::Operation;
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 
+pub use crate::effect::{Effect, EffectFfi};
+
+/// A WebSocket request the shell performs.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum SocketOperation {
-    Connect { conn: u32, url: String },
-    SendText { conn: u32, text: String },
-    SendBinary { conn: u32, bytes: Vec<u8> },
-    Close { conn: u32 },
+    /// Open a connection to a URL.
+    Connect {
+        /// The conn.
+        conn: u32,
+        /// The url.
+        url: String,
+    },
+    /// Send a text frame.
+    SendText {
+        /// The conn.
+        conn: u32,
+        /// The text.
+        text: String,
+    },
+    /// Send a binary frame.
+    SendBinary {
+        /// The conn.
+        conn: u32,
+        /// The bytes.
+        bytes: Vec<u8>,
+    },
+    /// Close the connection.
+    Close {
+        /// The conn.
+        conn: u32,
+    },
 }
 
+/// What happened on a WebSocket.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum SocketEvent {
+    /// The socket opened.
     Opened,
-    Text { text: String },
-    Binary { bytes: Vec<u8> },
-    Closed { code: u16 },
+    /// A text frame arrived.
+    Text {
+        /// The text.
+        text: String,
+    },
+    /// A binary frame arrived.
+    Binary {
+        /// The bytes.
+        bytes: Vec<u8>,
+    },
+    /// The socket closed with a close code.
+    Closed {
+        /// The code.
+        code: u16,
+    },
 }
 
 impl Operation for SocketOperation {
     type Output = SocketEvent;
 }
 
+/// A request to the secure store.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum StoreOperation {
+    /// Read the stored value.
     Load,
-    Save { value: Vec<u8> },
+    /// Store a value.
+    Save {
+        /// The value.
+        value: Vec<u8>,
+    },
+    /// Delete the stored value.
     Delete,
 }
 
+/// The secure store's answer.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum StoreOutput {
-    Loaded { value: Option<Vec<u8>> },
+    /// The stored value, if any.
+    Loaded {
+        /// The value, when there is one.
+        value: Option<Vec<u8>>,
+    },
+    /// The save or delete finished.
     Done,
 }
 
@@ -43,8 +95,10 @@ impl Operation for StoreOperation {
     type Output = StoreOutput;
 }
 
+/// A request for random bytes.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct RandomOperation {
+    /// The len.
     pub len: u32,
 }
 
@@ -52,8 +106,10 @@ impl Operation for RandomOperation {
     type Output = Vec<u8>;
 }
 
+/// A request for a timer.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct TimerOperation {
+    /// The ms.
     pub ms: u32,
 }
 
@@ -61,24 +117,43 @@ impl Operation for TimerOperation {
     type Output = ();
 }
 
+/// A request to the shell to attest a new key or assert with an existing one.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum AttestOperation {
+    /// Make a new key and attest it.
     Attest {
+        /// The SHA-256 of the client data.
         client_data_hash: Vec<u8>,
     },
+    /// Sign the client data with an attested key.
     Assert {
+        /// The key id bytes.
         key: Vec<u8>,
+        /// The SHA-256 of the client data.
         client_data_hash: Vec<u8>,
     },
 }
 
+/// The shell's answer to an attest request.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum AttestOutput {
-    Attested { key: Vec<u8>, attestation: Vec<u8> },
-    Asserted { assertion: Vec<u8> },
+    /// A new key and its attestation.
+    Attested {
+        /// The key id bytes.
+        key: Vec<u8>,
+        /// The attestation object.
+        attestation: Vec<u8>,
+    },
+    /// An assertion by an attested key.
+    Asserted {
+        /// The assertion object.
+        assertion: Vec<u8>,
+    },
+    /// The device has no App Attest.
     Unsupported,
+    /// App Attest failed.
     Failed,
 }
 
@@ -86,82 +161,108 @@ impl Operation for AttestOperation {
     type Output = AttestOutput;
 }
 
-#[effect(facet_typegen)]
-#[derive(Debug)]
-pub enum Effect {
-    Render(RenderOperation),
-    Socket(SocketOperation),
-    Store(StoreOperation),
-    Random(RandomOperation),
-    Timer(TimerOperation),
-    Attest(AttestOperation),
-}
-
+/// The events the shell sends to the core.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
 #[repr(C)]
 pub enum Event {
+    /// The app started.
     Start,
+    /// The user entered a pairing code.
     Pair {
+        /// The text of the pairing code.
         code: String,
+        /// The phone's display name.
         name: Option<String>,
     },
+    /// The user chose the demo.
     StartDemo,
+    /// The app came to the foreground.
     Foreground,
+    /// The network changed.
     NetworkChanged,
+    /// The user opened a thread.
     OpenThread {
+        /// The thread.
         thread: String,
     },
+    /// The user left the open thread.
     CloseThread,
+    /// The user asked for older entries.
     LoadOlder,
+    /// The user sent text to the thread.
     Send {
+        /// The text.
         text: String,
     },
+    /// The user steered the running thread.
     Steer {
+        /// The text.
         text: String,
     },
+    /// The user queued text for the next turn.
     Queue {
+        /// The text.
         text: String,
     },
+    /// The user stopped the running thread.
     Stop,
+    /// The secure store returned its value.
     #[serde(skip)]
     #[facet(skip)]
     Loaded(Option<Vec<u8>>),
+    /// The secure store finished a save or delete.
     #[serde(skip)]
     #[facet(skip)]
     StoreDone,
+    /// The shell returned random bytes for a new phone key.
     #[serde(skip)]
     #[facet(skip)]
     PhoneKey(Vec<u8>),
+    /// The shell returned random bytes for a handshake.
     #[serde(skip)]
     #[facet(skip)]
     Seed {
+        /// The connection attempt the bytes are for.
         epoch: u32,
+        /// The bytes.
         bytes: Vec<u8>,
     },
+    /// The shell returned random bytes for a retry delay.
     #[serde(skip)]
     #[facet(skip)]
     Jitter {
+        /// The retry generation the bytes are for.
         generation: u32,
+        /// The bytes.
         bytes: Vec<u8>,
     },
+    /// A WebSocket event.
     #[serde(skip)]
     #[facet(skip)]
     Socket {
+        /// The conn.
         conn: u32,
+        /// The event.
         event: SocketEvent,
     },
+    /// The shell answered an App Attest request.
     #[serde(skip)]
     #[facet(skip)]
     Proof {
+        /// The connection the proof is for.
         conn: u32,
+        /// The shell's answer.
         output: AttestOutput,
     },
+    /// A retry timer fired.
     #[serde(skip)]
     #[facet(skip)]
     RetryDue(u32),
+    /// A heartbeat timer fired.
     #[serde(skip)]
     #[facet(skip)]
     HeartbeatDue(u32),
+    /// A demo timer fired.
     #[serde(skip)]
     #[facet(skip)]
     DemoTick(u32),

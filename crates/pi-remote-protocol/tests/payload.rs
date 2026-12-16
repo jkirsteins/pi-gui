@@ -1,3 +1,5 @@
+//! Tests for the pairing payload.
+
 use pi_remote_protocol::{PairingPayload, PairingSecret, PublicKey};
 use qrcode::{EcLevel, QrCode, Version};
 

@@ -1,3 +1,5 @@
+//! The desktop's remote bridge: the relay and phone link as a pure state machine, plus the napi addon.
+
 mod bridge;
 mod io;
 

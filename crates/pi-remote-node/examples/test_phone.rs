@@ -1,7 +1,7 @@
 //! A test phone for the desktop bridge. It pairs or reconnects through a relay over plain `ws://`,
 //! sends `subscribe` and waits for an encrypted `state_snapshot`.
 //!
-//! test_phone --payload <PIR:...> --key <64 hex chars> [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive] [--name <text>]
+//! `test_phone --payload <PIR:...> --key <64 hex chars> [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive] [--name <text>]`
 //!
 //! The relay id is derived from the payload's secret (`PairingSecret::phone_id`). On the relay's challenge the phone sends
 //! the development proof with that id as its key: `attest` with `--pair`, else `assert`. Only a relay in development mode accepts it.
@@ -57,6 +57,10 @@ enum State {
     Interactive(Session),
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one command line tool, read top to bottom"
+)]
 fn main() {
     let mut payload = None;
     let mut key = None;
@@ -80,12 +84,12 @@ fn main() {
             "--timeout-ms" => {
                 timeout_ms = value()
                     .parse()
-                    .unwrap_or_else(|_| fail("--timeout-ms must be a number"))
+                    .unwrap_or_else(|_| fail("--timeout-ms must be a number"));
             }
             "--hold-ms" => {
                 hold_ms = value()
                     .parse()
-                    .unwrap_or_else(|_| fail("--hold-ms must be a number"))
+                    .unwrap_or_else(|_| fail("--hold-ms must be a number"));
             }
             other => fail(&format!("unknown argument {other}")),
         }
