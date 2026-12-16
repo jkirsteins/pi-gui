@@ -897,15 +897,17 @@ export function registerDesktopIpc({
   ipcMain.handle(
     desktopIpc.answerQuestionCard,
     (event, rawWorkspaceId: unknown, rawSessionId: unknown, rawAnswer: unknown) =>
-      immediate(event, () =>
-        owners.conversation.answerQuestionCard(
+      immediate(event, () => {
+        const answer = expectCardAnswer(rawAnswer);
+        return owners.conversation.answerQuestionCard(
           {
             workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
             sessionId: expectNonEmptyString(rawSessionId, "sessionId"),
           },
-          expectCardAnswer(rawAnswer),
-        ),
-      ),
+          answer,
+          answer.withAttachments ? windows.targetForSender(event.sender) : undefined,
+        );
+      }),
   );
   ipcMain.handle(desktopIpc.setNotificationPreferences, (event, rawPreferences: unknown) =>
     run(event, () =>

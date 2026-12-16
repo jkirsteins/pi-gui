@@ -1061,6 +1061,8 @@ export interface PiDesktopApi {
       readonly requestId: string;
       readonly option?: string;
       readonly text?: string;
+      /** Send the message box's attachments with the answer, taken from the sender window's thread. */
+      readonly withAttachments?: boolean;
       /** The sidebar's quick answer: return only when the answer's outcome has landed. */
       readonly untilOutcome?: boolean;
     },

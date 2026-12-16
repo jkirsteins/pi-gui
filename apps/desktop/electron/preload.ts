@@ -590,6 +590,7 @@ contextBridge.exposeInMainWorld("piApp", {
       readonly requestId: string;
       readonly option?: string;
       readonly text?: string;
+      readonly withAttachments?: boolean;
       readonly untilOutcome?: boolean;
     },
   ) =>

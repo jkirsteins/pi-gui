@@ -219,8 +219,10 @@ export interface ConversationOwner {
       readonly requestId: string;
       readonly option?: string;
       readonly text?: string;
+      readonly withAttachments?: boolean;
       readonly untilOutcome?: boolean;
     },
+    attachmentsFrom?: SessionRef,
   ): Promise<DesktopAppState>;
   /**
    * Runs an extension command for a card button. It is not a user message: nothing is added
@@ -293,7 +295,8 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       steerQueuedComposerMessage(store, sessionRef, messageId),
     submitComposer: (sessionRef, text, options) => submitComposer(store, sessionRef, text, options),
     runExtensionCommand: (sessionRef, command) => runExtensionCommand(store, sessionRef, command),
-    answerQuestionCard: (sessionRef, answer) => answerQuestionCard(store, sessionRef, answer),
+    answerQuestionCard: (sessionRef, answer, attachmentsFrom) =>
+      answerQuestionCard(store, sessionRef, answer, attachmentsFrom),
     composerSubmitNeedsSenderView: (sessionRef, text) =>
       sessionRef
         ? composerSubmitNeedsSenderView(
@@ -900,9 +903,10 @@ function deliverCardText(
   store: ComposerStore,
   sessionRef: SessionRef,
   text: string,
+  attachments: readonly ComposerAttachment[],
   options: { readonly closesQuestions: boolean },
 ): Promise<DesktopAppState> {
-  return submitComposerToSession(store, sessionRef, text, [], {
+  return submitComposerToSession(store, sessionRef, text, attachments, {
     userSubmit: true,
     allowCommands: false,
     cardText: options,
@@ -916,8 +920,10 @@ async function answerQuestionCard(
     readonly requestId: string;
     readonly option?: string;
     readonly text?: string;
+    readonly withAttachments?: boolean;
     readonly untilOutcome?: boolean;
   },
+  attachmentsFrom?: SessionRef,
 ): Promise<DesktopAppState> {
   await store.initialize();
   const { requestId, option } = answer;
@@ -938,55 +944,91 @@ async function answerQuestionCard(
         ? { requestId, value: option }
         : { requestId, confirmed: true };
 
+  const attachments = attachmentsFrom
+    ? [...(store.conversationState.composerAttachmentsBySession.get(sessionKey(attachmentsFrom)) ?? [])]
+    : [];
+  const note =
+    pick && dialog.kind === "select" && dialog.takesNote === true ? text : undefined;
+  const messageText = note ? "" : (text ?? "");
+  const hasMessage = messageText !== "" || attachments.length > 0;
+  const deliver = (closesQuestions: boolean) =>
+    tryDeliverCardText(
+      store,
+      sessionRef,
+      messageText,
+      attachments,
+      attachmentsFrom,
+      closesQuestions,
+    );
+
   if (pick) {
-    if (!text && answer.untilOutcome) return store.answerQuickQuestion(sessionRef, pick);
-    if (!text) return store.respondToHostUiRequest(sessionRef, pick);
-    if (dialog.kind === "select" && dialog.takesNote === true) {
-      return store.respondToHostUiRequest(sessionRef, { ...pick, note: text });
-    }
+    const answerPick = () =>
+      note
+        ? store.respondToHostUiRequest(sessionRef, { ...pick, note })
+        : !text && answer.untilOutcome
+          ? store.answerQuickQuestion(sessionRef, pick)
+          : store.respondToHostUiRequest(sessionRef, pick);
+    if (!hasMessage) return answerPick();
     if (running) {
       // The card is answered only once its text is in the turn, so a refused write leaves it open.
-      const failed = await tryDeliverCardText(store, sessionRef, text, false);
+      const failed = await deliver(false);
       if (failed) return failed;
-      return store.respondToHostUiRequest(sessionRef, pick);
+      return answerPick();
     }
-    await store.respondToHostUiRequest(sessionRef, pick);
-    return (
-      (await tryDeliverCardText(store, sessionRef, text, false)) ??
-      store.refreshState({ clearLastError: true })
-    );
+    await answerPick();
+    return (await deliver(false)) ?? store.refreshState({ clearLastError: true });
   }
 
-  if (!text) return store.refreshState({ clearLastError: true });
+  if (!hasMessage) return store.refreshState({ clearLastError: true });
   const close = () =>
     store.pendingDialog(sessionRef, requestId)
       ? store.respondToHostUiRequest(sessionRef, { requestId, cancelled: true })
       : store.refreshState({ clearLastError: true });
   if (running) {
-    const failed = await tryDeliverCardText(store, sessionRef, text, true);
+    const failed = await deliver(true);
     if (failed) return failed;
     return close();
   }
   await close();
-  return (
-    (await tryDeliverCardText(store, sessionRef, text, false)) ??
-    store.refreshState({ clearLastError: true })
-  );
+  return (await deliver(false)) ?? store.refreshState({ clearLastError: true });
 }
 
-/** Delivers a card's text; a failure becomes the thread's error and is returned, else undefined. */
+/** Delivers a card's message; a failure becomes the thread's error and is returned, else undefined. */
 async function tryDeliverCardText(
   store: ComposerStore,
   sessionRef: SessionRef,
   text: string,
+  attachments: readonly ComposerAttachment[],
+  attachmentsFrom: SessionRef | undefined,
   closesQuestions: boolean,
 ): Promise<DesktopAppState | undefined> {
   try {
-    await deliverCardText(store, sessionRef, text, { closesQuestions });
-    return undefined;
+    await deliverCardText(store, sessionRef, text, attachments, { closesQuestions });
   } catch (error) {
     return store.withSessionError(sessionRef, error);
   }
+  if (attachmentsFrom && attachments.length > 0) {
+    await removeDeliveredAttachments(store, attachmentsFrom, attachments);
+  }
+  return undefined;
+}
+
+async function removeDeliveredAttachments(
+  store: ComposerStore,
+  from: SessionRef,
+  delivered: readonly ComposerAttachment[],
+): Promise<void> {
+  const key = sessionKey(from);
+  const ids = new Set(delivered.map((attachment) => attachment.id));
+  const existing = store.conversationState.composerAttachmentsBySession.get(key) ?? [];
+  const next = existing.filter((attachment) => !ids.has(attachment.id));
+  if (next.length > 0) {
+    store.conversationState.composerAttachmentsBySession.set(key, next);
+  } else {
+    store.conversationState.composerAttachmentsBySession.delete(key);
+  }
+  store.publishComposerAttachments(from, next);
+  await store.persistComposerAttachments(key, next);
 }
 
 async function runExtensionCommand(

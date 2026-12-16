@@ -105,6 +105,7 @@ import {
   useDismissibleExtensionDock,
 } from "../features/extensions/extension-session-ui";
 import { PinnedCards, usePinnedCards } from "../features/extensions/pinned-cards";
+import { hostUiResponseKey } from "./actions/action-keys";
 import { ModalPrompt, PendingQuestionCard } from "../features/extensions/question-card";
 import { PhoneConfirmDialog } from "./phone-confirm-dialog";
 import { TreeModal } from "../features/conversation/tree-modal";
@@ -618,6 +619,30 @@ export default function App() {
   }, [shownWorkspaceId, shownRuntimeLoaded]);
 
   const transcriptAnnotations = useTranscriptAnnotations(selectedSessionKey);
+  const threadCardList =
+    snapshot && selectedWorkspace && selectedSession
+      ? shownCards(snapshot, { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id })
+      : [];
+  const firstQuestionCard = threadCardList.find((card) => isQuestionDialog(card.dialog));
+  const [cardTick, setCardTick] = useState<
+    { readonly key: string; readonly option: string } | undefined
+  >();
+  const openQuestionKey = firstQuestionCard
+    ? hostUiResponseKey(
+        firstQuestionCard.owner.workspaceId,
+        firstQuestionCard.owner.sessionId,
+        firstQuestionCard.dialog.requestId,
+      )
+    : undefined;
+  const openQuestion =
+    firstQuestionCard && openQuestionKey
+      ? {
+          card: firstQuestionCard,
+          key: openQuestionKey,
+          ticked: cardTick?.key === openQuestionKey ? cardTick.option : undefined,
+        }
+      : undefined;
+
   const {
     composerAttachments,
     windowComposerError,
@@ -655,6 +680,8 @@ export default function App() {
     appendNewThreadAttachment: newThread.appendAttachment,
     onNewThreadComposerError: newThread.setComposerError,
     annotations: transcriptAnnotations,
+    openQuestion,
+    answerCard: appActions.answerCard,
   });
 
   useEffect(() => {
@@ -847,19 +874,9 @@ export default function App() {
   };
   selectThreadRef.current = handleSelectSession;
 
-  const threadCardList =
-    snapshot && selectedWorkspace && selectedSession
-      ? shownCards(snapshot, { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id })
-      : [];
-  const firstQuestionCard = threadCardList.find((card) => isQuestionDialog(card.dialog));
   const extensionDialogs = {
     cards: threadCardList,
     onRespond: appActions.respondToDialog,
-    onSend: appActions.answerCard,
-    canReply:
-      selectedSession?.status === "running" &&
-      firstQuestionCard?.owner.workspaceId === selectedWorkspace?.id &&
-      firstQuestionCard?.owner.sessionId === selectedSession?.id,
   };
 
   const handleToggleExtensionDock = () => {
@@ -1284,7 +1301,24 @@ export default function App() {
                     onAction={runExtensionCardAction}
                   />
                 }
-                questionCard={<PendingQuestionCard {...extensionDialogs} />}
+                questionCard={
+                  <PendingQuestionCard
+                    {...extensionDialogs}
+                    ticked={openQuestion?.ticked}
+                    onTick={(option) =>
+                      setCardTick(
+                        openQuestion && option !== undefined
+                          ? { key: openQuestion.key, option }
+                          : undefined,
+                      )
+                    }
+                  />
+                }
+                questionAnswer={
+                  openQuestion
+                    ? { ticked: openQuestion.ticked !== undefined, actionKey: openQuestion.key }
+                    : undefined
+                }
                 extensionDock={shownExtensionDock.dock}
                 extensionDockExpanded={isSelectedExtensionDockExpanded}
                 onToggleExtensionDock={handleToggleExtensionDock}

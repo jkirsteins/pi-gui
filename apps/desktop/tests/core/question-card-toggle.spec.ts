@@ -11,6 +11,8 @@ import {
   waitForWorkspaceByPath,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { dragSelect } from "../helpers/annotations";
+import { dropFilesOnComposer } from "../helpers/native-input";
 import { answerCard } from "../helpers/question-cards";
 
 const extensionSource = (logDir: string) => String.raw`
@@ -18,6 +20,8 @@ import { appendFileSync, existsSync } from "node:fs";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 
 const LOG = ${JSON.stringify(logDir)};
+
+let idleAsk = false;
 
 const textOf = (message) =>
   typeof message.content === "string"
@@ -58,7 +62,10 @@ export default function toggle(pi) {
       const call = (name, args) => [{ type: "toolCall", id: "call_" + Date.now(), name, arguments: args }];
       let content;
       const words = last.text;
-      if (words.startsWith("start ask")) {
+      if (words === "start idle ask") {
+        idleAsk = true;
+        content = [{ type: "text", text: "Asking about the database." }];
+      } else if (words.startsWith("start ask")) {
         content = call("ask_user", { options: ["Postgres", "SQLite", "Files"].slice(0, words.includes("two") ? 2 : 3) });
       } else if (words.startsWith("start approve")) {
         content = call("approve_design", { tabs: words.includes("tabs") });
@@ -80,6 +87,13 @@ export default function toggle(pi) {
       })();
       return stream;
     },
+  });
+  pi.on("agent_settled", (_event, ctx) => {
+    if (!idleAsk) return;
+    idleAsk = false;
+    void ctx.ui.select("Which database?", ["Postgres", "SQLite"]).then((choice) => {
+      appendFileSync(LOG + "/idle.jsonl", JSON.stringify({ choice: choice ?? null }) + "\n");
+    });
   });
   pi.registerTool({
     name: "ask_user",
@@ -165,6 +179,8 @@ async function setup() {
     logDir,
     requests: () => read<RequestMessage[]>("requests.jsonl"),
     approvals: () => read<{ approved: boolean }>("approvals.jsonl"),
+    idle: () => read<{ choice: string | null }>("idle.jsonl"),
+    workspacePath,
   };
 }
 
@@ -188,13 +204,11 @@ test("a click ticks and unticks an option and never answers", async () => {
     await sendComposer(window, "start ask");
     await expect(card(window)).toBeVisible();
     await expect(card(window).getByRole("checkbox")).toHaveCount(3);
-    const send = card(window).getByTestId("question-card-send");
-    await expect(send).toBeDisabled();
+    const send = window.getByTestId("send");
     await row(window, "Postgres").click();
     await expect(row(window, "Postgres")).toHaveAttribute("aria-checked", "true");
     await expect(row(window, "SQLite")).toHaveAttribute("aria-checked", "false");
     await expect(row(window, "Files")).toHaveAttribute("aria-checked", "false");
-    await expect(send).toBeEnabled();
     await row(window, "SQLite").click();
     await expect(row(window, "Postgres")).toHaveAttribute("aria-checked", "false");
     await expect(row(window, "SQLite")).toHaveAttribute("aria-checked", "true");
@@ -202,7 +216,6 @@ test("a click ticks and unticks an option and never answers", async () => {
     for (const name of ["Postgres", "SQLite", "Files"]) {
       await expect(row(window, name)).toHaveAttribute("aria-checked", "false");
     }
-    await expect(send).toBeDisabled();
     await expect(card(window)).toBeVisible();
     const askRequests = (await requests()).length;
 
@@ -240,10 +253,13 @@ test("options can be ticked and sent with the keyboard alone", async () => {
     await expect(row(window, "SQLite")).toHaveAttribute("aria-checked", "true");
     await expect(row(window, "Postgres")).toHaveAttribute("aria-checked", "false");
     await window.keyboard.press("Tab");
-    await expect(card(window).getByTestId("question-card-text")).toBeFocused();
+    await expect(card(window).getByTestId("extension-dialog-cancel")).toBeFocused();
+    await window.keyboard.press("Tab");
+    await expect(window.getByTestId("composer")).toBeFocused();
     await window.keyboard.type("small data");
     await window.keyboard.press("Enter");
     await expect(card(window)).toHaveCount(0);
+    await expect(window.getByTestId("composer")).toHaveValue("");
     await expect
       .poll(async () => {
         const all = await requests();
@@ -266,9 +282,9 @@ test("send delivers the ticked option and the typed text together", async () => 
     await sendComposer(window, "start ask two");
     await expect(card(window)).toBeVisible();
     const composer = window.getByTestId("composer");
-    await composer.fill("draft text");
     await answerCard(window, "SQLite", "keep it small");
     await expect(card(window).getByRole("checkbox", { name: "Confirm" })).toBeVisible();
+    await expect(composer).toHaveValue("");
     await expect
       .poll(async () => (await requests()).at(-1)?.slice(-2))
       .toEqual([
@@ -285,7 +301,7 @@ test("send delivers the ticked option and the typed text together", async () => 
         { role: "user", text: "rename the flag" },
       ]);
     expect(await approvals()).toEqual([{ approved: true }]);
-    await expect(composer).toHaveValue("draft text");
+    await expect(composer).toHaveValue("");
   } finally {
     await harness.close();
   }
@@ -299,6 +315,7 @@ test("text alone closes the card unanswered and reaches the thread as a reply", 
     await sendComposer(window, "start ask two");
     await expect(card(window)).toBeVisible();
     await answerCard(window, undefined, "neither, use files");
+    await expect(window.getByTestId("composer")).toHaveValue("");
     await expect
       .poll(async () => (await requests()).at(-1)?.slice(-2))
       .toEqual([
@@ -308,6 +325,7 @@ test("text alone closes the card unanswered and reaches the thread as a reply", 
     await expect(card(window)).toBeVisible();
     await expect(card(window)).toContainText("Approve design: Kept");
     await answerCard(window, undefined, "not like this");
+    await expect(window.getByTestId("composer")).toHaveValue("");
     await expect.poll(async () => (await approvals()).length).toBe(1);
     expect(await approvals()).toEqual([{ approved: false }]);
     await expect
@@ -344,6 +362,268 @@ test("card option and text reach one model request even with an earlier steer", 
     expect(
       withAnswer?.filter((entry) => entry.role === "user").map((entry) => entry.text),
     ).toContain("card note");
+  } finally {
+    await harness.close();
+  }
+});
+
+const sendButton = (window: Page): Locator => window.getByTestId("send");
+
+async function startIdleAsk(window: Page, name: string): Promise<void> {
+  await createNamedThread(window, name);
+  await sendComposer(window, "start idle ask");
+  await expect(card(window)).toBeVisible();
+  await expect(card(window)).toContainText("Which database?");
+  await expect(sendButton(window)).toHaveAttribute("aria-label", "Send message");
+}
+
+async function dropNotes(window: Page, workspacePath: string): Promise<void> {
+  const file = join(workspacePath, "notes.txt");
+  await writeFile(file, "some notes");
+  await dropFilesOnComposer(window, [file], "composer-surface");
+  await expect(window.locator(".composer-attachment--file")).toHaveCount(1);
+}
+
+async function annotate(window: Page, phrase: string, comment: string): Promise<void> {
+  await dragSelect(window, phrase);
+  await window.getByTestId("add-to-chat").click();
+  const editor = window.getByTestId("annotation-editor").getByRole("textbox");
+  await editor.fill(comment);
+  await editor.press("Enter");
+  await expect(window.getByTestId("annotation-chip")).toBeVisible();
+}
+
+const lastRequest = async (requests: () => Promise<RequestMessage[][]>) =>
+  (await requests()).at(-1) ?? [];
+
+test("the card and the message box share one border, one text field and one send button", async () => {
+  test.setTimeout(180_000);
+  const { harness, window } = await setup();
+  try {
+    await createNamedThread(window, "Toggle border");
+    await sendComposer(window, "start ask two");
+    const surface = window.getByTestId("composer-surface");
+    await expect(surface.locator("[data-question-card]")).toBeVisible();
+    await expect(surface.getByTestId("composer")).toBeVisible();
+    await expect(surface.getByTestId("send")).toBeVisible();
+    const inCard = card(window);
+    await expect(inCard.locator("textarea")).toHaveCount(0);
+    await expect(inCard.locator("input")).toHaveCount(0);
+    await expect(inCard.getByTestId("question-card-send")).toHaveCount(0);
+    await expect(inCard.getByRole("button", { name: "Send" })).toHaveCount(0);
+    const cardBorders = await inCard.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.borderTopWidth, style.borderLeftWidth, style.borderRightWidth];
+    });
+    expect(cardBorders).toEqual(["0px", "0px", "0px"]);
+    const surfaceBorder = await surface.evaluate((element) => getComputedStyle(element).borderTopWidth);
+    expect(surfaceBorder).not.toBe("0px");
+    await expect(window.locator("footer.composer textarea")).toHaveCount(1);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("without a card the message box sends as before", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, requests } = await setup();
+  try {
+    await createNamedThread(window, "Toggle plain");
+    await sendComposer(window, "start ask two");
+    await answerCard(window, "Postgres");
+    await expect(card(window)).toHaveCount(0);
+    await expect(window.getByTestId("composer-surface").locator("[data-question-card]")).toHaveCount(0);
+    await expect(window.getByTestId("composer-surface")).not.toHaveClass(/composer__surface--question/);
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Send message");
+    await expect(sendButton(window)).toBeDisabled();
+    const composer = window.getByTestId("composer");
+    await composer.fill("hello");
+    await composer.press("Enter");
+    await expect(composer).toHaveValue("");
+    await expect
+      .poll(async () => (await lastRequest(requests)).at(-1))
+      .toEqual({ role: "user", text: "hello" });
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a ticked option alone sends instead of stopping a running thread", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, requests } = await setup();
+  try {
+    await createNamedThread(window, "Toggle tick");
+    await sendComposer(window, "start ask two");
+    await expect(card(window)).toBeVisible();
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Stop run");
+    await row(window, "SQLite").click();
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Send message");
+    await expect(sendButton(window)).toBeEnabled();
+    await row(window, "SQLite").click();
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Stop run");
+    await row(window, "SQLite").click();
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Send message");
+    await expect(sendButton(window)).toBeEnabled();
+    await sendButton(window).click();
+    await expect(card(window)).toHaveCount(0);
+    await expect
+      .poll(async () => (await lastRequest(requests)).at(-1))
+      .toEqual({ role: "toolResult", text: "picked SQLite" });
+  } finally {
+    await harness.close();
+  }
+});
+
+test("in an idle thread send delivers the ticked option and then the typed text", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, requests, idle } = await setup();
+  try {
+    await startIdleAsk(window, "Idle both");
+    await expect(sendButton(window)).toBeDisabled();
+    await row(window, "SQLite").click();
+    await expect(sendButton(window)).toBeEnabled();
+    await window.getByTestId("composer").fill("use the small one");
+    await sendButton(window).click();
+    await expect(card(window)).toHaveCount(0);
+    await expect(window.getByTestId("composer")).toHaveValue("");
+    await expect.poll(idle).toEqual([{ choice: "SQLite" }]);
+    await expect
+      .poll(async () => (await lastRequest(requests)).at(-1))
+      .toEqual({ role: "user", text: "use the small one" });
+  } finally {
+    await harness.close();
+  }
+});
+
+test("in an idle thread text alone closes the card unanswered and is sent as a new message", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, requests, idle } = await setup();
+  try {
+    await startIdleAsk(window, "Idle text");
+    const composer = window.getByTestId("composer");
+    await composer.fill("neither, ask me later");
+    await composer.press("Enter");
+    await expect(card(window)).toHaveCount(0);
+    await expect(composer).toHaveValue("");
+    await expect.poll(idle).toEqual([{ choice: null }]);
+    await expect
+      .poll(async () => (await lastRequest(requests)).at(-1))
+      .toEqual({ role: "user", text: "neither, ask me later" });
+  } finally {
+    await harness.close();
+  }
+});
+
+test("in a running thread a ticked option, text and a file reach the model in one request", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, requests, workspacePath } = await setup();
+  try {
+    await createNamedThread(window, "Run file");
+    await sendComposer(window, "start ask two");
+    await expect(card(window)).toBeVisible();
+    await dropNotes(window, workspacePath);
+    await answerCard(window, "SQLite", "see the notes");
+    await expect(card(window)).toHaveCount(0);
+    await expect(window.getByTestId("composer")).toHaveValue("");
+    await expect(window.locator(".composer-attachment")).toHaveCount(0);
+    await expect
+      .poll(async () => (await lastRequest(requests)).slice(-2).map((entry) => entry.role))
+      .toEqual(["toolResult", "user"]);
+    const last = await lastRequest(requests);
+    expect(last.at(-2)?.text).toBe("picked SQLite");
+    expect(last.at(-1)?.text).toContain("notes.txt");
+    expect(last.at(-1)?.text).toContain("see the notes");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("in an idle thread a ticked option and a file are sent after the answer", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, requests, idle, workspacePath } = await setup();
+  try {
+    await startIdleAsk(window, "Idle file");
+    await dropNotes(window, workspacePath);
+    await answerCard(window, "SQLite");
+    await expect(card(window)).toHaveCount(0);
+    await expect(window.locator(".composer-attachment")).toHaveCount(0);
+    await expect.poll(idle).toEqual([{ choice: "SQLite" }]);
+    await expect
+      .poll(async () => {
+        const last = await lastRequest(requests);
+        return last.at(-1)?.role === "user" && last.at(-1)?.text.includes("notes.txt");
+      })
+      .toBe(true);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a file alone closes the card unanswered and reaches the thread as a reply", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, requests, workspacePath } = await setup();
+  try {
+    await createNamedThread(window, "Run file alone");
+    await sendComposer(window, "start ask two");
+    await expect(card(window)).toBeVisible();
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Stop run");
+    await dropNotes(window, workspacePath);
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Send message");
+    await expect(sendButton(window)).toBeEnabled();
+    await sendButton(window).click();
+    await expect(card(window)).toHaveCount(0);
+    await expect(window.locator(".composer-attachment")).toHaveCount(0);
+    await expect
+      .poll(async () => (await lastRequest(requests)).slice(-2).map((entry) => entry.role))
+      .toEqual(["toolResult", "user"]);
+    const last = await lastRequest(requests);
+    expect(last.at(-2)?.text).toBe("The user closed the question without an answer.");
+    expect(last.at(-1)?.text).toContain("notes.txt");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("in an idle thread a ticked option and an annotation are sent after the answer", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, requests, idle } = await setup();
+  try {
+    await startIdleAsk(window, "Idle annotation");
+    await annotate(window, "the database", "only the small one");
+    await answerCard(window, "Postgres");
+    await expect(card(window)).toHaveCount(0);
+    await expect(window.getByTestId("annotation-chip")).toHaveCount(0);
+    await expect.poll(idle).toEqual([{ choice: "Postgres" }]);
+    await expect
+      .poll(async () => (await lastRequest(requests)).at(-1)?.text ?? "")
+      .toContain("only the small one");
+    const text = (await lastRequest(requests)).at(-1)?.text ?? "";
+    expect(text.startsWith("<annotation>")).toBe(true);
+    expect(text).toContain("the database");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("in an idle thread an annotation alone closes the card unanswered and is sent as a reply", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, requests, idle } = await setup();
+  try {
+    await startIdleAsk(window, "Idle annotation alone");
+    await expect(sendButton(window)).toBeDisabled();
+    await annotate(window, "the database", "ask me later");
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Send message");
+    await expect(sendButton(window)).toBeEnabled();
+    await sendButton(window).click();
+    await expect(card(window)).toHaveCount(0);
+    await expect(window.getByTestId("annotation-chip")).toHaveCount(0);
+    await expect.poll(idle).toEqual([{ choice: null }]);
+    await expect
+      .poll(async () => (await lastRequest(requests)).at(-1)?.text ?? "")
+      .toContain("ask me later");
+    const text = (await lastRequest(requests)).at(-1)?.text ?? "";
+    expect(text.startsWith("<annotation>")).toBe(true);
+    expect(text).toContain("the database");
   } finally {
     await harness.close();
   }

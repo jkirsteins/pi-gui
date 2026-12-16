@@ -44,6 +44,8 @@ import { parseTreeComposerCommand } from "../composer-commands";
 import { formatAnnotatedPrompt } from "../annotations/annotation-prompt";
 import type { TranscriptAnnotations } from "../annotations/use-transcript-annotations";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
+import type { ThreadCard } from "../../../../contracts/workflow-cards";
+import type { CardAnswer } from "../../extensions/question-card";
 
 interface UseSessionComposerParams {
   readonly api: PiDesktopApi | undefined;
@@ -71,6 +73,14 @@ interface UseSessionComposerParams {
   readonly appendNewThreadAttachment: (attachment: ComposerImageAttachment) => void;
   readonly onNewThreadComposerError: (message: string) => void;
   readonly annotations: TranscriptAnnotations;
+  /** The open question card the message box answers, with its ticked option. */
+  readonly openQuestion?: {
+    readonly card: ThreadCard;
+    readonly key: string;
+    readonly ticked?: string;
+  };
+  /** Answers a card; resolves true when the card closed. */
+  readonly answerCard: (card: ThreadCard, answer: CardAnswer) => Promise<boolean>;
 }
 
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
@@ -98,6 +108,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     appendNewThreadAttachment,
     onNewThreadComposerError,
     annotations,
+    openQuestion,
+    answerCard,
   } = params;
   const { snapshot } = desktop;
   const runStateAction = useStateActionRunner(desktop);
@@ -210,6 +222,29 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       composerDraft.trim().length > 0 ||
       composerAttachments.length > 0 ||
       annotations.list.length > 0;
+    if (openQuestion) {
+      const ticked = openQuestion.ticked;
+      if (ticked === undefined && !hasComposerInput) {
+        stopCurrentRun();
+        return;
+      }
+      if (isActionPending(openQuestion.key)) return;
+      const sent = composerDraft;
+      const taken = annotations.list.length > 0 ? annotations.take() : null;
+      const text = taken ? formatAnnotatedPrompt(taken.taken, sent) : sent.trim();
+      void answerCard(openQuestion.card, {
+        ...(ticked !== undefined ? { option: ticked } : {}),
+        ...(text ? { text } : {}),
+        ...(composerAttachments.length > 0 ? { withAttachments: true as const } : {}),
+      }).then((closed) => {
+        if (closed) {
+          if (composerDraftRef.current === sent) setComposerDraft("");
+        } else {
+          taken?.undo();
+        }
+      });
+      return;
+    }
     if (selectedSession.status === "running" && !hasComposerInput) {
       stopCurrentRun();
       return;
@@ -566,7 +601,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (
       !composerDraft.trim() &&
       composerAttachments.length === 0 &&
-      annotations.list.length === 0
+      annotations.list.length === 0 &&
+      openQuestion?.ticked === undefined
     ) {
       return;
     }
