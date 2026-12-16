@@ -28,21 +28,21 @@ The plugin owns the role table, so the plugin sets the lead's model and effort, 
 
 Rejected: the main process reads `roles.json` and passes the values to `createSession`. That duplicates the table outside the plugin, and the main process would also need to know whether the thread will be a lead, which only the plugin decides.
 
-### 2. Two app-owned boolean flags
+### 2. Two app-owned flags
 
 - `pi-gui-model-picked`: `true` when the user picked a model in the composer.
-- `pi-gui-effort-picked`: `true` when the user picked an effort in the composer.
+- `pi-gui-effort-picked`: a string that holds the effort the user picked in the composer. It carries the value, not a mark, because pi lowers an effort the starting model cannot use at thread creation (for example High to Off on a model without reasoning). Reading the thread's effort would then lose the pick (Spike 5).
 
 Add both names to `apps/desktop/contracts/extension-flags.ts`:
 
 ```ts
 /** Set to true by New thread when the user picked a model there. */
 export const MODEL_PICKED_FLAG = "pi-gui-model-picked";
-/** Set to true by New thread when the user picked an effort there. */
+/** Set by New thread to the effort the user picked there. */
 export const EFFORT_PICKED_FLAG = "pi-gui-effort-picked";
 ```
 
-In `plugins/lifecycle/extensions/lifecycle.ts`, next to `TASK_KIND_FLAG`, add `const MODEL_PICKED_FLAG = "pi-gui-model-picked";` and `const EFFORT_PICKED_FLAG = "pi-gui-effort-picked";`. In `lifecycle()`, register both with `pi.registerFlag(name, { description, type: "boolean" })`. The plugin treats a flag as on only when `pi.getFlag(name) === true`.
+In `plugins/lifecycle/extensions/lifecycle.ts`, next to `TASK_KIND_FLAG`, add `const MODEL_PICKED_FLAG = "pi-gui-model-picked";` and `const EFFORT_PICKED_FLAG = "pi-gui-effort-picked";`. In `lifecycle()`, register `MODEL_PICKED_FLAG` with `type: "boolean"` and `EFFORT_PICKED_FLAG` with `type: "string"`. The model flag counts as on only when `pi.getFlag(name) === true`. The effort flag counts only when its value is one of `EFFORTS` from `src/roles.ts`.
 
 Because they are app-owned and the lifecycle registers them, `resolveExtensionFlags` passes them to pi and never remembers them (Spike 1). Workflow and `start_thread` starts never set them, so those leads always get the table values.
 
@@ -61,7 +61,7 @@ export function pickerFlags(picked: {
 }): ExtensionFlagValues {
   return {
     ...(picked.modelId !== undefined ? { [MODEL_PICKED_FLAG]: true } : {}),
-    ...(picked.thinkingLevel !== undefined ? { [EFFORT_PICKED_FLAG]: true } : {}),
+    ...(picked.thinkingLevel !== undefined ? { [EFFORT_PICKED_FLAG]: picked.thinkingLevel } : {}),
   };
 }
 ```
@@ -91,8 +91,8 @@ async function applyLeadModel(ctx: ExtensionContext): Promise<void>
 Steps, in this order:
 
 1. `const target = resolveRole("lead", roleTable);`
-2. `const modelPicked = pi.getFlag(MODEL_PICKED_FLAG) === true;` and `const effortPicked = pi.getFlag(EFFORT_PICKED_FLAG) === true;`
-3. `const before = pi.getThinkingLevel();` (read before `setModel`, because pi's `setModel` resets the effort to the default effort setting; Spike 2).
+2. `const modelPicked = pi.getFlag(MODEL_PICKED_FLAG) === true;`
+3. `const picked = pi.getFlag(EFFORT_PICKED_FLAG);` and `const effort = (EFFORTS as readonly unknown[]).includes(picked) ? picked : target.effort;`
 4. If `!modelPicked`: find the model with `ctx.modelRegistry.find(target.provider, target.modelId)`. If it is found, call `await pi.setModel(model)`. If it is not found, or `setModel` returns `false`, send one message and go on:
    ```ts
    pi.sendMessage({
@@ -102,7 +102,7 @@ Steps, in this order:
    });
    ```
    where `primary` is `${target.provider}/${target.modelId}` and `current` is `${ctx.model.provider}/${ctx.model.id}` when `ctx.model` is set, else `"the thread's model"`.
-5. `pi.setThinkingLevel((effortPicked ? before : target.effort) as never);` This runs in every case. It restores a picked effort after `setModel`, and it applies the table effort when the effort was not picked.
+5. `pi.setThinkingLevel(effort as never);` This runs in every case and comes last, because pi's `setModel` resets the effort to the default effort setting (Spike 2). It sets the picked effort, or the table effort when none was picked.
 
 Call it in the existing lead branch of `assignRole`, after the task state is written and before `remember(next)`:
 
@@ -122,7 +122,7 @@ Why this covers every rule:
 - `assignRole` returns early for a thread that already has a role, also after a restart (the saved `lifecycle-role` entry is restored). So the values are set once and later user changes are left alone.
 - A child thread never reaches the lead branch (it becomes a helper or is blocked), so helpers are unchanged.
 
-TASK-423.2 can reuse `applyLeadModel` or the same pattern (read flags, read effort before `setModel`, set effort last).
+TASK-423.2 can reuse `applyLeadModel` or the same pattern (read flags, set the model, set the effort last).
 
 ### 5. A missing lead model does not block the lead
 
@@ -134,7 +134,6 @@ New file `plugins/lifecycle/test/lifecycle-lead-model.test.ts`. Build its own fi
 
 - `registerFlag(name, options)` records `{ name, type: options.type }`;
 - `getFlag(name)` returns the test's flag values;
-- `getThinkingLevel()` returns a variable `level`, initialised per test;
 - `setThinkingLevel(l)` records the call and sets `level = l`;
 - `setModel(model)` records `provider/id`, returns `false` when the test refuses that model, and otherwise sets `level = "high"` (to act like pi's reset to a `high` default effort setting) and returns `true`;
 - `sendMessage`, `appendEntry` (records saved role entries), `setSessionName`, `getSessionName`, `registerTool`, `registerMcpServer`, `unregisterMcpServer`, `events` as in `lifecycle-model-fallback.test.ts`.
@@ -149,16 +148,17 @@ Existing fake `pi` objects that lack `setModel`, `getThinkingLevel` or `setThink
 
 ## Spikes
 
-1. **Picked flags pass the main process and are not remembered.** In `/tmp/spike-423-7/`, a copy of `resolveExtensionFlags` (with its contracts import pointed at a copy) was run with node 26 type stripping. With a runtime whose enabled extension registers `pi-gui-model-picked` and `pi-gui-effort-picked` as `boolean`, the input `{ "pi-gui-model-picked": true, "pi-gui-effort-picked": true }` gave `applied` with both flags `true` and `chosen` `{}`. With no extension registering them, `applied` was `{}`. So the plugin must register the flags, and no main-process change is needed. The existing unit test `app-owned flags reach pi but are never remembered as workspace defaults` already covers this rule, so this change adds no scenario for it.
-2. **pi's `setModel` resets the effort.** In `/tmp/spike-423-7/pi.mjs`, a real `createAgentSession` (from `@earendil-works/pi-coding-agent` in the primary checkout) with a custom provider, settings `defaultThinkingLevel: "high"`, and session `thinkingLevel: "low"` printed `start spike/a low`, then after `session.setModel(model b)` printed `after setModel b high`. The source agrees: `setModel` calls `_getThinkingLevelForModelSwitch`, which returns the per-model or default effort setting. So the plugin reads the effort before `setModel` and sets the effort last (Decision 4, steps 3 and 5). The extension API's `setModel` returns `false` without calling the session when the provider has no configured auth (`agent-session.js`, the `setModel` action), which is the "refused" case.
+1. **Picked flags pass the main process and are not remembered.** In `/tmp/spike-423-7/`, a copy of `resolveExtensionFlags` (with its contracts import pointed at a copy) was run with node 26 type stripping. With a runtime whose enabled extension registers `pi-gui-model-picked` as `boolean` and `pi-gui-effort-picked` as `string`, the input `{ "pi-gui-effort-picked": "high", "pi-gui-model-picked": true }` gave `applied` with both values and `chosen` `{}`. (The first run used two booleans, with the same result.) With no extension registering them, `applied` was `{}`. So the plugin must register the flags, and no main-process change is needed. The existing unit test `app-owned flags reach pi but are never remembered as workspace defaults` already covers this rule, so this change adds no scenario for it.
+2. **pi's `setModel` resets the effort.** In `/tmp/spike-423-7/pi.mjs`, a real `createAgentSession` (from `@earendil-works/pi-coding-agent` in the primary checkout) with a custom provider, settings `defaultThinkingLevel: "high"`, and session `thinkingLevel: "low"` printed `start spike/a low`, then after `session.setModel(model b)` printed `after setModel b high`. The source agrees: `setModel` calls `_getThinkingLevelForModelSwitch`, which returns the per-model or default effort setting. So the plugin sets the effort last (Decision 4, step 5). The extension API's `setModel` returns `false` without calling the session when the provider has no configured auth (`agent-session.js`, the `setModel` action), which is the "refused" case.
 3. **The session model is set before the plugin runs.** `packages/pi-sdk-driver/src/session-supervisor.ts` creates the session with `initialModel` and `initialThinkingLevel` before the first prompt. `assignRole` runs in the `input` or `before_agent_start` handler of the first run, so the plugin's `setModel` and `setThinkingLevel` replace the creation values for that run. Workers already rely on the same timing. The `_prepareRun` source notes that image normalisation runs after `before_agent_start` "so extension-driven model selection determines the resize profile", which confirms a model set in that handler is used for the run.
 4. **Where leads are assigned and who sets flags.** `rg` over `plugins/lifecycle/extensions/lifecycle.ts` and `apps/desktop/electron/application/app-store.ts`: leads are assigned only in `assignRole` (called from `input`, `before_agent_start` and `afterSetup`). `startLead` (workflow) passes only `workflowLeadFlag`; the `start_thread` path passes only `startedByFlag` and `taskKindFlag`. Neither passes a model or effort, so their threads start on the settings defaults and carry no picked flags.
+5. **pi lowers a picked effort at creation (review round 1).** The reviewer's real-pi probe started a thread on a model without reasoning, with a picked High, and with the Claude bridge loaded. pi set the effort to Off at creation. Restoring `getThinkingLevel()` after the switch to Opus then gave Low. With `pi-gui-effort-picked` set to `"high"` and the plugin setting that value last, the same probe ended on `claude-bridge/claude-opus-5-5` at `high`.
 
 ## Review bar
 
 The scenario checks prove:
 
-- the plugin's decision logic with a fake `pi`: which model and effort it sets for a lead in each case (untouched pickers, picked model, picked effort, workflow and `start_thread` leads, outside the lifecycle, later messages and restart, unavailable model), the restored effort after a model reset, the message, and the flag registration;
+- the plugin's decision logic with a fake `pi`: which model and effort it sets for a lead in each case (untouched pickers, picked model, picked effort, workflow and `start_thread` leads, outside the lifecycle, later messages and restart, unavailable model), the picked effort after pi lowered or reset it, the message, and the flag registration;
 - the composer helper's output for each combination of touched pickers.
 
 They leave out, as accepted risk:

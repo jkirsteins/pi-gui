@@ -6,7 +6,7 @@ Lifecycle lead threads are about 30% of Claude plan spend. The role table (`plug
 
 - When a thread becomes the task lead, the lifecycle plugin sets the role table's lead model and effort, as it already does for workers.
 - Each picker of the New thread composer is judged on its own. A picker the user touched keeps its value. An untouched picker takes the table value. The app's default model and default effort settings do not count as a choice.
-- The composer marks a touched picker with an app-owned flag: `pi-gui-model-picked` and `pi-gui-effort-picked` (booleans). The lifecycle plugin registers both flags. No change in the main process: the flags travel the same way as `pi-gui-task-kind` does today.
+- The composer marks a touched picker with an app-owned flag. `pi-gui-model-picked` is a boolean, `true` when the user picked a model. `pi-gui-effort-picked` is a string that holds the effort the user picked. The lifecycle plugin registers both flags. It sets the picked effort itself, so pi lowering the effort at thread creation does not lose the pick. No change in the main process: the flags travel the same way as `pi-gui-task-kind` does today.
 - Leads started by an epic workflow or by `start_thread` carry no picked flags, so they always get the table model and effort.
 - The model and effort are set once, when the role is assigned. A change the user makes later in the thread is left alone.
 - When the table's lead model is not available (unknown model or no sign-in), the lead keeps the thread's model, still leads, and shows a message that names the table model. The table effort is still applied when the effort picker was untouched.
