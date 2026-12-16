@@ -2,20 +2,21 @@
 
 ### Requirement: A question is a card, not a modal
 
-The system SHALL draw a confirmation or a choice requested for a thread as a card above the thread's message box, without covering the thread or taking the keyboard, and SHALL keep drawing text prompts (input and editor) as modals. The card SHALL hold only the answer controls (first line, subtask label, options, text field, Send, Dismiss or Cancel, reply hint, feedback) and "Show in transcript", which scrolls the transcript to the question's record. The record SHALL hold the rest.
+The system SHALL draw a confirmation or a choice requested for a thread as a card at the top of that thread's message box, inside the message box's border, without covering the thread or taking the keyboard, and SHALL keep drawing text prompts (input and editor) as modals. The card SHALL hold only its first line, the subtask label, the options, Dismiss or Cancel, the feedback, and "Show in transcript", which scrolls the transcript to the question's record. The record SHALL hold the rest.
 
 #### Scenario: Confirmation with a long message
 
 - **WHEN** a thread is asked to confirm "Approve design: Default to worktree" with a markdown message that has the heading "What changes" and the list item "Scenario: default is worktree"
 - **THEN** a card in the composer footer shows the title and none of the message's text, and the transcript has one question record with the title whose body shows the heading "What changes" and the list item rendered
-- **AND** no modal or backdrop is shown, the message box still takes typing, and confirming closes the card and keeps the typed draft
+- **AND** no modal or backdrop is shown, and the message box still takes typing
+- **AND** after the user clears the message box, ticking "Confirm" and clicking the send button closes the card
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a question is a card above the composer and leaves the thread usable"`
 
 #### Scenario: Confirmation without a message
 
 - **WHEN** a thread is asked to confirm something with a title only, first idle and then running
-- **THEN** the card shows the title, and offers "or type a reply below" only while the thread is running
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a confirmation without a message still draws, and the reply hint shows only while running"`
+- **THEN** the card shows the title, and it shows the text "or type a reply below" neither while the thread is idle nor while it is running
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a confirmation without a message still draws, with no reply hint"`
 
 #### Scenario: Text prompt
 
@@ -31,20 +32,20 @@ The system SHALL draw a confirmation or a choice requested for a thread as a car
 
 ### Requirement: Long questions and prompts keep their buttons on screen
 
-The system SHALL keep the answer controls of a question card (its text field, Send, and Dismiss or Cancel) and the buttons of a text prompt inside the window however long the question's message, title, tabs or list of options are. A question card SHALL stay small because it holds none of the question's context, message or tabs. It SHALL scroll a long list of options inside the card, and SHALL leave the message box on screen. A text prompt SHALL scroll its long part inside the dialog.
+The system SHALL keep the answer controls of a question card (its options, and Dismiss or Cancel), the message box and its send button, and the buttons of a text prompt inside the window however long the question's message, title, tabs or list of options are. A question card SHALL stay small because it holds none of the question's context, message or tabs, and SHALL scroll a long list of options inside the card. A text prompt SHALL scroll its long part inside the dialog.
 
 #### Scenario: Confirmation with a very long message
 
 - **WHEN** in a 1000x600 window a thread is asked to confirm "Approve the long plan" with a message of 150 lines, "Line 1 of the plan" to "Line 150 of the plan"
-- **THEN** the "Confirm" option, the card's text field, Send, Cancel, "Show in transcript" and the message box are fully inside the window, and the card is at most 240 pixels tall and shows no line of the message
-- **AND** after the transcript is scrolled to its end with the mouse wheel, "Line 150 of the plan" in the question's record is in view and the card's controls are still fully inside the window
-- **AND** after a click on "Show in transcript", the record's heading "Approve the long plan" is in view, and ticking "Confirm" and clicking Send answers the question
+- **THEN** the "Confirm" option, Cancel, "Show in transcript", the message box and its send button are fully inside the window, and the card is at most 240 pixels tall and shows no line of the message
+- **AND** after the transcript is scrolled to its end with the mouse wheel, "Line 150 of the plan" in the question's record is in view and the send button is still fully inside the window
+- **AND** after a click on "Show in transcript", the record's heading "Approve the long plan" is in view, and ticking "Confirm" and clicking the send button answers the question
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/long-dialogs.spec.ts -g "a very long confirmation keeps its buttons and the message box on screen"`
 
 #### Scenario: Choice with many options
 
 - **WHEN** in a 1000x600 window a thread is asked to pick one of 80 options
-- **THEN** the card's text field, Send, Dismiss and the message box are fully inside the window, the options scroll inside the card, and the last option can be scrolled to, ticked and sent
+- **THEN** Dismiss, the message box and its send button are fully inside the window, the options scroll inside the card, and the last option can be scrolled to, ticked and sent
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/long-dialogs.spec.ts -g "a choice with many options keeps Dismiss and the message box on screen"`
 
 #### Scenario: Text prompt with a very long title
@@ -61,20 +62,20 @@ The system SHALL keep the answer controls of a question card (its text field, Se
 
 ### Requirement: A confirmation can show tabs
 
-The system SHALL draw a confirmation that comes with tabs in the question's record in the transcript, with a tab strip in place of its message, the first tab selected, and each tab's markdown shown only while its tab is selected. The card SHALL show no tab strip. The "Confirm" option with Send, and Cancel, on the card SHALL answer the question whichever tab is selected.
+The system SHALL draw a confirmation that comes with tabs in the question's record in the transcript, with a tab strip in place of its message, the first tab selected, and each tab's markdown shown only while its tab is selected. The card SHALL show no tab strip, only the "Confirm" option and Cancel. Ticking "Confirm" and sending from the message box, or Cancel, SHALL answer the question whichever tab is selected.
 
 #### Scenario: Switching tabs
 
 - **WHEN** a thread is asked to confirm something with the message "The fallback summary" and the tabs "Proposal", "Specs (2 scenarios)" and "Design"
 - **THEN** the question's record in the transcript shows the three tabs with "Proposal" selected and its text shown, the card shows no tab, and neither the record nor the card shows "The fallback summary"
-- **AND** clicking "Design" in the record shows the design text and hides the proposal text, pressing the left arrow key on the focused tab selects "Specs (2 scenarios)", and ticking "Confirm" on the card and clicking Send answers the question
+- **AND** clicking "Design" in the record shows the design text and hides the proposal text, pressing the left arrow key on the focused tab selects "Specs (2 scenarios)", and ticking "Confirm" on the card and clicking the send button answers the question
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a confirmation with tabs opens on the first tab and switches between them"`
 
 #### Scenario: A very long tab keeps the buttons on screen
 
 - **WHEN** in a 1000x600 window with the spec layout "Folded scenarios", a thread is asked to confirm something with tabs "Proposal", "Specs (20 scenarios)" whose outline has 10 requirements with 2 scenarios each, and "Design" with 300 lines, and the user opens the Specs tab in the question's record, clicks "Expand all", and later opens the Design tab
-- **THEN** after each of these steps the card's "Confirm" option, Send, Cancel and the message box are fully inside the window and not covered by any other element, without scrolling the page, and the card is at most 240 pixels tall and has no tab strip
-- **AND** after "Expand all" the transcript can be scrolled with the mouse wheel until "Scenario 10.2:" is in view, after the Design tab opens it can be scrolled until "Design line 300" is in view, and ticking "Confirm" and clicking Send answers the question
+- **THEN** after each of these steps the card's "Confirm" option, Cancel, the message box and its send button are fully inside the window and not covered by any other element, without scrolling the page, and the card is at most 240 pixels tall and has no tab strip
+- **AND** after "Expand all" the transcript can be scrolled with the mouse wheel until "Scenario 10.2:" is in view, after the Design tab opens it can be scrolled until "Design line 300" is in view, and ticking "Confirm" and clicking the send button answers the question
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/long-dialogs.spec.ts -g "a design approval card keeps Confirm, Send, Cancel and the message box on screen"`
 
 ### Requirement: A question card shows formatted markdown
@@ -132,6 +133,33 @@ While the spec layout is "Two panes", the system SHALL show an outlined tab as a
 - **THEN** the first entry of the list, "Why it changes", is selected and the text "Review found a missing case" is shown beside the list without a click
 - **AND** after a click on "Hello", the region beside the list shows one changed row, in which "hello." is inside a `del` element and "hi." inside an `ins` element
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/approval-spec-layout.spec.ts -g "two panes open a Changes tab on its reason and show its rows"`
+
+### Requirement: A text change shows as rendered rows with marked words
+
+In both spec layouts, the system SHALL show an entry with a `change` as its note and then rendered rows, one per line, in place of its `markdown`. Rows SHALL show no raw markdown markers and no diff prefix, and SHALL wrap inside the question's record. Removed words SHALL be struck through and added words underlined, both tinted. A wholly removed or added row SHALL be marked as a whole. A tab with a `change` SHALL have a toggle button "Source diff" that shows every entry's `markdown` instead.
+
+#### Scenario: A changed step and an added step
+
+- **WHEN** a confirmation is asked with a tab "Changes" and a tab "Proposal" without an outline, and the "Changes" outline has an item "Cases" and its detail "Edited", each with a `change` and with the matching `diff` block as its `markdown`
+- **AND** the item's `change` has the note "Moved from ADDED to MODIFIED." and goes from "The system SHALL handle cases." to "The system SHALL handle all cases."
+- **AND** the detail's `change` goes from the steps "- **WHEN** Ann opens the app", "- **THEN** it says hello", "- **AND** the log is empty", "- **Verified by:** \`node --test greeting\`" to the same steps with the THEN step "- **THEN** it says good morning" and the AND step "- **AND** the file \`apps/desktop/src/greeting.ts\` holds the text", and the user opens the detail in the folded layout
+- **THEN** the item shows the note "Moved from ADDED to MODIFIED." and then one changed row, in which "all" is inside an `ins` element
+- **AND** the detail shows five rows: the WHEN step unchanged, the THEN step changed, the old AND step removed, the new AND step added, and the Verified by step unchanged
+- **AND** in the THEN row "hello" is inside a `del` element, "good morning" is inside an `ins` element, and "it says" is in neither
+- **AND** the whole text of the removed row is inside a `del` element, the whole text of the added row is inside an `ins` element, and the unchanged rows hold no `del` or `ins` element
+- **AND** every `del` element has the computed text decoration line-through and every `ins` element underline, and the computed background color of `del` and of `ins` is not transparent and differs between the two
+- **AND** "WHEN", "THEN", "AND" and "Verified by:" are bold, "apps/desktop/src/greeting.ts" and "node --test greeting" are inline code, and the tab's text has no "**", no backtick and no line that starts with "+" or "-"
+- **AND** the "Source diff" button has aria-pressed "false"; after a click it has aria-pressed "true", the item shows the line "+The system SHALL handle all cases.", the detail shows the line "+- **AND** the file \`apps/desktop/src/greeting.ts\` holds the text", and the tab shows no rows; after a second click the rows show again
+- **AND** on the "Proposal" tab no "Source diff" button is shown
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/approval-change-view.spec.ts -g "a changed step and an added step show as rendered rows with marked words"`
+
+#### Scenario: Long identifiers wrap inside the card
+
+- **WHEN** the window is 640 pixels wide and a confirmation is asked, shown in its record in the transcript, with a "Changes" tab whose changed detail adds the step "- **AND** the approval card lists \`apps/desktop/src/features/extensions/a-file-name-that-is-much-too-long-for-one-line-of-the-card.tsx\` for approval" and the step "- **AND** the key \`<key>\` is kept", where `<key>` is "LongIdentifier" written 16 times with nothing between, and the user opens the detail
+- **THEN** the inline code of each of the two added rows covers more than one line
+- **AND** neither of the two rows nor the tab panel is wider inside than it is outside, so nothing scrolls sideways
+- **AND** each of the two words "approval" in the first added row lies on a single line
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/approval-change-view.spec.ts -g "a long identifier in a changed row wraps inside the card"`
 
 ### Requirement: A question is recorded in the thread
 

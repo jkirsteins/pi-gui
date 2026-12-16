@@ -134,6 +134,32 @@ test("a very long confirmation keeps its buttons and the message box on screen",
   }
 });
 
+test("a long unbroken question heading keeps Show in transcript in the window", async () => {
+  test.setTimeout(60_000);
+  const { harness, window } = await setup(
+    "long-dialogs-heading",
+    {
+      kind: "confirm",
+      requestId: "long-heading",
+      title: `Approve ${"LongIdentifier".repeat(16)}?`,
+      message: "Summary",
+    },
+    true,
+  );
+  try {
+    const card = window.locator("[data-question-card]");
+    await expectInsideWindow(window, card.getByTestId("question-card-show"));
+    await expectInsideWindow(window, card.getByRole("checkbox", { name: "Confirm", exact: true }));
+    await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
+    await card.getByTestId("question-card-show").click();
+    await expect(
+      window.getByTestId("question-record").getByTestId("question-record-heading"),
+    ).toBeInViewport();
+  } finally {
+    await harness.close();
+  }
+});
+
 const approvalLorem =
   "The approval card keeps its Confirm checkbox, its Send and Cancel buttons and the message box inside the window.";
 

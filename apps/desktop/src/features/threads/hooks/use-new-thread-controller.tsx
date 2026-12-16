@@ -48,6 +48,7 @@ import { useMentionMenu } from "../../conversation/hooks/use-mention-menu";
 import { useSlashMenu } from "../../conversation/hooks/use-slash-menu";
 import { resolveRepoWorkspaceId } from "../../../../contracts/workspace-roots";
 import { TASK_KIND_FLAG } from "../../../../contracts/extension-flags";
+import { pickerFlags } from "../picker-flags";
 import { usePromptRefine } from "./use-prompt-refine";
 import { showsTaskKindChoice, type TaskKind } from "../task-kind-choice";
 
@@ -355,10 +356,12 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setComposerError("/tree is only available inside an existing session.");
       return;
     }
-    const flags =
-      taskKindChoiceShown && taskKind === "plan"
+    const flags = {
+      ...(taskKindChoiceShown && taskKind === "plan"
         ? { ...extensionFlags, [TASK_KIND_FLAG]: "plan" }
-        : extensionFlags;
+        : extensionFlags),
+      ...pickerFlags({ modelId, thinkingLevel }),
+    };
     const input: StartThreadInput = {
       rootWorkspaceId,
       environment,
@@ -397,6 +400,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     attachments,
     environment,
     extensionFlags,
+    modelId,
     modelOnboarding.requiresModelSelection,
     prompt,
     resetPromptRefine,
@@ -407,6 +411,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     runStateAction,
     taskKind,
     taskKindChoiceShown,
+    thinkingLevel,
   ]);
 
   const handleComposerPaste = useCallback(

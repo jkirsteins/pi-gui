@@ -128,7 +128,7 @@ export function QuestionCard({
         </div>
         {onShow ? (
           <button
-            className="button button--ghost"
+            className="button button--ghost question-card__show"
             data-testid="question-card-show"
             type="button"
             onClick={onShow}

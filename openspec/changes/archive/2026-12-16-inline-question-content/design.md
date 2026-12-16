@@ -9,7 +9,7 @@ See proposal.md for why. What the code does on the base branch `jk`:
 - The record does not keep a confirmation's tabs. `parseQuestionRecordQuestion` in `session-supervisor-utils.ts` drops unknown fields.
 - `buildDisplayTimelineItems` in `apps/desktop/src/features/conversation/timeline-turns.ts` hides a question item that has no outcome or whose request id is in `openQuestionIds`. `useTimelineRows` builds `openQuestionIds` from the selected thread's own `pendingDialogs`.
 - `QuestionRecord` (`question-record.tsx`) draws a closed record: a toggle with heading and outcome, and when expanded, the context and message as markdown and the options.
-- `QuestionCard` (`question-card.tsx`) draws the heading, the body (markdown, or `QuestionTabs` with folded or two-pane outlines), the options, the text field, Send, Dismiss or Cancel.
+- `QuestionCard` (`question-card.tsx`) draws the heading, the body (markdown, or `QuestionTabs` with folded or two-pane outlines), the options, and Dismiss or Cancel. Since the change `merge-question-card-into-composer` (archived on `jk` in 1a907a87), the card sits at the top of the message box, inside its border. It has no text field, no Send button and no reply hint: the message box's text field and send button answer it (`useOpenQuestion`, test id `send`).
 - In a workflow thread, `threadCards` in `apps/desktop/contracts/workflow-cards.ts` adds each lead's open cards for the user, labelled with `subtask`. A lead thread gets no cards. The workflow owner in `apps/desktop/electron/workflows/app-store-workflows.ts` already scans leads' pending dialogs on every new dialog (`relayQuestions`) to send `ask_user` questions to the workflow agent.
 - Main writes into a session through the runtime driver with methods such as `appendThreadNote` (`pi-sdk-driver.ts`, `process/protocol.ts` `SESSION_METHODS`, `apps/desktop/electron/runtime/runtime-driver.ts`). The supervisor opens a closed session on demand with `ensureRecord`.
 
@@ -18,7 +18,7 @@ See proposal.md for why. What the code does on the base branch `jk`:
 **Goals:**
 
 - The record is the transcript item for a question, open or closed. There is one way to draw a question's content.
-- The card above the composer holds only the answer controls and a "Show in transcript" button.
+- The card in the message box holds only its answer controls and a "Show in transcript" button. The message box keeps its text field and send button, which answer the card.
 - Tabs are saved with the record and survive a restart.
 - A lead's question for the user is recorded and drawn in the workflow thread, labelled with the subtask.
 
@@ -76,7 +76,7 @@ Styles: the `question-card__tab-row`, `question-card__tabs`, `question-card__tab
 
 ### 4. The card holds only the answer controls
 
-`QuestionCard` loses its body and `QuestionTabs`. It gains a prop `onShow?: () => void` and a ghost button "Show in transcript" (test id `question-card-show`) on the title row, at the right. `PendingQuestionCard` gains `onShow?: (card: ThreadCard) => void`. `App.tsx` passes `(card) => viewport.scrollToItem(\`question:${card.dialog.requestId}\`)`. `scrollToItem` already anchors the row's top at the top of the view and does nothing when the row is not in the layout. Everything else on the card stays: subtask label, heading, options, text field, Send, Dismiss or Cancel, the reply hint, pending and error feedback, and `max-height: calc(100vh - 200px)` so a long option list scrolls inside the card.
+`QuestionCard` loses its body and `QuestionTabs`. It gains a prop `onShow?: () => void` and a ghost button "Show in transcript" (test id `question-card-show`) on the title row, at the right. `PendingQuestionCard` gains `onShow?: (card: ThreadCard) => void`. `App.tsx` passes `(card) => viewport.scrollToItem(\`question:${card.dialog.requestId}\`)`. `scrollToItem` already anchors the row's top at the top of the view and does nothing when the row is not in the layout. Everything else on the card stays: subtask label, heading, options, Dismiss or Cancel, pending and error feedback, and the height limit, so a long option list scrolls inside the card. The text field and the send button stay in the message box, as `jk` has them.
 
 ### 5. Records keep tabs and may name a subtask
 
@@ -126,7 +126,9 @@ New helper `askWithRecord(harness, sessionRef, request)` in `apps/desktop/tests/
 - user-questions: "A question is a card, not a modal", "Long questions and prompts keep their buttons on screen", "A confirmation can show tabs", "A question card shows formatted markdown", "A question shows its context", "An outlined tab can show two panes", "A question is recorded in the thread" and "A record is drawn collapsed and read-only" are modified. The unchanged scenarios inside them are copied as they are, because a modified requirement replaces the whole block. Two copied scenarios now name their one test with `-g` instead of running the whole file.
 - epic-workflow: "The workflow thread shows its leads' cards to the user" gains the record in the workflow thread and in the lead thread.
 - inline-images and transcript-diagrams: the question card's context or tabs become the question's record.
-- Not changed, because their text does not place the content in the card: the outline, badge, text change and spec layout setting requirements. Their tests change only where they look for the tab (the record instead of the card).
+- user-questions: "A text change shows as rendered rows with marked words" is modified only in wording: its rows wrap inside the question's record, not the card. Its scenario heading and test name keep the word "card", because OpenSpec refuses a renamed scenario inside a modified requirement.
+- The modified user-questions requirements start from the text that `merge-question-card-into-composer` left on `jk`: the card is inside the message box, the message box's text field and send button answer it, and there is no reply hint. This change keeps all of that.
+- Not changed, because their text does not place the content in the card: the outline, badge and spec layout setting requirements, and "A card and the message box share one border and one input". Their tests change only where they look for the tab (the record instead of the card).
 
 ## Review bar
 
@@ -151,7 +153,7 @@ These are accepted risks.
 
 ## Size
 
-The change has 31 scenarios. 18 of them are unchanged copies that OpenSpec needs inside a modified requirement. 13 are changed or new.
+The change has 33 scenarios. 17 of them are unchanged copies that OpenSpec needs inside a modified requirement. 16 are changed or new, most of them only in where they look for the content.
 
 Keep it as one change. The content has to move in one step: the card loses its content in the same change that the record gains it. The workflow part cannot ship later on its own. Without it, a lead's question in the workflow thread would show only its heading on the card and its content nowhere, because the lead thread draws no card and the workflow thread would have no record. Splitting it out would need a temporary content fallback on the card, which the next slice would delete.
 

@@ -258,7 +258,6 @@ export function createWorkflowOwner(
   function mirrorLeadOutcome(requestId: string, outcome: QuestionRecordOutcome): Promise<void> {
     const thread = mirrored.get(requestId);
     if (!thread) return Promise.resolve();
-    mirrored.delete(requestId);
     return mirror(thread, { requestId, outcome });
   }
 
