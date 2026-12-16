@@ -35,4 +35,4 @@
 
 ## 6. Close
 
-- [ ] 6.1 Run every scenario check, `pnpm check:rust`, `pnpm check:ios`, `node scripts/check-remote-core-portable.mjs` and the full `node apps/ios/scripts/ios.mjs test`; report the commands and results
+- [x] 6.1 Run every scenario check, `pnpm check:rust`, `pnpm check:ios`, `node scripts/check-remote-core-portable.mjs` and the full `node apps/ios/scripts/ios.mjs test`; report the commands and results
