@@ -1,10 +1,10 @@
 ---
 id: TASK-423.3
 title: Keep the system prompt stable and send lifecycle Task state as a message
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T12:11:30Z'
-updated_date: '2026-12-16T12:27:24Z'
+updated_date: '2026-12-16T13:22:33Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -48,3 +48,9 @@ Findings from discuss (2026-12-16):
 - Other per-run content in the system prompt changes at most once per thread (role assignment on first run, lifecycle setup notices, backlog created mid-thread, epic workflow section once the workflow starts).
 - Cache TTL: bridge writes used 1h until about 22:00 UTC Dec 15, 5m since; likely the account went onto overage. Report only here; the decision is filed as TASK-423.6.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #168: https://github.com/jkirsteins/pi-gui/pull/168
+<!-- SECTION:FINAL_SUMMARY:END -->
