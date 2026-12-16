@@ -4,7 +4,7 @@ title: 'iPad layout for the iOS companion app: thread list and thread side by si
 status: To Do
 assignee: []
 created_date: '2026-12-16T22:24:43Z'
-updated_date: '2026-12-16T23:23:09Z'
+updated_date: '2026-12-16T23:30:50Z'
 labels:
   - ios
   - ipad
@@ -52,4 +52,6 @@ Related tasks: TASK-360.8, TASK-360.10, TASK-360.14, TASK-360.19, TASK-360.26, T
 
 <!-- SECTION:NOTES:BEGIN -->
 Added to the epic workflow by the user on 2026-12-17. It waits on TASK-360.11, because both change the iOS navigation. Hardening (TASK-360.13) waits on it, so the App Store release ships with iPad support. It also fixes TASK-360.27 (the Back button does not leave a thread screen), because it rebuilds the same navigation.
+
+TASK-360.31 (iOS polish to desktop quality) lands before this task through TASK-360.11. Build the iPad layout on its navigation and design tokens.
 <!-- SECTION:NOTES:END -->
