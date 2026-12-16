@@ -623,7 +623,10 @@ export default function App() {
     snapshot && selectedWorkspace && selectedSession
       ? shownCards(snapshot, { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id })
       : [];
-  const { openQuestion, onTick, questionAnswer } = useOpenQuestion(threadCardList);
+  const { openQuestion, extensionDialogs, questionAnswer } = useOpenQuestion(
+    threadCardList,
+    appActions.respondToDialog,
+  );
   const {
     answerKey,
     composerAttachments,
@@ -855,13 +858,6 @@ export default function App() {
     navigation.selectThread(target);
   };
   selectThreadRef.current = handleSelectSession;
-
-  const extensionDialogs = {
-    cards: threadCardList,
-    onRespond: appActions.respondToDialog,
-    ticked: openQuestion?.ticked,
-    onTick,
-  };
 
   const handleToggleExtensionDock = () => {
     if (!selectedExtensionDock || !selectedExtensionUiInstance) {
