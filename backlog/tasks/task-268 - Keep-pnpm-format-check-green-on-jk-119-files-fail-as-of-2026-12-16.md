@@ -1,15 +1,15 @@
 ---
 id: TASK-268
-title: Keep pnpm format:check green on jk (72 files fail as of 2026-12-13)
+title: Keep pnpm format:check green on jk (119 files fail as of 2026-12-16)
 status: To Do
 assignee: []
 created_date: '2026-12-09T11:21:51Z'
-updated_date: '2026-12-13T17:45:23Z'
+updated_date: '2026-12-16T09:18:41Z'
 labels:
   - ci
-  - testing
+  - linting
 dependencies: []
-priority: low
+priority: high
 type: chore
 ordinal: 277000
 ---
@@ -49,3 +49,15 @@ Review NOTE from PR #97 (sidebar-highlight-only-on-thread-view): tasks.md:43 say
 Acceptance criteria of TASK-337:
 - [ ] #1 `pnpm check` format:check passes on jk
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-16T09:16:46Z
+
+---
+
+Seen again 2026-12-16 by the implementer of PR #161 (validate-mermaid-diagrams): `pnpm format:check` over the repo reports 119 files, for example plugins/lifecycle/test/lifecycle-switch-task-kind.test.ts and files under packages/pi-sdk-driver/test/. None are touched by PR #161. The count grew from 72 on 2026-12-13, so unformatted files keep landing on jk. Priority raised to High at the user's request. Related: TASK-364 (pnpm check exits 0 on a clean jk).
+
+---
+<!-- COMMENTS:END -->

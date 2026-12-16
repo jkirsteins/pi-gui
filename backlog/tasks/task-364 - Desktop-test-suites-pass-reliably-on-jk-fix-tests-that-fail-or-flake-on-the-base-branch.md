@@ -6,8 +6,10 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-13T17:42:25Z'
-labels: []
+updated_date: '2026-12-16T09:18:48Z'
+labels:
+  - desktop
+  - testing
 dependencies: []
 priority: high
 type: bug

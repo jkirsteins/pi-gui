@@ -32,6 +32,18 @@ impl DeviceRegistry {
         });
     }
 
+    /// Removes the pending secrets whose phone id is `phone_id`. True when one was removed.
+    pub fn cancel_pairing(&mut self, phone_id: &str) -> bool {
+        let before = self.pairings.len();
+        self.pairings.retain(|p| p.secret.phone_id() != phone_id);
+        self.pairings.len() != before
+    }
+
+    /// Removes every pending secret.
+    pub fn clear_pairings(&mut self) {
+        self.pairings.clear();
+    }
+
     /// Revokes a device.
     pub fn revoke(&mut self, key: &PublicKey) {
         self.known.remove(key);

@@ -70,6 +70,11 @@ export type BridgeInput =
 }}
 	/** Create a pairing code. */
 	| { type: "create_pairing", content?: undefined }
+	/** Cancel a pairing code. */
+	| { type: "cancel_pairing", content: {
+	/** The phone id of a pairing code to cancel. */
+	phone: string;
+}}
 	/** Confirm a phone that waits for approval. */
 	| { type: "confirm", content: {
 	/** The key of the phone. */
@@ -136,12 +141,14 @@ export type BridgeOutput =
 	/** The JSON of the saved phones. */
 	saved: string;
 }}
-	/** The `PIR:...` pairing text and the milliseconds until its secret expires. */
+	/** The `PIR:...` pairing text, the milliseconds until its secret expires and its phone id. */
 	| { type: "pairing", content: {
 	/** The pairing text. */
 	payload: string;
 	/** The milliseconds until the pairing secret expires. */
 	expires_in_ms: number;
+	/** The phone id of the secret. */
+	phone_id: string;
 }};
 
 /** How far the relay connection has got. */

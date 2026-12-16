@@ -1,10 +1,10 @@
 ---
 id: TASK-360.8
 title: 'iOS app walking skeleton: pair with the desktop and follow threads'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:34Z'
-updated_date: '2026-12-15T22:09:21Z'
+updated_date: '2026-12-16T06:35:19Z'
 labels:
   - remote
   - ios
@@ -48,3 +48,9 @@ OpenSpec change: ios-app-walking-skeleton
 
 Decided by the user on 2026-12-16: (1) Markdown and syntax highlighting moved to TASK-360.19; this task shows assistant text as plain paragraphs. (2) This task creates the Xcode project with Swift 6 language mode, strict concurrency checking, and warnings as errors (SWIFT_TREAT_WARNINGS_AS_ERRORS, GCC_TREAT_WARNINGS_AS_ERRORS) in every configuration, test builds included. SwiftLint, swift-format, Rust workspace lints and commit hooks come in TASK-360.20 right after this task.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #159: https://github.com/jkirsteins/pi-gui/pull/159
+<!-- SECTION:FINAL_SUMMARY:END -->

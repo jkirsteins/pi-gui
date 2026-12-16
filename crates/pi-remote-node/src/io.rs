@@ -103,6 +103,11 @@ pub enum BridgeInput {
     },
     /// Create a pairing code.
     CreatePairing,
+    /// Cancel a pairing code.
+    CancelPairing {
+        /// The phone id of a pairing code to cancel.
+        phone: String,
+    },
     /// Confirm a phone that waits for approval.
     Confirm {
         /// The key of the phone.
@@ -173,11 +178,13 @@ pub enum BridgeOutput {
         /// The JSON of the saved phones.
         saved: String,
     },
-    /// The `PIR:...` pairing text and the milliseconds until its secret expires.
+    /// The `PIR:...` pairing text, the milliseconds until its secret expires and its phone id.
     Pairing {
         /// The pairing text.
         payload: String,
         /// The milliseconds until the pairing secret expires.
         expires_in_ms: u32,
+        /// The phone id of the secret.
+        phone_id: String,
     },
 }

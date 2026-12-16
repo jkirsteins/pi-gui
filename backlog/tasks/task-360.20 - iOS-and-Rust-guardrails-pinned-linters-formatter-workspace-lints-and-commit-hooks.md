@@ -3,9 +3,10 @@ id: TASK-360.20
 title: >-
   iOS and Rust guardrails: pinned linters, formatter, workspace lints and commit
   hooks
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T22:09:07Z'
+updated_date: '2026-12-16T06:52:34Z'
 labels:
   - ios
   - remote
@@ -49,3 +50,9 @@ Related tasks: TASK-360.8, TASK-360.19, TASK-367
 - [ ] #5 The iOS build and test build still fail on any compiler warning, and a check proves each guardrail rejects a planted violation
 - [ ] #6 The README of the iOS app lists every guardrail, the pinned tool versions, and how to install and run them
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: ios-rust-guardrails
+<!-- SECTION:NOTES:END -->
