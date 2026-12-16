@@ -70,6 +70,14 @@ import {
 } from "../src/card-body.ts";
 import { pushGuard } from "../src/push-guard.ts";
 import {
+  clearPendingSwitch,
+  parseModelRef,
+  readPendingSwitch,
+  readWorkerModel,
+  writePendingSwitch,
+  writeWorkerModel,
+} from "../src/model-switch.ts";
+import {
   createDecision,
   createdChild,
   readWorkers,
@@ -128,6 +136,7 @@ function loadAssets(root: string): Assets {
 }
 
 const ROLE_ENTRY = "lifecycle-role";
+const WORKER_ROLE_NAMES = ["designer", "implementer", "reviewer", "babysitter"] as const;
 const PARENT_FLAG = "pi-gui-parent-session";
 const THREAD_MESSAGE_TYPE = "pi-gui.thread-message";
 const TASK_KIND_FLAG = "pi-gui-task-kind";
@@ -766,6 +775,43 @@ function lifecycle(
     };
   }
 
+  const isWorkerRole = () => assignment.kind === "role" && assignment.role !== "lead";
+
+  /** Applies the lead's confirmed model switch for this thread, then records the thread's model. */
+  async function applyModelSwitch(ctx: ExtensionContext, p: Place): Promise<void> {
+    if (!p.active || !isWorkerRole()) return;
+    const root = p.checkout.root;
+    const id = ctx.sessionManager.getSessionId();
+    const pending = readPendingSwitch(root, id);
+    if (pending) {
+      clearPendingSwitch(root, id);
+      const old = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "unknown";
+      const level = pi.getThinkingLevel();
+      const ref = parseModelRef(pending.model);
+      const found = ref ? ctx.modelRegistry.find(ref.provider, ref.modelId) : undefined;
+      const ok = found !== undefined && (await pi.setModel(found));
+      if (ok) pi.setThinkingLevel(level);
+      pi.sendMessage({
+        customType: "lifecycle-model-switch",
+        content: ok
+          ? `The task lead switched this thread's model from ${old} to ${pending.model}. Reason: ${pending.reason}. Role, task and effort are unchanged.`
+          : `The task lead's switch to ${pending.model} failed: the model is unknown or has no sign-in in this thread. This thread stays on ${old}. Reason given for the switch: ${pending.reason}. Tell your lead in your report.`,
+        display: true,
+      });
+    }
+    if (ctx.model) writeWorkerModel(root, id, `${ctx.model.provider}/${ctx.model.id}`);
+  }
+
+  pi.on("model_select", async (event, ctx) => {
+    place ??= await locate(ctx);
+    if (!place?.active || !isWorkerRole()) return;
+    writeWorkerModel(
+      place.checkout.root,
+      ctx.sessionManager.getSessionId(),
+      `${event.model.provider}/${event.model.id}`,
+    );
+  });
+
   pi.on("before_agent_start", async (event, ctx) => {
     place ??= await locate(ctx);
     if (!place) return;
@@ -777,6 +823,7 @@ function lifecycle(
     ) {
       await assignRole(ctx, place, firstUserText(ctx) ?? customMessageText(event.message.content));
     }
+    await applyModelSwitch(ctx, place);
     const sections: string[] = [];
     const files: string[] = [];
     const add = (name: string) => {
@@ -1348,6 +1395,94 @@ function lifecycle(
       return run;
     },
   });
+
+  pi.registerTool({
+    name: "switch_worker_model",
+    label: "Switch worker model",
+    description:
+      "Ask the user to switch one of your worker threads (designer, implementer, reviewer or babysitter) to another model, at any stage, with a reason. Shows a confirm card with the worker, its current model, the proposed model and the reason. Only the user's yes switches it; the worker runs on the new model from its next run and keeps its role, task and effort. Only the task lead may call it.",
+    parameters: {
+      type: "object",
+      properties: {
+        worker: {
+          type: "string",
+          enum: ["designer", "implementer", "reviewer", "babysitter"],
+          description: "The worker's role.",
+        },
+        model: {
+          type: "string",
+          description:
+            "The model to switch to, as provider/model-id, for example claude-bridge/claude-opus-5-5.",
+        },
+        reason: { type: "string", description: "Why the worker should switch, shown to the user." },
+      },
+      required: ["worker", "model", "reason"],
+    } as never,
+    execute(_id, params, signal, _onUpdate, ctx) {
+      return switchWorkerModel(params, signal, ctx);
+    },
+  });
+
+  async function switchWorkerModel(
+    params: unknown,
+    signal: AbortSignal | undefined,
+    ctx: ExtensionContext,
+  ) {
+    place ??= await locate(ctx);
+    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (assignment.kind !== "role" || assignment.role !== "lead")
+      return text(
+        "Only the task lead switches a worker's model. Report to your parent thread instead. Nothing changed.",
+      );
+    const { worker, model, reason } = params as { worker?: unknown; model?: unknown; reason?: unknown };
+    const why = typeof reason === "string" ? reason.trim() : "";
+    if (!why) return text('switch_worker_model needs a "reason". Nothing changed.');
+    const root = place.checkout.root;
+    if (
+      typeof worker !== "string" ||
+      !(WORKER_ROLE_NAMES as readonly string[]).includes(worker)
+    )
+      return text(
+        `\`${String(worker)}\` is not a worker. Name one of designer, implementer, reviewer, babysitter. Nothing changed.`,
+      );
+    const role = worker as WorkerRole;
+    const record = readWorkers(root)[role];
+    if (!record) return text(`There is no ${worker} worker in this task. Nothing changed.`);
+    const modelText = typeof model === "string" ? model.trim() : "";
+    const ref = parseModelRef(modelText);
+    if (!ref) return text("Write the model as `provider/model-id`. Nothing changed.");
+    const found = ctx.modelRegistry.find(ref.provider, ref.modelId);
+    if (!found) return text(`Model \`${modelText}\` is not known. Nothing changed.`);
+    if (!ctx.modelRegistry.hasConfiguredAuth(found))
+      return text(
+        `Model \`${modelText}\` has no sign-in. The user can sign in with /login ${ref.provider}. Nothing changed.`,
+      );
+    if (!ctx.hasUI)
+      return text(
+        "The user must confirm a model switch on a card, and no UI is available. Nothing changed.",
+      );
+    const label = roleLabel(role);
+    const current = readWorkerModel(root, record.sessionId) ?? "unknown";
+    const approved = await ctx.ui.confirm(
+      `Switch the ${label} to ${modelText}?`,
+      [
+        `Worker: ${label} (session id ${record.sessionId})`,
+        `Current model: ${current}`,
+        `Proposed model: ${modelText}`,
+        `Reason: ${why}`,
+        "The worker keeps its role, task and effort. The new model applies from its next run.",
+      ].join("\n"),
+      { signal },
+    );
+    if (!approved || signal?.aborted)
+      return text(
+        `The user declined the switch. The ${label} stays on ${current}. Nothing changed.`,
+      );
+    writePendingSwitch(root, record.sessionId, { model: modelText, reason: why });
+    return text(
+      `The user confirmed. The ${label} (session id ${record.sessionId}) runs on ${modelText} from its next run, with the same role, task and effort. If it is idle, send it a message with send_message_to_thread to start that run. Tell the user in this thread, and name this switch in the summary for the merge card.`,
+    );
+  }
 
   pi.registerTool({
     name: "amend_contract",

@@ -1,0 +1,310 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import lifecycle from "../extensions/lifecycle.ts";
+import {
+  readPendingSwitch,
+  readWorkerModel,
+  writePendingSwitch,
+} from "../src/model-switch.ts";
+import { writeState } from "../src/state.ts";
+import { writeWorkers, type WorkerRole } from "../src/workers.ts";
+
+const SOL = "openai-codex/gpt-6.2-sol";
+const OPUS = "claude-bridge/claude-opus-5-5";
+const REASON = "OpenAI's content filter stopped two runs";
+
+type Handler = (event: unknown, ctx: unknown) => unknown;
+type Role = "lead" | "designer" | "implementer" | "reviewer" | "babysitter" | "helper";
+
+interface Opts {
+  sessionId?: string;
+  role: Role;
+  task?: string;
+  effort?: string;
+  model?: string;
+  hasUI?: boolean;
+  confirm?: boolean;
+  unknown?: string[];
+  signedOut?: string[];
+  refused?: string[];
+}
+
+function project(): string {
+  const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-wm-")));
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
+  git(main, "init", "-q", "-b", "main");
+  writeFileSync(join(main, "README.md"), "x\n");
+  git(main, "add", ".");
+  git(main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "i");
+  const root = `${main}-wt`;
+  git(main, "worktree", "add", "-q", root, "-b", "pi/ship");
+  mkdirSync(join(root, "openspec"), { recursive: true });
+  writeFileSync(join(root, "openspec", "config.yaml"), "schema: x\n");
+  writeState(root, { stage: "design", taskName: "Ship it" });
+  return root;
+}
+
+async function thread(root: string, opts: Opts) {
+  const handlers = new Map<string, Handler[]>();
+  const tools = new Map<string, (...args: unknown[]) => Promise<{ content: { text: string }[] }>>();
+  const cards: { title: string; message: string }[] = [];
+  const messages: { customType?: string; content?: unknown; display?: boolean }[] = [];
+  const modelsSet: string[] = [];
+  const levelsSet: unknown[] = [];
+  const saved: { customType: string; data: unknown }[] = [];
+  const names: string[] = [];
+  let model = opts.model ?? SOL;
+  let level: unknown = opts.effort ?? "high";
+  const key = (m: { provider: string; id: string }) => `${m.provider}/${m.id}`;
+  const split = (full: string) => {
+    const i = full.indexOf("/");
+    return { provider: full.slice(0, i), id: full.slice(i + 1) };
+  };
+  const entries =
+    opts.role === "helper"
+      ? [{ type: "custom", customType: "lifecycle-role", data: { kind: "helper" } }]
+      : [
+          {
+            type: "custom",
+            customType: "lifecycle-role",
+            data: {
+              kind: "role",
+              role: opts.role,
+              task: opts.task ?? "Ship it",
+              effort: opts.effort ?? "high",
+            },
+          },
+        ];
+  const fakePi = {
+    on: (event: string, handler: Handler) =>
+      handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+    events: { emit: () => true, on: () => () => {} },
+    getSessionName: () => undefined,
+    setSessionName: (value: string) => names.push(value),
+    appendEntry: (customType: string, data: unknown) => saved.push({ customType, data }),
+    sendMessage: (message: { customType?: string; content?: unknown; display?: boolean }) =>
+      messages.push(message),
+    registerTool: (tool: { name: string; execute: never }) => tools.set(tool.name, tool.execute),
+    registerFlag: () => {},
+    getFlag: (name: string) =>
+      name === "pi-gui-parent-session" && opts.role === "helper" ? "lead-session" : undefined,
+    registerMcpServer: () => {},
+    unregisterMcpServer: () => {},
+    getThinkingLevel: () => level,
+    setThinkingLevel: (value: unknown) => {
+      levelsSet.push(value);
+      level = value;
+    },
+    setModel: async (m: { provider: string; id: string }) => {
+      modelsSet.push(key(m));
+      if ((opts.refused ?? []).includes(key(m))) return false;
+      model = key(m);
+      return true;
+    },
+  };
+  const ctx = {
+    cwd: root,
+    hasUI: opts.hasUI ?? true,
+    get model() {
+      return split(model);
+    },
+    thinkingLevel: undefined,
+    sessionManager: { getEntries: () => entries, getSessionId: () => opts.sessionId ?? "s" },
+    modelRegistry: {
+      find: (provider: string, id: string) =>
+        (opts.unknown ?? []).includes(`${provider}/${id}`) ? undefined : { provider, id },
+      hasConfiguredAuth: (m: { provider: string; id: string }) =>
+        !(opts.signedOut ?? []).includes(key(m)),
+    },
+    ui: {
+      setStatus: () => {},
+      select: async () => undefined,
+      confirm: async (title: string, message: string) => {
+        cards.push({ title, message });
+        return opts.confirm ?? true;
+      },
+    },
+  };
+  lifecycle(fakePi as never);
+  for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
+  return {
+    cards,
+    messages,
+    modelsSet,
+    levelsSet,
+    saved,
+    names,
+    async call(name: string, params: unknown): Promise<string> {
+      const execute = tools.get(name);
+      if (!execute) throw new Error(`no tool ${name}`);
+      const reply = await execute("call", params, new AbortController().signal, undefined, ctx);
+      return reply.content.map((part) => part.text).join("\n");
+    },
+    async run(content: string) {
+      const event = {
+        systemPrompt: "",
+        messageType: "custom",
+        message: { role: "custom", customType: "pi-gui.thread-message", content },
+      };
+      for (const handler of handlers.get("before_agent_start") ?? []) await handler(event, ctx);
+    },
+    async selectModel(full: string) {
+      const event = {
+        type: "model_select",
+        model: split(full),
+        previousModel: undefined,
+        source: "set",
+      };
+      for (const handler of handlers.get("model_select") ?? []) await handler(event, ctx);
+    },
+  };
+}
+
+function workers(root: string, ...roles: WorkerRole[]) {
+  writeWorkers(
+    root,
+    Object.fromEntries(
+      roles.map((role) => [
+        role,
+        { sessionId: role === "reviewer" ? "rev-session" : `${role}-session`, threadId: "t", createdAt: "2026-01-01T00:00:00Z" },
+      ]),
+    ),
+  );
+}
+
+const reviewerCall = { worker: "reviewer", model: OPUS, reason: REASON };
+
+test("a confirmed switch at any stage shows the worker, both models and the reason, and waits for the worker's next run", async () => {
+  const root = project();
+  workers(root, "reviewer");
+  const reviewer = await thread(root, { role: "reviewer", sessionId: "rev-session" });
+  await reviewer.run("review");
+  assert.equal(readWorkerModel(root, "rev-session"), SOL);
+  const lead = await thread(root, { role: "lead" });
+  for (const stage of ["discuss", "design", "build", "pr", "review", "monitor"] as const) {
+    writeState(root, { stage, taskName: "Ship it" });
+    const before = lead.cards.length;
+    const result = await lead.call("switch_worker_model", reviewerCall);
+    assert.equal(lead.cards.length, before + 1, stage);
+    const card = lead.cards.at(-1)!;
+    const shown = `${card.title}\n${card.message}`;
+    for (const part of ["Reviewer", SOL, OPUS, REASON]) assert.ok(shown.includes(part), `${stage}: ${part}`);
+    assert.match(result, /confirmed/);
+    assert.match(result, /next run/);
+    assert.deepEqual(readPendingSwitch(root, "rev-session"), { model: OPUS, reason: REASON });
+  }
+});
+
+test("a declined or closed card leaves the worker's model unchanged", async () => {
+  const root = project();
+  workers(root, "reviewer");
+  const reviewer = await thread(root, { role: "reviewer", sessionId: "rev-session" });
+  await reviewer.run("review");
+  const lead = await thread(root, { role: "lead", confirm: false });
+  const result = await lead.call("switch_worker_model", reviewerCall);
+  assert.match(result, /declined/);
+  assert.ok(result.includes(SOL));
+  assert.equal(readPendingSwitch(root, "rev-session"), undefined);
+  await reviewer.run("again");
+  assert.deepEqual(reviewer.modelsSet, []);
+  assert.deepEqual(reviewer.messages, []);
+});
+
+test("an unknown or signed-out model is refused before any card", async () => {
+  const root = project();
+  workers(root, "reviewer");
+  const lead = await thread(root, {
+    role: "lead",
+    unknown: ["nope/missing"],
+    signedOut: ["signedout/model"],
+  });
+  const call = (model: string) =>
+    lead.call("switch_worker_model", { worker: "reviewer", model, reason: REASON });
+  const unknown = await call("nope/missing");
+  const signedOut = await call("signedout/model");
+  const bad = await call("no-slash");
+  assert.deepEqual(lead.cards, []);
+  assert.equal(readPendingSwitch(root, "rev-session"), undefined);
+  assert.match(unknown, /`nope\/missing` is not known/);
+  assert.match(signedOut, /`signedout\/model` has no sign-in/);
+  assert.match(bad, /`provider\/model-id`/);
+  for (const reply of [unknown, signedOut, bad]) assert.match(reply, /Nothing changed/);
+});
+
+test("a switch without a reason, by a non-lead, for a thread that is not one of the lead's workers, or without a UI is refused without a card", async () => {
+  const root = project();
+  workers(root, "reviewer");
+  const implementer = await thread(root, { role: "implementer" });
+  const helper = await thread(root, { role: "helper" });
+  assert.match(await implementer.call("switch_worker_model", reviewerCall), /Only the task lead/);
+  assert.match(await helper.call("switch_worker_model", reviewerCall), /Only the task lead/);
+  const lead = await thread(root, { role: "lead" });
+  const noReason = await lead.call("switch_worker_model", { ...reviewerCall, reason: "  " });
+  const noBabysitter = await lead.call("switch_worker_model", { ...reviewerCall, worker: "babysitter" });
+  const notWorker = await lead.call("switch_worker_model", { ...reviewerCall, worker: "lead" });
+  const noUi = await (await thread(root, { role: "lead", hasUI: false })).call(
+    "switch_worker_model",
+    reviewerCall,
+  );
+  assert.match(noReason, /"reason"/);
+  assert.match(noBabysitter, /There is no babysitter worker in this task/);
+  assert.match(notWorker, /`lead` is not a worker/);
+  assert.match(noUi, /no UI is available/);
+  for (const reply of [noReason, noBabysitter, notWorker, noUi]) assert.match(reply, /Nothing changed/);
+  for (const t of [implementer, helper, lead]) assert.deepEqual(t.cards, []);
+  assert.equal(readPendingSwitch(root, "rev-session"), undefined);
+});
+
+test("the lead's card shows the model the worker last ran on or the user picked", async () => {
+  const root = project();
+  workers(root, "reviewer", "implementer");
+  const reviewer = await thread(root, { role: "reviewer", sessionId: "rev-session" });
+  await reviewer.run("review");
+  await reviewer.selectModel("openai-codex/gpt-6.2");
+  const lead = await thread(root, { role: "lead" });
+  await lead.call("switch_worker_model", reviewerCall);
+  await lead.call("switch_worker_model", { ...reviewerCall, worker: "implementer" });
+  assert.match(lead.cards[0]!.message, /Current model: openai-codex\/gpt-6\.2\n/);
+  assert.match(lead.cards[1]!.message, /Current model: unknown\n/);
+});
+
+test("a worker takes the switched model at its next run, keeps its role, task and effort, and shows the note", async () => {
+  const root = project();
+  workers(root, "reviewer");
+  const reviewer = await thread(root, { role: "reviewer", sessionId: "rev-session" });
+  await reviewer.run("review");
+  writePendingSwitch(root, "rev-session", { model: OPUS, reason: REASON });
+  await reviewer.run("go on");
+  assert.deepEqual(reviewer.modelsSet, [OPUS]);
+  assert.deepEqual(reviewer.levelsSet, ["high"]);
+  assert.deepEqual(reviewer.saved, []);
+  assert.deepEqual(reviewer.names, []);
+  const shown = reviewer.messages.filter((m) => m.display === true);
+  assert.equal(shown.length, 1);
+  for (const part of [SOL, OPUS, REASON]) assert.ok(String(shown[0]!.content).includes(part));
+  assert.equal(readPendingSwitch(root, "rev-session"), undefined);
+  assert.equal(readWorkerModel(root, "rev-session"), OPUS);
+  await reviewer.run("and again");
+  assert.deepEqual(reviewer.modelsSet, [OPUS]);
+  assert.equal(reviewer.messages.length, 1);
+});
+
+test("a switch the worker cannot apply leaves its model and says so in its thread", async () => {
+  const root = project();
+  workers(root, "reviewer");
+  const reviewer = await thread(root, { role: "reviewer", sessionId: "rev-session", refused: [OPUS] });
+  await reviewer.run("review");
+  writePendingSwitch(root, "rev-session", { model: OPUS, reason: REASON });
+  await reviewer.run("go on");
+  assert.equal(readWorkerModel(root, "rev-session"), SOL);
+  const shown = reviewer.messages.filter((m) => m.display === true);
+  assert.equal(shown.length, 1);
+  const body = String(shown[0]!.content);
+  assert.match(body, /failed/);
+  assert.ok(body.includes(OPUS) && body.includes(SOL));
+  assert.equal(readPendingSwitch(root, "rev-session"), undefined);
+});
