@@ -58,7 +58,7 @@
 
 - [x] 9.1 Run `pnpm ios:testflight`. If the run fails or App Store Connect refuses the build, stop and report the exact error to the lead. Never upload a build from this Mac.
 - [x] 9.2 When `pnpm ios:testflight` passes, run `node apps/ios/scripts/ios.mjs testflight-status`. It must pass. Never upload a build from this Mac.
-- [ ] 9.3 Read the testers of group `addc5103-559d-4712-926f-54a180088662`. If the user reports later that the TestFlight app does not show the build, send `POST /v1/betaTesterInvitations` for the tester with the address the user names, and the app `6848133447`.
+- [x] 9.3 Read the testers of group `addc5103-559d-4712-926f-54a180088662`. If the user reports later that the TestFlight app does not show the build, send `POST /v1/betaTesterInvitations` for the tester with the address the user names, and the app `6848133447`.
 
 ## 10. Desktop swap (Decision 6)
 
