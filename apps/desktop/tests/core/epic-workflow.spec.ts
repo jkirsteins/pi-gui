@@ -373,20 +373,21 @@ test("the plan card makes the thread a workflow thread", async () => {
     await composer.press("Enter");
     const card = s.window.locator("[data-question-card]");
     await expect(card).toContainText("Run TASK-1 as a workflow?");
-    await expect(card).toContainText("Concurrency: 2");
-    await expect(card.locator("tbody tr")).toHaveCount(2);
-    await expect(card.locator("tbody tr").nth(0).locator("td")).toHaveText(["TASK-1.2", "-"]);
-    await expect(card.locator("tbody tr").nth(1).locator("td")).toHaveText([
+    const plan = s.window.locator('[data-testid="question-record"][data-open="true"]');
+    await expect(plan).toContainText("Concurrency: 2");
+    await expect(plan.locator("tbody tr")).toHaveCount(2);
+    await expect(plan.locator("tbody tr").nth(0).locator("td")).toHaveText(["TASK-1.2", "-"]);
+    await expect(plan.locator("tbody tr").nth(1).locator("td")).toHaveText([
       "TASK-1.3",
       "TASK-1.2",
     ]);
-    await expect(card.getByRole("listitem")).toHaveText([
+    await expect(plan.getByRole("listitem")).toHaveText([
       "Shared base: TASK-1.1, TASK-1.2",
       "Second layer: TASK-1.3",
       "TASK-1.2: Second",
       "TASK-1.3: Third",
     ]);
-    await expect(card).toContainText("Done already: TASK-1.1.");
+    await expect(plan).toContainText("Done already: TASK-1.1.");
     await answerCard(s.window, "Confirm", undefined, card);
 
     const badges = s.window.locator(".session-row__workflow");
@@ -417,8 +418,9 @@ test("the add card is shown and approved in the app", async () => {
     await composer.press("Enter");
     const card = s.window.locator("[data-question-card]");
     await expect(card).toContainText("Change the TASK-1 workflow?");
-    await expect(card).toContainText("Add: TASK-1.4.");
-    await expect(card.locator("tbody tr").filter({ hasText: "TASK-1.4" }).locator("td")).toHaveText(
+    const plan = s.window.locator('[data-testid="question-record"][data-open="true"]');
+    await expect(plan).toContainText("Add: TASK-1.4.");
+    await expect(plan.locator("tbody tr").filter({ hasText: "TASK-1.4" }).locator("td")).toHaveText(
       ["TASK-1.4", "TASK-1.2"],
     );
     await answerCard(s.window, "Confirm", undefined, card);
@@ -532,8 +534,9 @@ test("milestone names show on the plan card and the board, also after a restart"
     await composer.press("Enter");
     const card = s.window.locator("[data-question-card]");
     await expect(card).toContainText("Run TASK-1 as a workflow?");
-    await expect(card).toContainText("Shared base: TASK-1.1, TASK-1.2");
-    await expect(card).toContainText("Second layer: TASK-1.3");
+    const plan = s.window.locator('[data-testid="question-record"][data-open="true"]');
+    await expect(plan).toContainText("Shared base: TASK-1.1, TASK-1.2");
+    await expect(plan).toContainText("Second layer: TASK-1.3");
     await answerCard(s.window, "Confirm", undefined, card);
     await showBoard(s.window);
     const workflow = (await getDesktopState(s.window)).workflows[0]!;
@@ -860,8 +863,9 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
     expect(worktreeList.tasks.find((task) => task.id === "TASK-1.2")?.title).toBe("Second");
     const card = s.window.locator("[data-question-card]");
     await expect(card).toContainText("Run TASK-1 as a workflow?");
-    await expect(card.locator("tbody tr")).toHaveCount(2);
-    await expect(card.getByRole("listitem")).toHaveText([
+    const plan = s.window.locator('[data-testid="question-record"][data-open="true"]');
+    await expect(plan.locator("tbody tr")).toHaveCount(2);
+    await expect(plan.getByRole("listitem")).toHaveText([
       "Shared base: TASK-1.1, TASK-1.2",
       "Second layer: TASK-1.3",
       `TASK-1.2: ${primaryTitle}`,
