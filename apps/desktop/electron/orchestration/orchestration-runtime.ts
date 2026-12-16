@@ -5,6 +5,7 @@ import type {
   ExtensionFactory,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { checkMermaidMarkdown, mermaidProblemsText } from "../runtime/mermaid-check";
 import type { PullRequestRecord } from "../../contracts/pull-requests";
 
 export const createChildThreadToolName = "create_child_thread";
@@ -527,7 +528,46 @@ export function createOrchestrationRuntimeTools(
 }
 
 export const MERMAID_DIAGRAM_GUIDELINE =
-  "When a diagram helps (flowcharts, sequence diagrams, state machines, architecture or data flow), write it as a fenced code block with the language mermaid. pi-gui renders it as a diagram. Do not draw diagrams with ASCII art.";
+  "When a diagram helps (flowcharts, sequence diagrams, state machines, architecture or data flow), write it as a fenced code block with the language mermaid. pi-gui renders it as a diagram. Before you write a diagram in a reply, check it with validate_mermaid and fix every error it reports. Do not draw diagrams with ASCII art.";
+
+export function createValidateMermaidTool(): ToolDefinition<any, object> {
+  return {
+    name: "validate_mermaid",
+    label: "Validate Mermaid",
+    description:
+      "Check that the Mermaid diagrams in some markdown parse, with the Mermaid version pi-gui renders. Pass the markdown you are about to write, with each diagram in a fenced code block with the language mermaid. It reports every diagram that does not parse, with Mermaid's error and where it failed.",
+    promptSnippet:
+      "validate_mermaid: check that mermaid diagrams parse before you write them in a reply.",
+    parameters: {
+      type: "object",
+      properties: {
+        markdown: {
+          type: "string",
+          description:
+            "Markdown that holds one or more closed ```mermaid code blocks, for example the reply you are about to write.",
+        },
+      },
+      required: ["markdown"],
+    },
+    async execute(_toolCallId, params) {
+      const reply = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
+      const markdown = (params as { markdown?: unknown } | undefined)?.markdown;
+      if (typeof markdown !== "string") {
+        return reply('validate_mermaid needs "markdown": the text with your mermaid code blocks.');
+      }
+      const { blocks, problems } = await checkMermaidMarkdown(markdown);
+      if (blocks === 0) {
+        return reply(
+          "No closed mermaid block was found. Write each diagram as a fenced code block with the language mermaid, and close the fence.",
+        );
+      }
+      if (problems.length === 0) return reply(`Mermaid blocks checked: ${blocks}. All parse.`);
+      return reply(
+        `${mermaidProblemsText(problems)}\n\nFix these diagrams and check again before you write them.`,
+      );
+    },
+  };
+}
 
 export function createOrchestrationRuntimeExtension(
   bridge: OrchestrationRuntimeBridge,
@@ -536,6 +576,7 @@ export function createOrchestrationRuntimeExtension(
     for (const tool of createOrchestrationRuntimeTools(bridge)) {
       pi.registerTool(tool);
     }
+    pi.registerTool(createValidateMermaidTool());
     pi.on("before_agent_start", (event) => {
       event.systemPromptOptions.promptGuidelines.push(MERMAID_DIAGRAM_GUIDELINE);
     });

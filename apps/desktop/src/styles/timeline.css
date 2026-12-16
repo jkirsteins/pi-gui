@@ -944,6 +944,17 @@
   font-size: 12px;
 }
 
+.message__mermaid-error p {
+  margin: 0;
+}
+
+.message__mermaid-error-where {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-x: auto;
+}
+
 .message__table-scroll {
   width: max-content;
   max-width: 100%;

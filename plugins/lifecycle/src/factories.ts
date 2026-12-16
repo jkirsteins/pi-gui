@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { createLifecycle } from "../extensions/lifecycle.ts";
+import { createLifecycle, type LifecycleOptions } from "../extensions/lifecycle.ts";
 import type { Tools } from "../src/exec.ts";
 import usageWarning from "../extensions/usage-warning.ts";
 
@@ -7,9 +7,10 @@ import usageWarning from "../extensions/usage-warning.ts";
 export function lifecycleFactories(
   root: string,
   tools?: Tools,
+  checkMermaid?: LifecycleOptions["checkMermaid"],
 ): {
   lifecycle: (pi: ExtensionAPI) => void;
   usageWarning: (pi: ExtensionAPI) => void;
 } {
-  return { lifecycle: createLifecycle(root, { tools }), usageWarning };
+  return { lifecycle: createLifecycle(root, { tools, checkMermaid }), usageWarning };
 }

@@ -4,6 +4,7 @@ import { createLifecycleBuiltin } from "../extensions/lifecycle-builtin";
 import { createOrchestrationRuntimeExtension } from "../orchestration/orchestration-runtime";
 import { createScheduledTaskRuntimeExtension } from "../scheduled-tasks/scheduled-task-runtime";
 import { createWorkflowRuntimeExtension } from "../workflows/workflow-runtime";
+import { checkCardMarkdown } from "./mermaid-check";
 import {
   createRuntimeOrchestrationBridge,
   createRuntimeScheduledTaskBridge,
@@ -54,7 +55,7 @@ export function buildRuntimeBuiltins(
       }),
     },
     {
-      ...createLifecycleBuiltin(config.lifecycleRoot, config.bundledTools),
+      ...createLifecycleBuiltin(config.lifecycleRoot, config.bundledTools, checkCardMarkdown),
       name: LIFECYCLE_BUILTIN_NAME,
     },
     createGitForceGuardBuiltin(),

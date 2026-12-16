@@ -252,7 +252,20 @@ test("mermaid loads only when a thread shows a diagram", async () => {
 test("invalid mermaid shows its source and a short error", async () => {
   test.setTimeout(90_000);
   const sources = [
-    ["flowchart TD", "A-->"].join("\n"),
+    [
+      "sequenceDiagram",
+      "  participant P as Phone",
+      "  participant R as Relay",
+      "  participant D as Desktop",
+      "  P->>R: pair request",
+      "  R->>D: forward",
+      "  D-->>R: approve",
+      "  alt first connection",
+      "    R->>R: verify chain, app id, counter; remember key",
+      "  else later connection",
+      "    R->>R: check key",
+      "  end",
+    ].join("\n"),
     ["flowchart TD", "A[Start] --> B[Done]", "classDef 1 fill:red", "class A 1"].join("\n"),
   ];
   const text = [
@@ -277,8 +290,20 @@ test("invalid mermaid shows its source and a short error", async () => {
       const error = block.locator(".message__mermaid-error");
       await expect(error).toHaveCount(1);
       await expect(error).toBeVisible();
-      const errorText = await error.evaluate((element) => element.textContent ?? "");
-      expect(errorText).toMatch(/^Diagram could not be rendered: \S[^\r\n]*$/);
+      const errorLines = (await error.evaluate((element) => (element as HTMLElement).innerText))
+        .split("\n")
+        .map((line) => line.trimEnd())
+        .filter((line) => line.trim() !== "");
+      if (index === 0) {
+        expect(errorLines).toEqual([
+          "Diagram could not be rendered: Parse error on line 9:",
+          "...ounter; remember key  else later connec",
+          "-----------------------^",
+        ]);
+      } else {
+        expect(errorLines).toHaveLength(1);
+        expect(errorLines[0]).toMatch(/^Diagram could not be rendered: \S/);
+      }
     }
     await expect(row.getByText("After the diagram")).toBeVisible();
     await expect(window.locator('[id^="dmermaid-"]')).toHaveCount(0);
@@ -568,6 +593,7 @@ test("the system prompt tells the model to draw diagrams in mermaid", async () =
     const lines = rules.split(/\r?\n/);
     expect(lines.filter((line) => line === `- ${MERMAID_DIAGRAM_GUIDELINE}`)).toHaveLength(1);
     expect(lines.filter((line) => line.includes(MERMAID_DIAGRAM_GUIDELINE))).toHaveLength(1);
+    expect(MERMAID_DIAGRAM_GUIDELINE).toContain("validate_mermaid");
   } finally {
     await harness.close();
     await model.close();

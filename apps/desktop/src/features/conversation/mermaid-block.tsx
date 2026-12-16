@@ -1,4 +1,5 @@
 import { memo, useEffect, useId, useState } from "react";
+import { mermaidErrorSummary } from "../../../contracts/mermaid-blocks";
 import { useTranslation } from "../../i18n";
 import { useActiveTheme } from "../../ui/active-theme";
 
@@ -58,9 +59,17 @@ type RenderState =
   | { readonly status: "diagram"; readonly svg: string }
   | { readonly status: "error"; readonly message: string };
 
-function firstLine(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
-  return text.split("\n")[0]?.trim() || "Unknown error";
+function MermaidError({ message }: { readonly message: string }) {
+  const { t } = useTranslation();
+  const [first = "", ...where] = message.split("\n");
+  return (
+    <div className="message__mermaid-error" role="status">
+      <p>{t("conversation.mermaid.renderError", { message: first })}</p>
+      {where.length > 0 ? (
+        <pre className="message__mermaid-error-where">{where.join("\n")}</pre>
+      ) : null}
+    </div>
+  );
 }
 
 export const MermaidBlock = memo(function MermaidBlock({ source }: { readonly source: string }) {
@@ -94,7 +103,11 @@ export const MermaidBlock = memo(function MermaidBlock({ source }: { readonly so
           document.getElementById(`d${renderId}`)?.remove();
         }
       } catch (error) {
-        if (!cancelled) setState({ status: "error", message: firstLine(error) });
+        if (!cancelled)
+          setState({
+            status: "error",
+            message: mermaidErrorSummary(error instanceof Error ? error.message : String(error)),
+          });
       }
     };
     run().catch(() => undefined);
@@ -127,11 +140,7 @@ export const MermaidBlock = memo(function MermaidBlock({ source }: { readonly so
           <code className="language-mermaid">{source}</code>
         </pre>
       ) : null}
-      {state.status === "error" ? (
-        <p className="message__mermaid-error" role="status">
-          {t("conversation.mermaid.renderError", { message: state.message })}
-        </p>
-      ) : null}
+      {state.status === "error" ? <MermaidError message={state.message} /> : null}
       {state.status === "diagram" && !showSource ? (
         <div className="message__mermaid-diagram" dangerouslySetInnerHTML={{ __html: state.svg }} />
       ) : null}

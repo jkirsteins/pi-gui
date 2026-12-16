@@ -152,6 +152,8 @@ export interface LifecycleOptions {
   setupExec?: Exec;
   /** Programs that run `openspec` and `backlog`. Without them the bare names are run from PATH. */
   tools?: Tools;
+  /** Checks the closed mermaid blocks of a markdown text. Returns the problem text, or undefined when all parse. */
+  checkMermaid?: (markdown: string) => Promise<string | undefined>;
 }
 
 function text(value: string) {
@@ -208,7 +210,23 @@ function lifecycle(
   { prompt, roleTable }: Assets,
   exec: Exec,
   tools: Tools | undefined,
+  checkMermaid?: LifecycleOptions["checkMermaid"],
 ) {
+  async function mermaidRefusal(
+    tool: string,
+    fields: readonly (readonly [name: string, text: string])[],
+  ): Promise<string | undefined> {
+    if (!checkMermaid) return undefined;
+    const sections: string[] = [];
+    for (const [name, value] of fields) {
+      if (!value.trim()) continue;
+      const problem = await checkMermaid(value);
+      if (problem) sections.push(`In ${name}:\n${problem}`);
+    }
+    if (sections.length === 0) return undefined;
+    return `${tool} was refused: a Mermaid diagram does not parse, or a block such as a code fence is not closed. Nothing was shown to the user and nothing changed.\n\n${sections.join("\n\n")}\n\nFix it and call ${tool} again.`;
+  }
+
   pi.registerFlag(PARENT_FLAG, {
     description: "Session id of the thread that started this one. Set by pi-gui for child threads.",
     type: "string",
@@ -1230,6 +1248,8 @@ function lifecycle(
         );
       const error = askError(question, context, options);
       if (error) return text(error);
+      const refusal = await mermaidRefusal("ask_user", [["context", context as string]]);
+      if (refusal) return text(refusal);
       if (!ctx.hasUI)
         return text(
           "This thread cannot show a question card. Ask the question in your reply instead, listing the options, and end your turn.",
@@ -1386,6 +1406,8 @@ function lifecycle(
         : "";
     if (!reason)
       return text('amend_contract needs a "reason": why the contract changes. Nothing changed.');
+    const refusal = await mermaidRefusal("amend_contract", [["reason", reason]]);
+    if (refusal) return text(refusal);
     const root = place.checkout.root;
     const state = stateOf(place);
     if (state.stage !== "review")
@@ -1550,6 +1572,8 @@ function lifecycle(
       );
     const why = typeof reason === "string" ? reason.trim() : "";
     if (!why) return text('A switch needs a "reason". The task state is unchanged.');
+    const refusal = await mermaidRefusal("switch_task_kind", [["reason", why]]);
+    if (refusal) return text(refusal);
     if (!ctx.hasUI)
       return text(
         "Switching the kind needs the user's confirmation in the app, and this thread has no UI. The task state is unchanged.",
@@ -1612,6 +1636,14 @@ function lifecycle(
       understanding?: unknown;
     };
     if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
+    const refusal = await mermaidRefusal(
+      "set_stage",
+      (["understanding", "summary", "reason"] as const).flatMap((name) => {
+        const value = input[name];
+        return typeof value === "string" ? [[name, value] as const] : [];
+      }),
+    );
+    if (refusal) return text(refusal);
     const target = input.stage;
     const root = place.checkout.root;
     const current = stateOf(place);
@@ -2020,7 +2052,8 @@ function sameTexts(a: Map<string, string>, b: Map<string, string>): boolean {
 export function createLifecycle(root: string, options: LifecycleOptions = {}) {
   const base = options.setupExec ?? nodeExec;
   const exec = options.tools ? withTools(base, options.tools) : base;
-  return (pi: ExtensionAPI) => lifecycle(pi, loadAssets(root), exec, options.tools);
+  return (pi: ExtensionAPI) =>
+    lifecycle(pi, loadAssets(root), exec, options.tools, options.checkMermaid);
 }
 
 function customMessageText(content: unknown): string {
