@@ -893,3 +893,10 @@ test("the lead writes an understanding summary and the user confirms it on a car
   ])
     assert.ok(card.includes(phrase), phrase);
 });
+
+test("the ask guidance says to answer the user's reply before asking again", () => {
+  const text = read("ask.md");
+  assert.match(text, /answer_to_reply/);
+  assert.match(text, /answer what they said first/);
+  assert.match(text, /plain text/);
+});

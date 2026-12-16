@@ -10,6 +10,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
   answerText,
+  ANSWER_REPLY_FIRST,
   askError,
   designSummary,
   designTabs,
@@ -250,6 +251,9 @@ function lifecycle(
   let mergeCard: AbortController | undefined;
   /** Counts runs, so a settle whose `gh` call outlived it does not raise a card in a newer run. */
   let runs = 0;
+  let typedInputs = 0;
+  let replyAwaited = false;
+  let replyRun: number | undefined;
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
   const reserved = new Map<string, WorkerRole>();
   /** The setup is offered only before a thread's first run. */
@@ -675,6 +679,13 @@ function lifecycle(
   }
 
   pi.on("input", async (event, ctx) => {
+    if (event.source !== "extension") {
+      typedInputs += 1;
+      if (replyAwaited) {
+        replyAwaited = false;
+        replyRun = event.streamingBehavior ? runs : runs + 1;
+      }
+    }
     place ??= await locate(ctx);
     if (place) await assignRole(ctx, place, firstUserText(ctx) ?? event.text ?? "");
     return { action: "continue" as const };
@@ -1214,20 +1225,30 @@ function lifecycle(
           description:
             "The answers to choose from, each a few words. Put the one you recommend first and end it with (recommended).",
         },
+        answer_to_reply: {
+          type: "string",
+          description:
+            "Your answer to what the user said in their reply to your last question. Required after the user replied to a question in this run. It is shown first on the card, before the context.",
+        },
       },
       required: ["question", "context", "options"],
     } as never,
     async execute(_id, params, signal, _onUpdate, ctx) {
-      const { question, context, options } = params as {
+      const { question, context, options, answer_to_reply } = params as {
         question?: unknown;
         context?: unknown;
         options?: unknown;
+        answer_to_reply?: unknown;
       };
       place ??= await locate(ctx);
       if (!mayAskUser(place?.active === true, assignment))
         return text(
           "Workers do not ask the user. Put the question to your lead with send_message_to_thread and end your turn.",
         );
+      const answerToReply =
+        typeof answer_to_reply === "string" && answer_to_reply.trim() ? answer_to_reply : undefined;
+      if (!workflowLead() && replyRun === runs && answerToReply === undefined)
+        return text(ANSWER_REPLY_FIRST);
       const error = askError(question, context, options);
       if (error) return text(error);
       if (!ctx.hasUI)
@@ -1235,12 +1256,21 @@ function lifecycle(
           "This thread cannot show a question card. Ask the question in your reply instead, listing the options, and end your turn.",
         );
       const labels = (options as string[]).map((option) => option.trim());
-      const title = questionTitle(question as string, context as string);
+      const title = questionTitle(question as string, context as string, answerToReply);
+      if (!workflowLead()) {
+        replyAwaited = false;
+        replyRun = undefined;
+      }
+      const typedBefore = typedInputs;
       // The signal closes the card when the run is stopped.
       const answer = await ctx.ui.select(title, labels, {
         signal,
         askUser: true,
       } as ExtensionUIDialogOptions);
+      if (!workflowLead()) {
+        if (answer !== undefined || typedInputs !== typedBefore) replyRun = runs;
+        else replyAwaited = true;
+      }
       return text(
         answerText(oneLine(question as string), answer, workflowLead() ? "workflow" : "user"),
       );
