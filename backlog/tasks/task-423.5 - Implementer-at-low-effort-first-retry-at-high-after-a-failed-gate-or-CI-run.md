@@ -4,6 +4,7 @@ title: Implementer at low effort first, retry at high after a failed gate or CI 
 status: To Do
 assignee: []
 created_date: '2026-12-16T12:12:14Z'
+updated_date: '2026-12-16T12:27:47Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -29,3 +30,21 @@ Idea: default the implementer brief to low; when the pr gate or CI fails on its 
 - [ ] #1 The implementer starts at low effort by default and a retry after a failed pr gate or CI run uses high effort
 - [ ] #2 A before and after comparison of implementer tokens per merged task and gate failure rate is recorded in the task notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Deferred by the user; the low-then-high implementer retry waits until after 423.1, 423.2 and 423.3. A lead started this subtask on 2026-12-16 from the epic workflow and stopped it in discuss; nothing was built and no pull request was opened.
+
+Findings from that discuss:
+- The plugin sets a worker's effort once, from the brief header (plugins/lifecycle/extensions/lifecycle.ts assignRole -> pi.setThinkingLevel; src/assign.ts nextAssignment). It never changes it later. Effort above the role default needs a "Reason:" line or the brief is refused.
+- One implementer thread per task is enforced, so a retry at high must raise effort on the same implementer thread.
+- The Claude bridge sends the thread's current effort on every turn (pi-claude-bridge src/index.ts, effortForReasoning(model, options.reasoning)), so a mid-thread change applies from the next turn. Claude Code docs say the prompt cache survives effort changes on Opus 5.5 and Sonnet 5.5.
+- A pr gate failure is seen by the plugin (scenario checks run inside set_stage). A CI failure is not: the lead or the PR Babysitter reads it from GitHub and relays it to the implementer as a message.
+
+Design options considered:
+1. (Preferred when this resumes) The plugin raises the implementer to high itself after a failed scenario check in the pr gate (or the final monitor check), recorded in the task state; the implementer thread runs at high from its next turn. For a CI failure, the lead starts its message to the implementer with a line like "Effort: high", and the plugin applies it.
+2. The lead raises effort with a message line in both cases. One mechanism, but nothing enforces it.
+3. Only the plugin, only for gate failures; CI out of scope. Smallest, but meets only half of AC #1.
+In all options, once raised, the implementer stays at high for the rest of the task, and the 3-attempt cap (TASK-398) stays as it is. roles.json implementer effort would go medium -> low, and lead.md's implementer effort rule would change to match.
+<!-- SECTION:NOTES:END -->
