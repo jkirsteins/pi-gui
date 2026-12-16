@@ -19,6 +19,7 @@ pub struct Log {
     pub stores: Vec<StoreOperation>,
     pub timers: Vec<u32>,
     pub randoms: Vec<(u32, Vec<u8>)>,
+    pub attests: Vec<AttestOperation>,
     pub renders: usize,
 }
 
@@ -31,6 +32,7 @@ struct Timer {
 pub struct Shell {
     pub core: Core<RemoteCore>,
     socket: Option<Request<SocketOperation>>,
+    attest: Option<Request<AttestOperation>>,
     timers: Vec<Timer>,
     timer_count: usize,
     pub now: u64,
@@ -52,6 +54,7 @@ impl Shell {
         Self {
             core: Core::new(),
             socket: None,
+            attest: None,
             timers: Vec::new(),
             timer_count: 0,
             now: 0,
@@ -92,6 +95,18 @@ impl Shell {
     pub fn presence(&mut self, online: bool) {
         let state = if online { "online" } else { "offline" };
         self.text(&format!(r#"{{"type":"presence","desktop":"{state}"}}"#));
+    }
+
+    /// The relay's challenge, the first message on a phone socket.
+    pub fn challenge(&mut self, nonce: &str) {
+        self.text(&format!(r#"{{"type":"challenge","nonce":"{nonce}"}}"#));
+    }
+
+    /// The shell's answer to the open App Attest request.
+    pub fn attested(&mut self, output: AttestOutput) {
+        let mut request = self.attest.take().expect("an App Attest request is open");
+        let effects = self.core.resolve(&mut request, output).expect("resolves");
+        self.run(effects);
     }
 
     pub fn closed(&mut self, code: u16) {
@@ -197,6 +212,10 @@ impl Shell {
                     let bytes = self.fill(len);
                     self.log.randoms.push((len, bytes.clone()));
                     queue.extend(self.core.resolve(&mut request, bytes).expect("resolves"));
+                }
+                Effect::Attest(request) => {
+                    self.log.attests.push(request.operation.clone());
+                    self.attest = Some(request);
                 }
                 Effect::Timer(request) => {
                     self.log.timers.push(request.operation.ms);

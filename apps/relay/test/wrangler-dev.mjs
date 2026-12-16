@@ -52,13 +52,33 @@ async function waitForGroupExit(pgid, ms) {
 
 // With `dir`, the relay runs the code in that folder (a `wrangler.jsonc` and its `src`).
 // With both `port` and `persistDir`, the relay starts again in place after `stop({ keep: true })`.
-export async function startRelay({ port: givenPort, persistDir: givenPersistDir, dir } = {}) {
+// By default the relay runs in development mode. `production: true` leaves `RELAY_MODE` out.
+// `testRoot` (a DER Buffer) is given as `APP_ATTEST_TEST_ROOT`.
+export async function startRelay({
+  port: givenPort,
+  persistDir: givenPersistDir,
+  dir,
+  production = false,
+  testRoot,
+} = {}) {
   const port = givenPort ?? (await freePort());
   const temp = givenPersistDir ? undefined : mkdtempSync(path.join(tmpdir(), "pi-relay-"));
   const persistDir = givenPersistDir ?? path.join(temp, "state");
   const child = spawn(
     wranglerBin,
-    ["dev", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", persistDir],
+    [
+      "dev",
+      "--ip",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--persist-to",
+      persistDir,
+      ...(production ? [] : ["--var", "RELAY_MODE:development"]),
+      ...(testRoot
+        ? ["--var", `APP_ATTEST_TEST_ROOT:${Buffer.from(testRoot).toString("base64")}`]
+        : []),
+    ],
     {
       cwd: dir ?? relayDir,
       env: { ...process.env, WRANGLER_SEND_METRICS: "false" },

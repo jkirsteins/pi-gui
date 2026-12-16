@@ -7,6 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { createTestAuthority } from "../scripts/app-attest.mjs";
 import { startRelay } from "./wrangler-dev.mjs";
 
 const relayDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -56,18 +57,21 @@ test("one command deploys the relay to pi-relay.kirsteins.me", async () => {
   assert.equal(rootPackage.scripts["relay:deploy"], "pnpm --filter @pi-gui/relay run deploy");
   const relayPackage = readJson(path.join(relayDir, "package.json"));
   assert.equal(relayPackage.scripts.deploy, "wrangler deploy");
+  assert.equal(relayPackage.scripts.dev, "wrangler dev --var RELAY_MODE:development");
   const config = readJson(path.join(relayDir, "wrangler.jsonc"));
   assert.equal(config.name, "pi-relay");
   assert.deepEqual(config.routes, [{ pattern: "pi-relay.kirsteins.me", custom_domain: true }]);
   assert.equal(config.workers_dev, false);
   assert.deepEqual(config.durable_objects.bindings, [{ name: "ROOM", class_name: "Room" }]);
   assert.deepEqual(config.migrations, [{ tag: "v1", new_sqlite_classes: ["Room"] }]);
+  assert.equal("vars" in config, false);
 
   await withDryRunBundle((outdir) => {
     assert.ok(existsSync(path.join(outdir, "worker.js")));
   });
 
-  const relay = await startRelay();
+  const authority = await createTestAuthority();
+  const relay = await startRelay({ production: true, testRoot: authority.root });
   try {
     const smoke = spawnSync(
       process.execPath,
@@ -81,7 +85,7 @@ test("one command deploys the relay to pi-relay.kirsteins.me", async () => {
   }
 });
 
-test("the deployed run records a live handover smoke run of the current bundle", async () => {
+test("the deployed run records a live smoke run of the current bundle in production mode", async () => {
   const hash = await withDryRunBundle((outdir) =>
     createHash("sha256")
       .update(readFileSync(path.join(outdir, "worker.js")))
@@ -103,10 +107,12 @@ test("the deployed run records a live handover smoke run of the current bundle",
   const lines = (blocks[command + 1] ?? "").split("\n").map((line) => line.trim());
   let from = 0;
   for (const step of [
-    "phone replaced",
-    "other phone refused",
-    "admitted phone took over",
-    "phone dropped",
+    "desktop ready",
+    "unproven phone refused",
+    "bypass refused",
+    "test attestation refused",
+    "unpaired phone refused",
+    "desktop got no phone",
   ]) {
     const at = lines.indexOf(step, from);
     assert.ok(at >= 0, `smoke output has no "${step}" in order`);
