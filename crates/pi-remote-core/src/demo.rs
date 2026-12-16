@@ -5,7 +5,7 @@ use pi_remote_protocol::{
 
 const PAGE: u32 = 20;
 const WORDS_PER_TICK: usize = 3;
-const REPLY: &str = "Sure. I will start with the failing test, then change the code, run the checks again and report back with what I changed and what is left to do.";
+const REPLY: &str = "Sure. I will start with the failing test, then change the code, run the checks again and report back with what I changed and what is left to do. First I read the form handler and the route it posts to, because the error points at a request that never reaches the right place. Next I compare the payload with what the server expects, and I fix every field that does not match. After that I add a test that fails without the change and passes with it. Then I run the whole suite, look at each failure on its own, and make sure that nothing else moves. At the end I write a short summary with the files I touched, the checks I ran and the follow ups I suggest.";
 
 struct Stream {
     index: u32,
@@ -44,6 +44,15 @@ fn summary(
         stage: stage.map(str::to_owned),
         backlog_task: backlog.map(str::to_owned),
         needs_you,
+    }
+}
+
+fn entry(index: u32, kind: EntryKind, text: &str) -> TranscriptEntry {
+    TranscriptEntry {
+        index,
+        kind,
+        text: text.into(),
+        streaming: false,
     }
 }
 
@@ -137,7 +146,18 @@ impl DemoHost {
                         None,
                         false,
                     ),
-                    history(8),
+                    vec![
+                        entry(0, EntryKind::User, "Why does the contact form fail?"),
+                        entry(
+                            1,
+                            EntryKind::Assistant,
+                            "The form posts to an old endpoint, so the server answers 404.",
+                        ),
+                        entry(2, EntryKind::Tool, "Read src/form.ts"),
+                        entry(3, EntryKind::Tool, "Ran pnpm test"),
+                        entry(4, EntryKind::Tool, "Edited src/form.ts"),
+                        entry(5, EntryKind::Assistant, "Fixed. The tests pass."),
+                    ],
                     None,
                 ),
                 thread(
