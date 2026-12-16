@@ -1,9 +1,10 @@
 ---
 id: TASK-412
 title: Agents answer the user's question before putting a new question card to them
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T09:40:53Z'
+updated_date: '2026-12-16T09:42:11Z'
 labels:
   - lifecycle
 dependencies: []
@@ -38,3 +39,9 @@ Related tasks: TASK-61 (question cards and the ask_user tool), TASK-342 (cards a
 - [ ] #3 ask_user is refused in a turn that started from the user's reply after they closed a card, with a message telling the agent to answer in plain text and end its turn
 - [ ] #4 ask_user works again in the following turn; a picked option, an answer on the card, or a worker or workflow message does not trigger the block
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: answer-before-reasking (lead thread: Answer before re-asking).
+<!-- SECTION:NOTES:END -->
