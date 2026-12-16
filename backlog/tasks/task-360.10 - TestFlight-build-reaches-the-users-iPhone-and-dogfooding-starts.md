@@ -4,7 +4,7 @@ title: TestFlight build reaches the user's iPhone and dogfooding starts
 status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:39Z'
-updated_date: '2026-12-16T22:36:10Z'
+updated_date: '2026-12-16T23:32:19Z'
 labels:
   - remote
   - ios
@@ -62,4 +62,6 @@ OpenSpec change: ios-testflight-release
 Decided by the user on 2026-12-16: TestFlight builds come from an on-demand Xcode Cloud workflow that the user creates in Xcode. Agents make the repo Xcode Cloud-buildable (ci_post_clone.sh for xcodegen, the pinned Rust toolchain and the BoltFFI bindings), open the project in Xcode for the user, then trigger builds through the App Store Connect API (POST /v1/ciBuildRuns) and see them into TestFlight internal testing. Info.plist carries ITSAppUsesNonExemptEncryption=YES plus ITSEncryptionExportComplianceCode once encryption declaration 76f822d9-7101-4c1a-a5a8-ca120617619a (proprietary No, third-party Yes, French store Yes, state CREATED with no code yet) has one. This replaces the local upload path. The epic's 'no CI' decision still applies to GitHub CI.
 
 Decided by the user on 2026-12-16 (final): PadPi sets ITSAppUsesNonExemptEncryption = false, like the user's other apps (ragetetris, GymApp, KcalApp, noprocrast). No compliance code, no per-build compliance answers, and no further encryption declarations. Declaration 76f822d9-7101-4c1a-a5a8-ca120617619a is left as it is, unused. Do not ask the user about encryption again. TASK-360.14 should follow the same setting.
+
+Dogfooding confirmed by the user on 2026-12-17: PadPi build 2 (Xcode Cloud run #2, commit b506d9aa), installed from TestFlight, paired with the desktop over mobile data; following a thread, steering it and answering a card all work.
 <!-- SECTION:NOTES:END -->
