@@ -896,13 +896,10 @@ test("the lead writes an understanding summary and the user confirms it on a car
 
 test("the lead starts designers at medium and raises them to high only with a reason", () => {
   const lead = read("lead.md");
-  const design = section(lead, "Design");
-  assert.match(design, /^\s*- `medium` by default\./m);
-  assert.match(
-    design,
-    /^\s*- `high` only for a hard or broad design, or when an earlier designer on this task failed a gate because it skipped work/m,
-  );
-  assert.match(design, /`high` needs a second line, `Reason: /);
-  assert.match(design, /The plugin refuses a brief without it/);
+  hasLines(section(lead, "Design"), [
+    "  - `medium` by default.",
+    "  - `high` only for a hard or broad design, or when an earlier designer on this task failed a gate because it skipped work.",
+    "    `high` needs a second line, `Reason: <why the design needs it>`. The plugin refuses a brief without it.",
+  ]);
   assert.doesNotMatch(lead, /Choose the effort from the difficulty of the design/);
 });
