@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T12:12:09Z'
-updated_date: '2026-12-16T12:25:00Z'
+updated_date: '2026-12-16T12:25:22Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -48,4 +48,6 @@ Findings from discuss:
 - claude-haiku-5-5 is available through claude-bridge.
 
 Preferred approach when this resumes: first record every gate call locally (prompt, model, effort, raw reply, verdict), then replay at least 30 recorded calls on Haiku 5.5 medium and Sonnet 5.5 low and compare agreement split by pass and fail.
+
+Lifecycle task "Haiku gate trial" was dropped: Deferred by the user; the gate trial waits until after 423.1, 423.2 and 423.3
 <!-- SECTION:NOTES:END -->
