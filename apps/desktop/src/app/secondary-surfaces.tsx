@@ -8,6 +8,7 @@ import {
   SETTINGS_MODEL_SCOPE_KEY,
   PHONE_PAIRING_KEY,
   PHONE_REVOKE_KEY,
+  phonePairingCancelKey,
   SETTINGS_PHONE_ACCESS_KEY,
   SETTINGS_REMOTE_RELAY_URL_KEY,
   SETTINGS_TERMINAL_SHELL_KEY,
@@ -404,6 +405,13 @@ export function SecondarySurfaces({
         label: "Making a pairing code...",
         run: () => api.createPhonePairing(),
       }),
+    onCancelPhonePairing: (id: string) => {
+      void runAction({
+        key: phonePairingCancelKey(id),
+        label: "Cancelling pairing code...",
+        run: () => api.cancelPhonePairing(id),
+      }).catch(logUnexpectedActionError);
+    },
     onRevokePhone: (key: string) => {
       void runAction({
         key: PHONE_REVOKE_KEY,

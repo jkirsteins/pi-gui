@@ -69,7 +69,7 @@ export class RemoteBridgeOwner {
   private records: { phone?: PhoneRecord; awaiting?: PhoneRecord } | undefined;
   private saveQueue: Promise<void> = Promise.resolve();
   private pairing: {
-    resolve: (code: { payload: string; expiresInMs: number }) => void;
+    resolve: (code: { payload: string; expiresInMs: number; phoneId: string }) => void;
     reject: (error: Error) => void;
   }[] = [];
 
@@ -125,12 +125,19 @@ export class RemoteBridgeOwner {
     this.child?.postMessage({ type: "input", input: { type: "revoke", content: { device: key } } });
   }
 
-  createPairing(): Promise<{ payload: string; expiresInMs: number }> {
+  createPairing(): Promise<{ payload: string; expiresInMs: number; phoneId: string }> {
     const child = this.child;
     if (!child) return Promise.reject(new Error("The remote bridge is not running"));
     return new Promise((resolve, reject) => {
       this.pairing.push({ resolve, reject });
       child.postMessage({ type: "input", input: { type: "create_pairing" } });
+    });
+  }
+
+  cancelPairing(phoneId: string): void {
+    this.child?.postMessage({
+      type: "input",
+      input: { type: "cancel_pairing", content: { phone: phoneId } },
     });
   }
 
@@ -195,6 +202,7 @@ export class RemoteBridgeOwner {
         this.pairing.shift()?.resolve({
           payload: output.content.payload,
           expiresInMs: output.content.expires_in_ms,
+          phoneId: output.content.phone_id,
         });
         return;
       case "received":

@@ -118,6 +118,13 @@ export function expectPhoneKey(value: unknown): string {
   return value;
 }
 
+export function expectPairingId(value: unknown): string {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(value)) {
+    throw new Error("id must be a pairing code id");
+  }
+  return value;
+}
+
 function expectOptionalBoolean(value: unknown, name: string): boolean | undefined {
   return value === undefined ? undefined : expectBoolean(value, name);
 }
