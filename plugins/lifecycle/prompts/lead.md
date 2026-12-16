@@ -37,7 +37,10 @@ Why: <one line>.
 
 - Start exactly one designer with `create_child_thread`. The first line of its prompt must be exactly:
   Role: designer | Effort: <low|medium|high|xhigh> | Task: <task name>
-  Choose the effort from the difficulty of the design; you may not choose the model.
+  You may not choose the model. Choose the effort by this rule:
+  - `medium` by default.
+  - `high` only for a hard or broad design, or when an earlier designer on this task failed a gate because it skipped work.
+    `high` needs a second line, `Reason: <why the design needs it>`. The plugin refuses a brief without it.
 - After the header, the brief carries every decision from discuss: what the user wants and why, what is in and out of scope, the change name (none in a Plan task), the backlog task, and every answer the user gave. The brief is the designer's only source, because you cannot write files. Say what to report back.
 - The plugin gives the designer the user's confirmed understanding word for word, so the brief need not repeat it.
 - The designer writes the change and runs `check_gate` with `stage: "build"` itself. When it reports, run `check_gate` with `stage: "build"` yourself too. Send every failure, and every rejection by the user, back to the same designer thread with `send_message_to_thread`. Do not start a second designer and do not fix the files yourself.

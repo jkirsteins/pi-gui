@@ -3,10 +3,10 @@ id: TASK-360.20
 title: >-
   iOS and Rust guardrails: pinned linters, formatter, workspace lints and commit
   hooks
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T22:09:07Z'
-updated_date: '2026-12-16T06:52:34Z'
+updated_date: '2026-12-16T09:35:47Z'
 labels:
   - ios
   - remote
@@ -56,3 +56,9 @@ Related tasks: TASK-360.8, TASK-360.19, TASK-367
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: ios-rust-guardrails
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #162: https://github.com/jkirsteins/pi-gui/pull/162
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Builds, guards and tests the iOS app. Usage: ios.mjs build | guardrails | test [options]. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options]. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureSwiftTools, swiftFormatVersion, swiftlintVersion } from "./swift-tools.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const iosDir = path.join(repoRoot, "apps", "ios");
@@ -108,8 +109,11 @@ export async function buildApp(projectDir, derivedDataPath) {
   return result;
 }
 
-async function build() {
-  await must("rustup", ["target", "add", "aarch64-apple-ios-sim"]);
+// Makes the Swift types and the BoltFFI package of the core, with the device and simulator slices.
+async function generateCore() {
+  for (const target of ["aarch64-apple-ios", "aarch64-apple-ios-sim"]) {
+    await must("rustup", ["target", "add", target]);
+  }
   const installed = spawnSync(boltffi, ["--version"], { encoding: "utf8" });
   if (!(installed.stdout ?? "").includes(boltffiVersion)) {
     await must("cargo", [
@@ -140,6 +144,10 @@ async function build() {
     cwd: path.join(repoRoot, "crates", "pi-remote-core"),
     extraEnv: { IPHONEOS_DEPLOYMENT_TARGET: "18.0" },
   });
+}
+
+async function build() {
+  await generateCore();
   const built = await buildApp(iosDir, path.join(repoRoot, "target", "ios"));
   if (built.code !== 0) fail("The app build failed.");
   const plist = path.join(
@@ -161,6 +169,218 @@ async function build() {
   if (read("NSCameraUsageDescription") === "")
     fail("The built app has no NSCameraUsageDescription.");
   process.stdout.write("ok: the app and its UI tests build\n");
+}
+
+// Generates the project and checks that only `Pi` signs, with the team and the App Attest entitlement.
+async function signing() {
+  if (!fs.existsSync(path.join(iosDir, "generated", "PiRemoteCore"))) await generateCore();
+  await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
+  const settings = async (target, configuration) => {
+    const { output } = await must(
+      "xcodebuild",
+      [
+        "-project",
+        path.join(iosDir, "Pi.xcodeproj"),
+        "-target",
+        target,
+        "-configuration",
+        configuration,
+        "-showBuildSettings",
+      ],
+      { quiet: true },
+    );
+    return (key) => output.match(new RegExp(`^\\s+${key} = (.*)$`, "m"))?.[1] ?? "";
+  };
+  const expected = {
+    Pi: {
+      DEVELOPMENT_TEAM: "FN5YR78T7X",
+      CODE_SIGN_STYLE: "Automatic",
+      CODE_SIGN_ENTITLEMENTS: "Pi/Pi.entitlements",
+      PRODUCT_BUNDLE_IDENTIFIER: "me.kirsteins.pi",
+    },
+    PiUITests: { DEVELOPMENT_TEAM: "" },
+  };
+  for (const [target, values] of Object.entries(expected)) {
+    for (const configuration of ["Debug", "Release"]) {
+      const read = await settings(target, configuration);
+      for (const [key, value] of Object.entries(values)) {
+        if (read(key) !== value)
+          fail(`${target} ${configuration}: ${key} is "${read(key)}", expected "${value}".`);
+      }
+    }
+  }
+  const entitlements = path.join(iosDir, "Pi", "Pi.entitlements");
+  if (!fs.existsSync(entitlements)) fail("apps/ios/Pi/Pi.entitlements does not exist.");
+  const json = spawnSync("plutil", ["-convert", "json", "-o", "-", entitlements], {
+    encoding: "utf8",
+  });
+  if (json.status !== 0) fail(`Pi.entitlements is not a property list: ${json.stderr}`);
+  const found = JSON.stringify(JSON.parse(json.stdout));
+  const wanted = JSON.stringify({
+    "com.apple.developer.devicecheck.appattest-environment": "development",
+  });
+  if (found !== wanted) fail(`Pi.entitlements holds ${found}, expected ${wanted}.`);
+  process.stdout.write("ok: only Pi signs, with team FN5YR78T7X and the App Attest entitlement\n");
+}
+
+const bundleId = "me.kirsteins.pi";
+const base64UrlPattern = (length) => new RegExp(`^[A-Za-z0-9_-]{${length}}$`);
+
+function fixtureError(fixture, startedAt) {
+  if (typeof fixture !== "object" || fixture === null) return "the fixture is not an object";
+  const fields = Object.keys(fixture).sort().join(",");
+  if (fields !== "assertions,attestation,key,phone,recordedAt,room")
+    return `the fixture has the fields ${fields}`;
+  const bad = (name, value, length) =>
+    typeof value === "string" && base64UrlPattern(length).test(value)
+      ? null
+      : `${name} is not ${length} base64url characters`;
+  const proof = (name, entry) => {
+    if (typeof entry !== "object" || entry === null) return `${name} is not an object`;
+    return (
+      bad(`${name}.nonce`, entry.nonce, 43) ??
+      (typeof entry.object === "string" && /^[A-Za-z0-9_-]+$/.test(entry.object)
+        ? null
+        : `${name}.object is not base64url`)
+    );
+  };
+  if (!Array.isArray(fixture.assertions) || fixture.assertions.length !== 2)
+    return "the fixture has no two assertions";
+  const recorded = Date.parse(fixture.recordedAt);
+  if (!Number.isFinite(recorded) || recorded < startedAt - 5000)
+    return "recordedAt is not from this run";
+  return (
+    bad("room", fixture.room, 43) ??
+    bad("phone", fixture.phone, 22) ??
+    bad("key", fixture.key, 43) ??
+    proof("attestation", fixture.attestation) ??
+    proof("assertions[0]", fixture.assertions[0]) ??
+    proof("assertions[1]", fixture.assertions[1])
+  );
+}
+
+// Signs `Pi` for one physical iPhone, installs it there, launches it in recorder mode and copies the
+// App Attest fixture off the device. It never uninstalls anything and never touches another device.
+async function recordAppAttest(argv) {
+  const deviceAt = argv.indexOf("--device");
+  const udid = deviceAt >= 0 ? argv[deviceAt + 1] : undefined;
+  if (!udid) {
+    process.stderr.write("usage: ios.mjs record-app-attest --device <udid>\n");
+    process.exit(2);
+  }
+  const temp = fs.mkdtempSync(path.join(tmpdir(), "pi-record-app-attest-"));
+  try {
+    const listFile = path.join(temp, "devices.json");
+    await run("xcrun", ["devicectl", "list", "devices", "--json-output", listFile], {
+      quiet: true,
+    });
+    const devices = fs.existsSync(listFile)
+      ? (JSON.parse(fs.readFileSync(listFile, "utf8")).result?.devices ?? [])
+      : [];
+    const device = devices.find(
+      (d) => d.hardwareProperties?.udid === udid && d.hardwareProperties?.reality === "physical",
+    );
+    if (!device) {
+      process.stderr.write(`${udid} is not a physical device that devicectl lists.\n`);
+      process.exit(2);
+    }
+    const startedAt = Date.now();
+    await generateCore();
+    await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
+    const derived = path.join(repoRoot, "target", "ios-device");
+    await must("xcodebuild", [
+      "build",
+      "-project",
+      path.join(iosDir, "Pi.xcodeproj"),
+      "-scheme",
+      "Pi",
+      "-configuration",
+      "Debug",
+      "-destination",
+      `id=${udid}`,
+      "-derivedDataPath",
+      derived,
+      "-skipPackagePluginValidation",
+      "-allowProvisioningUpdates",
+    ]);
+    const app = path.join(derived, "Build", "Products", "Debug-iphoneos", "Pi.app");
+    await must("xcrun", ["devicectl", "device", "install", "app", "--device", udid, app]);
+    const launch = await run("xcrun", [
+      "devicectl",
+      "device",
+      "process",
+      "launch",
+      "--device",
+      udid,
+      "--terminate-existing",
+      bundleId,
+      "--record-app-attest",
+    ]);
+    if (/Locked/.test(launch.output)) {
+      process.stderr.write(
+        "Unlock the iPhone and keep it unlocked, then run this command again.\n",
+      );
+      process.exit(3);
+    }
+    if (
+      /not (been )?(explicitly )?trusted|invalid code signature|profile has not been/i.test(
+        launch.output,
+      )
+    ) {
+      process.stderr.write(
+        "The iPhone does not trust the developer yet: Settings > General > VPN & Device Management > Apple Development: Janis Kirsteins > Trust. Then run this command again.\n",
+      );
+      process.exit(3);
+    }
+    if (launch.code !== 0) fail("The app did not launch on the iPhone.");
+    const copy = path.join(temp, "app-attest-fixture.json");
+    let lastError = "no fixture copied yet";
+    for (let waited = 0; waited <= 90_000; waited += 2000) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      fs.rmSync(copy, { force: true });
+      const result = await run(
+        "xcrun",
+        [
+          "devicectl",
+          "device",
+          "copy",
+          "from",
+          "--device",
+          udid,
+          "--domain-type",
+          "appDataContainer",
+          "--domain-identifier",
+          bundleId,
+          "--source",
+          "Documents/app-attest-fixture.json",
+          "--destination",
+          copy,
+        ],
+        { quiet: true },
+      );
+      if (result.code !== 0 || !fs.existsSync(copy)) continue;
+      let fixture;
+      try {
+        fixture = JSON.parse(fs.readFileSync(copy, "utf8"));
+      } catch {
+        lastError = "the fixture is not JSON";
+        continue;
+      }
+      const problem = fixtureError(fixture, startedAt);
+      if (problem) {
+        lastError = problem;
+        continue;
+      }
+      const target = path.join(repoRoot, "apps", "relay", "test", "fixtures", "app-attest.json");
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, `${JSON.stringify(fixture, null, 2)}\n`);
+      process.stdout.write(`ok: the App Attest fixture is in ${path.relative(repoRoot, target)}\n`);
+      return;
+    }
+    fail(`No App Attest fixture within 90 seconds: ${lastError}`);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 async function guardrails() {
@@ -227,6 +447,34 @@ async function guardrails() {
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
+}
+
+// Runs the pinned SwiftLint and swift-format over the app folder's Pi and PiUITests. Changes no file.
+async function lint(appFolder) {
+  const folder = path.resolve(appFolder ?? iosDir);
+  const { swiftlint, swiftFormat } = await ensureSwiftTools();
+  process.stdout.write(`SwiftLint ${swiftlintVersion} (${swiftlint})\n`);
+  process.stdout.write(`swift-format ${swiftFormatVersion} (${swiftFormat})\n`);
+  const sources = [path.join(folder, "Pi"), path.join(folder, "PiUITests")];
+  const lintResult = await run(swiftlint, [
+    "lint",
+    "--strict",
+    "--quiet",
+    "--no-cache",
+    "--config",
+    path.join(folder, ".swiftlint.yml"),
+    ...sources,
+  ]);
+  const formatResult = await run(swiftFormat, [
+    "lint",
+    "--strict",
+    "--recursive",
+    "--configuration",
+    path.join(folder, ".swift-format"),
+    ...sources,
+  ]);
+  if (lintResult.code !== 0 || formatResult.code !== 0) process.exit(1);
+  process.stdout.write("ok: SwiftLint and swift-format found nothing\n");
 }
 
 function newestPhone() {
@@ -337,11 +585,14 @@ async function test(argv) {
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "build") await build();
+  else if (command === "signing") await signing();
+  else if (command === "record-app-attest") await recordAppAttest(rest);
   else if (command === "guardrails") await guardrails();
+  else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
   else
     fail(
-      "usage: ios.mjs build | guardrails | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...",
     );
 }
 

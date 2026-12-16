@@ -1,161 +1,399 @@
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 
+/// A range of protocol versions.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct VersionView {
+    /// The lowest version.
     pub min: u32,
+    /// The highest version.
     pub max: u32,
 }
 
+/// How the phone is connected to the desktop.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub enum ConnectionView {
+    /// The app is starting.
     #[default]
     Starting,
+    /// The phone is not paired.
     Unpaired,
+    /// The phone is connecting.
     Connecting,
+    /// The phone is online.
     Online,
+    /// The desktop is offline.
     DesktopOffline,
+    /// The phone is reconnecting.
     Reconnecting {
+        /// The number of the reconnect attempt.
         attempt: u32,
     },
+    /// Another phone uses the desktop.
     InUseElsewhere {
+        /// Whether the phone retries.
         retrying: bool,
     },
+    /// The two sides share no protocol version.
     Incompatible {
+        /// The versions the phone supports.
         phone: VersionView,
+        /// The versions the desktop supports.
         desktop: VersionView,
     },
+    /// The desktop revoked the phone.
     Revoked,
+    /// The app runs the demo.
     Demo,
 }
 
+/// Why pairing failed.
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum PairingError {
+    /// The pairing code is not valid.
     InvalidCode,
+    /// The desktop refused the pairing.
     Refused,
 }
 
+/// The run state of a thread.
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum ThreadStatusView {
+    /// The thread is not running.
     Idle,
+    /// The thread is running.
     Running,
+    /// The last run failed.
     Failed,
 }
 
+/// Who wrote a transcript entry.
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum EntryKindView {
+    /// A user entry.
     User,
+    /// An assistant entry.
     Assistant,
+    /// A tool entry.
     Tool,
 }
 
+/// One row of the thread list.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ThreadRow {
+    /// The id.
     pub id: String,
+    /// The title.
     pub title: String,
+    /// The relay status.
     pub status: ThreadStatusView,
+    /// The stage, when there is one.
     pub stage: Option<String>,
+    /// The backlog task, when there is one.
     pub backlog_task: Option<String>,
+    /// Whether needs you.
     pub needs_you: bool,
 }
 
+/// A project and its threads.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ProjectView {
+    /// The id.
     pub id: String,
+    /// The name.
     pub name: String,
+    /// The threads.
     pub threads: Vec<ThreadRow>,
 }
 
+/// One transcript entry.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct EntryView {
+    /// The index.
     pub index: u32,
+    /// The kind.
     pub kind: EntryKindView,
+    /// The text.
     pub text: String,
+    /// Whether streaming.
     pub streaming: bool,
 }
 
+/// What the composer of a thread can do.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the flags are independent: which actions the thread allows, and whether a command is pending"
+)]
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ComposerView {
+    /// Whether the user can send.
     pub can_send: bool,
+    /// Whether the user can steer.
     pub can_steer: bool,
+    /// Whether the user can queue.
     pub can_queue: bool,
+    /// Whether the user can stop.
     pub can_stop: bool,
+    /// Whether a command is waiting for the desktop's answer.
     pub pending: bool,
+    /// The error of the last command, when there is one.
     pub error: Option<String>,
 }
 
+/// An open thread.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ThreadView {
+    /// The id.
     pub id: String,
+    /// The title.
     pub title: String,
+    /// The relay status.
     pub status: ThreadStatusView,
+    /// The entries.
     pub entries: Vec<EntryView>,
+    /// The items.
     pub items: Vec<ItemView>,
+    /// Whether it has older.
     pub has_older: bool,
+    /// Whether loading older.
     pub loading_older: bool,
+    /// The composer.
     pub composer: ComposerView,
 }
 
+/// Everything the shell draws.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ViewModel {
+    /// The connection.
     pub connection: ConnectionView,
+    /// The pairing error, when there is one.
     pub pairing_error: Option<PairingError>,
+    /// Whether the shown data may be out of date.
     pub stale: bool,
+    /// The screen.
     pub screen: ScreenView,
+    /// The banner.
     pub banner: BannerView,
+    /// The projects.
     pub projects: Vec<ProjectView>,
+    /// The thread, when there is one.
     pub thread: Option<ThreadView>,
 }
 
+/// The screen the shell shows.
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum ScreenView {
+    /// The start screen.
     Starting,
-    Pairing { busy: bool },
+    /// The pairing screen.
+    Pairing {
+        /// Whether pairing is in progress.
+        busy: bool,
+    },
+    /// The thread list.
     Threads,
 }
 
+/// How a banner looks.
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum BannerTone {
+    /// No special tone.
     Neutral,
+    /// Good news.
     Good,
+    /// A warning.
     Warning,
+    /// An error.
     Error,
 }
 
+/// The banner above the thread list.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct BannerView {
+    /// The title.
     pub title: String,
+    /// The detail, when there is one.
     pub detail: Option<String>,
+    /// The tone.
     pub tone: BannerTone,
 }
 
+/// One tool call of a tool group.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ToolRowView {
+    /// The index.
     pub index: u32,
+    /// The label of the tool call.
     pub label: String,
+    /// Whether running.
     pub running: bool,
 }
 
+/// One item of the transcript: a message, a reply or a group of tool calls.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum ItemView {
+    /// A user message, with its raw text.
     Message {
+        /// The index.
         index: u32,
-        kind: EntryKindView,
-        streaming: bool,
+        /// The text.
         text: String,
     },
+    /// An assistant reply, as markdown blocks.
+    Reply {
+        /// The index.
+        index: u32,
+        /// Whether streaming.
+        streaming: bool,
+        /// The blocks.
+        blocks: Vec<BlockView>,
+    },
+    /// A group of tool calls.
     Tools {
+        /// A one-line summary of the group.
         summary: String,
+        /// Whether running.
         running: bool,
+        /// The tool calls of the group.
         tools: Vec<ToolRowView>,
     },
+}
+
+/// A piece of text with one style.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the style flags are independent of each other"
+)]
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SpanView {
+    /// The text.
+    pub text: String,
+    /// Whether bold.
+    pub bold: bool,
+    /// Whether italic.
+    pub italic: bool,
+    /// Whether struck through.
+    pub strike: bool,
+    /// Whether inline code.
+    pub code: bool,
+    /// The link target, only for http and https.
+    pub link: Option<String>,
+}
+
+/// One cell of a table.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CellView {
+    /// The text of the cell.
+    pub spans: Vec<SpanView>,
+}
+
+/// How a table column is aligned.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum AlignView {
+    /// No alignment given.
+    Auto,
+    /// Left.
+    Left,
+    /// Centered.
+    Center,
+    /// Right.
+    Right,
+}
+
+/// The class of a run of code.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum TokenView {
+    /// No special class.
+    Plain,
+    /// A comment.
+    Comment,
+    /// A keyword.
+    Keyword,
+    /// A string.
+    String,
+    /// A number or constant.
+    Number,
+    /// A function name.
+    Function,
+    /// A type name.
+    Type,
+}
+
+/// A run of code text with one token class.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RunView {
+    /// The text.
+    pub text: String,
+    /// The token class.
+    pub token: TokenView,
+}
+
+/// One block of a reply.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum BlockView {
+    /// A paragraph.
+    Paragraph {
+        /// The text.
+        spans: Vec<SpanView>,
+    },
+    /// A heading.
+    Heading {
+        /// The level, 1 to 6.
+        level: u8,
+        /// The text.
+        spans: Vec<SpanView>,
+    },
+    /// One list item.
+    ListItem {
+        /// The nesting depth, 1 for a top-level list.
+        depth: u8,
+        /// The marker: `-` or a number with a dot.
+        marker: String,
+        /// The checkbox of a task item.
+        checked: Option<bool>,
+        /// The text.
+        spans: Vec<SpanView>,
+    },
+    /// A quoted paragraph.
+    Quote {
+        /// The text.
+        spans: Vec<SpanView>,
+    },
+    /// A code block.
+    Code {
+        /// The language, or an empty string.
+        language: String,
+        /// The lines, each a list of runs.
+        lines: Vec<Vec<RunView>>,
+    },
+    /// A table.
+    Table {
+        /// The alignment of each column.
+        alignments: Vec<AlignView>,
+        /// The header cells.
+        head: Vec<CellView>,
+        /// The rows.
+        rows: Vec<Vec<CellView>>,
+    },
+    /// A footnote definition.
+    Footnote {
+        /// The footnote number.
+        label: String,
+        /// The text.
+        spans: Vec<SpanView>,
+    },
+    /// A thematic break.
+    Rule,
 }
 
 const READ_ONLY: &str = "Showing the last view. It is read-only.";
@@ -168,9 +406,11 @@ fn banner_of(title: &str, detail: Option<&str>, tone: BannerTone) -> BannerView 
     }
 }
 
-pub fn banner(state: &ConnectionView, stale: bool) -> BannerView {
+/// Returns the banner for a connection state.
+#[must_use]
+pub fn banner(connection: &ConnectionView, stale: bool) -> BannerView {
     use BannerTone::{Error, Good, Neutral, Warning};
-    match state {
+    match connection {
         ConnectionView::Starting => banner_of("Starting", None, Neutral),
         ConnectionView::Unpaired => banner_of(
             "Not paired",

@@ -510,10 +510,18 @@ export function expectHostUiResponse(value: unknown): HostUiResponse {
   return { requestId, cancelled: true };
 }
 
+/** A draft as the user typed it: main compares it exactly, so it is never trimmed. */
+export function expectSentDraft(value: unknown): string {
+  const draft = expectString(value, "sentDraft");
+  if (draft === "") throw new TypeError("sentDraft must not be empty");
+  return draft;
+}
+
 export function expectCardAnswer(value: unknown): {
   readonly requestId: string;
   readonly option?: string;
   readonly text?: string;
+  readonly withAttachments?: true;
   readonly untilOutcome?: true;
 } {
   const record = expectRecord(value, "answer");
@@ -522,14 +530,17 @@ export function expectCardAnswer(value: unknown): {
     record.option === undefined ? undefined : expectString(record.option, "answer.option");
   if (option === "") throw new TypeError("answer.option must not be empty");
   const text = expectOptionalString(record.text, "answer.text")?.trim() || undefined;
-  if (option === undefined && text === undefined) {
-    throw new TypeError("answer must contain an option or text");
+  const withAttachments =
+    expectOptionalBoolean(record.withAttachments, "answer.withAttachments") === true;
+  if (option === undefined && text === undefined && !withAttachments) {
+    throw new TypeError("answer must contain an option, text or attachments");
   }
   const untilOutcome = expectOptionalBoolean(record.untilOutcome, "answer.untilOutcome") === true;
   return {
     requestId,
     ...(option !== undefined ? { option } : {}),
     ...(text ? { text } : {}),
+    ...(withAttachments ? { withAttachments: true as const } : {}),
     ...(untilOutcome ? { untilOutcome: true as const } : {}),
   };
 }

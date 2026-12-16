@@ -590,6 +590,7 @@ contextBridge.exposeInMainWorld("piApp", {
       readonly requestId: string;
       readonly option?: string;
       readonly text?: string;
+      readonly withAttachments?: boolean;
       readonly untilOutcome?: boolean;
     },
   ) =>
@@ -754,6 +755,12 @@ contextBridge.exposeInMainWorld("piApp", {
       composerDraft,
       target,
       composerSendStamp(),
+    ) as Promise<DesktopAppState>,
+  clearAnsweredComposerDraft: (target: SessionRef, sentDraft: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.clearAnsweredComposerDraft,
+      target,
+      sentDraft,
     ) as Promise<DesktopAppState>,
   onPendingComposerDraftFlush: (handler: () => Promise<void>) => {
     pendingDraftFlushHandlers.add(handler);

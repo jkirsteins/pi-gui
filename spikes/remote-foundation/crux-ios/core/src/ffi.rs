@@ -1,4 +1,7 @@
-#![allow(clippy::used_underscore_items)]
+#![allow(
+    clippy::used_underscore_items,
+    reason = "the BoltFFI macros expand to items whose names start with an underscore"
+)]
 
 use crux_core::{
     Core,

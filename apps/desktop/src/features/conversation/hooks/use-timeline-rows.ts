@@ -14,17 +14,17 @@ export function useTimelineRows(input: {
   readonly runningSince: string | undefined;
   readonly turnChanges: readonly TurnChangeSummary[];
   readonly snapshot: DesktopAppState | null | undefined;
-  readonly workspaceId: string | undefined;
-  readonly sessionId: string | undefined;
 }) {
-  const { transcript, running, runningSince, turnChanges, snapshot, workspaceId, sessionId } =
-    input;
+  const { transcript, running, runningSince, turnChanges, snapshot } = input;
   const openQuestionIds = useMemo(
     () =>
-      snapshot && workspaceId && sessionId
-        ? openQuestions(snapshot, { workspaceId, sessionId })
+      snapshot?.selectedWorkspaceId && snapshot.selectedSessionId
+        ? openQuestions(snapshot, {
+            workspaceId: snapshot.selectedWorkspaceId,
+            sessionId: snapshot.selectedSessionId,
+          })
         : NO_QUESTIONS,
-    [snapshot, workspaceId, sessionId],
+    [snapshot],
   );
   return useMemo(
     () =>

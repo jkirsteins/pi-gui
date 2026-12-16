@@ -376,9 +376,9 @@ The reviewer's second-pass instructions SHALL tell it to check the designer's re
 
 - **WHEN** the part of `plugins/lifecycle/prompts/reviewer.md` from "Second pass" onwards is read
 - **THEN** it says that for a finding the designer refuted, the reviewer checks the designer's reasons against the code
-- **AND** it says to withdraw with `[x]` and ` -- Withdrawn: `, or to keep with `[ ]` and ` -- Kept: `
+- **AND** it says to withdraw with `[x]` and `-- Withdrawn:`, or to keep with `[ ]` and `-- Kept:`
 - **AND** it says to withdraw only when the reasons show the finding was wrong, never to finish sooner
-- **AND** it says that when the lead passes on the user's decision to close a kept finding, the reviewer marks it `[x]` with ` -- Closed by the user: `
+- **AND** it says that when the lead passes on the user's decision to close a kept finding, the reviewer marks it `[x]` with `-- Closed by the user:`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer withdraws or keeps a refuted finding in its second pass"`
 
 ### Requirement: The implementer follows the designer's review fix plan
@@ -623,5 +623,15 @@ The babysitter's instructions SHALL tell it to report an out-of-scope review com
 #### Scenario: Out-of-scope comments go to the lead
 
 - **WHEN** the babysitter's instructions (`plugins/lifecycle/prompts/babysitter.md`) are read
-- **THEN** the line that starts with "   - out of scope:" contains "report it to the lead with `send_message_to_thread`", and the text does not contain "create a backlog task"
+- **THEN** the line that starts with " - out of scope:" contains "report it to the lead with `send_message_to_thread`", and the text does not contain "create a backlog task"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter reports out-of-scope comments to the lead"`
+
+### Requirement: The lead chooses designer effort by a rule
+
+The lead's instructions SHALL tell the lead to start a designer at `medium` by default, and at `high` only for a hard or broad design, or when an earlier designer on the task failed a gate because it skipped work. They SHALL say that `high` needs a second line `Reason: <why>` and that the plugin refuses a brief without it. They SHALL no longer tell the lead to choose the designer's effort from the difficulty of the design.
+
+#### Scenario: Medium by default, high for hard or broad designs with a reason
+
+- **WHEN** the Design section of the lead's instructions (`plugins/lifecycle/prompts/lead.md`) is read
+- **THEN** it has a list item that says the designer's effort is `medium` by default, a list item that says `high` is only for a hard or broad design or when an earlier designer on this task failed a gate because it skipped work, and a line that says `high` needs a second line `Reason: <why>` and that the plugin refuses a brief without it; and the whole file no longer contains "Choose the effort from the difficulty of the design"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts designers at medium and raises them to high only with a reason"`

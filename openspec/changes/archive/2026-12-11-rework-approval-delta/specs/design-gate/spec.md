@@ -68,7 +68,7 @@ The system SHALL compare the approved copy with the current specs, matching requ
 - **AND** the requirement with a new SHALL text has a `diff` block with the old line starting with "-" and the new line starting with "+"
 - **AND** the requirement with edited scenarios has exactly three details: the new scenario marked "Added", the edited one marked "Changed" with a `diff` block, and the gone one marked "Removed"
 - **AND** neither the requirement that differs only in whitespace nor the same requirement appears in the outline or in the markdown
-- **AND** the markdown lists the same entries as lines such as "- Added requirement: <name>" and "  - Changed scenario: <name>"
+- **AND** the markdown lists the same entries as lines such as "- Added requirement: <name>" and " - Changed scenario: <name>"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/design-changes.test.ts "the changes mark requirements and scenarios as added, removed or changed"`
 
 #### Scenario: A requirement's delta section counts
@@ -78,7 +78,7 @@ The system SHALL compare the approved copy with the current specs, matching requ
 - **AND** "Reworded" is marked "Changed", and its text is "Moved from MODIFIED to ADDED.", a blank line and a `diff` block
 - **AND** "Dropped" is marked "Removed" with the tone `removed`, and its text starts with "New under REMOVED: this change now deletes it."
 - **AND** "Kept" is marked "Changed" with the tone `changed`, its text is exactly "No longer under REMOVED: this change no longer deletes it.", and it has no details
-- **AND** the markdown has each of these notes as an indented line under its requirement's line, for example "- Removed requirement: Dropped" followed by "  New under REMOVED: this change now deletes it."
+- **AND** the markdown has each of these notes as an indented line under its requirement's line, for example "- Removed requirement: Dropped" followed by " New under REMOVED: this change now deletes it."
 - **AND** in a second capability, "Wave" moved from ADDED to a section headed `## Removed Requirements` is marked "Changed" with "Moved from ADDED to REMOVED.", and a new bulleted removal line ``- `### Requirement: Legacy` `` is marked "Removed" with "New under REMOVED: this change now deletes it."
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/design-changes.test.ts "a requirement's delta section counts in the comparison"`
 

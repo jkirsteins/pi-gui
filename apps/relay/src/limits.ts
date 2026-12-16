@@ -19,4 +19,11 @@ export const CLOSE = {
   dropped: { code: 4410, reason: "dropped" },
   frameTooLarge: { code: 4413, reason: "frame too large" },
   rateLimited: { code: 4429, reason: "rate limited" },
+  proofMissing: { code: 4441, reason: "proof missing" },
+  attestationInvalid: { code: 4442, reason: "attestation invalid" },
+  assertionInvalid: { code: 4443, reason: "assertion invalid" },
+  assertionReplayed: { code: 4444, reason: "assertion replayed" },
+  bypassRefused: { code: 4445, reason: "bypass refused" },
+  notAdmitted: { code: 4446, reason: "not admitted" },
+  notPaired: { code: 4447, reason: "not paired" },
 } as const;

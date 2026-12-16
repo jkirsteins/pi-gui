@@ -2,6 +2,13 @@ use data_encoding::BASE64URL_NOPAD;
 use pi_remote_protocol::{PublicKey, StaticKeypair};
 use serde::{Deserialize, Serialize};
 
+/// The key the relay accepted for this phone. `Apple` holds the base64url App Attest key id.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RelayKey {
+    Apple(String),
+    Dev,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Credentials {
     pub relay_url: String,
@@ -9,6 +16,8 @@ pub(crate) struct Credentials {
     pub phone_id: String,
     pub desktop_key: PublicKey,
     pub phone_key: String,
+    #[serde(default)]
+    pub relay_key: Option<RelayKey>,
 }
 
 impl Credentials {
@@ -18,6 +27,7 @@ impl Credentials {
         phone_id: &str,
         desktop_key: PublicKey,
         phone_key: [u8; 32],
+        relay_key: Option<RelayKey>,
     ) -> Self {
         Self {
             relay_url: relay_url.to_owned(),
@@ -25,6 +35,7 @@ impl Credentials {
             phone_id: phone_id.to_owned(),
             desktop_key,
             phone_key: BASE64URL_NOPAD.encode(&phone_key),
+            relay_key,
         }
     }
 

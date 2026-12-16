@@ -27,12 +27,12 @@ All spikes ran on this machine (macOS, arm64) with the Electron version this rep
 
 Folder: `/tmp/hover-spike` (outside the worktree). An Electron 37.10.3 app with context isolation on. The preload creates the observer exactly as `lag-probe-preload.ts` does (`type: "event"`, `durationThreshold: 100`). Playwright moves the real mouse with `page.mouse.move`.
 
-| Case | Entries of 100 ms or more |
-| --- | --- |
-| Element with a `mouseover` listener that busy-waits 300 ms | `pointerout`, `pointerleave`, `pointerover`, `pointerenter`, `mouseout`, `mouseover`, all 304 ms. Only `mouseover` has processing time (300 ms). |
-| Element with CSS `:hover` only, no listener, whose hover restyles 300,000 elements | The same six entries, all 952 ms, processing 0. The duration includes the style and layout work. |
-| Plain element, no CSS, no listener, renderer busy 400 ms when the pointer enters | The same six entries, 344 ms, input delay 345 ms. |
-| Pointer moves inside one element while the renderer is busy 400 ms | No entry. |
+| Case                                                                               | Entries of 100 ms or more                                                                                                                        |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Element with a `mouseover` listener that busy-waits 300 ms                         | `pointerout`, `pointerleave`, `pointerover`, `pointerenter`, `mouseout`, `mouseover`, all 304 ms. Only `mouseover` has processing time (300 ms). |
+| Element with CSS `:hover` only, no listener, whose hover restyles 300,000 elements | The same six entries, all 952 ms, processing 0. The duration includes the style and layout work.                                                 |
+| Plain element, no CSS, no listener, renderer busy 400 ms when the pointer enters   | The same six entries, 344 ms, input delay 345 ms.                                                                                                |
+| Pointer moves inside one element while the renderer is busy 400 ms                 | No entry.                                                                                                                                        |
 
 Results:
 

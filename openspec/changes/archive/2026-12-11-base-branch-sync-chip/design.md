@@ -46,7 +46,11 @@ export const FETCH_TIMEOUT_MS = 30_000;
 export async function readProjectBase(projectPath: string): Promise<string | undefined>;
 
 /** Fetches `+refs/heads/<base>:refs/remotes/origin/<base>` with the isolated git environment and a timeout. Throws an Error with git's stderr, or "git fetch timed out after <N> s". */
-export async function fetchBase(cwd: string, base: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<void>;
+export async function fetchBase(
+  cwd: string,
+  base: string,
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<void>;
 
 export async function readBaseSync(
   projectPath: string,
@@ -68,8 +72,8 @@ In `apps/desktop/contracts/ipc.ts`:
 
 ```ts
 export interface BaseSyncStatus {
-  readonly base: string;      // "jk"
-  readonly upstream: string;  // "origin/jk"
+  readonly base: string; // "jk"
+  readonly upstream: string; // "origin/jk"
   readonly ahead: number;
   readonly behind: number;
   readonly fetchedAt?: number; // ms since epoch of the last successful fetch in this app run
@@ -98,11 +102,11 @@ Add matching keys to `zh-CN.ts`. Add the search words "sync", "origin", "ahead" 
 
 New file `apps/desktop/src/app/base-sync-text.ts` with one pure function `baseSyncSentence(status: { base; upstream; ahead; behind }): string`. `commits(n)` is `"1 commit"` or `"<n> commits"`.
 
-| State | Sentence |
-| --- | --- |
-| ahead 0, behind 0 | `Up to date with <upstream>.` |
-| ahead N, behind 0 | `<base> has <commits(N)> not pushed to <upstream>.` |
-| ahead 0, behind M | `<upstream> has <commits(M)> not in your local <base>.` |
+| State             | Sentence                                                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| ahead 0, behind 0 | `Up to date with <upstream>.`                                                                                                        |
+| ahead N, behind 0 | `<base> has <commits(N)> not pushed to <upstream>.`                                                                                  |
+| ahead 0, behind M | `<upstream> has <commits(M)> not in your local <base>.`                                                                              |
 | ahead N, behind M | `<base> and <upstream> have diverged. <base> has <commits(N)> not pushed, and <upstream> has <commits(M)> not in your local <base>.` |
 
 The same sentence is the chip's `aria-label` and the popover's main text. So every state is in words, never only in colour or an icon.

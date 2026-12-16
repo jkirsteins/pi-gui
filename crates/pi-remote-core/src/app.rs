@@ -1,9 +1,13 @@
 use crate::connection::PendingPairing;
-use crate::credentials::Credentials;
+use crate::credentials::{Credentials, RelayKey};
 use crate::demo::DemoHost;
-use crate::effects::*;
+use crate::effects::{
+    Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput, TimerOperation,
+};
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
-use crate::view::*;
+use crate::view::{
+    ComposerView, ConnectionView, PairingError, ScreenView, ThreadView, ViewModel, banner,
+};
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
     FrameError, Initiator, Message, PairingPayload, Session, StateChange, ThreadAction,
@@ -12,6 +16,11 @@ use pi_remote_protocol::{
 
 pub(crate) type Cmd = Command<Effect, Event>;
 
+/// The state of the app. Only the core changes it.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the flags are independent facts of the connection: live, fresh_start, waiting, one_try, store_busy"
+)]
 #[derive(Default)]
 pub struct Model {
     pub(crate) state: ConnectionView,
@@ -27,6 +36,8 @@ pub struct Model {
     pub(crate) timer_gen: u32,
     pub(crate) one_try: bool,
     pub(crate) hb_pings: u32,
+    /// A new key sent in an `attest` on this connection that the relay has not accepted yet.
+    pub(crate) sent_key: Option<RelayKey>,
     pub(crate) handshake: Option<Initiator>,
     pub(crate) session: Option<Session>,
     pub(crate) mirror: Mirror,
@@ -40,6 +51,7 @@ pub struct Model {
     pub(crate) demo_gen: u32,
 }
 
+/// The Crux app of the phone.
 #[derive(Default)]
 pub struct RemoteCore;
 
@@ -178,6 +190,7 @@ impl Model {
             key: None,
             phone_id,
             name,
+            relay_key: None,
         });
         self.state = ConnectionView::Connecting;
         self.fresh_start = true;
@@ -239,17 +252,14 @@ impl Model {
                 })
             }
             Event::Loaded(value) if self.state == ConnectionView::Starting => {
-                match value.as_deref().and_then(Credentials::decode) {
-                    Some(creds) => {
-                        self.creds = Some(creds);
-                        self.state = ConnectionView::Connecting;
-                        self.fresh_start = true;
-                        self.connect()
-                    }
-                    None => {
-                        self.state = ConnectionView::Unpaired;
-                        Command::done()
-                    }
+                if let Some(creds) = value.as_deref().and_then(Credentials::decode) {
+                    self.creds = Some(creds);
+                    self.state = ConnectionView::Connecting;
+                    self.fresh_start = true;
+                    self.connect()
+                } else {
+                    self.state = ConnectionView::Unpaired;
+                    Command::done()
                 }
             }
             Event::Pair { code, name } => self.start_pairing(&code, name),
@@ -267,6 +277,7 @@ impl Model {
             Event::Socket { conn, event } => self.on_socket(conn, event),
             Event::Seed { epoch, bytes } => self.on_seed(epoch, bytes),
             Event::Jitter { generation, bytes } => self.on_jitter(generation, bytes),
+            Event::Proof { conn, output } => self.on_proof(conn, output),
             Event::RetryDue(generation) => self.on_retry_due(generation),
             Event::HeartbeatDue(conn) => self.on_heartbeat(conn),
             Event::OpenThread { thread } => {
@@ -311,6 +322,7 @@ impl App for RemoteCore {
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         let quiet = matches!(event, Event::HeartbeatDue(_) | Event::StoreDone);
         let command = model.handle(event);
+        model.mirror.refresh_replies();
         if quiet {
             command
         } else {
@@ -328,7 +340,7 @@ impl App for RemoteCore {
                 title: summary.title.clone(),
                 status: status_view(summary.status),
                 entries: model.mirror.entries_view(),
-                items: crate::items::items(&model.mirror.entries),
+                items: crate::items::items(&model.mirror),
                 has_older: model.mirror.start > 0,
                 loading_older: model.mirror.older_in_flight.is_some(),
                 composer: ComposerView {

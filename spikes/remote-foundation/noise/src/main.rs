@@ -1,3 +1,5 @@
+#![allow(missing_docs, reason = "spike code that the app does not ship")]
+
 use std::time::Duration;
 
 use pi_remote_noise_spike::{Error, connect, initiator, responder};

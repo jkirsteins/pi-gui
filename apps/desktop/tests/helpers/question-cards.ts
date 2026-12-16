@@ -31,8 +31,9 @@ export async function askWithRecord(
 }
 
 /**
- * Answers the question card above the composer the way a user does: ticks the option, types the
- * text, and clicks Send. Pass a scope to pick one card when several are on screen.
+ * Answers the question card in the message box the way a user does: ticks the option, types the
+ * text in the message box, and clicks its send button. Pass a scope to pick one card when several
+ * are on screen.
  */
 export async function answerCard(
   window: Page,
@@ -45,7 +46,7 @@ export async function answerCard(
     await card.getByRole("checkbox", { name: option, exact: true }).click();
   }
   if (text !== undefined) {
-    await card.getByTestId("question-card-text").fill(text);
+    await window.getByTestId("composer").fill(text);
   }
-  await card.getByTestId("question-card-send").click();
+  await window.getByTestId("send").click();
 }

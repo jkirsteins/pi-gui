@@ -363,14 +363,14 @@ test("held answers to a question card and a text prompt run once and failures sh
     await expect(card).toContainText("Pick one");
     await hold(harness, desktopIpc.answerQuestionCard, "forced answer failure");
     await card.getByRole("checkbox", { name: "Alpha" }).click();
-    await card.getByTestId("question-card-send").dblclick();
+    await window.getByTestId("send").dblclick();
     await waitForMainIpcCalls(harness, desktopIpc.answerQuestionCard, 1);
     await window.waitForTimeout(300);
     expect(await readMainIpcCalls(harness, desktopIpc.answerQuestionCard)).toBe(1);
     await expect(card).toHaveAttribute("aria-busy", "true");
     await expect(card.getByRole("checkbox", { name: "Alpha" })).toBeDisabled();
     await expect(card.getByRole("checkbox", { name: "Beta" })).toBeDisabled();
-    await expect(card.getByTestId("question-card-send")).toBeDisabled();
+    await expect(window.getByTestId("send")).toBeDisabled();
     await expect(card.getByRole("status", { name: /^Answering/ })).toBeVisible();
     await release(harness, desktopIpc.answerQuestionCard);
     await expect(card).toBeVisible();
