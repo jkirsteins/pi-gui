@@ -66,6 +66,8 @@ The root `Cargo.toml` has `[workspace.lints]`: `clippy::pedantic`, `unsafe_code`
 
 `git commit --no-verify` and `git push --no-verify` skip the hooks.
 
+Known limit: `pre-commit` checks the working copy path before it writes the formatted file back, but the check and the write are not atomic, so a folder swapped for a symlink during the merge can redirect the write (TASK-410).
+
 ## Signing
 
 Simulator builds are signed to run locally (`CODE_SIGN_IDENTITY=-`, no team). Unsigned builds cannot use the Keychain (error -34018). Nothing here registers an App ID or touches an Apple developer account.

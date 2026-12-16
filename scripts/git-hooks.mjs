@@ -69,6 +69,7 @@ function stageFormatted(file, staged, formatted) {
     );
     return;
   }
+  // Known limit: the path check above and the write below are not atomic, so a folder replaced by a symlink during the merge can redirect the write (TASK-410).
   const working = fs.readFileSync(file);
   if (working.equals(staged)) {
     fs.writeFileSync(file, formatted);
