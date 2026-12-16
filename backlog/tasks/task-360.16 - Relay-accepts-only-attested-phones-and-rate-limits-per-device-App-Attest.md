@@ -4,7 +4,7 @@ title: Relay accepts only attested phones and rate-limits per device (App Attest
 status: In Progress
 assignee: []
 created_date: '2026-12-14T12:41:08Z'
-updated_date: '2026-12-16T06:52:32Z'
+updated_date: '2026-12-16T12:28:08Z'
 labels:
   - remote
   - relay
@@ -41,12 +41,12 @@ Related tasks: TASK-360.3, TASK-360.6, TASK-360.8, TASK-360.13, TASK-360.14
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The phone creates an App Attest key and the relay verifies its attestation (certificate chain to Apple's App Attest root, app id me.kirsteins.pi, counter) before the phone can pair with a room
-- [ ] #2 Each later phone connection carries an App Attest assertion that the relay verifies, and a connection with a missing, invalid or replayed assertion is refused with a distinct close reason
-- [ ] #3 The relay forwards no frames in a room until an attested phone has paired with it, so a desktop without an attested phone gets no relaying
-- [ ] #4 Message-rate and connection limits count per attested device, and the limits are documented
-- [ ] #5 Simulator, tests and demo mode use a bypass that only a relay configured for development accepts, and the production relay refuses it
-- [ ] #6 The self-hosting docs explain the App Attest setting, and tests in the Workers runtime cover every criterion above with recorded attestation fixtures
+- [x] #1 The phone creates an App Attest key and the relay verifies its attestation (certificate chain to Apple's App Attest root, app id me.kirsteins.pi, counter) before the phone can pair with a room
+- [x] #2 Each later phone connection carries an App Attest assertion that the relay verifies, and a connection with a missing, invalid or replayed assertion is refused with a distinct close reason
+- [x] #3 The relay forwards no frames in a room until an attested phone has paired with it, so a desktop without an attested phone gets no relaying
+- [x] #4 Message-rate and connection limits count per attested device, and the limits are documented
+- [x] #5 Simulator, tests and demo mode use a bypass that only a relay configured for development accepts, and the production relay refuses it
+- [x] #6 The self-hosting docs explain the App Attest setting, and tests in the Workers runtime cover every criterion above with recorded attestation fixtures
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -57,4 +57,6 @@ Decided by the user on 2026-12-14: agents deploy the relay through the Cloudflar
 Decided by the user on 2026-12-15 (TASK-360.6): phone handover is keyed to the pairing secret. The new phone's relay id is derived from the one-time pairing secret. While the QR code is open (at most 5 minutes), the desktop tells the relay to admit exactly that id, and the admitted phone replaces the connected one; nobody else can kick the current phone. On Revoke, the desktop tells the relay to drop the phone at once. TASK-360.6 changes the relay, the phone core and the protocol crate as needed, and redeploys the relay through the Cloudflare MCP tools.
 
 OpenSpec change: relay-app-attest. Decided by the user 2026-12-16: record a real attestation and assertion from the user's iPhone Ji17 (UDID 00008150-0014343E0E82401C; never install on any other phone) as fixtures in this task, with development signing (team FN5YR78T7X, App Attest development environment, automatic signing, no other App IDs). Simulator uses a local development relay (pnpm --filter @pi-gui/relay dev); no second hosted relay. Hosted relay accepts both App Attest environments for team FN5YR78T7X only.
+
+Merged in PR #164 (merge commit bbef60b5). Deployed relay bundle SHA-256 c1ee205e2c3380727a6e010de7495f13d215da4bbba19a156d06234c4730e337. Follow-ups filed: TASK-420, TASK-360.21, TASK-360.22, TASK-360.23, TASK-360.24.
 <!-- SECTION:NOTES:END -->
