@@ -23,7 +23,7 @@ extension XCUIApplication {
 }
 
 extension XCUIApplication {
-    /// Pops the thread screen with the edge swipe; a tap on the back button does not pop it in the simulator.
+    // Edge swipe, because the nav bar Back button does not pop in UI tests; see TASK-360.27.
     func goBack() {
         coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
