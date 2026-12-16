@@ -3,10 +3,10 @@ id: TASK-360.21
 title: >-
   The "no secret is committed" check passes on the base branch and still catches
   real secrets
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T10:32:14Z'
-updated_date: '2026-12-16T10:41:07Z'
+updated_date: '2026-12-16T11:57:09Z'
 labels:
   - remote
   - security
@@ -48,3 +48,9 @@ Decided by the user on 2026-12-16: keep the check simple. Add a one-entry allow-
 
 Decided by the user on 2026-12-16: keep it simple. Allow-list the one test value and add a small planted-secret test. Add no 64-hex device-token rule, so criterion #3 no longer names a 64-hex device token.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #166: https://github.com/jkirsteins/pi-gui/pull/166
+<!-- SECTION:FINAL_SUMMARY:END -->
