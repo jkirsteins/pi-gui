@@ -105,10 +105,16 @@ In `designChanges()`, the "Review bar" group gets `change: { before, after }` (t
 - New function in `plugins/lifecycle/src/amend.ts`:
 
   ```ts
-  export function planChangesTab(reason: string, before: string, after: string, diff: string): DesignTab
+  export function planChangesTab(
+    reason: string,
+    before: string,
+    after: string,
+    diff: string,
+  ): DesignTab;
   ```
 
   It returns `{ label: "Changes", markdown: \`${reason}\n\n${diff}\`, outline: { detailNoun: { one: "change", other: "changes" }, groups: [{ title: "Why it changes", markdown: reason, items: [] }, { title: "Plan", markdown: diff, change: { before, after }, items: [] }] } }`.
+
 - In `lifecycle.ts`, the Plan branch of `amend_contract` builds the message as today, `${reason}\n\n${diff}`, and calls `ctx.ui.confirm(title, message, { signal, tabs: [planChangesTab(reason, before, after, diff)] })`, typed like the Spec branch (`ExtensionUIDialogOptions & { tabs: unknown }`). `before` and `after` are the texts already passed to `planDiff()`, without fix rounds.
 
 ### 5. The driver
@@ -116,7 +122,7 @@ In `designChanges()`, the "Review bar" group gets `change: { before, after }` (t
 In `confirm-tabs.ts`, add:
 
 ```ts
-function changeOf(value: unknown): HostUiTextChange | undefined
+function changeOf(value: unknown): HostUiTextChange | undefined;
 ```
 
 It returns `{ before, after }`, plus `note` when present, only when `value` is an object, `before` and `after` are strings (empty allowed), and `note` is absent or a non-empty text (`isText`). Otherwise it returns `undefined`. `groupOf()`, `itemOf()` and `detailOf()` each add `change` only when `changeOf(value.change)` returns one. A malformed `change` never makes the outline malformed.
@@ -146,7 +152,11 @@ export interface Shape {
   readonly quote?: true;
 }
 export type TextChangeRow =
-  | { readonly kind: "same" | "removed" | "added" | "changed"; readonly shape: Shape; readonly parts: readonly Part[] }
+  | {
+      readonly kind: "same" | "removed" | "added" | "changed";
+      readonly shape: Shape;
+      readonly parts: readonly Part[];
+    }
   | { readonly kind: "same" | "removed" | "added"; readonly block: string }
   | { readonly kind: "folded"; readonly text: string };
 
@@ -164,6 +174,7 @@ Steps:
    - Anything else, or nothing to use: the unit becomes a block unit.
 
    Walk the phrasing nodes with inherited marks: `strong` sets `strong`, `emphasis` sets `emphasis`, `delete` sets `strike`, `link` passes its children through with no mark. `Atom` has no field for a URL, so no link target can reach the view, and links show as plain text. A `text` node splits on `/\s+/` into words; a word gets `space: true` when whitespace came before it, also from an earlier node. `inlineCode` is one atom with `code: true`. `break` counts as whitespace. Any other node (`image`, `html`, ...) is one atom whose `text` is its source slice, from `node.position` offsets into the parsed text.
+
 3. **Equality.** Two units are equal when both are line units with equal shapes and equal atoms, or both are block units whose sources are equal after `s.replace(/\s+/g, " ").trim()`. Two atoms are equal when `text`, `strong`, `emphasis`, `strike` and `code` are equal. `space` does not count.
 4. **Row diff.** `diffArrays(oldUnits, newUnits, { comparator: equalUnits })`. Equal parts become `same` rows (from the new side). Between two equal parts, gather every removed unit and every added unit of the stretch, each in its order.
 5. **Pairing in a stretch.** `diffArrays(removed, added, { comparator: similar })`, where `similar(a, b)` is true only for two line units whose common atoms (the `same` atoms of `diffArrays(a.atoms, b.atoms, { comparator: equalAtoms })`) number at least half of the larger atom count. A matched pair becomes a `changed` row with the new unit's shape. Its parts come from that atom diff: `same`, `removed` and `added`, in diff order. An unmatched removed unit becomes a `removed` row, and an unmatched added unit an `added` row, in the order of the parts. A `same`, `removed` or `added` line row has one part with the matching `op`.
@@ -176,8 +187,9 @@ New file `apps/desktop/src/features/extensions/text-change-view.tsx` exports `Te
 
 ```html
 <div class="text-change">
-  <p class="text-change__note">{note}</p>            <!-- only with a note -->
-  <div class="text-change__row text-change__row--{kind}" data-row="{kind}"> ... </div>
+  <p class="text-change__note">{note}</p>
+  <!-- only with a note -->
+  <div class="text-change__row text-change__row--{kind}" data-row="{kind}">...</div>
 </div>
 ```
 

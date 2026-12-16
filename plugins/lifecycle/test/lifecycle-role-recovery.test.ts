@@ -58,6 +58,7 @@ async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = 
       efforts.push(level);
     },
     appendEntry: (customType: string, data: unknown) => saved.push({ customType, data }),
+    sendMessage: () => {},
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerFlag: () => {},
@@ -69,7 +70,11 @@ async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = 
   const ctx = {
     cwd: wt,
     hasUI: false,
-    sessionManager: { getEntries: () => entries, getSessionId: () => "s" },
+    sessionManager: {
+      getEntries: () => entries,
+      getSessionId: () => "s",
+      buildSessionProjection: () => ({ messages: [] }),
+    },
     modelRegistry: { find: (provider: string, id: string) => ({ provider, id }) },
   };
   lifecycle(fakePi as never);

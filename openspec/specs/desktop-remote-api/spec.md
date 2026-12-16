@@ -104,7 +104,7 @@ A frame that does not decode as a protocol `Message` closes the session in the b
 #### Scenario: Phone commands are checked and an invalid one changes nothing
 
 - **WHEN** the phone command handler, with a fake conversation that records calls, gets `send` "hi" for an idle thread, `steer` "s" and `queue` "q" for a running thread and `stop` for that running thread
-- **AND** then commands with an empty thread, an unknown thread id, an archived thread, the texts "" and "   ", the texts "/compact" and "!ls", an unknown action type, a number as text, a `stop` with an empty thread and an id of 128 four-byte characters, a command with no id and a `stop` with an id of 129 characters
+- **AND** then commands with an empty thread, an unknown thread id, an archived thread, the texts "" and " ", the texts "/compact" and "!ls", an unknown action type, a number as text, a `stop` with an empty thread and an id of 128 four-byte characters, a command with no id and a `stop` with an id of 129 characters
 - **THEN** each of the first four gets `ok` true with its id, and the fake records, in order, a submit of "hi" with no delivery mode, of "s" with `steer`, of "q" with `followUp`, and a stop, each for the right thread
 - **AND** each invalid command whose id has at most 128 characters gets `ok` false with a non-empty error, and its answer is at most 65519 bytes as UTF-8 JSON
 - **AND** the command with no id and the one with the 129-character id get no answer, and the fake records nothing more

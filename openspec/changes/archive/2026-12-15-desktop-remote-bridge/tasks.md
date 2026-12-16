@@ -86,7 +86,7 @@ Six findings, all accepted. No scenario text and no `Verified by` command change
     }
 
     /** Before `spawn`, kill() does nothing, so messages wait for `spawn` and a stop before it kills at `spawn`. */
-    export function wrapBridgeChild(child: BridgeChild): BridgeProcess
+    export function wrapBridgeChild(child: BridgeChild): BridgeProcess;
     ```
     State inside `wrapBridgeChild`: `spawned = false`, `killed = false`, `held: BridgeInbound[] = []`. `child.once("spawn", ...)`: set `spawned = true`; if `killed`, call `child.kill()` and return; otherwise post every held message in order and empty `held`. `postMessage(m)`: do nothing if `killed`; post at once if `spawned`; otherwise push to `held`. `kill()`: set `killed = true`, empty `held`, and call `child.kill()` only if `spawned`. `pid`, `onMessage` and `onExit` pass through as today.
   - `bridge-process.ts`: `launchBridgeProcess()` returns `wrapBridgeChild(utilityProcess.fork(...))` with the same fork arguments. Remove the inline object literal.

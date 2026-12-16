@@ -39,7 +39,7 @@ In `apps/desktop/contracts/question-dialogs.ts` add:
 
 ```ts
 export type QuickAnswerDialog = Extract<SessionExtensionDialogRecord, { kind: "select" }>;
-export function quickAnswerDialog(dialogs: Dialogs): QuickAnswerDialog | undefined
+export function quickAnswerDialog(dialogs: Dialogs): QuickAnswerDialog | undefined;
 ```
 
 It returns `dialogs[0]` when `dialogs` has length 1, `dialogs[0].kind === "select"`, `dialogs[0].quickAnswer === true` and `dialogs[0].options.length === 2`. Otherwise it returns `undefined`. Counting all pending dialogs, not only questions, keeps the rule "exactly one pending dialog".
@@ -71,6 +71,7 @@ In `apps/desktop/src/features/threads/sidebar.tsx`:
   ```
 
   `heading` is `splitQuestionTitle(dialog.title).heading`. Each button's `onClick` calls `event.stopPropagation()`, then `void tree.props.updateSnapshot(tree.props.setSnapshot, () => tree.props.api.respondToHostUiRequest(thread.workspaceId, thread.session.id, { requestId: dialog.requestId, value: option })).catch((error: unknown) => console.error("[renderer] quick answer failed", error))`. This is the IPC call and main method the in-thread card uses, keyed by the row's thread instead of the selected one. It does not focus the composer and does not select the thread.
+
 - `ThreadSessionRow` gets a new optional prop `hideQuickAnswer?: boolean`. It renders `<QuickAnswer>` right after the row's `</div>` (before the rename form) when all hold: `useQuickAnswers()` is true, `thread.quickAnswer` is set, `!overlay`, `!archived`, `!hideQuickAnswer`, and not (`tree?.props.activeView === "threads" && active`).
 - The area is a sibling of the row `div`, not a child. So the row's `onClick` (open the thread) never sees a button click, and the row's grid layout does not change.
 - `HistoryThreadRow` gets `hideQuickAnswer?: boolean` and passes it to `ThreadSessionRow`. `WorkspaceFolderContent` passes `hideQuickAnswer={collapsed}` where it renders `HistoryThreadRow` for its history list. `ThreadSessionRow` passes its own `hideQuickAnswer` to the nested `HistoryThreadRow` of its children. In a collapsed folder the only rows still listed are rows with action feedback; this keeps the area off them too.

@@ -1,6 +1,6 @@
 # Task lifecycle (always in force)
 
-This thread works inside a task. Every task follows one lifecycle. The current stage is under "Task state" below.
+This thread works inside a task. Every task follows one lifecycle. Task state reaches this thread as messages in the conversation. Each one lists the stage, the task, its kind, the change or plan file, the worktree, the primary checkout, the workers and the base branch. The newest Task state message is in force.
 
 Stages, in order: discuss -> design -> build -> pr -> review -> monitor -> done.
 

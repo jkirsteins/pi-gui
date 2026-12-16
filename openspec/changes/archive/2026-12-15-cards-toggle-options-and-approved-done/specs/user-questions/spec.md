@@ -124,4 +124,3 @@ When pi-gui launches, the system SHALL send each thread one message about its ma
 - **WHEN** a thread's transcript holds the user message "start", the question record q1, the user message "go on", the question record q2, and an assistant message, and the marks list q1, q2 and q3, where q3 has no record
 - **THEN** only q2 is picked to be asked again, and with no marks nothing is picked
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/cut-off-questions.spec.ts -g "a cut-off question is asked again only when no user message follows it"`
-

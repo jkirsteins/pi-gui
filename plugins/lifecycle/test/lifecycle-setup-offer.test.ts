@@ -114,6 +114,7 @@ async function startThread(cwd: string, options: { hasUI?: boolean; confirm?: bo
   const pi = {
     on: (name: string, handler: Handler) =>
       handlers.set(name, [...(handlers.get(name) ?? []), handler]),
+    sendMessage: () => {},
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
     registerFlag: () => {},
     getFlag: () => undefined,
@@ -134,7 +135,11 @@ async function startThread(cwd: string, options: { hasUI?: boolean; confirm?: bo
       aborts += 1;
     },
     model: undefined,
-    sessionManager: { getSessionId: () => sessionId, getEntries: () => [] },
+    sessionManager: {
+      getSessionId: () => sessionId,
+      getEntries: () => [],
+      buildSessionProjection: () => ({ messages: [] }),
+    },
     ui: {
       setStatus: (_key: string, value: string | undefined) => statuses.push(value),
       select: (question: string, labels: string[]) =>
