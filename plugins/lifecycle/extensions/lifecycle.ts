@@ -79,6 +79,7 @@ import {
 } from "../src/workers.ts";
 import { signalsTaskDone, TASK_DONE_EVENT } from "../src/task-done.ts";
 import {
+  EFFORTS,
   parseBacklogTask,
   parseBrief,
   resolveRole,
@@ -134,6 +135,8 @@ const TASK_STATE_TYPE = "lifecycle-task-state";
 const TASK_KIND_FLAG = "pi-gui-task-kind";
 const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
 const STARTED_BY_FLAG = "pi-gui-started-by";
+const MODEL_PICKED_FLAG = "pi-gui-model-picked";
+const EFFORT_PICKED_FLAG = "pi-gui-effort-picked";
 
 interface Place {
   checkout: Checkout;
@@ -226,6 +229,14 @@ function lifecycle(
   });
   pi.registerFlag(STARTED_BY_FLAG, {
     description: "Thread id of the thread whose start_thread call started this one. Set by pi-gui.",
+    type: "string",
+  });
+  pi.registerFlag(MODEL_PICKED_FLAG, {
+    description: "True when the user picked a model in New thread. Set by pi-gui.",
+    type: "boolean",
+  });
+  pi.registerFlag(EFFORT_PICKED_FLAG, {
+    description: "The effort the user picked in New thread. Set by pi-gui.",
     type: "string",
   });
   const hasFlag = (name: string): boolean => {
@@ -604,6 +615,28 @@ function lifecycle(
     mergeCard = undefined;
   });
 
+  /** Sets the table's lead model and effort, except for what the user picked in New thread. */
+  async function applyLeadModel(ctx: ExtensionContext): Promise<void> {
+    const target = resolveRole("lead", roleTable);
+    const modelPicked = pi.getFlag(MODEL_PICKED_FLAG) === true;
+    const picked = pi.getFlag(EFFORT_PICKED_FLAG);
+    const effort = (EFFORTS as readonly unknown[]).includes(picked) ? picked : target.effort;
+    if (!modelPicked) {
+      const model = ctx.modelRegistry.find(target.provider, target.modelId);
+      if (!model || !(await pi.setModel(model))) {
+        const primary = `${target.provider}/${target.modelId}`;
+        const current = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "the thread's model";
+        pi.sendMessage({
+          customType: "lifecycle-model-fallback",
+          content: `The lead runs on ${current} because ${primary} is not available (no sign-in or unknown model). To use ${primary}, sign in with /login ${target.provider} and start a new thread.`,
+          display: true,
+        });
+      }
+    }
+    // Set last: pi's setModel resets the effort to the default effort setting.
+    pi.setThinkingLevel(effort as never);
+  }
+
   /** Gives a thread in an active place its role from a message it receives. */
   async function assignRole(ctx: ExtensionContext, p: Place, input: string): Promise<void> {
     if (!p.active) return;
@@ -665,12 +698,13 @@ function lifecycle(
       return;
     }
     if (next.kind === "role") {
-      // A thread the user starts in a task worktree leads that task. Its model is the user's choice.
+      // A thread the user starts in a task worktree leads that task. It runs on the table's lead model and effort, except for what the user picked in New thread.
       if (!readState(p.checkout.root))
         writeState(p.checkout.root, {
           stage: "discuss",
           ...(pi.getFlag(TASK_KIND_FLAG) === "plan" ? { kind: "plan" as const } : {}),
         });
+      await applyLeadModel(ctx);
     }
     remember(next);
   }
