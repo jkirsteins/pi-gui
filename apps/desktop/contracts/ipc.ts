@@ -334,6 +334,7 @@ export const desktopIpc = {
   setPhoneAccessEnabled: "pi-gui:set-phone-access-enabled",
   setRemoteRelayUrl: "pi-gui:set-remote-relay-url",
   createPhonePairing: "pi-gui:create-phone-pairing",
+  cancelPhonePairing: "pi-gui:cancel-phone-pairing",
   confirmPhone: "pi-gui:confirm-phone",
   revokePhone: "pi-gui:revoke-phone",
   terminalEnsurePanel: "pi-gui:terminal-ensure-panel",
@@ -1091,6 +1092,8 @@ export interface PiDesktopApi {
   setRemoteRelayUrl(url: string): Promise<DesktopAppState>;
   /** A new one-time pairing code. Only the calling window gets the payload. */
   createPhonePairing(): Promise<PhonePairingCode>;
+  /** Cancels a pairing code. A used or unknown id does nothing. */
+  cancelPhonePairing(id: string): Promise<void>;
   /** Allows the phone that awaits confirmation, and replaces the paired phone. */
   confirmPhone(key: string): Promise<void>;
   /** Revokes a phone, or declines the one that awaits confirmation. */

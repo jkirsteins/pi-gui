@@ -600,6 +600,8 @@ export interface PhoneAccessState {
 export interface PhonePairingCode {
   readonly payload: string;
   readonly expiresAt: number;
+  /** The code's phone id; pass it to cancelPhonePairing. */
+  readonly id: string;
 }
 
 export interface DesktopAppState {

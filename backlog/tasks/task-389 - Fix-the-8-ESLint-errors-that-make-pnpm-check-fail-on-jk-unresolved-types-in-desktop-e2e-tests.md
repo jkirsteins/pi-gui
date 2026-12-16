@@ -6,10 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T08:09:36Z'
+updated_date: '2026-12-16T09:18:44Z'
 labels:
   - desktop
   - ci
-  - tests
+  - linting
 dependencies: []
 references:
   - https://github.com/jkirsteins/pi-gui/pull/149

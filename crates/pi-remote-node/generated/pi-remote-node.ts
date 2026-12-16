@@ -48,6 +48,10 @@ export type BridgeInput =
 	message: string;
 }}
 	| { type: "create_pairing", content?: undefined }
+	| { type: "cancel_pairing", content: {
+	/** The phone id of a pairing code to cancel. */
+	phone: string;
+}}
 	| { type: "confirm", content: {
 	device: string;
 }}
@@ -90,10 +94,12 @@ export type BridgeOutput =
 	| { type: "saved", content: {
 	saved: string;
 }}
-	/** The `PIR:...` pairing text and the milliseconds until its secret expires. */
+	/** The `PIR:...` pairing text, the milliseconds until its secret expires and its phone id. */
 	| { type: "pairing", content: {
 	payload: string;
 	expires_in_ms: number;
+	/** The phone id of the secret. */
+	phone_id: string;
 }};
 
 /** How far the relay connection has got. */

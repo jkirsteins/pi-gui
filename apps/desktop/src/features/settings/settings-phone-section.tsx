@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PhoneAccessState, PhonePairingCode } from "../../../contracts/desktop-state";
 import { useTranslation } from "../../i18n";
 import type { MessageKey } from "../../i18n/catalog";
@@ -43,6 +43,7 @@ export interface SettingsPhoneSectionProps {
   readonly onSetPhoneAccessEnabled: (enabled: boolean) => void;
   readonly onSetRemoteRelayUrl: (url: string) => Promise<ActionOutcome>;
   readonly onCreatePhonePairing: () => Promise<ValueActionOutcome<PhonePairingCode>>;
+  readonly onCancelPhonePairing: (id: string) => void;
   readonly onRevokePhone: (key: string) => void;
 }
 
@@ -51,6 +52,7 @@ export function SettingsPhoneSection({
   onSetPhoneAccessEnabled,
   onSetRemoteRelayUrl,
   onCreatePhonePairing,
+  onCancelPhonePairing,
   onRevokePhone,
 }: SettingsPhoneSectionProps) {
   const { t } = useTranslation();
@@ -108,6 +110,7 @@ export function SettingsPhoneSection({
         <PhoneBlock
           phoneAccess={phoneAccess}
           onCreatePhonePairing={onCreatePhonePairing}
+          onCancelPhonePairing={onCancelPhonePairing}
           onRevokePhone={onRevokePhone}
         />
       ) : null}
@@ -118,8 +121,12 @@ export function SettingsPhoneSection({
 function PhoneBlock({
   phoneAccess,
   onCreatePhonePairing,
+  onCancelPhonePairing,
   onRevokePhone,
-}: Pick<SettingsPhoneSectionProps, "phoneAccess" | "onCreatePhonePairing" | "onRevokePhone">) {
+}: Pick<
+  SettingsPhoneSectionProps,
+  "phoneAccess" | "onCreatePhonePairing" | "onCancelPhonePairing" | "onRevokePhone"
+>) {
   const { t } = useTranslation();
   const [code, setCode] = useState<PhonePairingCode | undefined>();
   const pairingStatuses = useActionStatuses([PHONE_PAIRING_KEY]);
@@ -129,6 +136,21 @@ function PhoneBlock({
   useEffect(() => {
     if (awaiting) setCode(undefined);
   }, [awaiting]);
+
+  const cancelRef = useRef(onCancelPhonePairing);
+  cancelRef.current = onCancelPhonePairing;
+  const codeId = code?.id;
+  useEffect(() => {
+    if (!codeId) return;
+    return () => cancelRef.current(codeId);
+  }, [codeId]);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   return (
     <>
@@ -176,7 +198,9 @@ function PhoneBlock({
           onClick={() => {
             onCreatePhonePairing()
               .then((outcome) => {
-                if (outcome.kind === "succeeded") setCode(outcome.value);
+                if (outcome.kind !== "succeeded") return;
+                if (mounted.current) setCode(outcome.value);
+                else cancelRef.current(outcome.value.id);
               })
               .catch(logUnexpectedActionError);
           }}

@@ -59,6 +59,7 @@ import {
   expectNonEmptyString,
   expectNotificationPreferences,
   expectPhoneAccessEnabled,
+  expectPairingId,
   expectPhoneKey,
   expectRemoteRelayUrl,
   expectTurnSlotSettings,
@@ -212,7 +213,8 @@ type SettingsOwner = Pick<
 >;
 
 type PhonePairingOwner = {
-  createPairing(): Promise<{ payload: string; expiresInMs: number }>;
+  createPairing(): Promise<{ payload: string; expiresInMs: number; phoneId: string }>;
+  cancelPairing(phoneId: string): void;
   confirmPhone(key: string): void;
   revokePhone(key: string): void;
 };
@@ -964,10 +966,47 @@ export function registerDesktopIpc({
     const url = expectRemoteRelayUrl(rawUrl);
     return run(event, () => owners.settings.setRemoteRelayUrl(url));
   });
+  const pairingWindows = new Map<Electron.WebContents, { ids: Set<string>; epoch: number }>();
+  const cancelWindowCodes = (sender: Electron.WebContents) => {
+    const entry = pairingWindows.get(sender);
+    if (!entry) return;
+    entry.epoch += 1;
+    for (const id of entry.ids) owners.phonePairing.cancelPairing(id);
+    entry.ids.clear();
+  };
+  const pairingWindow = (sender: Electron.WebContents) => {
+    let entry = pairingWindows.get(sender);
+    if (!entry) {
+      entry = { ids: new Set(), epoch: 0 };
+      pairingWindows.set(sender, entry);
+      sender.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
+        if (isMainFrame && !isInPlace) cancelWindowCodes(sender);
+      });
+      sender.once("destroyed", () => {
+        cancelWindowCodes(sender);
+        pairingWindows.delete(sender);
+      });
+    }
+    return entry;
+  };
   ipcMain.handle(desktopIpc.createPhonePairing, async (event): Promise<PhonePairingCode> => {
     windows.windowForSender(event.sender);
-    const { payload, expiresInMs } = await owners.phonePairing.createPairing();
-    return { payload, expiresAt: Date.now() + expiresInMs };
+    const sender = event.sender;
+    const entry = pairingWindow(sender);
+    const epoch = entry.epoch;
+    const { payload, expiresInMs, phoneId } = await owners.phonePairing.createPairing();
+    if (entry.epoch !== epoch || sender.isDestroyed()) {
+      owners.phonePairing.cancelPairing(phoneId);
+      throw new Error("The window closed or reloaded");
+    }
+    entry.ids.add(phoneId);
+    return { payload, expiresAt: Date.now() + expiresInMs, id: phoneId };
+  });
+  ipcMain.handle(desktopIpc.cancelPhonePairing, (event, rawId: unknown) => {
+    windows.windowForSender(event.sender);
+    const id = expectPairingId(rawId);
+    pairingWindows.get(event.sender)?.ids.delete(id);
+    owners.phonePairing.cancelPairing(id);
   });
   ipcMain.handle(desktopIpc.confirmPhone, (event, rawKey: unknown) => {
     windows.windowForSender(event.sender);
