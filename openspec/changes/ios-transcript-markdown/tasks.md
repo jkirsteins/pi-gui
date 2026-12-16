@@ -21,10 +21,10 @@
 
 ## 4. App: drawing and demo content
 
-- [ ] 4.1 Change the demo content in `demo.rs` (design section 6)
-- [ ] 4.2 Write `testMarkdownReplyRenders` and change `testOpenThreadStreamsAndLoadsOlder` in `apps/ios/PiUITests/DemoTests.swift` (design section 7)
-- [ ] 4.3 Add `ReplyView.swift`, update `ThreadScreen.swift` and `MessageView.swift` (design section 5)
-- [ ] 4.4 Run `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownReplyRenders`, `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testOpenThreadStreamsAndLoadsOlder --no-build` and `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testToolCallsFold --no-build`, then `pnpm check:ios`; commit and push
+- [x] 4.1 Change the demo content in `demo.rs` (design section 6)
+- [x] 4.2 Write `testMarkdownReplyRenders` and change `testOpenThreadStreamsAndLoadsOlder` in `apps/ios/PiUITests/DemoTests.swift` (design section 7)
+- [x] 4.3 Add `ReplyView.swift`, update `ThreadScreen.swift` and `MessageView.swift` (design section 5)
+- [x] 4.4 Run `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownReplyRenders`, `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testOpenThreadStreamsAndLoadsOlder --no-build` and `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testToolCallsFold --no-build`, then `pnpm check:ios`; commit and push
 
 ## 5. Cost record
 

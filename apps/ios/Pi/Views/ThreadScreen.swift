@@ -4,7 +4,8 @@ import SwiftUI
 extension ItemView {
     var key: String {
         switch self {
-        case .message(let index, _, _, _): "m\(index)"
+        case .message(let index, _): "m\(index)"
+        case .reply(let index, _, _): "m\(index)"
         case .tools(_, _, let tools): "t\(tools.first?.index ?? 0)"
         }
     }
@@ -23,8 +24,10 @@ struct ThreadScreen: View {
                 }
                 ForEach(thread.items, id: \.key) { item in
                     switch item {
-                    case .message(let index, let kind, _, let text):
-                        MessageView(index: index, kind: kind, text: text)
+                    case .message(let index, let text):
+                        MessageView(index: index, text: text)
+                    case .reply(let index, _, let blocks):
+                        ReplyView(index: index, blocks: blocks)
                     case .tools(let summary, _, let tools):
                         ToolGroupView(summary: summary, tools: tools, expanded: $expanded)
                     }

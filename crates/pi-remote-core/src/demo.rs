@@ -5,7 +5,8 @@ use pi_remote_protocol::{
 
 const PAGE: u32 = 20;
 const WORDS_PER_TICK: usize = 3;
-const REPLY: &str = "Sure. I will start with the failing test, then change the code, run the checks again and report back with what I changed and what is left to do. First I read the form handler and the route it posts to, because the error points at a request that never reaches the right place. Next I compare the payload with what the server expects, and I fix every field that does not match. After that I add a test that fails without the change and passes with it. Then I run the whole suite, look at each failure on its own, and make sure that nothing else moves. At the end I write a short summary with the files I touched, the checks I ran and the follow ups I suggest.";
+const REPLY: &str = "Sure. I will start with the **failing test**, then change the code and run the checks again.\n\n1. Read the form handler and the route it posts to.\n2. Compare the payload with what the server expects.\n3. Add a test that fails without the change.\n\n```ts\nconst response = await fetch(\"/api/contact\", { method: \"POST\", body: form, headers: { accept: \"application/json\" } });\nexpect(response.status).toBe(200);\n```\n\nAt the end I write a short summary with the files I touched and the checks I ran.";
+const FIXED: &str = "## Fixed the contact form\n\nThe form now posts to **/api/contact**, and the old ~~/contact.php~~ route is gone. See the [form docs](https://example.com/docs/form), and do not follow this [unsafe link](javascript:alert(1)).\n\n- [x] Update the endpoint\n- [ ] Add a rate limit\n\n| Field | Type | Required | Max length | Checked by | Notes |\n|:------|:----:|---------:|-----------:|------------|-------|\n| name | string | yes | 80 | `validateName` | trimmed |\n| email | string | yes | 254 | `validateEmail` | *lower-cased* |\n| message | text | yes | 5000 | `validateMessage` | plain text |\n\n> The old route answered 404 for every request.\n\n```ts\nexport async function submit(form: FormData): Promise<Response> {\n  return fetch(\"/api/contact\", { method: \"POST\", body: form });\n}\n```\n\nThe tests pass.[^1]\n\n[^1]: Ran `pnpm test`: 42 tests.";
 
 struct Stream {
     index: u32,
@@ -158,7 +159,7 @@ impl DemoHost {
                         entry(2, EntryKind::Tool, "Read src/form.ts"),
                         entry(3, EntryKind::Tool, "Ran pnpm test"),
                         entry(4, EntryKind::Tool, "Edited src/form.ts"),
-                        entry(5, EntryKind::Assistant, "Fixed. The tests pass."),
+                        entry(5, EntryKind::Assistant, FIXED),
                     ],
                     None,
                 ),
