@@ -789,13 +789,28 @@ function lifecycle(
       const level = pi.getThinkingLevel();
       const ref = parseModelRef(pending.model);
       const found = ref ? ctx.modelRegistry.find(ref.provider, ref.modelId) : undefined;
-      const ok = found !== undefined && (await pi.setModel(found));
-      if (ok) pi.setThinkingLevel(level);
+      let ok = false;
+      let why = "the model is unknown or has no sign-in in this thread";
+      if (found) {
+        try {
+          ok = await pi.setModel(found);
+        } catch (error) {
+          why = error instanceof Error ? error.message : String(error);
+        }
+      }
+      let now = level;
+      if (ok) {
+        pi.setThinkingLevel(level);
+        now = pi.getThinkingLevel();
+      }
+      const switched = `The task lead switched this thread's model from ${old} to ${pending.model}. Reason: ${pending.reason}. `;
       pi.sendMessage({
         customType: "lifecycle-model-switch",
         content: ok
-          ? `The task lead switched this thread's model from ${old} to ${pending.model}. Reason: ${pending.reason}. Role, task and effort are unchanged.`
-          : `The task lead's switch to ${pending.model} failed: the model is unknown or has no sign-in in this thread. This thread stays on ${old}. Reason given for the switch: ${pending.reason}. Tell your lead in your report.`,
+          ? now === level
+            ? `${switched}Role, task and effort are unchanged.`
+            : `${switched}Role and task are unchanged. Effort was ${level}; ${pending.model} does not support it, so this thread now runs at effort ${now}. Tell your lead in your report.`
+          : `The task lead's switch to ${pending.model} failed: ${why}. This thread stays on ${old}. Reason given for the switch: ${pending.reason}. Tell your lead in your report.`,
         display: true,
       });
     }
@@ -1471,7 +1486,7 @@ function lifecycle(
         `Current model: ${current}`,
         `Proposed model: ${modelText}`,
         `Reason: ${why}`,
-        "The worker keeps its role, task and effort. The new model applies from its next run.",
+        "The worker keeps its role and task, and its effort where the new model supports it. The new model applies from its next run.",
       ].join("\n"),
       { signal },
     );
@@ -1481,7 +1496,7 @@ function lifecycle(
       );
     writePendingSwitch(root, record.sessionId, { model: modelText, reason: why });
     return text(
-      `The user confirmed. The ${label} (session id ${record.sessionId}) runs on ${modelText} from its next run, with the same role, task and effort. If it is idle, send it a message with send_message_to_thread to start that run. Tell the user in this thread, and name this switch in the summary for the merge card.`,
+      `The user confirmed. The ${label} (session id ${record.sessionId}) runs on ${modelText} from its next run, with the same role and task, and the same effort where the new model supports it. If it is idle, send it a message with send_message_to_thread to start that run. Tell the user in this thread, and name this switch in the summary for the merge card.`,
     );
   }
 

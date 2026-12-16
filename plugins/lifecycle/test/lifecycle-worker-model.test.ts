@@ -27,6 +27,8 @@ interface Opts {
   unknown?: string[];
   signedOut?: string[];
   refused?: string[];
+  throws?: string[];
+  noThinking?: string[];
 }
 
 function project(): string {
@@ -53,6 +55,7 @@ async function thread(root: string, opts: Opts) {
   const levelsSet: unknown[] = [];
   const saved: { customType: string; data: unknown }[] = [];
   const names: string[] = [];
+  const calls: string[] = [];
   let model = opts.model ?? SOL;
   let level: unknown = opts.effort ?? "high";
   const key = (m: { provider: string; id: string }) => `${m.provider}/${m.id}`;
@@ -93,10 +96,13 @@ async function thread(root: string, opts: Opts) {
     getThinkingLevel: () => level,
     setThinkingLevel: (value: unknown) => {
       levelsSet.push(value);
-      level = value;
+      calls.push(`level:${value}`);
+      level = (opts.noThinking ?? []).includes(model) ? "off" : value;
     },
     setModel: async (m: { provider: string; id: string }) => {
       modelsSet.push(key(m));
+      calls.push(`model:${key(m)}`);
+      if ((opts.throws ?? []).includes(key(m))) throw new Error(`No API key for ${key(m)}`);
       if ((opts.refused ?? []).includes(key(m))) return false;
       model = key(m);
       return true;
@@ -132,6 +138,7 @@ async function thread(root: string, opts: Opts) {
     messages,
     modelsSet,
     levelsSet,
+    calls,
     saved,
     names,
     async call(name: string, params: unknown): Promise<string> {
@@ -194,6 +201,7 @@ test("a confirmed switch at any stage shows the worker, both models and the reas
     const shown = `${card.title}\n${card.message}`;
     for (const part of ["Reviewer", SOL, OPUS, REASON])
       assert.ok(shown.includes(part), `${stage}: ${part}`);
+    assert.ok(card.message.includes("its effort where the new model supports it"));
     assert.match(result, /confirmed/);
     assert.match(result, /next run/);
     assert.deepEqual(readPendingSwitch(root, "rev-session"), { model: OPUS, reason: REASON });
@@ -234,6 +242,24 @@ test("an unknown or signed-out model is refused before any card", async () => {
   assert.match(signedOut, /`signedout\/model` has no sign-in/);
   assert.match(bad, /`provider\/model-id`/);
   for (const reply of [unknown, signedOut, bad]) assert.match(reply, /Nothing changed/);
+  const noUi = await thread(root, {
+    role: "lead",
+    hasUI: false,
+    unknown: ["nope/missing"],
+    signedOut: ["signedout/model"],
+  });
+  const callNoUi = (model: string) =>
+    noUi.call("switch_worker_model", { worker: "reviewer", model, reason: REASON });
+  const replies = [
+    await callNoUi("nope/missing"),
+    await callNoUi("signedout/model"),
+    await callNoUi("no-slash"),
+  ];
+  assert.match(replies[0]!, /`nope\/missing` is not known/);
+  assert.match(replies[1]!, /`signedout\/model` has no sign-in/);
+  assert.match(replies[2]!, /`provider\/model-id`/);
+  for (const reply of replies) assert.doesNotMatch(reply, /no UI is available/);
+  assert.deepEqual(noUi.cards, []);
 });
 
 test("a switch without a reason, by a non-lead, for a thread that is not one of the lead's workers, or without a UI is refused without a card", async () => {
@@ -253,6 +279,29 @@ test("a switch without a reason, by a non-lead, for a thread that is not one of 
   const noUi = await (
     await thread(root, { role: "lead", hasUI: false })
   ).call("switch_worker_model", reviewerCall);
+  const lateNonLead = await implementer.call("switch_worker_model", {
+    ...reviewerCall,
+    reason: "  ",
+  });
+  const leadNoReason = await lead.call("switch_worker_model", {
+    worker: "lead",
+    model: OPUS,
+    reason: "  ",
+  });
+  const leadBadModel = await lead.call("switch_worker_model", {
+    worker: "lead",
+    model: "no-slash",
+    reason: REASON,
+  });
+  const babysitterBadModel = await lead.call("switch_worker_model", {
+    worker: "babysitter",
+    model: "no-slash",
+    reason: REASON,
+  });
+  assert.match(lateNonLead, /Only the task lead/);
+  assert.match(leadNoReason, /"reason"/);
+  assert.match(leadBadModel, /`lead` is not a worker/);
+  assert.match(babysitterBadModel, /There is no babysitter worker in this task/);
   assert.match(noReason, /"reason"/);
   assert.match(noBabysitter, /There is no babysitter worker in this task/);
   assert.match(notWorker, /`lead` is not a worker/);
@@ -283,8 +332,7 @@ test("a worker takes the switched model at its next run, keeps its role, task an
   await reviewer.run("review");
   writePendingSwitch(root, "rev-session", { model: OPUS, reason: REASON });
   await reviewer.run("go on");
-  assert.deepEqual(reviewer.modelsSet, [OPUS]);
-  assert.deepEqual(reviewer.levelsSet, ["high"]);
+  assert.deepEqual(reviewer.calls, [`model:${OPUS}`, "level:high"]);
   assert.deepEqual(reviewer.saved, []);
   assert.deepEqual(reviewer.names, []);
   const shown = reviewer.messages.filter((m) => m.display === true);
@@ -298,6 +346,26 @@ test("a worker takes the switched model at its next run, keeps its role, task an
 });
 
 test("a switch the worker cannot apply leaves its model and says so in its thread", async () => {
+  {
+    const root = project();
+    workers(root, "reviewer");
+    const reviewer = await thread(root, {
+      role: "reviewer",
+      sessionId: "rev-session",
+      throws: [OPUS],
+    });
+    await reviewer.run("review");
+    writePendingSwitch(root, "rev-session", { model: OPUS, reason: REASON });
+    await reviewer.run("go on");
+    assert.equal(readWorkerModel(root, "rev-session"), SOL);
+    const shown = reviewer.messages.filter((m) => m.display === true);
+    assert.equal(shown.length, 1);
+    const body = String(shown[0]!.content);
+    assert.match(body, /failed/);
+    assert.ok(body.includes(OPUS) && body.includes(SOL));
+    assert.ok(body.includes(`No API key for ${OPUS}`));
+    assert.equal(readPendingSwitch(root, "rev-session"), undefined);
+  }
   const root = project();
   workers(root, "reviewer");
   const reviewer = await thread(root, {
@@ -315,4 +383,25 @@ test("a switch the worker cannot apply leaves its model and says so in its threa
   assert.match(body, /failed/);
   assert.ok(body.includes(OPUS) && body.includes(SOL));
   assert.equal(readPendingSwitch(root, "rev-session"), undefined);
+});
+
+test("a worker whose new model cannot keep its effort names both efforts in the note", async () => {
+  const root = project();
+  workers(root, "reviewer");
+  const reviewer = await thread(root, {
+    role: "reviewer",
+    sessionId: "rev-session",
+    effort: "high",
+    noThinking: ["openai/gpt-4.1-mini"],
+  });
+  await reviewer.run("review");
+  writePendingSwitch(root, "rev-session", { model: "openai/gpt-4.1-mini", reason: REASON });
+  await reviewer.run("go on");
+  assert.deepEqual(reviewer.modelsSet, ["openai/gpt-4.1-mini"]);
+  const shown = reviewer.messages.filter((m) => m.display === true);
+  assert.equal(shown.length, 1);
+  const body = String(shown[0]!.content);
+  for (const part of [SOL, "openai/gpt-4.1-mini", REASON, "high", "off"])
+    assert.ok(body.includes(part), part);
+  assert.ok(!body.includes("effort are unchanged"));
 });

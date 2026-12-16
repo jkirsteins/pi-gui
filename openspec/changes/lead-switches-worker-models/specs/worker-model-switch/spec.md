@@ -56,6 +56,16 @@ At the start of its next run, a worker thread SHALL apply a pending switch for i
 - **THEN** during the first run's start the model `claude-bridge/claude-opus-5-5` is set and then the thinking level `high`, no role entry is saved and the session name is not changed, one displayed message contains `openai-codex/gpt-6.2-sol`, `claude-bridge/claude-opus-5-5` and the reason, no pending switch exists for `rev-session`, and the second run sets no model and shows no switch note
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-worker-model.test.ts "a worker takes the switched model at its next run, keeps its role, task and effort, and shows the note"`
 
+### Requirement: A worker whose new model cannot keep its effort says so
+
+When the worker's thinking level after the switch differs from the level it had before (because the new model does not support that level), the worker's note SHALL name the earlier effort and the effort it now runs at, and SHALL NOT say that its effort is unchanged.
+
+#### Scenario: The new model supports no thinking
+
+- **WHEN** a reviewer thread at effort high on `openai-codex/gpt-6.2-sol` has a pending switch to `openai/gpt-4.1-mini` with a reason, and in that thread setting any thinking level while on `openai/gpt-4.1-mini` leaves the level `off`, and the reviewer's next run starts
+- **THEN** the model `openai/gpt-4.1-mini` is set, and one displayed message contains `openai-codex/gpt-6.2-sol`, `openai/gpt-4.1-mini`, the reason, `high` and `off`, and does not contain "effort are unchanged"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-worker-model.test.ts "a worker whose new model cannot keep its effort names both efforts in the note"`
+
 ### Requirement: A switch the worker cannot set leaves its model
 
 When the switched model cannot be set in the worker's thread (unknown there, or no sign-in), the worker SHALL keep its model, show one visible note that the switch failed and that it stays on its current model, and remove the pending switch.
