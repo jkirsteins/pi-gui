@@ -1,10 +1,10 @@
 ---
 id: TASK-360.18
 title: Closing the pairing QR panel cancels its one-time secret and the relay admit
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T18:04:09Z'
-updated_date: '2026-12-16T07:01:06Z'
+updated_date: '2026-12-16T09:19:15Z'
 labels:
   - remote
   - desktop
@@ -43,3 +43,9 @@ Related tasks: TASK-360.6, TASK-360.13, TASK-360.17
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: pairing-secret-follows-panel. Scope decided by the workflow (2026-12-16): a pairing secret is valid only while its QR code is on screen in this app run. Close, a new code replacing it, leaving Settings and closing the window each cancel the secret and end its relay admit (ms 0); the bridge drops leftover pending secrets at start.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #160: https://github.com/jkirsteins/pi-gui/pull/160
+<!-- SECTION:FINAL_SUMMARY:END -->
