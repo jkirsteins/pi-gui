@@ -12,3 +12,9 @@ extension XCTestCase {
         XCTFail("Expected label \"\(expected)\", last was \"\(last)\"", file: file, line: line)
     }
 }
+
+extension XCUIApplication {
+    func element(_ identifier: String) -> XCUIElement {
+        descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+}
