@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Builds, guards and tests the iOS app. Usage: ios.mjs build | guardrails | test [options]. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | guardrails | lint | test [options]. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureSwiftTools, swiftFormatVersion, swiftlintVersion } from "./swift-tools.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const iosDir = path.join(repoRoot, "apps", "ios");
@@ -229,6 +230,34 @@ async function guardrails() {
   }
 }
 
+// Runs the pinned SwiftLint and swift-format over the app folder's Pi and PiUITests. Changes no file.
+async function lint(appFolder) {
+  const folder = path.resolve(appFolder ?? iosDir);
+  const { swiftlint, swiftFormat } = await ensureSwiftTools();
+  process.stdout.write(`SwiftLint ${swiftlintVersion} (${swiftlint})\n`);
+  process.stdout.write(`swift-format ${swiftFormatVersion} (${swiftFormat})\n`);
+  const sources = [path.join(folder, "Pi"), path.join(folder, "PiUITests")];
+  const lintResult = await run(swiftlint, [
+    "lint",
+    "--strict",
+    "--quiet",
+    "--no-cache",
+    "--config",
+    path.join(folder, ".swiftlint.yml"),
+    ...sources,
+  ]);
+  const formatResult = await run(swiftFormat, [
+    "lint",
+    "--strict",
+    "--recursive",
+    "--configuration",
+    path.join(folder, ".swift-format"),
+    ...sources,
+  ]);
+  if (lintResult.code !== 0 || formatResult.code !== 0) process.exit(1);
+  process.stdout.write("ok: SwiftLint and swift-format found nothing\n");
+}
+
 function newestPhone() {
   const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" });
   const version = (r) => r.version.split(".").map(Number);
@@ -338,10 +367,11 @@ async function main() {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "build") await build();
   else if (command === "guardrails") await guardrails();
+  else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
   else
     fail(
-      "usage: ios.mjs build | guardrails | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...",
+      "usage: ios.mjs build | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...",
     );
 }
 

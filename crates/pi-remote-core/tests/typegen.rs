@@ -1,3 +1,5 @@
+//! Tests that the generated Swift types are up to date.
+
 use crux_core::type_generation::facet::{Config, TypeRegistry};
 use pi_remote_core::RemoteCore;
 use std::path::Path;

@@ -1,3 +1,5 @@
+//! Tests for the connection: connecting, retries and the heartbeat.
+
 mod common;
 use common::*;
 use pi_remote_core::*;
@@ -72,7 +74,10 @@ fn fail_attempt(shell: &mut Shell) -> u32 {
     shell.closed(1006);
     new_wait(shell, before)
 }
-
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 #[test]
 fn lost_silent_or_refused_socket_retries_with_backoff_and_jitter() {
     // waits 1 to 7, state names the attempt, retries reconnect

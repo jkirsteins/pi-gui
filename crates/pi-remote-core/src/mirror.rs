@@ -1,4 +1,4 @@
-use crate::view::*;
+use crate::view::{EntryKindView, EntryView, ProjectView, ThreadRow, ThreadStatusView};
 use pi_remote_protocol::{
     EntryKind, Project, StateChange, StateSnapshot, ThreadStatus, ThreadSummary, TranscriptEntry,
     TranscriptPage,
@@ -118,6 +118,10 @@ impl Mirror {
         Some((thread, self.start))
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a transcript page holds at most a few hundred entries, far below 2^32"
+    )]
     pub fn apply_page(&mut self, page: TranscriptPage) {
         let end = page.start + page.entries.len() as u32;
         if self.open.as_deref() != Some(page.thread.as_str()) || self.older_in_flight != Some(end) {

@@ -1,4 +1,9 @@
-#![allow(clippy::unsafe_derive_deserialize)]
+//! The shared core of the pi companion app: a Crux app that turns events into effects and a view model.
+
+#![allow(
+    clippy::unsafe_derive_deserialize,
+    reason = "the BoltFFI export macro adds unsafe code to types that derive Deserialize"
+)]
 
 boltffi::scaffolding!();
 
@@ -6,7 +11,9 @@ mod app;
 mod connection;
 mod credentials;
 mod demo;
+mod effect;
 mod effects;
+/// The `BoltFFI` entry points the iOS shell calls.
 pub mod ffi;
 mod items;
 mod mirror;
