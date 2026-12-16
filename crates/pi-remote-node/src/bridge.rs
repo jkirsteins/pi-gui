@@ -313,7 +313,29 @@ impl Bridge {
             .is_some_and(|a| device_key(&a.key) == Some(*key))
     }
 
+    /// Revoking the awaiting phone while another phone is paired revokes the paired phone too:
+    /// the relay already holds the awaiting phone's key instead of the paired phone's.
     fn revoke(&mut self, key: PublicKey, out: &mut Vec<BridgeOutput>) {
+        let text = BASE64URL_NOPAD.encode(&key.0);
+        let paired = match (&self.saved.awaiting, &self.saved.phone) {
+            (Some(awaiting), Some(phone)) if awaiting.key == text => {
+                BASE64URL_NOPAD.decode(phone.key.as_bytes()).ok()
+            }
+            _ => None,
+        }
+        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+        .map(PublicKey);
+        self.revoke_one(key, out);
+        if let Some(paired) = paired {
+            self.revoke_one(paired, out);
+        }
+        if self.session_device == Some(key) || paired.is_some() && self.session_device == paired {
+            self.failures = 0;
+            self.reconnect(out);
+        }
+    }
+
+    fn revoke_one(&mut self, key: PublicKey, out: &mut Vec<BridgeOutput>) {
         let text = BASE64URL_NOPAD.encode(&key.0);
         let relay_id = [&self.saved.phone, &self.saved.awaiting]
             .into_iter()
@@ -331,10 +353,6 @@ impl Bridge {
         }
         if self.saved.awaiting.as_ref().is_some_and(|p| p.key == text) {
             self.saved.awaiting = None;
-        }
-        if self.session_device == Some(key) {
-            self.failures = 0;
-            self.reconnect(out);
         }
     }
 

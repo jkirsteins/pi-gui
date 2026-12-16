@@ -336,7 +336,8 @@ export const en = {
   "phoneConfirm.unnamed": "Unnamed phone",
   "phoneConfirm.warning":
     "It will see your threads and can send them messages, which can run code on this Mac.",
-  "phoneConfirm.replaces": 'It replaces "{name}", which loses access.',
+  "phoneConfirm.replaces":
+    'It replaces "{name}". "{name}" loses access even if you decline, and must pair again.',
   "phoneConfirm.allow": "Allow",
   "phoneConfirm.decline": "Decline",
   "settings.appearance.groupTheme": "Theme",

@@ -1,9 +1,10 @@
 //! A test phone for the desktop bridge. It pairs or reconnects through a relay over plain `ws://`,
 //! sends `subscribe` and waits for an encrypted `state_snapshot`.
 //!
-//! test_phone --payload <PIR:...> --key <64 hex chars> [--phone-id <22 chars>] [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive] [--name <text>]
+//! test_phone --payload <PIR:...> --key <64 hex chars> [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive] [--name <text>]
 //!
-//! Without `--phone-id`, the relay id is derived from the payload's secret (`PairingSecret::phone_id`).
+//! The relay id is derived from the payload's secret (`PairingSecret::phone_id`). On the relay's challenge the phone sends
+//! the development proof with that id as its key: `attest` with `--pair`, else `assert`. Only a relay in development mode accepts it.
 //! `--name` sends the phone's name in the handshake. Each `desktop online` starts a new handshake,
 //! in any state, and after it the phone subscribes again (or prints `PHONE_READY` again).
 //! A refused handshake prints `PHONE_FAIL handshake: Refused` and exits 1. A relay close prints
@@ -59,7 +60,6 @@ enum State {
 fn main() {
     let mut payload = None;
     let mut key = None;
-    let mut phone_id = None;
     let mut pair = false;
     let mut timeout_ms = 30_000u64;
     let mut hold_ms = 0u64;
@@ -74,7 +74,6 @@ fn main() {
         match arg.as_str() {
             "--payload" => payload = Some(value()),
             "--key" => key = Some(value()),
-            "--phone-id" => phone_id = Some(value()),
             "--pair" => pair = true,
             "--name" => name = Some(value()),
             "--interactive" => interactive = true,
@@ -95,7 +94,7 @@ fn main() {
         .unwrap_or_else(|_| fail("the payload does not decode"));
     let keypair =
         StaticKeypair::from_private(hex_key(&key.unwrap_or_else(|| fail("--key is required"))));
-    let phone_id = phone_id.unwrap_or_else(|| payload.secret.phone_id());
+    let phone_id = payload.secret.phone_id();
     let secret = pair.then_some(payload.secret);
 
     let url = format!(
@@ -162,6 +161,14 @@ fn main() {
                 let Ok(value) = serde_json::from_str::<serde_json::Value>(text.as_str()) else {
                     continue;
                 };
+                if value["type"] == "challenge" {
+                    let kind = if pair { "attest" } else { "assert" };
+                    let proof = format!(r#"{{"type":"{kind}","key":"{phone_id}","dev":true}}"#);
+                    socket
+                        .send(Frame::text(proof))
+                        .unwrap_or_else(|e| fail(&format!("send: {e}")));
+                    continue;
+                }
                 if value["type"] != "presence" {
                     continue;
                 }
