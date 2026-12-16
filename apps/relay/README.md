@@ -195,3 +195,22 @@ phone dropped
 phone got offline
 RELAY_SMOKE_OK
 ```
+
+Update, 2026-12-16: phones must now prove themselves with Apple App Attest (TASK-360.16). The hosted relay runs in production mode: it has no `vars`, so it refuses the development proof and ignores test roots. This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `b96b0a96886b71344c4b2818759f8060e03f266e544426426871102ae073b44c`. The upload had the one `ROOM` binding (read back from the script settings), no vars and no migration, because `v1` was already applied. `workers.dev` and preview URLs stayed off and the custom domain was not touched.
+
+Smoke run (after the update):
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
+RELAY_SMOKE_OK
+```

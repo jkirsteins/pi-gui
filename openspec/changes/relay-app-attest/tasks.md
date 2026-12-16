@@ -41,7 +41,7 @@
 
 - [x] 7.0Run `node apps/ios/scripts/ios.mjs record-app-attest --device 00008150-0014343E0E82401C`. Signing, install and copy need no user. If it exits 3 (`Locked`), or the launch fails because the developer is not trusted, STOP and report to the lead, word for word: "Please unlock your iPhone Ji17 and keep it unlocked for about one minute. If the phone says the developer is not trusted, open Settings > General > VPN & Device Management > Apple Development: Janis Kirsteins and tap Trust. Tell me when it is unlocked. It worked when the phone shows 'App Attest fixture recorded'." Then run the command again.
 - [x] 7.0Check that `apps/relay/test/fixtures/app-attest.json` holds no private key, no device name and no UDID. Run `node plugins/lifecycle/bin/check.mjs apps/relay/test/attest.test.mjs "the attestation and assertions recorded on a real iPhone verify against Apple's root"`. Commit and push.
-- [ ] 7.3 Deploy through the Cloudflare MCP tools as in Decision 14, steps 1 to 4. If the live smoke fails, stop and report its output to the lead. Run `node plugins/lifecycle/bin/check.mjs apps/relay/test/deploy.test.mjs "the deployed run records a live smoke run of the current bundle in production mode"` and the readme check. Commit and push.
+- [x] 7.3 Deploy through the Cloudflare MCP tools as in Decision 14, steps 1 to 4. If the live smoke fails, stop and report its output to the lead. Run `node plugins/lifecycle/bin/check.mjs apps/relay/test/deploy.test.mjs "the deployed run records a live smoke run of the current bundle in production mode"` and the readme check. Commit and push.
 
 ## 8. Finish
 
