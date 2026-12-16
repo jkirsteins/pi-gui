@@ -108,10 +108,11 @@ test("a question is a card above the composer and leaves the thread usable", asy
     await expect(composer).toHaveValue("still typing");
     await expect(card).toBeVisible();
 
+    await composer.fill("");
     await answerCard(window, "Confirm", undefined, card);
     await expect(card).toHaveCount(0);
     await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
-    await expect(composer).toHaveValue("still typing");
+    await expect(composer).toHaveValue("");
   } finally {
     await harness.close();
   }
@@ -425,7 +426,7 @@ test("stopping a run closes its open question", async () => {
   }
 });
 
-test("a confirmation without a message still draws, and the reply hint shows only while running", async () => {
+test("a confirmation without a message still draws, with no reply hint", async () => {
   test.setTimeout(60_000);
   const harness = await launchDesktop(await makeUserDataDir(), {
     initialWorkspaces: [await makeWorkspace("question-cards-bare")],
@@ -446,7 +447,7 @@ test("a confirmation without a message still draws, and the reply hint shows onl
     await expect(card).not.toContainText("or type a reply below");
 
     await markRunning(harness, window, sessionRef);
-    await expect(card).toContainText("or type a reply below");
+    await expect(card).not.toContainText("or type a reply below");
   } finally {
     await harness.close();
   }

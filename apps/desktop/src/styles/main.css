@@ -850,6 +850,18 @@
   box-shadow: 0 0 0 2px var(--focus-ring-color);
 }
 
+.composer__surface--question {
+  border-color: color-mix(in srgb, var(--status-warning) 45%, var(--line));
+}
+
+.composer .composer__surface--question textarea {
+  max-height: 120px;
+}
+
+.composer__surface--question:focus-within {
+  border-color: var(--focus-ring-border);
+}
+
 .composer__surface--drag-active {
   border-color: var(--focus-ring-border);
   background: var(--accent-tint-bg);
@@ -3133,6 +3145,17 @@
   box-shadow: var(--shadow-md);
 }
 
+.composer__surface--question > .question-card {
+  max-height: max(160px, calc(100vh - 320px));
+  padding: 0 0 12px;
+  margin-bottom: 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 .question-card > * {
   flex: none;
 }
@@ -3589,12 +3612,6 @@
   border-color: transparent;
   color: var(--muted-strong);
   font-weight: var(--font-medium, 500);
-}
-
-.question-card__hint {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .extension-dialog-backdrop {

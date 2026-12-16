@@ -1,10 +1,10 @@
 ---
 id: TASK-360.19
 title: iOS transcript renders GitHub-style markdown and highlighted code
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T22:06:50Z'
-updated_date: '2026-12-15T22:13:52Z'
+updated_date: '2026-12-16T09:36:14Z'
 labels:
   - ios
   - remote
@@ -72,4 +72,6 @@ Carried over from the TASK-360.8 design (spikes run 2026-12-15 on this Mac: Xcod
 1. A cargo test: an assistant entry with a level-2 heading; a paragraph with bold, italic, strikethrough, code and links to https, `mailto:`, `javascript:` and `HTTPS://` (only the http/https ones keep their link, in any letter case); a bullet list holding an ordered list that starts at 3 (markers `3.`, `4.`, depth 2); a task list; a quote; a table with left/center/right alignment and inline styles in its cells; a footnote reference shown as `[1]` plus its definition as a footnote block; an image and an HTML block shown as source text.
 2. A cargo test: highlighting of `rust` and `ts` blocks with keyword/string/comment classes; runs that join back to the source line; plain runs for an unknown language and for no language; no highlighting while the entry streams, the same runs once it finishes, and a render counter that does not grow for an unchanged finished entry (thread-local, because cargo runs tests in parallel).
 3. A UI test on the demo: a heading, a task item and a code line show; the link "form docs" exists and "unsafe link" is not a link; the table's last header lies outside the window until a swipe left; tapping the link opens Safari. Demo content for it: a markdown reply in thread demo-3 with a heading, bold, strikethrough, an https link and a `javascript:` link, a task list, a 6-column table, a footnote, a quote and a `ts` code block.
+
+OpenSpec change: ios-transcript-markdown (Spec task, lead thread started 2026-12-16).
 <!-- SECTION:NOTES:END -->

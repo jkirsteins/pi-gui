@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   expectAppView,
   expectCardAnswer,
+  expectSentDraft,
   expectCreateScheduledTaskInput,
   expectCustomProviderConfig,
   expectForkThreadInput,
@@ -409,4 +410,12 @@ test("phone access calls accept only valid values", () => {
   ]) {
     expect(() => expectPairingId(value)).toThrow("id must be a pairing code id");
   }
+});
+
+test("the sent draft is kept as typed and an empty or non-string draft is refused", () => {
+  expect(expectSentDraft("  padded reply  ")).toBe("  padded reply  ");
+  expect(expectSentDraft("   ")).toBe("   ");
+  expect(() => expectSentDraft("")).toThrow();
+  expect(() => expectSentDraft(undefined)).toThrow();
+  expect(() => expectSentDraft(1)).toThrow();
 });

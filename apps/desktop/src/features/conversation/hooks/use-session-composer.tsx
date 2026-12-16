@@ -44,6 +44,9 @@ import { parseTreeComposerCommand } from "../composer-commands";
 import { formatAnnotatedPrompt } from "../annotations/annotation-prompt";
 import type { TranscriptAnnotations } from "../annotations/use-transcript-annotations";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
+import type { ThreadCard } from "../../../../contracts/workflow-cards";
+import type { OpenQuestion } from "../../extensions/use-open-question";
+import type { CardAnswer } from "../../extensions/question-card";
 
 interface UseSessionComposerParams {
   readonly api: PiDesktopApi | undefined;
@@ -71,6 +74,10 @@ interface UseSessionComposerParams {
   readonly appendNewThreadAttachment: (attachment: ComposerImageAttachment) => void;
   readonly onNewThreadComposerError: (message: string) => void;
   readonly annotations: TranscriptAnnotations;
+  /** The open question card the message box answers, with its ticked option. */
+  readonly openQuestion?: OpenQuestion;
+  /** Answers a card; resolves true when the card closed. */
+  readonly answerCard: (card: ThreadCard, answer: CardAnswer) => Promise<boolean>;
 }
 
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
@@ -98,6 +105,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     appendNewThreadAttachment,
     onNewThreadComposerError,
     annotations,
+    openQuestion,
+    answerCard,
   } = params;
   const { snapshot } = desktop;
   const runStateAction = useStateActionRunner(desktop);
@@ -135,6 +144,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   const [windowError, setWindowError] = useState<
     { readonly sessionKey: string; readonly message: string } | undefined
   >(undefined);
+  // The sending thread's key -> the action key of its latest card answer.
+  const [answering, setAnswering] = useState<ReadonlyMap<string, string>>(() => new Map());
   const targetKey = (sessionTarget: WorkspaceSessionTarget) =>
     `${sessionTarget.workspaceId}:${sessionTarget.sessionId}`;
   const showWindowError = (sessionTarget: WorkspaceSessionTarget | undefined, message: string) => {
@@ -205,11 +216,49 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (!api || !selectedSession || !sessionTarget) {
       return;
     }
+    const pendingAnswer = answering.get(targetKey(sessionTarget));
+    if (pendingAnswer !== undefined && isActionPending(pendingAnswer)) {
+      return;
+    }
 
     const hasComposerInput =
       composerDraft.trim().length > 0 ||
       composerAttachments.length > 0 ||
       annotations.list.length > 0;
+    if (openQuestion) {
+      const ticked = openQuestion.ticked;
+      if (isActionPending(openQuestion.key)) return;
+      if (ticked === undefined && !hasComposerInput) {
+        stopCurrentRun();
+        return;
+      }
+      const sendKey = targetKey(sessionTarget);
+      const sent = composerDraft;
+      const taken = annotations.list.length > 0 ? annotations.take() : null;
+      const text = taken ? formatAnnotatedPrompt(taken.taken, sent) : sent.trim();
+      setAnswering((current) => new Map(current).set(sendKey, openQuestion.key));
+      void answerCard(openQuestion.card, {
+        ...(ticked !== undefined ? { option: ticked } : {}),
+        ...(text ? { text } : {}),
+        ...(composerAttachments.length > 0 ? { withAttachments: true as const } : {}),
+      })
+        .then((closed) => {
+          if (closed) {
+            if (sent === "") return;
+            if (latestTargetRef.current && targetKey(latestTargetRef.current) === sendKey) {
+              if (composerDraftRef.current === sent) setComposerDraft("");
+            } else {
+              void api
+                .clearAnsweredComposerDraft(sessionTarget, sent)
+                .catch(logUnexpectedActionError);
+            }
+          } else {
+            taken?.undo();
+          }
+        })
+        .catch(logUnexpectedActionError);
+      return;
+    }
     if (selectedSession.status === "running" && !hasComposerInput) {
       stopCurrentRun();
       return;
@@ -530,6 +579,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     // command runs. The mention menu above only edits the text; an empty composer's Enter is Stop.
     const sessionTarget = target();
     if (
+      !openQuestion &&
       sessionTarget &&
       event.key === "Enter" &&
       !event.shiftKey &&
@@ -566,14 +616,21 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (
       !composerDraft.trim() &&
       composerAttachments.length === 0 &&
-      annotations.list.length === 0
+      annotations.list.length === 0 &&
+      openQuestion?.ticked === undefined
     ) {
       return;
     }
     submitComposerDraft();
   };
 
+  const answerKey =
+    workspaceId && selectedSessionId
+      ? answering.get(`${workspaceId}:${selectedSessionId}`)
+      : undefined;
+
   return {
+    answerKey,
     composerAttachments,
     windowComposerError,
     submitComposerDraft,
