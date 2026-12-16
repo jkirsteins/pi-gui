@@ -1,3 +1,5 @@
+//! Tests for the transcript items of the view model.
+
 mod common;
 use common::*;
 use pi_remote_core::*;

@@ -18,11 +18,11 @@ struct RootView: View {
     @ViewBuilder
     private var seams: some View {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["PI_TEST_SEAMS"] == "1" {
-            Button("Simulate network change") { network.pathUpdated() }
-                .font(.caption2)
-                .accessibilityIdentifier("test-network-change")
-        }
+            if ProcessInfo.processInfo.environment["PI_TEST_SEAMS"] == "1" {
+                Button("Simulate network change") { network.pathUpdated() }
+                    .font(.caption2)
+                    .accessibilityIdentifier("test-network-change")
+            }
         #endif
     }
 
@@ -39,10 +39,12 @@ struct RootView: View {
                 ThreadListView(core: core)
                     .navigationTitle("Threads")
                     .navigationBarTitleDisplayMode(.inline)
-                    .navigationDestination(isPresented: Binding(
-                        get: { core.view.thread != nil },
-                        set: { if !$0 { core.send(.closeThread) } }
-                    )) {
+                    .navigationDestination(
+                        isPresented: Binding(
+                            get: { core.view.thread != nil },
+                            set: { if !$0 { core.send(.closeThread) } }
+                        )
+                    ) {
                         if let thread = core.view.thread {
                             ThreadScreen(core: core, thread: thread)
                         }

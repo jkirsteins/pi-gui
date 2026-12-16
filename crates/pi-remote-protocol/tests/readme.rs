@@ -1,3 +1,5 @@
+//! Tests that the protocol README matches the protocol.
+
 use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 
 const PROJECTION_NAMES: [&str; 9] = [

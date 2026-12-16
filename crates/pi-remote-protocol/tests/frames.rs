@@ -1,3 +1,5 @@
+//! Tests for encrypted frames and sessions.
+
 mod common;
 use common::*;
 use pi_remote_protocol::*;

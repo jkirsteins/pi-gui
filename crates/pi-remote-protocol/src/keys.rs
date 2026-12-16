@@ -54,6 +54,7 @@ pub struct PairingSecret(pub [u8; 16]);
 impl PairingSecret {
     /// The phone's relay id for this secret: the first 16 bytes of
     /// SHA-256("pi-remote-phone-id-v1\n" || secret), unpadded base64url.
+    #[must_use]
     pub fn phone_id(&self) -> String {
         let mut hash = Sha256::new();
         hash.update(b"pi-remote-phone-id-v1\n");
@@ -89,6 +90,7 @@ impl<'de> Deserialize<'de> for PairingSecret {
 /// A static Curve25519 key pair made from caller-supplied private key bytes.
 #[derive(Clone)]
 pub struct StaticKeypair {
+    /// The public key.
     pub public: PublicKey,
     private: [u8; 32],
 }
@@ -102,6 +104,12 @@ impl std::fmt::Debug for StaticKeypair {
 }
 
 impl StaticKeypair {
+    /// Builds a key pair from its private key.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: the `curve25519` feature is always enabled and its keys have 32 bytes.
+    #[must_use]
     pub fn from_private(private: [u8; 32]) -> Self {
         let mut dh = DefaultResolver
             .resolve_dh(&DHChoice::Curve25519)
@@ -117,6 +125,8 @@ impl StaticKeypair {
         }
     }
 
+    /// Returns the private key.
+    #[must_use]
     pub fn private_bytes(&self) -> [u8; 32] {
         self.private
     }

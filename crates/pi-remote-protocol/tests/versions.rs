@@ -1,3 +1,5 @@
+//! Tests for protocol version negotiation.
+
 mod common;
 use common::*;
 use pi_remote_protocol::*;

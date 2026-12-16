@@ -18,10 +18,13 @@ const NAME_MAX_CHARS: usize = 64;
 /// The registry and the phone records that the desktop saves between runs.
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
 pub struct SavedPhones {
+    /// The devices the desktop knows.
     #[serde(default)]
     pub registry: DeviceRegistry,
+    /// The paired phone, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phone: Option<PhoneRecord>,
+    /// The phone that waits for the user's confirmation, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub awaiting: Option<PhoneRecord>,
 }
@@ -35,10 +38,13 @@ fn clean_name(raw: Option<String>) -> Option<String> {
 
 /// The clock and the randomness of the bridge, supplied by the caller.
 pub trait Env {
+    /// Returns the current time in milliseconds since 1970.
     fn now_ms(&mut self) -> u64;
+    /// Fills the buffer with random bytes.
     fn random(&mut self, out: &mut [u8]);
 }
 
+/// The bridge configuration is not valid. The text says why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigError(pub String);
 
@@ -58,6 +64,11 @@ fn key32(name: &str, text: &str) -> Result<[u8; 32], ConfigError> {
         .ok_or_else(|| ConfigError(format!("{name} is not 32 bytes of unpadded base64url")))
 }
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the flags are independent facts of the relay connection: started, live, opened, authed, ever_connected"
+)]
+/// The desktop's end of the remote link: it talks to the relay and to the phone.
 pub struct Bridge {
     relay_url: String,
     noise: StaticKeypair,
@@ -105,7 +116,13 @@ fn device_key(text: &str) -> Option<PublicKey> {
 }
 
 impl Bridge {
-    pub fn new(config: BridgeConfig) -> Result<Bridge, ConfigError> {
+    /// Builds a bridge from its configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ConfigError`] when a key is not 32 bytes of unpadded base64url or the saved
+    /// phones do not parse.
+    pub fn new(config: &BridgeConfig) -> Result<Bridge, ConfigError> {
         let noise = StaticKeypair::from_private(key32("noise_key", &config.noise_key)?);
         let signing = SigningKey::from_bytes(&key32("relay_key", &config.relay_key)?);
         let saved = match &config.saved {
@@ -145,6 +162,11 @@ impl Bridge {
         })
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one match over every bridge input, read top to bottom"
+    )]
+    /// Handles one input and returns what the shell must do.
     pub fn handle(&mut self, input: BridgeInput, env: &mut dyn Env) -> Vec<BridgeOutput> {
         let mut out = Vec::new();
         self.now = env.now_ms();
@@ -262,13 +284,13 @@ impl Bridge {
         }
         let json = saved_json(&self.saved);
         if json != self.reported_saved {
-            self.reported_saved = json.clone();
+            self.reported_saved.clone_from(&json);
             out.push(BridgeOutput::Saved { saved: json });
         }
         out
     }
 
-    fn send_control(&self, value: serde_json::Value, out: &mut Vec<BridgeOutput>) {
+    fn send_control(&self, value: &serde_json::Value, out: &mut Vec<BridgeOutput>) {
         out.push(BridgeOutput::SendText {
             conn: self.conn,
             text: value.to_string(),
@@ -277,7 +299,7 @@ impl Bridge {
 
     fn send_admit(&self, phone: &str, ms: u64, out: &mut Vec<BridgeOutput>) {
         self.send_control(
-            serde_json::json!({"type": "admit", "phone": phone, "ms": ms}),
+            &serde_json::json!({"type": "admit", "phone": phone, "ms": ms}),
             out,
         );
     }
@@ -307,7 +329,7 @@ impl Bridge {
         if let Some(id) = relay_id
             && self.authed
         {
-            self.send_control(serde_json::json!({"type": "drop", "phone": id}), out);
+            self.send_control(&serde_json::json!({"type": "drop", "phone": id}), out);
         }
         self.saved.registry.revoke(&key);
         if self.saved.phone.as_ref().is_some_and(|p| p.key == text) {
@@ -414,11 +436,16 @@ impl Bridge {
         let mut bytes = [0u8; 4];
         env.random(&mut bytes);
         let ms = half + u64::from(u32::from_le_bytes(bytes)) % (half + 1);
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "ms is at most RETRY_CAP_MS, which fits in u32"
+        )]
+        let ms = ms as u32;
         self.next_timer += 1;
         self.retry_timer = Some(self.next_timer);
         out.push(BridgeOutput::Timer {
             id: self.next_timer,
-            ms: ms as u32,
+            ms,
         });
     }
 

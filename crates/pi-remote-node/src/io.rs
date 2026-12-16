@@ -5,6 +5,7 @@ use typeshare::typeshare;
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct BridgeConfig {
+    /// The URL of the relay.
     pub relay_url: String,
     /// The 32-byte X25519 private key.
     pub noise_key: String,
@@ -22,11 +23,15 @@ pub struct BridgeConfig {
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct PhoneRecord {
+    /// The phone's Noise public key, unpadded base64url.
     pub key: String,
+    /// The phone's display name, when it sent one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// When the phone paired, in milliseconds since 1970.
     #[typeshare(serialized_as = "number")]
     pub paired_at_ms: u64,
+    /// When the phone was last connected, in milliseconds since 1970.
     #[typeshare(serialized_as = "number")]
     pub last_seen_ms: u64,
     /// The phone's relay id, derived from its pairing secret. None for older records.
@@ -39,9 +44,13 @@ pub struct PhoneRecord {
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RelayStatus {
+    /// The bridge is connecting to the relay.
     Connecting,
+    /// The bridge is connected to the relay.
     Connected,
+    /// The bridge lost the relay and tries again.
     Reconnecting,
+    /// The relay could not be reached.
     Unreachable,
     /// Signed in to a relay that reports no handover `version`.
     Outdated,
@@ -52,35 +61,56 @@ pub enum RelayStatus {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(tag = "type", content = "content", rename_all = "snake_case")]
 pub enum BridgeInput {
+    /// Start the bridge.
     Start,
+    /// The WebSocket opened.
     Opened {
+        /// The conn.
         conn: u32,
     },
+    /// A text frame arrived.
     Text {
+        /// The conn.
         conn: u32,
+        /// The text.
         text: String,
     },
+    /// A binary frame arrived.
     Binary {
+        /// The conn.
         conn: u32,
+        /// The frame, as base64.
         bytes: String,
     },
+    /// The WebSocket closed.
     Closed {
+        /// The conn.
         conn: u32,
+        /// The code.
         code: u16,
     },
+    /// A timer fired.
     Timer {
+        /// The id of the timer.
         id: u32,
     },
+    /// The computer woke up.
     Resume,
     /// The JSON of a `pi_remote_protocol::Message`.
     Send {
+        /// The JSON of the message.
         message: String,
     },
+    /// Create a pairing code.
     CreatePairing,
+    /// Confirm a phone that waits for approval.
     Confirm {
+        /// The key of the phone.
         device: String,
     },
+    /// Revoke a phone.
     Revoke {
+        /// The key of the phone.
         device: String,
     },
 }
@@ -90,42 +120,64 @@ pub enum BridgeInput {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(tag = "type", content = "content", rename_all = "snake_case")]
 pub enum BridgeOutput {
+    /// Open a WebSocket to the URL.
     Connect {
+        /// The conn.
         conn: u32,
+        /// The url.
         url: String,
     },
+    /// Send a text frame.
     SendText {
+        /// The conn.
         conn: u32,
+        /// The text.
         text: String,
     },
+    /// Send a binary frame.
     SendBinary {
+        /// The conn.
         conn: u32,
+        /// The frame, as base64.
         bytes: String,
     },
+    /// Close the WebSocket.
     Close {
+        /// The conn.
         conn: u32,
     },
+    /// Start a timer.
     Timer {
+        /// The id of the timer.
         id: u32,
+        /// The delay in milliseconds.
         ms: u32,
     },
+    /// The relay status changed.
     Status {
+        /// The status.
         status: RelayStatus,
     },
+    /// The phone connected or left.
     Phone {
+        /// Whether connected.
         connected: bool,
     },
     /// The JSON of the decrypted `pi_remote_protocol::Message`.
     Received {
+        /// The JSON of the message.
         message: String,
     },
     /// The JSON of the bridge's `SavedPhones`, sent each time it changes.
     Saved {
+        /// The JSON of the saved phones.
         saved: String,
     },
     /// The `PIR:...` pairing text and the milliseconds until its secret expires.
     Pairing {
+        /// The pairing text.
         payload: String,
+        /// The milliseconds until the pairing secret expires.
         expires_in_ms: u32,
     },
 }

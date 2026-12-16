@@ -1,7 +1,7 @@
 //! A test phone for the desktop bridge. It pairs or reconnects through a relay over plain `ws://`,
 //! sends `subscribe` and waits for an encrypted `state_snapshot`.
 //!
-//! test_phone --payload <PIR:...> --key <64 hex chars> [--phone-id <22 chars>] [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive] [--name <text>]
+//! `test_phone --payload <PIR:...> --key <64 hex chars> [--phone-id <22 chars>] [--pair] [--timeout-ms <ms>] [--hold-ms <ms>] [--interactive] [--name <text>]`
 //!
 //! Without `--phone-id`, the relay id is derived from the payload's secret (`PairingSecret::phone_id`).
 //! `--name` sends the phone's name in the handshake. Each `desktop online` starts a new handshake,
@@ -56,6 +56,10 @@ enum State {
     Interactive(Session),
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one command line tool, read top to bottom"
+)]
 fn main() {
     let mut payload = None;
     let mut key = None;
@@ -81,12 +85,12 @@ fn main() {
             "--timeout-ms" => {
                 timeout_ms = value()
                     .parse()
-                    .unwrap_or_else(|_| fail("--timeout-ms must be a number"))
+                    .unwrap_or_else(|_| fail("--timeout-ms must be a number"));
             }
             "--hold-ms" => {
                 hold_ms = value()
                     .parse()
-                    .unwrap_or_else(|_| fail("--hold-ms must be a number"))
+                    .unwrap_or_else(|_| fail("--hold-ms must be a number"));
             }
             other => fail(&format!("unknown argument {other}")),
         }

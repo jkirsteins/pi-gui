@@ -1,3 +1,5 @@
+//! Tests for the mirror of the desktop's state.
+
 mod common;
 use common::*;
 use pi_remote_core::*;
@@ -45,7 +47,10 @@ fn row<'a>(view: &'a ViewModel, id: &str) -> &'a ThreadRow {
         .find(|t| t.id == id)
         .unwrap()
 }
-
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 #[test]
 fn thread_list_follows_snapshot_and_changes_and_recovers_from_a_gap() {
     let mut desktop = FakeDesktop::new();
@@ -218,7 +223,10 @@ fn online_with_thread() -> (Shell, FakeDesktop) {
     );
     (shell, desktop)
 }
-
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 #[test]
 fn open_thread_streams_and_pages_older_entries() {
     let (mut shell, mut desktop) = online_with_thread();
@@ -417,7 +425,10 @@ fn result(id: &str, ok: bool, error: Option<&str>) -> Message {
         error: error.map(str::to_owned),
     }
 }
-
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 #[test]
 fn composer_sends_steers_queues_and_stops() {
     let (mut shell, mut desktop) = online_with_thread();
