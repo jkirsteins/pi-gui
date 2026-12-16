@@ -62,6 +62,7 @@ async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = 
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerFlag: () => {},
+    getThinkingLevel: () => "medium",
     getFlag: (flag: string) => (flag === "pi-gui-parent-session" ? opts.parent : undefined),
     events: { on: () => () => {}, emit: () => {} },
     registerMcpServer: () => {},
@@ -133,7 +134,10 @@ test("a thread whose first message was plain leads even if a later message is a 
     "Role: reviewer | Effort: medium | Task: Ship it\n\nReview.",
   );
   assert.equal((saved.at(-1)?.data as { role?: string })?.role, "lead");
-  assert.equal(models.length, 0);
+  assert.deepEqual(
+    models.map((m) => (m as { id: string }).id),
+    ["claude-opus-5-5"],
+  );
   assert.ok(!name?.startsWith("Reviewer"));
 });
 
