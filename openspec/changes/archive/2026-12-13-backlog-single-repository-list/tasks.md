@@ -21,7 +21,7 @@ How the race happens: picker open #1 starts a count read for alpha and records "
 
 - [x] R1.1 Commit the spec edit in `openspec/changes/backlog-single-repository-list/specs/backlog-viewer/spec.md` (one requirement sentence added, one scenario added) together with the fix below.
 - [x] R1.2 Fake CLI hold. In `apps/desktop/tests/helpers/backlog-fixtures.ts`:
-  - Add `readonly holdPath: string;` to `BacklogFixture`, with the one-line comment `/** While this file lists a repository path, the fake CLI holds \`task list --json\` there. */`. In `createBacklogFixture` set `holdPath: join(scratch, "hold")`.
+  - Add `readonly holdPath: string;` to `BacklogFixture`, with the one-line comment `/** While this file lists a repository path, the fake CLI holds \`task list --json\` there. */`. In `createBacklogFixture`set`holdPath: join(scratch, "hold")`.
   - In `launchBacklogFixture`, add `PI_FAKE_BACKLOG_HOLD: fixture.holdPath,` to `envOverrides`, next to `PI_FAKE_BACKLOG_LOG`.
   - In the `FAKE_BACKLOG` script, right after `const key = args.join(" ");`, insert this (the doubled backslashes are needed because the script is a template literal):
     ```
@@ -95,6 +95,7 @@ How the race happens: picker open #1 starts a count read for alpha and records "
 - [x] R1.5 Run `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer` (all tests must pass, 33 at the time of writing) and `pnpm --filter @pi-gui/desktop run typecheck`. Commit and push.
 
 Spike results (real Electron, copy of head 1e45c6ad in /tmp/spike-backlog with R1.2 and R1.3 applied):
+
 - Before R1.4: the new test failed 2 of 2 runs, at the step after the release, with "alpha".
 - After R1.4: the new test passed 3 of 3 runs. The full `backlog-viewer.spec.ts` passed 33 of 33. `tsc -p tsconfig.json --noEmit` was clean.
 
@@ -152,54 +153,55 @@ Both findings are accepted. No product code changes. The hook fix from round 1 s
   - Imports: change the first line to `import { readFile } from "node:fs/promises";`. Add `import { desktopIpc } from "../../contracts/ipc";` after the `@playwright/test` import. Add `holdBacklogReads,` to the `../helpers/backlog-fixtures` import. Add `readMainIpcCalls, slowMainIpc, waitForMainIpcReplies, waitForRendererToApplyReplies,` to the `../helpers/electron-app` import.
   - Replace the body of the test "an older repository list answer does not undo a newer one" with:
     ```ts
-      const fixture = await createBacklogFixture({});
-      const { harness, window } = await launchBacklogFixture(fixture, {
-        repositories: [fixture.alpha, fixture.gamma],
+    const fixture = await createBacklogFixture({});
+    const { harness, window } = await launchBacklogFixture(fixture, {
+      repositories: [fixture.alpha, fixture.gamma],
+    });
+    const heldIn = async (repository: string): Promise<boolean> =>
+      (await readFakeBacklogCalls(fixture)).some(
+        (call) => call.cwd === repository && (call as { held?: boolean }).held,
+      );
+    try {
+      await openBacklogOn(window, "alpha");
+      await slowMainIpc(harness, { channels: [desktopIpc.listBacklogRepositories] });
+      await holdBacklogReads(fixture, [fixture.alpha, fixture.gamma]);
+      await picker(window).click();
+      const menu = window.getByRole("menu", { name: "Repository" });
+      const gamma = menu.getByRole("menuitemradio", { name: /^gamma/ });
+      await expect(gamma).toBeDisabled();
+      // Main checked every repository for a backlog before it started alpha's count read.
+      await expect.poll(() => heldIn(fixture.alpha)).toBe(true);
+      await picker(window).click();
+      await expect(menu).toHaveCount(0);
+      await writeBacklogFixture(fixture.gamma, "beta");
+      await harness.electronApp.evaluate(({ BrowserWindow }) => {
+        for (const win of BrowserWindow.getAllWindows()) win.emit("focus");
       });
-      const heldIn = async (repository: string): Promise<boolean> =>
-        (await readFakeBacklogCalls(fixture)).some(
-          (call) => call.cwd === repository && (call as { held?: boolean }).held,
-        );
-      try {
-        await openBacklogOn(window, "alpha");
-        await slowMainIpc(harness, { channels: [desktopIpc.listBacklogRepositories] });
-        await holdBacklogReads(fixture, [fixture.alpha, fixture.gamma]);
-        await picker(window).click();
-        const menu = window.getByRole("menu", { name: "Repository" });
-        const gamma = menu.getByRole("menuitemradio", { name: /^gamma/ });
-        await expect(gamma).toBeDisabled();
-        // Main checked every repository for a backlog before it started alpha's count read.
-        await expect.poll(() => heldIn(fixture.alpha)).toBe(true);
-        await picker(window).click();
-        await expect(menu).toHaveCount(0);
-        await writeBacklogFixture(fixture.gamma, "beta");
-        await harness.electronApp.evaluate(({ BrowserWindow }) => {
-          for (const win of BrowserWindow.getAllWindows()) win.emit("focus");
-        });
-        await waitForMainIpcReplies(harness, desktopIpc.listBacklogRepositories, 1);
-        await picker(window).click();
-        await expect(gamma).toBeEnabled();
-        await gamma.click();
-        await expect(picker(window)).toHaveText("gamma");
-        await expect.poll(() => heldIn(fixture.gamma)).toBe(true);
-        await holdBacklogReads(fixture, [fixture.gamma]);
-        // Reply 1 answered the focus refresh; reply 2 is the first picker open's older list.
-        await waitForMainIpcReplies(harness, desktopIpc.listBacklogRepositories, 2);
-        expect(await readMainIpcCalls(harness, desktopIpc.listBacklogRepositories)).toBe(3);
-        await waitForRendererToApplyReplies(window);
-        await expect(picker(window)).toHaveText("gamma");
-        await holdBacklogReads(fixture, []);
-        await expect(taskRow(window, "TASK-1")).toContainText("Beta first task");
-        await expect(picker(window)).toHaveText("gamma");
-      } finally {
-        await harness.close();
-      }
+      await waitForMainIpcReplies(harness, desktopIpc.listBacklogRepositories, 1);
+      await picker(window).click();
+      await expect(gamma).toBeEnabled();
+      await gamma.click();
+      await expect(picker(window)).toHaveText("gamma");
+      await expect.poll(() => heldIn(fixture.gamma)).toBe(true);
+      await holdBacklogReads(fixture, [fixture.gamma]);
+      // Reply 1 answered the focus refresh; reply 2 is the first picker open's older list.
+      await waitForMainIpcReplies(harness, desktopIpc.listBacklogRepositories, 2);
+      expect(await readMainIpcCalls(harness, desktopIpc.listBacklogRepositories)).toBe(3);
+      await waitForRendererToApplyReplies(window);
+      await expect(picker(window)).toHaveText("gamma");
+      await holdBacklogReads(fixture, []);
+      await expect(taskRow(window, "TASK-1")).toContainText("Beta first task");
+      await expect(picker(window)).toHaveText("gamma");
+    } finally {
+      await harness.close();
+    }
     ```
   - The file must contain no `waitForTimeout` and no `released` entry.
 - [x] R2.4 Prove that the test still catches the bug. Temporarily change the commit condition in `useBacklogRepositories` (`apps/desktop/src/features/backlog/use-backlog-data.ts`) to `if (signature === signatureRef.current)`. Run `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer --grep "an older repository list answer does not undo a newer one"`. It must fail at the `toHaveText("gamma")` right after `waitForRendererToApplyReplies`, with "alpha" received. Restore the condition and do not commit the temporary change.
 - [x] R2.5 Run `pnpm --filter @pi-gui/desktop run test:core:backlog-viewer` (34 tests, all must pass) and `pnpm --filter @pi-gui/desktop run typecheck`. Commit and push.
 
 Spike results (real Electron, copy of head 62c62db2 in /tmp/spike-backlog with R2.2 and R2.3 applied):
+
 - With the round 1 hook fix removed, the new test failed 3 of 3 runs, at the step after `waitForRendererToApplyReplies`, with "alpha" received.
 - With the hook fix, it passed 5 of 5 runs, with no fixed sleep.
 - Every spec that uses the backlog fixtures (backlog-viewer, sidebar-backlog-task, sidebar-nav, instant-view-switching, shared-mcp-servers, epic-workflow): 74 passed and 1 failed. The failure is epic-workflow "... no card and no waiting mark". It fails the same way with the base commit's fixture helper, so it is an existing failure on `jk`, not caused by this change.

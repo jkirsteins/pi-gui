@@ -78,7 +78,12 @@ Conflicts found:
 New setting `loadFloor` in `TurnSlotSettings`, shown as "Always allow at least" under "Machine load". In `walk()`, the load check becomes:
 
 ```ts
-if (this.loadHigh && !request.exempt && request.priority === "low" && used >= this.settings.loadFloor) {
+if (
+  this.loadHigh &&
+  !request.exempt &&
+  request.priority === "low" &&
+  used >= this.settings.loadFloor
+) {
   reasons.set(request.key, "load");
   continue;
 }

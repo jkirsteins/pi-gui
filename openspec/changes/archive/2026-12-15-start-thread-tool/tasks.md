@@ -51,7 +51,7 @@ Reviewer findings at f5451a05. The reviewer's repro tests are in `/tmp/pi-pr144-
   - In `apps/desktop/electron/conversation/app-store-composer.ts`, add `startingPrompt(sessionRef: SessionRef): Promise<void> | undefined;` to the `ComposerStore` interface (comment: `/** Set while a thread that start_thread started waits for its prompt; the user's sends wait for it. */`). In `app-store.ts`, wire it as `(ref) => this.startingPrompts.get(sessionKey(ref))`. In `submitComposerToSession`, right before `const selectedSession = store.sessionFromState(sessionRef);` (after the local command branch), add `if (options.userSubmit === true) await store.startingPrompt(sessionRef);`. Ordinary prompts are dispatched outside the window queue (`immediate` in `register-desktop-ipc.ts`), so the wait does not block the window. The code after this line then reads the thread as running and queues the user's message behind the prompt, as for any running turn. Runtime slash commands are already refused before the runtime is ready.
   - Test hook: add `private startThreadPromptHold: { readonly promise: Promise<void>; readonly release: () => void } | undefined` to `app-store.ts`, `holdStartThreadPromptsForTest(): void` (creates it) and `releaseStartThreadPromptsForTest(): void` (resolves it and clears the field). Add the host method `startThreadPromptGate(): Promise<void>` to `OrchestrationOwnerHost`, which returns the hold's promise or `Promise.resolve()`. In `startThreadToolResult`, `await store.startThreadPromptGate();` right after `store.startThread` returns and before the delivery. In `main.ts`, add `holdStartThreadPrompts: () => store.holdStartThreadPromptsForTest()` and `releaseStartThreadPrompts: () => store.releaseStartThreadPromptsForTest()` to `__PI_APP_TEST_HOOKS`, next to `holdSessionEvents`.
   - Test: in `apps/desktop/tests/core/start-thread-tool.spec.ts`, add "a user message sent before the start_thread prompt is delivered comes after it", exactly as the new scenario says. Call the hooks with `harness.electronApp.evaluate`. Start `runOrchestrationRuntimeTool` without awaiting it. Poll the desktop state until a session titled "Early send 6E" exists, select it with `selectSession`, fill the composer and press Enter without waiting for the submit to finish. Wait until the composer is empty, then release and await the tool result. It fails before the fix: "User's early message" is the first user message of the new session's first request.
-- [ ] RF1.7 Run every test in `apps/desktop/tests/core/start-thread-tool.spec.ts`, `apps/desktop/tests/core/epic-workflow.spec.ts`, `apps/desktop/tests/core/turn-gate.spec.ts`, `apps/desktop/tests/unit/turn-gate.spec.ts`, `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-task-kind.test.ts`, `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts`, `openspec validate start-thread-tool --strict` and `pnpm check`, and verify they all pass. 
+- [ ] RF1.7 Run every test in `apps/desktop/tests/core/start-thread-tool.spec.ts`, `apps/desktop/tests/core/epic-workflow.spec.ts`, `apps/desktop/tests/core/turn-gate.spec.ts`, `apps/desktop/tests/unit/turn-gate.spec.ts`, `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-task-kind.test.ts`, `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts`, `openspec validate start-thread-tool --strict` and `pnpm check`, and verify they all pass.
 
 Refuted: none.
 
@@ -95,6 +95,7 @@ Reviewer finding at 35ae0014. No scenario changes.
     3. `expect(fyiSettled, "the thread message was delivered while the starting prompt was held").toBe(false);`
 
     Then release with `releaseStartThreadPrompts` and keep the rest of the test as it is. Call the hook with `s.harness.electronApp.evaluate`, as `promptHooks` does.
+
   - Prove the check, in two scratch edits, each reverted afterwards:
     1. Delete the `waitForStartingPrompt` line in `sendMessageToThreadToolResult`. Run the scenario's test. It fails with "the thread message was delivered while the starting prompt was held".
     2. Restore that line, and add `await new Promise((resolve) => setTimeout(resolve, 5_000));` in `sendMessageToThreadToolResult` right before it (the reviewer's slow path). Run the test again. It passes: the poll waits for the send to reach the hold. Then also delete the `waitForStartingPrompt` line. The test fails with the same message.
@@ -107,6 +108,7 @@ Reviewer finding at 35ae0014. No scenario changes.
     2. `expect(s.server.requests.some((r) => r.sessionId === <new session id> && r.messages.some((m) => m.content.includes("User's early message"))), "the user's message reached the model while the starting prompt was held").toBe(false);`
 
     Then release with `releaseStartThreadPrompts` and keep the rest of the test. A broken app that skips the wait sends the user's message as the new thread's first turn, so a request with it arrives and the test fails with that message. It does not hang.
+
   - Prove the check in two scratch edits, each reverted afterwards:
     1. Delete the `waitForStartingPrompt` line in `submitComposerToSession`. Run the test. It fails with "the user's message reached the model while the starting prompt was held".
     2. Restore the line and add `await new Promise((resolve) => setTimeout(resolve, 5_000));` right before it. Run the test. It passes. Then also delete the `waitForStartingPrompt` line. It fails with the same message.
@@ -135,7 +137,6 @@ The merge of `jk` (1cd77d02) brought the rule that any thread with no role becom
 - [x] RF4.3 Before the change is archived again, the main specs need no edit. The designer compared every MODIFIED base in this change with `openspec/specs/` at e0be63d8 (design.md, Review fix round 4). Archive only from a head where `openspec/specs/epic-workflow/spec.md`, `role-instructions/spec.md` and `turn-slots/spec.md` have not changed since e0be63d8 (`git diff e0be63d8 -- openspec/specs/epic-workflow openspec/specs/role-instructions openspec/specs/turn-slots` prints nothing). If one has changed, report it to the lead before archiving.
 
 Refuted: none.
-
 
 ## Review fix round 5
 

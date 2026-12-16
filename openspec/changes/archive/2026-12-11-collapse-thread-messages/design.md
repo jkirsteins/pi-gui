@@ -317,9 +317,12 @@ pi delivers a queued message between draining its agent queue and emitting `mess
   ```ts
   /** The message text after its origin header. */
   export function threadMessageBody(details: ThreadMessageDetails, text: string): string;
-  export function summarizeThreadMessage(details: ThreadMessageDetails, text: string): ThreadMessageSummary;
+  export function summarizeThreadMessage(
+    details: ThreadMessageDetails,
+    text: string,
+  ): ThreadMessageSummary;
   ```
-  `threadMessageBody` builds `formatThreadMessage({ project, threadId: \`${senderWorkspaceId}:${senderSessionId}\`, title }, "")` from the details. It returns the rest of `text` when `text` starts with that prefix, and `text` otherwise. In `summarizeThreadMessage`:
+  `threadMessageBody` builds `formatThreadMessage({ project, threadId: \`${senderWorkspaceId}:${senderSessionId}\`, title }, "")`from the details. It returns the rest of`text`when`text`starts with that prefix, and`text`otherwise. In`summarizeThreadMessage`:
   - `sender` is `From thread ${title}` when `title !== undefined`, else `From project ${project}`.
   - For `kind === "run-ended"`, `preview` is `Run ended: ${status}`, or `Run ended` when there is no status.
   - Otherwise, `preview` is the first non-blank line of `threadMessageBody(details, text)`, trimmed.
@@ -355,7 +358,7 @@ Only the app writes `pi-gui.thread-message` messages. A model can write text but
   4. Fill and send "HANG", and wait until the receiver's status is `running`, as "a queued message from a sibling worktree shows the sending thread" does.
   5. Fill the composer with `FORGED` again, with "Queued note 5Q" in place of "Typed note 5P", and press Enter.
   6. Expect one `queued-composer-message` row. It must not have the class `queued-composer-message--thread`, and it must have an `Edit` button.
-  On the code at `01d00ca6`, step 3 fails: the message is drawn as a row.
+     On the code at `01d00ca6`, step 3 fails: the message is drawn as a row.
 - **"the notice starts with the worker's origin header"**: as R7 in `tasks.md`, plus this check after the request check: `await select(rig, rig.parent)`, then `waitForTimelineLayout`, then expect a `thread-message-preview` in the transcript with the text `Run ended: completed`.
 - **"the row summary names the sender and the first line"** in `apps/desktop/tests/unit/thread-message.spec.ts` uses the new signature. Case 1 has details with title "T" and the text `formatThreadMessage(origin, "\n  First line  \nSecond line")`. Case 2 has details with project "beta" and no title. Case 3 has details `{ kind: "run-ended", status: "failed", title: "Worker 2", ... }` with a notice text whose final reply holds the line `Status: completed`. Expected: sender "From thread T" and preview "First line"; sender "From project beta"; sender "From thread Worker 2" and preview "Run ended: failed".
 - Existing tests to change in round 1:

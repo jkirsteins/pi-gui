@@ -122,15 +122,15 @@ Main, `answerQuestionCard(store, sessionRef, answer, attachmentsFrom?: SessionRe
 - `deliverCardText` and `tryDeliverCardText` get an `attachments` argument and pass it to `submitComposerToSession` in place of `[]`. `submitComposerToSession` does not change.
 - A new function `removeDeliveredAttachments(store, attachmentsFrom, delivered)` removes the delivered ids from that thread's list, then publishes and persists the rest, like `removeComposerAttachment` (`app-store-composer.ts:357`). It runs only after the message was delivered. When delivery fails, the attachments stay in the box.
 
-| Ticked | Message | Note | Thread | Steps |
-| --- | --- | --- | --- | --- |
-| yes | none | none | any | answer (today) |
-| yes | none | yes | any | answer with the note (today) |
-| yes | yes | any | running | queue the message as the user's steer, then answer (with the note when there is one) |
-| yes | yes | any | idle | answer (with the note when there is one), then send the message |
-| no | yes | none | running | queue the message as the user's steer, then close the thread's open questions (today's typed reply) |
-| no | yes | none | idle | close this card (`cancelled: true`), then send the message |
-| no | none | none | any | nothing (refresh) |
+| Ticked | Message | Note | Thread  | Steps                                                                                               |
+| ------ | ------- | ---- | ------- | --------------------------------------------------------------------------------------------------- |
+| yes    | none    | none | any     | answer (today)                                                                                      |
+| yes    | none    | yes  | any     | answer with the note (today)                                                                        |
+| yes    | yes     | any  | running | queue the message as the user's steer, then answer (with the note when there is one)                |
+| yes    | yes     | any  | idle    | answer (with the note when there is one), then send the message                                     |
+| no     | yes     | none | running | queue the message as the user's steer, then close the thread's open questions (today's typed reply) |
+| no     | yes     | none | idle    | close this card (`cancelled: true`), then send the message                                          |
+| no     | none    | none | any     | nothing (refresh)                                                                                   |
 
 So on a card that takes a note, the extension gets the typed text, and the files arrive as a separate user message with empty text. In a running thread that message comes before the answer, in the same model request. In an idle thread it comes after the answer; if the extension started a turn meanwhile, the message joins that turn (assumption 13). Annotations are part of the text, so on such a card they go into the note.
 
@@ -208,28 +208,27 @@ Keep one change. It is one UI change: the card cannot move into the message box 
 
 The fix plans are in `tasks.md`, section "Review fix round 1". All seven findings are accepted.
 
-| Finding | Verdict | Reason |
-| --- | --- | --- |
-| 1. A card closed elsewhere eats the reply | Accepted, rule 1 | Main returns a normal state when the card is gone (`app-store-composer.ts`, `answerQuestionCard`, first `if`), and the renderer reads "card gone" as "answered", so it clears a draft that was never sent. Reproduced in Electron. |
-| 2. An answer clears another thread's draft | Accepted, rule 1 | The completion compares only the text (`use-session-composer.tsx`, card branch). Reproduced in Electron. The same fix also clears the sent text from the answered thread when the user left it while the answer was pending. |
-| 3. An idle `!` reply loses its files | Accepted, rule 1 | `sendMessageToSession` treats literal text that starts with `!` as a shell command and drops its attachments; the new removal then deletes them from the box. The driver already ignores shell parsing for literal input. Reproduced by the unit test. |
-| 4. A reply can be sent twice | Accepted, rule 1 | In an idle thread main closes the card before it delivers the text. Once the close is drawn, the button loses its pending state and sends the same draft again. Reproduced in Electron. |
-| 5. Enter stops the run while an annotation-only answer is pending | Accepted, rule 1 | The stop check comes before the pending check in the card branch, and the taken annotations leave the box empty. Reproduced in Electron. |
-| 6. Enter does not answer a card opened by a waiting slash command | Accepted, rule 1 | The Enter guard in `handleComposerKeyDown` still checks the normal send key, which the waiting command keeps pending; the button ignores it. Reproduced in Electron. |
-| 7. The idle checks miss the answer-first order | Accepted, rule 3 | The requirements say the text is sent after the answer or the close, and the review bar covers idle routing. The reviewer moved delivery first in the bundle and the five checks still passed. |
+| Finding                                                           | Verdict          | Reason                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1. A card closed elsewhere eats the reply                         | Accepted, rule 1 | Main returns a normal state when the card is gone (`app-store-composer.ts`, `answerQuestionCard`, first `if`), and the renderer reads "card gone" as "answered", so it clears a draft that was never sent. Reproduced in Electron.                     |
+| 2. An answer clears another thread's draft                        | Accepted, rule 1 | The completion compares only the text (`use-session-composer.tsx`, card branch). Reproduced in Electron. The same fix also clears the sent text from the answered thread when the user left it while the answer was pending.                           |
+| 3. An idle `!` reply loses its files                              | Accepted, rule 1 | `sendMessageToSession` treats literal text that starts with `!` as a shell command and drops its attachments; the new removal then deletes them from the box. The driver already ignores shell parsing for literal input. Reproduced by the unit test. |
+| 4. A reply can be sent twice                                      | Accepted, rule 1 | In an idle thread main closes the card before it delivers the text. Once the close is drawn, the button loses its pending state and sends the same draft again. Reproduced in Electron.                                                                |
+| 5. Enter stops the run while an annotation-only answer is pending | Accepted, rule 1 | The stop check comes before the pending check in the card branch, and the taken annotations leave the box empty. Reproduced in Electron.                                                                                                               |
+| 6. Enter does not answer a card opened by a waiting slash command | Accepted, rule 1 | The Enter guard in `handleComposerKeyDown` still checks the normal send key, which the waiting command keeps pending; the button ignores it. Reproduced in Electron.                                                                                   |
+| 7. The idle checks miss the answer-first order                    | Accepted, rule 3 | The requirements say the text is sent after the answer or the close, and the review bar covers idle routing. The reviewer moved delivery first in the bundle and the five checks still passed.                                                         |
 
 Contract change: the five idle scenarios ("Option and text in an idle thread", "Text alone in an idle thread", "Option and a file in an idle thread", "Option and an annotation in an idle thread", "An annotation alone is a reply") each get one more line: the extension logged its answer (or the close) before the model request with the user's message was made. Their names and `Verified by` commands do not change. No scenario is added or removed. Findings 1 to 6 get regression tests only.
 
 Decision 8 now describes the card and text field heights as built. The reviewer found the built values fit the approved layout checks.
 
-
 ## Review fix round 2
 
 The fix plans are in `tasks.md`, section "Review fix round 2". Both findings are accepted. Both are on lines added in round 1.
 
-| Finding | Verdict | Reason |
-| --- | --- | --- |
-| 1. A second pending answer unlocks the first thread | Accepted, rule 1 | `answering` is one slot, so an answer sent in thread B replaces A's. Back on A, the guard and the button see nothing pending, and A's reply can be sent again. Reproduced in Electron. Fix: a map from the sending thread to its answer's action key. |
+| Finding                                                   | Verdict          | Reason                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. A second pending answer unlocks the first thread       | Accepted, rule 1 | `answering` is one slot, so an answer sent in thread B replaces A's. Back on A, the guard and the button see nothing pending, and A's reply can be sent again. Reproduced in Electron. Fix: a map from the sending thread to its answer's action key.                                                                                                                                             |
 | 2. An answer erases a newer draft saved by another window | Accepted, rule 1 | For a thread the window no longer shows, the renderer compares the sent text with its own cache and then writes `""` to main unconditionally, so a draft another window saved meanwhile is lost. Reproduced in Electron. Fix: a new IPC call `clearAnsweredComposerDraft(target, sentDraft)`, where main clears the draft only when it still equals the sent text. The renderer cache is removed. |
 
 Why main can compare: a window flushes a thread's draft to main when it leaves that thread, and the new call runs on the same queue as draft writes. So main holds either the sent text (clear it) or a newer draft (keep it). A thread that is still shown is cleared by the renderer as before.
@@ -240,8 +239,8 @@ Contract change: none. No scenario is added, removed or reworded. Both fixes get
 
 The user allowed one more round for this single finding. The fix plan is in `tasks.md`, section "Review fix round 3".
 
-| Finding | Verdict | Reason |
-| --- | --- | --- |
+| Finding                                              | Verdict          | Reason                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1. The conditional clear trims the draft it compares | Accepted, rule 1 | The `clearAnsweredComposerDraft` handler validates with `expectNonEmptyString`, which returns the trimmed string (`request-validation.ts:84-90`). Main stores drafts as typed. So a draft with spaces around it is never cleared, and a newer draft equal to the trimmed text is erased. Reproduced in Electron. Fix: a validator `expectSentDraft` that refuses a non-string or `""` and returns the string unchanged. |
 
 I checked the rest of the path, and nothing else changes the text. The renderer sends the draft as it is, preload passes it on, the draft sync writes it as it is, `setComposerDraftForSession` stores it as it is, and the compare uses `!==`. The trim in the handler was the only change to the text.

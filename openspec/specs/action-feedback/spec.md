@@ -366,9 +366,11 @@ From the click on Start thread until the new thread opens, the New thread surfac
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts -g "a start held while pi starts shows its progress, then the thread opens"`
 
 ### Requirement: The optimistic pin patch is stable across snapshots
+
 The pin patch SHALL pick its provisional `pinnedAt` once, when the patch is created. Applying the same patch to any snapshot SHALL give the same provisional `pinnedAt`.
 
 #### Scenario: Same pin patch on two snapshots taken at different times
+
 - **GIVEN** a thread with no `pinnedAt`
 - **WHEN** one pin patch is applied to a snapshot, the clock moves forward, and the same patch is applied to a second snapshot
 - **THEN** both results have the same `pinnedAt`
