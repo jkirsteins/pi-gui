@@ -40,6 +40,8 @@ pub(crate) struct Mirror {
     pub older_in_flight: Option<u32>,
     pub replies: HashMap<u32, CachedReply>,
     pub cards: Vec<Card>,
+    /// A snapshot for the open thread arrived since it was opened, so changes may set its cards.
+    pub cards_for_open: bool,
     pub sections: HashMap<(String, u32), SectionText>,
 }
 
@@ -69,10 +71,15 @@ impl Mirror {
         self.entries.clear();
         self.older_in_flight = None;
         self.cards.clear();
+        self.cards_for_open = false;
         self.sections.clear();
     }
 
-    pub fn apply_snapshot(&mut self, snapshot: StateSnapshot) {
+    pub fn apply_snapshot(&mut self, snapshot: StateSnapshot) -> bool {
+        let thread = snapshot.transcript.as_ref().map(|p| p.thread.as_str());
+        if thread.is_some() && thread != self.open.as_deref() {
+            return false;
+        }
         self.projects = snapshot.projects;
         self.threads = snapshot.threads;
         self.seq = snapshot.seq;
@@ -82,10 +89,12 @@ impl Mirror {
         self.start = 0;
         self.entries.clear();
         self.cards = snapshot.cards;
+        self.cards_for_open = true;
         self.sections.retain(|_, s| s.blocks.is_some());
         if let Some(page) = snapshot.transcript {
             self.apply_transcript(page);
         }
+        true
     }
 
     pub fn apply_change(&mut self, change: StateChange) -> ChangeOutcome {
@@ -118,7 +127,7 @@ impl Mirror {
             ordered.append(&mut self.threads);
             self.threads = ordered;
         }
-        if let Some(cards) = change.cards {
+        if let Some(cards) = change.cards.filter(|_| self.cards_for_open) {
             self.cards = cards;
         }
         if let Some(page) = change.transcript {

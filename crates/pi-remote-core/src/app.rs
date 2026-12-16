@@ -97,8 +97,8 @@ impl Model {
         match self.mirror.open_summary() {
             Some(thread) if !self.stale() => match thread.status {
                 ThreadStatus::Running if self.mirror.cards.is_empty() => [false, true, true, true],
-                ThreadStatus::Running => [true, false, false, true],
-                _ => [true, false, false, false],
+                ThreadStatus::Running => [!self.shown_card_pending(), false, false, true],
+                _ => [!self.shown_card_pending(), false, false, false],
             },
             _ => [false; 4],
         }
@@ -119,7 +119,9 @@ impl Model {
     pub(crate) fn handle_message(&mut self, message: Message) -> Cmd {
         match message {
             Message::StateSnapshot(snapshot) => {
-                self.mirror.apply_snapshot(snapshot);
+                if !self.mirror.apply_snapshot(snapshot) {
+                    return Command::done();
+                }
                 return self.auto_sections();
             }
             Message::StateChange(change) => {
@@ -180,6 +182,11 @@ impl Model {
 
     fn shown_card(&self) -> Option<&pi_remote_protocol::Card> {
         self.mirror.cards.first()
+    }
+
+    fn shown_card_pending(&self) -> bool {
+        self.shown_card()
+            .is_some_and(|card| self.card_pending(&card.id))
     }
 
     fn card_pending(&self, card: &str) -> bool {

@@ -168,8 +168,8 @@ fn card_and_question_records_follow_the_desktop_and_sections_load_page_by_page()
             thread: "x".into(),
             question: "q1".into(),
             section: 0,
-            offset: 0,
-            total: 5,
+            offset: u32::try_from(cut).unwrap(),
+            total: 70_000,
             text: "other".into(),
         }),
     );
@@ -193,6 +193,7 @@ fn card_and_question_records_follow_the_desktop_and_sections_load_page_by_page()
     assert!(
         matches!(&blocks[0], BlockView::Heading { spans, .. } if spans_text(spans) == "Proposal")
     );
+    assert_eq!(blocks, markdown::render(&text, false));
     assert!(desktop.read(&shell).is_empty());
 
     // Design is asked for once
@@ -255,8 +256,18 @@ fn card_and_question_records_follow_the_desktop_and_sections_load_page_by_page()
 
     // another thread and back forgets the text
     open(&mut shell, &mut desktop, "x");
+    shell.deliver(
+        &mut desktop,
+        &snapshot_with(12, entries.clone(), vec![k.clone()]),
+    );
+    let mut late = change(12, 11);
+    late.cards = Some(vec![k.clone()]);
+    shell.deliver(&mut desktop, &Message::StateChange(late));
+    assert!(thread_view(&shell).card.is_none());
+    assert!(thread_view(&shell).items.is_empty());
+    assert!(desktop.read(&shell).is_empty());
     open(&mut shell, &mut desktop, "w");
-    shell.deliver(&mut desktop, &snapshot_with(12, entries, vec![k]));
+    shell.deliver(&mut desktop, &snapshot_with(13, entries, vec![k]));
     assert_eq!(desktop.read(&shell), vec![request("q1", 0, 0)]);
     assert!(loading(&shell, 1, 0).blocks.is_none());
 }
@@ -332,6 +343,7 @@ fn the_card_answers_with_an_option_text_or_both_and_dismisses() {
         )]
     );
     assert!(thread_view(&shell).card.unwrap().pending);
+    assert!(!thread_view(&shell).composer.can_send);
     shell.send(Event::TickOption { index: 0 });
     shell.send(Event::Send {
         text: "more".into(),
