@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-16T10:32:14Z'
-updated_date: '2026-12-16T10:40:58Z'
+updated_date: '2026-12-16T10:41:07Z'
 labels:
   - remote
   - security
@@ -36,7 +36,7 @@ Related tasks: TASK-360.1, TASK-360.2, TASK-360.13, TASK-360.16
 <!-- AC:BEGIN -->
 - [ ] #1 Every current hit of the check is looked at, and the record says whether it is test data or a secret
 - [ ] #2 The check passes on the base branch
-- [ ] #3 The check still fails when a planted APNs-key-like PEM, a long hex run or a bearer secret is added outside the allowed test data, proven by a test
+- [ ] #3 The check still fails when a planted APNs-key-like PEM, an unlisted long hex run or a bearer secret is added outside the allowed test data, proven by a test
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -45,4 +45,6 @@ Related tasks: TASK-360.1, TASK-360.2, TASK-360.13, TASK-360.16
 OpenSpec change: fix-no-secret-check. Both current hits are the same value: PRE_NAME_FIRST_MESSAGE, a Noise handshake first message from fixed test keys in crates/pi-remote-protocol/tests/pairing.rs, also quoted in openspec/changes/archive/2026-12-15-desktop-phone-pairing/tasks.md. Test data, not a secret.
 
 Decided by the user on 2026-12-16: keep the check simple. Add a one-entry allow-list for the 336-digit pairing test value and one small planted-secret test. Add no 64-digit device-token rule; the device-token part of criterion #3 was dropped, so device tokens stay uncaught, as before.
+
+Decided by the user on 2026-12-16: keep it simple. Allow-list the one test value and add a small planted-secret test. Add no 64-hex device-token rule, so criterion #3 no longer names a 64-hex device token.
 <!-- SECTION:NOTES:END -->
