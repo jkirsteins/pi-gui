@@ -1,9 +1,10 @@
 ---
 id: TASK-423.1
 title: 'Role defaults: designer and task lead at medium effort, babysitter on Sonnet'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T12:11:24Z'
+updated_date: '2026-12-16T12:22:35Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -34,3 +35,9 @@ Expected effect: designer threads at medium used about 4 to 5x fewer tokens than
 - [ ] #2 A babysitter runs on claude-sonnet-5-5 at medium
 - [ ] #3 A designer brief at high without a Reason line is refused, and with a Reason line is accepted
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: role-defaults-medium-effort
+<!-- SECTION:NOTES:END -->
