@@ -2,12 +2,12 @@
 
 ### Requirement: A lead runs on the role table's lead model and effort
 
-When a thread becomes the task lead, the system SHALL set the role table's lead model unless the flag `pi-gui-model-picked` is on, and SHALL set the role table's lead effort unless the flag `pi-gui-effort-picked` is on. A picked effort SHALL still be the thread's effort after the table model is set. The app's default model and default effort settings SHALL NOT count as a pick. The lifecycle plugin SHALL register both flags as booleans.
+When a thread becomes the task lead, the system SHALL set the role table's lead model unless the flag `pi-gui-model-picked` is on. It SHALL set the known effort the flag `pi-gui-effort-picked` holds, else the table's lead effort, also when pi lowered or reset the effort before. Default settings SHALL NOT count as a pick. The lifecycle plugin SHALL register `pi-gui-model-picked` as a boolean flag and `pi-gui-effort-picked` as a string flag.
 
 #### Scenario: A lead with untouched pickers gets the table model and effort
 
 - **WHEN** a thread in a task worktree, with no picked flags, a current effort of `high` (the default effort setting), and a `pi` whose `setModel` resets the effort to `high`, receives the plain first message "Fix the sidebar"
-- **THEN** the only model set is `claude-bridge/claude-opus-5-5`, the thread ends at effort `medium`, its saved role is lead, and the plugin registered `pi-gui-model-picked` and `pi-gui-effort-picked` with type `boolean`
+- **THEN** the only model set is `claude-bridge/claude-opus-5-5`, the thread ends at effort `medium`, its saved role is lead, and the plugin registered `pi-gui-model-picked` with type `boolean` and `pi-gui-effort-picked` with type `string`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-lead-model.test.ts "a lead started with untouched pickers runs on the table's lead model and effort"`
 
 #### Scenario: A picked model is kept
@@ -18,7 +18,7 @@ When a thread becomes the task lead, the system SHALL set the role table's lead 
 
 #### Scenario: A picked effort is kept
 
-- **WHEN** a thread in a task worktree with `pi-gui-effort-picked` on, a current effort of `low`, and a `pi` whose `setModel` resets the effort to `high`, receives the plain first message "Fix the sidebar"
+- **WHEN** a thread in a task worktree with `pi-gui-effort-picked` set to `low`, a current effort of `off` (pi lowered the pick at creation because the starting model has no reasoning), and a `pi` whose `setModel` resets the effort to `high`, receives the plain first message "Fix the sidebar"
 - **THEN** the only model set is `claude-bridge/claude-opus-5-5` and the thread ends at effort `low`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-lead-model.test.ts "a lead whose effort was picked in the composer keeps it and takes the table model"`
 
@@ -56,10 +56,10 @@ When the table's lead model is unknown or cannot be set, the thread SHALL keep i
 
 ### Requirement: The New thread composer marks the pickers the user touched
 
-When the user starts a thread from the New thread composer, the system SHALL send `pi-gui-model-picked` set to `true` only when the user picked a model in the composer, and `pi-gui-effort-picked` set to `true` only when the user picked an effort in the composer. A value that comes from the app's default settings SHALL NOT be marked.
+When the user starts a thread from the New thread composer, the system SHALL send `pi-gui-model-picked` set to `true` only when the user picked a model in the composer, and `pi-gui-effort-picked` set to the picked effort only when the user picked an effort in the composer. A value that comes from the app's default settings SHALL NOT be marked.
 
 #### Scenario: Only touched pickers are marked
 
-- **WHEN** the picker flags are built for: no picks; a picked model only; a picked effort only; both picked
-- **THEN** the flags are `{}`; `{ "pi-gui-model-picked": true }`; `{ "pi-gui-effort-picked": true }`; and both flags `true`
+- **WHEN** the picker flags are built for: no picks; a picked model only; a picked effort of `high` only; a picked model and a picked effort of `low`
+- **THEN** the flags are `{}`; `{ "pi-gui-model-picked": true }`; `{ "pi-gui-effort-picked": "high" }`; and `{ "pi-gui-model-picked": true, "pi-gui-effort-picked": "low" }`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/picker-flags.spec.ts --grep "only the pickers the user touched are marked"`

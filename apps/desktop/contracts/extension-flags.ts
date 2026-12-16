@@ -16,5 +16,5 @@ export function isAppOwnedFlag(name: string): boolean {
 /** Set to true by New thread when the user picked a model there. */
 export const MODEL_PICKED_FLAG = "pi-gui-model-picked";
 
-/** Set to true by New thread when the user picked an effort there. */
+/** Set by New thread to the effort the user picked there. */
 export const EFFORT_PICKED_FLAG = "pi-gui-effort-picked";

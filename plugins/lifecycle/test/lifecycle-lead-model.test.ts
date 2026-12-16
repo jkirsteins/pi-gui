@@ -102,6 +102,13 @@ function setup(opts: Opts = {}) {
       ctx,
     );
   };
+  const laterRun = async (text: string) => {
+    await handlers.get("input")?.({ text }, ctx);
+    await handlers.get("before_agent_start")?.(
+      { prompt: text, systemPrompt: "", messageType: "user" },
+      ctx,
+    );
+  };
   const role = () =>
     saved.filter((s) => s.customType === "lifecycle-role").at(-1)?.data as
       { kind?: string; role?: string } | undefined;
@@ -116,6 +123,7 @@ function setup(opts: Opts = {}) {
     messages,
     input,
     threadMessage,
+    laterRun,
     role,
   };
 }
@@ -127,7 +135,7 @@ test("a lead started with untouched pickers runs on the table's lead model and e
   assert.equal(t.state.level, "medium");
   assert.equal(t.role()?.role, "lead");
   assert.equal(t.flagTypes["pi-gui-model-picked"], "boolean");
-  assert.equal(t.flagTypes["pi-gui-effort-picked"], "boolean");
+  assert.equal(t.flagTypes["pi-gui-effort-picked"], "string");
 });
 
 test("a lead whose model was picked in the composer keeps it and takes the table effort", async () => {
@@ -138,7 +146,7 @@ test("a lead whose model was picked in the composer keeps it and takes the table
 });
 
 test("a lead whose effort was picked in the composer keeps it and takes the table model", async () => {
-  const t = setup({ flags: { "pi-gui-effort-picked": true }, level: "low" });
+  const t = setup({ flags: { "pi-gui-effort-picked": "low" }, level: "off" });
   await t.input("Fix the sidebar");
   assert.deepEqual(t.models, [OPUS]);
   assert.equal(t.state.level, "low");
@@ -165,25 +173,31 @@ test("a thread outside a task worktree keeps its model and effort", async () => 
 
 test("the lead's model and effort are set once and later changes are left alone", async () => {
   const t = setup();
-  await t.input("Fix the sidebar");
+  await t.laterRun("Fix the sidebar");
   t.state.level = "low";
   const modelsBefore = t.models.length;
   const effortsBefore = t.efforts.length;
-  await t.handlers.get("input")?.({ text: "Continue" }, t.ctx);
+  await t.laterRun("Continue");
   assert.equal(t.models.length, modelsBefore);
   assert.equal(t.efforts.length, effortsBefore);
   assert.equal(t.state.level, "low");
 
   const r = setup({ savedLead: true, level: "low" });
-  await r.input("Continue");
+  await r.handlers.get("session_start")?.({}, r.ctx);
+  await r.laterRun("Continue");
   assert.deepEqual(r.models, []);
   assert.deepEqual(r.efforts, []);
+  assert.equal(r.state.level, "low");
 });
 
 test("a lead whose table model is not available keeps its model, leads, and says so", async () => {
-  for (const opts of [{ unknown: [OPUS] }, { refused: [OPUS] }]) {
+  for (const [opts, models] of [
+    [{ unknown: [OPUS] }, []],
+    [{ refused: [OPUS] }, [OPUS]],
+  ] as const) {
     const t = setup(opts);
     await t.input("Fix the sidebar");
+    assert.deepEqual(t.models, models);
     assert.equal(t.role()?.kind, "role");
     assert.equal(t.role()?.role, "lead");
     assert.equal(t.state.level, "medium");

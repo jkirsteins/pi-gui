@@ -79,6 +79,7 @@ import {
 } from "../src/workers.ts";
 import { signalsTaskDone, TASK_DONE_EVENT } from "../src/task-done.ts";
 import {
+  EFFORTS,
   parseBacklogTask,
   parseBrief,
   resolveRole,
@@ -234,8 +235,8 @@ function lifecycle(
     type: "boolean",
   });
   pi.registerFlag(EFFORT_PICKED_FLAG, {
-    description: "True when the user picked an effort in New thread. Set by pi-gui.",
-    type: "boolean",
+    description: "The effort the user picked in New thread. Set by pi-gui.",
+    type: "string",
   });
   const hasFlag = (name: string): boolean => {
     const value = pi.getFlag(name);
@@ -617,9 +618,8 @@ function lifecycle(
   async function applyLeadModel(ctx: ExtensionContext): Promise<void> {
     const target = resolveRole("lead", roleTable);
     const modelPicked = pi.getFlag(MODEL_PICKED_FLAG) === true;
-    const effortPicked = pi.getFlag(EFFORT_PICKED_FLAG) === true;
-    // pi's setModel resets the effort to the default effort setting, so read it first.
-    const before = pi.getThinkingLevel();
+    const picked = pi.getFlag(EFFORT_PICKED_FLAG);
+    const effort = (EFFORTS as readonly unknown[]).includes(picked) ? picked : target.effort;
     if (!modelPicked) {
       const model = ctx.modelRegistry.find(target.provider, target.modelId);
       if (!model || !(await pi.setModel(model))) {
@@ -632,7 +632,8 @@ function lifecycle(
         });
       }
     }
-    pi.setThinkingLevel((effortPicked ? before : target.effort) as never);
+    // Set last: pi's setModel resets the effort to the default effort setting.
+    pi.setThinkingLevel(effort as never);
   }
 
   /** Gives a thread in an active place its role from a message it receives. */
