@@ -4,11 +4,13 @@ title: 'iPad layout for the iOS companion app: thread list and thread side by si
 status: To Do
 assignee: []
 created_date: '2026-12-16T22:24:43Z'
+updated_date: '2026-12-16T23:23:09Z'
 labels:
   - ios
   - ipad
   - remote
-dependencies: []
+dependencies:
+  - TASK-360.11
 parent_task_id: TASK-360
 priority: low
 type: feature
@@ -45,3 +47,9 @@ Related tasks: TASK-360.8, TASK-360.10, TASK-360.14, TASK-360.19, TASK-360.26, T
 - [ ] #3 The app runs in portrait and landscape on iPad and adapts when the window is resized in multitasking
 - [ ] #4 iPad simulator UI tests against the demo host cover the split layout, a card answer and a size change, and the iPhone UI tests still pass
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Added to the epic workflow by the user on 2026-12-17. It waits on TASK-360.11, because both change the iOS navigation. Hardening (TASK-360.13) waits on it, so the App Store release ships with iPad support. It also fixes TASK-360.27 (the Back button does not leave a thread screen), because it rebuilds the same navigation.
+<!-- SECTION:NOTES:END -->
