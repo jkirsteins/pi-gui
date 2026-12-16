@@ -809,15 +809,23 @@ function lifecycle(
     return undefined;
   }
 
-  // An overflow retry continues the run without before_agent_start, and the compaction may have dropped the Task state.
-  pi.on("session_compact", async (event, ctx) => {
-    if (!event.willRetry || !place?.active) return;
-    const block = currentTaskStateBlock(place);
-    if (lastTaskState(ctx) !== block)
-      pi.sendMessage(
-        { customType: TASK_STATE_TYPE, content: block, display: false },
-        { deliverAs: "steer" },
-      );
+  // A compaction inside a run can drop the Task state, and pi's retry skips before_agent_start.
+  pi.on("context", async (event) => {
+    if (!place?.active) return;
+    const messages = event.messages as { role?: string; customType?: string }[];
+    if (messages.some((m) => m.role === "custom" && m.customType === TASK_STATE_TYPE)) return;
+    let at = 0;
+    messages.forEach((m, i) => {
+      if (m.role === "compactionSummary") at = i + 1;
+    });
+    const injected = {
+      role: "custom",
+      customType: TASK_STATE_TYPE,
+      content: currentTaskStateBlock(place),
+      display: false,
+      timestamp: 0,
+    };
+    return { messages: [...messages.slice(0, at), injected, ...messages.slice(at)] as never };
   });
 
   pi.on("before_agent_start", async (event, ctx) => {

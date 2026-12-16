@@ -13,7 +13,7 @@ The lifecycle plugin SHALL NOT put the Task state block in a task thread's syste
 
 ### Requirement: Task state is sent only when the conversation does not hold the current one
 
-Before a run, and after a compaction that pi follows with a retry of the run, the lifecycle plugin SHALL read the thread's conversation as the model sees it (`sessionManager.buildSessionProjection()`). It SHALL send the Task state message only when the newest `lifecycle-task-state` message in it differs from the current block, or when there is none. It reads the session, not memory, so this holds after a restart.
+Before a run, the lifecycle plugin SHALL read the conversation from the session (`buildSessionProjection()`), so a restart changes nothing. It SHALL send the Task state message only when the newest `lifecycle-task-state` message there differs from the current block, or when there is none. A model request whose messages hold no Task state message, such as a retry after a compaction, SHALL get the current block right after the compaction summary, without saving it.
 
 #### Scenario: Unchanged Task state sends nothing, and a conversation without it gets it again
 
@@ -25,8 +25,8 @@ Before a run, and after a compaction that pi follows with a retry of the run, th
 
 #### Scenario: An overflow retry gets the current Task state again
 
-- **WHEN** the `pi` CLI with the lifecycle plugin and a local fake provider runs a lead in a temporary task worktree at stage discuss, then runs it again with no change, and the fake provider answers the second run's first request with a context overflow error, so pi compacts away the first run's Task state message and retries
-- **THEN** pi reports the compaction with `willRetry` true, and the retried request's messages contain `# Task state` with `- Stage: discuss`
+- **WHEN** the `pi` CLI with the lifecycle plugin and a local fake provider runs a lead in a temporary task worktree at stage discuss, then runs it again with no change, and the fake provider answers the second run's first request with a context overflow error, so pi compacts away the first run's Task state message and retries, and a user steer is queued while pi compacts
+- **THEN** pi reports the compaction with `willRetry` true, the provider gets exactly 3 requests, and the third (the retry) contains both the queued steer and `# Task state` with `- Stage: discuss`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-task-state-overflow.test.ts "an overflow retry gets the current Task state again"`
 
 ### Requirement: A real claude-bridge thread keeps its cache across a stage change

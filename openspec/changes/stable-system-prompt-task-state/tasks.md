@@ -115,3 +115,54 @@ Commit the edited `specs/task-state/spec.md` and `design.md` of this change toge
 - [x] R1.3 (Rule 3, review-bar gap) The live checker can pass when the first turn after the stage change never saw the new state. In `plugins/lifecycle/test/live/task-state-cache.live.mjs`, after `const after = entries.slice(lastUser);`: collect `const turns = after.filter((e) => e.type === "message" && e.message.role === "assistant");`, then `fail(...)` unless `turns.length === 1`. Let `turnIndex = after.indexOf(turns[0])`. Fail unless a `custom_message` with `customType` `lifecycle-task-state` whose text includes `- Stage: design` sits at an index below `turnIndex`. Grade `turns[0].message` for the error, the "design" text and the cache ratio, as the script does now with the last one. Prove it: `cd /tmp/task-state-review.oalyV9/replay && node <worktree>/plugins/lifecycle/test/live/task-state-cache.live.mjs` (with the replay setup the reviewer used) must now exit non-zero. Then run the real `node plugins/lifecycle/test/live/task-state-cache.live.mjs` once, and it must still pass.
 
 Refuted findings: none.
+
+## Review fix round 2
+
+Commit the edited `specs/task-state/spec.md` and `design.md` of this change together with the fixes. Run every changed `Verified by` command, then `pnpm --dir plugins/lifecycle test`. Commit and push.
+
+- [x] R2.1 (Rule 1, demonstrated defect) The round 1 `steer` puts the Task state behind a user steer that is already queued. The first retry then has no Task state, and the hidden message causes an extra request. Steering cannot be put in front of the queue, so the Task state goes into the request itself instead of the queue.
+  - In `plugins/lifecycle/extensions/lifecycle.ts`, delete the whole `pi.on("session_compact", ...)` handler and its comment. Put this handler in the same place:
+    ```ts
+    // A compaction inside a run can drop the Task state, and pi's retry skips before_agent_start.
+    pi.on("context", async (event) => {
+      if (!place?.active) return;
+      const messages = event.messages as { role?: string; customType?: string }[];
+      if (messages.some((m) => m.role === "custom" && m.customType === TASK_STATE_TYPE)) return;
+      let at = 0;
+      messages.forEach((m, i) => {
+        if (m.role === "compactionSummary") at = i + 1;
+      });
+      const injected = {
+        role: "custom",
+        customType: TASK_STATE_TYPE,
+        content: currentTaskStateBlock(place),
+        display: false,
+        timestamp: 0,
+      };
+      return { messages: [...messages.slice(0, at), injected, ...messages.slice(at)] as never };
+    });
+    ```
+    pi fires `context` before every model request, retries included. The handler changes only the request, not the session. It adds nothing when the request already holds a Task state message, which is every request of a normal run, because `before_agent_start` sends one. It places the block right after the compaction summary, so every request of the run has the same prefix. The next run's `before_agent_start` finds no saved Task state and saves one as before. Keep `currentTaskStateBlock`, `lastTaskState` and the `before_agent_start` code unchanged.
+  - Designer spike, on a copy of the worktree at a48ffee with this handler in place of the `session_compact` one: the reviewer's steer repro (`/tmp/task-state-steer.NzYZcT/repro-overflow.sh`) exits 0, with 3 requests and both the steer and the Task state in the retry. The round 1 repro (`/tmp/task-state-review.oalyV9/repro-overflow.sh`) exits 0. All of `node --test "test/**/*.test.ts"` in `plugins/lifecycle` passes.
+  - In `plugins/lifecycle/test/fixtures/overflow-provider.mjs`, replace the `session_before_compact` handler with:
+    ```js
+    pi.on("session_before_compact", async (event) => {
+      log({ event: "compact", retry: event.willRetry });
+      if (event.willRetry) {
+        pi.sendUserMessage("A steer queued while compaction is running.", { deliverAs: "steer" });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    });
+    ```
+    In the `request` log row, add the field `queuedUser: JSON.stringify(context.messages).includes("A steer queued while compaction is running.")` next to `overflow`.
+  - In `plugins/lifecycle/test/lifecycle-task-state-overflow.test.ts`, keep `assert.equal(requests.length, 3)`. Add `assert.equal(requests[2].queuedUser, true, "the retried request holds the queued user steer");` before the `taskState` assertion. In the designer spike, this test failed on the round 1 plugin with `4 !== 3` (the extra request) and passed with the `context` handler. It also failed on the plugin from before round 1 with "the retried request holds the Task state".
+
+- [x] R2.2 (Rule 2, deterministic portability failure) The test passes a 138,613-byte prompt as one argument, and Linux limits one argument to 131,072 bytes. Pass it as a file instead. pi's `@file` argument adds the file's text to the prompt. In `lifecycle-task-state-overflow.test.ts`, replace the second `run(...)` call with:
+  ```ts
+  const promptFile = join(tmp, "prompt.md");
+  writeFileSync(promptFile, "ordinary text for compaction keep window. ".repeat(3300));
+  const second = run(`@${promptFile}`, { LIFECYCLE_TEST_OVERFLOW: "1" });
+  ```
+  The longest argument is now the path. In the designer spike, the compaction still dropped the old Task state with this prompt: the plugin from before round 1 failed with "the retried request holds the Task state". The fixed plugin passed.
+
+Refuted findings: none. The NOTE on `specs/task-state/spec.md` line 23 ("equal to the first one") is not part of this round. The lead files it in the backlog.

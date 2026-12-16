@@ -67,10 +67,9 @@ test("an overflow retry gets the current Task state again", () => {
 
     const first = run("First exchange.");
     assert.equal(first.status, 0, first.stderr);
-    const second = run(
-      "Next prompt: " + "ordinary text for compaction keep window. ".repeat(3300),
-      { LIFECYCLE_TEST_OVERFLOW: "1" },
-    );
+    const promptFile = join(tmp, "prompt.md");
+    writeFileSync(promptFile, "ordinary text for compaction keep window. ".repeat(3300));
+    const second = run(`@${promptFile}`, { LIFECYCLE_TEST_OVERFLOW: "1" });
     assert.equal(second.status, 0, second.stderr);
 
     const rows = readFileSync(trace, "utf8")
@@ -81,6 +80,7 @@ test("an overflow retry gets the current Task state again", () => {
     assert.equal(requests.length, 3);
     assert.equal(requests[1].overflow, true);
     assert.ok(rows.some((r) => r.event === "compact" && r.retry === true));
+    assert.equal(requests[2].queuedUser, true, "the retried request holds the queued user steer");
     assert.equal(requests[2].taskState, true, "the retried request holds the Task state");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
