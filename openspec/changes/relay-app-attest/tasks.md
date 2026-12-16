@@ -29,8 +29,8 @@
 
 ## 5. iOS shell and signing (Decision 11)
 
-- [ ] 5.1 Write the `signing` command in `apps/ios/scripts/ios.mjs`. Run it and see it fail. Change `project.yml`, add `Pi/Pi.entitlements`, set `ios_architectures = ["arm64"]` in `crates/pi-remote-core/boltffi.toml`, and add `rustup target add aarch64-apple-ios` to `build()`. Run `node apps/ios/scripts/ios.mjs signing` and `node apps/ios/scripts/ios.mjs build`.
-- [ ] 5.2 Write `Pi/Shell/AppAttest.swift` and the `.attest` case in `CoreShell.swift`. Run `node apps/ios/scripts/ios.mjs build`, `node apps/ios/scripts/ios.mjs guardrails` and the `Verified by` command of the scenario "The simulator app pairs, follows a thread and reconnects" in `openspec/specs/ios-app/spec.md` (it now proves the simulator's development proof end to end). Commit and push.
+- [x] 5.1 Write the `signing` command in `apps/ios/scripts/ios.mjs`. Run it and see it fail. Change `project.yml`, add `Pi/Pi.entitlements`, set `ios_architectures = ["arm64"]` in `crates/pi-remote-core/boltffi.toml`, and add `rustup target add aarch64-apple-ios` to `build()`. Run `node apps/ios/scripts/ios.mjs signing` and `node apps/ios/scripts/ios.mjs build`.
+- [x] 5.2 Write `Pi/Shell/AppAttest.swift` and the `.attest` case in `CoreShell.swift`. Run `node apps/ios/scripts/ios.mjs build`, `node apps/ios/scripts/ios.mjs guardrails` and the `Verified by` command of the scenario "The simulator app pairs, follows a thread and reconnects" in `openspec/specs/ios-app/spec.md` (it now proves the simulator's development proof end to end). Commit and push.
 
 ## 6. Recorder (Decision 9)
 

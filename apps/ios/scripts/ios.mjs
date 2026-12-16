@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | guardrails | lint | test [options]. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options]. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -109,8 +109,11 @@ export async function buildApp(projectDir, derivedDataPath) {
   return result;
 }
 
-async function build() {
-  await must("rustup", ["target", "add", "aarch64-apple-ios-sim"]);
+// Makes the Swift types and the BoltFFI package of the core, with the device and simulator slices.
+async function generateCore() {
+  for (const target of ["aarch64-apple-ios", "aarch64-apple-ios-sim"]) {
+    await must("rustup", ["target", "add", target]);
+  }
   const installed = spawnSync(boltffi, ["--version"], { encoding: "utf8" });
   if (!(installed.stdout ?? "").includes(boltffiVersion)) {
     await must("cargo", [
@@ -141,6 +144,10 @@ async function build() {
     cwd: path.join(repoRoot, "crates", "pi-remote-core"),
     extraEnv: { IPHONEOS_DEPLOYMENT_TARGET: "18.0" },
   });
+}
+
+async function build() {
+  await generateCore();
   const built = await buildApp(iosDir, path.join(repoRoot, "target", "ios"));
   if (built.code !== 0) fail("The app build failed.");
   const plist = path.join(
@@ -162,6 +169,58 @@ async function build() {
   if (read("NSCameraUsageDescription") === "")
     fail("The built app has no NSCameraUsageDescription.");
   process.stdout.write("ok: the app and its UI tests build\n");
+}
+
+// Generates the project and checks that only `Pi` signs, with the team and the App Attest entitlement.
+async function signing() {
+  if (!fs.existsSync(path.join(iosDir, "generated", "PiRemoteCore"))) await generateCore();
+  await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
+  const settings = async (target, configuration) => {
+    const { output } = await must(
+      "xcodebuild",
+      [
+        "-project",
+        path.join(iosDir, "Pi.xcodeproj"),
+        "-target",
+        target,
+        "-configuration",
+        configuration,
+        "-showBuildSettings",
+      ],
+      { quiet: true },
+    );
+    return (key) => output.match(new RegExp(`^\\s+${key} = (.*)$`, "m"))?.[1] ?? "";
+  };
+  const expected = {
+    Pi: {
+      DEVELOPMENT_TEAM: "FN5YR78T7X",
+      CODE_SIGN_STYLE: "Automatic",
+      CODE_SIGN_ENTITLEMENTS: "Pi/Pi.entitlements",
+      PRODUCT_BUNDLE_IDENTIFIER: "me.kirsteins.pi",
+    },
+    PiUITests: { DEVELOPMENT_TEAM: "" },
+  };
+  for (const [target, values] of Object.entries(expected)) {
+    for (const configuration of ["Debug", "Release"]) {
+      const read = await settings(target, configuration);
+      for (const [key, value] of Object.entries(values)) {
+        if (read(key) !== value)
+          fail(`${target} ${configuration}: ${key} is "${read(key)}", expected "${value}".`);
+      }
+    }
+  }
+  const entitlements = path.join(iosDir, "Pi", "Pi.entitlements");
+  if (!fs.existsSync(entitlements)) fail("apps/ios/Pi/Pi.entitlements does not exist.");
+  const json = spawnSync("plutil", ["-convert", "json", "-o", "-", entitlements], {
+    encoding: "utf8",
+  });
+  if (json.status !== 0) fail(`Pi.entitlements is not a property list: ${json.stderr}`);
+  const found = JSON.stringify(JSON.parse(json.stdout));
+  const wanted = JSON.stringify({
+    "com.apple.developer.devicecheck.appattest-environment": "development",
+  });
+  if (found !== wanted) fail(`Pi.entitlements holds ${found}, expected ${wanted}.`);
+  process.stdout.write("ok: only Pi signs, with team FN5YR78T7X and the App Attest entitlement\n");
 }
 
 async function guardrails() {
@@ -366,12 +425,13 @@ async function test(argv) {
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "build") await build();
+  else if (command === "signing") await signing();
   else if (command === "guardrails") await guardrails();
   else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
   else
     fail(
-      "usage: ios.mjs build | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...",
+      "usage: ios.mjs build | signing | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...",
     );
 }
 

@@ -27,8 +27,14 @@ targets:
       properties:
         UILaunchScreen: {}
         NSCameraUsageDescription: Scan the pairing code that pi-gui shows on your Mac.
+    entitlements:
+      path: Pi/Pi.entitlements
+      properties:
+        com.apple.developer.devicecheck.appattest-environment: development
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi
+      DEVELOPMENT_TEAM: FN5YR78T7X
+      CODE_SIGN_STYLE: Automatic
   PiUITests:
     type: bundle.ui-testing
     platform: iOS
