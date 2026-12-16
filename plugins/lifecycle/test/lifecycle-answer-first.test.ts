@@ -25,7 +25,13 @@ async function firstCard(h: ReturnType<typeof setup>) {
   await h.call("ask_user", ASK);
 }
 
-async function after(case_: "a" | "b" | "c" | "d") {
+function assertRefusal(reply: string, label: string) {
+  assert.equal(reply, ANSWER_REPLY_FIRST, label);
+  for (const part of [/answer_to_reply/, /plain text/, /end your turn/])
+    assert.match(reply, part, label);
+}
+
+async function after(case_: "a" | "b" | "c" | "d" | "e" | "f") {
   const h = setup(
     case_ === "a" || case_ === "b" ? "Lazy picker" : undefined,
     case_ === "b" || case_ === "c" ? STEER : undefined,
@@ -35,15 +41,22 @@ async function after(case_: "a" | "b" | "c" | "d") {
     await h.input("late", { source: "interactive" });
     await h.agentStart();
   }
+  if (case_ === "e") await h.input("typed", STEER);
+  if (case_ === "f") {
+    await h.beforeAgentStartFromThread("report");
+    await h.agentStart();
+    await h.input("late", { source: "interactive" });
+    await h.agentStart();
+  }
   return h;
 }
 
 test("every kind of reply to a card requires an answer before the next card", async () => {
-  for (const case_ of ["a", "b", "c", "d"] as const) {
+  for (const case_ of ["a", "b", "c", "d", "e", "f"] as const) {
     const h = await after(case_);
     const shown = h.selected.length;
-    assert.equal(await h.call("ask_user", ASK), ANSWER_REPLY_FIRST, case_);
-    assert.equal(await h.call("ask_user", { ...ASK, answer_to_reply: "  " }), ANSWER_REPLY_FIRST);
+    assertRefusal(await h.call("ask_user", ASK), case_);
+    assertRefusal(await h.call("ask_user", { ...ASK, answer_to_reply: "  " }), case_);
     assert.equal(h.selected.length, shown, `${case_}: no card`);
   }
 });
@@ -91,6 +104,7 @@ test("a dismissed card, a thread message, an extension message and a workflow an
   const extension = setup(undefined);
   await firstCard(extension);
   await extension.input("note", { source: "extension" });
+  await extension.agentStart();
   await extension.call("ask_user", ASK);
   assert.equal(extension.selected.length, 2);
 

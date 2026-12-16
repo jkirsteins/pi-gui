@@ -57,6 +57,14 @@ test("a chosen option is reported back in the user's name", () => {
 test("the text after a reply tells the agent to answer it before asking again", () => {
   assert.ok(answerText("Which way?", "Lazy picker").includes(ANSWER_FIRST_RULE));
   assert.ok(answerText("Which way?", undefined).includes(ANSWER_FIRST_RULE));
+  for (const form of [answerText("Which way?", "Lazy picker"), answerText("Which way?", undefined)])
+    for (const part of [
+      /Answer what they said first/,
+      /plain text/,
+      /answer_to_reply/,
+      /before you put the next decision/,
+    ])
+      assert.match(form, part);
   assert.ok(!answerText("Which way?", "x", "workflow").includes("answer_to_reply"));
   assert.ok(!answerText("Which way?", undefined, "workflow").includes("answer_to_reply"));
 });

@@ -895,8 +895,11 @@ test("the lead writes an understanding summary and the user confirms it on a car
 });
 
 test("the ask guidance says to answer the user's reply before asking again", () => {
-  const text = read("ask.md");
-  assert.match(text, /answer_to_reply/);
-  assert.match(text, /answer what they said first/);
-  assert.match(text, /plain text/);
+  const line = read("ask.md")
+    .split("\n")
+    .find((l) => l.includes("answer_to_reply") && l.includes("answer what they said first"));
+  assert.ok(line, "the reply bullet exists");
+  assert.match(line, /plain text/);
+  assert.match(line, /end(ing)? your turn/);
+  assert.match(line, /answer_to_reply/);
 });
