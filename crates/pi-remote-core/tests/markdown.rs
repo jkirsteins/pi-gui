@@ -77,6 +77,10 @@ Some **bold**, *italic*, ~~gone~~ and `code` with [a](https://a.example) [b](HTT
   ```
 
   first again
+
+  > item quote
+
+  ### Item heading
 - second
 
   3. three
@@ -100,6 +104,8 @@ Ref[^NOTE].
     | B |
 
     More note.
+
+    > quoted note
 
 ![alt](img.png)
 
@@ -147,6 +153,13 @@ fn markdown_blocks_cover_github_elements() {
             language: "text".into(),
             lines: vec![vec![run("example", TokenView::Plain)]],
         },
+        BlockView::Quote {
+            spans: vec![span("item quote")],
+        },
+        BlockView::Heading {
+            level: 3,
+            spans: vec![span("Item heading")],
+        },
         item(1, "-", None, "second"),
         item(2, "3.", None, "three"),
         item(2, "4.", None, "four"),
@@ -184,6 +197,9 @@ fn markdown_blocks_cover_github_elements() {
             alignments: vec![AlignView::Auto],
             head: vec![cell(vec![span("A")])],
             rows: vec![vec![cell(vec![span("B")])]],
+        },
+        BlockView::Quote {
+            spans: vec![span("quoted note")],
         },
         paragraph("![alt](img.png)"),
         paragraph("text <b> more"),

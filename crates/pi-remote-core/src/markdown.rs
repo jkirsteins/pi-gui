@@ -60,7 +60,7 @@ enum FrameKind {
 /// An open list item or footnote: its text and the blocks nested in it.
 struct Frame {
     kind: FrameKind,
-    quote: bool,
+    quote: u32,
     spans: Vec<SpanView>,
     after: Vec<BlockView>,
 }
@@ -77,6 +77,7 @@ struct Builder<'a> {
     lists: Vec<Option<u64>>,
     frames: Vec<Frame>,
     quote: u32,
+    heading: bool,
     footnote_numbers: HashMap<UniCase<String>, usize>,
     code: Option<(String, String)>,
     table: Option<TableState>,
@@ -102,6 +103,7 @@ impl<'a> Builder<'a> {
             lists: Vec::new(),
             frames: Vec::new(),
             quote: 0,
+            heading: false,
             footnote_numbers: HashMap::new(),
             code: None,
             table: None,
@@ -115,13 +117,16 @@ impl<'a> Builder<'a> {
     }
 
     fn spans_mut(&mut self) -> &mut Vec<SpanView> {
-        if let Some(table) = self.table.as_mut() {
-            &mut table.cell
-        } else if let Some(frame) = self.frames.last_mut() {
-            &mut frame.spans
-        } else {
-            &mut self.spans
+        let owns = self.frame_owns_text();
+        match (self.table.as_mut(), self.frames.last_mut()) {
+            (Some(table), _) => &mut table.cell,
+            (None, Some(frame)) if owns => &mut frame.spans,
+            _ => &mut self.spans,
         }
+    }
+
+    fn frame_owns_text(&self) -> bool {
+        !self.heading && self.frames.last().is_some_and(|f| f.quote == self.quote)
     }
 
     fn emit(&mut self, block: BlockView) {
@@ -186,7 +191,7 @@ impl<'a> Builder<'a> {
             return;
         };
         let block = match frame.kind {
-            FrameKind::Item(head) if frame.quote => {
+            FrameKind::Item(head) if frame.quote > 0 => {
                 let marker = match head.checked {
                     Some(true) => format!("{} [x] ", head.marker),
                     Some(false) => format!("{} [ ] ", head.marker),
@@ -217,7 +222,8 @@ impl<'a> Builder<'a> {
     fn flush_loose(&mut self) {
         if !self.spans.is_empty() {
             let spans = std::mem::take(&mut self.spans);
-            self.blocks.push(self.text_block(spans));
+            let block = self.text_block(spans);
+            self.emit(block);
         }
     }
 
@@ -293,8 +299,10 @@ impl<'a> Builder<'a> {
     )]
     fn start(&mut self, tag: Tag<'_>, range: std::ops::Range<usize>) {
         match tag {
-            Tag::Paragraph | Tag::Heading { .. }
+            Tag::Heading { .. } => self.heading = true,
+            Tag::Paragraph
                 if self.table.is_none()
+                    && self.frame_owns_text()
                     && self.frames.last().is_some_and(|f| !f.spans.is_empty()) =>
             {
                 self.push("\n", false, true);
@@ -337,7 +345,7 @@ impl<'a> Builder<'a> {
                         marker,
                         checked: None,
                     }),
-                    quote: self.quote > 0,
+                    quote: self.quote,
                     spans: Vec::new(),
                     after: Vec::new(),
                 });
@@ -373,7 +381,7 @@ impl<'a> Builder<'a> {
                 let n = self.number(&label);
                 self.frames.push(Frame {
                     kind: FrameKind::Footnote(n.to_string()),
-                    quote: false,
+                    quote: self.quote,
                     spans: Vec::new(),
                     after: Vec::new(),
                 });
@@ -384,12 +392,13 @@ impl<'a> Builder<'a> {
 
     fn end(&mut self, tag: TagEnd) {
         match tag {
-            TagEnd::Paragraph if self.frames.is_empty() && self.table.is_none() => {
+            TagEnd::Paragraph if self.table.is_none() && !self.frame_owns_text() => {
                 let spans = std::mem::take(&mut self.spans);
                 let block = self.text_block(spans);
                 self.emit(block);
             }
-            TagEnd::Heading(level) if self.frames.is_empty() => {
+            TagEnd::Heading(level) => {
+                self.heading = false;
                 let spans = std::mem::take(&mut self.spans);
                 self.emit(if self.quote > 0 {
                     BlockView::Quote { spans }

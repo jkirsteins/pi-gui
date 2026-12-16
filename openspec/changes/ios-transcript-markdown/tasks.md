@@ -61,3 +61,83 @@ Findings 1 and 2 have one cause: `Builder` in `crates/pi-remote-core/src/markdow
 - [x] R1.5 Commit the spec and design edits of this round (`openspec/changes/ios-transcript-markdown/specs/remote-client-core/spec.md`, `design.md`, `tasks.md`) with the fixes. Run `pnpm check:rust`, `node scripts/check-remote-core-portable.mjs`, `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownReplyRenders` (the demo reply has a list, table and footnote, so the drawn result must not move) and the four markdown/items cargo checks. Push.
 
 Refuted findings: none.
+
+## Review fix round 2
+
+Cause: since round 1, an open item or footnote frame takes all text, and `TagEnd::Paragraph` and `TagEnd::Heading` emit nothing while any frame is open. So the frame swallows every text block nested in it, not only its own paragraphs. The whole class is: a quote inside an item (the finding), a quote inside a footnote, and a heading inside an item or footnote. Before round 1, a heading inside an item was also merged into the item. The fix gives one rule: a frame owns the text only of paragraphs directly inside it. Any other text block nested in it is its own block, emitted into the frame's `after` list. A spike in `/tmp/md-r2-spike` (a copy of the worktree at b4a44899) passed with these exact edits: all `pi-remote-core` tests, clippy with `-D warnings`, the reviewer's case, a quote in a footnote, a heading in an item, a list inside a quote, and a quote under a nested item.
+
+- [x] R2.1 (finding, Rule 1: a reproduced regression on lines the round-1 fix changed; `/tmp/pi-review-165-r1.VR3XFP/quote` exits 101). In `crates/pi-remote-core/src/markdown.rs`, apply exactly this diff (also saved as `/tmp/md-r2-spike/markdown-r2.diff`):
+  - `Frame.quote` becomes `u32`: the quote depth when the frame opened (`quote: self.quote` for items and footnotes). `close_frame` tests `frame.quote > 0`.
+  - `Builder` gets `heading: bool` (start `false`). `Tag::Heading` sets it to `true`. `TagEnd::Heading` sets it to `false` and always emits its block (`Quote` when `self.quote > 0`, else `Heading`), with no guard.
+  - New `fn frame_owns_text(&self) -> bool { !self.heading && self.frames.last().is_some_and(|f| f.quote == self.quote) }`.
+  - `spans_mut` returns the table cell when a table is open, the top frame's spans when `frame_owns_text()`, else `self.spans`.
+  - `Tag::Paragraph` pushes the joining `"\n"` only when no table is open, `frame_owns_text()` holds and the frame's spans are not empty. `Tag::Heading` no longer joins.
+  - `TagEnd::Paragraph` emits a block when no table is open and `!frame_owns_text()`.
+  - `flush_loose` calls `self.emit(block)` instead of `self.blocks.push`.
+
+```diff
+@@ struct Frame
+-    quote: bool,
++    quote: u32,
+@@ struct Builder
+     quote: u32,
++    heading: bool,
+@@ Builder::new
+             quote: 0,
++            heading: false,
+@@ fn spans_mut
+-        if let Some(table) = self.table.as_mut() {
+-            &mut table.cell
+-        } else if let Some(frame) = self.frames.last_mut() {
+-            &mut frame.spans
+-        } else {
+-            &mut self.spans
++        let owns = self.frame_owns_text();
++        match (self.table.as_mut(), self.frames.last_mut()) {
++            (Some(table), _) => &mut table.cell,
++            (None, Some(frame)) if owns => &mut frame.spans,
++            _ => &mut self.spans,
+         }
+     }
+ 
++    fn frame_owns_text(&self) -> bool {
++        !self.heading && self.frames.last().is_some_and(|f| f.quote == self.quote)
++    }
++
+@@ fn close_frame
+-            FrameKind::Item(head) if frame.quote => {
++            FrameKind::Item(head) if frame.quote > 0 => {
+@@ fn flush_loose
+-            self.blocks.push(self.text_block(spans));
++            let block = self.text_block(spans);
++            self.emit(block);
+@@ fn start
+-            Tag::Paragraph | Tag::Heading { .. }
++            Tag::Heading { .. } => self.heading = true,
++            Tag::Paragraph
+                 if self.table.is_none()
++                    && self.frame_owns_text()
+                     && self.frames.last().is_some_and(|f| !f.spans.is_empty()) =>
+@@ Tag::Item
+-                    quote: self.quote > 0,
++                    quote: self.quote,
+@@ Tag::FootnoteDefinition
+-                    quote: false,
++                    quote: self.quote,
+@@ fn end
+-            TagEnd::Paragraph if self.frames.is_empty() && self.table.is_none() => {
++            TagEnd::Paragraph if self.table.is_none() && !self.frame_owns_text() => {
+@@
+-            TagEnd::Heading(level) if self.frames.is_empty() => {
++            TagEnd::Heading(level) => {
++                self.heading = false;
+```
+
+- [x] R2.2 (test for the finding's whole class). In `crates/pi-remote-core/tests/markdown.rs`, extend `markdown_blocks_cover_github_elements` to the amended scenario 2 (the diff is saved as `/tmp/md-r2-spike/test-r2.diff`):
+  - In `ELEMENTS`, after the line `  first again`, add a blank line, `  > item quote`, a blank line and `  ### Item heading`, before `- second`.
+  - In `ELEMENTS`, after the line `    More note.`, add a blank line and `    > quoted note`.
+  - In `expected`, after the `Code` block of `example`, add `BlockView::Quote { spans: vec![span("item quote")] }` and `BlockView::Heading { level: 3, spans: vec![span("Item heading")] }`. After the footnote's `Table` (head `A`), add `BlockView::Quote { spans: vec![span("quoted note")] }`.
+  - The spike shows this test fails on the code at b4a44899 (the frame merges the quote and heading text into the item and footnote) and passes after R2.1.
+- [x] R2.3 Run `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_blocks_cover_github_elements`, `/tmp/pi-review-165-r1.VR3XFP/quote` (rebuilt against the fixed crate) and `/tmp/pi-review-165.28b28M/probe`, the other two markdown checks and the items check, `pnpm check:rust`, `node scripts/check-remote-core-portable.mjs`, and `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownReplyRenders`. Commit the code, the test and this round's OpenSpec edits (`specs/remote-client-core/spec.md`, `design.md`, `tasks.md`) together, and push.
+
+Refuted findings: none.
