@@ -1,3 +1,5 @@
+//! Tests for the desktop bridge state machine.
+
 use data_encoding::BASE64URL_NOPAD;
 use ed25519_dalek::{Signature, SigningKey};
 use pi_remote_node::{
@@ -51,10 +53,10 @@ fn room_id() -> String {
 
 impl Rig {
     fn new(relay_url: &str, saved: Option<String>) -> Rig {
-        Rig::with_config(config(relay_url, saved))
+        Rig::with_config(&config(relay_url, saved))
     }
 
-    fn with_config(config: BridgeConfig) -> Rig {
+    fn with_config(config: &BridgeConfig) -> Rig {
         Rig {
             bridge: Bridge::new(config).expect("the config is valid"),
             env: TestEnv {
@@ -227,6 +229,10 @@ fn delays(rig: &mut Rig, halves: &[u32], pick_largest: bool) -> (Vec<u32>, u32) 
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 fn the_bridge_reconnects_with_backoff_after_silence_and_on_wake() {
     let halves = [500, 1000, 2000, 4000, 8000, 15000, 15000];
     let mut rig = Rig::new("wss://relay.test", None);
@@ -546,7 +552,7 @@ fn a_phone_pairs_and_later_reconnects_from_the_reported_registry() {
     assert_eq!(out[0], BridgeOutput::Phone { connected: true });
 
     // A bridge with a 2000 ms lifetime refuses its secret 2001 ms later.
-    let mut short = Rig::with_config(BridgeConfig {
+    let mut short = Rig::with_config(&BridgeConfig {
         pairing_ttl_ms: Some(2000),
         ..config("wss://relay.test", None)
     });
@@ -632,6 +638,10 @@ fn refused(rig: &mut Rig, conn: u32, phone: &StaticKeypair, seed: u8) -> Vec<Bri
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 fn a_new_phone_is_held_until_it_is_confirmed() {
     let a = StaticKeypair::from_private([9; 32]);
     let b = StaticKeypair::from_private([10; 32]);
@@ -903,7 +913,7 @@ fn the_admit_follows_the_pairing_code_and_revoke_drops_the_saved_relay_id() {
     let id = payload.secret.phone_id();
     assert_eq!(
         control_texts(&out),
-        vec![serde_json::json!({"type":"admit","phone":id,"ms":300000})]
+        vec![serde_json::json!({"type":"admit","phone":id,"ms":300_000})]
     );
 
     rig.env.now += 100_000;
@@ -915,7 +925,7 @@ fn the_admit_follows_the_pairing_code_and_revoke_drops_the_saved_relay_id() {
     let out = rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
     assert_eq!(
         control_texts(&out),
-        vec![serde_json::json!({"type":"admit","phone":id,"ms":200000})]
+        vec![serde_json::json!({"type":"admit","phone":id,"ms":200_000})]
     );
 
     let desktop = StaticKeypair::from_private(NOISE_KEY).public;
@@ -1006,6 +1016,11 @@ fn cancel(rig: &mut Rig, phone: &str) -> Vec<BridgeOutput> {
     })
 }
 
+#[expect(
+    clippy::many_single_char_names,
+    clippy::similar_names,
+    reason = "short names mirror the phones in the scenario"
+)]
 #[test]
 fn a_cancelled_pairing_code_is_refused_and_its_admit_ends() {
     let p = StaticKeypair::from_private([9; 32]);

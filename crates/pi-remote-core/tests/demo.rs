@@ -1,3 +1,5 @@
+//! Tests for the demo mode.
+
 mod common;
 use common::*;
 use pi_remote_core::*;

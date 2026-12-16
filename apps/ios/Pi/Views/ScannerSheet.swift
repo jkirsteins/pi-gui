@@ -21,16 +21,16 @@ struct ScannerSheet: View {
     @ViewBuilder
     private var content: some View {
         #if DEBUG
-        if let injected = ProcessInfo.processInfo.environment["PI_TEST_SCAN_RESULT"] {
-            Color.clear.onAppear {
-                onCode(injected)
-                dismiss()
+            if let injected = ProcessInfo.processInfo.environment["PI_TEST_SCAN_RESULT"] {
+                Color.clear.onAppear {
+                    onCode(injected)
+                    dismiss()
+                }
+            } else {
+                camera
             }
-        } else {
-            camera
-        }
         #else
-        camera
+            camera
         #endif
     }
 
@@ -73,7 +73,9 @@ private struct ScannerCamera: UIViewControllerRepresentable {
 
         init(onCode: @escaping (String) -> Void) { self.onCode = onCode }
 
-        func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+        func dataScanner(
+            _ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]
+        ) {
             guard !done else { return }
             for case .barcode(let barcode) in addedItems {
                 if let payload = barcode.payloadStringValue {

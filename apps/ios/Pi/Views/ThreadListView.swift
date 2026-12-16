@@ -9,7 +9,9 @@ struct ThreadListView: View {
             ForEach(core.view.projects, id: \.id) { project in
                 Section {
                     ForEach(project.threads, id: \.id) { thread in
-                        Button { core.send(.openThread(thread: thread.id)) } label: {
+                        Button {
+                            core.send(.openThread(thread: thread.id))
+                        } label: {
                             ThreadRowView(thread: thread)
                         }
                         .accessibilityIdentifier("thread-\(thread.id)")

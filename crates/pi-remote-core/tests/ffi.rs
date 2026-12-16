@@ -1,3 +1,5 @@
+//! Tests for the FFI bridge.
+
 use crux_core::bridge::Request;
 use pi_remote_core::ffi::CoreFfi;
 use pi_remote_core::*;

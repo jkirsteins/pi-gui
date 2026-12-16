@@ -1,0 +1,5 @@
+# swift-format owns layout. These SwiftLint rules reject swift-format's output, so they are off.
+disabled_rules:
+  - closure_parameter_position
+  - opening_brace
+  - trailing_comma

@@ -5,7 +5,7 @@ A SwiftUI app (bundle id `me.kirsteins.pi`) that follows and steers pi-gui deskt
 ## Tools
 
 - Xcode with an iOS simulator runtime, and `xcodegen` (`brew install xcodegen`).
-- `rustup` with a stable toolchain. The scripts add the `aarch64-apple-ios-sim` target and install `boltffi_cli` 0.32.1 into `target/tools` themselves.
+- `rustup`. `rust-toolchain.toml` pins the toolchain and rustup installs it on first use. The scripts add the `aarch64-apple-ios-sim` target and install `boltffi_cli` 0.32.1 into `target/tools` themselves.
 
 ## Commands
 
@@ -15,15 +15,58 @@ Run all of them from the repository root.
 | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `node apps/ios/scripts/ios.mjs build`                                                                | Regenerates `apps/ios/generated` (Swift types and the BoltFFI package of the core) and `apps/ios/Pi.xcodeproj`, then builds the app and its UI tests for the simulator. Fails unless the app's `Info.plist` has the bundle id and the camera usage string. |
 | `node apps/ios/scripts/ios.mjs test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...` | Builds (unless `--no-build`), makes a new simulator, runs the UI tests, and deletes the simulator, also on failure and on Ctrl-C. Without `--only` it skips `DesktopE2ETests`, which needs a real desktop. `--env` reaches the tests as `NAME`.            |
+| `pnpm check:ios`                                                                                     | Runs SwiftLint and swift-format over the app and the UI tests, without changing a file. See Guardrails.                                                                                                                                                    |
 | `node apps/ios/scripts/ios.mjs guardrails`                                                           | Checks the build settings below and proves, with probe files in a temporary copy, that a warning fails the build.                                                                                                                                          |
 
 Output goes to `target/ios` (the build and test products) and `target/ios-guardrails`. `apps/ios/generated` and `apps/ios/Pi.xcodeproj` are generated and not committed.
 
 ## Guardrails
 
+Nothing relies on a globally installed tool. The repository pins every tool, and the scripts never use a copy found on `PATH`.
+
+### Compiler settings
+
 The app and the UI tests build with Swift 6 (`SWIFT_VERSION 6.0`), complete strict concurrency checking, and warnings as errors (`SWIFT_TREAT_WARNINGS_AS_ERRORS`, `GCC_TREAT_WARNINGS_AS_ERRORS`) in every configuration. XCTest's main-actor warnings stay warnings under `-warnings-as-errors`, so `build` also fails on any `warning:` line for a Swift file under `Pi/` or `PiUITests/`.
 
 Every UI test class must be `@MainActor`. Plain strings from the view model show with `Text(verbatim:)`.
+
+### SwiftLint
+
+SwiftLint 0.65.1 runs in strict mode with `apps/ios/.swiftlint.yml`. The release zip is pinned by its SHA-256. Three layout rules are off because they reject what swift-format writes: `closure_parameter_position`, `opening_brace` and `trailing_comma`. All other default rules are on.
+
+### swift-format
+
+swift-format 604.0.0 checks the layout with `apps/ios/.swift-format` (4 spaces, line length 120, every other key written out). It has no release binary, so it is built once from the package in `apps/ios/tools/pi-ios-tools` (its `Package.resolved` pins every dependency by commit). The first build takes about 4 minutes.
+
+### The tools cache
+
+Both tools live in `~/Library/Caches/pi-gui/tools`, outside the worktrees, so every worktree shares one copy. Set `PI_GUI_TOOLS_DIR` to use another folder. The scripts download or build what is missing and check the version before they use a tool.
+
+### Rust toolchain
+
+`rust-toolchain.toml` pins Rust 1.95.0 with rustfmt, clippy, the two iOS targets and the two Mac targets. rustup installs it on first use. Moving to a newer Rust is a deliberate change: set the new version in `rust-toolchain.toml` and the same version in `rust-version` of the root `Cargo.toml`, in one commit. A test fails when the two differ.
+
+### Rust workspace lints
+
+The root `Cargo.toml` has `[workspace.lints]`: `clippy::pedantic`, `unsafe_code` and `missing_docs` are denied, and every `allow` needs a `reason`. Every crate inherits them with `[lints] workspace = true`. A rule is never loosened for the workspace: an exception is an `allow` with a `reason` at its site.
+
+### Commands
+
+| Command           | What it runs                                                                                                                        |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:ios`  | SwiftLint (strict) and swift-format (lint, strict) over `Pi` and `PiUITests`. It exits non-zero on any finding and changes no file. |
+| `pnpm check:rust` | `cargo fmt --check`, clippy with `--all-features` and warnings denied, and the tests of the Cargo workspace.                        |
+
+### Git hooks
+
+`pnpm install` installs a `pre-commit` and a `pre-push` hook into the hooks folder that all worktrees share. They hold no absolute path and run `scripts/git-hooks.mjs` of the checkout that commits or pushes.
+
+- `pre-commit` formats the staged Swift and Rust files with the pinned formatters and stages the result. Unstaged parts of a partly staged file stay out of the commit, and nothing is stashed. Only SwiftLint and clippy findings block the commit. A commit with no Swift or Rust file starts no tool.
+- `pre-push` runs `pnpm check:ios` when the pushed commits touch Swift and `pnpm check:rust` when they touch Rust. Both only read.
+
+`git commit --no-verify` and `git push --no-verify` skip the hooks.
+
+Known limit: `pre-commit` checks the working copy path before it writes the formatted file back, but the check and the write are not atomic, so a folder swapped for a symlink during the merge can redirect the write (TASK-410).
 
 ## Signing
 
