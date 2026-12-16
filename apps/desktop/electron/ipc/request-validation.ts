@@ -510,6 +510,13 @@ export function expectHostUiResponse(value: unknown): HostUiResponse {
   return { requestId, cancelled: true };
 }
 
+/** A draft as the user typed it: main compares it exactly, so it is never trimmed. */
+export function expectSentDraft(value: unknown): string {
+  const draft = expectString(value, "sentDraft");
+  if (draft === "") throw new TypeError("sentDraft must not be empty");
+  return draft;
+}
+
 export function expectCardAnswer(value: unknown): {
   readonly requestId: string;
   readonly option?: string;

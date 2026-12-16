@@ -968,3 +968,92 @@ test("an answer does not erase a newer draft saved by another window", async () 
     await harness.close();
   }
 });
+
+test("an off-screen answered draft with spaces around it is cleared", async () => {
+  const { harness, window, requests } = await setup();
+  try {
+    await createNamedThread(window, "Other workspace thread");
+    await startIdleAsk(window, "Padded draft thread");
+    const composer = window.getByTestId("composer");
+    await slowMainIpc(harness, { channels: [desktopIpc.answerQuestionCard], holdReply: true });
+    await composer.fill("  padded reply  ");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("  padded reply  ");
+    await sendButton(window).click();
+    await expect.poll(async () => (await requests()).at(-1)?.at(-1)?.text).toBe("padded reply");
+    await expect.poll(() => heldReplies(harness, desktopIpc.answerQuestionCard)).toBe(1);
+    await selectSession(window, "Other workspace thread");
+    await slowMainIpc(harness, { channels: [desktopIpc.clearAnsweredComposerDraft] });
+    await releaseMainIpc(harness, desktopIpc.answerQuestionCard);
+    await waitForMainIpcReplies(harness, desktopIpc.clearAnsweredComposerDraft, 1);
+    await selectSession(window, "Padded draft thread");
+    await expect(composer).toHaveValue("");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a newer draft that differs from the answer only in spaces is kept", async () => {
+  const { harness, window } = await setup();
+  try {
+    await createNamedThread(window, "Other workspace thread");
+    await startIdleAsk(window, "Shared answer thread");
+    const second = await openWindowViaShortcut(harness, window);
+    await selectSession(second, "Shared answer thread");
+    await slowMainIpc(harness, { channels: [desktopIpc.answerQuestionCard], holdReply: true });
+    await window.getByTestId("composer").fill("  edited reply  ");
+    await sendButton(window).click();
+    await expect(card(window)).toHaveCount(0);
+    await expect.poll(() => heldReplies(harness, desktopIpc.answerQuestionCard)).toBe(1);
+    await selectSession(window, "Other workspace thread");
+    await second.getByTestId("composer").fill("edited reply");
+    await expect
+      .poll(async () => (await getDesktopState(second)).composerDraft)
+      .toBe("edited reply");
+    await slowMainIpc(harness, { channels: [desktopIpc.clearAnsweredComposerDraft] });
+    await releaseMainIpc(harness, desktopIpc.answerQuestionCard);
+    await waitForMainIpcReplies(harness, desktopIpc.clearAnsweredComposerDraft, 1);
+    await selectSession(window, "Shared answer thread");
+    await expect(window.getByTestId("composer")).toHaveValue("edited reply");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("the conditional clear refuses malformed input", async () => {
+  const { harness, window } = await setup();
+  try {
+    await startIdleAsk(window, "Validation draft");
+    const state = await getDesktopState(window);
+    const target = { workspaceId: state.selectedWorkspaceId!, sessionId: state.selectedSessionId! };
+    await window.getByTestId("composer").fill("keep this text");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("keep this text");
+    const errors = await window.evaluate(async (valid) => {
+      const clear = (globalThis.window as PiAppWindow).piApp!.clearAnsweredComposerDraft as (
+        target: unknown,
+        sent: unknown,
+      ) => Promise<unknown>;
+      return await Promise.all(
+        [
+          [null, "keep this text"],
+          [{ ...valid, sessionId: 7 }, "keep this text"],
+          [valid, []],
+        ].map(async ([target, sent]) =>
+          clear(target, sent).then(
+            () => "accepted",
+            (error: unknown) => String(error),
+          ),
+        ),
+      );
+    }, target);
+    expect(errors[0]).toContain("target must be an object");
+    expect(errors[1]).toContain("target.sessionId must be a string");
+    expect(errors[2]).toContain("sentDraft must be a string");
+    expect((await getDesktopState(window)).composerDraft).toBe("keep this text");
+  } finally {
+    await harness.close();
+  }
+});

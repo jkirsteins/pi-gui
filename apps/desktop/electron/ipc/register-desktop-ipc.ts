@@ -69,6 +69,7 @@ import {
   expectRemoveWorktreeInput,
   expectSendChildThreadFollowUpInput,
   expectSaveTaskWorkbenchTemplateInput,
+  expectSentDraft,
   expectSessionTarget,
   expectRecord,
   expectSetChildSupervisionLoopInput,
@@ -1247,7 +1248,7 @@ export function registerDesktopIpc({
       run(event, () =>
         owners.conversation.clearAnsweredComposerDraft(
           expectSessionTarget(rawTarget),
-          expectNonEmptyString(rawSent, "sentDraft"),
+          expectSentDraft(rawSent),
         ),
       ),
   );

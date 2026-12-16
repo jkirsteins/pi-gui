@@ -87,3 +87,21 @@ Write each regression test first and see it fail on the current code, then make 
 - [x] RF2.3 Run the `Verified by` command of every scenario in this change, every regression test of rounds 1 and 2, the whole of `apps/desktop/tests/unit/composer-submit-recovery.spec.ts` and `apps/desktop/tests/unit/remaining-action-calls.spec.ts`, `apps/desktop/tests/core/multi-window.spec.ts`, then `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm lint`, and see them pass.
 
 Refuted findings: none.
+
+## Review fix round 3
+
+The user allowed this one extra round for this one finding. Write each regression test first and see the two whitespace tests fail on the current code, then make the change. The reviewer's repros are in `/tmp/pi-gui-pr163-final.zvAmDG/apps/desktop/tests/core/question-card-toggle.spec.ts`, lines 1033 to 1110 (names start with "review final:"). Commit the design and tasks edits of this round with the fix. No scenario changes in this round.
+
+- [x] RF3.1 (finding 1, rule 1) The conditional clear compares the sent draft exactly.
+  - In `apps/desktop/tests/core/question-card-toggle.spec.ts`, write three tests from the reviewer's repros. Copy their steps; only the names change:
+    - "an off-screen answered draft with spaces around it is cleared", from "review final: clears an off-screen answered draft with surrounding whitespace". It fails today: the box holds "  padded reply  ".
+    - "a newer draft that differs from the answer only in spaces is kept", from "review final: preserves a newer draft equal to the old answer only after trimming". It fails today: the box holds "".
+    - "the conditional clear refuses malformed input", from "review final: conditional-clear IPC rejects malformed inputs". It passes today and must keep passing.
+  - In `apps/desktop/electron/ipc/request-validation.ts`, add `export function expectSentDraft(value: unknown): string`. It calls `expectString(value, "sentDraft")`, throws `new TypeError("sentDraft must not be empty")` when the result is `""`, and returns the string unchanged, with no trim. A draft of only spaces is valid, because main stores drafts as typed.
+  - In `apps/desktop/electron/ipc/register-desktop-ipc.ts`, the `clearAnsweredComposerDraft` handler uses `expectSentDraft(rawSent)` in place of `expectNonEmptyString(rawSent, "sentDraft")`.
+  - In `apps/desktop/tests/unit/ipc-request-validation.spec.ts`, add the test "the sent draft is kept as typed and an empty or non-string draft is refused". `expectSentDraft("  padded reply  ")` returns "  padded reply  ", and `expectSentDraft("   ")` returns "   ". `expectSentDraft("")`, `expectSentDraft(undefined)` and `expectSentDraft(1)` throw.
+  - Nothing else on the path changes the text. The renderer sends `sent = composerDraft` as it is (`use-session-composer.tsx`, card branch). Preload passes it on as it is. The draft sync writes `composerDraftRef.current` as it is. Main stores it as it is in `setComposerDraftForSession`, which only deletes `""`. `clearAnsweredComposerDraft` compares with `!==`. Do not add a trim anywhere.
+
+- [x] RF3.2 Run the three new e2e tests, the new unit test and the whole of `ipc-request-validation.spec.ts`. Run the round 2 tests "an answer does not erase a newer draft saved by another window" and "an answer clears only the draft of the thread it was sent from", and the unit test "an answered draft is cleared only while main still holds it". Run the `Verified by` command of every scenario in this change, then `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm lint`, and see them pass.
+
+Refuted findings: none.

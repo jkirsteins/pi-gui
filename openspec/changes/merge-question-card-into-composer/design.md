@@ -235,3 +235,15 @@ The fix plans are in `tasks.md`, section "Review fix round 2". Both findings are
 Why main can compare: a window flushes a thread's draft to main when it leaves that thread, and the new call runs on the same queue as draft writes. So main holds either the sent text (clear it) or a newer draft (keep it). A thread that is still shown is cleared by the renderer as before.
 
 Contract change: none. No scenario is added, removed or reworded. Both fixes get regression tests only.
+
+## Review fix round 3
+
+The user allowed one more round for this single finding. The fix plan is in `tasks.md`, section "Review fix round 3".
+
+| Finding | Verdict | Reason |
+| --- | --- | --- |
+| 1. The conditional clear trims the draft it compares | Accepted, rule 1 | The `clearAnsweredComposerDraft` handler validates with `expectNonEmptyString`, which returns the trimmed string (`request-validation.ts:84-90`). Main stores drafts as typed. So a draft with spaces around it is never cleared, and a newer draft equal to the trimmed text is erased. Reproduced in Electron. Fix: a validator `expectSentDraft` that refuses a non-string or `""` and returns the string unchanged. |
+
+I checked the rest of the path, and nothing else changes the text. The renderer sends the draft as it is, preload passes it on, the draft sync writes it as it is, `setComposerDraftForSession` stores it as it is, and the compare uses `!==`. The trim in the handler was the only change to the text.
+
+Contract change: none. No scenario is added, removed or reworded. The fix gets regression tests only.
