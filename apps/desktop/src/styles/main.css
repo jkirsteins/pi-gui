@@ -1495,7 +1495,7 @@
   border-radius: var(--radius-md);
 }
 
-.question-card .message__image img {
+.question-record .message__image img {
   max-width: min(100%, 320px);
   max-height: 160px;
   width: auto;
@@ -3152,6 +3152,13 @@
   font-size: 12px;
 }
 
+.question-card__title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .question-card__title {
   color: var(--text-strong);
   font-size: 15px;
@@ -3168,38 +3175,43 @@
   line-height: 1.55;
 }
 
-/* Sized for the card: browser defaults would make a spec's h1 twice the text size. */
-.question-card__body :is(h1, h2, h3, h4) {
+.question-content__body {
+  color: var(--muted-strong);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.question-content__body--panes {
+  height: min(60vh, 560px);
+  overflow: hidden;
+}
+
+/* Sized for the record: browser defaults would make a spec's h1 twice the text size. */
+.question-record__body :is(h1, h2, h3, h4) {
   margin: 0;
   color: var(--text-strong);
   font-weight: 620;
   line-height: 1.3;
 }
 
-.question-card__body :is(h1, h2):not(:first-child) {
+.question-record__body :is(h1, h2):not(:first-child) {
   margin-top: 6px;
 }
 
-.question-card__body h1 {
+.question-record__body h1 {
   font-size: 18px;
 }
 
-.question-card__body h2 {
+.question-record__body h2 {
   font-size: 16px;
 }
 
-.question-card__body h3 {
+.question-record__body h3 {
   font-size: 15px;
 }
 
-.question-card__body :is(h4, h5) {
+.question-record__body :is(h4, h5) {
   font-size: 1em;
-}
-
-.question-card__body--panes {
-  height: min(36vh, 480px);
-  overflow: hidden;
-  padding-right: 0;
 }
 
 .tab-outline {
@@ -3379,20 +3391,20 @@
   padding: 0 4px 0 14px;
 }
 
-.question-card__tab-row {
+.question-content__tab-row {
   display: flex;
   align-items: flex-end;
   gap: 8px;
   border-bottom: 1px solid var(--line);
 }
 
-.question-card__tab-row .question-card__tabs {
+.question-content__tab-row .question-content__tabs {
   flex: 1;
   min-width: 0;
   border-bottom: 0;
 }
 
-.question-card__source-toggle {
+.question-content__source-toggle {
   flex: none;
   margin-bottom: 3px;
   padding: 2px 8px;
@@ -3401,11 +3413,11 @@
   font-size: 12.5px;
 }
 
-.question-card__source-toggle:hover {
+.question-content__source-toggle:hover {
   background: var(--overlay-hover);
 }
 
-.question-card__source-toggle[aria-pressed="true"] {
+.question-content__source-toggle[aria-pressed="true"] {
   background: var(--overlay-active);
   color: var(--text-strong);
 }
@@ -3478,7 +3490,7 @@
   content: "\2022\00a0";
 }
 
-.question-card__tabs {
+.question-content__tabs {
   display: flex;
   gap: 2px;
   overflow-x: auto;
@@ -3486,7 +3498,7 @@
   border-bottom: 1px solid var(--line);
 }
 
-.question-card__tab {
+.question-content__tab {
   flex: none;
   margin-bottom: -1px;
   padding: 6px 10px;
@@ -3497,11 +3509,11 @@
   white-space: nowrap;
 }
 
-.question-card__tab:hover {
+.question-content__tab:hover {
   color: var(--muted-strong);
 }
 
-.question-card__tab--active {
+.question-content__tab--active {
   border-bottom-color: var(--text-strong);
   color: var(--text-strong);
 }

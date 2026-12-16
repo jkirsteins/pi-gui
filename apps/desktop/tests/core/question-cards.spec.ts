@@ -13,7 +13,7 @@ import {
   selectSession,
   writeProjectExtension,
 } from "../helpers/electron-app";
-import { answerCard } from "../helpers/question-cards";
+import { answerCard, askWithRecord } from "../helpers/question-cards";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
 
@@ -85,7 +85,7 @@ test("a question is a card above the composer and leaves the thread usable", asy
     await createNamedThread(window, "Asking thread");
     const sessionRef = await selectedSessionRef(window);
 
-    await ask(harness, sessionRef, {
+    await askWithRecord(harness, sessionRef, {
       kind: "confirm",
       requestId: "approve-design",
       title: "Approve design: Default to worktree",
@@ -95,8 +95,16 @@ test("a question is a card above the composer and leaves the thread usable", asy
 
     const card = window.locator("[data-question-card]");
     await expect(card).toContainText("Approve design: Default to worktree");
-    await expect(card.getByRole("heading", { name: "What changes" })).toBeVisible();
-    await expect(card.getByRole("listitem")).toContainText("Scenario: default is worktree");
+    await expect(card).not.toContainText("What changes");
+    await expect(card).not.toContainText("Scenario: default is worktree");
+    const record = window.getByTestId("question-record");
+    await expect(record).toHaveCount(1);
+    await expect(record.getByTestId("question-record-heading")).toHaveText(
+      "Approve design: Default to worktree",
+    );
+    const recordBody = record.getByTestId("question-record-body");
+    await expect(recordBody.getByRole("heading", { name: "What changes" })).toBeVisible();
+    await expect(recordBody.getByRole("listitem")).toContainText("Scenario: default is worktree");
     await expect(window.locator(".extension-dialog-backdrop")).toHaveCount(0);
     await expect(window.getByRole("dialog")).toHaveCount(0);
 
@@ -129,7 +137,7 @@ test("a confirmation with tabs opens on the first tab and switches between them"
     await createNamedThread(window, "Asking thread");
     const sessionRef = await selectedSessionRef(window);
 
-    await ask(harness, sessionRef, {
+    await askWithRecord(harness, sessionRef, {
       kind: "confirm",
       requestId: "approve-tabs",
       title: "Approve design: Tabs",
@@ -142,22 +150,25 @@ test("a confirmation with tabs opens on the first tab and switches between them"
     });
 
     const card = window.locator("[data-question-card]");
-    const tabs = card.getByRole("tab");
+    const record = window.getByTestId("question-record");
+    const tabs = record.getByRole("tab");
     await expect(tabs).toHaveText(["Proposal", "Specs (2 scenarios)", "Design"]);
-    await expect(card.getByRole("tab", { name: "Proposal" })).toHaveAttribute(
+    await expect(card.getByRole("tab")).toHaveCount(0);
+    await expect(record.getByRole("tab", { name: "Proposal" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    const panel = card.getByRole("tabpanel");
+    const panel = record.getByRole("tabpanel");
     await expect(panel).toContainText("Proposal text about worktrees");
     await expect(card).not.toContainText("The fallback summary");
+    await expect(record).not.toContainText("The fallback summary");
 
-    await card.getByRole("tab", { name: "Design" }).click();
+    await record.getByRole("tab", { name: "Design" }).click();
     await expect(panel).toContainText("Design text with decisions");
-    await expect(card).not.toContainText("Proposal text about worktrees");
+    await expect(record).not.toContainText("Proposal text about worktrees");
 
     await window.keyboard.press("ArrowLeft");
-    await expect(card.getByRole("tab", { name: "Specs (2 scenarios)" })).toHaveAttribute(
+    await expect(record.getByRole("tab", { name: "Specs (2 scenarios)" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -171,7 +182,7 @@ test("a confirmation with tabs opens on the first tab and switches between them"
   }
 });
 
-test("tab markdown is formatted, with headings sized for the card", async () => {
+test("tab markdown is formatted, with headings sized for the record", async () => {
   test.setTimeout(60_000);
   const harness = await launchDesktop(await makeUserDataDir(), {
     initialWorkspaces: [await makeWorkspace("question-cards-markdown")],
@@ -183,7 +194,7 @@ test("tab markdown is formatted, with headings sized for the card", async () => 
     await createNamedThread(window, "Asking thread");
     const sessionRef = await selectedSessionRef(window);
 
-    await ask(harness, sessionRef, {
+    await askWithRecord(harness, sessionRef, {
       kind: "confirm",
       requestId: "approve-markdown",
       title: "Approve design: Markdown",
@@ -204,7 +215,7 @@ test("tab markdown is formatted, with headings sized for the card", async () => 
       ],
     });
 
-    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    const panel = window.getByTestId("question-record").getByRole("tabpanel");
     for (const [level, name] of [
       [1, "design-gate"],
       [2, "ADDED Requirements"],
@@ -239,7 +250,7 @@ test("tab markdown is formatted, with headings sized for the card", async () => 
   }
 });
 
-test("a question's context under its first line renders as scrollable markdown", async () => {
+test("a question's context under its first line renders as markdown in its record", async () => {
   test.setTimeout(60_000);
   const harness = await launchDesktop(await makeUserDataDir(), {
     initialWorkspaces: [await makeWorkspace("question-cards-context")],
@@ -255,7 +266,7 @@ test("a question's context under its first line renders as scrollable markdown",
       (_, index) => `- Tradeoff ${index + 1}: costs time, saves rework.`,
     ).join("\n");
 
-    await ask(harness, sessionRef, {
+    await askWithRecord(harness, sessionRef, {
       kind: "select",
       requestId: "pick-task",
       title: `Which task should this thread pick up?\n\n## What I found\n\n| Task | What it is |\n| --- | --- |\n| TASK-88 | Warn about unpushed work |\n\n${tradeoffs}`,
@@ -266,13 +277,16 @@ test("a question's context under its first line renders as scrollable markdown",
     await expect(card.locator(".question-card__title")).toHaveText(
       "Which task should this thread pick up?",
     );
-    const body = card.getByTestId("question-card-body");
+    await expect(card).not.toContainText("What I found");
+    await expect(card).not.toContainText("Tradeoff 1:");
+    const record = window.getByTestId("question-record");
+    await expect(record.getByTestId("question-record-heading")).toHaveText(
+      "Which task should this thread pick up?",
+    );
+    const body = record.getByTestId("question-record-body");
     await expect(body.getByRole("heading", { name: "What I found" })).toBeVisible();
     await expect(body.getByRole("cell", { name: "Warn about unpushed work" })).toBeVisible();
     await expect(body.getByRole("listitem")).toHaveCount(40);
-    expect(await body.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
-      true,
-    );
     await expect(card.getByRole("checkbox", { name: "TASK-125", exact: true })).toBeVisible();
   } finally {
     await harness.close();
