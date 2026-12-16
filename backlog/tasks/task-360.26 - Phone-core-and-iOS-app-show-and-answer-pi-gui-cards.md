@@ -1,10 +1,10 @@
 ---
 id: TASK-360.26
 title: Phone core and iOS app show and answer pi-gui cards
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T13:34:40Z'
-updated_date: '2026-12-16T17:24:20Z'
+updated_date: '2026-12-16T21:18:32Z'
 labels:
   - remote
   - ios
@@ -88,3 +88,9 @@ Open risks:
 
 OpenSpec change: phone-core-ios-cards (Spec task).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #172: https://github.com/jkirsteins/pi-gui/pull/172
+<!-- SECTION:FINAL_SUMMARY:END -->
