@@ -1,11 +1,12 @@
 ---
 id: TASK-360.31
 title: >-
-  iOS app looks and works like the desktop app: navigation, transcript, cards,
-  composer and activity
+  iOS app foundation matches the desktop: theme, layout fixes, sidebar
+  navigation and Back
 status: To Do
 assignee: []
 created_date: '2026-12-16T23:30:18Z'
+updated_date: '2026-12-16T23:33:00Z'
 labels:
   - ios
   - remote
@@ -49,11 +50,15 @@ Related tasks: TASK-360.8, TASK-360.10, TASK-360.11, TASK-360.19, TASK-360.26, T
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 No screen of the app shows overlapping or clipped elements (for example the Back button and the navigation title), on the smallest and largest supported iPhone, in light and dark mode and at a large Dynamic Type size
-- [ ] #2 The thread list mirrors the desktop sidebar: the same project grouping and order, thread titles, status, stage badge, needs-you mark and running indicator
-- [ ] #3 The transcript and cards follow the desktop's look: message styling, markdown, folded tool calls, question records and the answer-only card above the composer
-- [ ] #4 The composer matches the desktop composer's look and behaviour where it fits the phone: multi-line text, Send, steer or queue while running, Stop, and disabled or stale states
-- [ ] #5 Activity is always visible: a running thread, a streaming reply, a sending command or answer, loading of older pages, and the connection state
-- [ ] #6 Tapping Back in a thread screen returns to the thread list, and the UI tests use it (folds in TASK-360.27)
-- [ ] #7 UI tests against the demo host cover every criterion above, and simulator screenshots of each main screen are shown next to the matching desktop screen for the user's approval
+- [ ] #1 A shared SwiftUI theme maps the desktop's colours, type scale, spacing and icons, and every screen uses it
+- [ ] #2 No screen of the app shows overlapping or clipped elements (for example the Back button and the navigation title), on the smallest and largest supported iPhone, in light and dark mode and at a large Dynamic Type size
+- [ ] #3 The thread list mirrors the desktop sidebar: the same project grouping and order, thread titles, status, stage badge, needs-you mark and running indicator
+- [ ] #4 Tapping Back in a thread screen returns to the thread list, and the UI tests use it (folds in TASK-360.27)
+- [ ] #5 UI tests against the demo host cover every criterion above, and simulator screenshots of the thread list, a thread screen and pairing are shown next to the matching desktop screens for the user's approval
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Split decided by the user on 2026-12-17, three parts: this task is the foundation: the shared theme, layout fixes on every screen, the thread list as the desktop sidebar, and the Back fix. Composer and activity indicators moved to TASK-360.32; transcript and cards moved to TASK-360.33. Both wait on this task and run in parallel after it. TASK-360.11 waits on both.
+<!-- SECTION:NOTES:END -->
