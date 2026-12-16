@@ -1,10 +1,10 @@
 ---
 id: TASK-360.9
 title: Answer every pi-gui card from the phone
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:36Z'
-updated_date: '2026-12-15T22:07:00Z'
+updated_date: '2026-12-16T13:09:51Z'
 labels:
   - remote
   - ios
@@ -36,3 +36,9 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #4 Threads with an open card carry the needs-you mark in the phone's thread list
 - [ ] #5 Desktop validation tests and phone UI tests (demo host and end-to-end) cover every criterion above
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: phone-cards
+<!-- SECTION:NOTES:END -->
