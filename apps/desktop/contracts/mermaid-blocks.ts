@@ -1,7 +1,7 @@
 import type { Code, Root, RootContent } from "mdast";
 import type { CompileContext, Extension } from "mdast-util-from-markdown";
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
+import remarkGfmImport from "remark-gfm";
+import remarkParseImport from "remark-parse";
 import { unified, type Processor } from "unified";
 
 /*
@@ -46,6 +46,11 @@ export function remarkMermaidFences(this: Processor): (tree: Root) => void {
     visit(tree);
   };
 }
+
+// The runtime bundle is CommonJS and require()s these ESM packages, so a default import can arrive as the module namespace.
+const defaultExport = <T>(imported: T): T => (imported as { default?: T }).default ?? imported;
+const remarkGfm = defaultExport(remarkGfmImport);
+const remarkParse = defaultExport(remarkParseImport);
 
 export interface MermaidBlock {
   readonly source: string;
