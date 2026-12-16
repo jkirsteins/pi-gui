@@ -129,6 +129,9 @@ export function harness(options: Options = {}) {
     registerTool: (tool: { name: string } & Tool) => tools.set(tool.name, tool),
     registerFlag: () => {},
     getFlag: (name: string) => flags[name],
+    setModel: async () => true,
+    getThinkingLevel: () => "medium",
+    setThinkingLevel: () => {},
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };

@@ -51,6 +51,7 @@ async function threadIn(cwd: string, sessionId: string) {
     appendEntry: () => {},
     registerTool: () => {},
     registerFlag: () => {},
+    getThinkingLevel: () => "medium",
     getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},

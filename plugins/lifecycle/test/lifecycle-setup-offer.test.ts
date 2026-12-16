@@ -116,6 +116,9 @@ async function startThread(cwd: string, options: { hasUI?: boolean; confirm?: bo
       handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
     registerFlag: () => {},
+    setModel: async () => true,
+    getThinkingLevel: () => "medium",
+    setThinkingLevel: () => {},
     getFlag: () => undefined,
     registerMcpServer: () => undefined,
     unregisterMcpServer: () => undefined,
@@ -135,6 +138,7 @@ async function startThread(cwd: string, options: { hasUI?: boolean; confirm?: bo
     },
     model: undefined,
     sessionManager: { getSessionId: () => sessionId, getEntries: () => [] },
+    modelRegistry: { find: (provider: string, id: string) => ({ provider, id }) },
     ui: {
       setStatus: (_key: string, value: string | undefined) => statuses.push(value),
       select: (question: string, labels: string[]) =>
