@@ -8,26 +8,27 @@ Defines how a question to the user is shown, kept, marked and answered, and how 
 
 ### Requirement: A question is a card, not a modal
 
-The system SHALL draw a confirmation or a choice requested for a thread as a card at the top of that thread's message box, inside the message box's border, without covering the thread or taking the keyboard, and SHALL keep drawing text prompts (input and editor) as modals.
+The system SHALL draw a confirmation or a choice requested for a thread as a card at the top of that thread's message box, inside the message box's border, without covering the thread or taking the keyboard, and SHALL keep drawing text prompts (input and editor) as modals. The card SHALL hold only its first line, the subtask label, the options, Dismiss or Cancel, the feedback, and "Show in transcript", which scrolls the transcript to the question's record. The record SHALL hold the rest.
 
 #### Scenario: Confirmation with a long message
 
-- **WHEN** a thread is asked to confirm something with a markdown message
-- **THEN** a card in the composer footer shows the title and the rendered message, no modal or backdrop is shown, and the message box still takes typing
+- **WHEN** a thread is asked to confirm "Approve design: Default to worktree" with a markdown message that has the heading "What changes" and the list item "Scenario: default is worktree"
+- **THEN** a card in the composer footer shows the title and none of the message's text, and the transcript has one question record with the title whose body shows the heading "What changes" and the list item rendered
+- **AND** no modal or backdrop is shown, and the message box still takes typing
 - **AND** after the user clears the message box, ticking "Confirm" and clicking the send button closes the card
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts`
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a question is a card above the composer and leaves the thread usable"`
 
 #### Scenario: Confirmation without a message
 
 - **WHEN** a thread is asked to confirm something with a title only, first idle and then running
 - **THEN** the card shows the title, and it shows the text "or type a reply below" neither while the thread is idle nor while it is running
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts`
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a confirmation without a message still draws, with no reply hint"`
 
 #### Scenario: Text prompt
 
 - **WHEN** a thread is asked for a line of text
 - **THEN** it is shown as a modal dialog and no question card is shown
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts`
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a text prompt is still a modal"`
 
 #### Scenario: Which prompts are questions
 
@@ -141,13 +142,15 @@ The system SHALL offer agents an `ask_user` tool that takes a question, a contex
 
 ### Requirement: Long questions and prompts keep their buttons on screen
 
-The system SHALL keep the answer controls of a question card (its options, and Dismiss or Cancel), the message box and its send button, and the buttons of a text prompt inside the window however long its message, title or list of options is, by scrolling the long part inside the card or dialog.
+The system SHALL keep the answer controls of a question card (its options, and Dismiss or Cancel), the message box and its send button, and the buttons of a text prompt inside the window however long the question's message, title, tabs or list of options are. A question card SHALL stay small because it holds none of the question's context, message or tabs, and SHALL scroll a long list of options inside the card. A text prompt SHALL scroll its long part inside the dialog.
 
 #### Scenario: Confirmation with a very long message
 
-- **WHEN** in a 1000x600 window a thread is asked to confirm something whose message is 150 lines long
-- **THEN** the "Confirm" option, Cancel, the message box and its send button are fully inside the window, the message scrolls inside the card to its last line, and ticking "Confirm" and clicking the send button answers the question
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/long-dialogs.spec.ts -g "a very long confirmation keeps its buttons and the message box on screen"`
+- **WHEN** in a 1000x600 window a thread is asked to confirm "Approve the long plan" with a message of 150 lines, "Line 1 of the plan" to "Line 150 of the plan"
+- **THEN** the "Confirm" option, Cancel, "Show in transcript", the message box and its send button are fully inside the window, and the card is at most 240 pixels tall and shows no line of the message
+- **AND** after the transcript is scrolled to its end with the mouse wheel, "Line 150 of the plan" in the question's record is in view and the send button is still fully inside the window
+- **AND** after a click on "Show in transcript", the record's heading "Approve the long plan" is in view, and ticking "Confirm" and clicking the send button answers the question
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/long-dialogs.spec.ts -g "a very long confirmation keeps its buttons and the message box on screen"`
 
 #### Scenario: Choice with many options
 
@@ -179,30 +182,31 @@ The system SHALL close a thread's open questions unanswered when the user archiv
 
 ### Requirement: A confirmation can show tabs
 
-The system SHALL draw a confirmation that comes with tabs as a card with a tab strip in place of its message, with the first tab selected, each tab's markdown shown only while its tab is selected, and the "Confirm" option and Cancel. Ticking "Confirm" and sending from the message box, or Cancel, SHALL answer the question from any tab.
+The system SHALL draw a confirmation that comes with tabs in the question's record in the transcript, with a tab strip in place of its message, the first tab selected, and each tab's markdown shown only while its tab is selected. The card SHALL show no tab strip, only the "Confirm" option and Cancel. Ticking "Confirm" and sending from the message box, or Cancel, SHALL answer the question whichever tab is selected.
 
 #### Scenario: Switching tabs
 
-- **WHEN** a thread is asked to confirm something with tabs "Proposal", "Specs (2 scenarios)" and "Design"
-- **THEN** the card shows the three tabs with "Proposal" selected and its text shown, the message is not shown, clicking "Design" shows the design text and hides the proposal text, pressing the left arrow key on the focused tab selects "Specs (2 scenarios)", and ticking "Confirm" and clicking the send button answers the question
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a confirmation with tabs opens on the first tab and switches between them"`
+- **WHEN** a thread is asked to confirm something with the message "The fallback summary" and the tabs "Proposal", "Specs (2 scenarios)" and "Design"
+- **THEN** the question's record in the transcript shows the three tabs with "Proposal" selected and its text shown, the card shows no tab, and neither the record nor the card shows "The fallback summary"
+- **AND** clicking "Design" in the record shows the design text and hides the proposal text, pressing the left arrow key on the focused tab selects "Specs (2 scenarios)", and ticking "Confirm" on the card and clicking the send button answers the question
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a confirmation with tabs opens on the first tab and switches between them"`
 
 #### Scenario: A very long tab keeps the buttons on screen
 
-- **WHEN** in a 1000x600 window with the spec layout "Folded scenarios", a thread is asked to confirm something with tabs "Proposal", "Specs (20 scenarios)" whose outline has 10 requirements with 2 scenarios each, and "Design" with 300 lines, and the user opens the Specs tab, clicks "Expand all", and later opens the Design tab
-- **THEN** after each of these steps the tab strip, the "Confirm" option, Cancel, the message box and its send button are fully inside the window and not covered by any other element, without scrolling the page
-- **AND** the scenario list scrolls inside the card to its last scenario, the Design tab scrolls inside the card to its last line, and ticking "Confirm" and clicking the send button answers the question
+- **WHEN** in a 1000x600 window with the spec layout "Folded scenarios", a thread is asked to confirm something with tabs "Proposal", "Specs (20 scenarios)" whose outline has 10 requirements with 2 scenarios each, and "Design" with 300 lines, and the user opens the Specs tab in the question's record, clicks "Expand all", and later opens the Design tab
+- **THEN** after each of these steps the card's "Confirm" option, Cancel, the message box and its send button are fully inside the window and not covered by any other element, without scrolling the page, and the card is at most 240 pixels tall and has no tab strip
+- **AND** after "Expand all" the transcript can be scrolled with the mouse wheel until "Scenario 10.2:" is in view, after the Design tab opens it can be scrolled until "Design line 300" is in view, and ticking "Confirm" and clicking the send button answers the question
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/long-dialogs.spec.ts -g "a design approval card keeps Confirm, Send, Cancel and the message box on screen"`
 
 ### Requirement: A question card shows formatted markdown
 
-The system SHALL render the markdown of a question card's message and tabs as formatted text, never showing markdown syntax as literal characters, and SHALL size its headings to fit the card: no smaller than the card's text and no larger than 18px.
+The system SHALL render the markdown of a question's message and tabs in its record as formatted text, never showing markdown syntax as literal characters, and SHALL size its headings to fit the record: no smaller than the record's text and no larger than 18px.
 
 #### Scenario: A spec in a tab
 
 - **WHEN** a confirmation's tab holds markdown with headings of levels 1 to 4, a bulleted list with bold words, and inline code
-- **THEN** the tab shows them as headings, a list, bold text and code, the visible text contains no "#", "**" or backtick characters, and every heading's font size is at least the card text's size and at most 18px
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "tab markdown is formatted, with headings sized for the card"`
+- **THEN** the tab in the question's record shows them as headings, a list, bold text and code, the visible text contains no "#", "**" or backtick characters, and every heading's font size is at least the record text's size and at most 18px
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "tab markdown is formatted, with headings sized for the record"`
 
 ### Requirement: An extension can attach tabs to a confirmation
 
@@ -222,13 +226,14 @@ The system SHALL pass the tabs an extension gives in the options of a confirmati
 
 ### Requirement: A question shows its context
 
-The system SHALL show the first line of a question's title as the card's heading and the rest of the title as rendered markdown under it, in a box that scrolls inside the card with no length limit. An OS notification for a question SHALL show only the first line.
+The system SHALL show the first line of a question's title as the heading of its card and of its record in the transcript. The system SHALL show the rest of the title as rendered markdown in the record, under the heading, with no length limit, and SHALL NOT show it on the card. An OS notification for a question SHALL show only the first line.
 
 #### Scenario: Choice with a long markdown context
 
 - **WHEN** a thread is asked to choose, with a title whose first line is the question and whose other lines are markdown with a heading, a table and 40 list items
-- **THEN** the card's heading is only the question, the heading, table and list items are rendered, the context scrolls inside the card, and the options are shown
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a question's context under its first line renders as scrollable markdown"`
+- **THEN** the card's heading is only the question, and the card shows the options and none of the context
+- **AND** the question's record in the transcript has the question as its heading, and shows the context's heading, table and 40 list items rendered
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a question's context under its first line renders as markdown in its record"`
 
 #### Scenario: Splitting a title
 
@@ -264,7 +269,7 @@ While the spec layout is "Folded scenarios", the system SHALL show an outlined t
 
 ### Requirement: An outlined tab can show two panes
 
-While the spec layout is "Two panes", the system SHALL show an outlined tab as a list box "Requirements" of all items, grouped by group title with badges and detail counts, beside the selected item's group title and text, its title, badge, text and details. The list's first entry SHALL be selected when the tab opens, even a group without items. A click, or the arrow keys, Home and End, SHALL select an entry. A card body below 640 pixels SHALL show the folded layout.
+While the spec layout is "Two panes", the system SHALL show an outlined tab as a list box "Requirements" of all items, grouped by group title with badges and detail counts, beside the selected item's group title and text, its title, badge, text and details. The list's first entry SHALL be selected when the tab opens, even a group without items. A click, or the arrow keys, Home and End, SHALL select an entry. A tab body below 640 pixels wide SHALL show the folded layout.
 
 #### Scenario: The list selects the requirement shown beside it
 
@@ -274,9 +279,9 @@ While the spec layout is "Two panes", the system SHALL show an outlined tab as a
 
 #### Scenario: A narrow card falls back to folded scenarios
 
-- **WHEN** the spec layout is "Two panes", the window is 640 pixels wide, and the user opens an outlined Specs tab
+- **WHEN** the spec layout is "Two panes", the window is 640 pixels wide, and the user opens an outlined Specs tab in a question's record
 - **THEN** no "Requirements" list box is shown, the fold buttons are shown, and no detail text is shown
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/approval-spec-layout.spec.ts -g "a narrow card shows folded scenarios even with two panes chosen"`
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/approval-spec-layout.spec.ts -g "a narrow transcript shows folded scenarios even with two panes chosen"`
 
 #### Scenario: A Changes tab opens on its reason and shows its rows
 
@@ -330,13 +335,13 @@ In both spec layouts, the system SHALL show the badge of an outline detail next 
 
 ### Requirement: A question is recorded in the thread
 
-The system SHALL write every confirmation and choice a thread asks into that thread's session, at the point where it was asked, with its title, its options or its message. It SHALL NOT keep a confirmation's tabs in the record. When the question closes, the system SHALL add how it ended to the same record. The record SHALL stay where it was asked, SHALL be the same after the session is reopened, and SHALL NOT be part of the model's context.
+The system SHALL write every confirmation and choice a thread asks into that thread's session, at the point where it was asked, with its title, its options or its message, and a confirmation's tabs. When the question closes, the system SHALL add how it ended to the same record. The record SHALL stay where it was asked, SHALL be the same after the session is reopened, and SHALL NOT be part of the model's context.
 
 #### Scenario: Recorded where it was asked and kept on reopen
 
 - **WHEN** after a first user message, an extension asks to choose with a title whose later lines are a context, the user picks the second option, the extension asks to confirm with a message and two tabs, the user confirms, and then a second user message is sent
-- **THEN** the transcript has one question record for each question, between the two user messages and in the order asked; the choice record holds the title, the options and the outcome (the second option); the confirmation record holds the title, the message and the outcome "Confirm", and no tabs; after the session is closed and opened again the transcript has the same items in the same order; and the model's context holds no text of either question
-- **Verified by:** `pnpm --filter @pi-gui/session-driver run build && pnpm --filter @pi-gui/pi-sdk-driver run build && node --test --test-name-pattern "a question is recorded where it was asked and kept on reopen" packages/pi-sdk-driver/test/question-records.test.mts`
+- **THEN** the transcript has one question record for each question, between the two user messages and in the order asked; the choice record holds the title, the options and the outcome (the second option); the confirmation record holds the title, the message, tabs equal to the two tabs asked, and the outcome "Confirm"; after the session is closed and opened again the transcript has the same items in the same order, tabs included; and the model's context holds no text of either question
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node --test --test-name-pattern "a question is recorded where it was asked and kept on reopen" packages/pi-sdk-driver/test/question-records.test.mts'`
 
 ### Requirement: Every question card is recorded and nothing else
 
@@ -366,13 +371,17 @@ The system SHALL give each closed question one outcome: the option the user pick
 
 ### Requirement: A record is drawn collapsed and read-only
 
-The system SHALL draw a closed question's record in the timeline where it was asked, collapsed to the question's first line and its outcome. Expanded, the record SHALL show the rest of the title and the message as formatted markdown, and every option with the chosen one marked. The record SHALL have no control that answers. While the question is still open, its record SHALL NOT be drawn.
+While a question is open, the system SHALL draw its record where it was asked, open: the first line, "Waiting for your answer", and the question's content (the rest of the title and the message as markdown, or the tabs). The open record SHALL have no toggle and no option list. Once the question closes, the record SHALL collapse to the first line and the outcome. Expanded, it SHALL show the content as asked and every option, with the chosen one marked. A record SHALL have no control that answers.
 
 #### Scenario: Collapsed, expanded and after relaunch
 
-- **WHEN** a thread asks to choose between "Red" and "Blue" with a markdown context and the user picks "Blue", then asks to confirm with a markdown message and two tabs and the user clicks Cancel, then asks the same choice again and the user clicks Dismiss, and then the app is relaunched
-- **THEN** no record is drawn while each card is open; after each answer the record's heading is exactly the question's first line and its outcome is exactly "Blue", then "Cancel", then "Not answered", with no body shown; expanding the first record shows the context's heading and bold text formatted and both options with only "Blue" marked as chosen; expanding the confirmation record shows its message's heading and list item formatted with no "##" or "**" left, no tabs, and "Confirm" and "Cancel" with only "Cancel" marked as chosen; no record has a button named after an option, "Confirm", "Cancel" or "Dismiss"; and after the relaunch the three records show again, collapsed, with the same outcomes
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-records.spec.ts -g "an answered question is kept in the thread, collapsed, and survives relaunch"`
+- **WHEN** a thread asks to choose between "Red" and "Blue" with a markdown context and the user picks "Blue", then asks to confirm with a markdown message and the two tabs "Proposal" and "Design" and the user clicks Cancel, then asks the same choice again and the user clicks Dismiss, and then the app is relaunched
+- **THEN** while each card is open, the newest record shows the question's first line, "Waiting for your answer", and the context, or for the confirmation the two tabs with "Proposal" selected and its text, and that record has no toggle and no option list
+- **AND** after each answer the record's heading is exactly the question's first line and its outcome is exactly "Blue", then "Cancel", then "Not answered", with no body shown
+- **AND** expanding the first record shows the context's heading and bold text formatted and both options with only "Blue" marked as chosen; expanding the confirmation record shows the tabs "Proposal" and "Design" with "Proposal" selected and its text, a click on "Design" shows the design text, and "Confirm" and "Cancel" are listed with only "Cancel" marked as chosen
+- **AND** no record has a button named after an option, "Confirm", "Cancel" or "Dismiss"
+- **AND** after the relaunch the three records show again, collapsed, with the same outcomes, and the expanded confirmation record shows both tabs
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-records.spec.ts -g "an answered question is kept in the thread, collapsed, and survives relaunch"`
 
 ### Requirement: Only a question cut off by its session closing stays marked open
 
@@ -494,7 +503,7 @@ The system SHALL pass to the question an optional `change` on an outline group, 
 
 ### Requirement: A text change shows as rendered rows with marked words
 
-In both spec layouts, the system SHALL show an entry with a `change` as its note and then rendered rows, one per line, in place of its `markdown`. Rows SHALL show no raw markdown markers and no diff prefix, and SHALL wrap inside the card. Removed words SHALL be struck through and added words underlined, both tinted. A wholly removed or added row SHALL be marked as a whole. A tab with a `change` SHALL have a toggle button "Source diff" that shows every entry's `markdown` instead.
+In both spec layouts, the system SHALL show an entry with a `change` as its note and then rendered rows, one per line, in place of its `markdown`. Rows SHALL show no raw markdown markers and no diff prefix, and SHALL wrap inside the question's record. Removed words SHALL be struck through and added words underlined, both tinted. A wholly removed or added row SHALL be marked as a whole. A tab with a `change` SHALL have a toggle button "Source diff" that shows every entry's `markdown` instead.
 
 #### Scenario: A changed step and an added step
 
@@ -513,7 +522,7 @@ In both spec layouts, the system SHALL show an entry with a `change` as its note
 
 #### Scenario: Long identifiers wrap inside the card
 
-- **WHEN** the window is 640 pixels wide and a confirmation is asked with a "Changes" tab whose changed detail adds the step "- **AND** the approval card lists \`apps/desktop/src/features/extensions/a-file-name-that-is-much-too-long-for-one-line-of-the-card.tsx\` for approval" and the step "- **AND** the key \`<key>\` is kept", where `<key>` is "LongIdentifier" written 16 times with nothing between, and the user opens the detail
+- **WHEN** the window is 640 pixels wide and a confirmation is asked, shown in its record in the transcript, with a "Changes" tab whose changed detail adds the step "- **AND** the approval card lists \`apps/desktop/src/features/extensions/a-file-name-that-is-much-too-long-for-one-line-of-the-card.tsx\` for approval" and the step "- **AND** the key \`<key>\` is kept", where `<key>` is "LongIdentifier" written 16 times with nothing between, and the user opens the detail
 - **THEN** the inline code of each of the two added rows covers more than one line
 - **AND** neither of the two rows nor the tab panel is wider inside than it is outside, so nothing scrolls sideways
 - **AND** each of the two words "approval" in the first added row lies on a single line
@@ -619,3 +628,14 @@ Sending a card from the message box SHALL deliver its attachments and annotation
 - **AND** for the idle thread main first answers with the value "A" and the note "why", then sends one literal user message with empty text and that file
 - **AND** in both cases the message box's attachments are empty afterwards; and when the queue write is refused for the running thread, the card is not answered and the file stays in the message box
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-submit-recovery.spec.ts -g "a card that takes a note gets the text, and its files go as the user's message"`
+
+### Requirement: A question can be recorded in another thread
+
+The driver SHALL let pi-gui write a question's record into a thread that did not ask it: first the question with an optional subtask ID and title, then its outcome. The record SHALL be projected and kept on reopen like any other record, with its subtask. Writing it SHALL NOT mark the question open for that thread in the catalog, so the thread is never told to ask it again after a restart.
+
+#### Scenario: A record written for another thread
+
+- **WHEN** after a first user message in a thread, pi-gui writes into it a record for request "q1" with the confirmation "Approve design: A", the message "Design A is ready.", two tabs and the subtask "TASK-1.2" "Second", then the outcome "Confirm" for "q1", and then the session is closed and opened again
+- **THEN** while the session is open and after it is opened again, the transcript holds exactly one question record, for "q1", with the title, the message, tabs equal to the two tabs, the subtask "TASK-1.2" "Second" and the outcome "Confirm"
+- **AND** the catalog never marks "q1" open for the thread, and the model's context holds no text of the question
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node --test --test-name-pattern "a question recorded for another thread is kept on reopen and marks nothing open" packages/pi-sdk-driver/test/question-records.test.mts'`

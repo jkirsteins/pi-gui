@@ -8,7 +8,9 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  waitForTimelineLayout,
 } from "../helpers/electron-app";
+import { askWithRecord } from "../helpers/question-cards";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
 
@@ -22,12 +24,7 @@ async function ask(
   sessionRef: SessionRef,
   request: Extract<SessionDriverEvent, { type: "hostUiRequest" }>["request"],
 ): Promise<void> {
-  await emitTestSessionEvent(harness, {
-    type: "hostUiRequest",
-    sessionRef,
-    timestamp: new Date().toISOString(),
-    request,
-  });
+  await askWithRecord(harness, sessionRef, request);
 }
 
 const outline = {
@@ -90,7 +87,9 @@ async function askOutlined(harness: Harness, window: Page): Promise<void> {
       { label: "Specs (3 scenarios)", markdown: "Specs markdown", outline },
     ],
   });
-  const card = window.locator("[data-question-card]");
+  const card = window.getByTestId("question-record");
+  await expect(card).toBeVisible();
+  await waitForTimelineLayout(window);
   await card.getByRole("tab", { name: "Specs (3 scenarios)" }).click();
 }
 
@@ -116,7 +115,7 @@ test("an outlined tab folds its scenarios and opens them in place", async () => 
   const { harness, window } = await launchWithThread();
   try {
     await askOutlined(harness, window);
-    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    const panel = window.getByTestId("question-record").getByRole("tabpanel");
 
     for (const title of ["greeting", "farewell"]) {
       await expect(panel.getByRole("heading", { level: 3, name: title })).toBeVisible();
@@ -160,7 +159,7 @@ test("two panes list the requirements and show the selected one beside the list"
       BrowserWindow.getAllWindows()[0]?.setSize(1480, 980),
     );
     await askOutlined(harness, window);
-    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    const panel = window.getByTestId("question-record").getByRole("tabpanel");
     const list = panel.getByRole("listbox", { name: "Requirements" });
     await expect(list).toBeVisible();
     const options = list.getByRole("option");
@@ -245,7 +244,9 @@ test("two panes show a capability without requirements and start each selection 
         },
       ],
     });
-    const card = window.locator("[data-question-card]");
+    const card = window.getByTestId("question-record");
+    await expect(card).toBeVisible();
+    await waitForTimelineLayout(window);
     await card.getByRole("tab", { name: "Specs" }).click();
     const panel = card.getByRole("tabpanel");
     const list = panel.getByRole("listbox", { name: "Requirements" });
@@ -273,19 +274,19 @@ test("two panes show a capability without requirements and start each selection 
   }
 });
 
-test("a narrow card shows folded scenarios even with two panes chosen", async () => {
+test("a narrow transcript shows folded scenarios even with two panes chosen", async () => {
   test.setTimeout(60_000);
   const { harness, window } = await launchWithThread("outline");
   try {
     await harness.electronApp.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0]?.setSize(640, 800),
     );
-    // In a window this narrow the sidebar is a drawer over the card; close it.
+    // In a window this narrow the sidebar is a drawer over the transcript; close it.
     if (await window.locator(".sidebar").count())
       await window.getByTestId("sidebar-toggle").click();
     await expect(window.locator(".sidebar")).toHaveCount(0);
     await askOutlined(harness, window);
-    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    const panel = window.getByTestId("question-record").getByRole("tabpanel");
     await expect(panel.getByRole("button", { name: "2 scenarios", exact: true })).toBeVisible();
     await expect(panel.getByRole("button", { name: "1 scenario", exact: true })).toBeVisible();
     await expect(panel.getByRole("listbox", { name: "Requirements" })).toHaveCount(0);
@@ -326,7 +327,7 @@ test("the spec layout setting defaults to folded, switches to two panes and surv
     await expect(pressed(surface, "Two panes")).toHaveAttribute("aria-pressed", "false");
     await backToThread(window);
     await askOutlined(firstRun, window);
-    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    const panel = window.getByTestId("question-record").getByRole("tabpanel");
     await expect(panel.getByRole("button", { name: "2 scenarios" })).toBeVisible();
     await expect(panel.getByRole("listbox", { name: "Requirements" })).toHaveCount(0);
 
@@ -334,9 +335,9 @@ test("the spec layout setting defaults to folded, switches to two panes and surv
     await pressed(again, "Two panes").click();
     await expect(pressed(again, "Two panes")).toHaveAttribute("aria-pressed", "true");
     await backToThread(window);
-    await window.locator("[data-question-card]").getByRole("tab", { name: "Proposal" }).click();
+    await window.getByTestId("question-record").getByRole("tab", { name: "Proposal" }).click();
     await window
-      .locator("[data-question-card]")
+      .getByTestId("question-record")
       .getByRole("tab", { name: /^Specs/ })
       .click();
     await expect(panel.getByRole("listbox", { name: "Requirements" })).toBeVisible();
@@ -352,7 +353,7 @@ test("the spec layout setting defaults to folded, switches to two panes and surv
     await backToThread(window);
     await createNamedThread(window, "Asking again");
     await askOutlined(secondRun, window);
-    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    const panel = window.getByTestId("question-record").getByRole("tabpanel");
     await expect(panel.getByRole("listbox", { name: "Requirements" })).toBeVisible();
   } finally {
     await secondRun.close();
@@ -422,7 +423,7 @@ test("toned badges get their own colors in both layouts", async () => {
         },
       ],
     });
-    const panel = window.locator("[data-question-card]").getByRole("tabpanel");
+    const panel = window.getByTestId("question-record").getByRole("tabpanel");
     const colorOf = (badge: Locator) => badge.evaluate((el) => getComputedStyle(el).color);
     const badgesIn = async (scope: Locator) => {
       const colors: string[] = [];
@@ -451,6 +452,7 @@ test("toned badges get their own colors in both layouts", async () => {
       await window.getByTestId("sidebar-toggle").click();
     await expect(window.locator(".sidebar")).toHaveCount(0);
     await expect(list).toBeHidden();
+    await waitForTimelineLayout(window);
     await panel.getByRole("button", { name: "Expand all" }).click();
     const foldedColors = await badgesIn(panel.getByRole("heading", { level: 4 }));
     const foldedDetail = panel
@@ -500,7 +502,7 @@ test("two panes open a Changes tab on its reason and show its rows", async () =>
         },
       ],
     });
-    const card = window.locator("[data-question-card]");
+    const card = window.getByTestId("question-record");
     const list = card.getByRole("listbox", { name: "Requirements" });
     const options = list.getByRole("option");
     await expect(options.nth(0)).toContainText("Why it changes");

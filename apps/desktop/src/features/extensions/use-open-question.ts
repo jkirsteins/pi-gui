@@ -14,6 +14,7 @@ export interface OpenQuestion {
 export function useOpenQuestion(
   cards: readonly ThreadCard[],
   onRespond: (card: ThreadCard, response: HostUiResponse) => void,
+  onShow: (card: ThreadCard) => void,
 ) {
   const [tick, setTick] = useState<{ readonly key: string; readonly option: string } | undefined>();
   const card = cards.find((entry) => isQuestionDialog(entry.dialog));
@@ -27,6 +28,6 @@ export function useOpenQuestion(
   const questionAnswer = openQuestion
     ? { ticked: openQuestion.ticked !== undefined, actionKey: openQuestion.key }
     : undefined;
-  const extensionDialogs = { cards, onRespond, ticked: openQuestion?.ticked, onTick };
+  const extensionDialogs = { cards, onRespond, onShow, ticked: openQuestion?.ticked, onTick };
   return { openQuestion, extensionDialogs, questionAnswer };
 }

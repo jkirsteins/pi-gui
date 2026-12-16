@@ -191,7 +191,8 @@ test("a message from another thread starts its own Worked for turn", () => {
   ]);
 });
 
-test("a question record is not drawn while its card is still open", () => {
+test("an open question's record is drawn without its outcome, and a record with no outcome that is not open is left out", () => {
+  const question = { kind: "select" as const, title: "Q", options: ["A"] };
   const transcript: TranscriptMessage[] = [
     message("u1", "user", 0),
     message("a1", "assistant", 2),
@@ -200,13 +201,31 @@ test("a question record is not drawn while its card is still open", () => {
       id: "question:r1",
       requestId: "r1",
       createdAt: at(3),
-      question: { kind: "select", title: "Q", options: ["A"] },
+      question,
+      outcome: { type: "closed" },
+    },
+    { kind: "question", id: "question:r2", requestId: "r2", createdAt: at(4), question },
+    {
+      kind: "question",
+      id: "question:r3",
+      requestId: "r3",
+      createdAt: at(5),
+      question,
       outcome: { type: "picked", option: "A" },
     },
   ];
-  const kinds = (items: readonly { kind: string }[]) => items.map((item) => item.kind);
-  expect(
-    kinds(buildDisplayTimelineItems(transcript, { openQuestionIds: new Set(["r1"]) })),
-  ).not.toContain("question");
-  expect(kinds(buildDisplayTimelineItems(transcript))).toContain("question");
+  const questions = (open?: string[]) =>
+    buildDisplayTimelineItems(transcript, {
+      openQuestionIds: open ? new Set(open) : undefined,
+    }).flatMap((item) => (item.kind === "question" ? [item] : []));
+  const none = questions();
+  expect(none.map((item) => item.requestId)).toEqual(["r1", "r3"]);
+  expect(none.every((item) => item.outcome)).toBe(true);
+  const open = questions(["r1", "r2"]);
+  expect(open.map((item) => item.requestId)).toEqual(["r1", "r2", "r3"]);
+  expect(open.map((item) => item.outcome)).toEqual([
+    undefined,
+    undefined,
+    { type: "picked", option: "A" },
+  ]);
 });
