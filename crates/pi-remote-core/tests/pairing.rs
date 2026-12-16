@@ -295,3 +295,28 @@ fn the_device_name_reaches_the_desktop_at_pairing() {
     assert_eq!(third.connect_and_handshake(&mut desktop), Ok(false));
     assert_eq!(desktop.name, None);
 }
+
+#[test]
+fn empty_random_results_fail_closed() {
+    // pairing: the shell could not make random bytes
+    let mut desktop = FakeDesktop::new();
+    let mut shell = Shell::new();
+    shell.send(Event::Start);
+    shell.empty_random = true;
+    let code = desktop.pairing_code(5, 61_000);
+    shell.send(Event::Pair { code, name: None });
+    assert_eq!(shell.state(), ConnectionView::Unpaired);
+    assert!(shell.log.connects.is_empty(), "no socket was requested");
+
+    // reconnecting: no handshake frame without a seed
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.empty_random = true;
+    let frames = shell.log.binaries.len();
+    let closes = shell.log.closes.len();
+    shell.presence(false);
+    shell.presence(true);
+    assert_eq!(shell.log.binaries.len(), frames, "no frame was sent");
+    assert_eq!(shell.log.closes.len(), closes + 1, "the socket was closed");
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 1 });
+}

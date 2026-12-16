@@ -47,7 +47,10 @@ final class CoreShell: ObservableObject {
             }
         case .random(let operation):
             var bytes = [UInt8](repeating: 0, count: Int(operation.len))
-            _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+            guard SecureRandom.fill(&bytes) == errSecSuccess else {
+                resolve(id, [UInt8](repeating: 0, count: 8))
+                return
+            }
             var length = UInt64(bytes.count).littleEndian
             let prefix = withUnsafeBytes(of: &length) { [UInt8]($0) }
             resolve(id, prefix + bytes)
