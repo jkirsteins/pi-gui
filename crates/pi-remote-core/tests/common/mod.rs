@@ -376,6 +376,7 @@ pub fn entry(index: u32, kind: EntryKind, text: &str, streaming: bool) -> Transc
         kind,
         text: text.into(),
         streaming,
+        question: None,
     }
 }
 
@@ -398,6 +399,7 @@ pub fn snapshot(
         projects,
         threads,
         transcript,
+        cards: Vec::new(),
     })
 }
 
@@ -410,6 +412,7 @@ pub fn change(seq: u32, base: u32) -> StateChange {
         removed_threads: vec![],
         thread_order: None,
         transcript: None,
+        cards: None,
     }
 }
 

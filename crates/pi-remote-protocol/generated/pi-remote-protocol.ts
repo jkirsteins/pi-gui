@@ -1,3 +1,27 @@
+/** How a card is closed without picking an option. */
+export enum CardClose {
+	/** Dismiss a choice. */
+	Dismiss = "dismiss",
+	/** Cancel a confirmation. */
+	Cancel = "cancel",
+}
+
+/** An open card the user can answer: only what is needed to answer it. */
+export interface Card {
+	/** The request id of the question. */
+	id: string;
+	/** The id of the thread that owns the card; answers go to it. */
+	thread: string;
+	/** The subtask the card belongs to, in a workflow thread. */
+	subtask?: string;
+	/** The heading of the question. */
+	heading: string;
+	/** The options, in order; a confirmation has one, "Confirm". */
+	options: string[];
+	/** How the card closes without an option. */
+	close: CardClose;
+}
+
 /** An inclusive range of protocol versions a peer supports. */
 export interface VersionRange {
 	/** The lowest protocol version. */
@@ -22,6 +46,34 @@ export interface Project {
 	id: string;
 	/** The project name. */
 	name: string;
+}
+
+/** What a question record holds besides its heading, which is the entry text. */
+export interface QuestionEntry {
+	/** The request id of the question; it is the id of its card while open. */
+	id: string;
+	/** The subtask the question belongs to, in a workflow thread. */
+	subtask?: string;
+	/** How the question closed; none while it is open. */
+	outcome?: string;
+	/** The labels of the sections of the record; an empty label is the unnamed section. */
+	sections?: string[];
+}
+
+/** A page of one section of a question record. */
+export interface SectionPage {
+	/** The thread of the record. */
+	thread: string;
+	/** The request id of the record. */
+	question: string;
+	/** The index of the section in the entry's `sections`. */
+	section: number;
+	/** The UTF-8 byte offset the text starts at. */
+	offset: number;
+	/** The UTF-8 byte length of the whole section. */
+	total: number;
+	/** The text of the page, whole characters. */
+	text: string;
 }
 
 /** The run state of a thread. */
@@ -60,6 +112,8 @@ export enum EntryKind {
 	Assistant = "assistant",
 	/** An entry of a tool call. */
 	Tool = "tool",
+	/** A question record: a card the user was asked, open or closed. */
+	Question = "question",
 }
 
 /** One numbered entry of a thread transcript. */
@@ -72,6 +126,8 @@ export interface TranscriptEntry {
 	text: string;
 	/** Whether the entry is still being written. */
 	streaming: boolean;
+	/** The question record, for an entry of kind `question`. */
+	question?: QuestionEntry;
 }
 
 /** A run of transcript entries; `entries[i].index == start + i`. */
@@ -100,6 +156,8 @@ export interface StateChange {
 	thread_order?: string[];
 	/** A new transcript page, when one is needed. */
 	transcript?: TranscriptPage;
+	/** The new card list of the subscribed thread, when it changed; empty once the card closed. */
+	cards?: Card[];
 }
 
 /** The full projection, sent for every `subscribe`. */
@@ -112,6 +170,8 @@ export interface StateSnapshot {
 	threads: ThreadSummary[];
 	/** The transcript page of the subscribed thread, when there is one. */
 	transcript?: TranscriptPage;
+	/** The open card of the subscribed thread, if any. */
+	cards?: Card[];
 }
 
 /** The payload of the desktop's handshake reply. */
@@ -154,6 +214,19 @@ export type Message =
 }}
 	/** A page of a transcript. */
 	| { type: "transcript_page", content: TranscriptPage }
+	/** Asks for a page of one section of a question record. */
+	| { type: "section_request", content: {
+	/** The thread of the record. */
+	thread: string;
+	/** The request id of the record. */
+	question: string;
+	/** The index of the section. */
+	section: number;
+	/** The UTF-8 byte offset to start at. */
+	offset: number;
+}}
+	/** A page of a section of a question record. */
+	| { type: "section_page", content: SectionPage }
 	/** A command the phone sends for a thread. */
 	| { type: "command", content: {
 	/** The id that ties the result to the command. */
@@ -196,5 +269,19 @@ export type ThreadAction =
 	text: string;
 }}
 	/** Stop the running thread. */
-	| { type: "stop", content?: undefined };
+	| { type: "stop", content?: undefined }
+	/** Answer an open card with an option, a text, or both. */
+	| { type: "answer", content: {
+	/** The request id of the card. */
+	card: string;
+	/** The index of the chosen option. */
+	option?: number;
+	/** Text typed with the answer. */
+	text?: string;
+}}
+	/** Dismiss a choice or cancel a confirmation. */
+	| { type: "dismiss", content: {
+	/** The request id of the card. */
+	card: string;
+}};
 
