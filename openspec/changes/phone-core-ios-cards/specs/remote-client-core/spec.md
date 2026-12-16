@@ -42,7 +42,7 @@ With a card shown, Send SHALL send an `answer` to the card's own thread with the
 - **AND** a tick, a Send and a Dismiss while it is pending send nothing
 - **WHEN** the result is ok and a change brings card `K2`
 - **THEN** `K2` is not pending and has no tick
-- **WHEN** the user sends "   " and then "Use the cache"
+- **WHEN** the user sends " " and then "Use the cache"
 - **THEN** the first sends nothing, and the second sends `answer` (card `K2`, no option, text "Use the cache")
 - **WHEN** card `K3` comes, the user ticks option 0 and sends an empty text
 - **THEN** the core sends `answer` (card `K3`, option 0, no text)

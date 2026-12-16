@@ -162,10 +162,10 @@ They leave out (accepted risks):
 
 Estimate: about 900 lines of product code and 1000 lines of tests.
 
-| Part | Product | Tests |
-| --- | --- | --- |
-| Core: mirror, view, events, answers, section requests | 350 | 450 (`tests/cards.rs`) |
-| Core: demo card | 150 | 120 (`tests/demo.rs`) |
-| iOS: QuestionView, CardBar, ThreadScreen, BlocksView | 330 | 120 (`DemoTests`) |
-| Desktop test hooks and helpers | 50 | 0 |
-| End to end: Playwright test and XCUITest | 0 | 300 |
+| Part                                                  | Product | Tests                  |
+| ----------------------------------------------------- | ------- | ---------------------- |
+| Core: mirror, view, events, answers, section requests | 350     | 450 (`tests/cards.rs`) |
+| Core: demo card                                       | 150     | 120 (`tests/demo.rs`)  |
+| iOS: QuestionView, CardBar, ThreadScreen, BlocksView  | 330     | 120 (`DemoTests`)      |
+| Desktop test hooks and helpers                        | 50      | 0                      |
+| End to end: Playwright test and XCUITest              | 0       | 300                    |
