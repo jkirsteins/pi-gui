@@ -80,7 +80,11 @@ function setup(opts: Opts = {}) {
     cwd: opts.where === "primary" ? main : wt,
     hasUI: false,
     model: { provider: "p", id: "m" },
-    sessionManager: { getEntries: () => entries, getSessionId: () => "s" },
+    sessionManager: {
+      getEntries: () => entries,
+      getSessionId: () => "s",
+      buildSessionProjection: () => ({ messages: [] }),
+    },
     modelRegistry: {
       find: (provider: string, id: string) =>
         (opts.unknown ?? []).includes(`${provider}/${id}`) ? undefined : { provider, id },
