@@ -25,3 +25,93 @@
 ## 4. Finish
 
 - [x] 4.1 Run the repository's baseline checks from `docs/ci-baseline.md` that cover `plugins/lifecycle`. Review the diff for leftover code (the old Task state `sections.push` must be gone). Commit and push.
+
+## Review fix round 1
+
+Commit the edited `specs/task-state/spec.md` and `design.md` of this change together with the fixes. Run every changed `Verified by` command, then `pnpm --dir plugins/lifecycle test`. Commit and push.
+
+- [ ] R1.1 (Rule 1, demonstrated regression) An overflow retry loses the Task state. Cause: after a context overflow, pi compacts and retries the run with `agent.continue()`, without firing `before_agent_start`. When the run's state was unchanged, the plugin sent no message, and the compaction can drop the older one.
+  - In `plugins/lifecycle/extensions/lifecycle.ts`, add a closure function `currentTaskStateBlock(p: Place): string`. It does `const state = stateOf(p); const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined); return taskStateBlock(p, state, task);`. In `before_agent_start`, replace the two lines that compute `task` and `block` with `const block = currentTaskStateBlock(place);`. Keep `task` only if other code in the handler still reads it.
+  - Add a handler right before `pi.on("before_agent_start", ...)`:
+    ```ts
+    // An overflow retry continues the run without before_agent_start, and the compaction may have dropped the Task state.
+    pi.on("session_compact", async (event, ctx) => {
+      if (!event.willRetry || !place?.active) return;
+      const block = currentTaskStateBlock(place);
+      if (lastTaskState(ctx) !== block)
+        pi.sendMessage(
+          { customType: TASK_STATE_TYPE, content: block, display: false },
+          { deliverAs: "steer" },
+        );
+    });
+    ```
+    `steer` is required: the run is still active, so pi queues the message and `agent.continue()` puts it in the retried request. Do nothing when `willRetry` is false: a steer then would make pi start an extra model turn, and the next run's `before_agent_start` sends the Task state anyway. A designer spike with exactly this handler on a copy of the plugin made the reviewer's repro (`/tmp/task-state-review.oalyV9/repro-overflow.sh`) exit 0. The unfixed plugin exits 1. The session stored the message right after the compaction entry, before the retried answer.
+  - Write the fixture `plugins/lifecycle/test/fixtures/overflow-provider.mjs`, a pi extension that registers a local provider. It appends one JSON line per event to the file in `process.env.LIFECYCLE_TEST_TRACE`:
+    ```js
+    import { appendFileSync } from "node:fs";
+    import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+    export default (pi) => {
+      const log = (row) =>
+        appendFileSync(process.env.LIFECYCLE_TEST_TRACE, JSON.stringify(row) + "\n");
+      let requests = 0;
+      pi.on("session_before_compact", (event) => log({ event: "compact", retry: event.willRetry }));
+      const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+      pi.registerProvider("test-local", {
+        api: "test-local",
+        baseUrl: "http://127.0.0.1:9",
+        apiKey: "not-a-key",
+        models: [
+          {
+            id: "local",
+            name: "Local",
+            reasoning: false,
+            input: ["text"],
+            cost,
+            contextWindow: 128000,
+            maxTokens: 4000,
+          },
+        ],
+        streamSimple(model, context, options) {
+          const summary = options.cacheRetention === "none";
+          const overflow =
+            !summary && process.env.LIFECYCLE_TEST_OVERFLOW === "1" && requests++ === 0;
+          if (!summary)
+            log({
+              event: "request",
+              overflow,
+              taskState: JSON.stringify(context.messages).includes(
+                "# Task state\\n- Stage: discuss",
+              ),
+            });
+          const stream = createAssistantMessageEventStream();
+          const answer = {
+            role: "assistant",
+            content: overflow
+              ? []
+              : [{ type: "text", text: summary ? "The first exchange is complete." : "OK" }],
+            api: model.api,
+            provider: model.provider,
+            model: model.id,
+            usage: { ...cost, input: 1, output: 1, totalTokens: 2, cost: { ...cost, total: 0 } },
+            timestamp: Date.now(),
+            ...(overflow
+              ? { stopReason: "error", errorMessage: "maximum context length exceeded" }
+              : { stopReason: "stop" }),
+          };
+          stream.push(
+            overflow
+              ? { type: "error", reason: "error", error: answer }
+              : { type: "done", reason: "stop", message: answer },
+          );
+          return stream;
+        },
+      });
+    };
+    ```
+  - Write `plugins/lifecycle/test/lifecycle-task-state-overflow.test.ts` with one test, `an overflow retry gets the current Task state again`. Repository root: `fileURLToPath(new URL("../../../", import.meta.url))`. In a `mkdtemp` folder: create `main/` with `git init -b main`, `openspec/config.yaml` (`schema: spec-driven\n`), `openspec/lifecycle.json` (`{"base":"main"}\n`), and commit. Add a worktree `wt/` on branch `pi/overflow`. Write `wt/.pi-gui/bundled-plugins/lifecycle/state.json` as `{"stage":"discuss","taskName":"Retry check"}`. Write `agent/settings.json` as `{"compaction":{"enabled":true,"reserveTokens":1000},"retry":{"enabled":false}}`. Run `<root>/node_modules/.bin/pi` twice with `spawnSync`, `cwd` `wt/`, env `{ ...process.env, PI_CODING_AGENT_DIR: <tmp>/agent, LIFECYCLE_TEST_TRACE: <tmp>/trace.jsonl }`, and arguments `-p -ne --no-skills --no-context-files --no-mcp --no-tools -e <root>/plugins/lifecycle/test/fixtures/overflow-provider.mjs -e <root>/plugins/lifecycle/extensions/lifecycle.ts --model test-local/local --session-dir <tmp>/sessions --session-id overflow <prompt>`. Run 1 prompt: `First exchange.` Run 2 adds `LIFECYCLE_TEST_OVERFLOW: "1"` to env, and its prompt is `"Next prompt: " + "ordinary text for compaction keep window. ".repeat(3300)`. Assert that both runs exit 0. Assert that the trace has exactly 3 `request` rows, that the second has `overflow: true`, that there is a `compact` row with `retry: true`, and that the third request has `taskState: true`. Remove the temporary folder at the end. Before the handler is added, the test fails on the last assertion: the reviewer's repro showed the retried request without Task state.
+
+- [ ] R1.2 (Rule 3, review-bar gap) The unit tests pass when `lastTaskState` reads the oldest Task state message instead of the newest. In `plugins/lifecycle/test/lifecycle-task-state-message.test.ts`, test `Task state is sent again only when the conversation does not hold the current one`, change the start to match the reworded scenario. Run at stage discuss and assert `taskStates.length === 1`. Then `writeState(h.root, { ...readState(h.root)!, stage: "design" })`, run, and assert length 2. Run again with no change and assert length 2. Keep `const first = h.taskState()` as the design message, then keep the existing restart (still 2) and compaction steps (now 3, equal to `first`). The reviewer's mutation (scan from oldest to newest) sends a message on the third run, so the test fails on it: `node /tmp/task-state-review.oalyV9/mutation/oldest-probe.mjs` exits 1 on that mutation. No product code changes.
+
+- [ ] R1.3 (Rule 3, review-bar gap) The live checker can pass when the first turn after the stage change never saw the new state. In `plugins/lifecycle/test/live/task-state-cache.live.mjs`, after `const after = entries.slice(lastUser);`: collect `const turns = after.filter((e) => e.type === "message" && e.message.role === "assistant");`, then `fail(...)` unless `turns.length === 1`. Let `turnIndex = after.indexOf(turns[0])`. Fail unless a `custom_message` with `customType` `lifecycle-task-state` whose text includes `- Stage: design` sits at an index below `turnIndex`. Grade `turns[0].message` for the error, the "design" text and the cache ratio, as the script does now with the last one. Prove it: `cd /tmp/task-state-review.oalyV9/replay && node <worktree>/plugins/lifecycle/test/live/task-state-cache.live.mjs` (with the replay setup the reviewer used) must now exit non-zero. Then run the real `node plugins/lifecycle/test/live/task-state-cache.live.mjs` once, and it must still pass.
+
+Refuted findings: none.

@@ -158,3 +158,9 @@ Left out, accepted as risk:
 - Other Claude models (Opus, Sonnet) and OpenAI models are not run live. The cache rule is the same byte-prefix rule.
 - The 1h versus 5m TTL is not checked.
 - The live check depends on a signed-in Claude Code on the machine. Without one it fails; it does not skip.
+
+## Review fix round 1
+
+- Decision 7. pi retries a run after an overflow compaction with `agent.continue()`, without `before_agent_start`. So the plugin also handles `session_compact`. When `willRetry` is true and the conversation's newest Task state is not the current one, it sends the Task state with `deliverAs: "steer"`, and pi puts it in the retried request. When `willRetry` is false it does nothing, because a steer would start an extra model turn. The next run's `before_agent_start` covers that case. A spike on a copy of the plugin made the reviewer's overflow repro pass (exit 0, and exit 1 without the handler).
+- The review bar now also covers pi's real overflow compaction and retry. A test runs the `pi` CLI with a local fake provider, with no network and no tokens. Threshold and manual compaction are still covered only through the next run's `before_agent_start`.
+- The live check now grades the first and only assistant turn after the second user message. It requires the new Task state message to come before that turn.

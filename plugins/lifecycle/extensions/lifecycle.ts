@@ -786,6 +786,12 @@ function lifecycle(
     ].join("\n");
   }
 
+  function currentTaskStateBlock(p: Place): string {
+    const state = stateOf(p);
+    const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined);
+    return taskStateBlock(p, state, task);
+  }
+
   function lastTaskState(ctx: ExtensionContext): string | undefined {
     const messages = ctx.sessionManager.buildSessionProjection().messages as {
       role?: string;
@@ -802,6 +808,17 @@ function lifecycle(
     }
     return undefined;
   }
+
+  // An overflow retry continues the run without before_agent_start, and the compaction may have dropped the Task state.
+  pi.on("session_compact", async (event, ctx) => {
+    if (!event.willRetry || !place?.active) return;
+    const block = currentTaskStateBlock(place);
+    if (lastTaskState(ctx) !== block)
+      pi.sendMessage(
+        { customType: TASK_STATE_TYPE, content: block, display: false },
+        { deliverAs: "steer" },
+      );
+  });
 
   pi.on("before_agent_start", async (event, ctx) => {
     place ??= await locate(ctx);
@@ -871,8 +888,7 @@ function lifecycle(
       add(backlogPrompt);
       if (place.hasBacklog && assignment.kind === "role" && assignment.role === "lead")
         add("lead-backlog");
-      const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined);
-      const block = taskStateBlock(place, state, task);
+      const block = currentTaskStateBlock(place);
       if (lastTaskState(ctx) !== block)
         pi.sendMessage(
           { customType: TASK_STATE_TYPE, content: block, display: false },

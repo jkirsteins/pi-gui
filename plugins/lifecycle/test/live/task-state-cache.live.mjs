@@ -105,19 +105,23 @@ entries.forEach((e, i) => {
   if (e.type === "message" && e.message.role === "user") lastUser = i;
 });
 const after = entries.slice(lastUser);
+const turns = after.filter((e) => e.type === "message" && e.message.role === "assistant");
+if (turns.length !== 1)
+  fail(`expected one assistant turn after the second user message, found ${turns.length}`);
+const turnIndex = after.indexOf(turns[0]);
 if (
   !after.some(
-    (e) =>
+    (e, i) =>
+      i < turnIndex &&
       e.type === "custom_message" &&
       e.customType === "lifecycle-task-state" &&
       textOf(e.content).includes("- Stage: design"),
   )
 )
-  fail("no lifecycle-task-state message with Stage: design after the second user message");
-const assistant = after
-  .filter((e) => e.type === "message" && e.message.role === "assistant")
-  .at(-1)?.message;
-if (!assistant) fail("no assistant reply to the second run");
+  fail(
+    "no lifecycle-task-state message with Stage: design before the first turn after the second user message",
+  );
+const assistant = turns[0].message;
 if (assistant.stopReason === "error") fail(`assistant error: ${assistant.errorMessage ?? ""}`);
 if (!/\bdesign\b/i.test(textOf(assistant.content)))
   fail(`reply does not name design: ${textOf(assistant.content).slice(0, 100)}`);

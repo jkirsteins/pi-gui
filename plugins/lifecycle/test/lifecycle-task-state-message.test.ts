@@ -39,20 +39,24 @@ test("Task state is sent again only when the conversation does not hold the curr
   const h = harness({ state: { stage: "discuss", taskName: "Speed" } });
   await h.beforeAgentStart();
   assert.equal(h.taskStates.length, 1);
+
+  writeState(h.root, { ...readState(h.root)!, stage: "design" });
+  await h.beforeAgentStart();
+  assert.equal(h.taskStates.length, 2);
   const first = h.taskState();
 
   await h.beforeAgentStart();
-  assert.equal(h.taskStates.length, 1);
+  assert.equal(h.taskStates.length, 2);
 
   h.restart();
   await h.beforeAgentStart();
-  assert.equal(h.taskStates.length, 1);
+  assert.equal(h.taskStates.length, 2);
 
   h.sessionMessages.splice(0, h.sessionMessages.length, {
     role: "compactionSummary",
     summary: "s",
   });
   await h.beforeAgentStart();
-  assert.equal(h.taskStates.length, 2);
+  assert.equal(h.taskStates.length, 3);
   assert.equal(h.taskState(), first);
 });
