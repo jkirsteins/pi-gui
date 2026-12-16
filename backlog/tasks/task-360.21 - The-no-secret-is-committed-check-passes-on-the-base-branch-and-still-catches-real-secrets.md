@@ -3,9 +3,10 @@ id: TASK-360.21
 title: >-
   The "no secret is committed" check passes on the base branch and still catches
   real secrets
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T10:32:14Z'
+updated_date: '2026-12-16T10:35:53Z'
 labels:
   - remote
   - security
@@ -37,3 +38,9 @@ Related tasks: TASK-360.1, TASK-360.2, TASK-360.13, TASK-360.16
 - [ ] #2 The check passes on the base branch
 - [ ] #3 The check still fails when a planted APNs-key-like PEM, a 64-hex device token or a bearer secret is added outside the allowed test data, proven by a test
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: fix-no-secret-check. Both current hits are the same value: PRE_NAME_FIRST_MESSAGE, a Noise handshake first message from fixed test keys in crates/pi-remote-protocol/tests/pairing.rs, also quoted in openspec/changes/archive/2026-12-15-desktop-phone-pairing/tasks.md. Test data, not a secret.
+<!-- SECTION:NOTES:END -->
