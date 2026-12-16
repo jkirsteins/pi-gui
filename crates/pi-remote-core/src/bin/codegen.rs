@@ -1,3 +1,5 @@
+//! Writes the generated Swift types of the core.
+
 use crux_core::type_generation::facet::{Config, TypeRegistry};
 use pi_remote_core::RemoteCore;
 

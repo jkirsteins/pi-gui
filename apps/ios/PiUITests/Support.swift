@@ -2,7 +2,10 @@ import XCTest
 
 extension XCTestCase {
     @MainActor
-    func waitForLabel(_ element: XCUIElement, equals expected: String, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line) {
+    func waitForLabel(
+        _ element: XCUIElement, equals expected: String, timeout: TimeInterval, file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if element.exists, element.label == expected { return }

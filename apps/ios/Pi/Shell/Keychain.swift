@@ -15,7 +15,9 @@ enum Keychain {
         read[kSecReturnData as String] = true
         read[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
-        guard SecItemCopyMatching(read as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        guard SecItemCopyMatching(read as CFDictionary, &out) == errSecSuccess, let data = out as? Data else {
+            return nil
+        }
         return [UInt8](data)
     }
 

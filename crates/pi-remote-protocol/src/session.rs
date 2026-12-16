@@ -14,14 +14,18 @@ impl std::fmt::Debug for Session {
         f.debug_struct("Session")
             .field("version", &self.version)
             .field("closed", &self.closed)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
+/// Why a frame could not be sent or read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameError {
+    /// The peer refused the frame.
     Refused,
+    /// The session is closed.
     Closed,
+    /// The frame is too large.
     TooLarge,
 }
 
@@ -34,10 +38,22 @@ impl Session {
         }
     }
 
+    /// Returns the protocol version of the session.
+    #[must_use]
     pub fn version(&self) -> u16 {
         self.version
     }
 
+    /// Encrypts a message into a frame.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FrameError::Closed`] after a refused frame and [`FrameError::TooLarge`] when the
+    /// message does not fit in one frame.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: a message always serializes and a checked plaintext fits one Noise message.
     pub fn encrypt(&mut self, message: &Message) -> Result<Vec<u8>, FrameError> {
         if self.closed {
             return Err(FrameError::Closed);
@@ -55,6 +71,12 @@ impl Session {
         Ok(out)
     }
 
+    /// Decrypts a frame into a message.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FrameError::Closed`] when the session is closed and [`FrameError::Refused`] when
+    /// the frame does not decrypt or parse; a refused frame closes the session.
     pub fn decrypt(&mut self, frame: &[u8]) -> Result<Message, FrameError> {
         if self.closed {
             return Err(FrameError::Closed);

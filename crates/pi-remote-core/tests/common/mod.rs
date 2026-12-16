@@ -1,4 +1,7 @@
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "each test crate uses a different part of these helpers"
+)]
 use crux_core::{Core, Request};
 use pi_remote_core::*;
 use pi_remote_protocol::*;

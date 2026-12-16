@@ -1,3 +1,5 @@
+//! The pi-gui remote protocol: pairing, handshake, session encryption and the messages of the phone and the desktop.
+
 mod envelope;
 mod handshake;
 mod keys;
@@ -19,4 +21,5 @@ pub use payload::{PairingPayload, PayloadError};
 pub use registry::DeviceRegistry;
 pub use session::{FrameError, Session};
 
+/// The protocol versions this build supports.
 pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 1 };
