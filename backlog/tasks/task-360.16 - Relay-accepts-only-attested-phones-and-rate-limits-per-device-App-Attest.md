@@ -1,10 +1,10 @@
 ---
 id: TASK-360.16
 title: Relay accepts only attested phones and rate-limits per device (App Attest)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-14T12:41:08Z'
-updated_date: '2026-12-16T12:28:08Z'
+updated_date: '2026-12-16T12:28:19Z'
 labels:
   - remote
   - relay
@@ -60,3 +60,9 @@ OpenSpec change: relay-app-attest. Decided by the user 2026-12-16: record a real
 
 Merged in PR #164 (merge commit bbef60b5). Deployed relay bundle SHA-256 c1ee205e2c3380727a6e010de7495f13d215da4bbba19a156d06234c4730e337. Follow-ups filed: TASK-420, TASK-360.21, TASK-360.22, TASK-360.23, TASK-360.24.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #164: https://github.com/jkirsteins/pi-gui/pull/164
+<!-- SECTION:FINAL_SUMMARY:END -->
