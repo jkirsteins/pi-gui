@@ -1,12 +1,24 @@
-use crate::view::{EntryKindView, ItemView, ToolRowView};
-use pi_remote_protocol::{EntryKind, TranscriptEntry};
+use crate::mirror::Mirror;
+use crate::view::{ItemView, ToolRowView};
+use pi_remote_protocol::EntryKind;
 
-pub(crate) fn items(entries: &[TranscriptEntry]) -> Vec<ItemView> {
+pub(crate) fn items(mirror: &Mirror) -> Vec<ItemView> {
     let mut items: Vec<ItemView> = Vec::new();
-    for entry in entries {
-        let kind = match entry.kind {
-            EntryKind::User => EntryKindView::User,
-            EntryKind::Assistant => EntryKindView::Assistant,
+    for entry in &mirror.entries {
+        match entry.kind {
+            EntryKind::User => items.push(ItemView::Message {
+                index: entry.index,
+                text: entry.text.clone(),
+            }),
+            EntryKind::Assistant => items.push(ItemView::Reply {
+                index: entry.index,
+                streaming: entry.streaming,
+                blocks: mirror
+                    .replies
+                    .get(&entry.index)
+                    .map(|r| r.blocks.clone())
+                    .unwrap_or_default(),
+            }),
             EntryKind::Tool => {
                 let row = ToolRowView {
                     index: entry.index,
@@ -22,15 +34,8 @@ pub(crate) fn items(entries: &[TranscriptEntry]) -> Vec<ItemView> {
                         tools: vec![row],
                     });
                 }
-                continue;
             }
-        };
-        items.push(ItemView::Message {
-            index: entry.index,
-            kind,
-            streaming: entry.streaming,
-            text: entry.text.clone(),
-        });
+        }
     }
     for item in &mut items {
         if let ItemView::Tools {

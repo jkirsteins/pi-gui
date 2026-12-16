@@ -16,6 +16,8 @@ mod effects;
 /// The `BoltFFI` entry points the iOS shell calls.
 pub mod ffi;
 mod items;
+/// Markdown parsing and code highlighting for assistant replies.
+pub mod markdown;
 mod mirror;
 mod view;
 

@@ -1,8 +1,18 @@
-use crate::view::{EntryKindView, EntryView, ProjectView, ThreadRow, ThreadStatusView};
+use crate::markdown;
+use crate::view::{BlockView, EntryKindView, EntryView, ProjectView, ThreadRow, ThreadStatusView};
 use pi_remote_protocol::{
     EntryKind, Project, StateChange, StateSnapshot, ThreadStatus, ThreadSummary, TranscriptEntry,
     TranscriptPage,
 };
+
+use std::collections::HashMap;
+
+/// The parsed blocks of an assistant entry, with the text and flag they came from.
+pub(crate) struct CachedReply {
+    text: String,
+    streaming: bool,
+    pub blocks: Vec<BlockView>,
+}
 
 #[derive(Default)]
 pub(crate) struct Mirror {
@@ -16,6 +26,7 @@ pub(crate) struct Mirror {
     pub entries: Vec<TranscriptEntry>,
     /// The `before` value of the one older-page request in flight.
     pub older_in_flight: Option<u32>,
+    pub replies: HashMap<u32, CachedReply>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -102,6 +113,35 @@ impl Mirror {
         self.entries.retain(|e| e.index < page.start);
         self.entries.extend(page.entries);
         self.start = self.entries.first().map_or(page.start, |e| e.index);
+    }
+
+    /// Parses each assistant entry whose text or streaming flag changed, and forgets replies of gone entries.
+    pub fn refresh_replies(&mut self) {
+        for entry in &self.entries {
+            if entry.kind != EntryKind::Assistant {
+                continue;
+            }
+            let fresh = self
+                .replies
+                .get(&entry.index)
+                .is_some_and(|r| r.text == entry.text && r.streaming == entry.streaming);
+            if !fresh {
+                self.replies.insert(
+                    entry.index,
+                    CachedReply {
+                        text: entry.text.clone(),
+                        streaming: entry.streaming,
+                        blocks: markdown::render(&entry.text, entry.streaming),
+                    },
+                );
+            }
+        }
+        let entries = &self.entries;
+        self.replies.retain(|index, _| {
+            entries
+                .iter()
+                .any(|e| e.index == *index && e.kind == EntryKind::Assistant)
+        });
     }
 
     /// The `before` index to ask for, when older entries can be requested now.
