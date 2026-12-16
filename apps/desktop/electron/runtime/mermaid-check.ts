@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import {
   closedMermaidBlocks,
-  firstOpenFenceLine,
+  openBlockAtEnd,
   mermaidErrorSummary,
 } from "../../contracts/mermaid-blocks";
 
@@ -89,16 +89,19 @@ export function mermaidProblemsText(problems: readonly MermaidProblem[]): string
   return `${sections.join("\n\n")}\n\nLine numbers in an error count from the first line inside the fence.`;
 }
 
-/** Checks a card field as the card shows it: trimmed, with line numbers of the field as sent, and no open code fence. */
+/** Checks a card field as the card shows it: trimmed, with line numbers of the field as sent, and no block left open at its end. */
 export async function checkCardMarkdown(markdown: string): Promise<string | undefined> {
   const shown = markdown.trim();
   const leading = markdown.slice(0, markdown.length - markdown.trimStart().length);
   const offset = leading.split("\n").length - 1;
   const parts: string[] = [];
-  const open = firstOpenFenceLine(shown);
+  const open = openBlockAtEnd(shown);
   if (open !== undefined) {
+    const line = open.line + offset;
     parts.push(
-      `The code fence that starts on line ${open + offset} is not closed. Close every code fence: the card shows more text after this one.`,
+      open.codeFence
+        ? `The code fence that starts on line ${line} is not closed. Close every code fence: the card shows more text after this one.`
+        : `The block that starts on line ${line} is not closed (for example an HTML comment or a <pre> block). Close it: the card shows more text after this one.`,
     );
   }
   const { problems } = await checkMermaidMarkdown(shown);

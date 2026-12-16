@@ -13,14 +13,14 @@ import { unified, type Processor } from "unified";
  */
 export function remarkMermaidFences(this: Processor): (tree: Root) => void {
   const closed = new WeakSet<Code>();
-  const fenced = new WeakSet<Code>();
   const extension: Extension = {
     exit: {
       codeFencedFenceSequence(this: CompileContext) {
+        if (this.data.flowCodeInside !== true) return;
         for (let index = this.stack.length - 1; index >= 0; index -= 1) {
           const node = this.stack[index];
           if (node?.type === "code") {
-            (this.data.flowCodeInside === true ? closed : fenced).add(node);
+            closed.add(node);
             return;
           }
         }
@@ -33,9 +33,6 @@ export function remarkMermaidFences(this: Processor): (tree: Root) => void {
 
   return (tree) => {
     const visit = (node: Root | RootContent): void => {
-      if (node.type === "code" && fenced.has(node)) {
-        node.data = { ...node.data, fence: closed.has(node) ? "closed" : "open" };
-      }
       if (node.type === "code" && node.lang === "mermaid") {
         node.data = {
           ...node.data,
@@ -56,12 +53,6 @@ const defaultExport = <T>(imported: T): T => (imported as { default?: T }).defau
 const remarkGfm = defaultExport(remarkGfmImport);
 const remarkParse = defaultExport(remarkParseImport);
 
-declare module "mdast" {
-  interface CodeData {
-    fence?: "open" | "closed";
-  }
-}
-
 export interface MermaidBlock {
   readonly source: string;
   readonly line: number;
@@ -72,15 +63,19 @@ function parseMarkdown(markdown: string): Root {
   return processor.runSync(processor.parse(markdown)) as Root;
 }
 
-export function firstOpenFenceLine(markdown: string): number | undefined {
-  let line: number | undefined;
-  const visit = (node: Root | RootContent): void => {
-    if (line !== undefined) return;
-    if (node.type === "code" && node.data?.fence === "open") line = node.position?.start.line;
-    if ("children" in node) node.children.forEach(visit);
-  };
-  visit(parseMarkdown(markdown));
-  return line;
+const END_OF_FIELD = "pi-gui-end-of-field-6c1f";
+
+/** The block a field leaves open at its end, found by what swallows a paragraph placed after it. */
+export function openBlockAtEnd(
+  markdown: string,
+): { readonly line: number; readonly codeFence: boolean } | undefined {
+  const last = parseMarkdown(`${markdown}\n\n${END_OF_FIELD}`).children.at(-1);
+  if (!last) return undefined;
+  if (last.type === "paragraph" && last.children.length === 1) {
+    const only = last.children[0];
+    if (only?.type === "text" && only.value === END_OF_FIELD) return undefined;
+  }
+  return { line: last.position?.start.line ?? 1, codeFence: last.type === "code" };
 }
 
 export function closedMermaidBlocks(markdown: string): MermaidBlock[] {

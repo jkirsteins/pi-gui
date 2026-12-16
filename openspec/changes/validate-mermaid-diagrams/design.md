@@ -73,7 +73,7 @@ The check runs `mermaid.parse`, not `mermaid.render`. A diagram that parses but 
 
 - `LifecycleOptions` in `plugins/lifecycle/extensions/lifecycle.ts` gets `checkMermaid?: (markdown: string) => Promise<string | undefined>`. It returns the problem text, or `undefined` when the field has no problem.
 - `lifecycleFactories(root, tools?, checkMermaid?)` in `plugins/lifecycle/src/factories.ts` and `createLifecycleBuiltin(root, tools?, checkMermaid?)` in `lifecycle-builtin.ts` pass it on.
-- `buildRuntimeBuiltins` in `apps/desktop/electron/runtime/runtime-builtins.ts` passes `checkCardMarkdown` from `mermaid-check.ts`: it checks the field as the card shows it and refuses an open code fence (Decision 10).
+- `buildRuntimeBuiltins` in `apps/desktop/electron/runtime/runtime-builtins.ts` passes `checkCardMarkdown` from `mermaid-check.ts`: it checks the field as the card shows it and refuses a field that leaves a block open (Decision 10).
 - When plain pi loads the plugin as a package, there is no check. Terminal pi does not draw diagrams, so there is nothing to protect, and the plugin stays free of npm dependencies.
 
 In the plugin, add one helper inside `lifecycle()`:
@@ -88,7 +88,7 @@ async function mermaidRefusal(
 It skips empty texts. It calls `checkMermaid` once per remaining field, in order, with the field's raw text. When no field has a problem, or `checkMermaid` is absent, it returns `undefined`. Otherwise it returns:
 
 ```text
-<tool> was refused: a Mermaid diagram does not parse, or a code fence is not closed. Nothing was shown to the user and nothing changed.
+<tool> was refused: a Mermaid diagram does not parse, or a block such as a code fence is not closed. Nothing was shown to the user and nothing changed.
 
 In <field>:
 <problem text>
@@ -169,9 +169,13 @@ Use `startScriptedOpenAiServer` and `seedScriptedModelAgentDir`, as the system p
 
 The context is `The pairing flow:`, an empty line, then the fenced diagram, so the fence starts on line 3. The test reads the refusal from the recorded request whose last message is the `tool` message with `was refused`. It answers the card with `answerCard` from `tests/helpers/question-cards.ts`.
 
-### 10. Card fields are checked as the card shows them (review fix round 1)
+### 10. Card fields are checked as the card shows them (review fix rounds 1 and 2)
 
-Every card shows a field trimmed, and joins it with other markdown by a blank line: a heading line before it, or a plan diff, another field or app text after it. The plugin passes the raw field. The app's card check (`checkCardMarkdown` in `mermaid-check.ts`) trims it, reports lines of the field as sent, and refuses a field that leaves a fenced code block of any language open. With those two rules, joining fields as the cards do draws no diagram that a field check did not see (spike 6). An open plain fence counts too: a `reason` that ends inside a plain fence makes the plan amendment card draw a broken diagram from the plan diff's lines (spike 7). `validate_mermaid` keeps `checkMermaidMarkdown`: a reply is not joined with other text.
+Every card shows a field trimmed, and joins it with other markdown by a blank line: a heading line before it, or a plan diff, another field or app text after it. The plugin passes the raw field. The app's card check (`checkCardMarkdown` in `mermaid-check.ts`) trims it, reports lines of the field as sent, and refuses a field that leaves a block open at its end.
+
+"Leaves a block open" is one general test, not a list of constructs. `openBlockAtEnd` in `contracts/mermaid-blocks.ts` parses the field, a blank line and a marker paragraph `pi-gui-end-of-field-6c1f`, with the transcript's parser. The field leaves nothing open when the last top-level node is a paragraph whose only content is the marker. Otherwise the last top-level node is the block that swallowed the marker: an open code fence, or an HTML block of CommonMark types 1 to 5 (`<!--`, `<pre`, `<script`, `<style`, `<textarea`, `<?`, `<!X`, `<![CDATA[`), which stay open past blank lines (spike 8). The check names its start line. A fence that the field's own blockquote or list item closes does not swallow the marker, so it passes.
+
+With the trim and this test, joining fields as the cards do draws no diagram that a field check did not see (spike 8). An open plain fence is enough to break a card (spike 7), and so is an open HTML comment (round 2 finding). `validate_mermaid` keeps `checkMermaidMarkdown`: a reply is not joined with other text.
 
 ## Spikes
 
@@ -182,15 +186,16 @@ All in throwaway folders under `/tmp`, against the primary checkout's `node_modu
 3. **Real Mermaid in the worker** (`/tmp/mmd-real`). The Decision 2 worker code, in an Electron 37 utility process: 322 ms for one diagram (258 ms of it loading Mermaid), 769 ms for all 39. Every result equal to Chrome. The same code under plain Node 26.4.0: 242 ms and equal results. CI uses Node 22, which has `registerHooks` from 22.15.
 4. **Block finding** (`/tmp/mmd-blocks`). `unified` + `remark-parse` + `remark-gfm` + the repo's `remarkMermaidFences` on markdown with a closed block, a block inside a blockquote, a `mermaidx` fence and an open last block returned exactly the closed block and the quoted block, with their sources without `> ` and their fence lines (3 and 9).
 5. **CommonJS can load the ESM parsers**. Under Electron's Node 22.21.1 (`ELECTRON_RUN_AS_NODE`), `require("unified")`, `require("remark-parse")` and `require("remark-gfm")` work, and `createRequire(...).resolve("mermaid")` from `apps/desktop` gives `mermaid/dist/mermaid.core.mjs`. The runtime bundle is CommonJS and keeps these packages external.
-6. **Trim plus no open fence makes joined cards safe** (`/tmp/mmd-fix1/fuzz.ts`). Random fields built from lists, quotes, indented code, open and closed fences of several kinds, tables and HTML, joined as the cards join them (field + field, field + plan diff or app text, app text + field): with the two rules, 0 of about 6,200 composed cards drew a diagram that no field check saw. Without them, 199 of 4,000 did. The prototype in `/tmp/mmd-fix1/proto.cjs` refused the reviewer's four triggers through the real lifecycle harness and the real worker, with no card and no state change.
+6. **Trim plus no open fence (round 1, superseded by spike 8)** (`/tmp/mmd-fix1/fuzz.ts`). Its random generator was flawed: `% n` on the low bits of a power-of-two LCG repeats with a short period, so some field pairs never occurred. Spike 8 reruns it with a proper generator. Random fields built from lists, quotes, indented code, open and closed fences of several kinds, tables and HTML, joined as the cards join them (field + field, field + plan diff or app text, app text + field): with the two rules, 0 of about 6,200 composed cards drew a diagram that no field check saw. Without them, 199 of 4,000 did. The prototype in `/tmp/mmd-fix1/proto.cjs` refused the reviewer's four triggers through the real lifecycle harness and the real worker, with no card and no state change.
 7. **An open plain fence is enough to break a card** (`/tmp/mmd-fix1/shift.ts`). A plan diff in `planDiff`'s four-backtick fence draws nothing alone. After a `reason` of `Two diagrams change:` and an open ```` ``` ```` fence, the joined card draws one broken diagram made of diff lines.
+8. **The field leaves nothing open** (`/tmp/mmd-fix2/fuzz.ts`, `compare.ts`, `direct.ts`, `proto.cjs`). Random fields from 57 fragments: lists, quotes, indented code, tables, setext headings, footnotes, link definitions, open and closed fences of several kinds, every HTML block type with and without its end marker, `<details>` around a diagram, and a plain fence holding an HTML end marker before a `mermaid` fence (the reviewer's shape). 20,000 field pairs, each joined in 5 ways as the cards join them (about 100,000 cards), with a mulberry32 generator. Cards that drew a diagram no field check saw: 1,529 with no rule, 298 with round 1's open-fence rule, and 0 with the end-marker test. Directly, round 1's rule passes all six HTML openers paired with a later end marker (`<!--`, `<pre>`, `<?php`, `<![CDATA[`, `<script>`, `<!DOCTYPE`), and the end-marker test refuses each. On 20,000 single fields, only `code` and `html` nodes ever swallowed the marker. Through the real lifecycle harness and the real worker, the reviewer's Done card trigger is refused in `reason` at line 3 with no card and no state change, and an `ask_user` context with a fence closed by its blockquote shows the card.
 
 ## Review bar
 
 The checks prove:
 
 - In the real desktop app (dev build, runtime utility process, the real lifecycle `ask_user` and the real worker check): a card call with the bug diagram is refused with the field, the block, its fence line and the three error lines, and no card shows; the fixed call shows a card with a drawn diagram.
-- With the real card check and the real lifecycle: a field is checked trimmed with its own line numbers, and a field with an open fence (Mermaid or plain) is refused before any card, for `ask_user`, `set_stage` understanding, summary and reason, and a Plan `amend_contract` reason.
+- With the real card check and the real lifecycle: a field is checked trimmed with its own line numbers, and a field that leaves a code fence (Mermaid or plain) or an HTML comment open is refused before any card, for `ask_user`, `set_stage` understanding, summary and reason, and a Plan `amend_contract` reason. An `ask_user` context whose fence is closed by its own blockquote shows the card.
 - In the plugin, with a fake check: each of the six card fields is passed to the check with its exact text, a problem refuses the call with that field named, no card shows, and `state.json` does not change.
 - In Node, with the real worker check: `validate_mermaid` reports only the broken closed block with its number, fence line and error, skips an open fence, says all blocks parse after the fix, and says no block was found for markdown with only an open fence.
 - In the real desktop app: the transcript error for the bug diagram shows the three lines without `Expecting`, and a render-only failure still shows one line.

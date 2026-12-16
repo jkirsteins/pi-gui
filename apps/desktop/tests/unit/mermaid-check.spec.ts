@@ -90,7 +90,7 @@ test("validate_mermaid reports the broken block and passes the fixed one", async
   );
 });
 
-test("card fields are checked as the card shows them and an open code fence is refused", async () => {
+test("card fields are checked as the card shows them and a field that leaves a block open is refused", async () => {
   test.setTimeout(120_000);
   const stateFile = ".pi-gui/bundled-plugins/lifecycle/state.json";
   const indented = "    ```mermaid\nflowchart TD\nA-->\n```";
@@ -101,6 +101,7 @@ test("card fields are checked as the card shows them and an open code fence is r
     params: Record<string, unknown>;
     plan?: boolean;
     contains: string[];
+    excludes?: string[];
   }[] = [
     {
       tool: "ask_user",
@@ -135,6 +136,18 @@ test("card fields are checked as the card shows them and an open code fence is r
         "The code fence that starts on line 3 is not closed.",
       ],
     },
+    {
+      tool: "set_stage",
+      state: { stage: "build", taskName: "T" },
+      params: {
+        stage: "done",
+        outcome: "closed",
+        reason: "Dropped.\n\n<!-- draft notes",
+        summary: "```\n-->\n```mermaid\nflowchart TD\nA-->\n```",
+      },
+      contains: ["In reason:\nThe block that starts on line 3 is not closed"],
+      excludes: ["In summary:"],
+    },
   ];
   for (const run of runs) {
     const h = harness({
@@ -150,8 +163,20 @@ test("card fields are checked as the card shows them and an open code fence is r
     const reply = await h.call(run.tool, run.params);
     expect(reply.startsWith(`${run.tool} was refused`), reply).toBe(true);
     for (const text of run.contains) expect(reply).toContain(text);
+    for (const text of run.excludes ?? []) expect(reply).not.toContain(text);
     expect(h.asked).toHaveLength(0);
     expect(h.selected).toHaveLength(0);
     expect(readFileSync(join(h.root, stateFile), "utf8")).toBe(before);
   }
+  const quoted = harness({
+    state: { stage: "build", taskName: "T" } as never,
+    checkMermaid: checkCardMarkdown,
+  });
+  const quotedReply = await quoted.call("ask_user", {
+    question: "Merge?",
+    options: ["Yes", "No"],
+    context: "> ```\n> npm test\n\nThen merge.",
+  });
+  expect(quoted.selected).toHaveLength(1);
+  expect(quotedReply).not.toContain("was refused");
 });
