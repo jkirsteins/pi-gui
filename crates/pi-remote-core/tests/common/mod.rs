@@ -32,6 +32,7 @@ pub struct Shell {
     timer_count: usize,
     pub now: u64,
     fill: u8,
+    pub empty_random: bool,
     pub jitter: VecDeque<u32>,
     pub store: Option<Vec<u8>>,
     pub log: Log,
@@ -52,6 +53,7 @@ impl Shell {
             timer_count: 0,
             now: 0,
             fill: 0,
+            empty_random: false,
             jitter: VecDeque::new(),
             store,
             log: Log::default(),
@@ -141,6 +143,9 @@ impl Shell {
     }
 
     fn fill(&mut self, len: u32) -> Vec<u8> {
+        if self.empty_random {
+            return Vec::new();
+        }
         if len == 4 {
             return self.jitter.pop_front().unwrap_or(0).to_le_bytes().to_vec();
         }

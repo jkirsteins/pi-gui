@@ -5,7 +5,7 @@ use pi_remote_protocol::{
 
 const PAGE: u32 = 20;
 const WORDS_PER_TICK: usize = 3;
-const REPLY: &str = "Sure. I will start with the failing test, then change the code, run the checks again and report back with what I changed and what is left to do.";
+const REPLY: &str = "Sure. I will start with the failing test, then change the code, run the checks again and report back with what I changed and what is left to do. First I read the form handler and the route it posts to, because the error points at a request that never reaches the right place. Next I compare the payload with what the server expects, and I fix every field that does not match. After that I add a test that fails without the change and passes with it. Then I run the whole suite, look at each failure on its own, and make sure that nothing else moves. At the end I write a short summary with the files I touched, the checks I ran and the follow ups I suggest.";
 
 struct Stream {
     index: u32,
@@ -17,6 +17,7 @@ struct DemoThread {
     summary: ThreadSummary,
     entries: Vec<TranscriptEntry>,
     stream: Option<Stream>,
+    queued: Vec<String>,
 }
 
 /// A simulated desktop: it speaks the projection messages of the protocol crate.
@@ -44,6 +45,15 @@ fn summary(
         stage: stage.map(str::to_owned),
         backlog_task: backlog.map(str::to_owned),
         needs_you,
+    }
+}
+
+fn entry(index: u32, kind: EntryKind, text: &str) -> TranscriptEntry {
+    TranscriptEntry {
+        index,
+        kind,
+        text: text.into(),
+        streaming: false,
     }
 }
 
@@ -83,6 +93,7 @@ impl DemoHost {
             summary,
             entries,
             stream,
+            queued: Vec::new(),
         };
         Self {
             seq: 0,
@@ -137,7 +148,18 @@ impl DemoHost {
                         None,
                         false,
                     ),
-                    history(8),
+                    vec![
+                        entry(0, EntryKind::User, "Why does the contact form fail?"),
+                        entry(
+                            1,
+                            EntryKind::Assistant,
+                            "The form posts to an old endpoint, so the server answers 404.",
+                        ),
+                        entry(2, EntryKind::Tool, "Read src/form.ts"),
+                        entry(3, EntryKind::Tool, "Ran pnpm test"),
+                        entry(4, EntryKind::Tool, "Edited src/form.ts"),
+                        entry(5, EntryKind::Assistant, "Fixed. The tests pass."),
+                    ],
                     None,
                 ),
                 thread(
@@ -203,12 +225,35 @@ impl DemoHost {
             stream.next = end;
             if end == stream.words.len() {
                 entry.streaming = false;
-                thread.summary.status = ThreadStatus::Idle;
+                let finished = stream.index;
+                thread.stream = None;
+                if thread.queued.is_empty() {
+                    thread.summary.status = ThreadStatus::Idle;
+                } else {
+                    let text = thread.queued.remove(0);
+                    let next = thread.entries.len() as u32;
+                    thread.entries.push(TranscriptEntry {
+                        index: next,
+                        kind: EntryKind::User,
+                        text,
+                        streaming: false,
+                    });
+                    thread.entries.push(TranscriptEntry {
+                        index: next + 1,
+                        kind: EntryKind::Assistant,
+                        text: String::new(),
+                        streaming: true,
+                    });
+                    thread.stream = Some(Stream {
+                        index: next + 1,
+                        words: words(),
+                        next: 0,
+                    });
+                }
                 changed.push(thread.summary.clone());
                 if Some(thread.summary.id.as_str()) == self.open.as_deref() {
-                    first_changed = Some(stream.index);
+                    first_changed = Some(finished);
                 }
-                thread.stream = None;
             } else if Some(thread.summary.id.as_str()) == self.open.as_deref() {
                 first_changed = Some(stream.index);
             }
@@ -304,7 +349,7 @@ impl DemoHost {
                 thread.summary.status = ThreadStatus::Running;
                 thread.summary.needs_you = false;
             }
-            ThreadAction::Steer { text } | ThreadAction::Queue { text } => {
+            ThreadAction::Steer { text } => {
                 thread.entries.push(TranscriptEntry {
                     index: first_new,
                     kind: EntryKind::User,
@@ -312,7 +357,9 @@ impl DemoHost {
                     streaming: false,
                 });
             }
+            ThreadAction::Queue { text } => thread.queued.push(text),
             ThreadAction::Stop => {
+                thread.queued.clear();
                 if let Some(stream) = thread.stream.take() {
                     thread.entries[stream.index as usize].streaming = false;
                     from = stream.index;

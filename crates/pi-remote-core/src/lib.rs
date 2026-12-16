@@ -8,6 +8,7 @@ mod credentials;
 mod demo;
 mod effects;
 pub mod ffi;
+mod items;
 mod mirror;
 mod view;
 

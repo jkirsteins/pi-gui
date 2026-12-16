@@ -1,0 +1,115 @@
+# ios-app Specification
+
+## Purpose
+
+The iOS app in `apps/ios` lets a user follow and steer pi-gui desktop threads from an iPhone. It draws the view model of the Rust core and performs the core's effects, and it holds no business logic. This capability covers the app's build, guardrail and test commands, pairing, the connection banner, the thread list, the transcript, the composer and the end-to-end flow against a real desktop.
+
+## Requirements
+
+### Requirement: The app and its Rust core build and test from the command line
+
+The repository SHALL have a SwiftUI app in `apps/ios` with bundle id `me.kirsteins.pi` that holds no business logic: it draws the core's view model and performs the core's effects. `node apps/ios/scripts/ios.mjs build` SHALL build the core and its Swift bindings, the app and its UI tests for the iOS simulator. `node apps/ios/scripts/ios.mjs test` SHALL run the UI tests on a new simulator, delete it afterwards even on failure, and fail when a test fails.
+
+#### Scenario: One command builds the app with the core and its bindings
+
+- **WHEN** `node apps/ios/scripts/ios.mjs build` runs
+- **THEN** it deletes and regenerates `apps/ios/generated`, regenerates `apps/ios/Pi.xcodeproj`, and builds the app and the UI test bundle for the iOS simulator
+- **AND** it exits non-zero unless the built app's `Info.plist` has the bundle id `me.kirsteins.pi` and a non-empty `NSCameraUsageDescription`
+- **Verified by:** `node apps/ios/scripts/ios.mjs build`
+
+### Requirement: Swift 6 with complete concurrency checking, and every warning fails the build
+
+The app and UI test targets SHALL use the Swift 6 language mode, complete strict concurrency checking, and `SWIFT_TREAT_WARNINGS_AS_ERRORS` and `GCC_TREAT_WARNINGS_AS_ERRORS` in every configuration. The build command SHALL also fail when the compiler prints a warning for a Swift file of the app or the UI tests, because Swift does not turn every warning into an error.
+
+#### Scenario: An injected warning fails the build
+
+- **WHEN** `node apps/ios/scripts/ios.mjs guardrails` runs
+- **THEN** `xcodebuild -showBuildSettings` reports `SWIFT_VERSION` 6.0, `SWIFT_STRICT_CONCURRENCY` complete, and `SWIFT_TREAT_WARNINGS_AS_ERRORS` and `GCC_TREAT_WARNINGS_AS_ERRORS` YES for the targets `Pi` and `PiUITests`, in the configurations Debug and Release
+- **AND** in a copy of the project, three builds each with one probe file fail and name the probe file: an unused value in `Pi`, an unused value in `PiUITests`, and an `XCUIApplication()` made outside the main actor in `PiUITests`
+- **AND** the same copy without a probe file builds
+- **Verified by:** `node apps/ios/scripts/ios.mjs guardrails`
+
+### Requirement: The user pairs by pasting or scanning the desktop's code
+
+With no stored pairing the app SHALL show the pairing screen: a "Pairing code" field, a Pair button, a "Scan QR code" button and a "Try demo" button. Pair SHALL send the field's text to the core's `Pair` event. The scanner SHALL send the first QR code it reads to the same event and close. A debug build SHALL take the scanner's result from the launch environment variable `PI_TEST_SCAN_RESULT` when it is set, instead of the camera. The pairing screen SHALL show the core's pairing error.
+
+#### Scenario: Paste and scan both feed the pairing, and a bad code shows an error
+
+- **WHEN** the app starts on a new simulator
+- **THEN** it shows the banner "Not paired", the "Pairing code" field and the buttons Pair, "Scan QR code" and "Try demo"
+- **WHEN** the user types `not a code` into the field and taps Pair
+- **THEN** the screen shows "This is not a pi-gui pairing code." and still shows the "Pairing code" field
+- **WHEN** the app starts again with `PI_TEST_SCAN_RESULT` set to `still not a code`, and the user taps "Scan QR code"
+- **THEN** the scanner closes and the screen shows "This is not a pi-gui pairing code."
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PairingTests/testPasteAndScanFeedPairing`
+
+### Requirement: The banner and the thread list draw the core's view
+
+Every screen SHALL show the core's banner title and detail at the top. The thread list SHALL show one section per project, in the core's order, with each thread's title, its status when running or failed, its stage badge, its backlog task and the needs-you mark. Tapping a thread SHALL open it.
+
+#### Scenario: Try demo shows the thread list grouped by project
+
+- **WHEN** the user taps "Try demo"
+- **THEN** the banner reads "Demo"
+- **AND** the section "pi-gui" shows "Add an offline banner" with "Running", the stage badge "build" and "TASK-12", and "Approve the dark mode design" with the stage badge "design", "TASK-15" and the needs-you mark
+- **AND** the section "website" shows "Fix the contact form" with the stage badge "review", and "Update dependencies" with "Failed"
+- **AND** the "website" header is below both "pi-gui" threads and above both "website" threads
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testThreadListGroupsByProject`
+
+### Requirement: An opened thread shows the live transcript
+
+The thread screen SHALL draw the core's items in order: messages as their plain text, and tool groups as compact rows. A tool group of more than one row SHALL be collapsed to its summary until the user taps it. When the top of the transcript shows and older entries exist, the app SHALL send `LoadOlder`.
+
+#### Scenario: The running demo thread streams and loads older entries on scroll
+
+- **WHEN** the user taps "Try demo" and opens "Add an offline banner"
+- **THEN** the last assistant message's text grows while the thread runs, and the composer shows Steer, Queue and Stop and no Send
+- **AND** within 60 seconds the reply finishes and the composer shows Send
+- **WHEN** the user scrolls to the top of the transcript, up to 20 times
+- **THEN** the text "Question 0" shows
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testOpenThreadStreamsAndLoadsOlder`
+
+#### Scenario: A run of tool calls shows as one row that expands
+
+- **WHEN** the user taps "Try demo" and opens "Fix the contact form"
+- **THEN** a row "3 tool calls" shows, and the texts "Read src/form.ts", "Ran pnpm test" and "Edited src/form.ts" do not show
+- **WHEN** the user taps "3 tool calls"
+- **THEN** the three texts show
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testToolCallsFold`
+
+### Requirement: The composer sends, steers, queues and stops
+
+The thread screen SHALL have a message field and the buttons Send, Steer, Queue and Stop, each shown only while the core's composer allows it. Send, Steer and Queue SHALL send the field's text with the matching core event and clear the field. Stop SHALL send `Stop`. The composer SHALL show the core's composer error.
+
+#### Scenario: The composer drives the demo thread
+
+- **WHEN** the user taps "Try demo", opens "Approve the dark mode design", types "Hi" and taps Send
+- **THEN** "Hi" shows as a message, and the composer shows Steer, Queue and Stop and no Send
+- **WHEN** the user types "Use X" and taps Steer
+- **THEN** "Use X" shows as a message within 3 seconds
+- **WHEN** the user types "Then Y" and taps Queue
+- **THEN** "Then Y" does not show for 2 seconds, because the demo, like the desktop, delivers a queued message only after the running reply ends
+- **AND** within 60 seconds "Then Y" shows as a message, and the composer still shows Stop, because a new reply runs
+- **WHEN** the user taps Stop
+- **THEN** the composer shows Send and no Stop
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testComposerSendsSteersQueuesAndStops`
+
+### Requirement: The app pairs with and follows a real desktop through a local relay
+
+The app SHALL keep its credentials in the Keychain through the core's storage effect. It SHALL report foreground (scene phase active) to the core, and every network path update after the first to the core's `NetworkChanged` event. A debug build launched with `PI_TEST_SEAMS=1` SHALL show a "Simulate network change" button that feeds the same path update handler. Its socket effect SHALL report every close with the WebSocket close code, or 1006 when there is none.
+
+#### Scenario: The simulator app pairs, follows a thread and reconnects
+
+- **WHEN** a pi-gui desktop in e2e test mode, with the scripted model and a thread "Alpha", turns phone access on with a local relay, the test gets a pairing payload through the test hook, and the app on a new simulator gets the payload, types it into the "Pairing code" field and taps Pair
+- **THEN** the desktop shows "Allow this phone?", and after the test clicks Allow the app shows the thread "Alpha" and the banner "Online"
+- **WHEN** the app opens "Alpha" and sends "from my phone"
+- **THEN** the desktop transcript of Alpha shows "from my phone" and "Scripted reply"
+- **WHEN** the desktop quits and starts again with the same profile
+- **THEN** the app's banner shows "Desktop offline" and then "Online" without pairing again, and the message "after restart" sent from the app shows in the new desktop's transcript of Alpha
+- **WHEN** the app is terminated and launched again
+- **THEN** it shows the thread "Alpha" and the banner "Online" without the "Pairing code" field, and the message "after relaunch" sent from the app shows in the desktop transcript
+- **WHEN** the test stops the relay
+- **THEN** the banner shows "Reconnecting (attempt 5)"; the app then goes to the background and comes back, and within 4 seconds the banner shows "Reconnecting (attempt 6)", which the backoff alone shows only 8 seconds or more after attempt 5
+- **AND** the test then taps "Simulate network change" (the app runs with `PI_TEST_SEAMS=1`), and within 4 seconds the banner shows "Reconnecting (attempt 7)", which the backoff alone shows only 15 seconds or more after attempt 6
+- **AND** the XCUITest run exits with code 0 and the simulator is deleted
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app pairs, follows a thread and reconnects"`
