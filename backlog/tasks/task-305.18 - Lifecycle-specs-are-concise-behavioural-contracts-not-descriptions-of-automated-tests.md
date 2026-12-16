@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T17:18:19Z'
+updated_date: '2026-12-16T22:45:14Z'
 labels:
   - lifecycle
 dependencies:
@@ -49,3 +50,9 @@ Related tasks: TASK-305 (parent epic), TASK-305.16 (Verified by lines out of spe
 - [ ] #3 A change that follows the guidance passes the design check unchanged
 - [ ] #4 Tests cover the new instructions and checklist items
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Related tasks: TASK-305.19 (sibling: the lifecycle must not force one-off or operational work into capabilities). This task covers how scenarios are written; TASK-305.19 covers what belongs in a spec at all.
+<!-- SECTION:NOTES:END -->
