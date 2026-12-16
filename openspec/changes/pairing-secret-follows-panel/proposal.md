@@ -29,5 +29,5 @@ None.
 
 - `crates/pi-remote-protocol/src/registry.rs`: two public methods to remove pending secrets.
 - `crates/pi-remote-node`: `src/io.rs`, `src/bridge.rs`, the generated `generated/pi-remote-node.ts`, `tests/bridge.rs`.
-- `apps/desktop`: `contracts/ipc.ts`, `contracts/desktop-state.ts`, `electron/preload.ts`, `electron/ipc/register-desktop-ipc.ts`, `electron/ipc/request-validation.ts`, `electron/remote/remote-bridge-owner.ts`, `src/app/secondary-surfaces.tsx`, `src/features/settings/settings-phone-section.tsx`, `tests/helpers/remote-bridge.ts`, `tests/core/phone-pairing.spec.ts`, `tests/unit/ipc-request-validation.spec.ts`, `tests/unit/remote-bridge-owner.spec.ts`.
+- `apps/desktop`: `contracts/ipc.ts`, `contracts/desktop-state.ts`, `electron/preload.ts`, `electron/ipc/register-desktop-ipc.ts`, `electron/ipc/request-validation.ts`, `electron/remote/remote-bridge-owner.ts`, `src/app/actions/action-keys.ts`, `src/app/secondary-surfaces.tsx`, `src/features/settings/settings-phone-section.tsx`, `tests/helpers/remote-bridge.ts`, `tests/core/phone-pairing.spec.ts`, `tests/unit/ipc-request-validation.spec.ts`.
 - Compatibility: an old `remote-phones.json` with pending secrets still reads; the secrets are dropped at start.
