@@ -1060,11 +1060,21 @@ fn a_cancelled_pairing_code_is_refused_and_its_admit_ends() {
     let (_, z_id) = pairing_with_id(&rig.feed(BridgeInput::CreatePairing));
     let (retry, _) = timer_of(&rig.closed(1));
     let out = cancel(&mut rig, &z_id);
-    assert!(control_texts(&out).is_empty());
+    assert!(
+        !out.iter()
+            .any(|o| matches!(o, BridgeOutput::SendText { .. }))
+    );
+    rig.queue_random(&[8; 16]);
+    let (_, z2_id) = pairing_with_id(&rig.feed(BridgeInput::CreatePairing));
     let out = rig.timer(retry);
     let (conn, _) = connect_of(&out);
     rig.feed(BridgeInput::Opened { conn });
     rig.text(conn, r#"{"type":"challenge","nonce":"n2"}"#);
+    let out = cancel(&mut rig, &z2_id);
+    assert!(
+        !out.iter()
+            .any(|o| matches!(o, BridgeOutput::SendText { .. }))
+    );
     let out = rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
     assert!(control_texts(&out).is_empty());
 
@@ -1103,10 +1113,15 @@ fn a_new_bridge_drops_pending_pairing_secrets() {
     let (_, out) = pair_phone(&mut rig, 1, &w, Some("W"), 8, 40);
     assert!(saved_phones(&out).awaiting.is_some());
     rig.queue_random(&[5; 16]);
+    let (x, _) = pairing_with_id(&rig.feed(BridgeInput::CreatePairing));
+    rig.queue_random(&[6; 16]);
     let out = rig.feed(BridgeInput::CreatePairing);
-    let (x, _) = pairing_with_id(&out);
+    let (y, _) = pairing_with_id(&out);
     let saved = saved_phones(&out);
-    assert_eq!(pending_secrets(&saved), vec![secret_json(&x.secret)]);
+    assert_eq!(
+        pending_secrets(&saved),
+        vec![secret_json(&x.secret), secret_json(&y.secret)]
+    );
     let saved_json = serde_json::to_string(&saved).unwrap();
 
     let mut rig = Rig::new("wss://relay.test", Some(saved_json));
@@ -1122,17 +1137,19 @@ fn a_new_bridge_drops_pending_pairing_secrets() {
     let out = rig.text(1, r#"{"type":"ready","phone":false,"version":2}"#);
     assert!(control_texts(&out).is_empty());
 
-    let x_phone = StaticKeypair::from_private([20; 32]);
     let desktop = StaticKeypair::from_private(NOISE_KEY).public;
-    let (initiator, first) = initiate(
-        &x_phone,
-        &desktop,
-        SUPPORTED_VERSIONS,
-        Some(&x.secret),
-        [50; 32],
-    )
-    .unwrap();
-    let out = rig.binary(1, &first);
-    assert!(initiator.finish(&reply_of(&out)).is_err());
+    for (payload, key, seed) in [(&x, [20u8; 32], 50u8), (&y, [21; 32], 52)] {
+        let phone = StaticKeypair::from_private(key);
+        let (initiator, first) = initiate(
+            &phone,
+            &desktop,
+            SUPPORTED_VERSIONS,
+            Some(&payload.secret),
+            [seed; 32],
+        )
+        .unwrap();
+        let out = rig.binary(1, &first);
+        assert!(initiator.finish(&reply_of(&out)).is_err());
+    }
     open_phone_session(&mut rig, &w, None, 51);
 }

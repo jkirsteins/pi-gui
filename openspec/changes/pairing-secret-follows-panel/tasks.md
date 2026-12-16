@@ -135,7 +135,7 @@ Commit the edits under `openspec/changes/pairing-secret-follows-panel/` (both `s
 
   The product code does not change. Prove that the test catches the reviewer's failure: replace `const id = expectPairingId(rawId);` with `const id = rawId as string;` in the `cancelPhonePairing` handler, run the test and see it fail, then restore the line exactly and see it pass. Do not commit the mutation. Run the test with this round's runner command and its scenario's `Verified by` command. Commit and push.
 
-- [ ] R1.3 (finding 3, rule 3: the cancel check missed a cancel on a new connection before `ready`) In `crates/pi-remote-node/tests/bridge.rs`, in `a_cancelled_pairing_code_is_refused_and_its_admit_ends`, replace the part from `let (retry, _) = timer_of(&rig.closed(1));` up to and including the line that feeds the `ready` text on `conn` with:
+- [x] R1.3 (finding 3, rule 3: the cancel check missed a cancel on a new connection before `ready`) In `crates/pi-remote-node/tests/bridge.rs`, in `a_cancelled_pairing_code_is_refused_and_its_admit_ends`, replace the part from `let (retry, _) = timer_of(&rig.closed(1));` up to and including the line that feeds the `ready` text on `conn` with:
 
   ```rust
       let (retry, _) = timer_of(&rig.closed(1));
@@ -154,7 +154,7 @@ Commit the edits under `openspec/changes/pairing-secret-follows-panel/` (both `s
 
   Keep the `assert!(control_texts(&out).is_empty());` that follows it. The product code does not change. Spike 5 ran exactly this test: it passes on the current code, and fails when the cancel branch checks only `self.live` or only `self.authed`. Run `node scripts/check-cargo-test.mjs pi-remote-node bridge a_cancelled_pairing_code_is_refused_and_its_admit_ends` and `cargo test -p pi-remote-node`. Commit and push.
 
-- [ ] R1.4 (finding 4, rule 3: the restart check saved only one pending secret) In `crates/pi-remote-node/tests/bridge.rs`, in `a_new_bridge_drops_pending_pairing_secrets`:
+- [x] R1.4 (finding 4, rule 3: the restart check saved only one pending secret) In `crates/pi-remote-node/tests/bridge.rs`, in `a_new_bridge_drops_pending_pairing_secrets`:
   - Replace the creation of X and its `pending_secrets` assertion with:
 
     ```rust
