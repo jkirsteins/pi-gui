@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | testflight | testflight-status. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | generate | testflight | testflight-status. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -145,6 +145,12 @@ async function generateCore() {
     cwd: path.join(repoRoot, "crates", "pi-remote-core"),
     extraEnv: { IPHONEOS_DEPLOYMENT_TARGET: "18.0" },
   });
+}
+
+// Makes the core, its bindings and the Xcode project (also run by Xcode Cloud after the clone).
+async function generate() {
+  await generateCore();
+  await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
 }
 
 async function build() {
@@ -776,11 +782,12 @@ async function main() {
   else if (command === "guardrails") await guardrails();
   else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
+  else if (command === "generate") await generate();
   else if (command === "testflight") await testflight();
   else if (command === "testflight-status") await testflightStatus();
   else
     fail(
-      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]... | testflight | testflight-status",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]... | generate | testflight | testflight-status",
     );
 }
 
