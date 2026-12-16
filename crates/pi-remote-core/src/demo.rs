@@ -1,9 +1,27 @@
 use pi_remote_protocol::{
-    EntryKind, Message, Project, StateChange, StateSnapshot, ThreadAction, ThreadStatus,
-    ThreadSummary, TranscriptEntry, TranscriptPage,
+    Card, CardClose, EntryKind, Message, Project, QuestionEntry, SectionPage, StateChange,
+    StateSnapshot, ThreadAction, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
 };
 
 const PAGE: u32 = 20;
+const SECTION_PAGE: usize = 1024;
+const CARD_THREAD: &str = "demo-2";
+const CARD_ID: &str = "demo-card";
+const CARD_SUBTASK: &str = "TASK-15 Dark mode";
+const CARD_HEADING: &str = "Approve the dark mode design";
+const CARD_ENTRY: u32 = 6;
+const PROPOSAL: &str = "Switch the app to a dark theme when the system is dark.\n\nThe app follows the system setting and has no switch of its own.";
+
+const DESIGN_PART: &str = "## Part N\n\nThe colors for part N come from one palette. Each color has a light and a dark value, and the dark value is used when the system is dark.\n\n- Background N\n- Text N\n- Accent N\n\n";
+
+fn design() -> String {
+    let mut text = String::from("# Design\n\n");
+    for part in 1..=13 {
+        text.push_str(&DESIGN_PART.replace('N', &part.to_string()));
+    }
+    text.push_str("End of the design.");
+    text
+}
 const WORDS_PER_TICK: usize = 3;
 const REPLY: &str = "Sure. I will start with the **failing test**, then change the code and run the checks again.\n\n1. Read the form handler and the route it posts to.\n2. Compare the payload with what the server expects.\n3. Add a test that fails without the change.\n\n```ts\nconst response = await fetch(\"/api/contact\", { method: \"POST\", body: form, headers: { accept: \"application/json\" } });\nexpect(response.status).toBe(200);\n```\n\nAt the end I write a short summary with the files I touched and the checks I ran.";
 const FIXED: &str = "## Fixed the contact form\n\nThe form now posts to **/api/contact**, and the old ~~/contact.php~~ route is gone. See the [form docs](https://example.com/docs/form), and do not follow this [unsafe link](javascript:alert(1)).\n\n- [x] Update the endpoint\n- [ ] Add a rate limit\n\n| Field | Type | Required | Max length | Checked by | Notes |\n|:------|:----:|---------:|-----------:|------------|-------|\n| name | string | yes | 80 | `validateName` | trimmed |\n| email | string | yes | 254 | `validateEmail` | *lower-cased* |\n| message | text | yes | 5000 | `validateMessage` | plain text |\n\n> The old route answered 404 for every request.\n\n```ts\nexport async function submit(form: FormData): Promise<Response> {\n  return fetch(\"/api/contact\", { method: \"POST\", body: form });\n}\n```\n\nThe tests pass.[^1]\n\n[^1]: Ran `pnpm test`: 42 tests.";
@@ -27,6 +45,7 @@ pub(crate) struct DemoHost {
     projects: Vec<Project>,
     threads: Vec<DemoThread>,
     open: Option<String>,
+    card_open: bool,
 }
 
 fn summary(
@@ -83,6 +102,10 @@ fn words() -> Vec<String> {
 }
 
 impl DemoHost {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the demo's projects, threads and entries are listed in one place"
+    )]
     pub fn new() -> Self {
         let mut running = history(44);
         let reply = words();
@@ -139,7 +162,22 @@ impl DemoHost {
                         Some("TASK-15"),
                         true,
                     ),
-                    history(6),
+                    {
+                        let mut entries = history(6);
+                        entries.push(TranscriptEntry {
+                            index: CARD_ENTRY,
+                            kind: EntryKind::Question,
+                            text: CARD_HEADING.into(),
+                            streaming: false,
+                            question: Some(QuestionEntry {
+                                id: CARD_ID.into(),
+                                subtask: Some(CARD_SUBTASK.into()),
+                                outcome: None,
+                                sections: vec!["Proposal".into(), "Design".into()],
+                            }),
+                        });
+                        entries
+                    },
                     None,
                 ),
                 thread(
@@ -181,6 +219,7 @@ impl DemoHost {
                 ),
             ],
             open: None,
+            card_open: true,
         }
     }
 
@@ -194,7 +233,7 @@ impl DemoHost {
                     projects: self.projects.clone(),
                     threads: self.threads.iter().map(|t| t.summary.clone()).collect(),
                     transcript: self.open.as_deref().and_then(|id| self.latest_page(id)),
-                    cards: Vec::new(),
+                    cards: self.cards_for(self.open.as_deref()),
                 })]
             }
             Message::PageRequest { thread, before } => self
@@ -209,6 +248,12 @@ impl DemoHost {
                 })
                 .into_iter()
                 .collect(),
+            Message::SectionRequest {
+                thread,
+                question,
+                section,
+                offset,
+            } => Self::section_page(&thread, &question, section, offset),
             Message::Command { id, thread, action } => self.command(id, &thread, action),
             _ => Vec::new(),
         }
@@ -279,6 +324,52 @@ impl DemoHost {
         vec![self.change(changed, transcript)]
     }
 
+    fn cards_for(&self, open: Option<&str>) -> Vec<Card> {
+        if open != Some(CARD_THREAD) || !self.card_open {
+            return Vec::new();
+        }
+        vec![Card {
+            id: CARD_ID.into(),
+            thread: CARD_THREAD.into(),
+            subtask: Some(CARD_SUBTASK.into()),
+            heading: CARD_HEADING.into(),
+            options: vec!["Confirm".into()],
+            close: CardClose::Cancel,
+        }]
+    }
+
+    fn section_page(thread: &str, question: &str, section: u32, offset: u32) -> Vec<Message> {
+        if thread != CARD_THREAD || question != CARD_ID {
+            return Vec::new();
+        }
+        let text = match section {
+            0 => PROPOSAL.to_owned(),
+            1 => design(),
+            _ => return Vec::new(),
+        };
+        let start = offset as usize;
+        if start > text.len() || !text.is_char_boundary(start) {
+            return Vec::new();
+        }
+        let mut end = (start + SECTION_PAGE).min(text.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a demo section is a few KB"
+        )]
+        let total = text.len() as u32;
+        vec![Message::SectionPage(SectionPage {
+            thread: thread.into(),
+            question: question.into(),
+            section,
+            offset,
+            total,
+            text: text[start..end].to_owned(),
+        })]
+    }
+
     fn thread(&self, id: &str) -> Option<&DemoThread> {
         self.threads.iter().find(|t| t.summary.id == id)
     }
@@ -320,6 +411,10 @@ impl DemoHost {
         })
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one arm for each action of the protocol"
+    )]
     fn command(&mut self, id: String, thread_id: &str, action: ThreadAction) -> Vec<Message> {
         let refuse = |error: &str| {
             vec![Message::CommandResult {
@@ -328,9 +423,11 @@ impl DemoHost {
                 error: Some(error.to_owned()),
             }]
         };
+        let card_open = self.card_open;
         let Some(thread) = self.threads.iter_mut().find(|t| t.summary.id == thread_id) else {
             return refuse("Unknown thread.");
         };
+        let mut closed_card = false;
         let running = thread.summary.status == ThreadStatus::Running;
         #[allow(
             clippy::cast_possible_truncation,
@@ -339,8 +436,58 @@ impl DemoHost {
         let first_new = thread.entries.len() as u32;
         let mut from = first_new;
         match action {
-            ThreadAction::Answer { .. } | ThreadAction::Dismiss { .. } => {
-                return refuse("Not supported in the demo.");
+            ThreadAction::Answer { card, .. } | ThreadAction::Dismiss { card }
+                if !card_open || thread_id != CARD_THREAD || card != CARD_ID =>
+            {
+                return refuse("This card is already closed.");
+            }
+            ThreadAction::Answer {
+                option: Some(option),
+                ..
+            } if option != 0 => return refuse("Unknown option."),
+            ThreadAction::Answer { option, text, .. } => {
+                let outcome = if option.is_some() {
+                    "Confirm"
+                } else {
+                    "Not answered"
+                };
+                if let Some(question) = thread.entries[CARD_ENTRY as usize].question.as_mut() {
+                    question.outcome = Some(outcome.into());
+                }
+                from = CARD_ENTRY;
+                closed_card = true;
+                if let Some(text) = text.filter(|t| !t.trim().is_empty()) {
+                    let index = first_new + 1;
+                    thread.entries.push(TranscriptEntry {
+                        index: first_new,
+                        kind: EntryKind::User,
+                        text,
+                        streaming: false,
+                        question: None,
+                    });
+                    thread.entries.push(TranscriptEntry {
+                        index,
+                        kind: EntryKind::Assistant,
+                        text: String::new(),
+                        streaming: true,
+                        question: None,
+                    });
+                    thread.stream = Some(Stream {
+                        index,
+                        words: words(),
+                        next: 0,
+                    });
+                    thread.summary.status = ThreadStatus::Running;
+                }
+                thread.summary.needs_you = false;
+            }
+            ThreadAction::Dismiss { .. } => {
+                if let Some(question) = thread.entries[CARD_ENTRY as usize].question.as_mut() {
+                    question.outcome = Some("Cancel".into());
+                }
+                from = CARD_ENTRY;
+                closed_card = true;
+                thread.summary.needs_you = false;
             }
             ThreadAction::Send { .. } if running => {
                 return refuse("The thread is running. Steer or queue instead.");
@@ -397,13 +544,20 @@ impl DemoHost {
         let transcript = (self.open.as_deref() == Some(thread_id))
             .then(|| self.page_from(thread_id, from))
             .flatten();
+        let mut change = self.change(vec![summary], transcript);
+        if closed_card {
+            self.card_open = false;
+            if let Message::StateChange(change) = &mut change {
+                change.cards = (self.open.as_deref() == Some(CARD_THREAD)).then(Vec::new);
+            }
+        }
         vec![
             Message::CommandResult {
                 id,
                 ok: true,
                 error: None,
             },
-            self.change(vec![summary], transcript),
+            change,
         ]
     }
 }

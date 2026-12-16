@@ -163,6 +163,36 @@ pub struct ThreadView {
     pub loading_older: bool,
     /// The composer.
     pub composer: ComposerView,
+    /// The first open card, when there is one.
+    pub card: Option<CardView>,
+}
+
+/// An open card the user can answer.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CardView {
+    /// The subtask the card belongs to, when there is one.
+    pub subtask: Option<String>,
+    /// The heading.
+    pub heading: String,
+    /// The options.
+    pub options: Vec<String>,
+    /// The ticked option, when there is one.
+    pub ticked: Option<u32>,
+    /// The label of the close button.
+    pub close_label: String,
+    /// Whether an answer waits for the desktop.
+    pub pending: bool,
+}
+
+/// One section of a question record.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SectionView {
+    /// The label; empty for the unnamed section.
+    pub label: String,
+    /// Whether the text is loading.
+    pub loading: bool,
+    /// The blocks, once the whole text is held.
+    pub blocks: Option<Vec<BlockView>>,
 }
 
 /// Everything the shell draws.
@@ -254,6 +284,21 @@ pub enum ItemView {
         streaming: bool,
         /// The blocks.
         blocks: Vec<BlockView>,
+    },
+    /// A question record.
+    Question {
+        /// The index.
+        index: u32,
+        /// The id of the question.
+        id: String,
+        /// The heading.
+        heading: String,
+        /// The subtask, when there is one.
+        subtask: Option<String>,
+        /// The outcome; none while it waits.
+        outcome: Option<String>,
+        /// The sections.
+        sections: Vec<SectionView>,
     },
     /// A group of tool calls.
     Tools {

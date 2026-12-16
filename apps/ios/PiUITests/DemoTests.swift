@@ -105,7 +105,7 @@ final class DemoTests: XCTestCase {
     private func reveal(_ app: XCUIApplication, _ element: XCUIElement) {
         let transcript = app.scrollViews["transcript"]
         var swipes = 0
-        while !element.waitForExistence(timeout: 1), swipes < 10 {
+        while !element.waitForExistence(timeout: 1), swipes < 20 {
             if swipes < 5 { transcript.swipeUp() } else { transcript.swipeDown() }
             swipes += 1
         }
@@ -200,5 +200,73 @@ final class DemoTests: XCTestCase {
         app.buttons["Stop"].tap()
         XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Stop"].waitForNonExistence(timeout: 5))
+    }
+
+    private let proposal = "Switch the app to a dark theme when the system is dark."
+
+    private func answerText(_ app: XCUIApplication, _ text: String) {
+        let field = app.textFields["composer-field"]
+        field.tap()
+        field.typeText(text)
+        app.buttons["Send"].tap()
+    }
+
+    private func outcome(_ app: XCUIApplication) -> XCUIElement {
+        app.staticTexts["question-outcome-6"]
+    }
+
+    func testDemoApprovalIsReadAndAnswered() {
+        var app = launchDemo()
+        let row = app.buttons["thread-demo-2"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.label.contains("Needs you"))
+        openThread(app, id: "demo-2")
+
+        waitForLabel(app.staticTexts["card-subtask"], equals: "TASK-15 Dark mode", timeout: 10)
+        waitForLabel(app.staticTexts["card-heading"], equals: "Approve the dark mode design", timeout: 10)
+        XCTAssertEqual(app.buttons["card-option-0"].label, "Confirm")
+        XCTAssertEqual(app.buttons["card-close"].label, "Cancel")
+        XCTAssertTrue(app.buttons["Send"].exists)
+        XCTAssertFalse(app.buttons["Steer"].exists)
+        XCTAssertFalse(app.buttons["Queue"].exists)
+        reveal(app, app.staticTexts["question-subtask-6"])
+        XCTAssertEqual(app.staticTexts["question-subtask-6"].label, "TASK-15 Dark mode")
+        XCTAssertEqual(app.staticTexts["question-waiting-6"].label, "Waiting for your answer")
+        reveal(app, app.staticTexts[proposal])
+
+        let design = app.buttons["section-6-1"]
+        reveal(app, design)
+        design.tap()
+        reveal(app, app.staticTexts["End of the design."])
+
+        app.buttons["card-option-0"].tap()
+        answerText(app, "Ship it")
+        XCTAssertTrue(app.staticTexts["card-heading"].waitForNonExistence(timeout: 10), "the card bar is gone")
+        reveal(app, outcome(app))
+        XCTAssertEqual(outcome(app).label, "Confirm")
+        XCTAssertTrue(app.staticTexts["Ship it"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts[proposal].exists, "the answered question is folded")
+        outcome(app).tap()
+        reveal(app, app.staticTexts[proposal])
+
+        app.goBack()
+        let after = app.buttons["thread-demo-2"]
+        XCTAssertTrue(after.waitForExistence(timeout: 10))
+        XCTAssertFalse(after.label.contains("Needs you"))
+
+        app.terminate()
+        app = launchDemo()
+        openThread(app, id: "demo-2")
+        answerText(app, "Not yet")
+        reveal(app, outcome(app))
+        XCTAssertEqual(outcome(app).label, "Not answered")
+
+        app.terminate()
+        app = launchDemo()
+        openThread(app, id: "demo-2")
+        app.buttons["card-close"].tap()
+        XCTAssertTrue(app.staticTexts["card-heading"].waitForNonExistence(timeout: 10), "the card bar is gone")
+        reveal(app, outcome(app))
+        XCTAssertEqual(outcome(app).label, "Cancel")
     }
 }

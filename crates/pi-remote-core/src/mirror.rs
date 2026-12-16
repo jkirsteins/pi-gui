@@ -1,8 +1,8 @@
 use crate::markdown;
 use crate::view::{BlockView, EntryKindView, EntryView, ProjectView, ThreadRow, ThreadStatusView};
 use pi_remote_protocol::{
-    EntryKind, Project, StateChange, StateSnapshot, ThreadStatus, ThreadSummary, TranscriptEntry,
-    TranscriptPage,
+    Card, EntryKind, Project, SectionPage, StateChange, StateSnapshot, ThreadStatus, ThreadSummary,
+    TranscriptEntry, TranscriptPage,
 };
 
 use std::collections::HashMap;
@@ -13,6 +13,18 @@ pub(crate) struct CachedReply {
     streaming: bool,
     pub blocks: Vec<BlockView>,
 }
+
+/// The text of one section of a question record, loaded page by page.
+pub(crate) struct SectionText {
+    pub text: String,
+    pub total: u32,
+    pub in_flight: bool,
+    /// Set once the whole text is held.
+    pub blocks: Option<Vec<BlockView>>,
+}
+
+/// The next page to ask for: question id, section index, byte offset.
+pub(crate) type SectionAsk = (String, u32, u32);
 
 #[derive(Default)]
 pub(crate) struct Mirror {
@@ -27,6 +39,10 @@ pub(crate) struct Mirror {
     /// The `before` value of the one older-page request in flight.
     pub older_in_flight: Option<u32>,
     pub replies: HashMap<u32, CachedReply>,
+    pub cards: Vec<Card>,
+    /// A snapshot for the open thread arrived since it was opened, so changes may set its cards.
+    pub cards_for_open: bool,
+    pub sections: HashMap<(String, u32), SectionText>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -54,9 +70,16 @@ impl Mirror {
         self.start = 0;
         self.entries.clear();
         self.older_in_flight = None;
+        self.cards.clear();
+        self.cards_for_open = false;
+        self.sections.clear();
     }
 
-    pub fn apply_snapshot(&mut self, snapshot: StateSnapshot) {
+    pub fn apply_snapshot(&mut self, snapshot: StateSnapshot) -> bool {
+        let thread = snapshot.transcript.as_ref().map(|p| p.thread.as_str());
+        if thread.is_some() && thread != self.open.as_deref() {
+            return false;
+        }
         self.projects = snapshot.projects;
         self.threads = snapshot.threads;
         self.seq = snapshot.seq;
@@ -65,9 +88,13 @@ impl Mirror {
         self.older_in_flight = None;
         self.start = 0;
         self.entries.clear();
+        self.cards = snapshot.cards;
+        self.cards_for_open = true;
+        self.sections.retain(|_, s| s.blocks.is_some());
         if let Some(page) = snapshot.transcript {
             self.apply_transcript(page);
         }
+        true
     }
 
     pub fn apply_change(&mut self, change: StateChange) -> ChangeOutcome {
@@ -99,6 +126,9 @@ impl Mirror {
             }
             ordered.append(&mut self.threads);
             self.threads = ordered;
+        }
+        if let Some(cards) = change.cards.filter(|_| self.cards_for_open) {
+            self.cards = cards;
         }
         if let Some(page) = change.transcript {
             self.apply_transcript(page);
@@ -142,6 +172,69 @@ impl Mirror {
                 .iter()
                 .any(|e| e.index == *index && e.kind == EntryKind::Assistant)
         });
+    }
+
+    /// Marks the first section of each waiting record as in flight and returns the requests to send.
+    pub fn auto_requests(&mut self) -> Vec<SectionAsk> {
+        let mut asks = Vec::new();
+        for entry in &self.entries {
+            let Some(question) = &entry.question else {
+                continue;
+            };
+            let key = (question.id.clone(), 0);
+            if question.outcome.is_none()
+                && !question.sections.is_empty()
+                && !self.sections.contains_key(&key)
+            {
+                self.sections.insert(key, SectionText::new());
+                asks.push((question.id.clone(), 0, 0));
+            }
+        }
+        asks
+    }
+
+    /// Whether to ask for section `section` of `question` now.
+    pub fn request_section(&mut self, question: &str, section: u32) -> bool {
+        let known = self.entries.iter().any(|e| {
+            e.question
+                .as_ref()
+                .is_some_and(|q| q.id == question && (section as usize) < q.sections.len())
+        });
+        let key = (question.to_owned(), section);
+        if !known || self.sections.contains_key(&key) {
+            return false;
+        }
+        self.sections.insert(key, SectionText::new());
+        true
+    }
+
+    /// Joins a page asked for; returns the request for the next page when the text is not whole yet.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a section text is at most a few hundred KB, far below 2^32"
+    )]
+    pub fn apply_section_page(&mut self, page: SectionPage) -> Option<SectionAsk> {
+        if self.open.as_deref() != Some(page.thread.as_str()) {
+            return None;
+        }
+        let key = (page.question, page.section);
+        let section = self.sections.get_mut(&key)?;
+        if !section.in_flight || page.offset as usize != section.text.len() {
+            return None;
+        }
+        section.text.push_str(&page.text);
+        section.total = page.total;
+        let held = section.text.len();
+        if held < page.total as usize {
+            if page.text.is_empty() {
+                self.sections.remove(&key);
+                return None;
+            }
+            return Some((key.0, key.1, held as u32));
+        }
+        section.in_flight = false;
+        section.blocks = Some(markdown::render(&section.text, false));
+        None
     }
 
     /// The `before` index to ask for, when older entries can be requested now.
@@ -231,6 +324,17 @@ impl Mirror {
                 })
             })
             .collect()
+    }
+}
+
+impl SectionText {
+    fn new() -> Self {
+        Self {
+            text: String::new(),
+            total: 0,
+            in_flight: true,
+            blocks: None,
+        }
     }
 }
 

@@ -1396,6 +1396,7 @@ app
     claudeCodeCheck.check().catch(reportClaudeCodeCheckFailure);
     themeManager.setMode(store.snapshot().themeMode);
     let phoneView: PhoneView | undefined;
+    let heldPhoneMessages: Parameters<PhoneView["receive"]>[0][] | undefined;
     const bridgeOwner: RemoteBridgeOwner = new RemoteBridgeOwner({
       platform: process.platform,
       userDataDir: configuredUserDataDir,
@@ -1431,7 +1432,10 @@ app
           phoneView?.dispose();
           phoneView = undefined;
         },
-        received: (message) => phoneView?.receive(message),
+        received: (message) => {
+          if (heldPhoneMessages && message.type === "command") heldPhoneMessages.push(message);
+          else phoneView?.receive(message);
+        },
       },
     });
     remoteBridgeOwner = bridgeOwner;
@@ -1470,6 +1474,15 @@ app
           remoteIdentity: () => readRemoteIdentity(configuredUserDataDir),
           createRemotePairing: async () => (await bridgeOwner.createPairing()).payload,
           simulateResume: handlePowerResume,
+          holdPhoneCommands: () => {
+            heldPhoneMessages ??= [];
+          },
+          heldPhoneCommands: () => heldPhoneMessages?.length ?? 0,
+          releasePhoneCommands: () => {
+            const held = heldPhoneMessages ?? [];
+            heldPhoneMessages = undefined;
+            for (const message of held) phoneView?.receive(message);
+          },
           startupRefreshHeld: () => startupRefreshHeld,
           releaseStartupRefresh: () => releaseStartupRefresh?.(),
           pendingAutoTitleCount: () => store.pendingAutoTitleCountForTest(),

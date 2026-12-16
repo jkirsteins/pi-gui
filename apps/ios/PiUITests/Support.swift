@@ -21,3 +21,12 @@ extension XCUIApplication {
         descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 }
+
+extension XCUIApplication {
+    // Edge swipe, because the nav bar Back button does not pop in UI tests; see TASK-360.27.
+    func goBack() {
+        coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        XCTAssertTrue(textFields["composer-field"].waitForNonExistence(timeout: 10), "back to the thread list")
+    }
+}
