@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { workflowProblems } from "./ios.mjs";
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "ios.mjs");
 
@@ -98,4 +99,63 @@ test("an xcodebuild that aborts after the stop signal is not stuck and fails", (
 test("an xcodebuild that aborts before the watchdog fires fails", () => {
   const result = runIos("abort");
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
+});
+
+test("a jk branch condition limited to some files is a workflow problem", () => {
+  const attributes = {
+    isEnabled: true,
+    containerFilePath: "apps/ios/Pi.xcworkspace",
+    branchStartCondition: {
+      source: { isAllMatch: false, patterns: [{ pattern: "jk", isPrefix: false }] },
+      filesAndFoldersRule: null,
+    },
+    manualBranchStartCondition: { source: { isAllMatch: true, patterns: [] } },
+    actions: [
+      {
+        actionType: "ARCHIVE",
+        scheme: "Pi",
+        platform: "IOS",
+        buildDistributionAudience: "INTERNAL_ONLY",
+      },
+    ],
+  };
+  assert.deepEqual(workflowProblems(attributes), []);
+  attributes.branchStartCondition.filesAndFoldersRule = {
+    mode: "START_IF_ANY_FILE_MATCHES",
+    matchers: [{ fileName: "README.md" }],
+  };
+  assert.deepEqual(workflowProblems(attributes), [
+    "The workflow does not start on every push to jk (and only jk).",
+  ]);
+});
+
+test("testflight stops when it cannot fetch the branch", () => {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), "ios-testflight-fetch-"));
+  try {
+    const scripts = path.join(dir, "apps", "ios", "scripts");
+    fs.mkdirSync(scripts, { recursive: true });
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    for (const file of ["ios.mjs", "swift-tools.mjs"])
+      fs.copyFileSync(path.join(here, file), path.join(scripts, file));
+    const git = (...args) =>
+      assert.equal(
+        spawnSync("git", args, { cwd: dir, encoding: "utf8" }).status,
+        0,
+        args.join(" "),
+      );
+    git("init", "-q", "-b", "work");
+    git("add", ".");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init");
+    git("remote", "add", "origin", path.join(dir, "missing"));
+    git("update-ref", "refs/remotes/origin/work", "HEAD");
+    const result = spawnSync(process.execPath, [path.join(scripts, "ios.mjs"), "testflight"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, HOME: dir },
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Could not fetch work from origin/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
