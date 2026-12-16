@@ -223,6 +223,166 @@ async function signing() {
   process.stdout.write("ok: only Pi signs, with team FN5YR78T7X and the App Attest entitlement\n");
 }
 
+const bundleId = "me.kirsteins.pi";
+const base64UrlPattern = (length) => new RegExp(`^[A-Za-z0-9_-]{${length}}$`);
+
+function fixtureError(fixture, startedAt) {
+  if (typeof fixture !== "object" || fixture === null) return "the fixture is not an object";
+  const fields = Object.keys(fixture).sort().join(",");
+  if (fields !== "assertions,attestation,key,phone,recordedAt,room")
+    return `the fixture has the fields ${fields}`;
+  const bad = (name, value, length) =>
+    typeof value === "string" && base64UrlPattern(length).test(value)
+      ? null
+      : `${name} is not ${length} base64url characters`;
+  const proof = (name, entry) => {
+    if (typeof entry !== "object" || entry === null) return `${name} is not an object`;
+    return (
+      bad(`${name}.nonce`, entry.nonce, 43) ??
+      (typeof entry.object === "string" && /^[A-Za-z0-9_-]+$/.test(entry.object)
+        ? null
+        : `${name}.object is not base64url`)
+    );
+  };
+  if (!Array.isArray(fixture.assertions) || fixture.assertions.length !== 2)
+    return "the fixture has no two assertions";
+  const recorded = Date.parse(fixture.recordedAt);
+  if (!Number.isFinite(recorded) || recorded < startedAt - 5000)
+    return "recordedAt is not from this run";
+  return (
+    bad("room", fixture.room, 43) ??
+    bad("phone", fixture.phone, 22) ??
+    bad("key", fixture.key, 43) ??
+    proof("attestation", fixture.attestation) ??
+    proof("assertions[0]", fixture.assertions[0]) ??
+    proof("assertions[1]", fixture.assertions[1])
+  );
+}
+
+// Signs `Pi` for one physical iPhone, installs it there, launches it in recorder mode and copies the
+// App Attest fixture off the device. It never uninstalls anything and never touches another device.
+async function recordAppAttest(argv) {
+  const deviceAt = argv.indexOf("--device");
+  const udid = deviceAt >= 0 ? argv[deviceAt + 1] : undefined;
+  if (!udid) {
+    process.stderr.write("usage: ios.mjs record-app-attest --device <udid>\n");
+    process.exit(2);
+  }
+  const temp = fs.mkdtempSync(path.join(tmpdir(), "pi-record-app-attest-"));
+  try {
+    const listFile = path.join(temp, "devices.json");
+    await run("xcrun", ["devicectl", "list", "devices", "--json-output", listFile], {
+      quiet: true,
+    });
+    const devices = fs.existsSync(listFile)
+      ? (JSON.parse(fs.readFileSync(listFile, "utf8")).result?.devices ?? [])
+      : [];
+    const device = devices.find(
+      (d) => d.hardwareProperties?.udid === udid && d.hardwareProperties?.reality === "physical",
+    );
+    if (!device) {
+      process.stderr.write(`${udid} is not a physical device that devicectl lists.\n`);
+      process.exit(2);
+    }
+    const startedAt = Date.now();
+    await generateCore();
+    await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
+    const derived = path.join(repoRoot, "target", "ios-device");
+    await must("xcodebuild", [
+      "build",
+      "-project",
+      path.join(iosDir, "Pi.xcodeproj"),
+      "-scheme",
+      "Pi",
+      "-configuration",
+      "Debug",
+      "-destination",
+      `id=${udid}`,
+      "-derivedDataPath",
+      derived,
+      "-skipPackagePluginValidation",
+      "-allowProvisioningUpdates",
+    ]);
+    const app = path.join(derived, "Build", "Products", "Debug-iphoneos", "Pi.app");
+    await must("xcrun", ["devicectl", "device", "install", "app", "--device", udid, app]);
+    const launch = await run("xcrun", [
+      "devicectl",
+      "device",
+      "process",
+      "launch",
+      "--device",
+      udid,
+      "--terminate-existing",
+      bundleId,
+      "--record-app-attest",
+    ]);
+    if (/Locked/.test(launch.output)) {
+      process.stderr.write(
+        "Unlock the iPhone and keep it unlocked, then run this command again.\n",
+      );
+      process.exit(3);
+    }
+    if (
+      /not (been )?(explicitly )?trusted|invalid code signature|profile has not been/i.test(
+        launch.output,
+      )
+    ) {
+      process.stderr.write(
+        "The iPhone does not trust the developer yet: Settings > General > VPN & Device Management > Apple Development: Janis Kirsteins > Trust. Then run this command again.\n",
+      );
+      process.exit(3);
+    }
+    if (launch.code !== 0) fail("The app did not launch on the iPhone.");
+    const copy = path.join(temp, "app-attest-fixture.json");
+    let lastError = "no fixture copied yet";
+    for (let waited = 0; waited <= 90_000; waited += 2000) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      fs.rmSync(copy, { force: true });
+      const result = await run(
+        "xcrun",
+        [
+          "devicectl",
+          "device",
+          "copy",
+          "from",
+          "--device",
+          udid,
+          "--domain-type",
+          "appDataContainer",
+          "--domain-identifier",
+          bundleId,
+          "--source",
+          "Documents/app-attest-fixture.json",
+          "--destination",
+          copy,
+        ],
+        { quiet: true },
+      );
+      if (result.code !== 0 || !fs.existsSync(copy)) continue;
+      let fixture;
+      try {
+        fixture = JSON.parse(fs.readFileSync(copy, "utf8"));
+      } catch {
+        lastError = "the fixture is not JSON";
+        continue;
+      }
+      const problem = fixtureError(fixture, startedAt);
+      if (problem) {
+        lastError = problem;
+        continue;
+      }
+      const target = path.join(repoRoot, "apps", "relay", "test", "fixtures", "app-attest.json");
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, `${JSON.stringify(fixture, null, 2)}\n`);
+      process.stdout.write(`ok: the App Attest fixture is in ${path.relative(repoRoot, target)}\n`);
+      return;
+    }
+    fail(`No App Attest fixture within 90 seconds: ${lastError}`);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
 async function guardrails() {
   await build();
   const expected = {
@@ -426,12 +586,13 @@ async function main() {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "build") await build();
   else if (command === "signing") await signing();
+  else if (command === "record-app-attest") await recordAppAttest(rest);
   else if (command === "guardrails") await guardrails();
   else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
   else
     fail(
-      "usage: ios.mjs build | signing | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...",
     );
 }
 

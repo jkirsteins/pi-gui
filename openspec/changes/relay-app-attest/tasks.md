@@ -34,8 +34,8 @@
 
 ## 6. Recorder (Decision 9)
 
-- [ ] 6.1 Write `Pi/Shell/AppAttestRecorder.swift` (inside `#if DEBUG`), the switch in `PiApp.swift`, and the `record-app-attest` command in `apps/ios/scripts/ios.mjs`. Add the `signing` and `record-app-attest` commands and the new "Signing" text to `apps/ios/README.md`. Run `node apps/ios/scripts/ios.mjs build` and `node apps/ios/scripts/ios.mjs guardrails`.
-- [ ] 6.2 Write `apps/relay/test/attest-harness/` and `apps/relay/test/attest.test.mjs` with the test `the attestation and assertions recorded on a real iPhone verify against Apple's root`. Check its flips and time shift against a fixture you build yourself with the test authority (do not commit that). It fails until the real fixture exists. Commit and push.
+- [x] 6.1 Write `Pi/Shell/AppAttestRecorder.swift` (inside `#if DEBUG`), the switch in `PiApp.swift`, and the `record-app-attest` command in `apps/ios/scripts/ios.mjs`. Add the `signing` and `record-app-attest` commands and the new "Signing" text to `apps/ios/README.md`. Run `node apps/ios/scripts/ios.mjs build` and `node apps/ios/scripts/ios.mjs guardrails`.
+- [x] 6.2 Write `apps/relay/test/attest-harness/` and `apps/relay/test/attest.test.mjs` with the test `the attestation and assertions recorded on a real iPhone verify against Apple's root`. Check its flips and time shift against a fixture you build yourself with the test authority (do not commit that). It fails until the real fixture exists. Commit and push.
 
 ## 7. Record on Ji17, then deploy (Decisions 9 and 14)
 

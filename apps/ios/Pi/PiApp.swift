@@ -12,13 +12,25 @@ struct PiApp: App {
         _network = StateObject(wrappedValue: NetworkReporter { shell.send(.networkChanged) })
     }
 
+    private var root: some View {
+        RootView(core: core, network: network)
+            .onAppear { core.send(.start) }
+            .onChange(of: phase) { _, new in
+                if new == .active { core.send(.foreground) }
+            }
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootView(core: core, network: network)
-                .onAppear { core.send(.start) }
-                .onChange(of: phase) { _, new in
-                    if new == .active { core.send(.foreground) }
+            #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--record-app-attest") {
+                    AppAttestRecorderView()
+                } else {
+                    root
                 }
+            #else
+                root
+            #endif
         }
     }
 }
