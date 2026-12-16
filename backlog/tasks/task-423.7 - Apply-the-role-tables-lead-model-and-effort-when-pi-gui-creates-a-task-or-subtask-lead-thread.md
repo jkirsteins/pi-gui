@@ -3,10 +3,10 @@ id: TASK-423.7
 title: >-
   Apply the role table's lead model and effort when pi-gui creates a task or
   subtask lead thread
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T12:31:51Z'
-updated_date: '2026-12-16T12:48:10Z'
+updated_date: '2026-12-16T13:46:52Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -45,3 +45,9 @@ Related tasks: TASK-423.1, TASK-423.2, TASK-181 (per-role model and effort overr
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: lead-model-from-role-table
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #170: https://github.com/jkirsteins/pi-gui/pull/170
+<!-- SECTION:FINAL_SUMMARY:END -->
