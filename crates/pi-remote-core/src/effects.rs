@@ -206,6 +206,20 @@ pub enum Event {
     },
     /// The user stopped the running thread.
     Stop,
+    /// The user ticked or unticked an option of the card.
+    TickOption {
+        /// The option.
+        index: u32,
+    },
+    /// The user dismissed or cancelled the card.
+    DismissCard,
+    /// The user asked for a section of a question record.
+    LoadSection {
+        /// The id of the question.
+        question: String,
+        /// The section.
+        section: u32,
+    },
     /// The secure store returned its value.
     #[serde(skip)]
     #[facet(skip)]

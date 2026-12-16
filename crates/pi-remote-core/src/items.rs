@@ -1,5 +1,5 @@
 use crate::mirror::Mirror;
-use crate::view::{ItemView, ToolRowView};
+use crate::view::{ItemView, SectionView, ToolRowView};
 use pi_remote_protocol::EntryKind;
 
 pub(crate) fn items(mirror: &Mirror) -> Vec<ItemView> {
@@ -19,7 +19,36 @@ pub(crate) fn items(mirror: &Mirror) -> Vec<ItemView> {
                     .map(|r| r.blocks.clone())
                     .unwrap_or_default(),
             }),
-            EntryKind::Question => {}
+            EntryKind::Question => {
+                let Some(question) = &entry.question else {
+                    continue;
+                };
+                let sections = question
+                    .sections
+                    .iter()
+                    .enumerate()
+                    .map(|(i, label)| {
+                        #[allow(
+                            clippy::cast_possible_truncation,
+                            reason = "a record holds a handful of sections"
+                        )]
+                        let text = mirror.sections.get(&(question.id.clone(), i as u32));
+                        SectionView {
+                            label: label.clone(),
+                            loading: text.is_some_and(|t| t.in_flight),
+                            blocks: text.and_then(|t| t.blocks.clone()),
+                        }
+                    })
+                    .collect();
+                items.push(ItemView::Question {
+                    index: entry.index,
+                    id: question.id.clone(),
+                    heading: entry.text.clone(),
+                    subtask: question.subtask.clone(),
+                    outcome: question.outcome.clone(),
+                    sections,
+                });
+            }
             EntryKind::Tool => {
                 let row = ToolRowView {
                     index: entry.index,

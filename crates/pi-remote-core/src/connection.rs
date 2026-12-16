@@ -246,7 +246,7 @@ impl Model {
         self.handshake = None;
         self.mirror.end_session();
         if let Some(open) = self.mirror.open.clone()
-            && self.commands.iter().any(|(_, thread)| *thread == open)
+            && self.commands.iter().any(|c| c.open == open)
         {
             self.composer_error = Some(NOT_CONFIRMED.into());
         }
