@@ -1,6 +1,6 @@
 import type { ThreadMessageDetails } from "./thread-message.js";
 import type { ExtensionAction } from "./extension-actions.js";
-import type { HostUiRequest } from "./types.js";
+import type { HostUiRequest, HostUiTab } from "./types.js";
 
 export interface SessionTranscriptImageAttachment {
   readonly kind: "image";
@@ -154,7 +154,27 @@ export const QUESTION_RECORD_CUSTOM_TYPE = "pi-gui.question";
 
 export type QuestionRecordQuestion =
   | { readonly kind: "select"; readonly title: string; readonly options: readonly string[] }
-  | { readonly kind: "confirm"; readonly title: string; readonly message: string };
+  | {
+      readonly kind: "confirm";
+      readonly title: string;
+      readonly message: string;
+      readonly tabs?: readonly HostUiTab[];
+    };
+
+/** The subtask a mirrored question belongs to, shown over its record. */
+export interface QuestionRecordSubtask {
+  readonly taskId: string;
+  readonly title: string;
+}
+
+/** One half of a question's record written into a thread that did not ask it. */
+export type QuestionRecordWrite =
+  | {
+      readonly requestId: string;
+      readonly question: QuestionRecordQuestion;
+      readonly subtask?: QuestionRecordSubtask;
+    }
+  | { readonly requestId: string; readonly outcome: QuestionRecordOutcome };
 
 export type QuestionRecordOutcome =
   { readonly type: "picked"; readonly option: string } | { readonly type: "closed" };
@@ -167,6 +187,7 @@ export interface SessionTranscriptQuestion {
   readonly requestId: string;
   readonly createdAt: string;
   readonly question: QuestionRecordQuestion;
+  readonly subtask?: QuestionRecordSubtask;
   readonly outcome?: QuestionRecordOutcome;
 }
 
@@ -174,7 +195,12 @@ export interface SessionTranscriptQuestion {
 export function questionOf(request: HostUiRequest): QuestionRecordQuestion | undefined {
   switch (request.kind) {
     case "confirm":
-      return { kind: "confirm", title: request.title, message: request.message };
+      return {
+        kind: "confirm",
+        title: request.title,
+        message: request.message,
+        ...(request.tabs && request.tabs.length > 0 ? { tabs: request.tabs } : {}),
+      };
     case "select":
       return { kind: "select", title: request.title, options: [...request.options] };
     case "input":

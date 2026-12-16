@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { MERMAID_DIAGRAM_GUIDELINE } from "../../electron/orchestration/orchestration-runtime";
+import { askWithRecord } from "../helpers/question-cards";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
@@ -105,15 +106,10 @@ async function emitAsk(
   sessionRef: SessionRef,
   request: Extract<SessionDriverEvent, { type: "hostUiRequest" }>["request"],
 ): Promise<void> {
-  await emitTestSessionEvent(harness, {
-    type: "hostUiRequest",
-    sessionRef,
-    timestamp: new Date().toISOString(),
-    request,
-  });
+  await askWithRecord(harness, sessionRef, request);
 }
 
-test("user messages and question card tabs render mermaid too", async () => {
+test("user messages and question tabs render mermaid too", async () => {
   test.setTimeout(90_000);
   const { harness, window, refs } = await launchSeeded("mermaid-surfaces", [
     {
@@ -138,8 +134,8 @@ test("user messages and question card tabs render mermaid too", async () => {
       message: "fallback",
       tabs: [{ label: "Plan", markdown: flowchart("Plan", "Ship") }],
     });
-    const card = window.locator("[data-question-card]");
-    const cardBlock = diagramBlocks(card);
+    const record = window.getByTestId("question-record");
+    const cardBlock = diagramBlocks(record);
     await expect(cardBlock).toHaveAttribute("data-state", "diagram", { timeout: 30_000 });
     await expect(cardBlock.locator("svg")).toContainText("Plan");
     await expect(cardBlock.locator("svg")).toContainText("Ship");

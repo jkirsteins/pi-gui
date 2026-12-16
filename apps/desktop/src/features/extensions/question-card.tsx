@@ -1,10 +1,8 @@
-import { useId, useRef, useState, type KeyboardEvent } from "react";
-import type { HostUiResponse, HostUiTab } from "@pi-gui/session-driver";
+import { useId } from "react";
+import type { HostUiResponse } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../../contracts/desktop-state";
 import { isQuestionDialog, splitQuestionTitle } from "../../../contracts/question-dialogs";
 import type { ThreadCard } from "../../../contracts/workflow-cards";
-import { MessageMarkdown } from "../conversation/message-markdown";
-import { FoldedOutline, hasTextChange, OutlinePanes, useShowsPanes } from "./tab-outline";
 import { ExtensionDialog } from "./extension-session-ui";
 import { hostUiResponseKey } from "../../app/actions/action-keys";
 import {
@@ -29,6 +27,8 @@ interface PendingDialogsProps {
 }
 
 interface QuestionTickProps {
+  /** Scrolls the transcript to the question's record. */
+  readonly onShow?: (card: ThreadCard) => void;
   readonly ticked?: string;
   readonly onTick?: (option: string | undefined) => void;
 }
@@ -45,6 +45,7 @@ export function PendingQuestionCard({
   onRespond,
   ticked,
   onTick,
+  onShow,
 }: PendingDialogsProps & QuestionTickProps) {
   const card = cards.find((entry) => isQuestionDialog(entry.dialog));
   const statuses = useCardStatuses(card);
@@ -57,6 +58,7 @@ export function PendingQuestionCard({
       onRespond={(response) => onRespond(card, response)}
       ticked={ticked}
       onTick={onTick}
+      onShow={onShow ? () => onShow(card) : undefined}
     />
   ) : null;
 }
@@ -91,7 +93,9 @@ export function QuestionCard({
   ticked,
   onTick,
   statuses = [],
+  onShow,
 }: QuestionTickProps & {
+  readonly onShow?: () => void;
   readonly statuses?: readonly ActionStatus[];
   readonly dialog: SessionExtensionDialogRecord;
   readonly subtask?: ThreadCard["subtask"];
@@ -102,10 +106,7 @@ export function QuestionCard({
   if (dialog.kind !== "confirm" && dialog.kind !== "select") {
     return null;
   }
-  const { heading, context } = splitQuestionTitle(dialog.title);
-  const body = [context, dialog.kind === "confirm" ? dialog.message?.trim() : ""]
-    .filter(Boolean)
-    .join("\n\n");
+  const { heading } = splitQuestionTitle(dialog.title);
   const options = dialog.kind === "select" ? dialog.options : [CONFIRM_OPTION];
 
   return (
@@ -121,16 +122,21 @@ export function QuestionCard({
           {subtask.taskId} {subtask.title}
         </div>
       ) : null}
-      <div className="question-card__title" id={titleId}>
-        {heading}
-      </div>
-      {dialog.kind === "confirm" && dialog.tabs?.length ? (
-        <QuestionTabs tabs={dialog.tabs} />
-      ) : body ? (
-        <div className="question-card__body" data-testid="question-card-body" tabIndex={0}>
-          <MessageMarkdown text={body} />
+      <div className="question-card__title-row">
+        <div className="question-card__title" id={titleId}>
+          {heading}
         </div>
-      ) : null}
+        {onShow ? (
+          <button
+            className="button button--ghost question-card__show"
+            data-testid="question-card-show"
+            type="button"
+            onClick={onShow}
+          >
+            Show in transcript
+          </button>
+        ) : null}
+      </div>
       <div className="question-card__options" data-testid="question-card-options">
         {options.map((option) => {
           const isTicked = ticked === option;
@@ -171,91 +177,5 @@ export function QuestionCard({
       </div>
       <ActionErrorAlert statuses={statuses} />
     </section>
-  );
-}
-
-function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) {
-  const baseId = useId();
-  const [selected, setSelected] = useState(0);
-  const [source, setSource] = useState(false);
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const outline = tabs[selected]?.outline;
-  const { bodyRef, panes } = useShowsPanes(outline !== undefined);
-
-  const select = (index: number) => {
-    setSelected(index);
-    tabRefs.current[index]?.focus();
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const next =
-      event.key === "ArrowRight"
-        ? (index + 1) % tabs.length
-        : event.key === "ArrowLeft"
-          ? (index - 1 + tabs.length) % tabs.length
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? tabs.length - 1
-              : undefined;
-    if (next === undefined) return;
-    event.preventDefault();
-    select(next);
-  };
-
-  return (
-    <>
-      <div className="question-card__tab-row">
-        <div className="question-card__tabs" role="tablist">
-          {tabs.map((tab, index) => (
-            <button
-              aria-controls={`${baseId}-panel`}
-              aria-selected={index === selected}
-              className={`question-card__tab${index === selected ? " question-card__tab--active" : ""}`}
-              id={`${baseId}-tab-${index}`}
-              key={index}
-              onClick={() => select(index)}
-              onKeyDown={(event) => onKeyDown(event, index)}
-              ref={(button) => {
-                tabRefs.current[index] = button;
-              }}
-              role="tab"
-              tabIndex={index === selected ? 0 : -1}
-              type="button"
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        {outline && hasTextChange(outline) ? (
-          <button
-            aria-pressed={source}
-            className="question-card__source-toggle"
-            type="button"
-            onClick={() => setSource(!source)}
-          >
-            Source diff
-          </button>
-        ) : null}
-      </div>
-      <div
-        aria-labelledby={`${baseId}-tab-${selected}`}
-        className={`question-card__body${panes ? " question-card__body--panes" : ""}`}
-        data-testid="question-card-body"
-        id={`${baseId}-panel`}
-        key={selected}
-        ref={bodyRef}
-        role="tabpanel"
-      >
-        {outline ? (
-          panes ? (
-            <OutlinePanes outline={outline} source={source} />
-          ) : (
-            <FoldedOutline outline={outline} source={source} />
-          )
-        ) : (
-          <MessageMarkdown text={tabs[selected]?.markdown ?? ""} />
-        )}
-      </div>
-    </>
   );
 }

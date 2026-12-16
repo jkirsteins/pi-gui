@@ -334,7 +334,7 @@ export default function App() {
     running: selectedSessionRunning,
     runningSince: selectedSession?.runningSince,
     turnChanges: turnChanges.turns,
-    dialogs: selectedExtensionUi?.pendingDialogs,
+    snapshot,
   });
   const viewport = useTimelineViewport({
     sessionKey: selectedSessionKey,
@@ -626,6 +626,7 @@ export default function App() {
   const { openQuestion, extensionDialogs, questionAnswer } = useOpenQuestion(
     threadCardList,
     appActions.respondToDialog,
+    (card) => viewport.scrollToItem(`question:${card.dialog.requestId}`),
   );
   const {
     answerKey,

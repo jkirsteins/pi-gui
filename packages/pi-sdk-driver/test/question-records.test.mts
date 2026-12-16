@@ -249,15 +249,11 @@ await test("a question is recorded where it was asked and kept on reopen", async
         entry.data?.requestId === confirm.request.requestId,
     );
   assert.equal(entries.length, 2);
-  const raw = JSON.stringify(entries);
-  assert.ok(
-    !raw.includes("Proposal text") && !raw.includes("Design text"),
-    "tabs were saved in the raw session file",
-  );
   assert.deepEqual(entries[0]?.data?.question, {
     kind: "confirm",
     title: "Approve design: Records",
     message: "The summary",
+    tabs,
   });
 
   const items = await h.transcript();
@@ -274,8 +270,8 @@ await test("a question is recorded where it was asked and kept on reopen", async
     kind: "confirm",
     title: "Approve design: Records",
     message: "The summary",
+    tabs,
   });
-  assert.ok(!("tabs" in second!.question));
   assert.deepEqual(second!.outcome, { type: "picked", option: "Confirm" });
 
   const secondCall = h.contexts[1]!;
@@ -301,6 +297,50 @@ await test("a question is recorded where it was asked and kept on reopen", async
     items.map((item) => [item.kind, item.id]),
   );
   assert.deepEqual(questions(reopened), questions(items));
+});
+
+await test("a question recorded for another thread is kept on reopen and marks nothing open", async (t) => {
+  const h = await fixture(t);
+  await h.run("first");
+  const tabs = [
+    { label: "Proposal", markdown: "Proposal text" },
+    { label: "Design", markdown: "Design text" },
+  ];
+  const question = {
+    kind: "confirm" as const,
+    title: "Approve design: A",
+    message: "Design A is ready.",
+    tabs,
+  };
+  const subtask = { taskId: "TASK-1.2", title: "Second" };
+  await h.driver.appendQuestionRecord(h.ref, { requestId: "q1", question, subtask });
+  await h.sleep(200);
+  assert.deepEqual(await h.marks(), []);
+  await h.driver.appendQuestionRecord(h.ref, {
+    requestId: "q1",
+    outcome: { type: "picked", option: "Confirm" },
+  });
+  const check = async () => {
+    const found = questions(await h.transcript());
+    assert.equal(found.length, 1);
+    assert.equal(found[0]!.requestId, "q1");
+    assert.deepEqual(found[0]!.question, question);
+    assert.deepEqual(found[0]!.subtask, subtask);
+    assert.deepEqual(found[0]!.outcome, { type: "picked", option: "Confirm" });
+  };
+  await check();
+  await h.sleep(200);
+  assert.deepEqual(await h.marks(), []);
+  await h.driver.closeSession(h.ref);
+  await h.driver.openSession(h.ref);
+  await check();
+  await h.sleep(200);
+  assert.deepEqual(await h.marks(), []);
+  await h.run("second");
+  const sent = JSON.stringify(h.contexts[h.contexts.length - 1]);
+  for (const text of ["Approve design: A", "Design A is ready.", "Proposal text", "Design text"]) {
+    assert.ok(!sent.includes(text), `the model context leaks "${text}"`);
+  }
 });
 
 await test("each way a question ends has its outcome", async (t) => {
@@ -444,9 +484,13 @@ await test("a saved question keeps only its known fields", () => {
   });
   const [c1, c2, s1, s2] = questions(transcriptFromSession(manager));
   assert.deepEqual(c1?.question, { kind: "confirm", title: "T1", message: "M1" });
-  assert.deepEqual(c2?.question, { kind: "confirm", title: "T2", message: "M2" });
+  assert.deepEqual(c2?.question, {
+    kind: "confirm",
+    title: "T2",
+    message: "M2",
+    tabs: [{ label: "Proposal", markdown: "x" }],
+  });
   assert.ok(c1 && !("tabs" in c1.question));
-  assert.ok(c2 && !("tabs" in c2.question));
   assert.deepEqual(s1?.question, { kind: "select", title: "T3", options: ["A", "B"] });
   assert.deepEqual(s1?.outcome, { type: "picked", option: "A" });
   assert.deepEqual(s2?.outcome, { type: "closed" });
