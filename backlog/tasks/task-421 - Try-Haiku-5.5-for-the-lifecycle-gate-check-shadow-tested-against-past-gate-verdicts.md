@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-16T12:08:38Z'
+updated_date: '2026-12-16T12:12:27Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -36,3 +37,15 @@ Related tasks: TASK-181 (per-role model and effort override in Settings).
 - [ ] #1 A replay of at least 30 past gate inputs on the candidate model reports verdict agreement with the recorded Opus verdicts, split by pass and fail
 - [ ] #2 A written decision to switch the gate model or keep Opus, with the agreement numbers, is recorded in the task notes
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-16T12:12:27Z
+
+---
+
+Moved into epic TASK-423 as TASK-423.4.
+
+---
+<!-- COMMENTS:END -->
