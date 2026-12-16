@@ -1,3 +1,4 @@
+import type {} from "mdast-util-to-hast";
 import type { Code, Root, RootContent } from "mdast";
 import type { CompileContext, Extension } from "mdast-util-from-markdown";
 import remarkGfmImport from "remark-gfm";
