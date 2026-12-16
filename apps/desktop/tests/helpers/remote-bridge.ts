@@ -502,3 +502,54 @@ export async function remotePhonesFile(userDataDir: string): Promise<{
 }> {
   return JSON.parse(await readFile(join(userDataDir, "remote-phones.json"), "utf8")) as never;
 }
+
+const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/** The 16-byte pairing secret of a `PIR:` payload (after the format byte and the desktop key), as base64url. */
+export function pairingSecretOf(payload: string): string {
+  const text = payload.replace(/^PIR:/, "");
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (const char of text) {
+    const index = BASE32_ALPHABET.indexOf(char);
+    if (index < 0) throw new Error("The payload is not base32");
+    value = (value << 5) | index;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((value >> bits) & 0xff);
+    }
+  }
+  return Buffer.from(bytes.slice(33, 49)).toString("base64url");
+}
+
+/** The secret of each pending pairing code in `remote-phones.json`. */
+export async function pendingPairingSecrets(userDataDir: string): Promise<string[]> {
+  const file = await remotePhonesFile(userDataDir);
+  const pairings = (file.saved.registry as { pairings?: { secret: string }[] }).pairings ?? [];
+  return pairings.map((pairing) => pairing.secret);
+}
+
+/** Opens another window with Shift+Cmd+N and resolves once its renderer is ready. */
+export async function openSecondWindow(harness: DesktopHarness): Promise<Page> {
+  const existing = new Set(harness.electronApp.windows());
+  await harness.electronApp.evaluate(
+    ({ BrowserWindow }, modifier) => {
+      BrowserWindow.getAllWindows()[0]?.webContents.sendInputEvent({
+        type: "keyDown",
+        keyCode: "n",
+        modifiers: [modifier, "shift"],
+      });
+    },
+    process.platform === "darwin" ? "meta" : "control",
+  );
+  const opened = await harness.electronApp.waitForEvent("window", {
+    predicate: (candidate) => !existing.has(candidate),
+  });
+  await opened.waitForLoadState("domcontentloaded");
+  await opened.waitForFunction(() => Boolean(globalThis.window.piApp), undefined, {
+    timeout: 15_000,
+  });
+  return opened;
+}

@@ -15,6 +15,7 @@ import {
   expectNotificationPreferences,
   expectOptionalDeliverOptions,
   expectPhoneAccessEnabled,
+  expectPairingId,
   expectPhoneKey,
   expectRemoteRelayUrl,
   expectSessionTarget,
@@ -394,5 +395,18 @@ test("phone access calls accept only valid values", () => {
     undefined,
   ]) {
     expect(() => expectPhoneKey(value)).toThrow("key must be a phone key");
+  }
+
+  const id = "A".repeat(21) + "_";
+  expect(expectPairingId(id)).toBe(id);
+  for (const value of [
+    "A".repeat(21),
+    "A".repeat(23),
+    "A".repeat(21) + "+",
+    "22",
+    null,
+    undefined,
+  ]) {
+    expect(() => expectPairingId(value)).toThrow("id must be a pairing code id");
   }
 });

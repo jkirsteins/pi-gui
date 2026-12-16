@@ -108,12 +108,14 @@ impl Bridge {
     pub fn new(config: BridgeConfig) -> Result<Bridge, ConfigError> {
         let noise = StaticKeypair::from_private(key32("noise_key", &config.noise_key)?);
         let signing = SigningKey::from_bytes(&key32("relay_key", &config.relay_key)?);
-        let saved = match &config.saved {
+        let mut saved: SavedPhones = match &config.saved {
             Some(json) => serde_json::from_str(json)
                 .map_err(|e| ConfigError(format!("saved is not saved phones: {e}")))?,
             None => SavedPhones::default(),
         };
         let room_id = BASE64URL_NOPAD.encode(&Sha256::digest(signing.verifying_key().to_bytes()));
+        let reported_saved = saved_json(&saved);
+        saved.registry.clear_pairings();
         Ok(Bridge {
             relay_url: config.relay_url.trim_end_matches('/').to_string(),
             noise,
@@ -134,7 +136,7 @@ impl Bridge {
             status: None,
             now: 0,
             pairing_ttl_ms: config.pairing_ttl_ms.unwrap_or(PAIRING_TTL_MS),
-            reported_saved: saved_json(&saved),
+            reported_saved,
             saved,
             session: None,
             session_device: None,
@@ -246,7 +248,21 @@ impl Bridge {
                     out.push(BridgeOutput::Pairing {
                         payload,
                         expires_in_ms: self.pairing_ttl_ms,
+                        phone_id: id,
                     });
+                }
+            }
+            BridgeInput::CancelPairing { phone } => {
+                self.saved.registry.cancel_pairing(&phone);
+                if self
+                    .admit
+                    .as_ref()
+                    .is_some_and(|(admit, _)| *admit == phone)
+                {
+                    self.admit = None;
+                    if self.authed && self.live {
+                        self.send_admit(&phone, 0, &mut out);
+                    }
                 }
             }
             BridgeInput::Confirm { device } => {

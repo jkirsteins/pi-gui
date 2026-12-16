@@ -631,6 +631,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.setRemoteRelayUrl, url) as Promise<DesktopAppState>,
   createPhonePairing: () =>
     ipcRenderer.invoke(desktopIpc.createPhonePairing) as Promise<PhonePairingCode>,
+  cancelPhonePairing: (id: string) =>
+    ipcRenderer.invoke(desktopIpc.cancelPhonePairing, id) as Promise<void>,
   confirmPhone: (key: string) => ipcRenderer.invoke(desktopIpc.confirmPhone, key) as Promise<void>,
   revokePhone: (key: string) => ipcRenderer.invoke(desktopIpc.revokePhone, key) as Promise<void>,
   setThemePresetId: (presetId: ThemePresetId) =>
