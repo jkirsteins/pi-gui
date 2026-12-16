@@ -99,7 +99,7 @@ impl Rig {
         self.feed(BridgeInput::Start);
         self.feed(BridgeInput::Opened { conn: 1 });
         self.text(1, r#"{"type":"challenge","nonce":"n1"}"#);
-        let out = self.text(1, r#"{"type":"ready","phone":false}"#);
+        let out = self.text(1, r#"{"type":"ready","phone":false,"version":2}"#);
         assert_eq!(
             out,
             vec![BridgeOutput::Status {
@@ -187,7 +187,7 @@ fn the_bridge_signs_in_and_sends_heartbeats() {
         )
         .expect("the signature verifies");
 
-    let out = rig.text(conn, r#"{"type":"ready","phone":false}"#);
+    let out = rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
     assert_eq!(
         out,
         vec![BridgeOutput::Status {
@@ -241,7 +241,7 @@ fn the_bridge_reconnects_with_backoff_after_silence_and_on_wake() {
     // After seven failures, a connection that reaches ready starts the backoff again at attempt 1.
     rig.feed(BridgeInput::Opened { conn });
     rig.text(conn, r#"{"type":"challenge","nonce":"n0"}"#);
-    rig.text(conn, r#"{"type":"ready","phone":false}"#);
+    rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
     rig.queue_random(&500u32.to_le_bytes());
     let out = rig.closed(conn);
     assert!(out.contains(&BridgeOutput::Status {
@@ -323,7 +323,7 @@ fn the_bridge_reconnects_with_backoff_after_silence_and_on_wake() {
     assert_eq!(rig.timer(retry), vec![], "the retry timer was cancelled");
     rig.feed(BridgeInput::Opened { conn });
     rig.text(conn, r#"{"type":"challenge","nonce":"n2"}"#);
-    let out = rig.text(conn, r#"{"type":"ready","phone":false}"#);
+    let out = rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
     assert_eq!(
         out,
         vec![BridgeOutput::Status {
@@ -340,7 +340,10 @@ fn the_bridge_reconnects_with_backoff_after_silence_and_on_wake() {
         status: RelayStatus::Reconnecting
     }));
     assert_eq!(rig.closed(conn), vec![]);
-    assert_eq!(rig.text(conn, r#"{"type":"ready","phone":false}"#), vec![]);
+    assert_eq!(
+        rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#),
+        vec![]
+    );
     assert_eq!(rig.binary(conn, b"stale"), vec![]);
     assert_eq!(rig.feed(BridgeInput::Opened { conn }), vec![]);
 }
@@ -577,6 +580,7 @@ fn record(phone: &StaticKeypair, name: Option<&str>, at: u64) -> PhoneRecord {
         name: name.map(str::to_string),
         paired_at_ms: at,
         last_seen_ms: at,
+        relay_id: None,
     }
 }
 
@@ -639,10 +643,9 @@ fn a_new_phone_is_held_until_it_is_confirmed() {
     let saved = saved_phones(&out);
     assert_eq!(saved.phone, Some(record(&a, Some("A"), 500)));
     let expected_name = format!("Ana's iPhone{}", "x".repeat(64 - "Ana's iPhone".len()));
-    assert_eq!(
-        saved.awaiting,
-        Some(record(&b, Some(&expected_name), 1_000))
-    );
+    let mut expected = record(&b, Some(&expected_name), 1_000);
+    expected.relay_id = Some(PairingSecret([6; 16]).phone_id());
+    assert_eq!(saved.awaiting, Some(expected));
 
     let snapshot = Message::StateSnapshot(StateSnapshot {
         seq: 1,
@@ -721,6 +724,7 @@ fn a_new_phone_is_held_until_it_is_confirmed() {
         saved.phone,
         Some(PhoneRecord {
             last_seen_ms: 2_000,
+            relay_id: Some(PairingSecret([6; 16]).phone_id()),
             ..record(&b, Some(&expected_name), 1_000)
         })
     );
@@ -780,7 +784,7 @@ fn a_revoked_phone_is_cut_off_and_refused() {
     assert_eq!(rig.feed(send_of(&snapshot)), vec![]);
     rig.feed(BridgeInput::Opened { conn: 2 });
     rig.text(2, r#"{"type":"challenge","nonce":"n2"}"#);
-    rig.text(2, r#"{"type":"ready","phone":false}"#);
+    rig.text(2, r#"{"type":"ready","phone":false,"version":2}"#);
     refused(&mut rig, 2, &a, 42);
     assert_eq!(rig.feed(send_of(&snapshot)), vec![], "A has no session");
 
@@ -813,7 +817,7 @@ fn a_revoked_phone_is_cut_off_and_refused() {
     // C awaits, leaves, and D pairs with another secret: C is revoked.
     rig.feed(BridgeInput::Opened { conn: 3 });
     rig.text(3, r#"{"type":"challenge","nonce":"n3"}"#);
-    rig.text(3, r#"{"type":"ready","phone":false}"#);
+    rig.text(3, r#"{"type":"ready","phone":false,"version":2}"#);
     let (_, out) = pair_phone(&mut rig, 3, &c, Some("C"), 7, 44);
     assert_eq!(saved_phones(&out).awaiting.unwrap().key, key_text(&c));
     rig.text(3, r#"{"type":"phone-left"}"#);
@@ -867,9 +871,105 @@ fn the_relay_stays_unreachable_until_ready() {
 
     rig.feed(BridgeInput::Opened { conn });
     rig.text(conn, r#"{"type":"challenge","nonce":"n4"}"#);
-    let out = rig.text(conn, r#"{"type":"ready","phone":false}"#);
+    let out = rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
     assert_eq!(statuses(&out), vec![RelayStatus::Connected]);
     rig.queue_random(&0u32.to_le_bytes());
     let out = rig.closed(conn);
     assert_eq!(statuses(&out), vec![RelayStatus::Reconnecting]);
+}
+
+fn control_texts(outputs: &[BridgeOutput]) -> Vec<serde_json::Value> {
+    outputs
+        .iter()
+        .filter_map(|o| match o {
+            BridgeOutput::SendText { text, .. } if text != "ping" => {
+                Some(serde_json::from_str(text).expect("control text is JSON"))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_admit_follows_the_pairing_code_and_revoke_drops_the_saved_relay_id() {
+    let b = StaticKeypair::from_private([10; 32]);
+    let mut rig = Rig::new("wss://relay.test", None);
+    rig.sign_in();
+
+    rig.queue_random(&[5; 16]);
+    let out = rig.feed(BridgeInput::CreatePairing);
+    let payload = pairing_of(&out);
+    let id = payload.secret.phone_id();
+    assert_eq!(
+        control_texts(&out),
+        vec![serde_json::json!({"type":"admit","phone":id,"ms":300000})]
+    );
+
+    rig.env.now += 100_000;
+    let (retry, _) = timer_of(&rig.closed(1));
+    let out = rig.timer(retry);
+    let (conn, _) = connect_of(&out);
+    rig.feed(BridgeInput::Opened { conn });
+    rig.text(conn, r#"{"type":"challenge","nonce":"n2"}"#);
+    let out = rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
+    assert_eq!(
+        control_texts(&out),
+        vec![serde_json::json!({"type":"admit","phone":id,"ms":200000})]
+    );
+
+    let desktop = StaticKeypair::from_private(NOISE_KEY).public;
+    let (initiator, first) = initiate_with_name(
+        &b,
+        &desktop,
+        SUPPORTED_VERSIONS,
+        Some(&payload.secret),
+        Some("B"),
+        [43; 32],
+    )
+    .unwrap();
+    let out = rig.binary(conn, &first);
+    initiator.finish(&reply_of(&out)).unwrap();
+    assert_eq!(
+        control_texts(&out),
+        vec![serde_json::json!({"type":"admit","phone":id,"ms":0})]
+    );
+    assert_eq!(
+        saved_phones(&out).awaiting.unwrap().relay_id.as_deref(),
+        Some(id.as_str())
+    );
+
+    let out = rig.feed(BridgeInput::Revoke {
+        device: key_text(&b),
+    });
+    assert_eq!(
+        control_texts(&out),
+        vec![serde_json::json!({"type":"drop","phone":id})]
+    );
+    let drop_at = out
+        .iter()
+        .position(|o| matches!(o, BridgeOutput::SendText { text, .. } if text.contains("drop")))
+        .unwrap();
+    let close_at = out
+        .iter()
+        .position(|o| matches!(o, BridgeOutput::Close { .. }))
+        .unwrap();
+    assert!(drop_at < close_at, "drop comes before the close");
+
+    let (conn, _) = connect_of(&out);
+    rig.feed(BridgeInput::Opened { conn });
+    rig.text(conn, r#"{"type":"challenge","nonce":"n3"}"#);
+    let out = rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
+    assert!(
+        control_texts(&out).is_empty(),
+        "a used secret is not admitted again"
+    );
+
+    let p = StaticKeypair::from_private([9; 32]);
+    let mut rig = Rig::new("wss://relay.test", Some(saved_with_paired(&p)));
+    rig.sign_in();
+    let out = rig.feed(BridgeInput::Revoke {
+        device: key_text(&p),
+    });
+    assert!(control_texts(&out).is_empty());
+    assert!(saved_phones(&out).registry.is_revoked(&p.public));
 }

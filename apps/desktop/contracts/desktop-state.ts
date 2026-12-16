@@ -563,7 +563,14 @@ export interface StartupDiagnostic {
 export const DEFAULT_REMOTE_RELAY_URL = "wss://pi-relay.kirsteins.me";
 
 export type PhoneAccessStatus =
-  "off" | "connecting" | "connected" | "reconnecting" | "unreachable" | "unreadable" | "stopped";
+  | "off"
+  | "connecting"
+  | "connected"
+  | "outdated"
+  | "reconnecting"
+  | "unreachable"
+  | "unreadable"
+  | "stopped";
 
 /** The paired phone. Times are milliseconds since 1970. */
 export interface PairedPhoneState {

@@ -1,6 +1,5 @@
 mod common;
 use common::*;
-use data_encoding::BASE64URL_NOPAD;
 use pi_remote_core::*;
 use pi_remote_protocol::*;
 
@@ -23,7 +22,7 @@ fn pairs_from_a_scanned_code_and_reconnects_from_stored_credentials() {
     shell.send(Event::Start);
     states.push(shell.state());
     let code = desktop.pairing_code(5, 61_000);
-    shell.send(Event::Pair { code });
+    shell.send(Event::Pair { code, name: None });
     states.push(shell.state());
     shell.socket(SocketEvent::Opened);
     shell.presence(true);
@@ -34,16 +33,14 @@ fn pairs_from_a_scanned_code_and_reconnects_from_stored_credentials() {
         url.starts_with("wss://relay.test/v1/rooms/room-1/phone/"),
         "{url}"
     );
-    let id = phone_id(&url);
-    assert!(is_phone_id(id), "{id}");
-    let id_bytes = &shell
-        .log
-        .randoms
-        .iter()
-        .find(|(len, _)| *len == 16)
-        .unwrap()
-        .1;
-    assert_eq!(BASE64URL_NOPAD.decode(id.as_bytes()).unwrap(), *id_bytes);
+    assert_eq!(
+        url,
+        "wss://relay.test/v1/rooms/room-1/phone/WH2zbxNIaypRgFiPHCdroA"
+    );
+    assert!(
+        shell.log.randoms.iter().all(|(len, _)| *len != 16),
+        "no 16-byte random value"
+    );
     assert_eq!(shell.log.binaries.len(), 1, "one handshake message");
 
     assert_eq!(
@@ -104,7 +101,7 @@ fn first_url(shell: &Shell) -> String {
 fn pair_refused(desktop: &mut FakeDesktop, code: String) -> Shell {
     let mut shell = Shell::new();
     shell.send(Event::Start);
-    shell.send(Event::Pair { code });
+    shell.send(Event::Pair { code, name: None });
     shell.connect_and_handshake(desktop).unwrap_err();
     shell
 }
@@ -116,6 +113,7 @@ fn ending_answers_stop_retrying() {
     shell.send(Event::Start);
     shell.send(Event::Pair {
         code: "hello".into(),
+        name: None,
     });
     let view = shell.view();
     assert_eq!(view.connection, ConnectionView::Unpaired);
@@ -169,16 +167,16 @@ fn ending_answers_stop_retrying() {
     no_retry_after_foreground(&mut shell);
     let randoms = shell.log.randoms.len();
     let code = desktop.pairing_code(6, 61_000);
-    shell.send(Event::Pair { code });
+    shell.send(Event::Pair { code, name: None });
     assert_eq!(
         shell.log.randoms[randoms..]
             .iter()
             .map(|r| r.0)
             .collect::<Vec<_>>(),
-        vec![32, 16]
+        vec![32]
     );
     let new_id = phone_id(&shell.log.connects[1].1).to_owned();
-    assert!(is_phone_id(&new_id));
+    assert_eq!(new_id, "Jf3CPoTYBrOgApw5lrXhXQ");
     assert_ne!(new_id, first_id);
     assert_eq!(shell.connect_and_handshake(&mut desktop), Ok(true));
     assert_eq!(shell.state(), ConnectionView::Online);
@@ -270,4 +268,30 @@ fn ending_answers_stop_retrying() {
         ConnectionView::InUseElsewhere { retrying: false }
     );
     assert!(shell.log.renders > renders, "the drop renders");
+}
+
+#[test]
+fn the_device_name_reaches_the_desktop_at_pairing() {
+    let mut desktop = FakeDesktop::new();
+    let mut first = Shell::new();
+    first.send(Event::Start);
+    let code = desktop.pairing_code(5, 61_000);
+    first.send(Event::Pair {
+        code,
+        name: Some("Ana's iPhone".into()),
+    });
+    assert_eq!(first.connect_and_handshake(&mut desktop), Ok(true));
+    assert_eq!(desktop.name.as_deref(), Some("Ana's iPhone"));
+
+    let mut second = Shell::new();
+    second.send(Event::Start);
+    let code = desktop.pairing_code(6, 61_000);
+    second.send(Event::Pair { code, name: None });
+    assert_eq!(second.connect_and_handshake(&mut desktop), Ok(true));
+    assert_eq!(desktop.name, None);
+
+    let mut third = Shell::with_store(first.store.clone());
+    third.send(Event::Start);
+    assert_eq!(third.connect_and_handshake(&mut desktop), Ok(false));
+    assert_eq!(desktop.name, None);
 }

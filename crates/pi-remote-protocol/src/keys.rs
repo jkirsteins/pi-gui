@@ -1,6 +1,7 @@
 use curve25519_dalek::montgomery::MontgomeryPoint;
 use data_encoding::BASE64URL_NOPAD;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use sha2::{Digest, Sha256};
 use snow::params::DHChoice;
 use snow::resolvers::{CryptoResolver, DefaultResolver};
 
@@ -49,6 +50,17 @@ pub struct PublicKey(pub [u8; 32]);
 /// A one-time pairing secret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PairingSecret(pub [u8; 16]);
+
+impl PairingSecret {
+    /// The phone's relay id for this secret: the first 16 bytes of
+    /// SHA-256("pi-remote-phone-id-v1\n" || secret), unpadded base64url.
+    pub fn phone_id(&self) -> String {
+        let mut hash = Sha256::new();
+        hash.update(b"pi-remote-phone-id-v1\n");
+        hash.update(self.0);
+        BASE64URL_NOPAD.encode(&hash.finalize()[..16])
+    }
+}
 
 impl Serialize for PublicKey {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {

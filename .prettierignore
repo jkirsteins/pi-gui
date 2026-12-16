@@ -78,3 +78,4 @@ patches/
 /apps/relay/worker-configuration.d.ts
 /apps/relay/wrangler.jsonc
 /crates/pi-remote-node/generated/
+/apps/relay/test/fixtures/
