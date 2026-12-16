@@ -1,9 +1,10 @@
 ---
 id: TASK-423.3
 title: Keep the system prompt stable and send lifecycle Task state as a message
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T12:11:30Z'
+updated_date: '2026-12-16T12:27:24Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -34,3 +35,16 @@ While here, check which cache TTL the bridge gets for lead threads (Claude Code 
 - [ ] #2 The thread receives the new Task state as a message before its next turn
 - [ ] #3 In a real claude-bridge thread, the turn after a stage change reads most of the conversation from cache instead of writing it again
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: stable-system-prompt-task-state.
+
+Findings from discuss (2026-12-16):
+- Confirmed cost: across 244 lead threads, the first turn after a successful set_stage wrote a median 58k tokens to cache and read 17k; other run starts wrote 1.2k and read 82k.
+- Not a correctness bug: the claude-bridge hashes the system prompt per fresh query (promptDigest in syncSharedSession); a change takes the "prompt-changed" path and re-imports the whole history into a new Claude Code session, so the model does see the new Task state. The cost is the full cache rewrite.
+- pi's own prompt-section patches (systemPromptOptions sections sent as mid-conversation system messages) do not help on the bridge: toBridgeContext folds them back into one system prompt. Task state must go as an ordinary conversation message.
+- Other per-run content in the system prompt changes at most once per thread (role assignment on first run, lifecycle setup notices, backlog created mid-thread, epic workflow section once the workflow starts).
+- Cache TTL: bridge writes used 1h until about 22:00 UTC Dec 15, 5m since; likely the account went onto overage. Report only here; the decision is filed as TASK-423.6.
+<!-- SECTION:NOTES:END -->
