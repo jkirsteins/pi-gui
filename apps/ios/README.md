@@ -11,11 +11,11 @@ A SwiftUI app (bundle id `me.kirsteins.pi`) that follows and steers pi-gui deskt
 
 Run all of them from the repository root.
 
-| Command | What it does |
-| --- | --- |
-| `node apps/ios/scripts/ios.mjs build` | Regenerates `apps/ios/generated` (Swift types and the BoltFFI package of the core) and `apps/ios/Pi.xcodeproj`, then builds the app and its UI tests for the simulator. Fails unless the app's `Info.plist` has the bundle id and the camera usage string. |
-| `node apps/ios/scripts/ios.mjs test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...` | Builds (unless `--no-build`), makes a new simulator, runs the UI tests, and deletes the simulator, also on failure and on Ctrl-C. Without `--only` it skips `DesktopE2ETests`, which needs a real desktop. `--env` reaches the tests as `NAME`. |
-| `node apps/ios/scripts/ios.mjs guardrails` | Checks the build settings below and proves, with probe files in a temporary copy, that a warning fails the build. |
+| Command                                                                                              | What it does                                                                                                                                                                                                                                               |
+| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node apps/ios/scripts/ios.mjs build`                                                                | Regenerates `apps/ios/generated` (Swift types and the BoltFFI package of the core) and `apps/ios/Pi.xcodeproj`, then builds the app and its UI tests for the simulator. Fails unless the app's `Info.plist` has the bundle id and the camera usage string. |
+| `node apps/ios/scripts/ios.mjs test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...` | Builds (unless `--no-build`), makes a new simulator, runs the UI tests, and deletes the simulator, also on failure and on Ctrl-C. Without `--only` it skips `DesktopE2ETests`, which needs a real desktop. `--env` reaches the tests as `NAME`.            |
+| `node apps/ios/scripts/ios.mjs guardrails`                                                           | Checks the build settings below and proves, with probe files in a temporary copy, that a warning fails the build.                                                                                                                                          |
 
 Output goes to `target/ios` (the build and test products) and `target/ios-guardrails`. `apps/ios/generated` and `apps/ios/Pi.xcodeproj` are generated and not committed.
 
