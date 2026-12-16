@@ -3,10 +3,10 @@ id: TASK-417
 title: >-
   Question content inline in the transcript; the card above the composer only
   answers
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T09:41:56Z'
-updated_date: '2026-12-16T09:42:52Z'
+updated_date: '2026-12-16T16:36:59Z'
 labels: []
 dependencies: []
 priority: high
@@ -36,10 +36,10 @@ Related tasks: TASK-342 (card options toggle and Send), TASK-103 (approval Confi
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An open question's context and an approval's tabs are drawn in the transcript where asked; the card above the composer holds only the answer controls
-- [ ] #2 An answered question collapses to its record; expanding it shows the context and the tabs, also after a relaunch
-- [ ] #3 In an epic workflow thread, a subtask's question is drawn and recorded in the workflow transcript labelled with the subtask, and the answer reaches that subtask lead
-- [ ] #4 Existing question behaviour (toggle, Send, typed reply, Stop, archive, restart recovery) is unchanged
+- [x] #1 An open question's context and an approval's tabs are drawn in the transcript where asked; the card above the composer holds only the answer controls
+- [x] #2 An answered question collapses to its record; expanding it shows the context and the tabs, also after a relaunch
+- [x] #3 In an epic workflow thread, a subtask's question is drawn and recorded in the workflow transcript labelled with the subtask, and the answer reaches that subtask lead
+- [x] #4 Existing question behaviour (toggle, Send, typed reply, Stop, archive, restart recovery) is unchanged
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -47,3 +47,9 @@ Related tasks: TASK-342 (card options toggle and Send), TASK-103 (approval Confi
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: inline-question-content
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #169 (change inline-question-content, archived). An open question's content (context, diagrams, approval tabs) is drawn in the transcript as its record; the card in the message box only answers, with a "Show in transcript" button. Records now save tabs, so they survive a restart. Epic workflow threads get their own labelled record of each subtask lead question via appendQuestionRecord; answers reach the lead. Follow-ups: TASK-425 (stable open-question ID set), TASK-426 (cap the card heading's height). Phone side: TASK-360.9.
+<!-- SECTION:FINAL_SUMMARY:END -->
