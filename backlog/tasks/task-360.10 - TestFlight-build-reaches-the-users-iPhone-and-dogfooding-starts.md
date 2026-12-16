@@ -4,7 +4,7 @@ title: TestFlight build reaches the user's iPhone and dogfooding starts
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:39Z'
-updated_date: '2026-12-16T12:37:54Z'
+updated_date: '2026-12-16T12:38:11Z'
 labels:
   - remote
   - ios
@@ -51,4 +51,6 @@ From the user on 2026-12-16: the App Store Connect API should already be usable.
 - Lessons from ragetetris: build upload errors show at /v1/apps/<id>/buildUploads; Info.plist needs a purpose string for every privacy API the app links (ASC error 90683); answer export compliance in the build (this app uses encryption: Noise, so document it as TASK-360.14 asks).
 
 This epic uploads with the local command only, not Xcode Cloud (user decision: no CI in this epic). Check first whether an App Store Connect app record for me.kirsteins.pi exists (`/v1/apps?filter[bundleId]=me.kirsteins.pi`). If it does not, ask the user, because creating it may need the App Store Connect website. Keep the key outside the repo, and print no key material.
+
+Checked by the workflow thread on 2026-12-16: the ASC API works with key 3VV9UBJX9L and the issuer above, but App Store Connect has no app record for me.kirsteins.pi yet (`/v1/apps?filter[bundleId]=me.kirsteins.pi` returns 0). The public API cannot create app records, so the user has to create it on the App Store Connect website. The workflow thread told the user.
 <!-- SECTION:NOTES:END -->
