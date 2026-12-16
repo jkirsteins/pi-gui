@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change ios-app-walking-skeleton. Update Purpose after archive.
+The iOS app in `apps/ios` lets a user follow and steer pi-gui desktop threads from an iPhone. It draws the view model of the Rust core and performs the core's effects, and it holds no business logic. This capability covers the app's build, guardrail and test commands, pairing, the connection banner, the thread list, the transcript, the composer and the end-to-end flow against a real desktop.
 
 ## Requirements
 
