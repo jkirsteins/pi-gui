@@ -1,10 +1,10 @@
 ---
 id: TASK-360.9
 title: 'Desktop and protocol: send every pi-gui card to the phone and take its answers'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:36Z'
-updated_date: '2026-12-16T13:35:41Z'
+updated_date: '2026-12-16T17:22:50Z'
 labels:
   - remote
   - ios
@@ -49,3 +49,9 @@ Split decided by the user on 2026-12-16: this task keeps the desktop and protoco
 
 Acceptance criteria narrowed to the desktop and protocol half after the split; the phone core and iOS criteria moved to TASK-360.26.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #171 merged into jk (merge commit 6d01114f). The desktop sends every open card and its question records to a paired phone. Section text loads in byte-offset pages within the 65519-byte limit. Phone answer and dismiss commands are checked like window requests and take the window's own path. A first-answer-wins claim covers the window's Send, quick answers, Dismiss/Cancel, the board's Approve and the phone; the loser is told who answered and what, and a refused runtime response gives the claim back. New protocol types (no version bump) and a small pi-remote-core stopgap that TASK-360.26 replaces. Built on TASK-417's question records. Review round 1 fixed 5 defects; the user kept the spec as approved and closed finding 6. OpenSpec change archived as 2026-12-16-phone-cards.
+<!-- SECTION:FINAL_SUMMARY:END -->
