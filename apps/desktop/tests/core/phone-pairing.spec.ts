@@ -34,6 +34,7 @@ import {
   watchRoom,
   writeUiState,
 } from "../helpers/remote-bridge";
+import type { PiDesktopApi } from "../../contracts/ipc";
 import { threadContext, threadUpdate } from "../helpers/state-push-log";
 
 test.afterEach(stopStartedRelays);
@@ -697,5 +698,52 @@ test("a pairing code works only while its panel is on screen", async () => {
   } finally {
     await phoneA?.close();
     await session.harness.close();
+  }
+});
+
+test("a window that reloads while a code is being made cancels that code", async () => {
+  test.setTimeout(120_000);
+  const { userDataDir } = await profileWithRelay();
+  const { harness, window } = await launch(userDataDir);
+  let paused: number | undefined;
+  try {
+    await openConnected(window);
+    const { pid } = await remoteBridge(harness);
+    if (pid === undefined) throw new Error("The bridge does not run");
+    process.kill(pid, "SIGSTOP");
+    paused = pid;
+    const pair = window.getByRole("button", { name: "Pair a phone" });
+    await pair.click();
+    await expect(pair).toBeDisabled();
+    await window.reload({ waitUntil: "domcontentloaded" });
+    process.kill(pid, "SIGCONT");
+    paused = undefined;
+    const code = await createRemotePairing(harness);
+    await openPhoneAccessRow(window);
+    await expect(window.getByRole("img", { name: "Pairing code" })).toHaveCount(0);
+    await expect
+      .poll(() => pendingPairingSecrets(userDataDir), { timeout: 10_000 })
+      .toEqual([pairingSecretOf(code)]);
+  } finally {
+    if (paused !== undefined) process.kill(paused, "SIGCONT");
+    await harness.close();
+  }
+});
+
+test("main refuses an invalid pairing code id", async () => {
+  const { harness, window } = await launch(await makeUserDataDir());
+  try {
+    const cancel = (id: unknown) =>
+      window.evaluate(
+        (value) =>
+          (window as unknown as { piApp: PiDesktopApi }).piApp.cancelPhonePairing(value as string),
+        id,
+      );
+    for (const id of ["bad", "A".repeat(21), "A".repeat(23), "A".repeat(21) + "+", 22]) {
+      await expect(cancel(id)).rejects.toThrow("id must be a pairing code id");
+    }
+    await expect(cancel("A".repeat(22))).resolves.toBeUndefined();
+  } finally {
+    await harness.close();
   }
 });

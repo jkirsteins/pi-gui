@@ -13,8 +13,9 @@ The `pairing` output SHALL carry the secret's `phone_id`. On `cancel_pairing` wi
 - **WHEN** main sends `cancel_pairing` for Y's phone id
 - **THEN** in that step it sends a text that parses as `{"type":"admit","phone":"<Y's phone id>","ms":0}`, and the saved phones it reports hold no pending secret
 - **AND** phones that then pair with X and with Y each get a refused reply and open no session
-- **WHEN** main sends `create_pairing` for code Z, the connection is lost, main sends `cancel_pairing` for Z's phone id, and the new connection gets `ready` with `"version":2`
-- **THEN** neither the cancel step nor the `ready` step sends an `admit`
+- **WHEN** main sends `create_pairing` for code Z, the connection is lost, and main sends `cancel_pairing` for Z's phone id
+- **AND** main sends `create_pairing` for code Z2, a new connection opens and gets the relay's challenge, main sends `cancel_pairing` for Z2's phone id, and that connection then gets `ready` with `"version":2`
+- **THEN** neither cancel step sends any text, and the `ready` step sends no `admit`
 - **WHEN** main sends `create_pairing` for code V, phone W pairs with V and awaits confirmation, and main sends `cancel_pairing` for V's phone id and then for an id that no code has
 - **THEN** both cancels give no output
 - **AND** the saved phones still have P as the paired phone and W as the awaiting phone, and the registry still knows P and W
@@ -26,11 +27,11 @@ A bridge SHALL drop every pending secret of the saved phones it starts from, and
 
 #### Scenario: A new bridge drops the pending pairing secrets it was saved with
 
-- **WHEN** a bridge gets `create_pairing` for code V, phone W pairs with V and awaits confirmation, main sends `create_pairing` for code X, and a new bridge starts from the saved phones last reported, which hold X's secret
+- **WHEN** a bridge gets `create_pairing` for code V, phone W pairs with V and awaits confirmation, main sends `create_pairing` for code X and then for code Y, and a new bridge starts from the saved phones last reported, which hold X's and Y's secrets
 - **THEN** the new bridge's first step reports saved phones with no pending secret and with W as the awaiting phone
 - **WHEN** its connection gets `ready` with `"version":2`
 - **THEN** it sends no `admit`
-- **AND** a phone that pairs with X gets a refused reply and opens no session, and W's handshake without a secret opens a session
+- **AND** phones that pair with X and with Y each get a refused reply and open no session, and W's handshake without a secret opens a session
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge a_new_bridge_drops_pending_pairing_secrets`
 
 ## MODIFIED Requirements
@@ -48,3 +49,10 @@ The renderer SHALL reach phone access only through `setPhoneAccessEnabled`, `set
 - **THEN** it accepts only `true`, `false`, the two URL strings, the 43-character key and the 22-character id, and rejects the rest
 - **AND** `pnpm check:architecture` and `pnpm test:guards` pass
 - **Verified by:** `pnpm check:architecture && pnpm test:guards && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/ipc-request-validation.spec.ts -g "phone access calls accept only valid values"`
+
+#### Scenario: Main refuses an invalid pairing code id from a window
+
+- **WHEN** the app starts with a new profile, and the window calls `cancelPhonePairing` with `"bad"`, an id of 21 base64url characters, an id of 23 such characters, 22 characters that include `+`, and the number `22`
+- **THEN** each call is rejected with an error that contains `id must be a pairing code id`
+- **AND** a call with an id of 22 base64url characters resolves
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "main refuses an invalid pairing code id"`

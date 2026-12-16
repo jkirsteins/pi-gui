@@ -85,7 +85,7 @@ pub fn clear_pairings(&mut self)
 - `ipc/register-desktop-ipc.ts`:
   - `PhonePairingOwner` becomes `createPairing(): Promise<{ payload: string; expiresInMs: number; phoneId: string }>`, plus `cancelPairing(phoneId: string): void`.
   - Next to the phone handlers, add `const pairingCodes = new Map<Electron.WebContents, Set<string>>();` and a function `cancelWindowCodes(sender)` that calls `owners.phonePairing.cancelPairing(id)` for each id of that sender and empties its set.
-  - `createPhonePairing` handler: after `createPairing()` returns, when `event.sender.isDestroyed()`, call `cancelPairing(phoneId)` and throw `new Error("The window closed")`. Otherwise, the first time a sender makes a code, create its set and register, as `trackWorkbenchSender` in the same file does: `sender.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) cancelWindowCodes(sender); })` and `sender.once("destroyed", () => { cancelWindowCodes(sender); pairingCodes.delete(sender); })`. Add the id to the set. Return `{ payload, expiresAt: Date.now() + expiresInMs, id: phoneId }`.
+  - `createPhonePairing` handler: after `createPairing()` returns, when `event.sender.isDestroyed()`, call `cancelPairing(phoneId)` and throw `new Error("The window closed")`. Otherwise, the first time a sender makes a code, create its set and register, as `trackWorkbenchSender` in the same file does: `sender.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) cancelWindowCodes(sender); })` and `sender.once("destroyed", () => { cancelWindowCodes(sender); pairingCodes.delete(sender); })`. Add the id to the set. Return `{ payload, expiresAt: Date.now() + expiresInMs, id: phoneId }`. Review fix round 1 changes this handler, so that a reload while the code is being made also cancels it.
   - New handler `desktopIpc.cancelPhonePairing`: `windows.windowForSender(event.sender)`, `const id = expectPairingId(rawId)`, remove `id` from the sender's set, then `owners.phonePairing.cancelPairing(id)`. It does not check that the window made the code: a cancel can only remove a pending secret and end the admit for that same id.
 - The test hook `createRemotePairing` in `main.ts` stays as it is. Its codes belong to no window, so only a restart or their expiry ends them. The restart step of the end-to-end test uses this.
 
@@ -119,6 +119,11 @@ All spikes ran in `/tmp/spike-360-18`: a copy of `apps/relay` with the `node_mod
 2. **A new desktop socket starts with no admit.** Desktop D1 admitted id B for 60 s. A phone A was in the room. D2 signed in to the same room (the relay closes D1). Then a phone with id B joined: closed with 4403 `another phone connected`, and A stayed open. So a restart or a reconnect leaves no admit, and the bridge needs no `ms` 0 admit after a restart.
 3. **The test phone shows a refusal at join.** With a phone in the room, `test_phone --pair` with a hand-made `PIR:` payload (base32 of format byte 1, 32 key bytes, 16 secret bytes, room, URL) and no `--phone-id` printed `PHONE_FAIL relay closed 4403 another phone connected`. The phone in the room stayed open. So the end-to-end test can see that a code's admit ended: a phone with that code's derived id cannot take over the room.
 
+Review fix round 1 spikes, in `/tmp/spike-360-18-r1`:
+
+4. **Electron reports a reload as a main-frame navigation.** In Electron 37.10.3, `webContents.reload()` emitted `did-start-navigation` once with `isInPlace` false and `isMainFrame` true, and `isDestroyed()` was false. So main can catch a reload with the listener it already uses, if it registers the listener before the code is made.
+5. **The stricter bridge tests catch the reviewer's mutations.** A copy of the crates with the two bridge tests of Review fix round 1 passed on the real code. Each test failed on the mutations: cancel without the `authed` check, cancel without the `live` check, `clear_pairings` that removes only the last secret, and one that removes only the first.
+
 Facts read from the code, not run:
 
 - Leaving Settings unmounts the phone section: `App.tsx` renders `SecondarySurfaces` only while the view is a secondary surface, and "Back to app" calls `switchView("threads")`.
@@ -129,14 +134,15 @@ Facts read from the code, not run:
 
 The checks prove:
 
-- The bridge logic: a cancel removes only the named pending secret, ends the admit only when it is for that id, sends `ms` 0 only while signed in, and leaves the paired and awaiting phones. A new bridge drops leftover secrets and reports it.
-- The validation of `cancelPhonePairing`'s id.
+- The bridge logic: a cancel removes only the named pending secret, ends the admit only when it is for that id, sends `ms` 0 only while the current connection is signed in (not while disconnected, and not on a new connection before `ready`), and leaves the paired and awaiting phones. A new bridge drops all of several leftover secrets and reports it.
+- The validation of `cancelPhonePairing`'s id: the helper, and main's handler rejecting an invalid id from a window.
+- A window that reloads while its code is being made: main cancels that code.
 - On the real Electron app with a local relay: each of Close, a new code, leaving Settings and closing a second window cancels the code. The relay refuses that code's phone with 4403 while another phone holds the room, and the bridge refuses it once the room is free. A code made before a quit is refused after the restart. A connected phone keeps its session through all of it, and an awaiting phone is allowed and connects afterwards.
 
 They leave out (accepted risk):
 
-- A main-frame reload of the window. The code is cancelled through the same function as a closed window, but no check runs it.
-- Leaving Settings or closing the window while `createPhonePairing` is still running (Decisions 6 and 7). No check runs these paths.
+- A main-frame reload after a code was made. Main cancels it through the same function as a closed window, but no check runs it.
+- Leaving Settings or closing the window while `createPhonePairing` is still running (Decision 7 and Review fix round 1). No check runs these paths.
 - A phone that uses a code at the same moment as a cancel. The bridge's one-at-a-time order decides it (Decision 5); no check forces the timing.
 - Two windows with panels at once. Each window's code follows its own panel; no check opens two panels.
 - No check looks at the relay after a restart. Spike 2 shows that it holds no admit.

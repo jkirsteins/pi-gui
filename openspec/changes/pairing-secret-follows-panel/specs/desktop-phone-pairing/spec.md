@@ -2,7 +2,7 @@
 
 ### Requirement: A pairing code works only while its panel is on screen in this app run
 
-A pairing code SHALL stop working when its panel goes away: on Close, when a new code replaces it, when the user leaves Settings, and when its window closes. Each cancel SHALL end the relay's admit for that code. A code made before a quit SHALL NOT work after the app starts again. Paired, connected and awaiting phones SHALL keep working.
+A pairing code SHALL stop working when its panel goes away: on Close, when a new code replaces it, when the user leaves Settings, and when its window closes or reloads, also while the code is still being made. Each cancel SHALL end the relay's admit for that code. A code made before a quit SHALL NOT work after the app starts again. Paired, connected and awaiting phones SHALL keep working.
 
 #### Scenario: A pairing code works only while its panel is on screen
 
@@ -23,3 +23,10 @@ A pairing code SHALL stop working when its panel goes away: on Close, when a new
 - **THEN** the status reads "Connected to relay", and `remote-phones.json` loses R's secret
 - **AND** a test phone whose relay id is derived from R and that pairs with R prints `PHONE_FAIL handshake: Refused`, and Phone W connects without the secret and prints `PHONE_OK`
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a pairing code works only while its panel is on screen"`
+
+#### Scenario: A window that reloads while a code is being made cancels that code
+
+- **WHEN** phone access is connected to a local relay, the bridge process is paused with SIGSTOP, the user clicks "Pair a phone", the window reloads, and the bridge process resumes with SIGCONT
+- **AND** the test hook then makes code R
+- **THEN** Settings shows no "Pairing code" image, and within 10 seconds `remote-phones.json` holds R's secret as its only pending secret
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a window that reloads while a code is being made cancels that code"`
