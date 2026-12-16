@@ -81,8 +81,13 @@ The thread screen SHALL have a message field and the buttons Send, Steer, Queue 
 
 - **WHEN** the user taps "Try demo", opens "Approve the dark mode design", types "Hi" and taps Send
 - **THEN** "Hi" shows as a message, and the composer shows Steer, Queue and Stop and no Send
-- **WHEN** the user types "Use X" and taps Steer, types "Then Y" and taps Queue, and taps Stop
-- **THEN** "Use X" and "Then Y" show as messages, and after Stop the composer shows Send and no Stop
+- **WHEN** the user types "Use X" and taps Steer
+- **THEN** "Use X" shows as a message within 3 seconds
+- **WHEN** the user types "Then Y" and taps Queue
+- **THEN** "Then Y" does not show for 2 seconds, because the demo, like the desktop, delivers a queued message only after the running reply ends
+- **AND** within 60 seconds "Then Y" shows as a message, and the composer still shows Stop, because a new reply runs
+- **WHEN** the user taps Stop
+- **THEN** the composer shows Send and no Stop
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testComposerSendsSteersQueuesAndStops`
 
 ### Requirement: The app pairs with and follows a real desktop through a local relay

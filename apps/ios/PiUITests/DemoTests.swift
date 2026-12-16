@@ -115,16 +115,17 @@ final class DemoTests: XCTestCase {
         field.tap()
         field.typeText("Use X")
         app.buttons["Steer"].tap()
-        XCTAssertTrue(app.staticTexts["Use X"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Use X"].waitForExistence(timeout: 3), "a steer shows at once")
+
         field.tap()
         field.typeText("Then Y")
         app.buttons["Queue"].tap()
-        XCTAssertTrue(app.staticTexts["Then Y"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Then Y"].waitForExistence(timeout: 2), "a queued message waits for the reply to end")
+        XCTAssertTrue(app.staticTexts["Then Y"].waitForExistence(timeout: 60), "the queued message shows after the reply")
+        XCTAssertTrue(app.buttons["Stop"].exists, "a new reply runs")
 
         app.buttons["Stop"].tap()
         XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Stop"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Use X"].exists)
-        XCTAssertTrue(app.staticTexts["Then Y"].exists)
     }
 }

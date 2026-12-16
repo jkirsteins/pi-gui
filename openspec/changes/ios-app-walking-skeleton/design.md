@@ -208,3 +208,90 @@ After the split the change has 10 scenarios: 2 cargo tests, the build check, the
 - Localization of the banner and error texts.
 - Moving the core off the main thread.
 - Cards, new threads, push notifications, TestFlight, App Attest, settings, attachments and CI: later subtasks of the epic.
+
+## Review fix round 1
+
+Review of PR #159 at head 612fc4c3 raised 4 BLOCKING findings. I checked each one against the code. All 4 are accepted. The tasks are in `tasks.md`, section "Review fix round 1".
+
+### R1. Failed randomness must not pair (accepted, rule 4: security)
+
+Checked: `apps/ios/Pi/Shell/CoreShell.swift:50` ignores the status of `SecRandomCopyBytes` and resolves the zeroed buffer as random bytes. The core takes any 32 bytes as the phone private key (`app.rs`, `Event::PhoneKey`) and as the handshake seed (`connection.rs`, `on_seed`).
+
+Where the fix goes: in the Swift shell. The core already fails closed on a result of the wrong length. A spike on a copy of head 612fc4c3 (`/tmp/review159`) resolved every random request with an empty `Vec`:
+- On `Pair` with a valid code, the state went back to unpaired, and the core asked for no socket.
+- On a reconnect of a paired core, it sent no handshake frame, closed the socket and went to "reconnecting, attempt 1".
+
+So the shell reports a failure as an empty result, and the core needs no product change. A cargo regression test pins the core's rule, because the shell fix relies on it.
+
+- New file `apps/ios/Pi/Shell/SecureRandom.swift`:
+  ```swift
+  enum SecureRandom {
+      static func fill(_ bytes: inout [UInt8]) -> OSStatus {
+          #if DEBUG
+          if ProcessInfo.processInfo.environment["PI_TEST_RANDOM_FAILS"] == "1" { return errSecUnimplemented }
+          #endif
+          return SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+      }
+  }
+  ```
+- `CoreShell.perform`, case `.random`: make the buffer, call `SecureRandom.fill`. When the status is not `errSecSuccess`, resolve with the encoding of an empty byte list (the 8-byte little-endian length 0 and no bytes). Otherwise resolve as today. Never pass a buffer whose fill failed.
+- The jitter request (4 bytes) also gets an empty result on failure; the core then uses jitter 0. That is harmless: jitter is not key material.
+
+### R2. A simulator that is not deleted fails the test command (accepted, rule 1)
+
+Checked: in `apps/ios/scripts/ios.mjs`, `test()`'s `cleanup` writes "still listed after delete" to stderr, and `process.exit(code)` then uses the test status alone. This breaks the requirement that the command fails when the simulator is not deleted.
+
+- `cleanup` keeps its result in `let deleted = null`. On its first call it shuts down and deletes the simulator, then runs `simctl list devices -j`. It sets `deleted = list.status === 0 && !list.stdout.includes(udid)`, writes the stderr message when `deleted` is false, and returns `deleted`. Later calls return the kept value.
+- `finally` in `test()`: `if (!cleanup()) code = 1;`.
+
+### R3. The watchdog never turns a failing xcodebuild into a pass (accepted, rule 1)
+
+Checked: `run()` sets `stuck = true` when its timer sends SIGTERM. `test()` then sets the code from an earlier "'Selected tests' passed" line, even when xcodebuild handled the signal, printed `** TEST EXECUTE FAILED **` and exited 65.
+
+The new rule: the summary decides only when the watchdog killed a child that did not exit on its own.
+- `run()`: the `close` handler gets `(code, signal)`. It resolves `stuck: timerFired && code === null`, so a child that exits with a code after the SIGTERM is not stuck, and its code counts. `run()` also resolves `code: code ?? 1` as today.
+- `test()`: when `result.stuck`, `code = 0` only when the output matches `/Test Suite 'Selected tests' passed/` and does not match `/\*\* TEST EXECUTE FAILED \*\*|Test Suite '[^']+' failed|Test Case '[^']+' failed/`. Otherwise `code = 1`. When not stuck, `code = result.code`.
+- The watchdog delay comes from `Number(process.env.PI_IOS_FINISH_MS) || 120_000`, so the regression test can use 500 ms. Nothing else reads that variable.
+
+Test for R2 and R3: a new `node:test` file `apps/ios/scripts/ios.test.mjs`. It runs `node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/DemoTests/testThreadListGroupsByProject` with `PATH` set to a temporary folder of fake tools first, then the real `PATH`, and `PI_IOS_FINISH_MS=500`.
+- The fake `xcrun` is a `sh` script:
+  - `simctl list runtimes -j` prints one available iOS runtime `{"isAvailable":true,"platform":"iOS","version":"26.3","identifier":"fake-runtime","supportedDeviceTypes":[{"productFamily":"iPhone","identifier":"fake-phone"}]}` inside `{"runtimes":[...]}`.
+  - `simctl create` prints `FAKE-UDID`.
+  - `simctl boot`, `bootstatus` and `shutdown` exit 0.
+  - `simctl delete` exits with `$FAKE_DELETE_STATUS` (default 0). When that is 0, it creates the file `$FAKE_DIR/deleted`.
+  - `simctl list devices -j` prints `{"devices":{}}` when `$FAKE_DIR/deleted` exists, and `{"devices":{"fake-runtime":[{"udid":"FAKE-UDID"}]}}` when it does not.
+- The fake `xcodebuild` prints `Test Suite 'Selected tests' passed` and `Executed 1 test, with 0 failures`, then acts by `$FAKE_XCODEBUILD`:
+  - `pass`: exits 0.
+  - `hang`: `exec sleep 600`, so SIGTERM kills it.
+  - `fail-after-term`: `trap 'echo "** TEST EXECUTE FAILED **"; exit 65' TERM`, then `while :; do sleep 0.1; done`.
+- Four cases, each checking the exit status of `ios.mjs`:
+  - `pass` with a delete that works: 0.
+  - `pass` with `FAKE_DELETE_STATUS=1`: non-zero (R2; it is 0 before the fix).
+  - `hang`: 0 (the watchdog still ends a hung xcodebuild after a passing summary).
+  - `fail-after-term`: non-zero (R3; it is 0 before the fix).
+- Add the file to the `test:guards` list in the root `package.json`, so `pnpm check` runs it.
+
+### R4. The composer check tells Steer from Queue (accepted, rule 3)
+
+Checked: in `crates/pi-remote-core/src/demo.rs`, `command` handles `Steer` and `Queue` in one arm, and both append a user entry at once. A swapped button mapping in `ComposerBar` therefore draws the same transcript, and `testComposerSendsSteersQueuesAndStops` passes.
+
+The fix makes the demo behave like the desktop, so the drawn transcript differs. The desktop maps steer to pi's `steer` and queue to pi's `followUp` (`apps/desktop/electron/remote/phone-commands.ts:63`). pi delivers a follow-up only after the running turn ends. The view stays drawn from the core: the test reads only the transcript and the composer.
+
+- `DemoThread` gains `queued: Vec<String>`.
+- In `command`, `Steer` appends the user entry at once (as today). `Queue` pushes the text to `queued` and changes no entry. Its reply is the `CommandResult` ok and a change with the thread's summary and no transcript.
+- In `tick`, when a thread's stream reaches its last word and `queued` is not empty, the demo:
+  - removes the first queued text;
+  - appends a user entry with that text and a streaming assistant entry with an empty text;
+  - starts a new `Stream` on the assistant entry with `words()`;
+  - keeps the thread running.
+
+  The change it sends carries the transcript from the finished entry's index.
+- `Stop` also clears `queued`. This is a demo simplification: a stop drops queued messages.
+- The existing demo cargo test does not use `Queue` and keeps passing.
+
+The test `DemoTests.testComposerSendsSteersQueuesAndStops` follows the reworded scenario.
+- After Steer, "Use X" must show within 3 s. After Queue, "Then Y" must not show for 2 s.
+- The demo reply has 131 words at 3 words per 400 ms tick, about 17.6 s. The queue step comes about 5 to 8 s after Send, so the reply is still running.
+- With the two button events swapped, "Use X" does not show within 3 s, and "Then Y" shows at once. Each of these fails the test.
+
+Contract change: the scenario "The composer drives the demo thread" in `specs/ios-app/spec.md` is reworded, and its `Verified by` line is the same. No scenario is added or removed. Findings R1 to R3 get regression tests and no scenario change.

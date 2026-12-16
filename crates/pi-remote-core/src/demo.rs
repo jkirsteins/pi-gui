@@ -17,6 +17,7 @@ struct DemoThread {
     summary: ThreadSummary,
     entries: Vec<TranscriptEntry>,
     stream: Option<Stream>,
+    queued: Vec<String>,
 }
 
 /// A simulated desktop: it speaks the projection messages of the protocol crate.
@@ -92,6 +93,7 @@ impl DemoHost {
             summary,
             entries,
             stream,
+            queued: Vec::new(),
         };
         Self {
             seq: 0,
@@ -223,12 +225,35 @@ impl DemoHost {
             stream.next = end;
             if end == stream.words.len() {
                 entry.streaming = false;
-                thread.summary.status = ThreadStatus::Idle;
+                let finished = stream.index;
+                thread.stream = None;
+                if thread.queued.is_empty() {
+                    thread.summary.status = ThreadStatus::Idle;
+                } else {
+                    let text = thread.queued.remove(0);
+                    let next = thread.entries.len() as u32;
+                    thread.entries.push(TranscriptEntry {
+                        index: next,
+                        kind: EntryKind::User,
+                        text,
+                        streaming: false,
+                    });
+                    thread.entries.push(TranscriptEntry {
+                        index: next + 1,
+                        kind: EntryKind::Assistant,
+                        text: String::new(),
+                        streaming: true,
+                    });
+                    thread.stream = Some(Stream {
+                        index: next + 1,
+                        words: words(),
+                        next: 0,
+                    });
+                }
                 changed.push(thread.summary.clone());
                 if Some(thread.summary.id.as_str()) == self.open.as_deref() {
-                    first_changed = Some(stream.index);
+                    first_changed = Some(finished);
                 }
-                thread.stream = None;
             } else if Some(thread.summary.id.as_str()) == self.open.as_deref() {
                 first_changed = Some(stream.index);
             }
@@ -324,7 +349,7 @@ impl DemoHost {
                 thread.summary.status = ThreadStatus::Running;
                 thread.summary.needs_you = false;
             }
-            ThreadAction::Steer { text } | ThreadAction::Queue { text } => {
+            ThreadAction::Steer { text } => {
                 thread.entries.push(TranscriptEntry {
                     index: first_new,
                     kind: EntryKind::User,
@@ -332,7 +357,9 @@ impl DemoHost {
                     streaming: false,
                 });
             }
+            ThreadAction::Queue { text } => thread.queued.push(text),
             ThreadAction::Stop => {
+                thread.queued.clear();
                 if let Some(stream) = thread.stream.take() {
                     thread.entries[stream.index as usize].streaming = false;
                     from = stream.index;

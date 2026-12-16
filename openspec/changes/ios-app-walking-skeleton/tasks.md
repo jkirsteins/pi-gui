@@ -37,3 +37,46 @@ All paths are relative to the repository root. Read `design.md` first. It explai
 - [x] 5.2 Write `apps/ios/PiUITests/DesktopE2ETests.swift` with `testPairsFollowsAndReconnects` per design.md Decision 7, including the network-change step through the debug seam. While writing it, temporarily make `pathUpdated()` skip every update, see the step fail, then restore it.
 - [x] 5.3 Write `apps/desktop/tests/production/ios-app.spec.ts` with "the simulator app pairs, follows a thread and reconnects" per design.md Decision 8. Verify: its scenario's check passes.
 - [x] 5.4 Run `pnpm check` (format, lint, architecture, typecheck and baseline tests), `node scripts/check-rust.mjs` and `node apps/ios/scripts/ios.mjs guardrails`, and fix what fails.
+
+## Review fix round 1
+
+Read design.md, section "Review fix round 1", first. For each task, write or change the test first and see it fail against the current code, then fix. Commit the spec, design and tasks edits of this round together with R1.4.
+
+- [x] R1.1 (rule 4, security) Randomness fails closed.
+  - Add `empty_random: bool` to the test `Shell` in `crates/pi-remote-core/tests/common/mod.rs` (default false). When it is set, the shell resolves every random request with an empty `Vec`.
+  - Add `empty_random_results_fail_closed` to `crates/pi-remote-core/tests/pairing.rs`, with two parts:
+    - A started core with `empty_random` set gets `Pair` with a valid code. Assert the state is unpaired and that no connect was requested.
+    - A core from `paired_online` sets `empty_random`, then gets `offline` and `online` presence. Assert that no binary frame was sent after that point, that the socket was closed, and that the state is reconnecting with attempt 1.
+  - It passes on the current core: it pins the rule that the shell fix relies on.
+  - Add `apps/ios/Pi/Shell/SecureRandom.swift` and change `CoreShell.perform` per design.md R1.
+  - Add `PairingTests.testFailedRandomnessDoesNotPair`:
+    - Launch with `app.launchEnvironment["PI_TEST_RANDOM_FAILS"] = "1"` and wait for the banner "Not paired".
+    - Type the valid payload `PIR:AEDQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOCIJBEEQSCIJBEEQSCIJBEEQSCIGOJXW63JNGEIHO4Z2F4XTCMRXFYYC4MBOGE5DS` (relay `ws://127.0.0.1:9`, room `room-1`) into `pairing-code` and tap Pair.
+    - Poll `banner-title` every 0.1 s for 3 s, and fail as soon as it is not "Not paired".
+    - Then assert that `pairing-code` exists.
+  - Before the fix, the shell ignores the failed status and sends 32 zero bytes, so the core connects and the banner shows "Connecting". See that with the `SecureRandom` seam in place and the status check left out, then add the check.
+  - Verify:
+    - `node scripts/check-cargo-test.mjs pi-remote-core pairing empty_random_results_fail_closed`
+    - `node apps/ios/scripts/ios.mjs test --only PiUITests/PairingTests/testFailedRandomnessDoesNotPair`
+    - `node apps/ios/scripts/ios.mjs guardrails`
+- [x] R1.2 (rule 1) A simulator that is not deleted fails `ios.mjs test`.
+  - Write `apps/ios/scripts/ios.test.mjs` with the fake tools and the four cases of design.md R3. See the case "pass with `FAKE_DELETE_STATUS=1`" fail.
+  - Change `cleanup` and `test()` per design.md R2.
+  - Add the file to `test:guards` in the root `package.json`.
+  - Verify: `node --test apps/ios/scripts/ios.test.mjs`.
+- [x] R1.3 (rule 1) The watchdog never reports a failing xcodebuild as a pass.
+  - See the case `fail-after-term` in `ios.test.mjs` fail.
+  - Change `run()` and `test()` per design.md R3, and read the delay from `PI_IOS_FINISH_MS`.
+  - Verify: `node --test apps/ios/scripts/ios.test.mjs` passes all four cases.
+  - Then run `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testThreadListGroupsByProject` on the real simulator and expect exit 0.
+- [x] R1.4 (rule 3) The composer check tells Steer from Queue.
+  - Rewrite `DemoTests.testComposerSendsSteersQueuesAndStops` to the reworded scenario in `specs/ios-app/spec.md`.
+  - See it fail against the current demo, where "Then Y" shows at once.
+  - Change `crates/pi-remote-core/src/demo.rs` per design.md R4.
+  - Verify:
+    - `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testComposerSendsSteersQueuesAndStops` passes.
+    - In a scratch change, swap the `.steer` and `.queue` events in `apps/ios/Pi/Views/ComposerBar.swift`, see the test fail, then revert.
+    - `node scripts/check-cargo-test.mjs pi-remote-core demo demo_host_simulates_a_desktop_inside_the_core` still passes.
+    - `node scripts/check-rust.mjs` passes.
+
+Refuted findings: none.
