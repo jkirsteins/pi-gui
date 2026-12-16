@@ -313,3 +313,23 @@ test("an idle card reply that starts with ! keeps its files", async () => {
     attachments: [sentFile],
   });
 });
+
+test("an answered draft is cleared only while main still holds it", async () => {
+  const { host } = deliveryHost({ archived: false, status: "idle" });
+  const drafts = host.conversationState.composerDraftsBySession;
+  Object.assign(host, {
+    schedulePersistUiState: () => undefined,
+    setComposerDraftForSession: (ref: SessionRef, draft: string) => {
+      const key = `${ref.workspaceId}:${ref.sessionId}`;
+      if (draft === "") drafts.delete(key);
+      else drafts.set(key, draft);
+    },
+  });
+  const owner = createConversationOwner(host as never);
+  drafts.set("ws:sess", "first answer");
+  await owner.clearAnsweredComposerDraft(sessionRef, "first answer");
+  expect(drafts.get("ws:sess")).toBeUndefined();
+  drafts.set("ws:sess", "new reply");
+  await owner.clearAnsweredComposerDraft(sessionRef, "first answer");
+  expect(drafts.get("ws:sess")).toBe("new reply");
+});

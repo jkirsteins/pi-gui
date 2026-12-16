@@ -1817,6 +1817,13 @@ export class DesktopAppStore {
     return this.conversationOwner.updateComposerDraft(sessionRef, composerDraft);
   }
 
+  async clearAnsweredComposerDraft(
+    sessionRef: SessionRef,
+    sentDraft: string,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.clearAnsweredComposerDraft(sessionRef, sentDraft);
+  }
+
   async addComposerAttachments(
     sessionRef: SessionRef | undefined,
     attachments: readonly ComposerAttachment[],

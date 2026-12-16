@@ -180,6 +180,7 @@ interface ConversationOwnerHost {
 type ComposerStore = ConversationOwnerHost;
 
 export interface ConversationOwner {
+  clearAnsweredComposerDraft(sessionRef: SessionRef, sentDraft: string): Promise<DesktopAppState>;
   updateComposerDraft(
     sessionRef: SessionRef | undefined,
     composerDraft: string,
@@ -282,6 +283,8 @@ export interface ConversationOwner {
 export function createConversationOwner(store: ConversationOwnerHost): ConversationOwner {
   return {
     updateComposerDraft: (sessionRef, draft) => updateComposerDraft(store, sessionRef, draft),
+    clearAnsweredComposerDraft: (sessionRef, sentDraft) =>
+      clearAnsweredComposerDraft(store, sessionRef, sentDraft),
     addComposerAttachments: (sessionRef, attachments) =>
       addComposerAttachments(store, sessionRef, attachments),
     removeComposerAttachment: (sessionRef, attachmentId) =>
@@ -332,6 +335,24 @@ async function updateComposerDraft(
   }
   store.setComposerDraftForSession(sessionRef, composerDraft, "persist");
   store.clearConversationError();
+  store.schedulePersistUiState();
+  return store.emit();
+}
+
+async function clearAnsweredComposerDraft(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  sentDraft: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  if (
+    !store.sessionFromState(sessionRef) ||
+    (store.conversationState.composerDraftsBySession.get(sessionKey(sessionRef)) ?? "") !==
+      sentDraft
+  ) {
+    return store.emit();
+  }
+  store.setComposerDraftForSession(sessionRef, "", "persist");
   store.schedulePersistUiState();
   return store.emit();
 }

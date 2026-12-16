@@ -140,6 +140,7 @@ type ConversationOwner = Pick<
   | "removeQueuedComposerMessage"
   | "steerQueuedComposerMessage"
   | "updateComposerDraft"
+  | "clearAnsweredComposerDraft"
   | "submitComposer"
   | "composerSubmitNeedsSenderView"
   | "runExtensionCommand"
@@ -1200,6 +1201,16 @@ export function registerDesktopIpc({
             ),
       );
     },
+  );
+  ipcMain.handle(
+    desktopIpc.clearAnsweredComposerDraft,
+    (event, rawTarget: unknown, rawSent: unknown) =>
+      run(event, () =>
+        owners.conversation.clearAnsweredComposerDraft(
+          expectSessionTarget(rawTarget),
+          expectNonEmptyString(rawSent, "sentDraft"),
+        ),
+      ),
   );
   ipcMain.handle(
     desktopIpc.submitComposer,

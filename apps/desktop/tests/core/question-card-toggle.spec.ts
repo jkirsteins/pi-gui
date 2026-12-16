@@ -5,6 +5,7 @@ import { desktopIpc } from "../../contracts/ipc";
 import {
   createNamedThread,
   getDesktopState,
+  type DesktopHarness,
   type PiAppWindow,
   launchDesktop,
   makeUserDataDir,
@@ -817,6 +818,152 @@ test("Enter answers a card opened by a slash command that waits for it", async (
     await expect(card(window)).toHaveCount(0);
     await expect(composer).toHaveValue("");
     await expect.poll(async () => (await idle()).map((entry) => entry.choice)).toEqual(["Two"]);
+  } finally {
+    await harness.close();
+  }
+});
+
+const platformModifier = process.platform === "darwin" ? "meta" : "control";
+
+async function waitForPiApp(window: Page): Promise<void> {
+  await window.waitForLoadState("domcontentloaded");
+  await window.waitForFunction(() => Boolean(globalThis.window.piApp), undefined, {
+    timeout: 15_000,
+  });
+}
+
+async function waitForWindowCount(harness: DesktopHarness, count: number): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        try {
+          return await harness.electronApp.evaluate(
+            ({ BrowserWindow }) => BrowserWindow.getAllWindows().length,
+          );
+        } catch (error) {
+          const message = String(error);
+          if (
+            message.includes("context was destroyed") ||
+            message.includes("Target page, context or browser has been closed")
+          ) {
+            return -1;
+          }
+          throw error;
+        }
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(count);
+  await expect.poll(() => harness.electronApp.windows().length, { timeout: 15_000 }).toBe(count);
+}
+
+async function browserWindowIndexForPage(harness: DesktopHarness, source: Page): Promise<number> {
+  const marker = `pi-gui-window-${Date.now()}-${Math.random()}`;
+  await source.evaluate((value) => {
+    Object.assign(window, { __piGuiTestWindowMarker: value });
+  }, marker);
+  const index = await harness.electronApp.evaluate(async ({ BrowserWindow }, value) => {
+    const windows = BrowserWindow.getAllWindows();
+    for (const [candidateIndex, candidateWindow] of windows.entries()) {
+      const candidateMarker: unknown = await candidateWindow.webContents
+        .executeJavaScript("window.__piGuiTestWindowMarker", true)
+        .catch(() => undefined);
+      if (candidateMarker === value) {
+        return candidateIndex;
+      }
+    }
+    return -1;
+  }, marker);
+  if (index === -1) {
+    throw new Error("Expected source page to belong to the Electron app.");
+  }
+  return index;
+}
+
+async function openWindowViaShortcut(harness: DesktopHarness, source: Page): Promise<Page> {
+  const existing = new Set(harness.electronApp.windows());
+  const sourceIndex = await browserWindowIndexForPage(harness, source);
+  await harness.electronApp.evaluate(
+    ({ BrowserWindow }, payload) => {
+      BrowserWindow.getAllWindows()[payload.sourceIndex]?.webContents.sendInputEvent({
+        type: "keyDown",
+        keyCode: "n",
+        modifiers: [payload.modifier, "shift"],
+      });
+    },
+    { sourceIndex, modifier: platformModifier },
+  );
+  await waitForWindowCount(harness, existing.size + 1);
+  const opened = harness.electronApp.windows().find((candidate) => !existing.has(candidate));
+  if (!opened) {
+    throw new Error("Expected Shift+Cmd+N to create another Electron window.");
+  }
+  await waitForPiApp(opened);
+  return opened;
+}
+
+test("a pending answer in another thread does not unlock this thread's reply", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, requests } = await setup();
+  try {
+    await startIdleAsk(window, "Pending A");
+    await startIdleAsk(window, "Pending B");
+    const composer = window.getByTestId("composer");
+    await slowMainIpc(harness, { channels: [desktopIpc.answerQuestionCard], holdReply: true });
+    await selectSession(window, "Pending A");
+    await expect(card(window)).toBeVisible();
+    await composer.fill("only A once");
+    await sendButton(window).click();
+    await expect(card(window)).toHaveCount(0);
+    await expect.poll(() => heldReplies(harness, desktopIpc.answerQuestionCard)).toBe(1);
+    await expect(sendButton(window)).toBeDisabled();
+    await selectSession(window, "Pending B");
+    await expect(card(window)).toBeVisible();
+    await composer.fill("only B once");
+    await sendButton(window).click();
+    await expect(card(window)).toHaveCount(0);
+    await expect.poll(() => heldReplies(harness, desktopIpc.answerQuestionCard)).toBe(2);
+    await selectSession(window, "Pending A");
+    await expect(composer).toHaveValue("only A once");
+    await expect(sendButton(window)).toBeDisabled();
+    await composer.press("Enter");
+    await releaseMainIpc(harness, desktopIpc.answerQuestionCard);
+    await expect(composer).toHaveValue("");
+    await expect
+      .poll(async () => (await requests()).filter((r) => r.at(-1)?.text === "only A once").length)
+      .toBe(1);
+    await window.waitForTimeout(500);
+    expect((await requests()).filter((r) => r.at(-1)?.text === "only A once").length).toBe(1);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an answer does not erase a newer draft saved by another window", async () => {
+  test.setTimeout(180_000);
+  const { harness, window } = await setup();
+  try {
+    await createNamedThread(window, "Other workspace thread");
+    await startIdleAsk(window, "Shared answer thread");
+    const second = await openWindowViaShortcut(harness, window);
+    await selectSession(second, "Shared answer thread");
+    await slowMainIpc(harness, { channels: [desktopIpc.answerQuestionCard], holdReply: true });
+    await window.getByTestId("composer").fill("first answer");
+    await sendButton(window).click();
+    await expect(card(window)).toHaveCount(0);
+    await expect.poll(() => heldReplies(harness, desktopIpc.answerQuestionCard)).toBe(1);
+    await selectSession(window, "Other workspace thread");
+    await second.getByTestId("composer").fill("new reply in the other window");
+    await expect
+      .poll(async () => (await getDesktopState(second)).composerDraft)
+      .toBe("new reply in the other window");
+    await slowMainIpc(harness, { channels: [desktopIpc.clearAnsweredComposerDraft] });
+    await releaseMainIpc(harness, desktopIpc.answerQuestionCard);
+    await waitForMainIpcReplies(harness, desktopIpc.answerQuestionCard, 1);
+    await waitForMainIpcCalls(harness, desktopIpc.clearAnsweredComposerDraft, 1);
+    await waitForMainIpcReplies(harness, desktopIpc.clearAnsweredComposerDraft, 1);
+    await selectSession(window, "Shared answer thread");
+    await expect(window.getByTestId("composer")).toHaveValue("new reply in the other window");
   } finally {
     await harness.close();
   }

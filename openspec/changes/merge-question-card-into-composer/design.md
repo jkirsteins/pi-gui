@@ -222,3 +222,16 @@ Contract change: the five idle scenarios ("Option and text in an idle thread", "
 
 Decision 8 now describes the card and text field heights as built. The reviewer found the built values fit the approved layout checks.
 
+
+## Review fix round 2
+
+The fix plans are in `tasks.md`, section "Review fix round 2". Both findings are accepted. Both are on lines added in round 1.
+
+| Finding | Verdict | Reason |
+| --- | --- | --- |
+| 1. A second pending answer unlocks the first thread | Accepted, rule 1 | `answering` is one slot, so an answer sent in thread B replaces A's. Back on A, the guard and the button see nothing pending, and A's reply can be sent again. Reproduced in Electron. Fix: a map from the sending thread to its answer's action key. |
+| 2. An answer erases a newer draft saved by another window | Accepted, rule 1 | For a thread the window no longer shows, the renderer compares the sent text with its own cache and then writes `""` to main unconditionally, so a draft another window saved meanwhile is lost. Reproduced in Electron. Fix: a new IPC call `clearAnsweredComposerDraft(target, sentDraft)`, where main clears the draft only when it still equals the sent text. The renderer cache is removed. |
+
+Why main can compare: a window flushes a thread's draft to main when it leaves that thread, and the new call runs on the same queue as draft writes. So main holds either the sent text (clear it) or a newer draft (keep it). A thread that is still shown is cleared by the renderer as before.
+
+Contract change: none. No scenario is added, removed or reworded. Both fixes get regression tests only.

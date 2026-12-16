@@ -144,16 +144,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   const [windowError, setWindowError] = useState<
     { readonly sessionKey: string; readonly message: string } | undefined
   >(undefined);
-  const [answering, setAnswering] = useState<
-    { readonly sessionKey: string; readonly key: string } | undefined
-  >();
-  // Each thread's draft as last shown here: a thread that is not shown cannot change its draft in this window.
-  const shownDraftsRef = useRef(new Map<string, string>());
-  useEffect(() => {
-    if (workspaceId && selectedSessionId) {
-      shownDraftsRef.current.set(`${workspaceId}:${selectedSessionId}`, composerDraft);
-    }
-  }, [workspaceId, selectedSessionId, composerDraft]);
+  // The sending thread's key -> the action key of its latest card answer.
+  const [answering, setAnswering] = useState<ReadonlyMap<string, string>>(() => new Map());
   const targetKey = (sessionTarget: WorkspaceSessionTarget) =>
     `${sessionTarget.workspaceId}:${sessionTarget.sessionId}`;
   const showWindowError = (sessionTarget: WorkspaceSessionTarget | undefined, message: string) => {
@@ -224,7 +216,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (!api || !selectedSession || !sessionTarget) {
       return;
     }
-    if (answering?.sessionKey === targetKey(sessionTarget) && isActionPending(answering.key)) {
+    const pendingAnswer = answering.get(targetKey(sessionTarget));
+    if (pendingAnswer !== undefined && isActionPending(pendingAnswer)) {
       return;
     }
 
@@ -243,7 +236,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       const sent = composerDraft;
       const taken = annotations.list.length > 0 ? annotations.take() : null;
       const text = taken ? formatAnnotatedPrompt(taken.taken, sent) : sent.trim();
-      setAnswering({ sessionKey: sendKey, key: openQuestion.key });
+      setAnswering((current) => new Map(current).set(sendKey, openQuestion.key));
       void answerCard(openQuestion.card, {
         ...(ticked !== undefined ? { option: ticked } : {}),
         ...(text ? { text } : {}),
@@ -254,9 +247,10 @@ export function useSessionComposer(params: UseSessionComposerParams) {
             if (sent === "") return;
             if (latestTargetRef.current && targetKey(latestTargetRef.current) === sendKey) {
               if (composerDraftRef.current === sent) setComposerDraft("");
-            } else if (shownDraftsRef.current.get(sendKey) === sent) {
-              shownDraftsRef.current.set(sendKey, "");
-              void api.updateComposerDraft("", sessionTarget).catch(logUnexpectedActionError);
+            } else {
+              void api
+                .clearAnsweredComposerDraft(sessionTarget, sent)
+                .catch(logUnexpectedActionError);
             }
           } else {
             taken?.undo();
@@ -631,8 +625,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   };
 
   const answerKey =
-    answering && workspaceId && answering.sessionKey === `${workspaceId}:${selectedSessionId}`
-      ? answering.key
+    workspaceId && selectedSessionId
+      ? answering.get(`${workspaceId}:${selectedSessionId}`)
       : undefined;
 
   return {
