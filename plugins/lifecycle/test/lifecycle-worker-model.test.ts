@@ -5,11 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
-import {
-  readPendingSwitch,
-  readWorkerModel,
-  writePendingSwitch,
-} from "../src/model-switch.ts";
+import { readPendingSwitch, readWorkerModel, writePendingSwitch } from "../src/model-switch.ts";
 import { writeState } from "../src/state.ts";
 import { writeWorkers, type WorkerRole } from "../src/workers.ts";
 
@@ -170,7 +166,11 @@ function workers(root: string, ...roles: WorkerRole[]) {
     Object.fromEntries(
       roles.map((role) => [
         role,
-        { sessionId: role === "reviewer" ? "rev-session" : `${role}-session`, threadId: "t", createdAt: "2026-01-01T00:00:00Z" },
+        {
+          sessionId: role === "reviewer" ? "rev-session" : `${role}-session`,
+          threadId: "t",
+          createdAt: "2026-01-01T00:00:00Z",
+        },
       ]),
     ),
   );
@@ -192,7 +192,8 @@ test("a confirmed switch at any stage shows the worker, both models and the reas
     assert.equal(lead.cards.length, before + 1, stage);
     const card = lead.cards.at(-1)!;
     const shown = `${card.title}\n${card.message}`;
-    for (const part of ["Reviewer", SOL, OPUS, REASON]) assert.ok(shown.includes(part), `${stage}: ${part}`);
+    for (const part of ["Reviewer", SOL, OPUS, REASON])
+      assert.ok(shown.includes(part), `${stage}: ${part}`);
     assert.match(result, /confirmed/);
     assert.match(result, /next run/);
     assert.deepEqual(readPendingSwitch(root, "rev-session"), { model: OPUS, reason: REASON });
@@ -244,17 +245,20 @@ test("a switch without a reason, by a non-lead, for a thread that is not one of 
   assert.match(await helper.call("switch_worker_model", reviewerCall), /Only the task lead/);
   const lead = await thread(root, { role: "lead" });
   const noReason = await lead.call("switch_worker_model", { ...reviewerCall, reason: "  " });
-  const noBabysitter = await lead.call("switch_worker_model", { ...reviewerCall, worker: "babysitter" });
+  const noBabysitter = await lead.call("switch_worker_model", {
+    ...reviewerCall,
+    worker: "babysitter",
+  });
   const notWorker = await lead.call("switch_worker_model", { ...reviewerCall, worker: "lead" });
-  const noUi = await (await thread(root, { role: "lead", hasUI: false })).call(
-    "switch_worker_model",
-    reviewerCall,
-  );
+  const noUi = await (
+    await thread(root, { role: "lead", hasUI: false })
+  ).call("switch_worker_model", reviewerCall);
   assert.match(noReason, /"reason"/);
   assert.match(noBabysitter, /There is no babysitter worker in this task/);
   assert.match(notWorker, /`lead` is not a worker/);
   assert.match(noUi, /no UI is available/);
-  for (const reply of [noReason, noBabysitter, notWorker, noUi]) assert.match(reply, /Nothing changed/);
+  for (const reply of [noReason, noBabysitter, notWorker, noUi])
+    assert.match(reply, /Nothing changed/);
   for (const t of [implementer, helper, lead]) assert.deepEqual(t.cards, []);
   assert.equal(readPendingSwitch(root, "rev-session"), undefined);
 });
@@ -296,7 +300,11 @@ test("a worker takes the switched model at its next run, keeps its role, task an
 test("a switch the worker cannot apply leaves its model and says so in its thread", async () => {
   const root = project();
   workers(root, "reviewer");
-  const reviewer = await thread(root, { role: "reviewer", sessionId: "rev-session", refused: [OPUS] });
+  const reviewer = await thread(root, {
+    role: "reviewer",
+    sessionId: "rev-session",
+    refused: [OPUS],
+  });
   await reviewer.run("review");
   writePendingSwitch(root, "rev-session", { model: OPUS, reason: REASON });
   await reviewer.run("go on");

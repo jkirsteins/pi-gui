@@ -1434,14 +1434,15 @@ function lifecycle(
       return text(
         "Only the task lead switches a worker's model. Report to your parent thread instead. Nothing changed.",
       );
-    const { worker, model, reason } = params as { worker?: unknown; model?: unknown; reason?: unknown };
+    const { worker, model, reason } = params as {
+      worker?: unknown;
+      model?: unknown;
+      reason?: unknown;
+    };
     const why = typeof reason === "string" ? reason.trim() : "";
     if (!why) return text('switch_worker_model needs a "reason". Nothing changed.');
     const root = place.checkout.root;
-    if (
-      typeof worker !== "string" ||
-      !(WORKER_ROLE_NAMES as readonly string[]).includes(worker)
-    )
+    if (typeof worker !== "string" || !(WORKER_ROLE_NAMES as readonly string[]).includes(worker))
       return text(
         `\`${String(worker)}\` is not a worker. Name one of designer, implementer, reviewer, babysitter. Nothing changed.`,
       );

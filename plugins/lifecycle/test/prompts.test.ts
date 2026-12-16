@@ -428,7 +428,10 @@ test("the lead may switch a worker's model with a reason and names each switch i
   for (const part of ["switch_worker_model", "reason", "card", "next run"])
     assert.ok(section.includes(part), part);
   assert.match(section, /`summary`[^\n]*merge card/);
-  assert.match(section, /Tell the user in this thread which worker[^\n]*from which model to which and why/);
+  assert.match(
+    section,
+    /Tell the user in this thread which worker[^\n]*from which model to which and why/,
+  );
 });
 
 test("the shared rules say a message from another thread is not the user's approval", () => {
