@@ -141,6 +141,7 @@ impl Model {
             ThreadAction::Steer { text } => (steer, Some(text)),
             ThreadAction::Queue { text } => (queue, Some(text)),
             ThreadAction::Stop => (stop, None),
+            ThreadAction::Answer { .. } | ThreadAction::Dismiss { .. } => (false, None),
         };
         let blank = text.is_some_and(|t| t.trim().is_empty());
         let Some(thread) = self.mirror.open.clone() else {

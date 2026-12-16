@@ -55,6 +55,7 @@ fn entry(index: u32, kind: EntryKind, text: &str) -> TranscriptEntry {
         kind,
         text: text.into(),
         streaming: false,
+        question: None,
     }
 }
 
@@ -71,6 +72,7 @@ fn history(count: u32) -> Vec<TranscriptEntry> {
                 kind,
                 text,
                 streaming: false,
+                question: None,
             }
         })
         .collect()
@@ -89,6 +91,7 @@ impl DemoHost {
             kind: EntryKind::Assistant,
             text: reply[..WORDS_PER_TICK * 2].join(" "),
             streaming: true,
+            question: None,
         });
         let thread = |summary, entries, stream| DemoThread {
             summary,
@@ -191,6 +194,7 @@ impl DemoHost {
                     projects: self.projects.clone(),
                     threads: self.threads.iter().map(|t| t.summary.clone()).collect(),
                     transcript: self.open.as_deref().and_then(|id| self.latest_page(id)),
+                    cards: Vec::new(),
                 })]
             }
             Message::PageRequest { thread, before } => self
@@ -242,12 +246,14 @@ impl DemoHost {
                         kind: EntryKind::User,
                         text,
                         streaming: false,
+                        question: None,
                     });
                     thread.entries.push(TranscriptEntry {
                         index: next + 1,
                         kind: EntryKind::Assistant,
                         text: String::new(),
                         streaming: true,
+                        question: None,
                     });
                     thread.stream = Some(Stream {
                         index: next + 1,
@@ -310,6 +316,7 @@ impl DemoHost {
             removed_threads: Vec::new(),
             thread_order: None,
             transcript,
+            cards: None,
         })
     }
 
@@ -332,6 +339,9 @@ impl DemoHost {
         let first_new = thread.entries.len() as u32;
         let mut from = first_new;
         match action {
+            ThreadAction::Answer { .. } | ThreadAction::Dismiss { .. } => {
+                return refuse("Not supported in the demo.");
+            }
             ThreadAction::Send { .. } if running => {
                 return refuse("The thread is running. Steer or queue instead.");
             }
@@ -347,12 +357,14 @@ impl DemoHost {
                     kind: EntryKind::User,
                     text,
                     streaming: false,
+                    question: None,
                 });
                 thread.entries.push(TranscriptEntry {
                     index,
                     kind: EntryKind::Assistant,
                     text: String::new(),
                     streaming: true,
+                    question: None,
                 });
                 thread.stream = Some(Stream {
                     index,
@@ -368,6 +380,7 @@ impl DemoHost {
                     kind: EntryKind::User,
                     text,
                     streaming: false,
+                    question: None,
                 });
             }
             ThreadAction::Queue { text } => thread.queued.push(text),

@@ -433,6 +433,7 @@ fn a_replayed_handshake_does_not_count_as_a_connected_phone() {
         projects: vec![],
         threads: vec![],
         transcript: None,
+        cards: Vec::new(),
     });
     let out = rig.feed(BridgeInput::Send {
         message: message_json(&snapshot),
@@ -663,6 +664,7 @@ fn a_new_phone_is_held_until_it_is_confirmed() {
         projects: vec![],
         threads: vec![],
         transcript: None,
+        cards: Vec::new(),
     });
     for message in [
         Message::Subscribe {
@@ -791,6 +793,7 @@ fn a_revoked_phone_is_cut_off_and_refused() {
         projects: vec![],
         threads: vec![],
         transcript: None,
+        cards: Vec::new(),
     });
     assert_eq!(rig.feed(send_of(&snapshot)), vec![]);
     rig.feed(BridgeInput::Opened { conn: 2 });

@@ -216,15 +216,19 @@ impl Mirror {
     pub fn entries_view(&self) -> Vec<EntryView> {
         self.entries
             .iter()
-            .map(|e| EntryView {
-                index: e.index,
-                kind: match e.kind {
+            .filter_map(|e| {
+                let kind = match e.kind {
                     EntryKind::User => EntryKindView::User,
                     EntryKind::Assistant => EntryKindView::Assistant,
                     EntryKind::Tool => EntryKindView::Tool,
-                },
-                text: e.text.clone(),
-                streaming: e.streaming,
+                    EntryKind::Question => return None,
+                };
+                Some(EntryView {
+                    index: e.index,
+                    kind,
+                    text: e.text.clone(),
+                    streaming: e.streaming,
+                })
             })
             .collect()
     }
