@@ -71,9 +71,9 @@ The check runs `mermaid.parse`, not `mermaid.render`. A diagram that parses but 
 
 ### 4. The app gives the check to the lifecycle plugin
 
-- `LifecycleOptions` in `plugins/lifecycle/extensions/lifecycle.ts` gets `checkMermaid?: (markdown: string) => Promise<string | undefined>`. It returns the problem text, or `undefined` when every block parses.
+- `LifecycleOptions` in `plugins/lifecycle/extensions/lifecycle.ts` gets `checkMermaid?: (markdown: string) => Promise<string | undefined>`. It returns the problem text, or `undefined` when the field has no problem.
 - `lifecycleFactories(root, tools?, checkMermaid?)` in `plugins/lifecycle/src/factories.ts` and `createLifecycleBuiltin(root, tools?, checkMermaid?)` in `lifecycle-builtin.ts` pass it on.
-- `buildRuntimeBuiltins` in `apps/desktop/electron/runtime/runtime-builtins.ts` passes `async (markdown) => { const { problems } = await checkMermaidMarkdown(markdown); return problems.length ? mermaidProblemsText(problems) : undefined; }`.
+- `buildRuntimeBuiltins` in `apps/desktop/electron/runtime/runtime-builtins.ts` passes `checkCardMarkdown` from `mermaid-check.ts`: it checks the field as the card shows it and refuses an open code fence (Decision 10).
 - When plain pi loads the plugin as a package, there is no check. Terminal pi does not draw diagrams, so there is nothing to protect, and the plugin stays free of npm dependencies.
 
 In the plugin, add one helper inside `lifecycle()`:
@@ -85,15 +85,15 @@ async function mermaidRefusal(
 ): Promise<string | undefined>
 ```
 
-It skips empty texts. It calls `checkMermaid` once per remaining field, in order. When no field has a problem, or `checkMermaid` is absent, it returns `undefined`. Otherwise it returns:
+It skips empty texts. It calls `checkMermaid` once per remaining field, in order, with the field's raw text. When no field has a problem, or `checkMermaid` is absent, it returns `undefined`. Otherwise it returns:
 
 ```text
-<tool> was refused: a Mermaid diagram does not parse. Nothing was shown to the user and nothing changed.
+<tool> was refused: a Mermaid diagram does not parse, or a code fence is not closed. Nothing was shown to the user and nothing changed.
 
 In <field>:
 <problem text>
 
-Fix the diagram and call <tool> again.
+Fix it and call <tool> again.
 ```
 
 with one `In <field>:` section per failing field, separated by a blank line. Each tool returns `text(refusal)` when it is defined. Where each tool calls it:
