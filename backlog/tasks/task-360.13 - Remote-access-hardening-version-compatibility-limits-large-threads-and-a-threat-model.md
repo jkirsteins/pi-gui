@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:47Z'
-updated_date: '2026-12-16T10:33:42Z'
+updated_date: '2026-12-16T23:23:15Z'
 labels:
   - remote
   - ios
@@ -18,6 +18,7 @@ dependencies:
   - TASK-360.16
   - TASK-360.18
   - TASK-360.21
+  - TASK-360.28
 parent_task_id: TASK-360
 priority: medium
 type: task
