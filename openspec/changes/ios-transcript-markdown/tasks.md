@@ -1,23 +1,23 @@
 ## 1. Core: blocks and markdown parsing
 
-- [ ] 1.1 Write `crates/pi-remote-core/tests/markdown.rs` with `markdown_blocks_cover_github_elements` (scenario "Every supported element becomes the right block") and see it fail
-- [ ] 1.2 Add the dependencies of design section 3 to `crates/pi-remote-core/Cargo.toml` (target split for syntect and two-face)
-- [ ] 1.3 Add the view types of design section 1 to `view.rs`; change `ItemView::Message` to `{ index, text }` and add `ItemView::Reply`
-- [ ] 1.4 Add `src/markdown.rs` with `render` and `render_count` and the parsing rules of design section 2; export it from `lib.rs`
-- [ ] 1.5 Run `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_blocks_cover_github_elements`, commit (with this OpenSpec change) and push; open the draft pull request against `jk`
+- [x] 1.1 Write `crates/pi-remote-core/tests/markdown.rs` with `markdown_blocks_cover_github_elements` (scenario "Every supported element becomes the right block") and see it fail
+- [x] 1.2 Add the dependencies of design section 3 to `crates/pi-remote-core/Cargo.toml` (target split for syntect and two-face)
+- [x] 1.3 Add the view types of design section 1 to `view.rs`; change `ItemView::Message` to `{ index, text }` and add `ItemView::Reply`
+- [x] 1.4 Add `src/markdown.rs` with `render` and `render_count` and the parsing rules of design section 2; export it from `lib.rs`
+- [x] 1.5 Run `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_blocks_cover_github_elements`, commit (with this OpenSpec change) and push; open the draft pull request against `jk`
 
 ## 2. Core: highlighting
 
-- [ ] 2.1 Write `code_blocks_arrive_as_highlighted_runs` in `tests/markdown.rs` and see it fail
-- [ ] 2.2 Add highlighting as in design section 3 (lazy syntax set, in-code theme, line-ending strip, run merge, plain fallback)
-- [ ] 2.3 Run `node scripts/check-cargo-test.mjs pi-remote-core markdown code_blocks_arrive_as_highlighted_runs`, commit and push
+- [x] 2.1 Write `code_blocks_arrive_as_highlighted_runs` in `tests/markdown.rs` and see it fail
+- [x] 2.2 Add highlighting as in design section 3 (lazy syntax set, in-code theme, line-ending strip, run merge, plain fallback)
+- [x] 2.3 Run `node scripts/check-cargo-test.mjs pi-remote-core markdown code_blocks_arrive_as_highlighted_runs`, commit and push
 
 ## 3. Core: reply items, streaming and the cache
 
-- [ ] 3.1 Update `tests/items.rs` `consecutive_tool_entries_fold_into_one_group` to the modified scenario, and write `streaming_reply_reparses_and_finished_reply_renders_once` in `tests/markdown.rs`; see them fail
-- [ ] 3.2 Add `Mirror::replies` and `refresh_replies`, call it in `RemoteCore::update`, and build `ItemView::Reply` / `ItemView::Message` in `items.rs` from the cache (design section 4)
-- [ ] 3.3 Fix other tests that read `ItemView::Message`; keep `tests/demo.rs` passing
-- [ ] 3.4 Run both checks, `pnpm check:rust` and `node scripts/check-remote-core-portable.mjs`, commit and push
+- [x] 3.1 Update `tests/items.rs` `consecutive_tool_entries_fold_into_one_group` to the modified scenario, and write `streaming_reply_reparses_and_finished_reply_renders_once` in `tests/markdown.rs`; see them fail
+- [x] 3.2 Add `Mirror::replies` and `refresh_replies`, call it in `RemoteCore::update`, and build `ItemView::Reply` / `ItemView::Message` in `items.rs` from the cache (design section 4)
+- [x] 3.3 Fix other tests that read `ItemView::Message`; keep `tests/demo.rs` passing
+- [x] 3.4 Run both checks, `pnpm check:rust` and `node scripts/check-remote-core-portable.mjs`, commit and push
 
 ## 4. App: drawing and demo content
 
