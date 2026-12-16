@@ -697,6 +697,36 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
     }
     case "stop":
       return { ...base, action: { type: "stop" } };
+    case "answer": {
+      const content = expectRecord(action.content, "command.action.content");
+      const card = expectNonEmptyString(content.card, "card");
+      const option = content.option ?? undefined;
+      if (option !== undefined && !(Number.isInteger(option) && (option as number) >= 0)) {
+        throw new TypeError("option must be a whole number from 0");
+      }
+      const text = content.text === undefined ? undefined : expectString(content.text, "text");
+      if (option === undefined && (text === undefined || text.trim() === "")) {
+        throw new TypeError("An answer needs an option or a text");
+      }
+      return {
+        ...base,
+        action: {
+          type: "answer",
+          content: {
+            card,
+            ...(option !== undefined ? { option: option as number } : {}),
+            ...(text !== undefined ? { text } : {}),
+          },
+        },
+      };
+    }
+    case "dismiss": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: { type: "dismiss", content: { card: expectNonEmptyString(content.card, "card") } },
+      };
+    }
     default:
       throw new TypeError("Unknown action");
   }

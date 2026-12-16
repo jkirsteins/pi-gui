@@ -13,7 +13,13 @@ export interface PhoneCommandHost {
     deliverAs: "steer" | "followUp" | undefined,
   ): Promise<unknown>;
   stop(sessionRef: SessionRef): Promise<unknown>;
+  answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
 }
+
+export type PhoneCardAnswer =
+  | { readonly requestId: string; readonly option?: number; readonly text?: string }
+  | { readonly requestId: string; readonly dismiss: true };
+export type CardAnswerResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 export const MAX_COMMAND_ID_CHARS = 128;
 
@@ -34,7 +40,10 @@ function run(task: () => Promise<unknown>): void {
 }
 
 /** Checks one command from the phone like the matching window request, then hands it on. */
-export function handlePhoneCommand(raw: unknown, host: PhoneCommandHost): Message | undefined {
+export function handlePhoneCommand(
+  raw: unknown,
+  host: PhoneCommandHost,
+): Message | Promise<Message> | undefined {
   const id = (raw as { id?: unknown } | null | undefined)?.id;
   if (typeof id !== "string" || id === "" || Array.from(id).length > MAX_COMMAND_ID_CHARS) {
     return undefined;
@@ -53,6 +62,23 @@ export function handlePhoneCommand(raw: unknown, host: PhoneCommandHost): Messag
   if (action.type === "stop") {
     run(() => host.stop(found.ref));
     return result(id);
+  }
+  if (action.type === "answer" || action.type === "dismiss") {
+    const answer: PhoneCardAnswer =
+      action.type === "dismiss"
+        ? { requestId: action.content.card, dismiss: true }
+        : {
+            requestId: action.content.card,
+            ...(action.content.option !== undefined ? { option: action.content.option } : {}),
+            ...(action.content.text !== undefined ? { text: action.content.text } : {}),
+          };
+    return host.answerCard(found.ref, answer).then(
+      (outcome) => result(id, outcome.ok ? undefined : outcome.error),
+      (error: unknown) => {
+        console.error("[phone] card answer failed", error);
+        return result(id, error instanceof Error ? error.message : "The answer failed.");
+      },
+    );
   }
   const text = action.content.text;
   if (text.trim() === "") return result(id, "The message is empty");

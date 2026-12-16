@@ -15,7 +15,13 @@ import {
 } from "../../contracts/thread-groups";
 import type { WorkflowView } from "../../contracts/workflows";
 import { PhoneView } from "../../electron/remote/phone-view";
-import { projectThreads, projectTranscript } from "../../electron/remote/phone-projection";
+import {
+  projectCards,
+  projectThreads,
+  projectTranscript,
+  projectQuestionSections,
+} from "../../electron/remote/phone-projection";
+import { openQuestionIds } from "../../electron/remote/phone-questions";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { fakeClock, fakeHost, session as fakeSession, stateOf } from "./phone-fake-host";
 
@@ -373,4 +379,231 @@ test("every message fits the plaintext limit", async () => {
     Array.from({ length: 100 }, (_, index) => `ws:t${index}`),
   );
   shortView.dispose();
+
+  const long600 = "\u{1F600}".repeat(600);
+  const cut = (text: string, chars: number) => Array.from(text).slice(0, chars).join("");
+  const bigState = stateOf([fakeSession("w", "W"), fakeSession("l", "L")], {
+    workflows: [
+      {
+        id: "wf",
+        workspaceId: "ws",
+        sessionId: "w",
+        parentTask: "TASK-1",
+        parentTitle: "Epic",
+        concurrency: 3,
+        nodes: [
+          {
+            taskId: "TASK-9",
+            title: long600,
+            ordinal: 0,
+            waitsOn: [],
+            status: "running",
+            lead: { workspaceId: "ws", sessionId: "l" },
+          },
+        ],
+      },
+    ] as WorkflowView[],
+    sessionExtensionUiBySession: {
+      "ws:l": dialogs({
+        kind: "select",
+        requestId: "big",
+        title: `${long600}\nlater lines`,
+        options: Array.from({ length: 100 }, (_, index) => `${index}${long600}`),
+      }),
+    },
+  });
+  const bigTime = fakeClock();
+  const bigFake = fakeHost(bigState, bigTime.at);
+  bigFake.transcripts.set(
+    "ws:w",
+    Array.from({ length: 60 }, (_, index) => {
+      const requestId = `r${index}`;
+      return item("question", {
+        id: `question:${requestId}`,
+        requestId,
+        question: {
+          kind: "confirm",
+          title: long600,
+          message: "m",
+          tabs: Array.from({ length: 10 }, (__, tab) => ({
+            label: `${tab}${long600}`,
+            markdown: "x",
+          })),
+        },
+        subtask: { taskId: "TASK-9", title: long600 },
+        outcome: { type: "picked", option: long600 },
+      });
+    }),
+  );
+  const bigView = new PhoneView(bigFake.host, bigTime.clock);
+  bigView.receive({ type: "subscribe", content: { thread: "ws:w" } });
+  await flush();
+  const big = bigFake.sent[0]!.message;
+  if (big.type !== "state_snapshot") throw new Error("expected a snapshot");
+  const [card] = big.content.cards ?? [];
+  expect(Array.from(card!.heading)).toHaveLength(500);
+  expect(card!.options.length).toBeGreaterThan(0);
+  expect(card!.options.length).toBeLessThan(100);
+  expect(card!.options).toEqual(
+    card!.options.map((_, index) => cut(`${index}${long600}`, 200)),
+  );
+  expect(bytes(card)).toBeLessThanOrEqual(16384);
+  const questions = big.content.transcript!.entries.flatMap((entry) =>
+    entry.question ? [entry.question] : [],
+  );
+  expect(questions.length).toBeGreaterThan(0);
+  for (const question of questions) {
+    expect(Array.from(question.outcome!)).toHaveLength(200);
+    expect(Array.from(question.subtask!)).toHaveLength(200);
+    expect(question.sections).toHaveLength(10);
+    for (const label of question.sections ?? []) expect(Array.from(label)).toHaveLength(200);
+  }
+  for (const sent of bigFake.sent) expect(bytes(sent.message)).toBeLessThanOrEqual(limit);
+  bigView.dispose();
+});
+
+const record = (
+  requestId: string,
+  question: Record<string, unknown>,
+  extra: Record<string, unknown> = {},
+) => item("question", { id: `question:${requestId}`, requestId, question, ...extra });
+
+test("the open thread's card and question records are projected as the window draws them", () => {
+  const sessions = ["s", "c", "a", "w", "l", "m", "q"].map((id) => fakeSession(id, id.toUpperCase()));
+  const choice = (requestId: string, title: string, extra: Record<string, unknown> = {}) =>
+    ({
+      kind: "select",
+      requestId,
+      title,
+      options: ["Postgres", "SQLite"],
+      ...extra,
+    }) as SessionExtensionDialogRecord;
+  const tabs = [
+    { label: "Proposal", markdown: "Why we do it" },
+    { label: "Design", markdown: "How we do it" },
+  ];
+  const state = stateOf(sessions, {
+    workflows: [
+      {
+        id: "wf",
+        workspaceId: "ws",
+        sessionId: "w",
+        parentTask: "TASK-1",
+        parentTitle: "Epic",
+        concurrency: 3,
+        nodes: [
+          {
+            taskId: "TASK-9",
+            title: "Lead task",
+            ordinal: 0,
+            waitsOn: [],
+            status: "running",
+            lead: { workspaceId: "ws", sessionId: "l" },
+          },
+        ],
+      },
+    ] as WorkflowView[],
+    sessionExtensionUiBySession: {
+      "ws:s": dialogs(choice("s1", "Which database?\nWe need **one**.", { askUser: true })),
+      "ws:c": dialogs({
+        kind: "confirm",
+        requestId: "c1",
+        title: "Set up a backlog?",
+        message: "This adds a folder.",
+      }),
+      "ws:a": dialogs({
+        kind: "confirm",
+        requestId: "a1",
+        title: "Approve design: A",
+        message: "Design A is ready.",
+        tabs,
+      }),
+      "ws:l": dialogs(choice("l1", "Lead question")),
+      "ws:m": dialogs(
+        { kind: "input", requestId: "m1", title: "Name?" },
+        { kind: "editor", requestId: "m2", title: "Edit" },
+      ),
+      "ws:q": dialogs(choice("q1", "Older"), choice("q2", "Newer")),
+    },
+  });
+  const ref = (sessionId: string) => ({ workspaceId: "ws", sessionId });
+  const entriesOf = (sessionId: string, transcript: TranscriptMessage[]) =>
+    projectTranscript(transcript, "idle", openQuestionIds(state, ref(sessionId)));
+  const select_ = { kind: "select", title: "Which database?\nWe need **one**.", options: ["Postgres", "SQLite"] };
+
+  expect(projectCards(state, ref("s"))).toEqual([
+    {
+      id: "s1",
+      thread: "ws:s",
+      heading: "Which database?",
+      options: ["Postgres", "SQLite"],
+      close: "dismiss",
+    },
+  ]);
+  const sTranscript = [
+    record("old", { kind: "select", title: "Color?", options: ["Red", "Blue"] }, { outcome: { type: "picked", option: "Red" } }),
+    record("gone", { kind: "select", title: "Skipped?", options: ["Yes"] }, { outcome: { type: "closed" } }),
+    record("s1", select_),
+    record("stale", { kind: "select", title: "Stale?", options: ["Yes"] }),
+  ];
+  const sEntries = entriesOf("s", sTranscript);
+  expect(sEntries.map((entry) => [entry.kind, entry.text, entry.question])).toEqual([
+    ["question", "Color?", { id: "old", outcome: "Red", sections: [] }],
+    ["question", "Skipped?", { id: "gone", outcome: "Not answered", sections: [] }],
+    ["question", "Which database?", { id: "s1", sections: [""] }],
+  ]);
+  expect(projectQuestionSections(sTranscript, openQuestionIds(state, ref("s"))).get("s1")).toEqual([
+    { label: "", markdown: "We need **one**." },
+  ]);
+
+  const cCard = projectCards(state, ref("c"))[0]!;
+  expect(cCard).toMatchObject({ options: ["Confirm"], close: "cancel", heading: "Set up a backlog?" });
+  const cTranscript = [
+    record("c1", { kind: "confirm", title: "Set up a backlog?", message: "This adds a folder." }),
+  ];
+  expect(entriesOf("c", cTranscript)[0]?.question?.sections).toEqual([""]);
+  expect(
+    projectQuestionSections(cTranscript, openQuestionIds(state, ref("c"))).get("c1"),
+  ).toEqual([{ label: "", markdown: "This adds a folder." }]);
+
+  const aTranscript = [
+    record("a1", { kind: "confirm", title: "Approve design: A", message: "Design A is ready.", tabs }),
+  ];
+  expect(entriesOf("a", aTranscript)[0]?.question?.sections).toEqual(["Proposal", "Design"]);
+
+  expect(projectCards(state, ref("w"))).toEqual([
+    {
+      id: "l1",
+      thread: "ws:l",
+      subtask: "TASK-9 Lead task",
+      heading: "Lead question",
+      options: ["Postgres", "SQLite"],
+      close: "dismiss",
+    },
+  ]);
+  const wTranscript = [
+    record("l1", { kind: "select", title: "Lead question", options: ["Postgres", "SQLite"] }, {
+      subtask: { taskId: "TASK-9", title: "Lead task" },
+    }),
+  ];
+  expect(entriesOf("w", wTranscript)[0]?.question).toEqual({
+    id: "l1",
+    subtask: "TASK-9 Lead task",
+    sections: [],
+  });
+
+  expect(projectCards(state, ref("l"))).toEqual([]);
+  expect(
+    entriesOf("l", [record("l1", { kind: "select", title: "Lead question", options: ["Postgres"] })]),
+  ).toEqual([]);
+  expect(projectCards(state, ref("m"))).toEqual([]);
+  expect(entriesOf("m", [item("question")])).toEqual([]);
+
+  expect(projectCards(state, ref("q"))).toMatchObject([{ id: "q1", heading: "Older" }]);
+  const qEntries = entriesOf("q", [
+    record("q1", { kind: "select", title: "Older", options: ["Postgres"] }),
+    record("q2", { kind: "select", title: "Newer", options: ["Postgres"] }),
+  ]);
+  expect(qEntries.map((entry) => entry.question?.outcome)).toEqual([undefined, undefined]);
+  expect(qEntries).toHaveLength(2);
 });

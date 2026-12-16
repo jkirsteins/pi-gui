@@ -1,8 +1,10 @@
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { SessionExtensionUiStateRecord } from "../../contracts/desktop-state";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
+import { designTabs } from "../../../../plugins/lifecycle/src/ask";
 import { fakeClock, fakeHost, session, stateOf } from "./phone-fake-host";
 
 const idle = (title: string, id: string, hour: number) =>
@@ -217,5 +219,129 @@ test("slow, failed and returning transcript reads never leave the phone with a w
   await flush();
   expect(fake.sent).toHaveLength(before + 2);
   expect(transcriptThread(last())).toBe("ws:a");
+  view.dispose();
+});
+
+test("a card opens, its sections page in full and it closes, in numbered changes", async () => {
+  const changeDir = path.resolve(
+    __dirname,
+    "../../../../openspec/changes/archive/2026-12-09-pi-runtime-process",
+  );
+  const tabs = designTabs(changeDir);
+  expect(tabs.map((tab) => tab.label)).toHaveLength(3);
+  const title = "Approve design: Runtime process";
+  const question = { kind: "confirm", title, message: "Design is ready.", tabs };
+  const record = (outcome?: unknown) =>
+    ({
+      kind: "question",
+      id: "question:ask1",
+      requestId: "ask1",
+      createdAt: "2026-09-21T12:00:00.000Z",
+      question,
+      ...(outcome ? { outcome } : {}),
+    }) as unknown as TranscriptMessage;
+  const dialog = (open: boolean): SessionExtensionUiStateRecord => ({
+    instanceId: "i",
+    statuses: [],
+    widgets: [],
+    notices: [],
+    pendingDialogs: open
+      ? [{ kind: "confirm", requestId: "ask1", title, message: "Design is ready.", tabs }]
+      : [],
+  });
+  const stateWith = (open: boolean, revision: number) =>
+    stateOf([idle("T", "t", 12)], {
+      revision,
+      sessionExtensionUiBySession: open ? { "ws:t": dialog(true) } : {},
+    });
+
+  const time = fakeClock();
+  const fake = fakeHost(stateWith(false, 1), time.at);
+  fake.transcripts.set("ws:t", [userRow("hello")]);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:t" } });
+  await flush();
+  expect(fake.sent.map((entry) => entry.message.type)).toEqual(["state_snapshot"]);
+
+  time.advanceTo(100);
+  fake.transcripts.set("ws:t", [userRow("hello"), record()]);
+  fake.setState(stateWith(true, 2));
+  await flush();
+  time.advanceTo(150);
+  const opened = fake.sent[1]!.message;
+  if (opened.type !== "state_change") throw new Error("expected a change");
+  expect(opened.content).toMatchObject({
+    seq: 2,
+    base: 1,
+    threads: [{ id: "ws:t", needs_you: true }],
+    cards: [
+      { id: "ask1", thread: "ws:t", heading: title, options: ["Confirm"], close: "cancel" },
+    ],
+    transcript: {
+      thread: "ws:t",
+      start: 1,
+      entries: [{ index: 1, kind: "question", text: title }],
+    },
+  });
+  expect(opened.content.transcript!.entries[0]!.question).toEqual({
+    id: "ask1",
+    sections: tabs.map((tab) => tab.label),
+  });
+
+  const limit = 65519;
+  let designPages = 0;
+  tabs.forEach((tab, section) => {
+    let joined = "";
+    let offset = 0;
+    let total = Infinity;
+    while (offset < total) {
+      const before = fake.sent.length;
+      view.receive({
+        type: "section_request",
+        content: { thread: "ws:t", question: "ask1", section, offset },
+      });
+      const page = fake.sent[before]!.message;
+      if (page.type !== "section_page") throw new Error("expected a page");
+      expect(Buffer.byteLength(JSON.stringify(page), "utf8")).toBeLessThanOrEqual(limit);
+      expect(page.content).toMatchObject({ thread: "ws:t", question: "ask1", section, offset });
+      total = page.content.total;
+      joined += page.content.text;
+      offset += Buffer.byteLength(page.content.text, "utf8");
+      if (tab.label === "Design") designPages += 1;
+      expect(page.content.text.length).toBeGreaterThan(0);
+    }
+    expect(joined).toBe(tab.markdown);
+  });
+  expect(designPages).toBeGreaterThanOrEqual(2);
+
+  const sentBefore = fake.sent.length;
+  const request = (thread: string, q: string, section: number, offset: number) =>
+    view.receive({ type: "section_request", content: { thread, question: q, section, offset } });
+  const design = tabs[2]!.markdown;
+  const inside = design.indexOf("\u2014") >= 0 ? Buffer.byteLength(design.slice(0, design.indexOf("\u2014")), "utf8") + 1 : -1;
+  request("ws:t", "nope", 0, 0);
+  request("ws:t", "ask1", 3, 0);
+  request("ws:t", "ask1", 0, Buffer.byteLength(tabs[0]!.markdown, "utf8") + 1);
+  request("ws:other", "ask1", 0, 0);
+  if (inside > 0) request("ws:t", "ask1", 2, inside);
+  expect(fake.sent).toHaveLength(sentBefore);
+
+  time.advanceTo(200);
+  fake.transcripts.set("ws:t", [userRow("hello"), record({ type: "picked", option: "Confirm" })]);
+  fake.setState(stateWith(false, 3));
+  await flush();
+  time.advanceTo(250);
+  const closed = fake.sent.at(-1)!.message;
+  if (closed.type !== "state_change") throw new Error("expected a change");
+  expect(closed.content).toMatchObject({
+    seq: 3,
+    base: 2,
+    threads: [{ id: "ws:t", needs_you: false }],
+    cards: [],
+    transcript: { start: 1, entries: [{ question: { id: "ask1", outcome: "Confirm" } }] },
+  });
+  for (const sent of fake.sent) {
+    expect(Buffer.byteLength(JSON.stringify(sent.message), "utf8")).toBeLessThanOrEqual(limit);
+  }
   view.dispose();
 });

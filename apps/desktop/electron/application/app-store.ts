@@ -182,6 +182,7 @@ import type {
   NewMcpServerInput,
 } from "../../contracts/ipc";
 import {
+  isQuestionDialog,
   pendingQuestion,
   quickAnswerProgressText,
   splitDialogsOnLeave,
@@ -219,6 +220,8 @@ import {
   createConversationOwner,
   type ConversationOwner,
 } from "../conversation/app-store-composer";
+import { CardClaims } from "../conversation/card-claims";
+import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands";
 import {
   flagsForOpening,
   startedByFlag,
@@ -503,6 +506,7 @@ export class DesktopAppStore {
   private selectionEpoch = 0;
   private refreshStateDepth = 0;
   private readonly conversationOwner: ConversationOwner;
+  private readonly cardClaims = new CardClaims();
   private readonly workspaceOwner: WorkspaceOwner;
   private readonly orchestrationOwner: OrchestrationOwner;
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
@@ -778,8 +782,9 @@ export class DesktopAppStore {
         this.sessionState.extensionUiBySession
           .get(sessionKey(sessionRef))
           ?.pendingDialogs.find((dialog) => dialog.requestId === requestId),
-      respondToHostUiRequest: (sessionRef, response) =>
-        this.respondToHostUiRequest(sessionRef, response),
+      applyHostUiResponse: (sessionRef, response) =>
+        this.applyHostUiResponse(sessionRef, response),
+      cardClaims: this.cardClaims,
       answerQuickQuestion: (sessionRef, response) => this.answerQuickQuestion(sessionRef, response),
       mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
       runtimeAcceptsCommands: (sessionRef) => this.runtimeRouter.acceptsCommands(sessionRef),
@@ -4828,6 +4833,25 @@ export class DesktopAppStore {
   }
 
   async respondToHostUiRequest(
+    sessionRef: SessionRef,
+    response: HostUiResponse,
+  ): Promise<DesktopAppState> {
+    const dialog = this.sessionState.extensionUiBySession
+      .get(sessionKey(sessionRef))
+      ?.pendingDialogs.find((entry) => entry.requestId === response.requestId);
+    return dialog && isQuestionDialog(dialog)
+      ? this.conversationOwner.closeQuestionCard(sessionRef, response)
+      : this.applyHostUiResponse(sessionRef, response);
+  }
+
+  async answerCardFromPhone(
+    sessionRef: SessionRef,
+    answer: PhoneCardAnswer,
+  ): Promise<CardAnswerResult> {
+    return this.conversationOwner.answerCardFromPhone(sessionRef, answer);
+  }
+
+  async applyHostUiResponse(
     sessionRef: SessionRef,
     response: HostUiResponse,
   ): Promise<DesktopAppState> {

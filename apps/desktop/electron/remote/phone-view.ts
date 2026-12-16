@@ -7,13 +7,17 @@ import type {
 import type { DesktopAppState, SessionExtensionUiUpdate } from "../../contracts/desktop-state";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { PushScheduler, type PushSchedulerOptions } from "../windows/push-scheduler";
+import { openQuestionIds } from "./phone-questions";
 import { handlePhoneCommand, type PhoneCommandHost } from "./phone-commands";
 import {
   changeMessage,
   findSessionByKey,
   pageMessage,
+  projectCards,
+  projectQuestionSections,
   projectThreads,
   projectTranscript,
+  sectionMessage,
   snapshotMessage,
   type PhoneChange,
   type PhoneProjection,
@@ -34,7 +38,12 @@ const sameJson = (left: unknown, right: unknown): boolean =>
   JSON.stringify(left) === JSON.stringify(right);
 
 function sameEntry(left: TranscriptEntry, right: TranscriptEntry): boolean {
-  return left.kind === right.kind && left.text === right.text && left.streaming === right.streaming;
+  return (
+    left.kind === right.kind &&
+    left.text === right.text &&
+    left.streaming === right.streaming &&
+    sameJson(left.question, right.question)
+  );
 }
 
 export const RESEND_SNAPSHOT: unique symbol = Symbol("resend snapshot");
@@ -62,6 +71,9 @@ export function diffProjection(
   });
   if (changed.length > 0) {
     change.threads = changed;
+  }
+  if (!sameJson(previous.cards, next.cards)) {
+    change.cards = [...next.cards];
   }
   const nextIds = next.threads.map((thread) => thread.id);
   const nextSet = new Set(nextIds);
@@ -149,9 +161,21 @@ export class PhoneView {
         if (page) this.host.send(page);
         return;
       }
+      case "section_request": {
+        const { thread, question, section, offset } = message.content;
+        const page = sectionMessage(this.lastProjection, thread, question, section, offset);
+        if (page) this.host.send(page);
+        return;
+      }
       case "command": {
         const result = handlePhoneCommand(message.content, this.host.commands);
-        if (result) this.host.send(result);
+        if (result instanceof Promise) {
+          void result.then((answer) => {
+            if (!this.disposed) this.host.send(answer);
+          });
+        } else if (result) {
+          this.host.send(result);
+        }
         return;
       }
       default:
@@ -180,24 +204,28 @@ export class PhoneView {
     const listed: ThreadSummary | undefined = list.threads.find((entry) => entry.id === thread);
     const session = open && listed ? findSessionByKey(state, listed.id)?.session : undefined;
     if (!open || !thread || !session) {
-      this.push(list);
+      this.push({ ...list, cards: [] });
       return;
     }
+    const cards = projectCards(state, open);
+    const openIds = openQuestionIds(state, open);
     this.host
       .getThreadTranscript(open)
       .then((transcript) => {
         if (id !== this.refreshId || this.disposed) return;
         this.push({
           ...list,
+          cards,
           transcript: {
             thread,
-            entries: projectTranscript(transcript ?? [], session.status),
+            entries: projectTranscript(transcript ?? [], session.status, openIds),
+            questions: projectQuestionSections(transcript ?? [], openIds),
           },
         });
       })
       .catch((error: unknown) => {
         console.error("[phone] transcript failed", error);
-        if (id === this.refreshId && !this.disposed) this.push(list);
+        if (id === this.refreshId && !this.disposed) this.push({ ...list, cards });
       });
   }
 }

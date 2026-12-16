@@ -1423,6 +1423,7 @@ app
               submit: (sessionRef, text, deliverAs) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
+              answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
             },
           });
         },
