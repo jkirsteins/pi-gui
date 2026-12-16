@@ -6,7 +6,7 @@
     "typecheck": "wrangler types --check && tsc -p tsconfig.json --noEmit",
     "types": "wrangler types",
     "dev": "wrangler dev --var RELAY_MODE:development",
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
