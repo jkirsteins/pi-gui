@@ -1,0 +1,51 @@
+import PiRemoteTypes
+import SwiftUI
+
+struct PairView: View {
+    @ObservedObject var core: CoreShell
+    let busy: Bool
+    @State private var code = ""
+    @State private var scanning = false
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Pairing code", text: $code)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("pairing-code")
+                Button("Pair") { core.send(.pair(code: code)) }
+                    .disabled(busy)
+                    .accessibilityIdentifier("pair")
+                Button("Scan QR code") { scanning = true }
+                    .disabled(busy)
+                    .accessibilityIdentifier("scan")
+                Button("Try demo") { core.send(.startDemo) }
+                    .disabled(busy)
+                    .accessibilityIdentifier("try-demo")
+            }
+            if busy {
+                HStack {
+                    ProgressView()
+                    Text("Connecting to your desktop...")
+                }
+            }
+            if let message = errorText {
+                Text(verbatim: message)
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("pairing-error")
+            }
+        }
+        .sheet(isPresented: $scanning) {
+            ScannerSheet { scanned in core.send(.pair(code: scanned)) }
+        }
+    }
+
+    private var errorText: String? {
+        switch core.view.pairingError {
+        case .invalidCode: "This is not a pi-gui pairing code."
+        case .refused: "The desktop refused this code. Make a new code in pi-gui Settings."
+        case nil: nil
+        }
+    }
+}
