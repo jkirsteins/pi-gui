@@ -23,6 +23,7 @@ function raceHost(status: "idle" | "running") {
   const holds = {
     write: undefined as Promise<void> | undefined,
     respond: undefined as Promise<void> | undefined,
+    refuse: undefined as string | undefined,
   };
   const failures = { write: undefined as string | undefined };
   const sessionErrors = new Map<string, { message: string }>();
@@ -68,11 +69,11 @@ function raceHost(status: "idle" | "running") {
     mcpSendBlock: () => undefined,
     hasPendingQuestion: () => dialogs.size > 0,
     pendingDialog: (_ref: SessionRef, requestId: string) => dialogs.get(requestId) as never,
-    applyHostUiResponse: async (_ref: SessionRef, response: { requestId: string }) => {
+    sendHostUiResponse: async (_ref: SessionRef, response: { requestId: string }) => {
       calls.push({ kind: "respond", response });
       dialogs.delete(response.requestId);
       if (holds.respond) await holds.respond;
-      return {} as never;
+      if (holds.refuse) throw new Error(holds.refuse);
     },
     answerQuickQuestion: async () => ({}) as never,
     getQueuedComposerMessages: (): readonly unknown[] => [],
@@ -187,4 +188,49 @@ test("the first answer wins and a later one changes nothing", async () => {
     error: "This card is already closed.",
   });
   expect(stopped.calls).toEqual([]);
+
+  const confirmCard = (made: ReturnType<typeof raceHost>, id: string) => {
+    made.dialogs.set(id, { kind: "confirm", requestId: id, title: "Approve?", message: "m" });
+  };
+
+  const stale = raceHost("idle");
+  confirmCard(stale, "s1");
+  const staleHeld = gate();
+  stale.holds.respond = staleHeld.open;
+  const winner = stale.owner.answerCardFromPhone(ref, { requestId: "s1", option: 0 });
+  await new Promise((resolve) => setImmediate(resolve));
+  const cancelled = stale.owner.closeQuestionCard(ref, { requestId: "s1", confirmed: false });
+  staleHeld.release();
+  await cancelled;
+  expect(await winner).toEqual({ ok: true });
+  expect(stale.calls).toEqual([
+    { kind: "respond", response: { requestId: "s1", confirmed: true } },
+  ]);
+
+  const board = raceHost("idle");
+  confirmCard(board, "b1");
+  await board.owner.closeQuestionCard(ref, { requestId: "b1", confirmed: true });
+  expect(await board.owner.answerCardFromPhone(ref, { requestId: "b1", option: 0 })).toEqual({
+    ok: false,
+    error: "Answered on the desktop: Confirm",
+  });
+
+  const rejected = raceHost("idle");
+  confirmCard(rejected, "x1");
+  rejected.holds.refuse = "runtime rejected the response";
+  expect(await rejected.owner.answerCardFromPhone(ref, { requestId: "x1", option: 0 })).toEqual({
+    ok: false,
+    error: "runtime rejected the response",
+  });
+  expect(await rejected.owner.answerCardFromPhone(ref, { requestId: "x1", option: 0 })).toEqual({
+    ok: false,
+    error: "This card is already closed.",
+  });
+
+  const prompt = raceHost("idle");
+  prompt.dialogs.set("prompt", { kind: "input", requestId: "prompt", title: "Name?" });
+  await prompt.owner.closeQuestionCard(ref, { requestId: "prompt", value: "typed" });
+  expect(prompt.calls).toEqual([
+    { kind: "respond", response: { requestId: "prompt", value: "typed" } },
+  ]);
 });

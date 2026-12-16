@@ -37,6 +37,7 @@ A question entry SHALL name its sections: a confirmation's tabs, or else one unn
 - **WHEN** the phone sends `section_request` for each section from offset 0, and then from each page's `offset` plus its text's UTF-8 byte length until that equals `total`
 - **THEN** each section's pages joined in order equal its tab's markdown exactly, the "Design" section takes at least 2 pages, and every message is at most 65519 bytes as UTF-8 JSON
 - **AND** a `section_request` for an unknown question, a section past the last, an offset past `total`, an offset inside a character, and another thread gets no answer
+- **AND** after the phone subscribes to another thread whose transcript read is held, a `section_request` for T's record gets no answer
 - **WHEN** the card closes and the record gets the outcome "Confirm"
 - **THEN** the next `state_change` holds `cards` as an empty list, the entry with the outcome "Confirm", and T with `needs_you` false
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a card opens, its sections page in full and it closes, in numbered changes"`
@@ -52,6 +53,7 @@ An `answer` (an option index, a text, or both) and a `dismiss` SHALL go to the c
 - **AND** then the phone handler gets `answer` with no option and the text "   ", option 2, option -1, option 1.5, option "1", a number as text, an empty card id, a card of an unknown thread, a card of an archived thread, and a card that is already closed
 - **THEN** each of the first six gets `ok` true, and the two hosts record the same driver calls in the same order
 - **AND** each command of the last list gets `ok` false with a non-empty error, the closed card's error is "This card is already closed.", and the first host records no further driver call
+- **AND** on a card whose one option is 66000 bytes, after the phone picks it, a second phone answer gets `ok` false with an error that starts with "Answered on the phone: ", in a `command_result` of at most 65519 bytes as UTF-8 JSON
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a card answer from the phone takes the window's path"`
 
 ## MODIFIED Requirements

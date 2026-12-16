@@ -10,4 +10,4 @@ The crate SHALL define the handshake messages, the message envelope and the proj
 - **THEN** the output equals the committed TypeScript file and the committed Swift file byte for byte
 - **AND** the TypeScript output names every envelope variant, both handshake message types and the projection types `Project`, `ThreadSummary`, `ThreadStatus`, `TranscriptEntry`, `EntryKind`, `TranscriptPage`, `StateSnapshot`, `StateChange`, `ThreadAction`, `Card`, `CardClose`, `QuestionEntry` and `SectionPage`
 - **AND** a `TranscriptEntry`, a `StateSnapshot` and a `StateChange` serialized before this change deserialize unchanged, and serialize back to the same JSON
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol generated generated_types_match_the_rust_envelope`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol generated generated_types_match_the_rust_envelope && node scripts/check-cargo-test.mjs pi-remote-protocol generated messages_serialized_before_cards_read_and_write_unchanged`

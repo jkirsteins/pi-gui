@@ -7,6 +7,7 @@ import {
 } from "@pi-gui/session-driver";
 import type {
   HostUiResponse,
+  QuestionRecordOutcome,
   SessionConfig,
   SessionQueuedMessage,
   SessionRef,
@@ -85,8 +86,8 @@ interface ConversationOwnerHost {
     sessionRef: SessionRef,
     requestId: string,
   ): SessionExtensionDialogRecord | undefined;
-  /** Sends a response to the runtime and drops the card, whoever gave it. */
-  applyHostUiResponse(sessionRef: SessionRef, response: HostUiResponse): Promise<DesktopAppState>;
+  /** Drops the card and sends the response to the runtime; rejects when the runtime does. */
+  sendHostUiResponse(sessionRef: SessionRef, response: HostUiResponse): Promise<void>;
   /** Lets only the first answer to a question card act. */
   readonly cardClaims: CardClaims;
   /** Answers a sidebar quick answer: the runtime first, then returns when the outcome lands. */
@@ -949,7 +950,35 @@ type CardAnswer = {
   readonly withAttachments?: boolean;
   readonly untilOutcome?: boolean;
 };
-type CardOutcome = { readonly state: DesktopAppState } | { readonly lost: CardClaim | undefined };
+type CardOutcome =
+  | { readonly state: DesktopAppState; readonly refused?: string }
+  | { readonly lost: CardClaim | undefined };
+interface CardAttempt {
+  refused?: string;
+}
+
+async function respondToCard(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  response: HostUiResponse,
+  attempt: CardAttempt,
+): Promise<DesktopAppState> {
+  try {
+    await store.sendHostUiResponse(sessionRef, response);
+  } catch (error) {
+    attempt.refused = error instanceof Error ? error.message : String(error);
+    return store.withError(error);
+  }
+  return store.refreshState({ clearLastError: true });
+}
+
+function responseOutcome(response: HostUiResponse): QuestionRecordOutcome {
+  if ("value" in response) return { type: "picked", option: response.value };
+  if ("confirmed" in response) {
+    return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
+  }
+  return { type: "closed" };
+}
 
 const cardKey = (sessionRef: SessionRef, requestId: string) =>
   `${sessionKey(sessionRef)}:${requestId}`;
@@ -973,6 +1002,8 @@ async function closeQuestionCard(
   sessionRef: SessionRef,
   response: HostUiResponse,
 ): Promise<DesktopAppState> {
+  const dialog = store.pendingDialog(sessionRef, response.requestId);
+  if (dialog && !isQuestionDialog(dialog)) return respondToCard(store, sessionRef, response, {});
   const outcome = await closeCardAs(store, sessionRef, response, "desktop");
   return "state" in outcome ? outcome.state : store.refreshState({ clearLastError: true });
 }
@@ -989,23 +1020,30 @@ async function closeCardAs(
   if (!dialog || !isQuestionDialog(dialog)) return { lost: store.cardClaims.decided(key) };
   const lost = store.cardClaims.take(key, {
     by,
-    outcome:
-      "confirmed" in response && !response.confirmed
-        ? { type: "picked", option: "Cancel" }
-        : { type: "closed" },
+    outcome: responseOutcome(response),
   });
   if (lost) return { lost };
+  const attempt: CardAttempt = {};
   try {
-    return { state: await store.applyHostUiResponse(sessionRef, response) };
+    const state = await respondToCard(store, sessionRef, response, attempt);
+    return { state, ...(attempt.refused !== undefined ? { refused: attempt.refused } : {}) };
   } finally {
-    settleClaim(store, sessionRef, requestId);
+    finishAttempt(store, sessionRef, requestId, attempt);
   }
 }
 
-function settleClaim(store: ComposerStore, sessionRef: SessionRef, requestId: string): void {
+function finishAttempt(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  requestId: string,
+  attempt: CardAttempt,
+): void {
   const key = cardKey(sessionRef, requestId);
-  if (store.pendingDialog(sessionRef, requestId)) store.cardClaims.release(key);
-  else store.cardClaims.finish(key);
+  if (attempt.refused !== undefined || store.pendingDialog(sessionRef, requestId)) {
+    store.cardClaims.release(key);
+  } else {
+    store.cardClaims.finish(key);
+  }
 }
 
 async function answerCardFromPhone(
@@ -1049,6 +1087,7 @@ async function answerCardFromPhone(
       );
     }
     if ("lost" in outcome) return { ok: false, error: lostMessage(outcome.lost) };
+    if (outcome.refused !== undefined) return { ok: false, error: outcome.refused };
     if (!store.pendingDialog(sessionRef, requestId)) return { ok: true };
     return {
       ok: false,
@@ -1111,14 +1150,15 @@ async function answerCardAs(
       closesQuestions,
     );
 
+  const attempt: CardAttempt = {};
   const runCardAnswer = async (): Promise<DesktopAppState> => {
     if (pick) {
       const answerPick = () =>
         note
-          ? store.applyHostUiResponse(sessionRef, { ...pick, note })
+          ? respondToCard(store, sessionRef, { ...pick, note }, attempt)
           : !text && answer.untilOutcome
             ? store.answerQuickQuestion(sessionRef, pick)
-            : store.applyHostUiResponse(sessionRef, pick);
+            : respondToCard(store, sessionRef, pick, attempt);
       if (!hasMessage) return answerPick();
       if (running) {
         // The card is answered only once its text is in the turn, so a refused write leaves it open.
@@ -1132,7 +1172,7 @@ async function answerCardAs(
 
     const close = () =>
       store.pendingDialog(sessionRef, requestId)
-        ? store.applyHostUiResponse(sessionRef, { requestId, cancelled: true })
+        ? respondToCard(store, sessionRef, { requestId, cancelled: true }, attempt)
         : store.refreshState({ clearLastError: true });
     if (running) {
       const failed = await deliver(true);
@@ -1150,9 +1190,10 @@ async function answerCardAs(
   });
   if (lost) return { lost };
   try {
-    return { state: await runCardAnswer() };
+    const state = await runCardAnswer();
+    return { state, ...(attempt.refused !== undefined ? { refused: attempt.refused } : {}) };
   } finally {
-    settleClaim(store, sessionRef, requestId);
+    finishAttempt(store, sessionRef, requestId, attempt);
   }
 }
 

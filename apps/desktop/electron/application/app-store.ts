@@ -182,7 +182,6 @@ import type {
   NewMcpServerInput,
 } from "../../contracts/ipc";
 import {
-  isQuestionDialog,
   pendingQuestion,
   quickAnswerProgressText,
   splitDialogsOnLeave,
@@ -782,7 +781,7 @@ export class DesktopAppStore {
         this.sessionState.extensionUiBySession
           .get(sessionKey(sessionRef))
           ?.pendingDialogs.find((dialog) => dialog.requestId === requestId),
-      applyHostUiResponse: (sessionRef, response) => this.applyHostUiResponse(sessionRef, response),
+      sendHostUiResponse: (sessionRef, response) => this.sendHostUiResponse(sessionRef, response),
       cardClaims: this.cardClaims,
       answerQuickQuestion: (sessionRef, response) => this.answerQuickQuestion(sessionRef, response),
       mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
@@ -4835,12 +4834,7 @@ export class DesktopAppStore {
     sessionRef: SessionRef,
     response: HostUiResponse,
   ): Promise<DesktopAppState> {
-    const dialog = this.sessionState.extensionUiBySession
-      .get(sessionKey(sessionRef))
-      ?.pendingDialogs.find((entry) => entry.requestId === response.requestId);
-    return dialog && isQuestionDialog(dialog)
-      ? this.conversationOwner.closeQuestionCard(sessionRef, response)
-      : this.applyHostUiResponse(sessionRef, response);
+    return this.conversationOwner.closeQuestionCard(sessionRef, response);
   }
 
   async answerCardFromPhone(
@@ -4850,17 +4844,10 @@ export class DesktopAppStore {
     return this.conversationOwner.answerCardFromPhone(sessionRef, answer);
   }
 
-  async applyHostUiResponse(
-    sessionRef: SessionRef,
-    response: HostUiResponse,
-  ): Promise<DesktopAppState> {
+  async sendHostUiResponse(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
     this.removePendingExtensionDialog(sessionRef, response.requestId);
     this.clearExtensionDialogTimeout(sessionRef, response.requestId);
-
-    return this.withErrorHandling(async () => {
-      await this.driver.respondToHostUiRequest(sessionRef, response);
-      return this.refreshState({ clearLastError: true });
-    });
+    await this.driver.respondToHostUiRequest(sessionRef, response);
   }
 
   private async refreshSessionCommands(sessionRef: SessionRef): Promise<void> {

@@ -76,9 +76,8 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
         ? { kind: "select" as const, requestId: "r", title: "Pick", options: ["A", "B"] }
         : undefined,
     cardClaims: new CardClaims(),
-    applyHostUiResponse: async (_ref: SessionRef, response: unknown) => {
+    sendHostUiResponse: async (_ref: SessionRef, response: unknown) => {
       calls.push({ kind: "respond", response });
-      return {} as never;
     },
     getQueuedComposerMessages: (): readonly unknown[] => [],
     passTurnGate: () => Promise.resolve(),
