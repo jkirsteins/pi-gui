@@ -4,6 +4,7 @@ title: 'iOS app: the Back button returns from a thread screen to the thread list
 status: To Do
 assignee: []
 created_date: '2026-12-16T20:12:46Z'
+updated_date: '2026-12-16T23:30:39Z'
 labels:
   - ios
   - remote
@@ -32,3 +33,9 @@ Related tasks: TASK-360.8, TASK-360.10, TASK-360.26
 - [ ] #2 Tapping Back in a thread screen returns to the thread list, on a real iPhone and in the simulator UI tests
 - [ ] #3 The UI tests use the Back button to leave a thread screen, and the edge-swipe workaround is removed or kept only where a swipe is what is under test
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Folded into TASK-360.31 (iOS app looks and works like the desktop app) on 2026-12-17. Close this as a duplicate when TASK-360.31 merges.
+<!-- SECTION:NOTES:END -->
