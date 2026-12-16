@@ -4,10 +4,10 @@ title: Keep pnpm format:check green on jk (119 files fail as of 2026-12-16)
 status: To Do
 assignee: []
 created_date: '2026-12-09T11:21:51Z'
-updated_date: '2026-12-16T09:16:46Z'
+updated_date: '2026-12-16T09:18:41Z'
 labels:
   - ci
-  - testing
+  - linting
 dependencies: []
 priority: high
 type: chore
