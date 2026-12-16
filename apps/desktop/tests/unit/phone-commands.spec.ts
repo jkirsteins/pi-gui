@@ -33,7 +33,7 @@ const ref = (sessionId: string) => ({ workspaceId: "ws", sessionId });
 const command = (id: unknown, thread: unknown, action: unknown) => ({ id, thread, action });
 const text = (type: string, value: unknown) => ({ type, content: { text: value } });
 
-test("phone commands are checked and an invalid one changes nothing", () => {
+test("phone commands are checked and an invalid one changes nothing", async () => {
   const { host, calls } = fakeConversation();
   const ok = (id: string): Message => ({ type: "command_result", content: { id, ok: true } });
 
@@ -59,7 +59,7 @@ test("phone commands are checked and an invalid one changes nothing", () => {
     command("h", "ws:idle", text("send", 42)),
   ];
   for (const raw of invalid) {
-    const answer = handlePhoneCommand(raw, host);
+    const answer = await handlePhoneCommand(raw, host);
     expect(answer?.type, raw.id).toBe("command_result");
     if (answer?.type !== "command_result") continue;
     expect(answer.content.id).toBe(raw.id);
@@ -91,11 +91,15 @@ function cardConversation() {
   const calls: unknown[] = [];
   const dialogs = new Map<string, unknown>();
   const statuses: Record<string, string> = { idle: "idle", busy: "running" };
-  const write = (kind: string) => async (r: SessionRef, ...rest: unknown[]) => {
-    const input = rest[0] as { text?: string } | readonly { text: string }[];
-    const text = Array.isArray(input) ? input.at(-1)?.text : (input as { text?: string }).text;
-    calls.push({ kind, thread: r.sessionId, text });
-  };
+  const write =
+    (kind: string) =>
+    async (r: SessionRef, ...rest: unknown[]) => {
+      const input = rest[0] as { text?: string } | readonly { text: string }[];
+      const text = Array.isArray(input)
+        ? (input as readonly { text: string }[]).at(-1)?.text
+        : (input as { text?: string }).text;
+      calls.push({ kind, thread: r.sessionId, text });
+    };
   const host = {
     initialize: async () => undefined,
     conversationState: {
@@ -196,10 +200,20 @@ test("a card answer from the phone takes the window's path", async () => {
   };
   const ok = (id: string) => ({ type: "command_result", content: { id, ok: true } });
 
-  expect(await send("1", "ws:idle", { type: "answer", content: { option: 1 } }, onPhone.choice())).toEqual(ok("1"));
-  await onWindow.owner.answerQuestionCard(ref("idle"), { requestId: onWindow.choice(), option: "SQLite" });
   expect(
-    await send("2", "ws:idle", { type: "answer", content: { option: 1, text: "keep it small" } }, onPhone.choice()),
+    await send("1", "ws:idle", { type: "answer", content: { option: 1 } }, onPhone.choice()),
+  ).toEqual(ok("1"));
+  await onWindow.owner.answerQuestionCard(ref("idle"), {
+    requestId: onWindow.choice(),
+    option: "SQLite",
+  });
+  expect(
+    await send(
+      "2",
+      "ws:idle",
+      { type: "answer", content: { option: 1, text: "keep it small" } },
+      onPhone.choice(),
+    ),
   ).toEqual(ok("2"));
   await onWindow.owner.answerQuestionCard(ref("idle"), {
     requestId: onWindow.choice(),
@@ -209,22 +223,40 @@ test("a card answer from the phone takes the window's path", async () => {
   expect(
     await send("3", "ws:idle", { type: "answer", content: { text: "neither" } }, onPhone.choice()),
   ).toEqual(ok("3"));
-  await onWindow.owner.answerQuestionCard(ref("idle"), { requestId: onWindow.choice(), text: "neither" });
-  expect(await send("4", "ws:idle", { type: "dismiss", content: {} }, onPhone.choice())).toEqual(ok("4"));
-  await onWindow.owner.closeQuestionCard(ref("idle"), { requestId: onWindow.choice(), cancelled: true });
+  await onWindow.owner.answerQuestionCard(ref("idle"), {
+    requestId: onWindow.choice(),
+    text: "neither",
+  });
+  expect(await send("4", "ws:idle", { type: "dismiss", content: {} }, onPhone.choice())).toEqual(
+    ok("4"),
+  );
+  await onWindow.owner.closeQuestionCard(ref("idle"), {
+    requestId: onWindow.choice(),
+    cancelled: true,
+  });
   expect(
-    await send("5", "ws:busy", { type: "answer", content: { option: 0, text: "/rename it" } }, onPhone.confirmation()),
+    await send(
+      "5",
+      "ws:busy",
+      { type: "answer", content: { option: 0, text: "/rename it" } },
+      onPhone.confirmation(),
+    ),
   ).toEqual(ok("5"));
   await onWindow.owner.answerQuestionCard(ref("busy"), {
     requestId: onWindow.confirmation(),
     option: "Confirm",
     text: "/rename it",
   });
-  expect(await send("6", "ws:busy", { type: "dismiss", content: {} }, onPhone.confirmation())).toEqual(ok("6"));
-  await onWindow.owner.closeQuestionCard(ref("busy"), { requestId: onWindow.confirmation(), confirmed: false });
+  expect(
+    await send("6", "ws:busy", { type: "dismiss", content: {} }, onPhone.confirmation()),
+  ).toEqual(ok("6"));
+  await onWindow.owner.closeQuestionCard(ref("busy"), {
+    requestId: onWindow.confirmation(),
+    confirmed: false,
+  });
 
   const normalize = (calls: unknown[]) =>
-    JSON.parse(JSON.stringify(calls).replace(/(choice|confirm)\d+/g, "$1"));
+    JSON.parse(JSON.stringify(calls).replace(/(choice|confirm)\d+/g, "$1")) as unknown;
   expect(onPhone.calls.length).toBeGreaterThan(6);
   expect(normalize(onPhone.calls)).toEqual(normalize(onWindow.calls));
 

@@ -36,7 +36,9 @@ export function phoneCard(card: ThreadCard): Card {
   const { dialog } = card;
   const select = dialog.kind === "select";
   const subtask = subtaskLabel(card.subtask);
-  const labels = select ? dialog.options.map((option) => cutChars(option, LABEL_MAX_CHARS)) : ["Confirm"];
+  const labels = select
+    ? dialog.options.map((option) => cutChars(option, LABEL_MAX_CHARS))
+    : ["Confirm"];
   const base: Card = {
     id: dialog.requestId,
     thread: sessionKey(card.owner),
@@ -47,7 +49,10 @@ export function phoneCard(card: ThreadCard): Card {
   };
   const options: string[] = [];
   for (const label of labels) {
-    if (Buffer.byteLength(JSON.stringify({ ...base, options: [...options, label] }), "utf8") > CARD_MAX_BYTES) {
+    if (
+      Buffer.byteLength(JSON.stringify({ ...base, options: [...options, label] }), "utf8") >
+      CARD_MAX_BYTES
+    ) {
       break;
     }
     options.push(label);

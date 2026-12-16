@@ -1027,9 +1027,7 @@ async function answerCardFromPhone(
       outcome = await closeCardAs(
         store,
         sessionRef,
-        dialog.kind === "select"
-          ? { requestId, cancelled: true }
-          : { requestId, confirmed: false },
+        dialog.kind === "select" ? { requestId, cancelled: true } : { requestId, confirmed: false },
         "phone",
       );
     } else {
@@ -1041,7 +1039,11 @@ async function answerCardFromPhone(
       outcome = await answerCardAs(
         store,
         sessionRef,
-        { requestId, ...(option !== undefined ? { option } : {}), ...(answer.text !== undefined ? { text: answer.text } : {}) },
+        {
+          requestId,
+          ...(option !== undefined ? { option } : {}),
+          ...(answer.text !== undefined ? { text: answer.text } : {}),
+        },
         undefined,
         "phone",
       );
@@ -1077,7 +1079,9 @@ async function answerCardAs(
   if (option !== undefined) {
     const known = dialog.kind === "select" ? dialog.options.includes(option) : option === "Confirm";
     if (!known) {
-      return { state: await store.withError(new Error(`"${option}" is not an option of this card.`)) };
+      return {
+        state: await store.withError(new Error(`"${option}" is not an option of this card.`)),
+      };
     }
   }
   const running = store.sessionFromState(sessionRef)?.status === "running";

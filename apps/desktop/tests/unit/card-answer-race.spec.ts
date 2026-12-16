@@ -20,7 +20,10 @@ function gate() {
 function raceHost(status: "idle" | "running") {
   const calls: Call[] = [];
   const dialogs = new Map<string, unknown>();
-  const holds = { write: undefined as Promise<void> | undefined, respond: undefined as Promise<void> | undefined };
+  const holds = {
+    write: undefined as Promise<void> | undefined,
+    respond: undefined as Promise<void> | undefined,
+  };
   const failures = { write: undefined as string | undefined };
   const sessionErrors = new Map<string, { message: string }>();
   const card = (requestId: string) => {
@@ -102,8 +105,10 @@ function raceHost(status: "idle" | "running") {
 test("the first answer wins and a later one changes nothing", async () => {
   const running = raceHost("running");
   running.card("c1");
-  const phone = (answer: { requestId: string; option?: number; text?: string } | { requestId: string; dismiss: true }) =>
-    running.owner.answerCardFromPhone(ref, answer);
+  const phone = (
+    answer:
+      { requestId: string; option?: number; text?: string } | { requestId: string; dismiss: true },
+  ) => running.owner.answerCardFromPhone(ref, answer);
 
   const held = gate();
   running.holds.write = held.open;
@@ -141,7 +146,9 @@ test("the first answer wins and a later one changes nothing", async () => {
   await new Promise((resolve) => setImmediate(resolve));
   const lost = { ok: false, error: "Answered on the desktop: SQLite" };
   expect(await idle.owner.answerCardFromPhone(ref, { requestId: "c2", option: 0 })).toEqual(lost);
-  expect(await idle.owner.answerCardFromPhone(ref, { requestId: "c2", dismiss: true })).toEqual(lost);
+  expect(await idle.owner.answerCardFromPhone(ref, { requestId: "c2", dismiss: true })).toEqual(
+    lost,
+  );
   respondHeld.release();
   await desk;
   expect(idle.calls).toEqual([{ kind: "respond", response: { requestId: "c2", value: "SQLite" } }]);

@@ -274,9 +274,7 @@ test("a card opens, its sections page in full and it closes, in numbered changes
     seq: 2,
     base: 1,
     threads: [{ id: "ws:t", needs_you: true }],
-    cards: [
-      { id: "ask1", thread: "ws:t", heading: title, options: ["Confirm"], close: "cancel" },
-    ],
+    cards: [{ id: "ask1", thread: "ws:t", heading: title, options: ["Confirm"], close: "cancel" }],
     transcript: {
       thread: "ws:t",
       start: 1,
@@ -318,7 +316,10 @@ test("a card opens, its sections page in full and it closes, in numbered changes
   const request = (thread: string, q: string, section: number, offset: number) =>
     view.receive({ type: "section_request", content: { thread, question: q, section, offset } });
   const design = tabs[2]!.markdown;
-  const inside = design.indexOf("\u2014") >= 0 ? Buffer.byteLength(design.slice(0, design.indexOf("\u2014")), "utf8") + 1 : -1;
+  const inside =
+    design.indexOf("\u2014") >= 0
+      ? Buffer.byteLength(design.slice(0, design.indexOf("\u2014")), "utf8") + 1
+      : -1;
   request("ws:t", "nope", 0, 0);
   request("ws:t", "ask1", 3, 0);
   request("ws:t", "ask1", 0, Buffer.byteLength(tabs[0]!.markdown, "utf8") + 1);

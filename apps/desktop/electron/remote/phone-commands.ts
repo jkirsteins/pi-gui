@@ -19,7 +19,8 @@ export interface PhoneCommandHost {
 export type PhoneCardAnswer =
   | { readonly requestId: string; readonly option?: number; readonly text?: string }
   | { readonly requestId: string; readonly dismiss: true };
-export type CardAnswerResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+export type CardAnswerResult =
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 export const MAX_COMMAND_ID_CHARS = 128;
 

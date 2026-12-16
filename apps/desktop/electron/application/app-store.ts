@@ -782,8 +782,7 @@ export class DesktopAppStore {
         this.sessionState.extensionUiBySession
           .get(sessionKey(sessionRef))
           ?.pendingDialogs.find((dialog) => dialog.requestId === requestId),
-      applyHostUiResponse: (sessionRef, response) =>
-        this.applyHostUiResponse(sessionRef, response),
+      applyHostUiResponse: (sessionRef, response) => this.applyHostUiResponse(sessionRef, response),
       cardClaims: this.cardClaims,
       answerQuickQuestion: (sessionRef, response) => this.answerQuickQuestion(sessionRef, response),
       mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),

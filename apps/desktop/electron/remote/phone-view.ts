@@ -170,9 +170,11 @@ export class PhoneView {
       case "command": {
         const result = handlePhoneCommand(message.content, this.host.commands);
         if (result instanceof Promise) {
-          void result.then((answer) => {
-            if (!this.disposed) this.host.send(answer);
-          });
+          result
+            .then((answer) => {
+              if (!this.disposed) this.host.send(answer);
+            })
+            .catch((error: unknown) => console.error("[phone] command result failed", error));
         } else if (result) {
           this.host.send(result);
         }

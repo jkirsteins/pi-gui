@@ -444,9 +444,7 @@ test("every message fits the plaintext limit", async () => {
   expect(Array.from(card!.heading)).toHaveLength(500);
   expect(card!.options.length).toBeGreaterThan(0);
   expect(card!.options.length).toBeLessThan(100);
-  expect(card!.options).toEqual(
-    card!.options.map((_, index) => cut(`${index}${long600}`, 200)),
-  );
+  expect(card!.options).toEqual(card!.options.map((_, index) => cut(`${index}${long600}`, 200)));
   expect(bytes(card)).toBeLessThanOrEqual(16384);
   const questions = big.content.transcript!.entries.flatMap((entry) =>
     entry.question ? [entry.question] : [],
@@ -469,7 +467,9 @@ const record = (
 ) => item("question", { id: `question:${requestId}`, requestId, question, ...extra });
 
 test("the open thread's card and question records are projected as the window draws them", () => {
-  const sessions = ["s", "c", "a", "w", "l", "m", "q"].map((id) => fakeSession(id, id.toUpperCase()));
+  const sessions = ["s", "c", "a", "w", "l", "m", "q"].map((id) =>
+    fakeSession(id, id.toUpperCase()),
+  );
   const choice = (requestId: string, title: string, extra: Record<string, unknown> = {}) =>
     ({
       kind: "select",
@@ -529,7 +529,11 @@ test("the open thread's card and question records are projected as the window dr
   const ref = (sessionId: string) => ({ workspaceId: "ws", sessionId });
   const entriesOf = (sessionId: string, transcript: TranscriptMessage[]) =>
     projectTranscript(transcript, "idle", openQuestionIds(state, ref(sessionId)));
-  const select_ = { kind: "select", title: "Which database?\nWe need **one**.", options: ["Postgres", "SQLite"] };
+  const select_ = {
+    kind: "select",
+    title: "Which database?\nWe need **one**.",
+    options: ["Postgres", "SQLite"],
+  };
 
   expect(projectCards(state, ref("s"))).toEqual([
     {
@@ -541,8 +545,16 @@ test("the open thread's card and question records are projected as the window dr
     },
   ]);
   const sTranscript = [
-    record("old", { kind: "select", title: "Color?", options: ["Red", "Blue"] }, { outcome: { type: "picked", option: "Red" } }),
-    record("gone", { kind: "select", title: "Skipped?", options: ["Yes"] }, { outcome: { type: "closed" } }),
+    record(
+      "old",
+      { kind: "select", title: "Color?", options: ["Red", "Blue"] },
+      { outcome: { type: "picked", option: "Red" } },
+    ),
+    record(
+      "gone",
+      { kind: "select", title: "Skipped?", options: ["Yes"] },
+      { outcome: { type: "closed" } },
+    ),
     record("s1", select_),
     record("stale", { kind: "select", title: "Stale?", options: ["Yes"] }),
   ];
@@ -557,17 +569,26 @@ test("the open thread's card and question records are projected as the window dr
   ]);
 
   const cCard = projectCards(state, ref("c"))[0]!;
-  expect(cCard).toMatchObject({ options: ["Confirm"], close: "cancel", heading: "Set up a backlog?" });
+  expect(cCard).toMatchObject({
+    options: ["Confirm"],
+    close: "cancel",
+    heading: "Set up a backlog?",
+  });
   const cTranscript = [
     record("c1", { kind: "confirm", title: "Set up a backlog?", message: "This adds a folder." }),
   ];
   expect(entriesOf("c", cTranscript)[0]?.question?.sections).toEqual([""]);
-  expect(
-    projectQuestionSections(cTranscript, openQuestionIds(state, ref("c"))).get("c1"),
-  ).toEqual([{ label: "", markdown: "This adds a folder." }]);
+  expect(projectQuestionSections(cTranscript, openQuestionIds(state, ref("c"))).get("c1")).toEqual([
+    { label: "", markdown: "This adds a folder." },
+  ]);
 
   const aTranscript = [
-    record("a1", { kind: "confirm", title: "Approve design: A", message: "Design A is ready.", tabs }),
+    record("a1", {
+      kind: "confirm",
+      title: "Approve design: A",
+      message: "Design A is ready.",
+      tabs,
+    }),
   ];
   expect(entriesOf("a", aTranscript)[0]?.question?.sections).toEqual(["Proposal", "Design"]);
 
@@ -582,9 +603,13 @@ test("the open thread's card and question records are projected as the window dr
     },
   ]);
   const wTranscript = [
-    record("l1", { kind: "select", title: "Lead question", options: ["Postgres", "SQLite"] }, {
-      subtask: { taskId: "TASK-9", title: "Lead task" },
-    }),
+    record(
+      "l1",
+      { kind: "select", title: "Lead question", options: ["Postgres", "SQLite"] },
+      {
+        subtask: { taskId: "TASK-9", title: "Lead task" },
+      },
+    ),
   ];
   expect(entriesOf("w", wTranscript)[0]?.question).toEqual({
     id: "l1",
@@ -594,7 +619,9 @@ test("the open thread's card and question records are projected as the window dr
 
   expect(projectCards(state, ref("l"))).toEqual([]);
   expect(
-    entriesOf("l", [record("l1", { kind: "select", title: "Lead question", options: ["Postgres"] })]),
+    entriesOf("l", [
+      record("l1", { kind: "select", title: "Lead question", options: ["Postgres"] }),
+    ]),
   ).toEqual([]);
   expect(projectCards(state, ref("m"))).toEqual([]);
   expect(entriesOf("m", [item("question")])).toEqual([]);
