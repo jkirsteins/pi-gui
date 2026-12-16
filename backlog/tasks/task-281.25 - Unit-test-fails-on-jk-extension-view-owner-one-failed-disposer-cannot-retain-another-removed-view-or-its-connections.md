@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T16:04:04Z'
-updated_date: '2026-12-13T17:43:24Z'
+updated_date: '2026-12-16T09:13:19Z'
 labels:
   - desktop
   - testing
@@ -57,6 +57,14 @@ created: 2026-12-13T17:43:24Z
 ---
 
 Closed in the 2026-12-13 backlog trim: merged into TASK-364 (desktop test suites pass reliably on jk), which now carries this task's text in its notes.
+
+---
+
+created: 2026-12-16T09:13:19Z
+
+---
+
+Seen again 2026-12-16 by the implementer of PR #161 (validate-mermaid-diagrams, branch pi/bug-with-mermaid-r-d59dbc): `pnpm test:desktop-unit` gave 927 passed, 1 failed, this test. It also fails when run alone. PR #161 does not touch this file or extension views. Not yet checked on a clean jk. Restored from the archive at the user's request; TASK-364 (desktop test suites pass reliably on jk) also lists this test.
 
 ---
 <!-- COMMENTS:END -->
