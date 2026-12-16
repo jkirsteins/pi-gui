@@ -3,10 +3,10 @@ id: TASK-281.40
 title: >-
   IPC replies carry the full app state: the renderer freezes 2 to 5 s per reply
   while the user types
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-15T17:33:05Z'
-updated_date: '2026-12-15T17:33:48Z'
+updated_date: '2026-12-15T18:13:48Z'
 labels:
   - desktop
   - performance
@@ -57,4 +57,31 @@ Out of scope: main-process stalls that are not reply serialization (separate sub
 
 <!-- SECTION:NOTES:BEGIN -->
 Durable copy: ~/Downloads/lag-results/task-281-39-real-use/ (rec.jsonl = frozen at 18:10, full-recording.jsonl = whole file incl. the sampled minute, report.md, renderer.sample.txt, main.sample.txt, scripts/ with the attribution scripts).
+
+2026-12-15: started as a Spec task, OpenSpec change `ipc-replies-without-full-state`. User decision (via workflow): measure first, automatically, on current jk (has 64d05be5, child records already out of replies) with a read-only temp copy of the user's pi data; full scope only if a draft-write, selection or view-switch reply still causes a renderer block over 50 ms, else narrow or end as completed. AC #3 (user recording) replaced by automated checks; no check may need a user recording.
+
+## Measurement on current jk (2026-12-15) and outcome
+Setup: throwaway clone of jk at cc375c4e (includes 64d05be5), own Electron user data folder, PI_APP_TEST_MODE=background, PI_GUI_LAG_PROBE=1, no provider. Read-only copy of the user's pi data (231 workspaces, 861 threads, 74 MB child records, sessions); credential files left out; paths rewritten into /private/tmp/r40 (same length). User's running app untouched. 3 passes: typing through the real composer (10 bursts of 10 characters, 11 debounced draft writes per pass), then 8 sidebar thread clicks. Machine load 33 to 47 on 10 cores, other programs about 61% CPU.
+
+| Reply | v8 size | Main: clone | Main: encode | Renderer long task at resolve | Round trip med/max |
+| --- | --- | --- | --- | --- | --- |
+| update-composer-draft (n 28) | 1.81 MB | 4.0 ms | 1.9 ms | none | 62 / 86 ms |
+| select-session (n 20) | 1.80 MB | 3.9 ms | 1.6 ms | none | 67 / 85 ms |
+| set-active-view (n 7) | 1.81 MB | 4.0 ms | 1.8 ms | none | 72 / 84 ms |
+| select-workspace (n 6) | 1.81 MB | 4.1 ms | 1.7 ms | none | 5.3 s (empty non-git folders in the copy, not reply cost) |
+| state-request / getState (n 20) | 1.81 MB | 4.0 ms | 2.0 ms | none | 23 / 26 ms (whole pipeline) |
+
+- 33 draft writes while typing: 0 long tasks of 50 ms or more; no slow keydowns or clicks recorded. Longest renderer block in the run: 119 ms on a cross-workspace thread switch (render:app 42 ms), not reply cost.
+- Cause: commit 64d05be5 (change fix-renderer-memory-growth, merged to jk 2026-12-15) already fixed it by dropping orchestrationChildren from replies and pushes and sharing runtime parts. TASK-281.39 measured a build without it (2.2 to 4.9 s blocks per draft write).
+- AC #1 and #2 are not met as written: replies still carry the full state (1.8 MB), costing about 6 ms in main and about 20 ms in the renderer per reply, under the user's 50 ms rule. User decision: end as completed, do not build the draft-write fix. AC #3 (user recording) was replaced by the automated measurement above.
+- Gaps: no credentials (real runtime parts may be bigger), no streaming threads, empty workspace folders (no git data). TASK-281.43 re-measures with those covered.
+- Artifacts: ~/Downloads/lag-results/task-281-40-measure/ (spike-pass1-3.json, lag probe recordings and reports, r40-spike.spec.ts).
+
+Temp data copy kept for TASK-281.42 (user decision 2026-12-15): /private/tmp/r40 (4.2 GB, chmod 700) holds copies of the user's thread transcripts, sessions, catalog and child records, without credential files. TASK-281.42 may reuse it read-only or work on its own copy of it, never change it in place.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Completed without a merge: Measured on current jk (cc375c4e, includes 64d05be5) with a read-only copy of the user's data: 231 workspaces, 861 threads, 3 passes, machine load 33 to 47 on 10 cores. Draft-write, select-session, set-active-view and getState replies are each about 1.8 MB (v8 size). Each costs about 4 ms clone plus 2 ms encode in main and causes no renderer block of 50 ms or more. getState's whole round trip is 23 ms median and 26 ms max. 33 draft writes while typing caused 0 long tasks and no slow keydowns. Commit 64d05be5 already fixed the cause by dropping child records from replies. AC #1 and #2 are not met as written, because replies still carry 1.8 MB of state, about 6 ms in main and about 20 ms in the renderer, under the user's 50 ms rule. Gaps: no credentials, no streaming, empty workspace folders. TASK-281.43 re-measures with those covered. User chose not to build the draft-write fix.
+<!-- SECTION:FINAL_SUMMARY:END -->

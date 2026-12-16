@@ -3,9 +3,10 @@ id: TASK-281.42
 title: >-
   Lag workload: measure typing and hover on a copy of the user's real data, with
   no user action
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T17:41:46Z'
+updated_date: '2026-12-15T18:43:51Z'
 labels:
   - desktop
   - performance
@@ -53,6 +54,14 @@ Related tasks: TASK-281.39 (manual real-use measurement), TASK-281.40, TASK-281.
 <!-- AC:BEGIN -->
 - [ ] #1 One command runs the lag workload seeded from a copy of the user's pi data, with no user action, and leaves the user's data folder unchanged, checked by an automated test that compares the source folder before and after
 - [ ] #2 The copy contains no credential files, checked by an automated test
-- [ ] #3 The run types in the composer and hovers sidebar rows, buttons and timeline items while at least 2 threads stream, and the recording holds slow keydown and slow hover records
+- [ ] #3 The run types in the composer and hovers sidebar rows, buttons and timeline items while at least 2 threads stream; with the test-only setting PI_GUI_LAG_WORKLOAD_FREEZE_MS (off by default, inside the workload test only, and named in the report when on) holding the window busy before each burst and hover, the recording holds slow keydown and slow hover records
 - [ ] #4 On the commit before 64d05be5 with the user's data, the run shows slow composer keydowns with a median over 500 ms, recorded in this task's notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-15: started as Spec task, OpenSpec change lag-workload-real-data.
+
+2026-12-15: criterion #3 reworded with the user's agreement (via the workflow thread). Trial runs by the designer on the user's real data: current jk had 0 of 150 slow keydowns and 2 of 72 slow hovers (272 and 120 ms); the app before 64d05be5 (846d5b2a) had slow composer keydowns with a median of 2.6 to 2.7 s (9 to 29 slow keydowns). A literal check on current code would fail as fixes land, so #3 now uses a forced test-only freeze (PI_GUI_LAG_WORKLOAD_FREEZE_MS=300) to prove the input reaches a busy window and the probe records it; #4 proves the real data reproduces the real lag. Conditions: the freeze setting stays inside the workload test, is off by default, and the report says when it was on.
+<!-- SECTION:NOTES:END -->

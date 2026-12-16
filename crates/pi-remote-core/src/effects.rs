@@ -77,6 +77,7 @@ pub enum Event {
     Start,
     Pair {
         code: String,
+        name: Option<String>,
     },
     StartDemo,
     Foreground,
@@ -105,9 +106,6 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     PhoneKey(Vec<u8>),
-    #[serde(skip)]
-    #[facet(skip)]
-    PhoneId(Vec<u8>),
     #[serde(skip)]
     #[facet(skip)]
     Seed {

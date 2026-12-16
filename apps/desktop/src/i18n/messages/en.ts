@@ -309,6 +309,8 @@ export const en = {
   "settings.general.phoneAccess.status.connected": "Connected to relay",
   "settings.general.phoneAccess.status.reconnecting": "Reconnecting",
   "settings.general.phoneAccess.status.stopped": "Stopped unexpectedly",
+  "settings.general.phoneAccess.status.outdated":
+    "Relay out of date. A new phone can pair only while no other phone is connected.",
   "settings.general.phoneAccess.status.unreachable": "Can't reach the relay. Check the relay URL.",
   "settings.general.phoneAccess.status.unreadable":
     "Saved phones can't be read. Repair or remove remote-phones.json.",

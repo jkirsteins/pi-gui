@@ -322,7 +322,8 @@ function TimelineToolCallItem({
       : extensionToolRowLabel(extensionLabel, item.input);
   const filePath = writeTool ? extractFilename(item.input) || undefined : undefined;
   const diffLanguage = diffText && filePath ? extensionToLanguage(filePath) : undefined;
-  const inlineDetail = item.status === "error" ? item.detail : undefined;
+  const inlineDetail =
+    item.status === "error" || item.status === "running" ? item.detail : undefined;
   const images = toolOutputImages(item.output);
   const imageGroup = images.map((image, index) => ({
     src: image.src,
@@ -357,7 +358,17 @@ function TimelineToolCallItem({
             </span>
           ) : null}
           <span className="timeline-tool__label">{compactLabel}</span>
-          {inlineDetail ? <span className="timeline-tool__detail">{inlineDetail}</span> : null}
+          {inlineDetail ? (
+            <span
+              className={
+                item.status === "running"
+                  ? "timeline-tool__detail timeline-tool__detail--progress"
+                  : "timeline-tool__detail"
+              }
+            >
+              {inlineDetail}
+            </span>
+          ) : null}
           {diffStats ? (
             <span className="timeline-tool__diff-stats">
               <span className="timeline-tool__stat-add">+{diffStats.added}</span>{" "}

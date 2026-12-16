@@ -13,6 +13,14 @@ export const wranglerBin = [
   path.join(relayDir, "..", "..", "node_modules", ".bin", "wrangler"),
 ].find((candidate) => existsSync(candidate));
 
+/** A frozen copy of the relay code of commit 72412d28, which has no handover support. */
+export const RELAY_WITHOUT_HANDOVER_DIR = path.join(
+  relayDir,
+  "test",
+  "fixtures",
+  "relay-without-handover",
+);
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -42,8 +50,9 @@ async function waitForGroupExit(pgid, ms) {
   return true;
 }
 
+// With `dir`, the relay runs the code in that folder (a `wrangler.jsonc` and its `src`).
 // With both `port` and `persistDir`, the relay starts again in place after `stop({ keep: true })`.
-export async function startRelay({ port: givenPort, persistDir: givenPersistDir } = {}) {
+export async function startRelay({ port: givenPort, persistDir: givenPersistDir, dir } = {}) {
   const port = givenPort ?? (await freePort());
   const temp = givenPersistDir ? undefined : mkdtempSync(path.join(tmpdir(), "pi-relay-"));
   const persistDir = givenPersistDir ?? path.join(temp, "state");
@@ -51,7 +60,7 @@ export async function startRelay({ port: givenPort, persistDir: givenPersistDir 
     wranglerBin,
     ["dev", "--ip", "127.0.0.1", "--port", String(port), "--persist-to", persistDir],
     {
-      cwd: relayDir,
+      cwd: dir ?? relayDir,
       env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,

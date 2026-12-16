@@ -5,7 +5,6 @@ use crate::effects::*;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
 use crate::view::*;
 use crux_core::{App, Command, render::render};
-use data_encoding::BASE64URL_NOPAD;
 use pi_remote_protocol::{
     FrameError, Initiator, Message, PairingPayload, Session, StateChange, ThreadAction,
     ThreadStatus,
@@ -159,7 +158,7 @@ impl Model {
         }
     }
 
-    fn start_pairing(&mut self, code: &str) -> Cmd {
+    fn start_pairing(&mut self, code: &str, name: Option<String>) -> Cmd {
         if !matches!(
             self.state,
             ConnectionView::Unpaired | ConnectionView::Revoked | ConnectionView::Demo
@@ -173,10 +172,12 @@ impl Model {
         self.pairing_error = None;
         self.demo = None;
         self.mirror = Mirror::default();
+        let phone_id = payload.secret.phone_id();
         self.pending = Some(PendingPairing {
             payload,
             key: None,
-            phone_id: None,
+            phone_id,
+            name,
         });
         self.state = ConnectionView::Connecting;
         self.fresh_start = true;
@@ -251,20 +252,12 @@ impl Model {
                     }
                 }
             }
-            Event::Pair { code } => self.start_pairing(&code),
+            Event::Pair { code, name } => self.start_pairing(&code, name),
             Event::StartDemo => self.start_demo(),
             Event::DemoTick(generation) => self.on_demo_tick(generation),
             Event::PhoneKey(bytes) => match (self.pending.as_mut(), <[u8; 32]>::try_from(bytes)) {
                 (Some(pending), Ok(key)) if pending.key.is_none() => {
                     pending.key = Some(key);
-                    Command::request_from_shell(RandomOperation { len: 16 })
-                        .then_send(Event::PhoneId)
-                }
-                _ => self.pairing_failed(),
-            },
-            Event::PhoneId(bytes) => match (self.pending.as_mut(), <[u8; 16]>::try_from(bytes)) {
-                (Some(pending), Ok(id)) if pending.phone_id.is_none() => {
-                    pending.phone_id = Some(BASE64URL_NOPAD.encode(&id));
                     self.connect()
                 }
                 _ => self.pairing_failed(),

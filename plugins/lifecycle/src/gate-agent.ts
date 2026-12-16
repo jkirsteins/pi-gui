@@ -80,13 +80,29 @@ export function parseVerdict(reply: string): Verdict {
   return { pass: verdict.pass && failures.length === 0, failures };
 }
 
+export const GATE_CHECK_TIMEOUT_MS = 10 * 60 * 1000;
+
 export async function runGateCheck(
   kind: GateKind,
   files: GateFile[],
-  complete: (prompt: string) => Promise<string>,
+  complete: (prompt: string, signal: AbortSignal) => Promise<string>,
+  options: { signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<Verdict> {
+  const timeoutMs = options.timeoutMs ?? GATE_CHECK_TIMEOUT_MS;
+  const limit = AbortSignal.timeout(timeoutMs);
+  const signal = options.signal ? AbortSignal.any([options.signal, limit]) : limit;
+  const aborted = new Promise<undefined>((resolve) => {
+    if (signal.aborted) resolve(undefined);
+    else signal.addEventListener("abort", () => resolve(undefined), { once: true });
+  });
   try {
-    return parseVerdict(await complete(buildGatePrompt(kind, files)));
+    const reply = await Promise.race([complete(buildGatePrompt(kind, files), signal), aborted]);
+    if (options.signal?.aborted) return unreadable("The independent check was stopped.");
+    if (limit.aborted)
+      return unreadable(
+        `The independent check timed out after ${Math.round((timeoutMs / 60000) * 10) / 10} minutes.`,
+      );
+    return parseVerdict(reply ?? "");
   } catch (error) {
     return unreadable(
       `The gate check could not run: ${error instanceof Error ? error.message : String(error)}`,

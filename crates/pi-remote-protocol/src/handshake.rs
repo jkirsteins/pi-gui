@@ -31,6 +31,8 @@ pub struct Accepted {
     pub device: PublicKey,
     pub paired: bool,
     pub name: Option<String>,
+    /// The relay phone id derived from the pairing secret, set only when `paired`.
+    pub phone_id: Option<String>,
 }
 
 /// The desktop's answer to a first message: bytes to send back (if any) and the result.
@@ -177,6 +179,7 @@ pub fn respond(
     registry.drop_expired(now_ms);
 
     let mut paired = false;
+    let mut phone_id = None;
     let refusal = if let Some(version) = common_version(versions, hello.versions) {
         if registry.is_revoked(&device) {
             Err(Refusal::RevokedDevice(device))
@@ -185,6 +188,7 @@ pub fn respond(
                 Some(secret) if registry.take_pairing(&secret) => {
                     registry.add_known(device);
                     paired = true;
+                    phone_id = Some(secret.phone_id());
                     Ok(version)
                 }
                 _ => Err(Refusal::InvalidPairingSecret(device)),
@@ -223,6 +227,7 @@ pub fn respond(
                 device,
                 paired,
                 name: hello.name,
+                phone_id,
             })
         }
         Err(refusal) => Err(refusal),

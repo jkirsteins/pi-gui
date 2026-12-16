@@ -14,6 +14,7 @@ const RELAY_STATUS_TO_PHONE_ACCESS: Record<`${RelayStatus}`, PhoneAccessStatus> 
   connected: "connected",
   reconnecting: "reconnecting",
   unreachable: "unreachable",
+  outdated: "outdated",
 };
 
 /** The phone records main shows, and whether the paired phone's session is connected. */
