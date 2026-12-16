@@ -4,7 +4,7 @@ title: Closing the pairing QR panel cancels its one-time secret and the relay ad
 status: In Progress
 assignee: []
 created_date: '2026-12-15T18:04:09Z'
-updated_date: '2026-12-16T06:16:27Z'
+updated_date: '2026-12-16T07:01:06Z'
 labels:
   - remote
   - desktop
@@ -31,10 +31,11 @@ Related tasks: TASK-360.6, TASK-360.13, TASK-360.17
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Closing the pairing QR panel by hand cancels its one-time secret at once, and a phone that then tries that QR code is refused
-- [ ] #2 Closing the panel also ends the relay admit for that secret's phone id
-- [ ] #3 Closing the panel has no effect on a phone that is already paired or connected
-- [ ] #4 Electron end-to-end tests cover every criterion above
+- [ ] #1 A pairing secret is valid only while its QR code is on screen in this app run: Close, a new code replacing the panel, leaving Settings and closing the window each cancel it at once, and a phone that then uses that QR code is refused
+- [ ] #2 Each cancel also ends the relay admit for that secret's phone id, so a phone with that id can no longer take over the room
+- [ ] #3 When the bridge starts it drops every leftover pending secret, so a secret saved before a quit is refused after a restart
+- [ ] #4 None of these affect a phone that is already paired, connected, or waiting on Allow this phone?
+- [ ] #5 Electron end-to-end tests cover every criterion above, including a restart
 <!-- AC:END -->
 
 ## Implementation Notes
