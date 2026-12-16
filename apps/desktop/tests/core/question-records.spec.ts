@@ -134,20 +134,38 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
       "Done.",
     ]);
 
+    const expectOpen = async (record: ReturnType<typeof records.nth>) => {
+      await expect(record).toHaveAttribute("data-open", "true");
+      await expect(record.getByTestId("question-record-waiting")).toHaveText(
+        "Waiting for your answer",
+      );
+      await expect(record.getByTestId("question-record-toggle")).toHaveCount(0);
+      await expect(record.getByTestId("question-record-options")).toHaveCount(0);
+    };
+    const expectCollapsed = async (
+      record: ReturnType<typeof records.nth>,
+      heading: string,
+      outcome: string,
+    ) => {
+      await expect(record.getByTestId("question-record-heading")).toHaveText(heading);
+      await expect(record.getByTestId("question-record-outcome")).toHaveText(outcome);
+      await expect(record.getByTestId("question-record-toggle")).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+      await expect(record.getByTestId("question-record-body")).toHaveCount(0);
+    };
+
     await sendComposer(window, "/ask-color ");
     const card = window.getByRole("region", { name: "Pick a color" });
     await expect(card).toBeVisible();
-    await expect(records).toHaveCount(0);
-    await answerCard(window, "Blue", undefined, card);
     await expect(records).toHaveCount(1);
     const first = records.first();
+    await expectOpen(first);
     await expect(first.getByTestId("question-record-heading")).toHaveText("Pick a color");
-    await expect(first.getByTestId("question-record-outcome")).toHaveText("Blue");
-    await expect(first.getByTestId("question-record-toggle")).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
-    await expect(first.getByTestId("question-record-body")).toHaveCount(0);
+    await expect(first.getByRole("heading", { name: "Why" })).toBeVisible();
+    await answerCard(window, "Blue", undefined, card);
+    await expectCollapsed(first, "Pick a color", "Blue");
     await first.getByTestId("question-record-toggle").click();
     await expect(first.getByRole("heading", { name: "Why" })).toBeVisible();
     await expect(first.locator("strong", { hasText: "theme" })).toHaveText("theme");
@@ -161,25 +179,27 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
 
     await sendComposer(window, "/ask-approval ");
     await expect(window.getByTestId("extension-dialog-cancel")).toBeVisible();
-    await expect(records).toHaveCount(1);
-    await window.getByTestId("extension-dialog-cancel").click();
     await expect(records).toHaveCount(2);
     const second = records.nth(1);
-    await expect(second.getByTestId("question-record-heading")).toHaveText(
-      "Approve design: Records",
+    await expectOpen(second);
+    await expect(second.getByRole("tab")).toHaveText(["Proposal", "Design"]);
+    await expect(second.getByRole("tab", { name: "Proposal" })).toHaveAttribute(
+      "aria-selected",
+      "true",
     );
-    await expect(second.getByTestId("question-record-outcome")).toHaveText("Cancel");
-    await expect(second.getByTestId("question-record-body")).toHaveCount(0);
-    await expect(second).not.toContainText("The scenario");
-    await second.getByTestId("question-record-toggle").click();
-    const body = second.getByTestId("question-record-body");
-    await expect(body.getByRole("heading", { name: "Summary" })).toBeVisible();
-    const item = body.getByRole("listitem").filter({ hasText: "The scenario" });
-    await expect(item.locator("strong")).toHaveText("one");
-    await expect(body).not.toContainText("##");
-    await expect(body).not.toContainText("**");
-    await expect(second.getByRole("tab")).toHaveCount(0);
+    await expect(second.getByRole("tabpanel")).toContainText("Proposal text");
+    await window.getByTestId("extension-dialog-cancel").click();
+    await expectCollapsed(second, "Approve design: Records", "Cancel");
     await expect(second).not.toContainText("Proposal text");
+    await second.getByTestId("question-record-toggle").click();
+    await expect(second.getByRole("tab")).toHaveText(["Proposal", "Design"]);
+    await expect(second.getByRole("tab", { name: "Proposal" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(second.getByRole("tabpanel")).toContainText("Proposal text");
+    await second.getByRole("tab", { name: "Design" }).click();
+    await expect(second.getByRole("tabpanel")).toContainText("Design text");
     const approvalOptions = second.getByTestId("question-record-options").getByRole("listitem");
     await expect(approvalOptions).toHaveText([/Confirm/, /Cancel/]);
     await expect(approvalOptions.filter({ hasText: "Cancel" })).toHaveAttribute(
@@ -193,17 +213,11 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
 
     await sendComposer(window, "/ask-color ");
     await expect(window.getByTestId("extension-dialog-cancel")).toBeVisible();
-    await expect(records).toHaveCount(2);
-    await window.getByTestId("extension-dialog-cancel").click();
     await expect(records).toHaveCount(3);
     const third = records.nth(2);
-    await expect(third.getByTestId("question-record-heading")).toHaveText("Pick a color");
-    await expect(third.getByTestId("question-record-outcome")).toHaveText("Not answered");
-    await expect(third.getByTestId("question-record-toggle")).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
-    await expect(third.getByTestId("question-record-body")).toHaveCount(0);
+    await expectOpen(third);
+    await window.getByTestId("extension-dialog-cancel").click();
+    await expectCollapsed(third, "Pick a color", "Not answered");
     await expect(third).not.toContainText("theme needs one");
 
     for (let index = 0; index < 3; index += 1) {
@@ -233,6 +247,8 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
       "Cancel",
       "Not answered",
     ]);
+    await records.nth(1).getByTestId("question-record-toggle").click();
+    await expect(records.nth(1).getByRole("tab")).toHaveText(["Proposal", "Design"]);
   } finally {
     await secondRun.close();
   }
