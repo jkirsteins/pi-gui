@@ -235,20 +235,25 @@ pub struct ToolRowView {
     pub running: bool,
 }
 
-/// One item of the transcript: a message or a group of tool calls.
+/// One item of the transcript: a message, a reply or a group of tool calls.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum ItemView {
-    /// A message.
+    /// A user message, with its raw text.
     Message {
         /// The index.
         index: u32,
-        /// The kind.
-        kind: EntryKindView,
-        /// Whether streaming.
-        streaming: bool,
         /// The text.
         text: String,
+    },
+    /// An assistant reply, as markdown blocks.
+    Reply {
+        /// The index.
+        index: u32,
+        /// Whether streaming.
+        streaming: bool,
+        /// The blocks.
+        blocks: Vec<BlockView>,
     },
     /// A group of tool calls.
     Tools {
@@ -259,6 +264,136 @@ pub enum ItemView {
         /// The tool calls of the group.
         tools: Vec<ToolRowView>,
     },
+}
+
+/// A piece of text with one style.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the style flags are independent of each other"
+)]
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SpanView {
+    /// The text.
+    pub text: String,
+    /// Whether bold.
+    pub bold: bool,
+    /// Whether italic.
+    pub italic: bool,
+    /// Whether struck through.
+    pub strike: bool,
+    /// Whether inline code.
+    pub code: bool,
+    /// The link target, only for http and https.
+    pub link: Option<String>,
+}
+
+/// One cell of a table.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CellView {
+    /// The text of the cell.
+    pub spans: Vec<SpanView>,
+}
+
+/// How a table column is aligned.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum AlignView {
+    /// No alignment given.
+    Auto,
+    /// Left.
+    Left,
+    /// Centered.
+    Center,
+    /// Right.
+    Right,
+}
+
+/// The class of a run of code.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum TokenView {
+    /// No special class.
+    Plain,
+    /// A comment.
+    Comment,
+    /// A keyword.
+    Keyword,
+    /// A string.
+    String,
+    /// A number or constant.
+    Number,
+    /// A function name.
+    Function,
+    /// A type name.
+    Type,
+}
+
+/// A run of code text with one token class.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RunView {
+    /// The text.
+    pub text: String,
+    /// The token class.
+    pub token: TokenView,
+}
+
+/// One block of a reply.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum BlockView {
+    /// A paragraph.
+    Paragraph {
+        /// The text.
+        spans: Vec<SpanView>,
+    },
+    /// A heading.
+    Heading {
+        /// The level, 1 to 6.
+        level: u8,
+        /// The text.
+        spans: Vec<SpanView>,
+    },
+    /// One list item.
+    ListItem {
+        /// The nesting depth, 1 for a top-level list.
+        depth: u8,
+        /// The marker: `-` or a number with a dot.
+        marker: String,
+        /// The checkbox of a task item.
+        checked: Option<bool>,
+        /// The text.
+        spans: Vec<SpanView>,
+    },
+    /// A quoted paragraph.
+    Quote {
+        /// The text.
+        spans: Vec<SpanView>,
+    },
+    /// A code block.
+    Code {
+        /// The language, or an empty string.
+        language: String,
+        /// The lines, each a list of runs.
+        lines: Vec<Vec<RunView>>,
+    },
+    /// A table.
+    Table {
+        /// The alignment of each column.
+        alignments: Vec<AlignView>,
+        /// The header cells.
+        head: Vec<CellView>,
+        /// The rows.
+        rows: Vec<Vec<CellView>>,
+    },
+    /// A footnote definition.
+    Footnote {
+        /// The footnote number.
+        label: String,
+        /// The text.
+        spans: Vec<SpanView>,
+    },
+    /// A thematic break.
+    Rule,
 }
 
 const READ_ONLY: &str = "Showing the last view. It is read-only.";
