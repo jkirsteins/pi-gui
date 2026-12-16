@@ -1116,6 +1116,7 @@ export class DesktopAppStore {
       },
       pendingDialogs: (ref) =>
         this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
+      appendQuestionRecord: (ref, write) => this.driver.appendQuestionRecord(ref, write),
       respond: (ref, response) => this.answerDialog(ref, response),
       startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) => {
         const appFlags = workflowLeadFlag(
@@ -5085,6 +5086,9 @@ export class DesktopAppStore {
           this.workflowOwner.relayQuestions().catch((error: unknown) => {
             console.error("[app-store] relayQuestions failed", error);
           });
+          this.workflowOwner.mirrorLeadQuestions().catch((error: unknown) => {
+            console.error("[app-store] mirrorLeadQuestions failed", error);
+          });
         }
         break;
     }
@@ -5188,6 +5192,17 @@ export class DesktopAppStore {
     subscriptionKey = sessionKey(event.sessionRef),
   ): Promise<void> {
     const key = sessionKey(event.sessionRef);
+    if (
+      event.type === "transcriptItemAppended" &&
+      event.item.kind === "question" &&
+      event.item.outcome
+    ) {
+      this.workflowOwner
+        .mirrorLeadOutcome(event.item.requestId, event.item.outcome)
+        .catch((error: unknown) => {
+          console.error("[app-store] mirrorLeadOutcome failed", error);
+        });
+    }
     if (subscriptionKey !== key) {
       this.migrateSessionSubscriptionKey(subscriptionKey, key);
     }

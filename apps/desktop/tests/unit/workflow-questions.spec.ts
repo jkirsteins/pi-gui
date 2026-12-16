@@ -84,6 +84,7 @@ test("only the workflow's own lead questions are relayed and answered, once each
       delivered.push({ ref: to, text });
     },
     pendingDialogs: (of) => dialogs[of.sessionId] ?? [],
+    appendQuestionRecord: async () => undefined,
     respond: async (of, response) => {
       if (rejectNext) {
         rejectNext = false;

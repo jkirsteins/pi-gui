@@ -70,6 +70,7 @@ export function fakeHost(
     isRunning: () => false,
     archiveLead: async () => undefined,
     pendingDialogs: () => [],
+    appendQuestionRecord: async () => undefined,
     respond: async () => undefined,
     threadTitle: () => "Epic thread",
     startLead: async () => {

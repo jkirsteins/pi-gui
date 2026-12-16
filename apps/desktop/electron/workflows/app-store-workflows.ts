@@ -1,8 +1,15 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { AppSender, HostUiResponse, SessionRef } from "@pi-gui/session-driver";
+import {
+  questionOf,
+  type AppSender,
+  type HostUiResponse,
+  type QuestionRecordOutcome,
+  type QuestionRecordWrite,
+  type SessionRef,
+} from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
-import { splitQuestionTitle } from "../../contracts/question-dialogs";
+import { isQuestionDialog, splitQuestionTitle } from "../../contracts/question-dialogs";
 import { isWorkflowQuestion } from "../../contracts/workflow-cards";
 import { nextMilestones, planShape } from "../../contracts/workflow-order";
 import {
@@ -53,6 +60,8 @@ export interface WorkflowOwnerHost {
   publishWorkflows(): void;
   /** A thread's open cards, oldest first. */
   pendingDialogs(ref: SessionRef): readonly SessionExtensionDialogRecord[];
+  /** Writes one half of a question's record into a thread's session. */
+  appendQuestionRecord(ref: SessionRef, write: QuestionRecordWrite): Promise<void>;
   /** Answers a thread's open card, as the user's click does. */
   respond(ref: SessionRef, response: HostUiResponse): Promise<void>;
 }
@@ -203,6 +212,54 @@ export function createWorkflowOwner(
         }
       }
     }
+  }
+
+  const mirrored = new Map<string, SessionRef>();
+  let mirrors: Promise<void> = Promise.resolve();
+  /** Every mirror write goes in call order, so an outcome never overtakes its question. */
+  function mirror(ref: SessionRef, write: QuestionRecordWrite): Promise<void> {
+    const next = mirrors.then(() => host.appendQuestionRecord(ref, write));
+    mirrors = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Records each open lead question meant for the user in its workflow thread, once. */
+  async function mirrorLeadQuestions(): Promise<void> {
+    const writes: Promise<void>[] = [];
+    for (const saved of host.workflows()) {
+      const workflow = withStarting(saved);
+      for (const node of workflow.nodes) {
+        const lead = leadRef(node);
+        if (!lead) continue;
+        for (const dialog of host.pendingDialogs(lead)) {
+          if (!isQuestionDialog(dialog) || isWorkflowQuestion(dialog)) continue;
+          if (mirrored.has(dialog.requestId)) continue;
+          const question = questionOf(dialog);
+          if (!question) continue;
+          const thread = threadOf(workflow);
+          mirrored.set(dialog.requestId, thread);
+          writes.push(
+            mirror(thread, {
+              requestId: dialog.requestId,
+              question,
+              subtask: { taskId: node.taskId, title: node.title },
+            }).catch((error: unknown) => {
+              mirrored.delete(dialog.requestId);
+              console.error("[workflows] could not record a lead's question", error);
+            }),
+          );
+        }
+      }
+    }
+    await Promise.all(writes);
+  }
+
+  /** Records how a mirrored lead question ended in the workflow thread. */
+  function mirrorLeadOutcome(requestId: string, outcome: QuestionRecordOutcome): Promise<void> {
+    const thread = mirrored.get(requestId);
+    if (!thread) return Promise.resolve();
+    mirrored.delete(requestId);
+    return mirror(thread, { requestId, outcome });
   }
 
   async function answerQuestion(
@@ -384,6 +441,7 @@ export function createWorkflowOwner(
       await startLeads(id);
     }
     await relayQuestions();
+    await mirrorLeadQuestions();
   }
 
   const hasWorkflow = (ref: SessionRef) =>
@@ -408,6 +466,8 @@ export function createWorkflowOwner(
     },
     hasWorkflow,
     relayQuestions,
+    mirrorLeadQuestions,
+    mirrorLeadOutcome,
     answerQuestion,
     /** Checks and saves the change in one synchronous step, against the workflow as it is now. */
     changeWorkflow(ref: SessionRef, change: PlanChange): Promise<PlanChangeResult> {
