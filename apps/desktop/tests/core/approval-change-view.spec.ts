@@ -7,6 +7,7 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  waitForTimelineLayout,
 } from "../helpers/electron-app";
 import { askWithRecord } from "../helpers/question-cards";
 
@@ -234,6 +235,8 @@ test("a long identifier in a changed row wraps inside the card", async () => {
       ],
     });
     const panel = window.getByTestId("question-record").getByRole("tabpanel");
+    await expect(panel).toBeVisible();
+    await waitForTimelineLayout(window);
     await panel.getByRole("button", { name: "Expand all" }).click();
     const rows = panel.locator(".tab-outline__detail [data-row='added']");
     await expect(rows).toHaveCount(2);

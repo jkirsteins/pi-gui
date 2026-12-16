@@ -3182,7 +3182,13 @@
   gap: 12px;
 }
 
+.question-card__show {
+  flex: none;
+}
+
 .question-card__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--text-strong);
   font-size: 15px;
   font-weight: 630;

@@ -8,6 +8,7 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  waitForTimelineLayout,
 } from "../helpers/electron-app";
 import { askWithRecord } from "../helpers/question-cards";
 
@@ -87,6 +88,8 @@ async function askOutlined(harness: Harness, window: Page): Promise<void> {
     ],
   });
   const card = window.getByTestId("question-record");
+  await expect(card).toBeVisible();
+  await waitForTimelineLayout(window);
   await card.getByRole("tab", { name: "Specs (3 scenarios)" }).click();
 }
 
@@ -242,6 +245,8 @@ test("two panes show a capability without requirements and start each selection 
       ],
     });
     const card = window.getByTestId("question-record");
+    await expect(card).toBeVisible();
+    await waitForTimelineLayout(window);
     await card.getByRole("tab", { name: "Specs" }).click();
     const panel = card.getByRole("tabpanel");
     const list = panel.getByRole("listbox", { name: "Requirements" });
@@ -447,6 +452,7 @@ test("toned badges get their own colors in both layouts", async () => {
       await window.getByTestId("sidebar-toggle").click();
     await expect(window.locator(".sidebar")).toHaveCount(0);
     await expect(list).toBeHidden();
+    await waitForTimelineLayout(window);
     await panel.getByRole("button", { name: "Expand all" }).click();
     const foldedColors = await badgesIn(panel.getByRole("heading", { level: 4 }));
     const foldedDetail = panel

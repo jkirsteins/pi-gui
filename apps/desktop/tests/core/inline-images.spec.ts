@@ -146,6 +146,9 @@ test("local markdown images show inline in messages and question records", async
     expect(wideBox?.width ?? Infinity).toBeLessThanOrEqual(321);
     expect(wideBox?.height ?? Infinity).toBeLessThanOrEqual(160);
     await expect(body).toContainText("Pick one.");
+    const card = window.locator("[data-question-card]");
+    await expect(card).toBeVisible();
+    await expect(card.locator("img")).toHaveCount(0);
     await shot(window, "question-card-inline-image.png");
   } finally {
     await harness.close();

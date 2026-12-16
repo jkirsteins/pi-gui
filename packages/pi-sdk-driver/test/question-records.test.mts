@@ -314,6 +314,8 @@ await test("a question recorded for another thread is kept on reopen and marks n
   };
   const subtask = { taskId: "TASK-1.2", title: "Second" };
   await h.driver.appendQuestionRecord(h.ref, { requestId: "q1", question, subtask });
+  await h.sleep(200);
+  assert.deepEqual(await h.marks(), []);
   await h.driver.appendQuestionRecord(h.ref, {
     requestId: "q1",
     outcome: { type: "picked", option: "Confirm" },
