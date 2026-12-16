@@ -318,6 +318,7 @@ impl App for RemoteCore {
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         let quiet = matches!(event, Event::HeartbeatDue(_) | Event::StoreDone);
         let command = model.handle(event);
+        model.mirror.refresh_replies();
         if quiet {
             command
         } else {
@@ -335,7 +336,7 @@ impl App for RemoteCore {
                 title: summary.title.clone(),
                 status: status_view(summary.status),
                 entries: model.mirror.entries_view(),
-                items: crate::items::items(&model.mirror.entries),
+                items: crate::items::items(&model.mirror),
                 has_older: model.mirror.start > 0,
                 loading_older: model.mirror.older_in_flight.is_some(),
                 composer: ComposerView {

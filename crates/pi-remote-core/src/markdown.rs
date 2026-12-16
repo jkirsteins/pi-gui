@@ -1,0 +1,538 @@
+use crate::view::{AlignView, BlockView, CellView, RunView, SpanView, TokenView};
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::str::FromStr;
+use std::sync::LazyLock;
+use syntect::easy::HighlightLines;
+use syntect::highlighting::{
+    Color, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
+};
+use syntect::parsing::SyntaxSet;
+use syntect::util::LinesWithEndings;
+
+thread_local! {
+    static RENDERS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// How many times this thread has called [`render`].
+#[must_use]
+pub fn render_count() -> u64 {
+    RENDERS.with(Cell::get)
+}
+
+/// Parses markdown text into blocks. A streaming text is not highlighted.
+#[must_use]
+pub fn render(text: &str, streaming: bool) -> Vec<BlockView> {
+    RENDERS.with(|c| c.set(c.get() + 1));
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES;
+    let mut builder = Builder::new(text, streaming);
+    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
+        builder.event(event, range);
+    }
+    builder.finish()
+}
+
+struct ItemHead {
+    depth: u8,
+    marker: String,
+    checked: Option<bool>,
+}
+
+#[derive(Default)]
+struct TableState {
+    alignments: Vec<AlignView>,
+    head: Vec<CellView>,
+    rows: Vec<Vec<CellView>>,
+    row: Vec<CellView>,
+}
+
+struct Builder<'a> {
+    source: &'a str,
+    streaming: bool,
+    blocks: Vec<BlockView>,
+    spans: Vec<SpanView>,
+    bold: u32,
+    italic: u32,
+    strike: u32,
+    link: Option<String>,
+    lists: Vec<Option<u64>>,
+    item: Option<ItemHead>,
+    quote: u32,
+    footnote: Option<String>,
+    footnote_numbers: HashMap<String, usize>,
+    code: Option<(String, String)>,
+    table: Option<TableState>,
+    skip: Option<Skip>,
+}
+
+enum Skip {
+    Image(usize),
+    Html,
+}
+
+impl<'a> Builder<'a> {
+    fn new(source: &'a str, streaming: bool) -> Self {
+        Self {
+            source,
+            streaming,
+            blocks: Vec::new(),
+            spans: Vec::new(),
+            bold: 0,
+            italic: 0,
+            strike: 0,
+            link: None,
+            lists: Vec::new(),
+            item: None,
+            quote: 0,
+            footnote: None,
+            footnote_numbers: HashMap::new(),
+            code: None,
+            table: None,
+            skip: None,
+        }
+    }
+
+    fn finish(mut self) -> Vec<BlockView> {
+        self.flush_item();
+        self.flush_loose();
+        self.blocks
+    }
+
+    fn plain(text: &str) -> SpanView {
+        SpanView {
+            text: text.to_owned(),
+            bold: false,
+            italic: false,
+            strike: false,
+            code: false,
+            link: None,
+        }
+    }
+
+    fn push(&mut self, text: &str, code: bool, plain: bool) {
+        if text.is_empty() {
+            return;
+        }
+        let span = if plain {
+            Self::plain(text)
+        } else {
+            SpanView {
+                bold: self.bold > 0,
+                italic: self.italic > 0,
+                strike: self.strike > 0,
+                code,
+                link: self.link.clone(),
+                ..Self::plain(text)
+            }
+        };
+        if let Some(last) = self.spans.last_mut()
+            && !code
+            && !last.code
+            && last.bold == span.bold
+            && last.italic == span.italic
+            && last.strike == span.strike
+            && last.link == span.link
+        {
+            last.text.push_str(&span.text);
+            return;
+        }
+        self.spans.push(span);
+    }
+
+    fn number(&mut self, label: &str) -> usize {
+        let next = self.footnote_numbers.len() + 1;
+        *self
+            .footnote_numbers
+            .entry(label.to_owned())
+            .or_insert(next)
+    }
+
+    /// Emits the pending item with the text gathered so far.
+    fn flush_item(&mut self) {
+        if let Some(head) = self.item.take() {
+            let mut spans = std::mem::take(&mut self.spans);
+            if self.quote > 0 {
+                let marker = match head.checked {
+                    Some(true) => format!("{} [x] ", head.marker),
+                    Some(false) => format!("{} [ ] ", head.marker),
+                    None => format!("{} ", head.marker),
+                };
+                spans.insert(0, Self::plain(&marker));
+                self.blocks.push(BlockView::Quote { spans });
+            } else {
+                self.blocks.push(BlockView::ListItem {
+                    depth: head.depth,
+                    marker: head.marker,
+                    checked: head.checked,
+                    spans,
+                });
+            }
+        }
+    }
+
+    /// Emits loose text outside a paragraph or item as a paragraph.
+    fn flush_loose(&mut self) {
+        if !self.spans.is_empty() && self.footnote.is_none() && self.table.is_none() {
+            let spans = std::mem::take(&mut self.spans);
+            self.blocks.push(self.text_block(spans));
+        }
+    }
+
+    fn text_block(&self, spans: Vec<SpanView>) -> BlockView {
+        if self.quote > 0 {
+            BlockView::Quote { spans }
+        } else {
+            BlockView::Paragraph { spans }
+        }
+    }
+
+    fn event(&mut self, event: Event<'_>, range: std::ops::Range<usize>) {
+        match self.skip {
+            Some(Skip::Image(ref mut depth)) => {
+                match event {
+                    Event::Start(Tag::Image { .. }) => *depth += 1,
+                    Event::End(TagEnd::Image) => {
+                        *depth -= 1;
+                        if *depth == 0 {
+                            self.skip = None;
+                        }
+                    }
+                    _ => {}
+                }
+                return;
+            }
+            Some(Skip::Html) => {
+                if matches!(event, Event::End(TagEnd::HtmlBlock)) {
+                    self.skip = None;
+                }
+                return;
+            }
+            None => {}
+        }
+        match event {
+            Event::Start(tag) => self.start(tag, range),
+            Event::End(tag) => self.end(tag),
+            Event::Text(text) => {
+                if let Some((_, code)) = self.code.as_mut() {
+                    code.push_str(&text);
+                } else {
+                    self.push(&text, false, false);
+                }
+            }
+            Event::Code(text) => self.push(&text, true, false),
+            Event::InlineHtml(html) | Event::Html(html) => self.push(&html, false, true),
+            Event::SoftBreak => self.push(" ", false, false),
+            Event::HardBreak => self.push("\n", false, false),
+            Event::Rule => {
+                self.flush_item();
+                self.flush_loose();
+                self.blocks.push(BlockView::Rule);
+            }
+            Event::TaskListMarker(checked) => {
+                if let Some(head) = self.item.as_mut() {
+                    head.checked = Some(checked);
+                }
+            }
+            Event::FootnoteReference(label) => {
+                let n = self.number(&label);
+                self.push(&format!("[{n}]"), false, true);
+            }
+            _ => {}
+        }
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a list is never nested 256 levels deep"
+    )]
+    fn start(&mut self, tag: Tag<'_>, range: std::ops::Range<usize>) {
+        match tag {
+            Tag::Paragraph | Tag::Heading { .. }
+                if (self.item.is_some() || self.footnote.is_some()) && !self.spans.is_empty() =>
+            {
+                self.push("\n", false, true);
+            }
+            Tag::Strong => self.bold += 1,
+            Tag::Emphasis => self.italic += 1,
+            Tag::Strikethrough => self.strike += 1,
+            Tag::Link { dest_url, .. } => {
+                let lower = dest_url.to_ascii_lowercase();
+                self.link = (lower.starts_with("http://") || lower.starts_with("https://"))
+                    .then(|| dest_url.to_string());
+            }
+            Tag::Image { .. } => {
+                self.push(&self.source[range], false, true);
+                self.skip = Some(Skip::Image(1));
+            }
+            Tag::HtmlBlock => {
+                self.flush_item();
+                self.flush_loose();
+                let source = self.source[range].trim_end_matches(['\n', '\r']);
+                self.blocks.push(BlockView::Paragraph {
+                    spans: vec![Self::plain(source)],
+                });
+                self.skip = Some(Skip::Html);
+            }
+            Tag::List(start) => {
+                self.flush_item();
+                self.lists.push(start);
+            }
+            Tag::Item => {
+                self.flush_item();
+                let marker = match self.lists.last_mut() {
+                    Some(Some(n)) => {
+                        let marker = format!("{n}.");
+                        *n += 1;
+                        marker
+                    }
+                    _ => "-".to_owned(),
+                };
+                self.item = Some(ItemHead {
+                    depth: self.lists.len().min(255) as u8,
+                    marker,
+                    checked: None,
+                });
+            }
+            Tag::BlockQuote(_) => {
+                self.flush_item();
+                self.flush_loose();
+                self.quote += 1;
+            }
+            Tag::CodeBlock(kind) => {
+                self.flush_item();
+                let language = match kind {
+                    CodeBlockKind::Fenced(info) => {
+                        info.split_whitespace().next().unwrap_or("").to_owned()
+                    }
+                    CodeBlockKind::Indented => String::new(),
+                };
+                self.code = Some((language, String::new()));
+            }
+            Tag::Table(alignments) => {
+                self.flush_item();
+                self.table = Some(TableState {
+                    alignments: alignments
+                        .into_iter()
+                        .map(|a| match a {
+                            Alignment::None => AlignView::Auto,
+                            Alignment::Left => AlignView::Left,
+                            Alignment::Center => AlignView::Center,
+                            Alignment::Right => AlignView::Right,
+                        })
+                        .collect(),
+                    ..TableState::default()
+                });
+            }
+            Tag::FootnoteDefinition(label) => {
+                self.flush_item();
+                let n = self.number(&label);
+                self.footnote = Some(n.to_string());
+            }
+            _ => {}
+        }
+    }
+
+    fn end(&mut self, tag: TagEnd) {
+        match tag {
+            TagEnd::Paragraph
+                if self.item.is_none() && self.footnote.is_none() && self.table.is_none() =>
+            {
+                let spans = std::mem::take(&mut self.spans);
+                self.blocks.push(self.text_block(spans));
+            }
+            TagEnd::Heading(level) if self.item.is_none() => {
+                let spans = std::mem::take(&mut self.spans);
+                self.blocks.push(if self.quote > 0 {
+                    BlockView::Quote { spans }
+                } else {
+                    BlockView::Heading {
+                        level: heading_level(level),
+                        spans,
+                    }
+                });
+            }
+            TagEnd::Strong => self.bold = self.bold.saturating_sub(1),
+            TagEnd::Emphasis => self.italic = self.italic.saturating_sub(1),
+            TagEnd::Strikethrough => self.strike = self.strike.saturating_sub(1),
+            TagEnd::Link => self.link = None,
+            TagEnd::Item => {
+                self.flush_item();
+                self.flush_loose();
+            }
+            TagEnd::List(_) => {
+                self.lists.pop();
+            }
+            TagEnd::BlockQuote(_) => {
+                self.flush_item();
+                self.flush_loose();
+                self.quote = self.quote.saturating_sub(1);
+            }
+            TagEnd::CodeBlock => {
+                if let Some((language, code)) = self.code.take() {
+                    let lines = highlight(&language, &code, self.streaming);
+                    self.blocks.push(BlockView::Code { language, lines });
+                }
+            }
+            TagEnd::TableCell => {
+                let cell = CellView {
+                    spans: std::mem::take(&mut self.spans),
+                };
+                if let Some(table) = self.table.as_mut() {
+                    table.row.push(cell);
+                }
+            }
+            TagEnd::TableHead => {
+                if let Some(table) = self.table.as_mut() {
+                    table.head = std::mem::take(&mut table.row);
+                }
+            }
+            TagEnd::TableRow => {
+                if let Some(table) = self.table.as_mut() {
+                    let row = std::mem::take(&mut table.row);
+                    table.rows.push(row);
+                }
+            }
+            TagEnd::Table => {
+                if let Some(table) = self.table.take() {
+                    self.blocks.push(BlockView::Table {
+                        alignments: table.alignments,
+                        head: table.head,
+                        rows: table.rows,
+                    });
+                }
+            }
+            TagEnd::FootnoteDefinition => {
+                if let Some(label) = self.footnote.take() {
+                    let spans = std::mem::take(&mut self.spans);
+                    self.blocks.push(BlockView::Footnote { label, spans });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn heading_level(level: HeadingLevel) -> u8 {
+    match level {
+        HeadingLevel::H1 => 1,
+        HeadingLevel::H2 => 2,
+        HeadingLevel::H3 => 3,
+        HeadingLevel::H4 => 4,
+        HeadingLevel::H5 => 5,
+        HeadingLevel::H6 => 6,
+    }
+}
+
+static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
+
+static THEME: LazyLock<Theme> = LazyLock::new(|| {
+    let rule = |selector: &str, class: u8| ThemeItem {
+        scope: ScopeSelectors::from_str(selector).expect("a valid scope selector"),
+        style: StyleModifier {
+            foreground: Some(Color {
+                r: class,
+                g: 0,
+                b: 0,
+                a: 255,
+            }),
+            ..StyleModifier::default()
+        },
+    };
+    Theme {
+        settings: ThemeSettings {
+            foreground: Some(Color {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 255,
+            }),
+            ..ThemeSettings::default()
+        },
+        scopes: vec![
+            rule("comment", 1),
+            rule("keyword - keyword.operator, storage", 2),
+            rule("string", 3),
+            rule("constant.numeric, constant.language, constant.character", 4),
+            rule(
+                "entity.name.function, support.function, variable.function",
+                5,
+            ),
+            rule(
+                "entity.name.type, entity.name.class, support.type, support.class",
+                6,
+            ),
+        ],
+        ..Theme::default()
+    }
+});
+
+fn token(class: u8) -> TokenView {
+    match class {
+        1 => TokenView::Comment,
+        2 => TokenView::Keyword,
+        3 => TokenView::String,
+        4 => TokenView::Number,
+        5 => TokenView::Function,
+        6 => TokenView::Type,
+        _ => TokenView::Plain,
+    }
+}
+
+fn plain_lines(code: &str) -> Vec<Vec<RunView>> {
+    let mut lines: Vec<&str> = code.split('\n').collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    lines
+        .into_iter()
+        .map(|line| {
+            vec![RunView {
+                text: line.trim_end_matches('\r').to_owned(),
+                token: TokenView::Plain,
+            }]
+        })
+        .collect()
+}
+
+fn highlight(language: &str, code: &str, streaming: bool) -> Vec<Vec<RunView>> {
+    if streaming || language.is_empty() {
+        return plain_lines(code);
+    }
+    let Some(syntax) = SYNTAXES.find_syntax_by_token(language) else {
+        return plain_lines(code);
+    };
+    let mut highlighter = HighlightLines::new(syntax, &THEME);
+    let mut lines = Vec::new();
+    for line in LinesWithEndings::from(code) {
+        let Ok(styled) = highlighter.highlight_line(line, &SYNTAXES) else {
+            return plain_lines(code);
+        };
+        let mut runs: Vec<RunView> = Vec::new();
+        for (style, text) in styled {
+            let text = text.trim_end_matches(['\n', '\r']);
+            if text.is_empty() {
+                continue;
+            }
+            let class = token(style.foreground.r);
+            match runs.last_mut() {
+                Some(last) if last.token == class => last.text.push_str(text),
+                _ => runs.push(RunView {
+                    text: text.to_owned(),
+                    token: class,
+                }),
+            }
+        }
+        if runs.is_empty() {
+            runs.push(RunView {
+                text: String::new(),
+                token: TokenView::Plain,
+            });
+        }
+        lines.push(runs);
+    }
+    lines
+}
