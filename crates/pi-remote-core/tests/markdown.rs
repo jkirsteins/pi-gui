@@ -58,12 +58,25 @@ fn cell(spans: Vec<SpanView>) -> CellView {
     CellView { spans }
 }
 
+fn run(text: &str, token: TokenView) -> RunView {
+    RunView {
+        text: text.into(),
+        token,
+    }
+}
+
 const ELEMENTS: &str = "\
 ## Heading two
 
 Some **bold**, *italic*, ~~gone~~ and `code` with [a](https://a.example) [b](HTTPS://b.example) [c](http://c.example) [m](mailto:x@y.example) [j](javascript:alert(1)).
 
 - first
+
+  ```text
+  example
+  ```
+
+  first again
 - second
 
   3. three
@@ -78,9 +91,15 @@ Some **bold**, *italic*, ~~gone~~ and `code` with [a](https://a.example) [b](HTT
 |:--|:-:|--:|---|
 | **b** | `c` | r | n |
 
-Ref[^1].
+Ref[^NOTE].
 
-[^1]: The note.
+[^note]: The note.
+
+    | A |
+    |---|
+    | B |
+
+    More note.
 
 ![alt](img.png)
 
@@ -123,7 +142,11 @@ fn markdown_blocks_cover_github_elements() {
             spans: vec![span("Heading two")],
         },
         BlockView::Paragraph { spans: styled },
-        item(1, "-", None, "first"),
+        item(1, "-", None, "first\nfirst again"),
+        BlockView::Code {
+            language: "text".into(),
+            lines: vec![vec![run("example", TokenView::Plain)]],
+        },
         item(1, "-", None, "second"),
         item(2, "3.", None, "three"),
         item(2, "4.", None, "four"),
@@ -155,7 +178,12 @@ fn markdown_blocks_cover_github_elements() {
         paragraph("Ref[1]."),
         BlockView::Footnote {
             label: "1".into(),
-            spans: vec![span("The note.")],
+            spans: vec![span("The note.\nMore note.")],
+        },
+        BlockView::Table {
+            alignments: vec![AlignView::Auto],
+            head: vec![cell(vec![span("A")])],
+            rows: vec![vec![cell(vec![span("B")])]],
         },
         paragraph("![alt](img.png)"),
         paragraph("text <b> more"),
@@ -169,13 +197,6 @@ fn runs_of(block: &BlockView) -> (&str, &Vec<Vec<RunView>>) {
     match block {
         BlockView::Code { language, lines } => (language, lines),
         other => panic!("a code block expected: {other:?}"),
-    }
-}
-
-fn run(text: &str, token: TokenView) -> RunView {
-    RunView {
-        text: text.into(),
-        token,
     }
 }
 
@@ -321,6 +342,7 @@ fn streaming_reply_reparses_and_finished_reply_renders_once() {
     assert_eq!(lines, &vec![vec![run("const x = 1;", TokenView::Plain)]]);
 
     let finished = format!("{grown}\n```\n");
+    let before = render_count();
     push_change(
         &mut desktop,
         &mut shell,
@@ -332,7 +354,11 @@ fn streaming_reply_reparses_and_finished_reply_renders_once() {
     assert!(!streaming);
     let (_, lines) = runs_of(&blocks[2]);
     assert!(has(&lines[0], "const", TokenView::Keyword));
-    let count = render_count();
+    assert_eq!(
+        render_count(),
+        before + 1,
+        "the finished reply renders once"
+    );
 
     push_change(
         &mut desktop,
@@ -344,5 +370,5 @@ fn streaming_reply_reparses_and_finished_reply_renders_once() {
     let (streaming, again) = reply_of(&shell, 0);
     assert!(!streaming);
     assert_eq!(again, blocks);
-    assert_eq!(render_count(), count);
+    assert_eq!(render_count(), before + 1);
 }

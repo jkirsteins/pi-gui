@@ -10,6 +10,7 @@ use syntect::highlighting::{
 };
 use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;
+use unicase::UniCase;
 
 thread_local! {
     static RENDERS: Cell<u64> = const { Cell::new(0) };
@@ -48,6 +49,20 @@ struct TableState {
     head: Vec<CellView>,
     rows: Vec<Vec<CellView>>,
     row: Vec<CellView>,
+    cell: Vec<SpanView>,
+}
+
+enum FrameKind {
+    Item(ItemHead),
+    Footnote(String),
+}
+
+/// An open list item or footnote: its text and the blocks nested in it.
+struct Frame {
+    kind: FrameKind,
+    quote: bool,
+    spans: Vec<SpanView>,
+    after: Vec<BlockView>,
 }
 
 struct Builder<'a> {
@@ -60,10 +75,9 @@ struct Builder<'a> {
     strike: u32,
     link: Option<String>,
     lists: Vec<Option<u64>>,
-    item: Option<ItemHead>,
+    frames: Vec<Frame>,
     quote: u32,
-    footnote: Option<String>,
-    footnote_numbers: HashMap<String, usize>,
+    footnote_numbers: HashMap<UniCase<String>, usize>,
     code: Option<(String, String)>,
     table: Option<TableState>,
     skip: Option<Skip>,
@@ -86,9 +100,8 @@ impl<'a> Builder<'a> {
             strike: 0,
             link: None,
             lists: Vec::new(),
-            item: None,
+            frames: Vec::new(),
             quote: 0,
-            footnote: None,
             footnote_numbers: HashMap::new(),
             code: None,
             table: None,
@@ -97,9 +110,25 @@ impl<'a> Builder<'a> {
     }
 
     fn finish(mut self) -> Vec<BlockView> {
-        self.flush_item();
         self.flush_loose();
         self.blocks
+    }
+
+    fn spans_mut(&mut self) -> &mut Vec<SpanView> {
+        if let Some(table) = self.table.as_mut() {
+            &mut table.cell
+        } else if let Some(frame) = self.frames.last_mut() {
+            &mut frame.spans
+        } else {
+            &mut self.spans
+        }
+    }
+
+    fn emit(&mut self, block: BlockView) {
+        match self.frames.last_mut() {
+            Some(frame) => frame.after.push(block),
+            None => self.blocks.push(block),
+        }
     }
 
     fn plain(text: &str) -> SpanView {
@@ -129,7 +158,7 @@ impl<'a> Builder<'a> {
                 ..Self::plain(text)
             }
         };
-        if let Some(last) = self.spans.last_mut()
+        if let Some(last) = self.spans_mut().last_mut()
             && !code
             && !last.code
             && last.bold == span.bold
@@ -140,43 +169,53 @@ impl<'a> Builder<'a> {
             last.text.push_str(&span.text);
             return;
         }
-        self.spans.push(span);
+        self.spans_mut().push(span);
     }
 
     fn number(&mut self, label: &str) -> usize {
         let next = self.footnote_numbers.len() + 1;
         *self
             .footnote_numbers
-            .entry(label.to_owned())
+            .entry(UniCase::new(label.to_owned()))
             .or_insert(next)
     }
 
-    /// Emits the pending item with the text gathered so far.
-    fn flush_item(&mut self) {
-        if let Some(head) = self.item.take() {
-            let mut spans = std::mem::take(&mut self.spans);
-            if self.quote > 0 {
+    /// Closes the top frame and emits its block, then the blocks nested in it.
+    fn close_frame(&mut self) {
+        let Some(frame) = self.frames.pop() else {
+            return;
+        };
+        let block = match frame.kind {
+            FrameKind::Item(head) if frame.quote => {
                 let marker = match head.checked {
                     Some(true) => format!("{} [x] ", head.marker),
                     Some(false) => format!("{} [ ] ", head.marker),
                     None => format!("{} ", head.marker),
                 };
+                let mut spans = frame.spans;
                 spans.insert(0, Self::plain(&marker));
-                self.blocks.push(BlockView::Quote { spans });
-            } else {
-                self.blocks.push(BlockView::ListItem {
-                    depth: head.depth,
-                    marker: head.marker,
-                    checked: head.checked,
-                    spans,
-                });
+                BlockView::Quote { spans }
             }
+            FrameKind::Item(head) => BlockView::ListItem {
+                depth: head.depth,
+                marker: head.marker,
+                checked: head.checked,
+                spans: frame.spans,
+            },
+            FrameKind::Footnote(label) => BlockView::Footnote {
+                label,
+                spans: frame.spans,
+            },
+        };
+        self.emit(block);
+        for block in frame.after {
+            self.emit(block);
         }
     }
 
     /// Emits loose text outside a paragraph or item as a paragraph.
     fn flush_loose(&mut self) {
-        if !self.spans.is_empty() && self.footnote.is_none() && self.table.is_none() {
+        if !self.spans.is_empty() {
             let spans = std::mem::take(&mut self.spans);
             self.blocks.push(self.text_block(spans));
         }
@@ -228,12 +267,15 @@ impl<'a> Builder<'a> {
             Event::SoftBreak => self.push(" ", false, false),
             Event::HardBreak => self.push("\n", false, false),
             Event::Rule => {
-                self.flush_item();
                 self.flush_loose();
-                self.blocks.push(BlockView::Rule);
+                self.emit(BlockView::Rule);
             }
             Event::TaskListMarker(checked) => {
-                if let Some(head) = self.item.as_mut() {
+                if let Some(Frame {
+                    kind: FrameKind::Item(head),
+                    ..
+                }) = self.frames.last_mut()
+                {
                     head.checked = Some(checked);
                 }
             }
@@ -252,7 +294,8 @@ impl<'a> Builder<'a> {
     fn start(&mut self, tag: Tag<'_>, range: std::ops::Range<usize>) {
         match tag {
             Tag::Paragraph | Tag::Heading { .. }
-                if (self.item.is_some() || self.footnote.is_some()) && !self.spans.is_empty() =>
+                if self.table.is_none()
+                    && self.frames.last().is_some_and(|f| !f.spans.is_empty()) =>
             {
                 self.push("\n", false, true);
             }
@@ -269,20 +312,17 @@ impl<'a> Builder<'a> {
                 self.skip = Some(Skip::Image(1));
             }
             Tag::HtmlBlock => {
-                self.flush_item();
                 self.flush_loose();
                 let source = self.source[range].trim_end_matches(['\n', '\r']);
-                self.blocks.push(BlockView::Paragraph {
+                self.emit(BlockView::Paragraph {
                     spans: vec![Self::plain(source)],
                 });
                 self.skip = Some(Skip::Html);
             }
             Tag::List(start) => {
-                self.flush_item();
                 self.lists.push(start);
             }
             Tag::Item => {
-                self.flush_item();
                 let marker = match self.lists.last_mut() {
                     Some(Some(n)) => {
                         let marker = format!("{n}.");
@@ -291,19 +331,22 @@ impl<'a> Builder<'a> {
                     }
                     _ => "-".to_owned(),
                 };
-                self.item = Some(ItemHead {
-                    depth: self.lists.len().min(255) as u8,
-                    marker,
-                    checked: None,
+                self.frames.push(Frame {
+                    kind: FrameKind::Item(ItemHead {
+                        depth: self.lists.len().min(255) as u8,
+                        marker,
+                        checked: None,
+                    }),
+                    quote: self.quote > 0,
+                    spans: Vec::new(),
+                    after: Vec::new(),
                 });
             }
             Tag::BlockQuote(_) => {
-                self.flush_item();
                 self.flush_loose();
                 self.quote += 1;
             }
             Tag::CodeBlock(kind) => {
-                self.flush_item();
                 let language = match kind {
                     CodeBlockKind::Fenced(info) => {
                         info.split_whitespace().next().unwrap_or("").to_owned()
@@ -313,7 +356,6 @@ impl<'a> Builder<'a> {
                 self.code = Some((language, String::new()));
             }
             Tag::Table(alignments) => {
-                self.flush_item();
                 self.table = Some(TableState {
                     alignments: alignments
                         .into_iter()
@@ -328,9 +370,13 @@ impl<'a> Builder<'a> {
                 });
             }
             Tag::FootnoteDefinition(label) => {
-                self.flush_item();
                 let n = self.number(&label);
-                self.footnote = Some(n.to_string());
+                self.frames.push(Frame {
+                    kind: FrameKind::Footnote(n.to_string()),
+                    quote: false,
+                    spans: Vec::new(),
+                    after: Vec::new(),
+                });
             }
             _ => {}
         }
@@ -338,15 +384,14 @@ impl<'a> Builder<'a> {
 
     fn end(&mut self, tag: TagEnd) {
         match tag {
-            TagEnd::Paragraph
-                if self.item.is_none() && self.footnote.is_none() && self.table.is_none() =>
-            {
+            TagEnd::Paragraph if self.frames.is_empty() && self.table.is_none() => {
                 let spans = std::mem::take(&mut self.spans);
-                self.blocks.push(self.text_block(spans));
+                let block = self.text_block(spans);
+                self.emit(block);
             }
-            TagEnd::Heading(level) if self.item.is_none() => {
+            TagEnd::Heading(level) if self.frames.is_empty() => {
                 let spans = std::mem::take(&mut self.spans);
-                self.blocks.push(if self.quote > 0 {
+                self.emit(if self.quote > 0 {
                     BlockView::Quote { spans }
                 } else {
                     BlockView::Heading {
@@ -360,28 +405,27 @@ impl<'a> Builder<'a> {
             TagEnd::Strikethrough => self.strike = self.strike.saturating_sub(1),
             TagEnd::Link => self.link = None,
             TagEnd::Item => {
-                self.flush_item();
+                self.close_frame();
                 self.flush_loose();
             }
             TagEnd::List(_) => {
                 self.lists.pop();
             }
             TagEnd::BlockQuote(_) => {
-                self.flush_item();
                 self.flush_loose();
                 self.quote = self.quote.saturating_sub(1);
             }
             TagEnd::CodeBlock => {
                 if let Some((language, code)) = self.code.take() {
                     let lines = highlight(&language, &code, self.streaming);
-                    self.blocks.push(BlockView::Code { language, lines });
+                    self.emit(BlockView::Code { language, lines });
                 }
             }
             TagEnd::TableCell => {
-                let cell = CellView {
-                    spans: std::mem::take(&mut self.spans),
-                };
                 if let Some(table) = self.table.as_mut() {
+                    let cell = CellView {
+                        spans: std::mem::take(&mut table.cell),
+                    };
                     table.row.push(cell);
                 }
             }
@@ -398,19 +442,14 @@ impl<'a> Builder<'a> {
             }
             TagEnd::Table => {
                 if let Some(table) = self.table.take() {
-                    self.blocks.push(BlockView::Table {
+                    self.emit(BlockView::Table {
                         alignments: table.alignments,
                         head: table.head,
                         rows: table.rows,
                     });
                 }
             }
-            TagEnd::FootnoteDefinition => {
-                if let Some(label) = self.footnote.take() {
-                    let spans = std::mem::take(&mut self.spans);
-                    self.blocks.push(BlockView::Footnote { label, spans });
-                }
-            }
+            TagEnd::FootnoteDefinition => self.close_frame(),
             _ => {}
         }
     }
