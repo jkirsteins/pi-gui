@@ -4,6 +4,7 @@ title: Implementer at low effort first, retry at high after a failed gate or CI 
 status: To Do
 assignee: []
 created_date: '2026-12-16T12:08:41Z'
+updated_date: '2026-12-16T12:12:32Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -32,3 +33,15 @@ Related tasks: TASK-181 (per-role model and effort override in Settings), TASK-3
 - [ ] #1 The implementer starts at low effort by default and a retry after a failed pr gate or CI run uses high effort
 - [ ] #2 A before and after comparison of implementer tokens per merged task and gate failure rate is recorded in the task notes
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-16T12:12:32Z
+
+---
+
+Moved into epic TASK-423 as TASK-423.5.
+
+---
+<!-- COMMENTS:END -->
