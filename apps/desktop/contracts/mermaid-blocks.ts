@@ -13,14 +13,14 @@ import { unified, type Processor } from "unified";
  */
 export function remarkMermaidFences(this: Processor): (tree: Root) => void {
   const closed = new WeakSet<Code>();
+  const fenced = new WeakSet<Code>();
   const extension: Extension = {
     exit: {
       codeFencedFenceSequence(this: CompileContext) {
-        if (this.data.flowCodeInside !== true) return;
         for (let index = this.stack.length - 1; index >= 0; index -= 1) {
           const node = this.stack[index];
           if (node?.type === "code") {
-            closed.add(node);
+            (this.data.flowCodeInside === true ? closed : fenced).add(node);
             return;
           }
         }
@@ -33,6 +33,9 @@ export function remarkMermaidFences(this: Processor): (tree: Root) => void {
 
   return (tree) => {
     const visit = (node: Root | RootContent): void => {
+      if (node.type === "code" && fenced.has(node)) {
+        node.data = { ...node.data, fence: closed.has(node) ? "closed" : "open" };
+      }
       if (node.type === "code" && node.lang === "mermaid") {
         node.data = {
           ...node.data,
@@ -53,14 +56,35 @@ const defaultExport = <T>(imported: T): T => (imported as { default?: T }).defau
 const remarkGfm = defaultExport(remarkGfmImport);
 const remarkParse = defaultExport(remarkParseImport);
 
+declare module "mdast" {
+  interface CodeData {
+    fence?: "open" | "closed";
+  }
+}
+
 export interface MermaidBlock {
   readonly source: string;
   readonly line: number;
 }
 
-export function closedMermaidBlocks(markdown: string): MermaidBlock[] {
+function parseMarkdown(markdown: string): Root {
   const processor = unified().use(remarkParse).use(remarkGfm).use(remarkMermaidFences);
-  const tree = processor.runSync(processor.parse(markdown)) as Root;
+  return processor.runSync(processor.parse(markdown)) as Root;
+}
+
+export function firstOpenFenceLine(markdown: string): number | undefined {
+  let line: number | undefined;
+  const visit = (node: Root | RootContent): void => {
+    if (line !== undefined) return;
+    if (node.type === "code" && node.data?.fence === "open") line = node.position?.start.line;
+    if ("children" in node) node.children.forEach(visit);
+  };
+  visit(parseMarkdown(markdown));
+  return line;
+}
+
+export function closedMermaidBlocks(markdown: string): MermaidBlock[] {
+  const tree = parseMarkdown(markdown);
   const blocks: MermaidBlock[] = [];
   const visit = (node: Root | RootContent): void => {
     if (

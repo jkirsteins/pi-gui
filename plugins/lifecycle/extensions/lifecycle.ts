@@ -224,7 +224,7 @@ function lifecycle(
       if (problem) sections.push(`In ${name}:\n${problem}`);
     }
     if (sections.length === 0) return undefined;
-    return `${tool} was refused: a Mermaid diagram does not parse. Nothing was shown to the user and nothing changed.\n\n${sections.join("\n\n")}\n\nFix the diagram and call ${tool} again.`;
+    return `${tool} was refused: a Mermaid diagram does not parse, or a code fence is not closed. Nothing was shown to the user and nothing changed.\n\n${sections.join("\n\n")}\n\nFix it and call ${tool} again.`;
   }
 
   pi.registerFlag(PARENT_FLAG, {

@@ -29,3 +29,33 @@
 ## 5. Finish
 
 - [ ] 5.1 Run every `Verified by` command of this change, and the whole `apps/desktop/tests/core/mermaid-diagrams.spec.ts`. Run `pnpm format:check`, `pnpm lint`, `pnpm check:architecture`, `pnpm typecheck` and `pnpm test:desktop-unit`. Fix what fails, then commit and push.
+
+## Review fix round 1
+
+Both findings are on lines this pull request added (`mermaidRefusal` and its call sites), and both were reproduced with the real check (rule 1, a demonstrated defect). One fix covers both: the app's card check checks a field as the card shows it, and refuses a field that leaves any code fence open (design.md Decision 10, spikes 6 and 7). The plugin keeps passing the raw field, so the scenario "every card text of the lifecycle tools is checked before a card shows" stays as it is.
+
+- [x] R1.1 (finding 1: the check sees the raw field, the card draws it trimmed; finding 2: a field's open fence is closed by text the card adds after it. Rule 1, demonstrated defects.) Do these steps in order.
+  1. Test first. In `apps/desktop/tests/unit/mermaid-check.spec.ts`, add the test `card fields are checked as the card shows them and an open code fence is refused` from its scenario in `specs/mermaid-checks/spec.md`. Load the plugin's test harness with jiti, as the file already loads ESM packages: `harness` and `goodPlan` from `plugins/lifecycle/test/support/harness.ts`, `saveApprovedPlan` from `plugins/lifecycle/src/amend.ts`, and `planPath` from `plugins/lifecycle/src/state.ts`. Pass `checkMermaid: checkCardMarkdown` (step 3) to each harness. Use one harness per call:
+     - (a) state `{ stage: "build", taskName: "T" }`; `ask_user` with `question: "Is this the flow?"`, `options: ["Yes", "No"]`, and `context: "    ```mermaid\nflowchart TD\nA-->\n```"`.
+     - (b) state `{ stage: "discuss", taskName: "T", backlogOffer: "declined" }`; `set_stage` with `stage: "design"`, `task_name: "T"`, `understanding: "\n" + <the context of (a)>`.
+     - (c) state `{ stage: "review", kind: "plan", taskName: "T" }` and the harness option `plan: goodPlan()`; then call `saveApprovedPlan(h.root, goodPlan())` and write `goodPlan().replace("Run the unit suite.", "Run it twice.")` to `planPath(h.root)`; `amend_contract` with `reason: "The flow changes:\n\n```mermaid\nflowchart TD\nA-->"`.
+     - (d) state `{ stage: "build", taskName: "T" }`; `set_stage` with `stage: "done"`, `outcome: "closed"`, the `reason` of (c), and `summary: "```"`.
+     - For each: read `.pi-gui/bundled-plugins/lifecycle/state.json` under `h.root` before and after the call and expect equal text; expect `h.asked` and `h.selected` to be empty; expect the reply to start with `<tool> was refused` and to contain the texts the scenario names.
+     - Set `test.setTimeout(120_000)`.
+     - Why it fails before the fix: `checkCardMarkdown` does not exist. With today's `checkMermaidMarkdown` in its place, (a) and (b) see an indented code block (0 blocks) and show the card, and (c) and (d) see 0 closed blocks and show the card.
+  2. In `apps/desktop/contracts/mermaid-blocks.ts`:
+     - Add `declare module "mdast" { interface CodeData { fence?: "open" | "closed" } }`.
+     - In `remarkMermaidFences`, add a second `WeakSet<Code>` named `fenced`. In the `codeFencedFenceSequence` exit, find the `code` node on the stack as today, then add it to `closed` when `this.data.flowCodeInside === true` and to `fenced` otherwise (the opening fence). In the tree pass, for every `code` node in `fenced`, set `node.data = { ...node.data, fence: closed.has(node) ? "closed" : "open" }`. Keep the `mermaid` `hProperties` marking exactly as it is. An indented code block gets no `fence`. `mdast-util-to-hast` ignores the new key, so the rendered HTML does not change.
+     - Move the processor setup into a private `function parseMarkdown(markdown: string): Root` (`unified().use(remarkParse).use(remarkGfm).use(remarkMermaidFences)`, then `runSync(parse(...))`), and use it in `closedMermaidBlocks`.
+     - Add `export function firstOpenFenceLine(markdown: string): number | undefined`. It walks the tree from `parseMarkdown` in document order and returns `position.start.line` of the first `code` node with `data.fence === "open"`, or `undefined`.
+  3. In `apps/desktop/electron/runtime/mermaid-check.ts`, add `export async function checkCardMarkdown(markdown: string): Promise<string | undefined>`:
+     - `shown = markdown.trim()`. `offset` = the number of `\n` characters in `markdown.slice(0, markdown.length - markdown.trimStart().length)`.
+     - `open = firstOpenFenceLine(shown)`. When it is defined, the first part is `The code fence that starts on line ${open + offset} is not closed. Close every code fence: the card shows more text after this one.`
+     - `{ problems } = await checkMermaidMarkdown(shown)`. When there are problems, the next part is `mermaidProblemsText(problems.map((problem) => ({ ...problem, line: problem.line + offset })))`.
+     - Return the parts joined with a blank line (`"\n\n"`), or `undefined` when there are none.
+  4. In `apps/desktop/electron/runtime/runtime-builtins.ts`, pass `checkCardMarkdown` itself as the lifecycle's check, in place of the inline function. Remove the imports that are no longer used.
+  5. In `plugins/lifecycle/extensions/lifecycle.ts`, in `mermaidRefusal`, change the first sentence to `${tool} was refused: a Mermaid diagram does not parse, or a code fence is not closed. Nothing was shown to the user and nothing changed.` and the last to `Fix it and call ${tool} again.` Change nothing else in the plugin: it still passes each field's raw text.
+  6. Run the new test's `Verified by` command, `validate_mermaid reports the broken block and passes the fixed one`, `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/mermaid-check.test.ts "every card text of the lifecycle tools is checked before a card shows"`, `pnpm --dir plugins/lifecycle test`, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/mermaid-fences.spec.ts`, the card e2e `a card with a broken diagram is refused and the fixed diagram shows on the card`, and the whole `apps/desktop/tests/core/mermaid-diagrams.spec.ts` with the e2e runner. Run `pnpm typecheck`, `pnpm lint`, `pnpm check:architecture` and `pnpm format:check`.
+  7. Commit the test, the code, and the designer's edits to `specs/mermaid-checks/spec.md`, `design.md` and this file together, then push.
+
+No finding was refuted.

@@ -1,5 +1,27 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { createJiti } from "jiti";
 import { createValidateMermaidTool } from "../../electron/orchestration/orchestration-runtime";
+import { checkCardMarkdown } from "../../electron/runtime/mermaid-check";
+
+const repo = join(__dirname, "..", "..", "..", "..");
+const jiti = createJiti(__filename);
+let harness: typeof import("../../../../plugins/lifecycle/test/support/harness.ts").harness;
+let goodPlan: typeof import("../../../../plugins/lifecycle/test/support/harness.ts").goodPlan;
+let saveApprovedPlan: typeof import("../../../../plugins/lifecycle/src/amend.ts").saveApprovedPlan;
+let planPath: typeof import("../../../../plugins/lifecycle/src/state.ts").planPath;
+test.beforeAll(async () => {
+  ({ harness, goodPlan } = await jiti.import<
+    typeof import("../../../../plugins/lifecycle/test/support/harness.ts")
+  >(join(repo, "plugins/lifecycle/test/support/harness.ts")));
+  ({ saveApprovedPlan } = await jiti.import<
+    typeof import("../../../../plugins/lifecycle/src/amend.ts")
+  >(join(repo, "plugins/lifecycle/src/amend.ts")));
+  ({ planPath } = await jiti.import<typeof import("../../../../plugins/lifecycle/src/state.ts")>(
+    join(repo, "plugins/lifecycle/src/state.ts"),
+  ));
+});
 
 const broken = [
   "sequenceDiagram",
@@ -66,4 +88,70 @@ test("validate_mermaid reports the broken block and passes the fixed one", async
   expect(await run("```mermaid\nflowchart TD\n  A-->")).toMatch(
     /^No closed mermaid block was found\./,
   );
+});
+
+test("card fields are checked as the card shows them and an open code fence is refused", async () => {
+  test.setTimeout(120_000);
+  const stateFile = ".pi-gui/bundled-plugins/lifecycle/state.json";
+  const indented = "    ```mermaid\nflowchart TD\nA-->\n```";
+  const openReason = "The flow changes:\n\n```mermaid\nflowchart TD\nA-->";
+  const runs: {
+    tool: string;
+    state: Record<string, unknown>;
+    params: Record<string, unknown>;
+    plan?: boolean;
+    contains: string[];
+  }[] = [
+    {
+      tool: "ask_user",
+      state: { stage: "build", taskName: "T" },
+      params: { question: "Is this the flow?", options: ["Yes", "No"], context: indented },
+      contains: ["In context:", "Mermaid block 1 (its fence starts on line 1) does not parse:"],
+    },
+    {
+      tool: "set_stage",
+      state: { stage: "discuss", taskName: "T", backlogOffer: "declined" },
+      params: { stage: "design", task_name: "T", understanding: `\n${indented}` },
+      contains: [
+        "In understanding:",
+        "Mermaid block 1 (its fence starts on line 2) does not parse:",
+      ],
+    },
+    {
+      tool: "amend_contract",
+      state: { stage: "review", kind: "plan", taskName: "T" },
+      params: { reason: openReason },
+      plan: true,
+      contains: ["In reason:", "The code fence that starts on line 3 is not closed."],
+    },
+    {
+      tool: "set_stage",
+      state: { stage: "build", taskName: "T" },
+      params: { stage: "done", outcome: "closed", reason: openReason, summary: "```" },
+      contains: [
+        "In summary:",
+        "The code fence that starts on line 1 is not closed.",
+        "In reason:",
+        "The code fence that starts on line 3 is not closed.",
+      ],
+    },
+  ];
+  for (const run of runs) {
+    const h = harness({
+      state: run.state as never,
+      checkMermaid: checkCardMarkdown,
+      ...(run.plan ? { plan: goodPlan() } : {}),
+    });
+    if (run.plan) {
+      saveApprovedPlan(h.root, goodPlan());
+      writeFileSync(planPath(h.root), goodPlan().replace("Run the unit suite.", "Run it twice."));
+    }
+    const before = readFileSync(join(h.root, stateFile), "utf8");
+    const reply = await h.call(run.tool, run.params);
+    expect(reply.startsWith(`${run.tool} was refused`), reply).toBe(true);
+    for (const text of run.contains) expect(reply).toContain(text);
+    expect(h.asked).toHaveLength(0);
+    expect(h.selected).toHaveLength(0);
+    expect(readFileSync(join(h.root, stateFile), "utf8")).toBe(before);
+  }
 });

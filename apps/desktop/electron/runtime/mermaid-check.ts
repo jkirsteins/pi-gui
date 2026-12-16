@@ -1,7 +1,11 @@
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
-import { closedMermaidBlocks, mermaidErrorSummary } from "../../contracts/mermaid-blocks";
+import {
+  closedMermaidBlocks,
+  firstOpenFenceLine,
+  mermaidErrorSummary,
+} from "../../contracts/mermaid-blocks";
 
 export interface MermaidProblem {
   readonly block: number;
@@ -83,4 +87,25 @@ export function mermaidProblemsText(problems: readonly MermaidProblem[]): string
       `Mermaid block ${problem.block} (its fence starts on line ${problem.line}) does not parse:\n${problem.error}`,
   );
   return `${sections.join("\n\n")}\n\nLine numbers in an error count from the first line inside the fence.`;
+}
+
+/** Checks a card field as the card shows it: trimmed, with line numbers of the field as sent, and no open code fence. */
+export async function checkCardMarkdown(markdown: string): Promise<string | undefined> {
+  const shown = markdown.trim();
+  const leading = markdown.slice(0, markdown.length - markdown.trimStart().length);
+  const offset = leading.split("\n").length - 1;
+  const parts: string[] = [];
+  const open = firstOpenFenceLine(shown);
+  if (open !== undefined) {
+    parts.push(
+      `The code fence that starts on line ${open + offset} is not closed. Close every code fence: the card shows more text after this one.`,
+    );
+  }
+  const { problems } = await checkMermaidMarkdown(shown);
+  if (problems.length > 0) {
+    parts.push(
+      mermaidProblemsText(problems.map((problem) => ({ ...problem, line: problem.line + offset }))),
+    );
+  }
+  return parts.length > 0 ? parts.join("\n\n") : undefined;
 }

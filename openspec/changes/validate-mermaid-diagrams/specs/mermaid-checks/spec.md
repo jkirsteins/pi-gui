@@ -21,6 +21,19 @@ In pi-gui, lifecycle tools SHALL check each closed `mermaid` block (one the tran
 - **AND** no `select` card and no `confirm` card was shown, and the bytes of the task's `state.json` did not change
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/mermaid-check.test.ts "every card text of the lifecycle tools is checked before a card shows"`
 
+### Requirement: Card tools check a field as the card shows it
+
+A card tool SHALL check each field with its leading and trailing whitespace removed, as the card shows it, and SHALL give line numbers of the field as it was sent. A card joins a field with other markdown, so the tool SHALL also refuse a field that leaves a fenced code block of any language open, and SHALL name the line where that fence starts.
+
+#### Scenario: Card fields are checked as the card shows them, and an open code fence is refused
+
+- **WHEN** the lifecycle runs with pi-gui's card check, and the lead makes each of these calls in its own task: (a) `ask_user` with a `context` of four spaces followed by a closed `mermaid` block `flowchart TD` / `A-->`; (b) `set_stage` from discuss to design with a `task_name` and an `understanding` of one newline followed by the text of (a); (c) `amend_contract` in review of a Plan task whose plan changed since approval, with a `reason` of "The flow changes:", an empty line, and an open `mermaid` fence `flowchart TD` / `A-->`; (d) `set_stage` to done with outcome `closed`, the `reason` of (c), and the `summary` "```"
+- **THEN** (a) is refused with "In context:" and "Mermaid block 1 (its fence starts on line 1) does not parse:", and (b) with "In understanding:" and "Mermaid block 1 (its fence starts on line 2) does not parse:"
+- **AND** (c) is refused with "In reason:" and "The code fence that starts on line 3 is not closed."
+- **AND** (d) is refused with "In summary:" and "The code fence that starts on line 1 is not closed.", and with "In reason:" and "The code fence that starts on line 3 is not closed."
+- **AND** in each task no `select` card and no `confirm` card was shown, and the bytes of `state.json` did not change
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/mermaid-check.spec.ts -g "card fields are checked as the card shows them and an open code fence is refused"`
+
 ### Requirement: The validate_mermaid tool checks diagrams on request
 
 pi-gui SHALL give every thread a `validate_mermaid` tool that takes `markdown`. It SHALL report each closed `mermaid` block that does not parse in the same words as a card tool's refusal. When every block parses, it SHALL say so with the number of blocks. When there is no closed `mermaid` block, it SHALL say so and tell the model to close its fences.
