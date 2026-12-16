@@ -4,7 +4,7 @@ title: macOS desktop builds ship through App Store Connect and TestFlight
 status: To Do
 assignee: []
 created_date: '2026-12-16T23:22:29Z'
-updated_date: '2026-12-16T23:23:03Z'
+updated_date: '2026-12-16T23:30:44Z'
 labels:
   - desktop
   - macos
@@ -48,4 +48,6 @@ Related tasks: TASK-360.10, TASK-360.14, TASK-367, TASK-419, TASK-102
 
 <!-- SECTION:NOTES:BEGIN -->
 Closed as duplicates: TASK-432
+
+Dropped from the epic workflow by the user on 2026-12-17; kept in the backlog for later.
 <!-- SECTION:NOTES:END -->
