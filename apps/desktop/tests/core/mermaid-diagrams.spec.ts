@@ -593,6 +593,7 @@ test("the system prompt tells the model to draw diagrams in mermaid", async () =
     const lines = rules.split(/\r?\n/);
     expect(lines.filter((line) => line === `- ${MERMAID_DIAGRAM_GUIDELINE}`)).toHaveLength(1);
     expect(lines.filter((line) => line.includes(MERMAID_DIAGRAM_GUIDELINE))).toHaveLength(1);
+    expect(MERMAID_DIAGRAM_GUIDELINE).toContain("validate_mermaid");
   } finally {
     await harness.close();
     await model.close();
