@@ -28,20 +28,21 @@ function killChildren() {
 
 // Runs a command, streams its output and resolves with { code, output, stuck }.
 // With `finish`, the command is killed `finish.ms` after its output first matches `finish.pattern`
-// without having exited (xcodebuild sometimes hangs after the test summary); `stuck` is then true.
+// without having exited (xcodebuild sometimes hangs after the test summary). `stuck` is true only when
+// the stop signal ended the child; a child that exits with its own code after the signal keeps that code.
 function run(command, args, { cwd = repoRoot, extraEnv = {}, quiet = false, finish = null } = {}) {
   return new Promise((resolve) => {
     const child = spawn(command, args, { cwd, env: { ...env, ...extraEnv } });
     children.add(child);
     let output = "";
-    let stuck = false;
+    let stopped = false;
     let timer = null;
     const onData = (chunk) => {
       output += chunk;
       if (!quiet) process.stdout.write(chunk);
       if (finish && !timer && finish.pattern.test(output)) {
         timer = setTimeout(() => {
-          stuck = true;
+          stopped = true;
           child.kill("SIGTERM");
         }, finish.ms);
       }
@@ -51,12 +52,12 @@ function run(command, args, { cwd = repoRoot, extraEnv = {}, quiet = false, fini
     child.on("error", (error) => {
       children.delete(child);
       output += String(error);
-      resolve({ code: 127, output, stuck });
+      resolve({ code: 127, output, stuck: false });
     });
     child.on("close", (code) => {
       children.delete(child);
       clearTimeout(timer);
-      resolve({ code: code ?? 1, output, stuck });
+      resolve({ code: code ?? 1, output, stuck: stopped && code === null });
     });
   });
 }
@@ -265,17 +266,15 @@ async function test(argv) {
   });
   const udid = created.stdout.trim();
   if (created.status !== 0 || !udid) fail(`Could not create a simulator: ${created.stderr}`);
-  let cleaned = false;
+  let deleted = null;
   const cleanup = () => {
-    if (cleaned) return;
-    cleaned = true;
+    if (deleted !== null) return deleted;
     spawnSync("xcrun", ["simctl", "shutdown", udid]);
     spawnSync("xcrun", ["simctl", "delete", udid]);
-    const left = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], {
-      encoding: "utf8",
-    }).stdout;
-    if (left.includes(udid))
-      process.stderr.write(`The simulator ${udid} is still listed after delete.\n`);
+    const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], { encoding: "utf8" });
+    deleted = list.status === 0 && !list.stdout.includes(udid);
+    if (!deleted) process.stderr.write(`The simulator ${udid} was not deleted.\n`);
+    return deleted;
   };
   const onSignal = (signal) => {
     killChildren();
@@ -307,20 +306,28 @@ async function test(argv) {
       ],
       {
         extraEnv: testEnv,
-        finish: { pattern: /Test Suite 'Selected tests' (passed|failed)/, ms: 120_000 },
+        finish: {
+          pattern: /Test Suite 'Selected tests' (passed|failed)/,
+          ms: Number(process.env.PI_IOS_FINISH_MS) || 120_000,
+        },
       },
     );
     code = result.code;
     if (result.stuck) {
       process.stderr.write("xcodebuild did not exit after the test summary and was stopped.\n");
-      code = /Test Suite 'Selected tests' passed/.test(result.output) ? 0 : 1;
+      const passed = /Test Suite 'Selected tests' passed/.test(result.output);
+      const failed =
+        /\*\* TEST EXECUTE FAILED \*\*|Test Suite '[^']+' failed|Test Case '[^']+' failed/.test(
+          result.output,
+        );
+      code = passed && !failed ? 0 : 1;
     }
     if (code === 0 && !/Executed [1-9]\d* tests?/.test(result.output)) {
       process.stderr.write("xcodebuild ran no test.\n");
       code = 1;
     }
   } finally {
-    cleanup();
+    if (!cleanup()) code = 1;
   }
   process.exit(code);
 }
