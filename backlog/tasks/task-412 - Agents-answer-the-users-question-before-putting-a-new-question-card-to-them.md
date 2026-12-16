@@ -4,7 +4,7 @@ title: Agents answer the user's question before putting a new question card to t
 status: In Progress
 assignee: []
 created_date: '2026-12-16T09:40:53Z'
-updated_date: '2026-12-16T09:42:11Z'
+updated_date: '2026-12-16T09:57:53Z'
 labels:
   - lifecycle
 dependencies: []
@@ -34,14 +34,17 @@ Related tasks: TASK-61 (question cards and the ask_user tool), TASK-342 (cards a
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 ask.md tells agents to answer a user's question in plain text and end the turn before putting the next decision to them
-- [ ] #2 The text the agent gets when the user closes a card says the same
-- [ ] #3 ask_user is refused in a turn that started from the user's reply after they closed a card, with a message telling the agent to answer in plain text and end its turn
-- [ ] #4 ask_user works again in the following turn; a picked option, an answer on the card, or a worker or workflow message does not trigger the block
+- [ ] #1 Every reply to a card (ticked option, text on the card, or text typed after closing it) is handled the same way; dismissing with no text is not a reply
+- [ ] #2 After a reply, ask_user in the same run is refused unless it carries the agent's answer to that reply; answering in plain text and ending the turn stays allowed
+- [ ] #3 The answer is shown as the first section of the new card's content, ahead of the context
+- [ ] #4 ask.md and the text the agent gets back after a reply tell it to answer what the user said before asking the next decision
+- [ ] #5 Worker thread, extension and epic workflow messages do not count as a user reply
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: answer-before-reasking (lead thread: Answer before re-asking).
+
+Design changed by the user: no hard block. Every card reply goes through one path; back-to-back cards are allowed when the next card carries the answer to the user's reply, shown first. Related: TASK-417 (card content inline in the transcript).
 <!-- SECTION:NOTES:END -->
