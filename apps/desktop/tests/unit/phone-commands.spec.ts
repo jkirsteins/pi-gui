@@ -3,6 +3,7 @@ import type { SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
 import { CardClaims } from "../../electron/conversation/card-claims";
+import { messageBytes } from "../../electron/remote/phone-projection";
 import { handlePhoneCommand, type PhoneCommandHost } from "../../electron/remote/phone-commands";
 import { session, stateOf } from "./phone-fake-host";
 
@@ -127,10 +128,9 @@ function cardConversation() {
     mcpSendBlock: () => undefined,
     hasPendingQuestion: () => dialogs.size > 0,
     pendingDialog: (_r: SessionRef, id: string) => dialogs.get(id) as never,
-    applyHostUiResponse: async (r: SessionRef, response: { requestId: string }) => {
+    sendHostUiResponse: async (r: SessionRef, response: { requestId: string }) => {
       calls.push({ kind: "respond", thread: r.sessionId, response });
       dialogs.delete(response.requestId);
-      return {} as never;
     },
     answerQuickQuestion: async () => ({}) as never,
     getQueuedComposerMessages: (): readonly unknown[] => [],
@@ -290,4 +290,27 @@ test("a card answer from the phone takes the window's path", async () => {
   }
   expect(onPhone.calls).toHaveLength(callsBefore);
   expect(onPhone.dialogs.has(card)).toBe(true);
+
+  const big = cardConversation();
+  const label = "x".repeat(66000);
+  big.dialogs.set("big", {
+    kind: "select",
+    requestId: "big",
+    title: "Big?",
+    options: [label],
+  });
+  const pick = (id: string) =>
+    handlePhoneCommand(
+      command(id, "ws:idle", { type: "answer", content: { card: "big", option: 0 } }),
+      big.phone,
+    );
+  expect(await pick("p1")).toEqual({ type: "command_result", content: { id: "p1", ok: true } });
+  const later = await pick("p2");
+  expect(later).toMatchObject({ type: "command_result", content: { id: "p2", ok: false } });
+  expect(messageBytes(later as Message)).toBeLessThanOrEqual(65519);
+  expect(
+    (later as Extract<Message, { type: "command_result" }>).content.error?.startsWith(
+      "Answered on the phone: ",
+    ),
+  ).toBe(true);
 });

@@ -327,6 +327,32 @@ test("a card opens, its sections page in full and it closes, in numbered changes
   if (inside > 0) request("ws:t", "ask1", 2, inside);
   expect(fake.sent).toHaveLength(sentBefore);
 
+  const heldHost = {
+    ...fake.host,
+    getThreadTranscript: (r: { sessionId: string }) =>
+      r.sessionId === "u"
+        ? new Promise<never>(() => undefined)
+        : fake.host.getThreadTranscript(r as never),
+  };
+  fake.replaceState(
+    stateOf([idle("T", "t", 12), idle("U", "u", 11)], {
+      revision: 2,
+      sessionExtensionUiBySession: { "ws:t": dialog(true) },
+    }),
+  );
+  const heldView = new PhoneView(heldHost, time.clock);
+  heldView.receive({ type: "subscribe", content: { thread: "ws:t" } });
+  await flush();
+  const beforeHeld = fake.sent.length;
+  heldView.receive({ type: "subscribe", content: { thread: "ws:u" } });
+  heldView.receive({
+    type: "section_request",
+    content: { thread: "ws:t", question: "ask1", section: 0, offset: 0 },
+  });
+  expect(fake.sent).toHaveLength(beforeHeld);
+  heldView.dispose();
+  fake.replaceState(stateWith(true, 2));
+
   time.advanceTo(200);
   fake.transcripts.set("ws:t", [userRow("hello"), record({ type: "picked", option: "Confirm" })]);
   fake.setState(stateWith(false, 3));

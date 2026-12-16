@@ -3,6 +3,7 @@ import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi
 import type { DesktopAppState } from "../../contracts/desktop-state";
 import { expectPhoneCommand } from "../ipc/request-validation";
 import { findSessionByKey } from "./phone-projection";
+import { cutChars } from "./phone-questions";
 
 export interface PhoneCommandHost {
   snapshot(): DesktopAppState;
@@ -23,11 +24,15 @@ export type CardAnswerResult =
   { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 export const MAX_COMMAND_ID_CHARS = 128;
+export const ERROR_MAX_CHARS = 1000;
 
 function result(id: string, error?: string): Message {
   return {
     type: "command_result",
-    content: error === undefined ? { id, ok: true } : { id, ok: false, error },
+    content:
+      error === undefined
+        ? { id, ok: true }
+        : { id, ok: false, error: cutChars(error, ERROR_MAX_CHARS) },
   };
 }
 

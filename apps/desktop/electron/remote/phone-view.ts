@@ -151,6 +151,7 @@ export class PhoneView {
             ? findSessionByKey(this.host.snapshot(), thread)?.ref
             : undefined;
         this.subscribed = true;
+        this.lastProjection = undefined;
         this.scheduler.reset();
         this.refresh();
         return;
