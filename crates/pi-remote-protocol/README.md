@@ -102,6 +102,7 @@ Limits:
 - Frame sizes and timing.
 - The cleartext ephemeral key of each handshake.
 - The phone id. It is a hash of the pairing secret and tells the relay nothing about the secret.
+- The App Attest key id, the public key and the assertion counter of the room's last attested phone. The relay stores them (one row per room) to check the phone's later proofs. Apple gives no stable device id with them.
 - It can drop, delay, replay or reorder frames.
 - It can replay a phone's first handshake message. The desktop then opens a session that nobody can use (see Handshake).
 

@@ -56,6 +56,8 @@ None of them needs a cloud login or the APNs key, and none deploys anything. The
 
 The relay Worker (TASK-360.3) is in `apps/relay/`. See [apps/relay/README.md](../apps/relay/README.md) for the protocol, limits, deploy and self-hosting.
 
+A phone proves itself to the relay before the relay treats it as the room's phone (TASK-360.16). The relay sends a challenge, and the phone answers with an Apple App Attest attestation of a new key (the first time, only while the desktop admits its id) or an assertion by that key (later). The relay checks Apple's certificate chain, the app id and the challenge, and keeps only the key of the room's last attested phone. The simulator and tests use a development proof that only a relay in development mode accepts. Details are in the [App Attest section](../apps/relay/README.md#app-attest).
+
 ## Desktop bridge
 
 The desktop end of the channel (TASK-360.4) is the Rust crate `crates/pi-remote-node/`: a sans-IO bridge state machine plus, behind the cargo feature `node`, a napi-rs addon. Electron main runs it in its own utility process, "pi-gui remote bridge", only while Settings > General > Phone access is on (macOS only). The identity (a Noise key and an Ed25519 relay key) is kept encrypted with Electron `safeStorage`. The spike results and decisions are in [the change's design](../openspec/changes/desktop-remote-bridge/design.md).
