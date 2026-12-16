@@ -24,6 +24,7 @@ const PHONE_ACCESS_STATUS_KEYS = {
   connecting: "settings.general.phoneAccess.status.connecting",
   connected: "settings.general.phoneAccess.status.connected",
   reconnecting: "settings.general.phoneAccess.status.reconnecting",
+  outdated: "settings.general.phoneAccess.status.outdated",
   unreachable: "settings.general.phoneAccess.status.unreachable",
   unreadable: "settings.general.phoneAccess.status.unreadable",
   stopped: "settings.general.phoneAccess.status.stopped",
@@ -34,6 +35,7 @@ const PHONE_BLOCK_STATUSES: readonly PhoneAccessState["status"][] = [
   "connected",
   "reconnecting",
   "unreachable",
+  "outdated",
 ];
 
 export interface SettingsPhoneSectionProps {

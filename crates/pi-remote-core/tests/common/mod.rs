@@ -244,6 +244,7 @@ pub struct FakeDesktop {
     pub session: Option<Session>,
     pub device: Option<PublicKey>,
     pub read_upto: usize,
+    pub name: Option<String>,
     seed: u8,
 }
 
@@ -256,6 +257,7 @@ impl FakeDesktop {
             session: None,
             device: None,
             read_upto: 0,
+            name: None,
             seed: 200,
         }
     }
@@ -269,6 +271,7 @@ impl FakeDesktop {
             session: None,
             device: self.device,
             read_upto: 0,
+            name: None,
             seed: self.seed,
         }
     }
@@ -299,6 +302,7 @@ impl FakeDesktop {
         self.session = None;
         let outcome = response.outcome.map(|accepted| {
             self.device = Some(accepted.device);
+            self.name = accepted.name;
             self.session = Some(accepted.session);
             accepted.paired
         });
@@ -387,7 +391,7 @@ pub fn paired_online(desktop: &mut FakeDesktop) -> Shell {
     let mut shell = Shell::new();
     shell.send(Event::Start);
     let code = desktop.pairing_code(5, 61_000);
-    shell.send(Event::Pair { code });
+    shell.send(Event::Pair { code, name: None });
     assert_eq!(shell.connect_and_handshake(desktop), Ok(true));
     desktop.read(&shell);
     shell

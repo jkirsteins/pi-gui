@@ -17,6 +17,8 @@ export interface PhoneRecord {
 	name?: string;
 	paired_at_ms: number;
 	last_seen_ms: number;
+	/** The phone's relay id, derived from its pairing secret. None for older records. */
+	relay_id?: string;
 }
 
 /** An event for the bridge. */
@@ -100,5 +102,7 @@ export enum RelayStatus {
 	Connected = "connected",
 	Reconnecting = "reconnecting",
 	Unreachable = "unreachable",
+	/** Signed in to a relay that reports no handover `version`. */
+	Outdated = "outdated",
 }
 

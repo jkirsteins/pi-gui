@@ -15,7 +15,7 @@ Two peers pair once with a QR code, then talk through Noise-encrypted JSON frame
 
 ### Pairing payload
 
-The desktop shows a pairing payload in a QR code: relay URL (1 to 200 bytes), room id (1 to 64 characters from `A-Z a-z 0-9 - _`), the desktop public key (32 bytes) and the pairing secret (16 bytes). The room id is an opaque string chosen by the desktop. The text form is `PIR:` plus unpadded RFC 4648 base32 of this layout: format byte `1`, key, secret, room id length (1 byte), room id, relay URL length (1 byte), relay URL. Nothing may follow. Every character is in the QR alphanumeric set. The relay URL is the relay's base URL. The phone connects to `<relay URL without a trailing slash>/v1/rooms/<room id>/phone/<phone id>`, where the phone id is the phone's own random 16-byte id (unpadded base64url, 22 characters). The phone makes it once per pairing and it is not part of the payload. The payload has no expiry; the desktop keeps the expiry of the secret in its device registry.
+The desktop shows a pairing payload in a QR code: relay URL (1 to 200 bytes), room id (1 to 64 characters from `A-Z a-z 0-9 - _`), the desktop public key (32 bytes) and the pairing secret (16 bytes). The room id is an opaque string chosen by the desktop. The text form is `PIR:` plus unpadded RFC 4648 base32 of this layout: format byte `1`, key, secret, room id length (1 byte), room id, relay URL length (1 byte), relay URL. Nothing may follow. Every character is in the QR alphanumeric set. The relay URL is the relay's base URL. The phone connects to `<relay URL without a trailing slash>/v1/rooms/<room id>/phone/<phone id>`, where the phone id is derived from the pairing secret: the first 16 bytes of SHA-256(`pi-remote-phone-id-v1\n` followed by the 16-byte secret), as unpadded base64url (22 characters; `PairingSecret::phone_id`). It is the same for every connection of one pairing and is not part of the payload. The payload has no expiry; the desktop keeps the expiry of the secret in its device registry.
 
 ### Handshake
 
@@ -101,6 +101,7 @@ Limits:
 - The room id and which side each socket is.
 - Frame sizes and timing.
 - The cleartext ephemeral key of each handshake.
+- The phone id. It is a hash of the pairing secret and tells the relay nothing about the secret.
 - It can drop, delay, replay or reorder frames.
 - It can replay a phone's first handshake message. The desktop then opens a session that nobody can use (see Handshake).
 

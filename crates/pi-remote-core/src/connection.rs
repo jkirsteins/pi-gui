@@ -5,7 +5,7 @@ use crate::view::{ConnectionView, VersionView};
 use crux_core::{Command, render::render};
 use pi_remote_protocol::{
     Initiator, InitiatorError, Message, PairingSecret, PublicKey, SUPPORTED_VERSIONS,
-    StaticKeypair, initiate,
+    StaticKeypair, initiate_with_name,
 };
 
 pub const NOT_CONFIRMED: &str = "Not confirmed: the connection was lost.";
@@ -31,12 +31,14 @@ struct Target {
     keypair: StaticKeypair,
     desktop: PublicKey,
     secret: Option<PairingSecret>,
+    name: Option<String>,
 }
 
 pub(crate) struct PendingPairing {
     pub payload: pi_remote_protocol::PairingPayload,
     pub key: Option<[u8; 32]>,
-    pub phone_id: Option<String>,
+    pub phone_id: String,
+    pub name: Option<String>,
 }
 
 fn presence(text: &str) -> Option<bool> {
@@ -59,19 +61,21 @@ impl Model {
                 keypair: creds.keypair(),
                 desktop: creds.desktop_key,
                 secret: None,
+                name: None,
             });
         }
         let pending = self.pending.as_ref()?;
-        let (key, phone_id) = (pending.key?, pending.phone_id.as_ref()?);
+        let key = pending.key?;
         Some(Target {
             url: crate::credentials::socket_url(
                 &pending.payload.relay_url,
                 &pending.payload.room_id,
-                phone_id,
+                &pending.phone_id,
             ),
             keypair: StaticKeypair::from_private(key),
             desktop: pending.payload.desktop_key,
             secret: Some(pending.payload.secret),
+            name: pending.name.clone(),
         })
     }
 
@@ -300,11 +304,12 @@ impl Model {
         let Ok(seed) = <[u8; 32]>::try_from(bytes) else {
             return self.drop_socket();
         };
-        match initiate(
+        match initiate_with_name(
             &target.keypair,
             &target.desktop,
             SUPPORTED_VERSIONS,
             target.secret.as_ref(),
+            target.name.as_deref(),
             seed,
         ) {
             Ok((initiator, first)) => {
@@ -344,7 +349,7 @@ impl Model {
                     let creds = Credentials::new(
                         &pending.payload.relay_url,
                         &pending.payload.room_id,
-                        pending.phone_id.as_deref().unwrap_or_default(),
+                        &pending.phone_id,
                         pending.payload.desktop_key,
                         pending.key.unwrap_or_default(),
                     );

@@ -85,6 +85,8 @@ pub struct Bridge {
     session_decrypted: bool,
     held: Option<Message>,
     phone_live: bool,
+    /// The phone id the relay should admit, and the clock time (ms) when its secret expires.
+    admit: Option<(String, u64)>,
 }
 
 fn saved_json(saved: &SavedPhones) -> String {
@@ -139,6 +141,7 @@ impl Bridge {
             session_decrypted: false,
             held: None,
             phone_live: false,
+            admit: None,
         })
     }
 
@@ -233,6 +236,12 @@ impl Bridge {
                     desktop_key: self.noise.public,
                     secret,
                 };
+                let id = secret.phone_id();
+                let ttl = u64::from(self.pairing_ttl_ms);
+                self.admit = Some((id.clone(), env.now_ms() + ttl));
+                if self.authed {
+                    self.send_admit(&id, ttl, &mut out);
+                }
                 if let Ok(payload) = payload.encode() {
                     out.push(BridgeOutput::Pairing {
                         payload,
@@ -259,6 +268,20 @@ impl Bridge {
         out
     }
 
+    fn send_control(&self, value: serde_json::Value, out: &mut Vec<BridgeOutput>) {
+        out.push(BridgeOutput::SendText {
+            conn: self.conn,
+            text: value.to_string(),
+        });
+    }
+
+    fn send_admit(&self, phone: &str, ms: u64, out: &mut Vec<BridgeOutput>) {
+        self.send_control(
+            serde_json::json!({"type": "admit", "phone": phone, "ms": ms}),
+            out,
+        );
+    }
+
     fn reconnect(&mut self, out: &mut Vec<BridgeOutput>) {
         if self.live {
             out.push(BridgeOutput::Close { conn: self.conn });
@@ -275,8 +298,18 @@ impl Bridge {
     }
 
     fn revoke(&mut self, key: PublicKey, out: &mut Vec<BridgeOutput>) {
-        self.saved.registry.revoke(&key);
         let text = BASE64URL_NOPAD.encode(&key.0);
+        let relay_id = [&self.saved.phone, &self.saved.awaiting]
+            .into_iter()
+            .flatten()
+            .find(|p| p.key == text)
+            .and_then(|p| p.relay_id.clone());
+        if let Some(id) = relay_id
+            && self.authed
+        {
+            self.send_control(serde_json::json!({"type": "drop", "phone": id}), out);
+        }
+        self.saved.registry.revoke(&key);
         if self.saved.phone.as_ref().is_some_and(|p| p.key == text) {
             self.saved.phone = None;
         }
@@ -435,7 +468,19 @@ impl Bridge {
                 self.authed = true;
                 self.ever_connected = true;
                 self.failures = 0;
-                self.report(RelayStatus::Connected, out);
+                let status = if value["version"].is_number() {
+                    RelayStatus::Connected
+                } else {
+                    RelayStatus::Outdated
+                };
+                self.report(status, out);
+                if let Some((id, expiry)) = self.admit.clone() {
+                    if expiry > self.now {
+                        self.send_admit(&id, expiry - self.now, out);
+                    } else {
+                        self.admit = None;
+                    }
+                }
                 self.drop_session(out);
             }
             Some("phone-joined" | "phone-left") => self.drop_session(out),
@@ -464,7 +509,18 @@ impl Bridge {
                 }
                 if let Ok(accepted) = response.outcome {
                     if accepted.paired {
-                        self.await_confirmation(&accepted.device, accepted.name, env);
+                        if let Some(id) = &accepted.phone_id
+                            && self.admit.as_ref().is_some_and(|(admit, _)| admit == id)
+                        {
+                            self.send_admit(id, 0, out);
+                            self.admit = None;
+                        }
+                        self.await_confirmation(
+                            &accepted.device,
+                            accepted.name,
+                            accepted.phone_id,
+                            env,
+                        );
                     }
                     self.session = Some(accepted.session);
                     self.session_device = Some(accepted.device);
@@ -494,7 +550,13 @@ impl Bridge {
         }
     }
 
-    fn await_confirmation(&mut self, device: &PublicKey, name: Option<String>, env: &mut dyn Env) {
+    fn await_confirmation(
+        &mut self,
+        device: &PublicKey,
+        name: Option<String>,
+        relay_id: Option<String>,
+        env: &mut dyn Env,
+    ) {
         let text = BASE64URL_NOPAD.encode(&device.0);
         if let Some(older) = self.saved.awaiting.take()
             && older.key != text
@@ -508,6 +570,7 @@ impl Bridge {
             name: clean_name(name),
             paired_at_ms: now,
             last_seen_ms: now,
+            relay_id,
         });
     }
 }
