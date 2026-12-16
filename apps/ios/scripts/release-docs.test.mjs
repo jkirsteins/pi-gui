@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -32,6 +33,28 @@ const required = [
   "TASK-360.14",
 ];
 
+// Tracked files (as staged) that hold private key text, outside openspec and backlog.
+function keyTextFiles(cwd) {
+  const marker = "-----BEGIN [A-Z ]*PRIVATE " + "KEY-----";
+  const found = spawnSync(
+    "git",
+    [
+      "grep",
+      "--cached",
+      "-l",
+      "-E",
+      "-e",
+      marker,
+      "--",
+      ".",
+      ":(exclude)openspec",
+      ":(exclude)backlog",
+    ],
+    { cwd, encoding: "utf8" },
+  );
+  return found.stdout.split("\n").filter(Boolean);
+}
+
 test("the readme lists every signing item and the repository holds no key", () => {
   const readme = fs.readFileSync(path.join(repoRoot, "apps", "ios", "README.md"), "utf8");
   const start = readme.indexOf("## TestFlight release");
@@ -47,11 +70,18 @@ test("the readme lists every signing item and the repository holds no key", () =
     .filter(Boolean);
   const keyFiles = tracked.filter((file) => /\.(p8|p12|cer|mobileprovision)$/.test(file));
   assert.deepEqual(keyFiles, []);
-  const marker = "-----BEGIN [A-Z ]*PRIVATE " + "KEY-----";
-  const found = spawnSync(
-    "git",
-    ["grep", "-l", "-E", "-e", marker, "--", ".", ":(exclude)openspec", ":(exclude)backlog"],
-    { cwd: repoRoot, encoding: "utf8" },
-  );
-  assert.equal(found.stdout.trim(), "");
+  assert.deepEqual(keyTextFiles(repoRoot), []);
+});
+
+test("the key-text search reads staged content", () => {
+  const dir = fs.mkdtempSync(path.join(tmpdir(), "release-docs-key-"));
+  try {
+    assert.equal(spawnSync("git", ["init", "-q"], { cwd: dir }).status, 0);
+    fs.writeFileSync(path.join(dir, "key.txt"), "-----BEGIN " + "PRIVATE KEY-----\nabc\n");
+    assert.equal(spawnSync("git", ["add", "key.txt"], { cwd: dir }).status, 0);
+    fs.writeFileSync(path.join(dir, "key.txt"), "clean\n");
+    assert.deepEqual(keyTextFiles(dir), ["key.txt"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

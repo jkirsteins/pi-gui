@@ -681,6 +681,7 @@ export function workflowProblems(attributes) {
   const branch = attributes.branchStartCondition?.source;
   if (
     branch?.isAllMatch !== false ||
+    attributes.branchStartCondition?.filesAndFoldersRule != null ||
     JSON.stringify(branch?.patterns) !== JSON.stringify([{ pattern: "jk", isPrefix: false }])
   )
     problems.push("The workflow does not start on every push to jk (and only jk).");
@@ -732,7 +733,14 @@ async function testflight() {
     fail("Commit your changes first.");
   const branch = gitOut(["rev-parse", "--abbrev-ref", "HEAD"]);
   if (branch === "HEAD") fail("Check out a branch first.");
-  spawnSync("git", ["fetch", "origin", branch], { cwd: repoRoot });
+  const fetched = spawnSync("git", ["fetch", "origin", branch], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  if (fetched.status !== 0)
+    fail(
+      `Could not fetch ${branch} from origin, so the pushed commit is unknown: ${(fetched.stderr ?? "").trim()}`,
+    );
   const head = gitOut(["rev-parse", "HEAD"]);
   if (head !== gitOut(["rev-parse", `origin/${branch}`]))
     fail(`Push ${branch} first: Xcode Cloud builds what GitHub has.`);
