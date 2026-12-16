@@ -75,3 +75,25 @@ Simulator builds are signed to run locally (`CODE_SIGN_IDENTITY=-`, no team). Un
 ## Debug seams
 
 Only in debug builds: `PI_TEST_SCAN_RESULT` replaces the camera's result, and `PI_TEST_SEAMS=1` shows a "Simulate network change" button that feeds the same handler as the real network monitor.
+
+## Markdown cost
+
+Assistant replies are parsed and highlighted in the Rust core (`pulldown-cmark`, `syntect`, `two-face`). The cost:
+
+| Measure | Value |
+| --- | --- |
+| Stripped iOS core before | 1.22 MB |
+| Stripped iOS core after | 3.12 MB |
+| Added | 1.90 MB |
+| First render, 480-line TypeScript block | 70 ms |
+
+Measured on 2026-12-16, MacBook Pro (Apple M1 Max), with the commands below. MB means 10^6 bytes.
+
+```sh
+# size: build from base branch `jk` and from this branch, then strip a copy
+IPHONEOS_DEPLOYMENT_TARGET=18.0 cargo build --release --locked -p pi-remote-core --target aarch64-apple-ios
+cp target/aarch64-apple-ios/release/libpi_remote_core.dylib /tmp/core.dylib && strip -x /tmp/core.dylib && stat -f %z /tmp/core.dylib
+
+# time: first render in a fresh release process, including the grammar load
+cargo run --release --locked -p pi-remote-core --example markdown_cost
+```

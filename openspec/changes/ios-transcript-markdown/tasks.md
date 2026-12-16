@@ -28,10 +28,10 @@
 
 ## 5. Cost record
 
-- [ ] 5.1 Write `apps/ios/scripts/markdown-cost.test.mjs` (design section 8) and add it to `test:guards` in `package.json`; see it fail on the README without the section
-- [ ] 5.2 Add `crates/pi-remote-core/examples/markdown_cost.rs`
-- [ ] 5.3 Measure the size before (base `jk` in a temporary worktree outside this one) and after, and the first-render time; write the `## Markdown cost` section in `apps/ios/README.md`
-- [ ] 5.4 Run `node --test apps/ios/scripts/markdown-cost.test.mjs`, commit and push
+- [x] 5.1 Write `apps/ios/scripts/markdown-cost.test.mjs` (design section 8) and add it to `test:guards` in `package.json`; see it fail on the README without the section
+- [x] 5.2 Add `crates/pi-remote-core/examples/markdown_cost.rs`
+- [x] 5.3 Measure the size before (base `jk` in a temporary worktree outside this one) and after, and the first-render time; write the `## Markdown cost` section in `apps/ios/README.md`
+- [x] 5.4 Run `node --test apps/ios/scripts/markdown-cost.test.mjs`, commit and push
 
 ## 6. Close
 
