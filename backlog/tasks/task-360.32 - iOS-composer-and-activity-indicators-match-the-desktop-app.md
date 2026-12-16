@@ -1,0 +1,38 @@
+---
+id: TASK-360.32
+title: iOS composer and activity indicators match the desktop app
+status: To Do
+assignee: []
+created_date: '2026-12-16T23:32:40Z'
+labels:
+  - ios
+  - remote
+  - ui
+dependencies:
+  - TASK-360.31
+parent_task_id: TASK-360
+priority: high
+type: enhancement
+ordinal: 546000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+The phone's composer and its activity feedback should look and behave like the desktop app, so the phone feels like the same product and nothing ever looks frozen. See the desktop composer in `apps/desktop/src/features/conversation`; the iOS composer is `apps/ios/Pi/Views/ComposerBar.swift`.
+
+Part of the iOS polish the user asked for on 2026-12-17 ("Please make this goooooooood"). The user split TASK-360.31 into three parts on 2026-12-17: TASK-360.31 builds the shared theme (the desktop's colours, type, spacing and icons mapped to SwiftUI), the layout fixes, the thread list as the desktop sidebar, and the Back fix. This task builds on that theme. The desktop app is the reference, mapped to native SwiftUI, with no web view. Client logic stays in the Rust core (`crates/pi-remote-core`); add view-model fields there only where a screen needs data the core does not expose. The iOS guardrails of TASK-360.20 apply. Verify with UI tests against the demo host, and with simulator screenshots next to the matching desktop screen, shown to the user on the approval cards.
+
+This task and its sibling part run at the same time after TASK-360.31 merges. Both touch the thread screen (`apps/ios/Pi/Views/ThreadScreen.swift`), so keep edits there small and merge `jk` in when the sibling lands. TASK-360.11 (new threads from the phone) waits on both.
+
+Part of TASK-360 (read its "Confirmed decisions" before starting).
+
+Related tasks: TASK-360.31, TASK-360.33, TASK-360.11
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 The composer matches the desktop composer's look and behaviour where it fits the phone: multi-line text, Send, steer or queue while a thread runs, Stop, and disabled or stale states
+- [ ] #2 Activity is always visible: a running thread, a streaming reply, a sending command or answer, loading of older pages, and the connection state
+- [ ] #3 UI tests against the demo host cover both criteria above, and simulator screenshots of the composer and activity states are shown next to the matching desktop screens for the user's approval
+<!-- AC:END -->
