@@ -291,3 +291,25 @@ test("a card that takes a note gets the text, and its files go as the user's mes
     file,
   ]);
 });
+
+test("an idle card reply that starts with ! keeps its files", async () => {
+  const { host, calls } = deliveryHost({ archived: false, status: "idle" });
+  const sentFile = {
+    kind: "file",
+    name: "notes.txt",
+    mimeType: "text/plain",
+    fsPath: "/tmp/notes.txt",
+  };
+  host.conversationState.composerAttachmentsBySession.set("ws:sess", [{ id: "f1", ...sentFile }]);
+  await createConversationOwner(host as never).answerQuestionCard(
+    sessionRef,
+    { requestId: "r", text: "!literal reply", withAttachments: true },
+    sessionRef,
+  );
+  expect(host.conversationState.composerAttachmentsBySession.get("ws:sess")).toBeUndefined();
+  expect(calls.find((call) => call.kind === "send")?.input).toMatchObject({
+    text: "!literal reply",
+    literal: true,
+    attachments: [sentFile],
+  });
+});

@@ -117,6 +117,8 @@ interface ComposerPanelProps {
   readonly questionCard?: ReactNode;
   /** Set while a question card is open: its tick and the key of its pending answer. */
   readonly questionAnswer?: { readonly ticked: boolean; readonly actionKey: string };
+  /** The key of the answer this box last sent to a card; it keeps the box busy after the card is gone. */
+  readonly answerKey?: string;
   readonly extensionDock?: ExtensionDockModel;
   readonly extensionDockExpanded: boolean;
   readonly onToggleExtensionDock: () => void;
@@ -180,6 +182,7 @@ export function ComposerPanel({
   pinnedCards,
   questionCard,
   questionAnswer,
+  answerKey,
   extensionDock,
   extensionDockExpanded,
   onToggleExtensionDock,
@@ -223,6 +226,7 @@ export function ComposerPanel({
     pickKey,
     addKey,
     ...(questionAnswer ? [questionAnswer.actionKey] : []),
+    ...(answerKey ? [answerKey] : []),
   ]);
   const sendStopStatuses = useActionStatuses([sendKey, stopKey]);
   const attachStatuses = useActionStatuses([pickKey, addKey]);
@@ -243,8 +247,11 @@ export function ComposerPanel({
     thinkingKey,
     authKey,
     mentionKey,
+    ...(answerKey && answerKey !== questionAnswer?.actionKey ? [answerKey] : []),
   ]);
-  const cardPending = questionAnswer ? pendingKeys.has(questionAnswer.actionKey) : false;
+  const cardPending =
+    (questionAnswer ? pendingKeys.has(questionAnswer.actionKey) : false) ||
+    (answerKey ? pendingKeys.has(answerKey) : false);
   const sendPending = pendingKeys.has(sendKey);
   const stopPending = pendingKeys.has(stopKey);
   const attachBusy = pendingKeys.has(pickKey) || pendingKeys.has(addKey);
@@ -346,11 +353,9 @@ export function ComposerPanel({
                   <button
                     aria-label={primaryActionIsStop ? "Stop run" : "Send message"}
                     aria-busy={
-                      (primaryActionIsStop
-                        ? stopPending
-                        : questionAnswer
-                          ? cardPending
-                          : sendPending) || undefined
+                      cardPending ||
+                      (primaryActionIsStop ? stopPending : !questionAnswer && sendPending) ||
+                      undefined
                     }
                     title={mcp?.sendBlocked && !primaryActionIsStop ? blockedTooltip : undefined}
                     className="button button--primary button--cta-icon"

@@ -625,6 +625,7 @@ export default function App() {
       : [];
   const { openQuestion, onTick, questionAnswer } = useOpenQuestion(threadCardList);
   const {
+    answerKey,
     composerAttachments,
     windowComposerError,
     submitComposerDraft,
@@ -1286,6 +1287,7 @@ export default function App() {
                 }
                 questionCard={<PendingQuestionCard {...extensionDialogs} />}
                 questionAnswer={questionAnswer}
+                answerKey={answerKey}
                 extensionDock={shownExtensionDock.dock}
                 extensionDockExpanded={isSelectedExtensionDockExpanded}
                 onToggleExtensionDock={handleToggleExtensionDock}

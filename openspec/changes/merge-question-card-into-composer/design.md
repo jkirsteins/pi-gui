@@ -141,7 +141,7 @@ The sidebar quick answer (`untilOutcome`) never sends `withAttachments`, so its 
 In `apps/desktop/src/styles/main.css`:
 
 - `.question-card` loses its border, border radius, background and box shadow, and its padding becomes `0 0 12px`. It gets `border-bottom: 1px solid var(--line)` and `margin-bottom: 10px` as the divider between the card and the rest of the box.
-- `.question-card` max height becomes `max(160px, calc(100vh - 420px))`: the 200px of today plus the text field's 220px max height. The long-dialogs tests are the check.
+- Inside the message box, `.question-card` has the max height `max(160px, calc(100vh - 320px))`, and the message box's text field has the max height 120px (instead of 220px) while a card is open. Together they take the same room as the 200px of today plus a 220px text field. The long-dialogs tests are the check. The card outside the message box (the prompt-refine card) keeps `calc(100vh - 200px)`.
 - `.composer__surface--question` takes the card's old border color, `color-mix(in srgb, var(--status-warning) 45%, var(--line))`. The focus style still wins while the box has focus.
 - Remove `.question-card__answer`, `.question-card .question-card__answer-input` and `.question-card__hint`.
 
@@ -172,7 +172,7 @@ The scenario checks prove:
 
 - The structure: one bordered box (`composer-surface`) holds the card, the only text field and the send button; the card has no text field, no Send button and no top, left or right border.
 - The send button's state with a card open: Stop or Send by tick, text and attachment in a running thread, disabled with nothing in an idle thread.
-- Routing from the message box: option with text and text alone, in a running thread (an `ask_user` card and a confirmation with tabs) and in an idle thread (a select opened after the run), each reaching the model in the expected request, and the box empty after.
+- Routing from the message box: option with text and text alone, in a running thread (an `ask_user` card and a confirmation with tabs) and in an idle thread (a select opened after the run), each reaching the model in the expected request, in an idle thread only after the answer or the close, and the box empty after.
 - Attachments and annotations with the answer: option, text and a file in a running thread; option and a file in an idle thread; a file alone as a reply; option and an annotation, and an annotation alone as a reply, in an idle thread. Each reaches the model, and the box has no attachment or annotation after.
 - The note route in main: the note gets the text and the files go as a user message, in the right order for a running and an idle thread, and the box's attachments are removed only after delivery.
 - The keyboard path: Tab through the options and Dismiss to the message box, Space to tick, Enter to send.
@@ -203,3 +203,22 @@ Keep one change. It is one UI change: the card cannot move into the message box 
 - [A long card plus a tall draft can push the box off screen] -> The card's max height leaves room for the text field's max height (decision 8), and the adapted long-dialogs tests check it in a 600px tall window.
 - [The tick now lives in App] -> One slot keyed by owner and request id, so a new card always starts unticked and a stale tick never applies to another card.
 - [Attachments come from the sender window's selected thread, which main reads at handling time] -> This is how a normal send works today (assumption 9). A thread switch between the click and main's handling is the same race the composer already has.
+
+## Review fix round 1
+
+The fix plans are in `tasks.md`, section "Review fix round 1". All seven findings are accepted.
+
+| Finding | Verdict | Reason |
+| --- | --- | --- |
+| 1. A card closed elsewhere eats the reply | Accepted, rule 1 | Main returns a normal state when the card is gone (`app-store-composer.ts`, `answerQuestionCard`, first `if`), and the renderer reads "card gone" as "answered", so it clears a draft that was never sent. Reproduced in Electron. |
+| 2. An answer clears another thread's draft | Accepted, rule 1 | The completion compares only the text (`use-session-composer.tsx`, card branch). Reproduced in Electron. The same fix also clears the sent text from the answered thread when the user left it while the answer was pending. |
+| 3. An idle `!` reply loses its files | Accepted, rule 1 | `sendMessageToSession` treats literal text that starts with `!` as a shell command and drops its attachments; the new removal then deletes them from the box. The driver already ignores shell parsing for literal input. Reproduced by the unit test. |
+| 4. A reply can be sent twice | Accepted, rule 1 | In an idle thread main closes the card before it delivers the text. Once the close is drawn, the button loses its pending state and sends the same draft again. Reproduced in Electron. |
+| 5. Enter stops the run while an annotation-only answer is pending | Accepted, rule 1 | The stop check comes before the pending check in the card branch, and the taken annotations leave the box empty. Reproduced in Electron. |
+| 6. Enter does not answer a card opened by a waiting slash command | Accepted, rule 1 | The Enter guard in `handleComposerKeyDown` still checks the normal send key, which the waiting command keeps pending; the button ignores it. Reproduced in Electron. |
+| 7. The idle checks miss the answer-first order | Accepted, rule 3 | The requirements say the text is sent after the answer or the close, and the review bar covers idle routing. The reviewer moved delivery first in the bundle and the five checks still passed. |
+
+Contract change: the five idle scenarios ("Option and text in an idle thread", "Text alone in an idle thread", "Option and a file in an idle thread", "Option and an annotation in an idle thread", "An annotation alone is a reply") each get one more line: the extension logged its answer (or the close) before the model request with the user's message was made. Their names and `Verified by` commands do not change. No scenario is added or removed. Findings 1 to 6 get regression tests only.
+
+Decision 8 now describes the card and text field heights as built. The reviewer found the built values fit the approved layout checks.
+

@@ -930,6 +930,9 @@ async function answerQuestionCard(
   const text = answer.text?.trim() || undefined;
   const dialog = store.pendingDialog(sessionRef, requestId);
   if (!dialog || (dialog.kind !== "select" && dialog.kind !== "confirm")) {
+    if (text !== undefined || answer.withAttachments === true) {
+      throw new Error(CARD_CLOSED_ERROR);
+    }
     return store.refreshState({ clearLastError: true });
   }
   if (option !== undefined) {
@@ -1139,6 +1142,8 @@ async function cancelCurrentRun(
 
 /* ── Internal helpers ───────────────────────────────────── */
 
+const CARD_CLOSED_ERROR =
+  "This question was closed before your answer reached it. Your message was not sent.";
 const ARCHIVED_THREAD_ERROR = "The target thread is archived.";
 
 const SLASH_COMMAND_BEFORE_READY_ERROR = "pi is not ready yet. Send the command again once it is.";
@@ -1288,7 +1293,7 @@ async function sendMessageToSession(
   const rollbackOptimisticMessageOnError = options.rollbackOptimisticMessageOnError ?? true;
   // A shell command is no chat message: the timeline shows its card instead, and the
   // attachments stay in the composer for the next message.
-  const shell = parseShellCommand(text) !== undefined;
+  const shell = options.literal !== true && parseShellCommand(text) !== undefined;
   if (!store.conversationState.loadedTranscriptKeys.has(key)) {
     await store.ensureSessionReady(sessionRef);
   }

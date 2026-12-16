@@ -53,6 +53,7 @@ Sending a card from the message box SHALL deliver its attachments and annotation
 - **WHEN** the user sends "start idle ask", the scripted model ends its turn, and then a project extension opens the choice "Which database?" with the options "Postgres" and "SQLite" without waiting, and logs what it returned
 - **AND** the user drops the file "notes.txt" on the message box, ticks "SQLite" and clicks the send button with no text typed
 - **THEN** the card closes and the message box shows no attachment, the extension's log holds exactly "SQLite", and the next model request ends with a user message whose text contains "notes.txt"
+- **AND** the extension logged its answer before the model request that holds "notes.txt" was made
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "in an idle thread a ticked option and a file are sent after the answer"`
 
 #### Scenario: A file alone is a reply
@@ -68,6 +69,7 @@ Sending a card from the message box SHALL deliver its attachments and annotation
 - **AND** the user selects "the database" in that reply, adds it to the chat with the comment "only the small one", ticks "Postgres" and clicks the send button with no text typed
 - **THEN** the card closes, the element `annotation-chip` is gone, and the extension's log holds exactly "Postgres"
 - **AND** the next model request ends with a user message whose text starts with "<annotation>" and contains "the database" and "only the small one"
+- **AND** the extension logged its answer before the model request that holds "only the small one" was made
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "in an idle thread a ticked option and an annotation are sent after the answer"`
 
 #### Scenario: An annotation alone is a reply
@@ -76,6 +78,7 @@ Sending a card from the message box SHALL deliver its attachments and annotation
 - **AND** with no option ticked and no text typed, the user selects "the database" in that reply and adds it to the chat with the comment "ask me later"
 - **THEN** before the annotation is added the send button is labelled "Send message" and is disabled, and after it is added the button is labelled "Send message" and is enabled
 - **AND** after the user clicks it the card closes, the element `annotation-chip` is gone, the extension's log holds exactly one entry with no choice, and the next model request ends with a user message whose text starts with "<annotation>" and contains "the database" and "ask me later"
+- **AND** the extension logged that the card closed before the model request that holds "ask me later" was made
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "in an idle thread an annotation alone closes the card unanswered and is sent as a reply"`
 
 #### Scenario: A card that takes a note gets the text, and the files go as a user message
@@ -216,6 +219,7 @@ Sending from the message box with a ticked option SHALL answer the card with it.
 - **AND** the user ticks "SQLite", types "use the small one" in the message box and clicks the send button
 - **THEN** before the tick the send button is labelled "Send message" and is disabled
 - **AND** after the send the card closes and the message box is empty, the extension's log holds exactly "SQLite", and the next model request ends with the user message "use the small one"
+- **AND** the extension logged its answer before the model request that holds "use the small one" was made
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "in an idle thread send delivers the ticked option and then the typed text"`
 
 ### Requirement: Send with text alone is a reply
@@ -235,6 +239,7 @@ Sending from the message box with text and no option ticked SHALL close the card
 - **WHEN** the user sends "start idle ask", the scripted model ends its turn, and then a project extension opens the choice "Which database?" with the options "Postgres" and "SQLite" without waiting, and logs what it returned
 - **AND** the user types "neither, ask me later" in the message box with no option ticked and presses Enter
 - **THEN** the card closes and the message box is empty, the extension's log holds exactly one entry with no choice, and the next model request ends with the user message "neither, ask me later"
+- **AND** the extension logged that the card closed before the model request that holds "neither, ask me later" was made
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "in an idle thread text alone closes the card unanswered and is sent as a new message"`
 
 ## REMOVED Requirements

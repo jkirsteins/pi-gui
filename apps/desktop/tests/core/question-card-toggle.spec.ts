@@ -1,13 +1,20 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { desktopIpc } from "../../contracts/ipc";
 import {
   createNamedThread,
+  getDesktopState,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  readMainIpcCalls,
+  releaseMainIpc,
   seedAgentDir,
   selectSession,
+  slowMainIpc,
+  waitForMainIpcCalls,
+  waitForMainIpcReplies,
   waitForWorkspaceByPath,
   writeProjectExtension,
 } from "../helpers/electron-app";
@@ -16,12 +23,20 @@ import { dropFilesOnComposer } from "../helpers/native-input";
 import { answerCard } from "../helpers/question-cards";
 
 const extensionSource = (logDir: string) => String.raw`
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 
 const LOG = ${JSON.stringify(logDir)};
 
 let idleAsk = false;
+
+function logIdle(choice) {
+  let requestsBefore = 0;
+  try {
+    requestsBefore = readFileSync(LOG + "/requests.jsonl", "utf8").split("\n").filter(Boolean).length;
+  } catch {}
+  appendFileSync(LOG + "/idle.jsonl", JSON.stringify({ choice: choice ?? null, requestsBefore }) + "\n");
+}
 
 const textOf = (message) =>
   typeof message.content === "string"
@@ -91,9 +106,13 @@ export default function toggle(pi) {
   pi.on("agent_settled", (_event, ctx) => {
     if (!idleAsk) return;
     idleAsk = false;
-    void ctx.ui.select("Which database?", ["Postgres", "SQLite"]).then((choice) => {
-      appendFileSync(LOG + "/idle.jsonl", JSON.stringify({ choice: choice ?? null }) + "\n");
-    });
+    void ctx.ui.select("Which database?", ["Postgres", "SQLite"]).then(logIdle);
+  });
+  pi.registerCommand("wait-ask", {
+    description: "Ask a question and wait for it",
+    handler: async (_args, ctx) => {
+      logIdle(await ctx.ui.select("Waiting command question", ["One", "Two"]));
+    },
   });
   pi.registerTool({
     name: "ask_user",
@@ -179,7 +198,7 @@ async function setup() {
     logDir,
     requests: () => read<RequestMessage[]>("requests.jsonl"),
     approvals: () => read<{ approved: boolean }>("approvals.jsonl"),
-    idle: () => read<{ choice: string | null }>("idle.jsonl"),
+    idle: () => read<{ choice: string | null; requestsBefore: number }>("idle.jsonl"),
     workspacePath,
   };
 }
@@ -393,6 +412,20 @@ async function annotate(window: Page, phrase: string, comment: string): Promise<
   await expect(window.getByTestId("annotation-chip")).toBeVisible();
 }
 
+async function expectAnsweredBefore(
+  idle: () => Promise<{ choice: string | null; requestsBefore: number }[]>,
+  requests: () => Promise<RequestMessage[][]>,
+  includes: string,
+): Promise<void> {
+  const first = (await idle())[0];
+  const all = await requests();
+  const index = all.findIndex((request) => {
+    const last = request.at(-1);
+    return last?.role === "user" && last.text.includes(includes);
+  });
+  expect(index).toBeGreaterThanOrEqual(first!.requestsBefore);
+}
+
 const lastRequest = async (requests: () => Promise<RequestMessage[][]>) =>
   (await requests()).at(-1) ?? [];
 
@@ -492,10 +525,11 @@ test("in an idle thread send delivers the ticked option and then the typed text"
     await sendButton(window).click();
     await expect(card(window)).toHaveCount(0);
     await expect(window.getByTestId("composer")).toHaveValue("");
-    await expect.poll(idle).toEqual([{ choice: "SQLite" }]);
+    await expect.poll(async () => (await idle()).map((entry) => entry.choice)).toEqual(["SQLite"]);
     await expect
       .poll(async () => (await lastRequest(requests)).at(-1))
       .toEqual({ role: "user", text: "use the small one" });
+    await expectAnsweredBefore(idle, requests, "use the small one");
   } finally {
     await harness.close();
   }
@@ -511,10 +545,11 @@ test("in an idle thread text alone closes the card unanswered and is sent as a n
     await composer.press("Enter");
     await expect(card(window)).toHaveCount(0);
     await expect(composer).toHaveValue("");
-    await expect.poll(idle).toEqual([{ choice: null }]);
+    await expect.poll(async () => (await idle()).map((entry) => entry.choice)).toEqual([null]);
     await expect
       .poll(async () => (await lastRequest(requests)).at(-1))
       .toEqual({ role: "user", text: "neither, ask me later" });
+    await expectAnsweredBefore(idle, requests, "neither, ask me later");
   } finally {
     await harness.close();
   }
@@ -553,13 +588,14 @@ test("in an idle thread a ticked option and a file are sent after the answer", a
     await answerCard(window, "SQLite");
     await expect(card(window)).toHaveCount(0);
     await expect(window.locator(".composer-attachment")).toHaveCount(0);
-    await expect.poll(idle).toEqual([{ choice: "SQLite" }]);
+    await expect.poll(async () => (await idle()).map((entry) => entry.choice)).toEqual(["SQLite"]);
     await expect
       .poll(async () => {
         const last = await lastRequest(requests);
         return last.at(-1)?.role === "user" && last.at(-1)?.text.includes("notes.txt");
       })
       .toBe(true);
+    await expectAnsweredBefore(idle, requests, "notes.txt");
   } finally {
     await harness.close();
   }
@@ -599,10 +635,13 @@ test("in an idle thread a ticked option and an annotation are sent after the ans
     await answerCard(window, "Postgres");
     await expect(card(window)).toHaveCount(0);
     await expect(window.getByTestId("annotation-chip")).toHaveCount(0);
-    await expect.poll(idle).toEqual([{ choice: "Postgres" }]);
+    await expect
+      .poll(async () => (await idle()).map((entry) => entry.choice))
+      .toEqual(["Postgres"]);
     await expect
       .poll(async () => (await lastRequest(requests)).at(-1)?.text ?? "")
       .toContain("only the small one");
+    await expectAnsweredBefore(idle, requests, "only the small one");
     const text = (await lastRequest(requests)).at(-1)?.text ?? "";
     expect(text.startsWith("<annotation>")).toBe(true);
     expect(text).toContain("the database");
@@ -623,13 +662,160 @@ test("in an idle thread an annotation alone closes the card unanswered and is se
     await sendButton(window).click();
     await expect(card(window)).toHaveCount(0);
     await expect(window.getByTestId("annotation-chip")).toHaveCount(0);
-    await expect.poll(idle).toEqual([{ choice: null }]);
+    await expect.poll(async () => (await idle()).map((entry) => entry.choice)).toEqual([null]);
     await expect
       .poll(async () => (await lastRequest(requests)).at(-1)?.text ?? "")
       .toContain("ask me later");
+    await expectAnsweredBefore(idle, requests, "ask me later");
     const text = (await lastRequest(requests)).at(-1)?.text ?? "";
     expect(text.startsWith("<annotation>")).toBe(true);
     expect(text).toContain("the database");
+  } finally {
+    await harness.close();
+  }
+});
+
+const heldReplies = (harness: Awaited<ReturnType<typeof setup>>["harness"], channel: string) =>
+  harness.electronApp.evaluate((_electron, name) => {
+    const store = globalThis as typeof globalThis & {
+      __PI_TEST_IPC_INVOKE_CONTROL__?: Record<string, { heldResolvers: unknown[] }>;
+    };
+    return store.__PI_TEST_IPC_INVOKE_CONTROL__?.[name]?.heldResolvers.length ?? 0;
+  }, channel);
+
+test("a reply to a question closed meanwhile stays in the message box", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, requests } = await setup();
+  try {
+    await startIdleAsk(window, "Idle stale send");
+    const composer = window.getByTestId("composer");
+    const state = await getDesktopState(window);
+    const workspaceId = state.selectedWorkspaceId!;
+    const sessionId = state.selectedSessionId!;
+    const requestId =
+      state.sessionExtensionUiBySession[`${workspaceId}:${sessionId}`]!.pendingDialogs[0]!
+        .requestId;
+    await slowMainIpc(harness, { channels: [desktopIpc.answerQuestionCard], hold: true });
+    await composer.fill("never delivered");
+    await sendButton(window).click();
+    await waitForMainIpcCalls(harness, desktopIpc.answerQuestionCard, 1);
+    await window.evaluate(
+      ({ workspaceId, sessionId, requestId }) =>
+        window.piApp!.respondToHostUiRequest(workspaceId, sessionId, {
+          requestId,
+          cancelled: true,
+        }),
+      { workspaceId, sessionId, requestId },
+    );
+    await expect(card(window)).toHaveCount(0);
+    await releaseMainIpc(harness, desktopIpc.answerQuestionCard);
+    await waitForMainIpcReplies(harness, desktopIpc.answerQuestionCard, 1);
+    await expect(composer).toHaveValue("never delivered");
+    expect((await requests()).at(-1)?.at(-1)?.text).toBe("start idle ask");
+    await expect(window.getByTestId("composer-action-errors")).toContainText(
+      "closed before your answer reached it",
+    );
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a reply cannot be sent twice while its answer is pending", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, requests } = await setup();
+  try {
+    await startIdleAsk(window, "Double reply");
+    await slowMainIpc(harness, { channels: [desktopIpc.answerQuestionCard], holdReply: true });
+    const composer = window.getByTestId("composer");
+    await composer.fill("only one copy");
+    await sendButton(window).click();
+    await expect(card(window)).toHaveCount(0);
+    await expect.poll(() => heldReplies(harness, desktopIpc.answerQuestionCard)).toBe(1);
+    await expect(sendButton(window)).toBeDisabled();
+    await composer.press("Enter");
+    await releaseMainIpc(harness, desktopIpc.answerQuestionCard);
+    await expect(composer).toHaveValue("");
+    await expect
+      .poll(async () => (await requests()).filter((r) => r.at(-1)?.text === "only one copy").length)
+      .toBe(1);
+    await window.waitForTimeout(500);
+    expect((await requests()).filter((r) => r.at(-1)?.text === "only one copy").length).toBe(1);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("Enter does not stop a running thread while an annotation-only answer is pending", async () => {
+  test.setTimeout(180_000);
+  const { harness, window } = await setup();
+  try {
+    await startIdleAsk(window, "Running annotation send");
+    await card(window).getByTestId("extension-dialog-cancel").click();
+    await expect(card(window)).toHaveCount(0);
+    await sendComposer(window, "start ask two");
+    await expect(card(window)).toContainText("Which database?");
+    await annotate(window, "the database", "annotation-only reply");
+    await slowMainIpc(harness, { channels: [desktopIpc.answerQuestionCard], hold: true });
+    await sendButton(window).click();
+    await waitForMainIpcCalls(harness, desktopIpc.answerQuestionCard, 1);
+    await expect(window.getByTestId("annotation-chip")).toHaveCount(0);
+    await expect(sendButton(window)).toBeDisabled();
+    await slowMainIpc(harness, { channels: [desktopIpc.cancelCurrentRun], hold: true });
+    await window.getByTestId("composer").press("Enter");
+    await getDesktopState(window);
+    const stops = await readMainIpcCalls(harness, desktopIpc.cancelCurrentRun);
+    await releaseMainIpc(harness, desktopIpc.cancelCurrentRun);
+    await releaseMainIpc(harness, desktopIpc.answerQuestionCard);
+    expect(stops).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an answer clears only the draft of the thread it was sent from", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, idle } = await setup();
+  try {
+    await createNamedThread(window, "Other with draft");
+    const composer = window.getByTestId("composer");
+    await composer.fill("same draft");
+    await startIdleAsk(window, "Answer pending");
+    await slowMainIpc(harness, { channels: [desktopIpc.answerQuestionCard], holdReply: true });
+    await composer.fill("same draft");
+    await sendButton(window).click();
+    await expect.poll(async () => (await idle()).map((entry) => entry.choice)).toEqual([null]);
+    await expect(card(window)).toHaveCount(0);
+    await selectSession(window, "Other with draft");
+    await expect(composer).toHaveValue("same draft");
+    await expect.poll(() => heldReplies(harness, desktopIpc.answerQuestionCard)).toBe(1);
+    await releaseMainIpc(harness, desktopIpc.answerQuestionCard);
+    await waitForMainIpcReplies(harness, desktopIpc.answerQuestionCard, 1);
+    await expect(composer).toHaveValue("same draft");
+    await selectSession(window, "Answer pending");
+    await expect(composer).toHaveValue("");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("Enter answers a card opened by a slash command that waits for it", async () => {
+  test.setTimeout(180_000);
+  const { harness, window, idle } = await setup();
+  try {
+    await createNamedThread(window, "Waiting slash command");
+    const composer = window.getByTestId("composer");
+    await sendComposer(window, "setup model");
+    await expect(sendButton(window)).toHaveAttribute("aria-label", "Send message");
+    await composer.fill("/wait-ask");
+    await sendButton(window).click();
+    await expect(card(window)).toContainText("Waiting command question");
+    await row(window, "Two").click();
+    await composer.fill("note for the question");
+    await expect(sendButton(window)).toBeEnabled();
+    await composer.press("Enter");
+    await expect(card(window)).toHaveCount(0);
+    await expect(composer).toHaveValue("");
+    await expect.poll(async () => (await idle()).map((entry) => entry.choice)).toEqual(["Two"]);
   } finally {
     await harness.close();
   }
