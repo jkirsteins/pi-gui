@@ -23,7 +23,7 @@ The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 r
 4. Relay to desktop: `{"type":"phone-joined"}` each time a phone socket joins, also when it replaces the same phone's old socket. `{"type":"phone-left"}` when the phone leaves and no new socket replaced it.
 5. On `ready` with `phone: true`, on each `phone-joined` and on each `phone-left`, the desktop drops its Noise session with the phone. The phone's next frame starts a new handshake.
 6. Desktop to relay, after `ready`: `{"type":"admit","phone":"<phone id>","ms":<n>}`. For `n` milliseconds, at most 300000 (`ADMIT_MAX_MS`), a phone with that id that connects replaces the connected phone, which is closed with 4403. An admit replaces the earlier one, and `ms` 0 or less ends it. The relay keeps it only in the desktop socket's attachment, never in storage. Text from a phone is never an admit.
-7. Desktop to relay: `{"type":"drop","phone":"<phone id>"}`. When the connected phone has that id, it is closed with 4410 and the desktop gets `phone-left`. The relay deletes the stored key of that phone id, whether or not it is connected, so the phone cannot prove itself again until the desktop admits it and it attests again. A drop for an id with no socket and no stored key does nothing.
+7. Desktop to relay: `{"type":"drop","phone":"<phone id>"}`. When the connected phone has that id, it is closed with 4410 and the desktop gets `phone-left`. The relay deletes the stored key of that phone id, whether or not it is connected, and ends the desktop's admit for that id, so the phone cannot prove itself again until a new admit and a new attestation. A drop for an id with no socket and no stored key does nothing.
 8. A desktop frame while no phone is connected is dropped. A new authenticated desktop replaces the old one, which is closed with 4409. A room has at most one desktop waiting for auth: a newer connection closes an older unauthenticated one with 4401.
 
 **Phone connection.**
@@ -43,7 +43,8 @@ The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 r
    | Check                                                                                                                     | Close                      |
    | ------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
    | Not a text JSON object with `type` `attest` or `assert` and a valid `key` (binary frame, other text)                      | 4441 `proof missing`       |
-   | Has a `dev` field and the relay is not in development mode                                                                | 4445 `bypass refused`      |
+   | Has a `dev` field (any value) and the relay is not in development mode                                                    | 4445 `bypass refused`      |
+   | Has a `dev` field whose value is not `true` (development mode)                                                            | 4441 `proof missing`       |
    | `attest`: the desktop does not admit this phone id now                                                                    | 4446 `not admitted`        |
    | `attest` (not dev): the attestation fails a check in [App Attest](#app-attest)                                            | 4442 `attestation invalid` |
    | `assert`: no stored row for this phone id, a different `key`, or a dev proof for a row with a public key (or the reverse) | 4447 `not paired`          |

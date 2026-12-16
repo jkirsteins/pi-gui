@@ -270,6 +270,8 @@ test("drop closes only the matching phone and deletes its key", async () => {
     assert.deepEqual(await desktop.nextJson(1000), { type: "phone-left" });
     const again = await connectPhone(url, key.room, id, devAssert(id));
     assert.deepEqual(await again.closedWithin(1000), { code: 4447, reason: "not paired" });
+    const attested = await connectPhone(url, key.room, id, devAttest(id));
+    assert.deepEqual(await attested.closedWithin(1000), { code: 4446, reason: "not admitted" });
     await sleep(500);
     assert.deepEqual(desktop.received, []);
   });
@@ -677,10 +679,10 @@ test("missing, invalid, replayed and unpaired proofs are refused with their own 
 test("a room forwards nothing until a phone has proven itself", async () => {
   await withRelay(async ({ url }) => {
     const key = relayKey();
-    const desktop = await connectDesktop(url, key);
-    assert.deepEqual(await desktop.nextJson(), ready(false));
     const phone = await connectPhone(url, key.room, phoneId());
     assert.equal((await phone.nextJson(1000)).type, "challenge");
+    const desktop = await connectDesktop(url, key);
+    assert.deepEqual(await desktop.nextJson(), ready(false));
     desktop.send(bytes(4));
     await sleep(500);
     phone.send(bytes(4));
@@ -703,6 +705,11 @@ test("only a development relay accepts the development proof and a test root", a
     const bypass = { code: 4445, reason: "bypass refused" };
     const dev = await connectPhone(production.url, key.room, idX, devAttest(idX));
     assert.deepEqual(await dev.closedWithin(2000), bypass);
+    for (const value of [false, null]) {
+      const text = JSON.stringify({ type: "attest", key: idX, dev: value });
+      const odd = await connectPhone(production.url, key.room, idX, { text });
+      assert.deepEqual(await odd.closedWithin(2000), bypass);
+    }
     const test = await connectPhone(production.url, key.room, idX, {
       attest: await authority.device(),
     });

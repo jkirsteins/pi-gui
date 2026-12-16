@@ -43,6 +43,7 @@ interface Proof {
   type: "attest" | "assert";
   key: string;
   dev: boolean;
+  devValue: unknown;
   attestation?: unknown;
   assertion?: unknown;
 }
@@ -247,11 +248,11 @@ export class Room extends DurableObject<Env> {
       if (typeof o !== "object" || o === null) return null;
       if (o.type !== "attest" && o.type !== "assert") return null;
       if (typeof o.key !== "string" || !/^[A-Za-z0-9_-]{22,43}$/.test(o.key)) return null;
-      if ("dev" in o && o.dev !== true) return null;
       return {
         type: o.type,
         key: o.key,
         dev: "dev" in o,
+        devValue: o.dev,
         attestation: o.attestation,
         assertion: o.assertion,
       };
@@ -274,6 +275,10 @@ export class Room extends DurableObject<Env> {
     }
     if (proof.dev && !this.development) {
       await this.closeClient(ws, CLOSE.bypassRefused);
+      return;
+    }
+    if (proof.dev && proof.devValue !== true) {
+      await this.closeClient(ws, CLOSE.proofMissing);
       return;
     }
     this.ensureTable();
@@ -421,6 +426,11 @@ export class Room extends DurableObject<Env> {
       const until = admitExpiry(Date.now(), ms);
       ws.serializeAttachment({ ...client, admit: until > 0 ? id : "", admitUntil: until });
     } else if (control.type === "drop") {
+      if (client.admit === id) {
+        client.admit = "";
+        client.admitUntil = 0;
+        ws.serializeAttachment(client);
+      }
       if (this.hasTable()) {
         const row = this.row();
         if (row && row.phone === id) this.buckets.delete(row.key);
