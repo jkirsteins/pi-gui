@@ -37,9 +37,15 @@ function setup(opts: Opts = {}) {
   const efforts: unknown[] = [];
   const saved: { customType?: string; data?: unknown }[] = [];
   const messages: { customType?: string; content?: unknown; display?: boolean }[] = [];
-  const entries: unknown[] = [{ type: "message", message: { role: "user", content: "Fix the sidebar" } }];
+  const entries: unknown[] = [
+    { type: "message", message: { role: "user", content: "Fix the sidebar" } },
+  ];
   if (opts.savedLead)
-    entries.push({ type: "custom", customType: "lifecycle-role", data: { kind: "role", role: "lead", task: "x", effort: "medium" } });
+    entries.push({
+      type: "custom",
+      customType: "lifecycle-role",
+      data: { kind: "role", role: "lead", task: "x", effort: "medium" },
+    });
   const state = { level: opts.level ?? "high" };
   const fakePi = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => Promise<unknown>) =>
@@ -58,7 +64,8 @@ function setup(opts: Opts = {}) {
       efforts.push(level);
       state.level = level;
     },
-    sendMessage: (m: { customType?: string; content?: unknown; display?: boolean }) => messages.push(m),
+    sendMessage: (m: { customType?: string; content?: unknown; display?: boolean }) =>
+      messages.push(m),
     appendEntry: (customType: string, data: unknown) => saved.push({ customType, data }),
     registerTool: () => {},
     registerMcpServer: () => {},
@@ -95,10 +102,22 @@ function setup(opts: Opts = {}) {
       ctx,
     );
   };
-  const role = () => saved.filter((s) => s.customType === "lifecycle-role").at(-1)?.data as
-    | { kind?: string; role?: string }
-    | undefined;
-  return { handlers, ctx, state, flagTypes, models, efforts, saved, messages, input, threadMessage, role };
+  const role = () =>
+    saved.filter((s) => s.customType === "lifecycle-role").at(-1)?.data as
+      { kind?: string; role?: string } | undefined;
+  return {
+    handlers,
+    ctx,
+    state,
+    flagTypes,
+    models,
+    efforts,
+    saved,
+    messages,
+    input,
+    threadMessage,
+    role,
+  };
 }
 
 test("a lead started with untouched pickers runs on the table's lead model and effort", async () => {
