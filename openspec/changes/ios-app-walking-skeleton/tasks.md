@@ -80,3 +80,16 @@ Read design.md, section "Review fix round 1", first. For each task, write or cha
     - `node scripts/check-rust.mjs` passes.
 
 Refuted findings: none.
+
+## Review fix round 2
+
+Read design.md, section "Review fix round 2", first.
+
+- [x] R2.1 (rule 1) Only the watchdog's own SIGTERM counts as stuck.
+  - Add the modes `abort-after-term` and `abort` to the fake `xcodebuild` in `apps/ios/scripts/ios.test.mjs`, with one case each that expects a non-zero exit, per design.md R2-1.
+  - See `abort-after-term` fail against the current `ios.mjs`.
+  - Change `run()` in `apps/ios/scripts/ios.mjs` per design.md R2-1.
+  - Verify: `node --test apps/ios/scripts/ios.test.mjs` passes all six cases.
+  - Commit this round's design and tasks edits with the fix.
+
+Refuted findings: none.

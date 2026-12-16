@@ -295,3 +295,28 @@ The test `DemoTests.testComposerSendsSteersQueuesAndStops` follows the reworded 
 - With the two button events swapped, "Use X" does not show within 3 s, and "Then Y" shows at once. Each of these fails the test.
 
 Contract change: the scenario "The composer drives the demo thread" in `specs/ios-app/spec.md` is reworded, and its `Verified by` line is the same. No scenario is added or removed. Findings R1 to R3 get regression tests and no scenario change.
+
+## Review fix round 2
+
+Review of PR #159 at head de74bf05 raised 1 BLOCKING finding. I accepted it.
+
+### R2-1. Only the watchdog's own SIGTERM counts as stuck (accepted, rule 1)
+
+Checked: in `apps/ios/scripts/ios.mjs`, `run()`'s `close` handler resolves `stuck: stopped && code === null`. It ignores which signal ended the child. An xcodebuild that crashes with SIGABRT after the watchdog fired is therefore stuck. `test()` then takes the earlier passing summary and exits 0.
+
+A spike confirmed the reviewer's fixture shape. A `sh` script printed the summary and ran `trap 'trap - ABRT; kill -ABRT $$' TERM` in a sleep loop. When Node sent SIGTERM, its `close` event gave `(null, "SIGABRT")`.
+
+Fix in `run()`:
+- Keep the signal the watchdog sends in one constant, `const stopSignal = "SIGTERM"`.
+- Use it in `child.kill(stopSignal)`.
+- The `close` handler takes `(code, signal)` and resolves `stuck: stopped && signal === stopSignal`. The `code` stays `code ?? 1`.
+
+So a run is stuck only when the watchdog fired and the child ended by exactly that signal. Any other signal, or a signal before the timer fires, is not stuck. Such a run has `code === null`, so it resolves code 1 and fails. Update the comment above `run()` to say this.
+
+Test: add two cases to `apps/ios/scripts/ios.test.mjs`, with two new `FAKE_XCODEBUILD` modes in the fake `xcodebuild` (each prints the passing summary and `Executed 1 test, with 0 failures` first, like the other modes):
+- `abort-after-term`: `trap 'trap - ABRT; kill -ABRT $$' TERM`, then `while :; do sleep 0.1; done`. `ios.mjs` must exit non-zero. Before the fix it exits 0.
+- `abort`: `kill -ABRT $$` right after the summary, before the 500 ms watchdog. `ios.mjs` must exit non-zero. This already passes before the fix; it pins the rule for a signal that comes before the timer.
+
+The existing case `hang` (`exec sleep 600`, killed by SIGTERM) must still exit 0.
+
+Contract change: none. No scenario text or `Verified by` line changes.

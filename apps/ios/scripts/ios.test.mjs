@@ -32,6 +32,10 @@ echo "Executed 1 test, with 0 failures"
 case "$FAKE_XCODEBUILD" in
   pass) exit 0 ;;
   hang) exec sleep 600 ;;
+  abort) kill -ABRT $$ ;;
+  abort-after-term)
+    trap 'trap - ABRT; kill -ABRT $$' TERM
+    while :; do sleep 0.1; done ;;
   fail-after-term)
     trap 'echo "** TEST EXECUTE FAILED **"; exit 65' TERM
     while :; do sleep 0.1; done ;;
@@ -83,5 +87,15 @@ test("a hung xcodebuild after a passing summary is stopped and passes", () => {
 
 test("an xcodebuild that fails after the stop signal keeps its failing code", () => {
   const result = runIos("fail-after-term");
+  assert.notEqual(result.status, 0, result.stdout + result.stderr);
+});
+
+test("an xcodebuild that aborts after the stop signal is not stuck and fails", () => {
+  const result = runIos("abort-after-term");
+  assert.notEqual(result.status, 0, result.stdout + result.stderr);
+});
+
+test("an xcodebuild that aborts before the watchdog fires fails", () => {
+  const result = runIos("abort");
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
 });

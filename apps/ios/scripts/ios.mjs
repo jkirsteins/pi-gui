@@ -20,6 +20,7 @@ function fail(message) {
   process.exit(1);
 }
 
+const stopSignal = "SIGTERM";
 const children = new Set();
 
 function killChildren() {
@@ -29,7 +30,8 @@ function killChildren() {
 // Runs a command, streams its output and resolves with { code, output, stuck }.
 // With `finish`, the command is killed `finish.ms` after its output first matches `finish.pattern`
 // without having exited (xcodebuild sometimes hangs after the test summary). `stuck` is true only when
-// the stop signal ended the child; a child that exits with its own code after the signal keeps that code.
+// the watchdog fired and the child ended by exactly the signal the watchdog sent. A child that exits with
+// its own code, or ends by another signal (a crash), keeps a failing result.
 function run(command, args, { cwd = repoRoot, extraEnv = {}, quiet = false, finish = null } = {}) {
   return new Promise((resolve) => {
     const child = spawn(command, args, { cwd, env: { ...env, ...extraEnv } });
@@ -43,7 +45,7 @@ function run(command, args, { cwd = repoRoot, extraEnv = {}, quiet = false, fini
       if (finish && !timer && finish.pattern.test(output)) {
         timer = setTimeout(() => {
           stopped = true;
-          child.kill("SIGTERM");
+          child.kill(stopSignal);
         }, finish.ms);
       }
     };
@@ -54,10 +56,10 @@ function run(command, args, { cwd = repoRoot, extraEnv = {}, quiet = false, fini
       output += String(error);
       resolve({ code: 127, output, stuck: false });
     });
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
       children.delete(child);
       clearTimeout(timer);
-      resolve({ code: code ?? 1, output, stuck: stopped && code === null });
+      resolve({ code: code ?? 1, output, stuck: stopped && signal === stopSignal });
     });
   });
 }
