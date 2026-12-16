@@ -5,7 +5,9 @@
     reason = "the effect macro generates public items without docs"
 )]
 
-use crate::effects::{RandomOperation, SocketOperation, StoreOperation, TimerOperation};
+use crate::effects::{
+    AttestOperation, RandomOperation, SocketOperation, StoreOperation, TimerOperation,
+};
 use crux_core::{macros::effect, render::RenderOperation};
 
 #[effect(facet_typegen)]
@@ -22,4 +24,6 @@ pub enum Effect {
     Random(RandomOperation),
     /// Start a timer.
     Timer(TimerOperation),
+    /// Attest a key or assert with it.
+    Attest(AttestOperation),
 }

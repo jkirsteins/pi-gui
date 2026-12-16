@@ -83,26 +83,54 @@ export async function stopStartedRelays(): Promise<void> {
   }
 }
 
-/** A phone socket that watches the room's presence. It sends pings like a phone does. */
+/**
+ * A phone socket that watches the room's presence. The relay tells only a proven phone about the
+ * desktop, so the watcher uses a pairing code's phone id, which the desktop admits, and the
+ * development proof. It sends pings like a phone does.
+ */
 export async function watchRoom(
+  harness: DesktopHarness,
   relayUrl: string,
   room: string,
 ): Promise<RelayClient & { stopPings(): void }> {
   const client = await relayModule<{
-    connectPhone(url: string, room: string, id: string): Promise<RelayClient>;
+    connectPhone(
+      url: string,
+      room: string,
+      id: string,
+      proof: { dev: "attest"; key: string },
+    ): Promise<RelayClient & { closed: Promise<{ code: number }> }>;
     startPings(client: unknown, ms?: number): () => void;
-    phoneId(): string;
   }>("scripts/relay-client.mjs");
-  const watcher = await client.connectPhone(relayUrl, room, client.phoneId());
-  const stopPings = client.startPings(watcher, 2000);
-  return {
-    nextJson: (ms) => watcher.nextJson(ms),
-    close: () => {
-      stopPings();
-      watcher.close();
-    },
-    stopPings,
-  };
+  const id = phoneIdOf(pairingSecretOf(await createRemotePairing(harness)));
+  for (let attempt = 0; ; attempt++) {
+    const watcher = await client.connectPhone(relayUrl, room, id, { dev: "attest", key: id });
+    const early = await Promise.race([
+      watcher.closed,
+      new Promise<undefined>((resolveWait) => setTimeout(() => resolveWait(undefined), 300)),
+    ]);
+    if (early?.code === 4446 && attempt < 10) continue;
+    const stopPings = client.startPings(watcher, 2000);
+    return {
+      nextJson: (ms) => watcher.nextJson(ms),
+      close: () => {
+        stopPings();
+        watcher.close();
+      },
+      stopPings,
+    };
+  }
+}
+
+/** The relay id of a phone that paired with `secret` (base64url): SHA-256 of a tag and the secret. */
+function phoneIdOf(secret: string): string {
+  return createHash("sha256")
+    .update(
+      Buffer.concat([Buffer.from("pi-remote-phone-id-v1\n"), Buffer.from(secret, "base64url")]),
+    )
+    .digest()
+    .subarray(0, 16)
+    .toString("base64url");
 }
 
 /** Reads presence messages until the desktop is `state`, or fails after `ms`. */
@@ -257,13 +285,10 @@ export function buildTestPhone(): Promise<void> {
 
 export interface TestPhoneIdentity {
   readonly keyHex: string;
-  /** A random relay id, or none: the test phone then derives it from the pairing secret. */
-  readonly phoneId?: string;
 }
 
-export function newTestPhoneIdentity(options: { derived?: boolean } = {}): TestPhoneIdentity {
-  const keyHex = randomBytes(32).toString("hex");
-  return options.derived ? { keyHex } : { keyHex, phoneId: randomBytes(16).toString("base64url") };
+export function newTestPhoneIdentity(): TestPhoneIdentity {
+  return { keyHex: randomBytes(32).toString("hex") };
 }
 
 export interface TestPhoneRun {
@@ -298,7 +323,6 @@ export async function startTestPhone(options: {
     "--timeout-ms",
     String(options.timeoutMs ?? 60_000),
   ];
-  if (options.identity.phoneId) args.push("--phone-id", options.identity.phoneId);
   if (options.pair) args.push("--pair");
   if (options.name !== undefined) args.push("--name", options.name);
   if (options.holdMs) args.push("--hold-ms", String(options.holdMs));
@@ -358,7 +382,6 @@ export async function startInteractivePhone(options: {
     "600000",
     "--interactive",
   ];
-  if (options.identity.phoneId) args.push("--phone-id", options.identity.phoneId);
   if (options.pair) args.push("--pair");
   if (options.name !== undefined) args.push("--name", options.name);
   const child = spawn(testPhonePath, args, { stdio: ["pipe", "pipe", "pipe"] });

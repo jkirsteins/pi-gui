@@ -325,3 +325,132 @@ fn empty_random_results_fail_closed() {
     assert_eq!(shell.log.closes.len(), closes + 1, "the socket was closed");
     assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 1 });
 }
+
+const NONCE: &str = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
+const PHONE_ID: &str = "WH2zbxNIaypRgFiPHCdroA";
+
+fn hash(room: &str, phone: &str, nonce: &str) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(format!("pi-relay-phone-v1\n{room}\n{phone}\n{nonce}")).to_vec()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    data_encoding::HEXLOWER.encode(bytes)
+}
+
+fn b64(bytes: &[u8]) -> String {
+    data_encoding::BASE64URL_NOPAD.encode(bytes)
+}
+
+#[test]
+fn pairing_attests_a_new_key_and_later_connections_assert() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = Shell::new();
+    shell.send(Event::Start);
+    let code = desktop.pairing_code(5, 61_000);
+    shell.send(Event::Pair { code, name: None });
+    shell.socket(SocketEvent::Opened);
+    shell.challenge(NONCE);
+
+    let expected = hash(ROOM, PHONE_ID, NONCE);
+    assert_eq!(
+        hex(&expected),
+        "33f2f757a70e3f6ecc474fa352f353caa76a44b7ca80881489822c240660a314"
+    );
+    assert_eq!(
+        shell.log.attests,
+        vec![AttestOperation::Attest {
+            client_data_hash: expected
+        }]
+    );
+    assert!(shell.log.binaries.is_empty(), "no frame before the proof");
+
+    let key = vec![7u8; 32];
+    let attestation = vec![1u8, 2, 3, 4, 5];
+    shell.attested(AttestOutput::Attested {
+        key: key.clone(),
+        attestation: attestation.clone(),
+    });
+    assert_eq!(
+        shell.log.texts.last().unwrap(),
+        &format!(
+            r#"{{"type":"attest","key":"{}","attestation":"{}"}}"#,
+            b64(&key),
+            b64(&attestation)
+        )
+    );
+    assert!(shell.log.binaries.is_empty());
+
+    shell.presence(true);
+    assert_eq!(shell.handshake(&mut desktop), Ok(true));
+    assert_eq!(shell.state(), ConnectionView::Online);
+    let stored = shell.store.clone().expect("credentials are stored");
+    let saved: serde_json::Value = serde_json::from_slice(&stored).unwrap();
+    assert_eq!(saved["relay_key"]["Apple"], b64(&key));
+
+    let mut relaunched = Shell::with_store(Some(stored));
+    relaunched.send(Event::Start);
+    relaunched.socket(SocketEvent::Opened);
+    let other = "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD";
+    relaunched.challenge(other);
+    assert_eq!(
+        relaunched.log.attests,
+        vec![AttestOperation::Assert {
+            key: key.clone(),
+            client_data_hash: hash(ROOM, PHONE_ID, other)
+        }]
+    );
+    relaunched.attested(AttestOutput::Asserted {
+        assertion: vec![9, 9],
+    });
+    assert_eq!(
+        relaunched.log.texts.last().unwrap(),
+        &format!(
+            r#"{{"type":"assert","key":"{}","assertion":"{}"}}"#,
+            b64(&key),
+            b64(&[9, 9])
+        )
+    );
+
+    let mut older = FakeDesktop::new();
+    let mut plain = Shell::new();
+    plain.send(Event::Start);
+    let code = older.pairing_code(5, 61_000);
+    plain.send(Event::Pair { code, name: None });
+    plain.socket(SocketEvent::Opened);
+    plain.presence(true);
+    assert!(
+        plain.log.attests.is_empty(),
+        "no App Attest without a challenge"
+    );
+    assert_eq!(plain.log.binaries.len(), 1, "the handshake starts");
+}
+
+#[test]
+fn without_app_attest_the_core_sends_the_development_proof() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = Shell::new();
+    shell.send(Event::Start);
+    let code = desktop.pairing_code(5, 61_000);
+    shell.send(Event::Pair { code, name: None });
+    shell.socket(SocketEvent::Opened);
+    shell.challenge(NONCE);
+    shell.attested(AttestOutput::Unsupported);
+    assert_eq!(
+        shell.log.texts.last().unwrap(),
+        &format!(r#"{{"type":"attest","key":"{PHONE_ID}","dev":true}}"#)
+    );
+    shell.presence(true);
+    assert_eq!(shell.handshake(&mut desktop), Ok(true));
+    let stored = shell.store.clone().expect("credentials are stored");
+
+    let mut relaunched = Shell::with_store(Some(stored));
+    relaunched.send(Event::Start);
+    relaunched.socket(SocketEvent::Opened);
+    relaunched.challenge(NONCE);
+    assert_eq!(
+        relaunched.log.texts.last().unwrap(),
+        &format!(r#"{{"type":"assert","key":"{PHONE_ID}","dev":true}}"#)
+    );
+    assert!(relaunched.log.attests.is_empty());
+}

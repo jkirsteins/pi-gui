@@ -1617,6 +1617,7 @@ dependencies = [
  "pi-remote-protocol",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

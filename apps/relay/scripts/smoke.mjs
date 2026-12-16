@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
+import { createTestAuthority } from "./app-attest.mjs";
 import { connectDesktop, connectPhone, phoneId, relayKey, startPings } from "./relay-client.mjs";
 
 const args = process.argv.slice(2);
@@ -12,11 +13,11 @@ if (!baseUrl || !Number.isFinite(idleSeconds)) {
   process.exit(2);
 }
 
-const anotherPhone = { code: 4403, reason: "another phone connected" };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const stops = [];
 
 async function run() {
+  const authority = await createTestAuthority();
   const key = relayKey();
   const desktop = await connectDesktop(baseUrl, key);
   stops.push(startPings(desktop));
@@ -26,65 +27,34 @@ async function run() {
   await sleep(idleSeconds * 1000);
   console.log(`idle ${idleSeconds} s`);
 
-  const id = phoneId();
-  const first = await connectPhone(baseUrl, key.room, id);
-  stops.push(startPings(first));
-  assert.deepEqual(await first.nextJson(10_000), { type: "presence", desktop: "online" });
-  assert.deepEqual(await desktop.nextJson(10_000), { type: "phone-joined" });
-  console.log("phone got online");
+  const unproven = await connectPhone(baseUrl, key.room, phoneId());
+  assert.equal((await unproven.nextJson(10_000)).type, "challenge");
+  unproven.send(new Uint8Array(randomBytes(3)));
+  assert.deepEqual(await unproven.closedWithin(5000), { code: 4441, reason: "proof missing" });
+  console.log("unproven phone refused");
 
-  const up = new Uint8Array(randomBytes(3));
-  first.send(up);
-  assert.deepEqual(await desktop.nextBinary(10_000), up);
-  console.log("phone -> desktop ok");
-  const down = new Uint8Array(randomBytes(3));
-  desktop.send(down);
-  assert.deepEqual(await first.nextBinary(10_000), down);
-  console.log("desktop -> phone ok");
+  const x = phoneId();
+  desktop.admit(x, 60000);
+  const bypass = await connectPhone(baseUrl, key.room, x, { dev: "attest", key: x });
+  assert.deepEqual(await bypass.closedWithin(5000), { code: 4445, reason: "bypass refused" });
+  console.log("bypass refused");
 
-  const second = await connectPhone(baseUrl, key.room, id);
-  stops.push(startPings(second));
-  const closed = await Promise.race([
-    first.closed,
-    sleep(5000).then(() => {
-      throw new Error("first phone socket was not closed within 5 s");
-    }),
-  ]);
-  assert.deepEqual(closed, { code: 4409, reason: "replaced" });
-  assert.deepEqual(await second.nextJson(10_000), { type: "presence", desktop: "online" });
-  assert.deepEqual(await desktop.nextJson(10_000), { type: "phone-joined" });
-  console.log("phone replaced");
+  const forged = await connectPhone(baseUrl, key.room, x, { attest: await authority.device() });
+  assert.deepEqual(await forged.closedWithin(5000), { code: 4442, reason: "attestation invalid" });
+  console.log("test attestation refused");
 
-  const other = await connectPhone(baseUrl, key.room, phoneId());
-  assert.deepEqual(await other.closedWithin(5000), anotherPhone);
-  assert.equal(second.socket.readyState, WebSocket.OPEN);
-  console.log("other phone refused");
+  const unpaired = await connectPhone(baseUrl, key.room, phoneId(), {
+    assert: await authority.device(),
+    counter: 1,
+  });
+  assert.deepEqual(await unpaired.closedWithin(5000), { code: 4447, reason: "not paired" });
+  console.log("unpaired phone refused");
 
-  const admitted = phoneId();
-  desktop.send(JSON.stringify({ type: "admit", phone: admitted, ms: 60000 }));
-  const third = await connectPhone(baseUrl, key.room, admitted);
-  stops.push(startPings(third));
-  assert.deepEqual(await second.closedWithin(5000), anotherPhone);
-  assert.deepEqual(await third.nextJson(10_000), { type: "presence", desktop: "online" });
-  assert.deepEqual(await desktop.nextJson(10_000), { type: "phone-joined" });
-  const toAdmitted = new Uint8Array(randomBytes(3));
-  desktop.send(toAdmitted);
-  assert.deepEqual(await third.nextBinary(10_000), toAdmitted);
-  console.log("admitted phone took over");
-
-  desktop.send(JSON.stringify({ type: "drop", phone: admitted }));
-  assert.deepEqual(await third.closedWithin(5000), { code: 4410, reason: "dropped" });
-  assert.deepEqual(await desktop.nextJson(10_000), { type: "phone-left" });
-  console.log("phone dropped");
-
-  const last = await connectPhone(baseUrl, key.room, id);
-  stops.push(startPings(last));
-  assert.deepEqual(await last.nextJson(10_000), { type: "presence", desktop: "online" });
-  assert.deepEqual(await desktop.nextJson(10_000), { type: "phone-joined" });
+  await sleep(500);
+  assert.deepEqual(desktop.received, []);
+  desktop.admit(x, 0);
   desktop.close();
-  assert.deepEqual(await last.nextJson(10_000), { type: "presence", desktop: "offline" });
-  console.log("phone got offline");
-  last.close();
+  console.log("desktop got no phone");
 }
 
 try {
