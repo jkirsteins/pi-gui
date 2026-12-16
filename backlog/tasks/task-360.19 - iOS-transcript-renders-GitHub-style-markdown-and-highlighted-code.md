@@ -1,10 +1,10 @@
 ---
 id: TASK-360.19
 title: iOS transcript renders GitHub-style markdown and highlighted code
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T22:06:50Z'
-updated_date: '2026-12-16T09:36:14Z'
+updated_date: '2026-12-16T13:01:05Z'
 labels:
   - ios
   - remote
@@ -75,3 +75,9 @@ Carried over from the TASK-360.8 design (spikes run 2026-12-15 on this Mac: Xcod
 
 OpenSpec change: ios-transcript-markdown (Spec task, lead thread started 2026-12-16).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #165: https://github.com/jkirsteins/pi-gui/pull/165
+<!-- SECTION:FINAL_SUMMARY:END -->

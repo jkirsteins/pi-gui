@@ -158,11 +158,21 @@ test("switches past design, by a worker, without a UI, to the current kind or to
 
 test("set_stage ignores a kind parameter", async () => {
   const spec = harness({ state: { stage: "discuss" } });
-  await spec.call("set_stage", { stage: "design", task_name: "Greeting", kind: "plan", understanding: "U" });
+  await spec.call("set_stage", {
+    stage: "design",
+    task_name: "Greeting",
+    kind: "plan",
+    understanding: "U",
+  });
   assert.equal(spec.state()?.stage, "design");
   assert.equal(spec.state()?.kind, undefined);
   const plan = harness({ state: { stage: "discuss", kind: "plan" } });
-  await plan.call("set_stage", { stage: "design", task_name: "Speed", kind: "spec", understanding: "U" });
+  await plan.call("set_stage", {
+    stage: "design",
+    task_name: "Speed",
+    kind: "spec",
+    understanding: "U",
+  });
   assert.equal(plan.state()?.stage, "design");
   assert.equal(plan.state()?.kind, "plan");
 });
@@ -216,7 +226,8 @@ test("a design-stage Plan task with a plan written switches to Spec and reaches 
 
 test("a designer that started before a switch follows the new kind on its next run", async () => {
   const h = harness({ state: specState, role: "designer" });
-  const first = (await h.beforeAgentStart()).systemPrompt ?? "";
+  await h.beforeAgentStart();
+  const first = h.taskState();
   assert.match(first, /^- Kind: Spec$/m);
   assert.equal((await h.guard(planRel(h.root)))?.block, true);
 
@@ -225,7 +236,8 @@ test("a designer that started before a switch follows the new kind on its next r
     /now a Plan/,
   );
   assert.equal(await h.guard(planRel(h.root)), undefined);
-  const second = (await h.beforeAgentStart()).systemPrompt ?? "";
+  await h.beforeAgentStart();
+  const second = h.taskState();
   assert.match(second, /^- Kind: Plan$/m);
   assert.ok(second.includes(planPath(h.root)));
 
@@ -236,10 +248,11 @@ test("a designer that started before a switch follows the new kind on its next r
   writeState(h.root, { ...h.state()!, change: "greeting" });
   assert.equal((await h.guard(planRel(h.root)))?.block, true);
   assert.equal(await h.guard("openspec/changes/greeting/proposal.md"), undefined);
-  const third = (await h.beforeAgentStart()).systemPrompt ?? "";
+  await h.beforeAgentStart();
+  const third = h.taskState();
   assert.match(third, /^- Kind: Spec$/m);
   assert.match(third, /^- OpenSpec change: openspec\/changes\/greeting\/$/m);
-  assert.doesNotMatch(third.slice(third.indexOf("# Task state")), /Plan file/);
+  assert.doesNotMatch(third, /Plan file/);
 });
 
 test("a stale set_stage from another lead cannot undo a confirmed kind switch", async () => {

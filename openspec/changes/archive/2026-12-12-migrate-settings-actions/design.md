@@ -60,11 +60,11 @@ All spikes ran on 2026-12-11 against this worktree's sources.
 
 Only pure UI preferences are optimistic, with these patches:
 
-| Action | Patch |
-| --- | --- |
-| `setThemeMode(mode)` | `(state) => ({ ...state, themeMode: mode })` |
-| `setThemePresetId(id)` | `(state) => ({ ...state, themePresetId: id })` |
-| `setEnableTransparency(on)` | `(state) => ({ ...state, enableTransparency: on })` |
+| Action                          | Patch                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `setThemeMode(mode)`            | `(state) => ({ ...state, themeMode: mode })`                                                     |
+| `setThemePresetId(id)`          | `(state) => ({ ...state, themePresetId: id })`                                                   |
+| `setEnableTransparency(on)`     | `(state) => ({ ...state, enableTransparency: on })`                                              |
 | `setNotificationPreferences(p)` | `(state) => ({ ...state, notificationPreferences: { ...state.notificationPreferences, ...p } })` |
 
 The helper drops the patch on success or failure, so a failure shows main's value again. Every other action is not optimistic: its control keeps main's value while pending and after a failure.
@@ -73,39 +73,39 @@ The helper drops the patch on success or failure, so a failure shows main's valu
 
 New keys go in their own block at the end of `apps/desktop/src/app/actions/action-keys.ts`, under a comment line `// Settings, Skills and Extensions`, to keep merges with TASK-204.5 and TASK-204.6 simple. `ws` is the workspace id the action is sent with.
 
-| Action | Key | Label |
-| --- | --- | --- |
-| `setThemeMode` | `SETTINGS_THEME_MODE_KEY = "settings-theme-mode"` | `Saving theme...` |
-| `setThemePresetId` | `SETTINGS_THEME_PRESET_KEY = "settings-theme-preset"` | `Saving color preset...` |
-| `setEnableTransparency` | `SETTINGS_TRANSPARENCY_KEY = "settings-transparency"` | `Saving transparency...` |
-| `setNotificationPreferences` | `notificationPreferenceKey(field)` -> `settings-notification-preference:${field}` | `Saving notification setting...` |
-| `requestNotificationPermission` | `NOTIFICATION_PERMISSION_REQUEST_KEY = "notification-permission-request"` | `Asking macOS...` |
-| `openSystemNotificationSettings` | `NOTIFICATION_SETTINGS_OPEN_KEY = "notification-settings-open"` | `Opening System Settings...` |
-| `setModelSettingsScopeMode` | `SETTINGS_MODEL_SCOPE_KEY = "settings-model-scope"` | `Saving model scope...` |
-| `setIntegratedTerminalShell` | `SETTINGS_TERMINAL_SHELL_KEY = "settings-terminal-shell"` | `Saving shell...` |
-| `setEnableSkillCommands` | `settingsSkillCommandsKey(ws)` -> `settings-skill-commands:${ws}` | `Saving skill commands...` |
-| `setDefaultModel` | `settingsDefaultModelKey(ws)` -> `settings-default-model:${ws}` | `Saving default model...` |
-| `setDefaultThinkingLevel` | `settingsThinkingLevelKey(ws)` -> `settings-thinking-level:${ws}` | `Saving reasoning level...` |
-| `setScopedModelPatterns` | `settingsModelPatternsKey(ws)` -> `settings-model-patterns:${ws}` | `Saving enabled models...` |
-| `loginProvider`, `logoutProvider` (provider row) | `providerAuthKey(providerId)` -> `provider-auth:${providerId}` | `Signing in...`, `Signing out...` |
-| `setProviderApiKey`, `logoutProvider` (API key dialog) | `providerApiKeyKey(providerId)` -> `provider-api-key:${providerId}` | `Saving API key...`, `Removing API key...` |
-| `setCustomProvider` | `CUSTOM_PROVIDER_SAVE_KEY = "custom-provider-save"` | `Saving endpoint...` |
-| `deleteCustomProvider` | `customProviderDeleteKey(providerId)` -> `custom-provider-delete:${providerId}` | `Removing endpoint...` |
-| `probeCustomProviderModels` | `CUSTOM_PROVIDER_PROBE_KEY = "custom-provider-probe"` | `Detecting models...` |
-| `addMcpServer` | `mcpAddServerKey(ws)` -> `mcp-add-server:${ws}` | `Adding server...` |
-| `removeMcpServer` | `mcpRemoveServerKey(ws, name)` -> `mcp-remove-server:${ws}:${name}` | `Removing server...` |
-| `setMcpServerEnabled` | `mcpToggleKey(ws, scope, name)` -> `mcp-toggle:${ws}:${scope}:${name}` | `Turning server on...`, `Turning server off...` |
-| `setBundledMcpServerEnabled` | `mcpToggleKey(ws, "bundled", name)` | same as above |
-| `setCodemodeAlwaysOn` | `mcpCodemodeKey(ws)` -> `mcp-codemode:${ws}` | `Saving code mode...` |
-| `signInMcpServer`, `signOutMcpServer` | `mcpSignInKey(ws, scope, name)` -> `mcp-sign-in:${ws}:${scope}:${name}` (scope `"bundled"` for bundled rows) | `Signing in...`, `Signing out...` |
-| `cancelMcpSignIn` | `mcpCancelSignInKey(ws, name)` -> `mcp-cancel-sign-in:${ws}:${name}` | `Cancelling sign-in...` |
-| `setSkillEnabled` | `skillToggleKey(ws, filePath)` -> `skill-toggle:${ws}:${filePath}` | `Turning skill on...`, `Turning skill off...` |
-| `openSkillInFinder` | `skillOpenFolderKey(ws, filePath)` -> `skill-open-folder:${ws}:${filePath}` | `Opening folder...` |
-| `setExtensionEnabled` | `extensionToggleKey(ws, path)` -> `extension-toggle:${ws}:${path}` | `Turning extension on...`, `Turning extension off...` |
-| `openExtensionInFinder` | `extensionOpenFolderKey(ws, path)` -> `extension-open-folder:${ws}:${path}` | `Opening folder...` |
-| `refreshRuntime` (Skills and Extensions page) | `customizeRefreshKey(ws)` -> `customize-refresh:${ws}` | `Refreshing...` |
-| `refreshMcpStatus(ws, "check-again")` (MCP "Check again" button) | `mcpCheckAgainKey(ws)` -> `mcp-check-again:${ws}` | `Checking servers...` |
-| `checkClaudeCode` (Claude Code "Check again" button) | `CLAUDE_CODE_CHECK_KEY = "claude-code-check"` | `Checking Claude Code...` |
+| Action                                                           | Key                                                                                                          | Label                                                 |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| `setThemeMode`                                                   | `SETTINGS_THEME_MODE_KEY = "settings-theme-mode"`                                                            | `Saving theme...`                                     |
+| `setThemePresetId`                                               | `SETTINGS_THEME_PRESET_KEY = "settings-theme-preset"`                                                        | `Saving color preset...`                              |
+| `setEnableTransparency`                                          | `SETTINGS_TRANSPARENCY_KEY = "settings-transparency"`                                                        | `Saving transparency...`                              |
+| `setNotificationPreferences`                                     | `notificationPreferenceKey(field)` -> `settings-notification-preference:${field}`                            | `Saving notification setting...`                      |
+| `requestNotificationPermission`                                  | `NOTIFICATION_PERMISSION_REQUEST_KEY = "notification-permission-request"`                                    | `Asking macOS...`                                     |
+| `openSystemNotificationSettings`                                 | `NOTIFICATION_SETTINGS_OPEN_KEY = "notification-settings-open"`                                              | `Opening System Settings...`                          |
+| `setModelSettingsScopeMode`                                      | `SETTINGS_MODEL_SCOPE_KEY = "settings-model-scope"`                                                          | `Saving model scope...`                               |
+| `setIntegratedTerminalShell`                                     | `SETTINGS_TERMINAL_SHELL_KEY = "settings-terminal-shell"`                                                    | `Saving shell...`                                     |
+| `setEnableSkillCommands`                                         | `settingsSkillCommandsKey(ws)` -> `settings-skill-commands:${ws}`                                            | `Saving skill commands...`                            |
+| `setDefaultModel`                                                | `settingsDefaultModelKey(ws)` -> `settings-default-model:${ws}`                                              | `Saving default model...`                             |
+| `setDefaultThinkingLevel`                                        | `settingsThinkingLevelKey(ws)` -> `settings-thinking-level:${ws}`                                            | `Saving reasoning level...`                           |
+| `setScopedModelPatterns`                                         | `settingsModelPatternsKey(ws)` -> `settings-model-patterns:${ws}`                                            | `Saving enabled models...`                            |
+| `loginProvider`, `logoutProvider` (provider row)                 | `providerAuthKey(providerId)` -> `provider-auth:${providerId}`                                               | `Signing in...`, `Signing out...`                     |
+| `setProviderApiKey`, `logoutProvider` (API key dialog)           | `providerApiKeyKey(providerId)` -> `provider-api-key:${providerId}`                                          | `Saving API key...`, `Removing API key...`            |
+| `setCustomProvider`                                              | `CUSTOM_PROVIDER_SAVE_KEY = "custom-provider-save"`                                                          | `Saving endpoint...`                                  |
+| `deleteCustomProvider`                                           | `customProviderDeleteKey(providerId)` -> `custom-provider-delete:${providerId}`                              | `Removing endpoint...`                                |
+| `probeCustomProviderModels`                                      | `CUSTOM_PROVIDER_PROBE_KEY = "custom-provider-probe"`                                                        | `Detecting models...`                                 |
+| `addMcpServer`                                                   | `mcpAddServerKey(ws)` -> `mcp-add-server:${ws}`                                                              | `Adding server...`                                    |
+| `removeMcpServer`                                                | `mcpRemoveServerKey(ws, name)` -> `mcp-remove-server:${ws}:${name}`                                          | `Removing server...`                                  |
+| `setMcpServerEnabled`                                            | `mcpToggleKey(ws, scope, name)` -> `mcp-toggle:${ws}:${scope}:${name}`                                       | `Turning server on...`, `Turning server off...`       |
+| `setBundledMcpServerEnabled`                                     | `mcpToggleKey(ws, "bundled", name)`                                                                          | same as above                                         |
+| `setCodemodeAlwaysOn`                                            | `mcpCodemodeKey(ws)` -> `mcp-codemode:${ws}`                                                                 | `Saving code mode...`                                 |
+| `signInMcpServer`, `signOutMcpServer`                            | `mcpSignInKey(ws, scope, name)` -> `mcp-sign-in:${ws}:${scope}:${name}` (scope `"bundled"` for bundled rows) | `Signing in...`, `Signing out...`                     |
+| `cancelMcpSignIn`                                                | `mcpCancelSignInKey(ws, name)` -> `mcp-cancel-sign-in:${ws}:${name}`                                         | `Cancelling sign-in...`                               |
+| `setSkillEnabled`                                                | `skillToggleKey(ws, filePath)` -> `skill-toggle:${ws}:${filePath}`                                           | `Turning skill on...`, `Turning skill off...`         |
+| `openSkillInFinder`                                              | `skillOpenFolderKey(ws, filePath)` -> `skill-open-folder:${ws}:${filePath}`                                  | `Opening folder...`                                   |
+| `setExtensionEnabled`                                            | `extensionToggleKey(ws, path)` -> `extension-toggle:${ws}:${path}`                                           | `Turning extension on...`, `Turning extension off...` |
+| `openExtensionInFinder`                                          | `extensionOpenFolderKey(ws, path)` -> `extension-open-folder:${ws}:${path}`                                  | `Opening folder...`                                   |
+| `refreshRuntime` (Skills and Extensions page)                    | `customizeRefreshKey(ws)` -> `customize-refresh:${ws}`                                                       | `Refreshing...`                                       |
+| `refreshMcpStatus(ws, "check-again")` (MCP "Check again" button) | `mcpCheckAgainKey(ws)` -> `mcp-check-again:${ws}`                                                            | `Checking servers...`                                 |
+| `checkClaudeCode` (Claude Code "Check again" button)             | `CLAUDE_CODE_CHECK_KEY = "claude-code-check"`                                                                | `Checking Claude Code...`                             |
 
 Notes on the keys:
 

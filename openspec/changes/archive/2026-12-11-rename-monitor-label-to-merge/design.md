@@ -13,10 +13,12 @@ All facts above were read from `origin/jk` (the worktree is about 680 commits be
 ## Goals / Non-Goals
 
 **Goals:**
+
 - The user sees "Merge" wherever the stage `monitor` is named.
 - Old saved titles `[Monitor] <task>` still parse and show the same "Merge" badge.
 
 **Non-Goals:**
+
 - Renaming the id `monitor` in `STAGES`, task state files, the `set_stage` enum, gate code or gate messages.
 - Changing "Ready", "Merged", "Done" or "Closed", or any stage behaviour.
 - Renaming existing thread titles on disk.

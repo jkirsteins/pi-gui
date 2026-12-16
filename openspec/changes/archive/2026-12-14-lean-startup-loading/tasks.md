@@ -13,6 +13,7 @@
   - The folder list is `/repo` plus `/wt/a` to `/wt/e`, each with `workspaceId` equal to its path, `displayName`, `sortOrder` (0 to 5) and `lastOpenedAt`.
 
   Assert that `inspectWorkspace` and `refreshWorktrees` were each called with only `/repo`. It fails before 2.2 because every folder is inspected.
+
 - [x] 2.2 In `syncAndListWorktrees` (`apps/desktop/electron/workspace/app-store-worktree.ts`): in the `inspected` map, first compute `isAppWorktree = await store.isAppWorktreePath(workspace.path)`. Call `store.worktreeManager.inspectWorkspace(workspace)` only when `isAppWorktree` is false. For an app worktree, set `isMainCheckout: false` without inspecting. Leave the rest of the function unchanged.
 - [x] 2.3 Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/worktree-sync.spec.ts -g "task worktrees are not inspected"`. Commit and push.
 
@@ -31,6 +32,7 @@
   - Close the harness. Read the records with `readRecordings(userDataDir)` from `tests/helpers/lag-probe-records.ts`. Take the `summary` records with `process === "main"`. Assert at least one exists, so a missing recording cannot pass. Sum `sections["driver:syncWorkspace"]?.calls ?? 0` and `sections["driver:reconcileWorkspace"]?.calls ?? 0` over them, and assert both sums are 0.
 
   It fails before 3.3 to 3.7: the old code calls `driver:syncWorkspace` for all 41 folders at launch, again for B and again for C, calls `driver:reconcileWorkspace` on focus, and its refresh after `selectWorkspace` loads all 41 runtimes before it publishes B as selected.
+
 - [x] 3.3 In `initializeInternal` (`apps/desktop/electron/application/app-store.ts`), keep the loop that reports unavailable folders for every entry of `workspacesToSync`. Push a folder to `this.startupSyncTargets` only when it is one of `initialWorkspacePaths` (build a `Set` from that array before the loop). Keep the early return in `startStartupSync`, so a launch with no folders given starts no background sync and no background refresh. Leave the rest of `startStartupSync` as it is.
 - [x] 3.4 In `refreshStateNow`, delete `secondaryWorkspacesToLoad`, `secondaryRuntimeLoads` and their `forEach`. Keep the load of the selected workspace's runtime.
 - [x] 3.5 In `apps/desktop/electron/workspace/app-store-workspace.ts`:
@@ -54,6 +56,7 @@
   - Open New thread and pick F in the project picker (test id `new-thread-project-picker`), using the steps of `tests/core/new-thread-project-picker.spec.ts`. Poll until `state.runtimeByWorkspace[F.id].models.length > 0`, and assert that the New thread composer does not contain "Starting pi...".
 
   Before each pick, assert that the picked project has no `runtimeByWorkspace` entry yet. It fails before 4.3 to 4.5.
+
 - [x] 4.3 Main: in `apps/desktop/electron/application/app-store.ts`, add `async loadWorkspaceRuntime(workspaceId: string): Promise<void>`. It awaits `this.initialize()`, then `this.ensureRuntimeLoaded(workspaceId)`, and returns if `this.runtimeByWorkspace` still has no entry for the id (unknown workspace). Then it sets `this.state = { ...this.state, runtimeByWorkspace: await this.serializeRuntimeStateForCurrentWorkspaces(), revision: this.state.revision + 1 }` and calls `this.emit()`.
 - [x] 4.4 IPC:
   - In `apps/desktop/contracts/ipc.ts`, add `loadWorkspaceRuntime: "pi-gui:load-workspace-runtime"` to `desktopIpc`, and `loadWorkspaceRuntime(workspaceId: string): Promise<void>;` to the API interface next to `refreshRuntime`.
@@ -65,6 +68,7 @@
   - A `useEffect` with deps `[shownWorkspaceId, shownRuntimeLoaded]`. It returns when `shownWorkspaceId` is undefined or `shownRuntimeLoaded` is true. Otherwise it calls `window.piApp?.loadWorkspaceRuntime(shownWorkspaceId)` and logs a rejection with `console.error("[renderer] loading the workspace runtime failed", error)`.
 
   Only the active view's project is loaded. This matters because the New thread controller is always mounted.
+
 - [x] 4.6 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lean-startup.spec.ts`. All three tests must pass. Commit and push.
 
 ## 5. A change for every workspace refreshes only loaded runtimes
@@ -76,6 +80,7 @@
   - Remove the endpoint in Settings. Poll until B's runtime `providers` no longer include `ollama-local`.
 
   It fails before 5.3 on the `undefined` check, because the old code refreshes every workspace.
+
 - [x] 5.2 In the existing test "settings lets the user add, edit, and delete an OpenAI-compatible custom endpoint", delete the two `expect.poll` blocks that read `state.runtimeByWorkspace[otherWorkspace.id]`, the `otherWorkspace` constant and `otherWorkspacePath`. Launch it with only `workspacePath`. The new test covers that check.
 - [x] 5.3 In `refreshRuntimeForAllWorkspaces` (`apps/desktop/electron/application/app-store.ts`), after setting the updated snapshot, build `workspacesToRefresh` as `[...this.runtimeByWorkspace.values()].map((runtime) => runtime.workspace).filter((workspace) => workspace.workspaceId !== updatedWorkspaceId)`. Call `this.driver.runtimeSupervisor.refreshRuntime(workspace)` for each, set the results by `workspace.workspaceId`, and keep the logging of failures (with `workspace.path`).
 - [x] 5.4 Run `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/custom-endpoints.spec.ts`. Commit and push.

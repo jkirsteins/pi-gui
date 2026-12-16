@@ -57,9 +57,9 @@ The reviewer's second-pass instructions SHALL tell it to check the designer's re
 
 - **WHEN** the part of `plugins/lifecycle/prompts/reviewer.md` from "Second pass" onwards is read
 - **THEN** it says that for a finding the designer refuted, the reviewer checks the designer's reasons against the code
-- **AND** it says to withdraw with `[x]` and ` -- Withdrawn: `, or to keep with `[ ]` and ` -- Kept: `
+- **AND** it says to withdraw with `[x]` and `-- Withdrawn:`, or to keep with `[ ]` and `-- Kept:`
 - **AND** it says to withdraw only when the reasons show the finding was wrong, never to finish sooner
-- **AND** it says that when the lead passes on the user's decision to close a kept finding, the reviewer marks it `[x]` with ` -- Closed by the user: `
+- **AND** it says that when the lead passes on the user's decision to close a kept finding, the reviewer marks it `[x]` with `-- Closed by the user:`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer withdraws or keeps a refuted finding in its second pass"`
 
 ### Requirement: The implementer follows the designer's review fix plan

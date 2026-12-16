@@ -12,7 +12,7 @@ async function run(flags: Record<string, unknown>) {
     context: "Two ways.",
     options: ["Lazy picker", "Eager picker"],
   });
-  return { systemPrompt, reply, selected: h.selected };
+  return { systemPrompt, taskState: h.taskState(), reply, selected: h.selected };
 }
 
 test("a workflow lead gets the workflow rules, and other leads do not", async () => {
@@ -23,10 +23,10 @@ test("a workflow lead gets the workflow rules, and other leads do not", async ()
     "standing approval to merge",
     "merge-approved",
     "send_message_to_thread",
-    "- Workflow thread: session id wf-1",
   ]) {
     assert.ok(withFlag.systemPrompt.includes(text), `system prompt has: ${text}`);
   }
+  assert.ok(withFlag.taskState.includes("- Workflow thread: session id wf-1"));
   assert.equal(
     withFlag.reply,
     `The workflow thread answered "Which way?" with: Lazy picker. For this task this counts as the user's answer.`,
@@ -35,6 +35,7 @@ test("a workflow lead gets the workflow rules, and other leads do not", async ()
 
   const without = await run({});
   assert.ok(!without.systemPrompt.includes("You lead a subtask of an epic workflow"));
+  assert.ok(!without.taskState.includes("Workflow thread: session id"));
   assert.ok(!without.systemPrompt.includes("Workflow thread: session id"));
   assert.equal(without.reply, `The user answered "Which way?" with: Lazy picker`);
   assert.equal(without.selected[0]?.opts?.askUser, true);

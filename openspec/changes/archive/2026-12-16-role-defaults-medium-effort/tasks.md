@@ -42,4 +42,4 @@
   });
   ```
 
-  Do not change `plugins/lifecycle/prompts/lead.md`. Its three lines already match. Proof: the designer ran this test in a scratch copy. With `, or for routine designs.` added to the end of the `high` line, it failed. With `, or \`high\` for routine designs.` added to the `medium` line, it failed. With the current `lead.md`, it passed. Run `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts designers at medium and raises them to high only with a reason"` and `node --test test/prompts.test.ts` in `plugins/lifecycle`. Commit and push.
+  Do not change `plugins/lifecycle/prompts/lead.md`. Its three lines already match. Proof: the designer ran this test in a scratch copy. With `, or for routine designs.` added to the end of the `high` line, it failed. With `, or \`high\` for routine designs.`added to the`medium`line, it failed. With the current`lead.md`, it passed. Run `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts designers at medium and raises them to high only with a reason"`and`node --test test/prompts.test.ts`in`plugins/lifecycle`. Commit and push.

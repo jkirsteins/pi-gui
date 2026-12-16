@@ -1,10 +1,10 @@
 ---
 id: TASK-360.9
 title: Answer every pi-gui card from the phone
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:36Z'
-updated_date: '2026-12-15T22:07:00Z'
+updated_date: '2026-12-16T13:15:50Z'
 labels:
   - remote
   - ios
@@ -12,6 +12,7 @@ labels:
 dependencies:
   - TASK-360.8
   - TASK-360.19
+  - TASK-417
 parent_task_id: TASK-360
 priority: medium
 type: feature
@@ -36,3 +37,11 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #4 Threads with an open card carry the needs-you mark in the phone's thread list
 - [ ] #5 Desktop validation tests and phone UI tests (demo host and end-to-end) cover every criterion above
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: phone-cards
+
+User decision (from TASK-417): the phone follows the inline question model. Question content shows in the phone transcript (open while waiting, folded to its outcome after, with the subtask label in workflow threads), and the phone card holds only the answer controls. Builds on TASK-417's question records, so it merges after TASK-417.
+<!-- SECTION:NOTES:END -->

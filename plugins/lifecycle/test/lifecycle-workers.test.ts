@@ -40,6 +40,7 @@ function taskWorktree(): { main: string; wt: string } {
 /** Loads the plugin into a fake pi for one thread. */
 async function threadIn(cwd: string, sessionId: string) {
   const handlers = new Map<string, Handler[]>();
+  const taskStates: string[] = [];
   const calls = { setModel: 0, setThinkingLevel: 0, setSessionName: 0 };
   const fakePi = {
     on: (event: string, handler: Handler) =>
@@ -49,6 +50,9 @@ async function threadIn(cwd: string, sessionId: string) {
     setModel: async () => void calls.setModel++ || true,
     setThinkingLevel: () => void calls.setThinkingLevel++,
     appendEntry: () => {},
+    sendMessage: (message: { customType?: string; content?: string }) => {
+      if (message.customType === "lifecycle-task-state") taskStates.push(message.content ?? "");
+    },
     registerTool: () => {},
     registerFlag: () => {},
     getThinkingLevel: () => "medium",
@@ -63,7 +67,11 @@ async function threadIn(cwd: string, sessionId: string) {
     model: { provider: "p", id: "m" },
     thinkingLevel: "medium",
     modelRegistry: { find: () => ({}) },
-    sessionManager: { getEntries: () => [], getSessionId: () => sessionId },
+    sessionManager: {
+      getEntries: () => [],
+      getSessionId: () => sessionId,
+      buildSessionProjection: () => ({ messages: [] }),
+    },
   };
   lifecycle(fakePi as never);
   const fire = async (name: string, event: unknown) => {
@@ -132,6 +140,10 @@ async function threadIn(cwd: string, sessionId: string) {
       })) as Verdict;
     },
     input: (text: string) => fire("input", { type: "input", text, source: "interactive" }),
+    async taskState(): Promise<string> {
+      await fire("before_agent_start", { type: "before_agent_start", systemPrompt: "BASE" });
+      return taskStates.at(-1) ?? "";
+    },
     async systemPrompt(): Promise<string> {
       const result = (await fire("before_agent_start", {
         type: "before_agent_start",
@@ -343,7 +355,7 @@ test("the Task state section lists the task's workers", async () => {
   await lead.input("Let us build a thing.");
   assert.equal(await lead.created(IMPLEMENTER, "i"), undefined);
   assert.equal(await lead.created(REVIEWER, "r"), undefined);
-  const prompt = await lead.systemPrompt();
+  const prompt = await lead.taskState();
   assert.match(prompt, /^\s*- implementer: session id sess-i$/m);
   assert.match(prompt, /^\s*- reviewer: session id sess-r$/m);
 });
@@ -352,7 +364,7 @@ test("the Task state section says when there are no workers", async () => {
   const { wt } = taskWorktree();
   const lead = await threadIn(wt, "lead");
   await lead.input("Let us build a thing.");
-  assert.match(await lead.systemPrompt(), /there are no worker threads yet/);
+  assert.match(await lead.taskState(), /there are no worker threads yet/);
 });
 
 test("an unknown-thread error for a recorded worker frees its role", async () => {
