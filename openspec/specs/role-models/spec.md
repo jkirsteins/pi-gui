@@ -6,22 +6,6 @@ Decides which model and effort each agent role runs on, so implementation is alw
 
 ## Requirements
 
-### Requirement: Effort defaults and choice
-
-The system SHALL give every role a default effort, with the lead defaulting to high, and SHALL let the agent that starts a worker choose that worker's effort but never its model.
-
-#### Scenario: The lead defaults to high effort
-
-- **WHEN** the lead role is resolved without an explicit effort
-- **THEN** its effort is `high`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the lead defaults to high effort"`
-
-#### Scenario: A chosen effort changes effort only
-
-- **WHEN** an implementer is resolved with effort `xhigh`
-- **THEN** its effort is `xhigh` and its model is still `claude-sonnet-5-5`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "a brief's effort replaces the table default but never the model"`
-
 ### Requirement: Brief header
 
 The system SHALL read a worker thread's role, effort and task name from the first line of its brief, in the form `Role: <role> | Effort: <effort> | Task: <task name>`, and SHALL NOT treat a header found on any later line as a brief.
@@ -136,22 +120,6 @@ The system SHALL refuse a brief that names the removed verifier role, and SHALL 
 - **THEN** the restored assignment is blocked with an error that names "verifier", and after the plain message it is still blocked and not the lead
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "a thread that saved a removed role stays blocked and never becomes a lead"`
 
-### Requirement: A designer brief starts a designer
-
-The system SHALL give a thread whose brief starts with `Role: designer | Effort: <effort> | Task: <task>` the designer role, name it `Designer: <task>`, run it on `claude-bridge/claude-opus-5-5` with effort high unless the brief chooses another, and give it the designer instructions.
-
-#### Scenario: The designer defaults to Opus at high effort
-
-- **WHEN** the designer role is resolved without an explicit effort
-- **THEN** its model is `claude-opus-5-5` and its effort is `high`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the designer runs on Opus with high effort by default"`
-
-#### Scenario: A designer thread is named and instructed as a designer
-
-- **WHEN** a thread in an active task worktree receives the first message `Role: designer | Effort: high | Task: Fix x` followed by a brief
-- **THEN** the thread is named `Designer: Fix x`, and its system prompt contains the designer instructions (`# Your role: designer`) and not the lead's
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/role-guard.test.ts "a designer brief makes a designer thread with the designer instructions"`
-
 ### Requirement: A raised effort needs a reason
 
 The system SHALL refuse a brief whose effort is above its role's default effort in the role table unless the brief's second line is `Reason: <text>` with non-empty text. A refused brief SHALL block the thread like any bad brief, with an error that names the effort and says to add a `Reason:` line. A brief at or below its role's default, or with no effort, SHALL need no reason.
@@ -191,28 +159,6 @@ The system SHALL refuse a brief whose effort is above its role's default effort 
 - **WHEN** the `Reason:` line after the header of an implementer brief at `high` is wrapped in backticks, bold markers or after a quote mark
 - **THEN** the thread is an implementer with effort `high`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "a Reason line in backticks or bold is still read"`
-
-### Requirement: Model and provider by role
-
-The system SHALL know exactly these roles: lead, designer, implementer, reviewer and PR babysitter. It SHALL run the implementer role on `claude-bridge/claude-sonnet-5-5`, the reviewer role on `openai-codex/gpt-6.2-sol` at high effort, and every other role (lead, designer, PR babysitter, gate check) on `claude-bridge/claude-opus-5-5`. Every role except the reviewer SHALL run through the `claude-bridge` provider, so their usage counts against the Claude plan; the reviewer's usage counts against the ChatGPT plan.
-
-#### Scenario: Implementation runs on Sonnet, review on GPT-6.2 Sol and everything else on Opus
-
-- **WHEN** the model for each role, including the designer, is looked up in the role table
-- **THEN** the implementer resolves to `claude-sonnet-5-5`, the reviewer resolves to provider `openai-codex`, model `gpt-6.2-sol` and effort `high`, and every other role resolves to `claude-opus-5-5`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the implementer runs on Sonnet, the reviewer on GPT-6.2 Sol and every other role on Opus"`
-
-#### Scenario: Every role but the reviewer uses the bridge
-
-- **WHEN** the provider for each role, including the designer, is looked up in the role table
-- **THEN** it is `claude-bridge` for every role except the reviewer, and `openai-codex` for the reviewer
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "every role but the reviewer runs through the Claude Code bridge"`
-
-#### Scenario: There is no verifier role
-
-- **WHEN** the role list and the role table are read
-- **THEN** the roles are exactly lead, designer, implementer, reviewer and babysitter, and the role table has entries for those roles and the gate check only
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the roles are lead, designer, implementer, reviewer and babysitter, with no verifier"`
 
 ### Requirement: The reviewer falls back to Opus when its model cannot be used
 
@@ -297,3 +243,29 @@ A helper SHALL stay a helper for the life of the thread, also after a restart an
 - **WHEN** a helper thread in a task worktree at stage build calls `set_stage` with stage pr, `amend_contract` with a reason, and `switch_task_kind` with kind plan
 - **THEN** each result contains "Only the task lead", and the task state file is byte for byte the same as before the calls
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-helpers.test.ts "a helper thread cannot change the stage, amend the contract or switch the task kind"`
+
+### Requirement: Role models and default efforts
+
+The role table SHALL hold exactly the lead, designer, implementer, reviewer, babysitter and gate. Lead, designer and gate SHALL run on `claude-bridge/claude-opus-5-5` at medium. Implementer and babysitter SHALL run on `claude-bridge/claude-sonnet-5-5` at medium. The reviewer SHALL run on `openai-codex/gpt-6.2-sol` at high. A brief's effort SHALL replace the default effort but never the model.
+
+#### Scenario: The designer and the lead default to Opus at medium
+
+- **WHEN** the designer and the lead are resolved without an explicit effort, and the designer is resolved with effort `high`
+- **THEN** both resolve to provider `claude-bridge`, model `claude-opus-5-5` and effort `medium`, and the designer at `high` resolves to `claude-opus-5-5` with effort `high`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the designer and the lead run on Opus at medium by default"`
+
+#### Scenario: The babysitter runs on Sonnet and the other roles keep their models
+
+- **WHEN** the role table is read and every role in it is resolved without an explicit effort
+- **THEN** the table has exactly the entries lead, designer, implementer, reviewer, babysitter and gate; the babysitter and the implementer resolve to provider `claude-bridge`, model `claude-sonnet-5-5` and effort `medium`; the gate resolves to `claude-bridge`, `claude-opus-5-5` and `medium`; and the reviewer resolves to `openai-codex`, `gpt-6.2-sol` and `high`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the babysitter runs on Sonnet at medium and the other roles keep their models"`
+
+### Requirement: A designer brief starts a designer at medium by default
+
+The system SHALL give a thread whose brief starts with `Role: designer | Effort: <effort> | Task: <task>` the designer role, name it `Designer: <task>`, give it the designer instructions, and run it on `claude-bridge/claude-opus-5-5` at medium effort unless the brief chooses another. A designer brief above medium SHALL need a `Reason:` line right after the header, as for any raised effort.
+
+#### Scenario: A designer at high needs a reason
+
+- **WHEN** threads receive `Role: designer | Effort: high | Task: x` with no `Reason:` line, the same header followed by the line `Reason: the design touches every role and the gate`, and `Role: designer | Effort: medium | Task: x` with no `Reason:` line
+- **THEN** the first thread is blocked with an error that names "high" and "Reason:", the second is a designer with effort `high` for task "x", and the third is a designer with effort `medium` for task "x"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "a designer brief at high needs a Reason line and a designer at medium does not"`
