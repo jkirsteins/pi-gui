@@ -1,6 +1,8 @@
 import type { Code, Root, RootContent } from "mdast";
 import type { CompileContext, Extension } from "mdast-util-from-markdown";
-import type { Processor } from "unified";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified, type Processor } from "unified";
 
 /*
  * Marks each mermaid fence closed or open, so a streaming message renders a diagram
@@ -43,4 +45,35 @@ export function remarkMermaidFences(this: Processor): (tree: Root) => void {
     };
     visit(tree);
   };
+}
+
+export interface MermaidBlock {
+  readonly source: string;
+  readonly line: number;
+}
+
+export function closedMermaidBlocks(markdown: string): MermaidBlock[] {
+  const processor = unified().use(remarkParse).use(remarkGfm).use(remarkMermaidFences);
+  const tree = processor.runSync(processor.parse(markdown)) as Root;
+  const blocks: MermaidBlock[] = [];
+  const visit = (node: Root | RootContent): void => {
+    if (
+      node.type === "code" &&
+      node.lang === "mermaid" &&
+      (node.data?.hProperties as { dataMermaid?: string } | undefined)?.dataMermaid === "closed"
+    ) {
+      blocks.push({ source: node.value, line: node.position?.start.line ?? 1 });
+    }
+    if ("children" in node) node.children.forEach(visit);
+  };
+  visit(tree);
+  return blocks;
+}
+
+export function mermaidErrorSummary(message: string): string {
+  const lines = message.split("\n").map((line) => line.trimEnd());
+  const first = lines[0]?.trim() ?? "";
+  if (!first) return "Unknown error";
+  if (lines.length >= 3 && /^-*\^$/.test(lines[2] ?? "")) return lines.slice(0, 3).join("\n");
+  return first;
 }

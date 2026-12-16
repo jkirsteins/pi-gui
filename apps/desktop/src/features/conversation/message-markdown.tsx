@@ -3,7 +3,7 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markd
 import type { Element } from "hast";
 import remarkGfm from "remark-gfm";
 import { MermaidBlock } from "./mermaid-block";
-import { remarkMermaidFences } from "./mermaid-fences";
+import { remarkMermaidFences } from "../../../contracts/mermaid-blocks";
 import {
   localImageDisplaySource,
   localImageName,

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createJiti } from "jiti";
 import { createElement } from "react";
-import { remarkMermaidFences } from "../../src/features/conversation/mermaid-fences";
+import { remarkMermaidFences } from "../../contracts/mermaid-blocks";
 
 // react-markdown and remark-gfm are ESM-only; the desktop Playwright harness uses CommonJS.
 const jiti = createJiti(__filename);
