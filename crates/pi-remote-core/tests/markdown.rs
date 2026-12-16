@@ -65,110 +65,175 @@ fn run(text: &str, token: TokenView) -> RunView {
     }
 }
 
-const ELEMENTS: &str = "\
-## Heading two
+fn italic(text: &str) -> SpanView {
+    SpanView {
+        italic: true,
+        ..span(text)
+    }
+}
 
-Some **bold**, *italic*, ~~gone~~ and `code` with [a](https://a.example) [b](HTTPS://b.example) [c](http://c.example) [m](mailto:x@y.example) [j](javascript:alert(1)).
+fn strike(text: &str) -> SpanView {
+    SpanView {
+        strike: true,
+        ..span(text)
+    }
+}
 
-- first
-
-  ```text
-  example
-  ```
-
-  first again
-
-  > item quote
-
-  ### Item heading
-- second
-
-  3. three
-  4. four
-
-* [x] done
-* [ ] todo
-
-> a quote
-
-| L | C | R | N |
-|:--|:-:|--:|---|
-| **b** | `c` | r | n |
-
-Ref[^NOTE].
-
-[^note]: The note.
-
-    | A |
-    |---|
-    | B |
-
-    More note.
-
-    > quoted note
-
-![alt](img.png)
-
-text <b> more
-
-<div>block</div>
-
----
-";
+fn quote_text(block: &BlockView) -> String {
+    match block {
+        BlockView::Quote { spans } => spans.iter().map(|s| s.text.as_str()).collect(),
+        other => panic!("a quote expected: {other:?}"),
+    }
+}
 
 #[test]
-fn markdown_blocks_cover_github_elements() {
-    let blocks = render(ELEMENTS, false);
-    let styled = vec![
-        span("Some "),
-        bold("bold"),
-        span(", "),
-        SpanView {
-            italic: true,
-            ..span("italic")
-        },
-        span(", "),
-        SpanView {
-            strike: true,
-            ..span("gone")
-        },
-        span(" and "),
-        code("code"),
-        span(" with "),
-        link("a", Some("https://a.example")),
-        span(" "),
-        link("b", Some("HTTPS://b.example")),
-        span(" "),
-        link("c", Some("http://c.example")),
-        span(" m j."),
-    ];
-    let expected = vec![
-        BlockView::Heading {
-            level: 2,
-            spans: vec![span("Heading two")],
-        },
-        BlockView::Paragraph { spans: styled },
-        item(1, "-", None, "first\nfirst again"),
-        BlockView::Code {
-            language: "text".into(),
-            lines: vec![vec![run("example", TokenView::Plain)]],
-        },
-        BlockView::Quote {
-            spans: vec![span("item quote")],
-        },
-        BlockView::Heading {
-            level: 3,
-            spans: vec![span("Item heading")],
-        },
-        item(1, "-", None, "second"),
-        item(2, "3.", None, "three"),
-        item(2, "4.", None, "four"),
-        item(1, "-", Some(true), "done"),
-        item(1, "-", Some(false), "todo"),
-        BlockView::Quote {
-            spans: vec![span("a quote")],
-        },
-        BlockView::Table {
+fn markdown_headings_paragraphs_and_rules() {
+    assert_eq!(
+        render("## Heading two\n\nOne\ntwo\n\n---\n", false),
+        vec![
+            BlockView::Heading {
+                level: 2,
+                spans: vec![span("Heading two")]
+            },
+            paragraph("One two"),
+            BlockView::Rule,
+        ]
+    );
+}
+
+#[test]
+fn markdown_inline_styles() {
+    assert_eq!(
+        render("Some **bold**, *italic*, ~~gone~~ and `code`.\n", false),
+        vec![BlockView::Paragraph {
+            spans: vec![
+                span("Some "),
+                bold("bold"),
+                span(", "),
+                italic("italic"),
+                span(", "),
+                strike("gone"),
+                span(" and "),
+                code("code"),
+                span("."),
+            ]
+        }]
+    );
+}
+
+#[test]
+fn markdown_links_keep_only_http_targets() {
+    let text = "[a](https://a.example) [b](HTTPS://b.example) [c](http://c.example) [m](mailto:x@y.example) [j](javascript:alert(1))\n";
+    assert_eq!(
+        render(text, false),
+        vec![BlockView::Paragraph {
+            spans: vec![
+                link("a", Some("https://a.example")),
+                span(" "),
+                link("b", Some("HTTPS://b.example")),
+                span(" "),
+                link("c", Some("http://c.example")),
+                span(" m j"),
+            ]
+        }]
+    );
+}
+
+#[test]
+fn markdown_lists_nest_number_and_check() {
+    let text = "- first\n- second\n\n  3. three\n  4. four\n\n* [x] done\n* [ ] todo\n";
+    assert_eq!(
+        render(text, false),
+        vec![
+            item(1, "-", None, "first"),
+            item(1, "-", None, "second"),
+            item(2, "3.", None, "three"),
+            item(2, "4.", None, "four"),
+            item(1, "-", Some(true), "done"),
+            item(1, "-", Some(false), "todo"),
+        ]
+    );
+}
+
+#[test]
+fn markdown_nested_blocks_follow_their_item_or_footnote() {
+    let text = [
+        "- first",
+        "",
+        "  ```text",
+        "  example",
+        "  ```",
+        "",
+        "  first again",
+        "",
+        "  - nested",
+        "",
+        "  > item quote",
+        "",
+        "  ### Item heading",
+        "- second",
+        "",
+        "Ref[^n].",
+        "",
+        "[^n]: The note.",
+        "",
+        "    | A |",
+        "    |---|",
+        "    | B |",
+        "",
+        "    More note.",
+        "",
+        "    > quoted note",
+        "",
+    ]
+    .join("\n");
+    assert_eq!(
+        render(&text, false),
+        vec![
+            item(1, "-", None, "first\nfirst again"),
+            BlockView::Code {
+                language: "text".into(),
+                lines: vec![vec![run("example", TokenView::Plain)]],
+            },
+            item(2, "-", None, "nested"),
+            BlockView::Quote {
+                spans: vec![span("item quote")]
+            },
+            BlockView::Heading {
+                level: 3,
+                spans: vec![span("Item heading")]
+            },
+            item(1, "-", None, "second"),
+            paragraph("Ref[1]."),
+            BlockView::Footnote {
+                label: "1".into(),
+                spans: vec![span("The note.\nMore note.")]
+            },
+            BlockView::Table {
+                alignments: vec![AlignView::Auto],
+                head: vec![cell(vec![span("A")])],
+                rows: vec![vec![cell(vec![span("B")])]],
+            },
+            BlockView::Quote {
+                spans: vec![span("quoted note")]
+            },
+        ]
+    );
+}
+
+#[test]
+fn markdown_quotes() {
+    let blocks = render("> a quote\n>\n> - item\n> - [x] done\n", false);
+    let texts: Vec<String> = blocks.iter().map(quote_text).collect();
+    assert_eq!(texts, vec!["a quote", "- item", "- [x] done"]);
+}
+
+#[test]
+fn markdown_tables_keep_alignment_and_styles() {
+    let text = "| L | C | R | N |\n|:--|:-:|--:|---|\n| **b** | `c` | r | n |\n";
+    assert_eq!(
+        render(text, false),
+        vec![BlockView::Table {
             alignments: vec![
                 AlignView::Left,
                 AlignView::Center,
@@ -187,26 +252,42 @@ fn markdown_blocks_cover_github_elements() {
                 cell(vec![span("r")]),
                 cell(vec![span("n")]),
             ]],
-        },
-        paragraph("Ref[1]."),
-        BlockView::Footnote {
-            label: "1".into(),
-            spans: vec![span("The note.\nMore note.")],
-        },
-        BlockView::Table {
-            alignments: vec![AlignView::Auto],
-            head: vec![cell(vec![span("A")])],
-            rows: vec![vec![cell(vec![span("B")])]],
-        },
-        BlockView::Quote {
-            spans: vec![span("quoted note")],
-        },
-        paragraph("![alt](img.png)"),
-        paragraph("text <b> more"),
-        paragraph("<div>block</div>"),
-        BlockView::Rule,
-    ];
-    assert_eq!(blocks, expected);
+        }]
+    );
+}
+
+#[test]
+fn markdown_footnotes_number_and_match_labels() {
+    let text = "See [^b] and [^A].\n\n[^a]: Note A.\n\n[^B]: Note B.\n";
+    assert_eq!(
+        render(text, false),
+        vec![
+            paragraph("See [1] and [2]."),
+            BlockView::Footnote {
+                label: "2".into(),
+                spans: vec![span("Note A.")]
+            },
+            BlockView::Footnote {
+                label: "1".into(),
+                spans: vec![span("Note B.")]
+            },
+        ]
+    );
+}
+
+#[test]
+fn markdown_images_and_html_show_source() {
+    assert_eq!(
+        render(
+            "![alt](img.png)\n\ntext <b> more\n\n<div>block</div>\n",
+            false
+        ),
+        vec![
+            paragraph("![alt](img.png)"),
+            paragraph("text <b> more"),
+            paragraph("<div>block</div>"),
+        ]
+    );
 }
 
 fn runs_of(block: &BlockView) -> (&str, &Vec<Vec<RunView>>) {
@@ -225,8 +306,16 @@ fn joined(line: &[RunView]) -> String {
     line.iter().map(|r| r.text.as_str()).collect()
 }
 
+fn fenced(sources: &[(&str, &str, &str)]) -> String {
+    let mut text = String::new();
+    for (lang, a, b) in sources {
+        writeln!(text, "```{lang}\n{a}\n{b}\n```\n").unwrap();
+    }
+    text
+}
+
 #[test]
-fn code_blocks_arrive_as_highlighted_runs() {
+fn code_in_known_languages_is_coloured() {
     let sources = [
         (
             "rust",
@@ -234,15 +323,9 @@ fn code_blocks_arrive_as_highlighted_runs() {
             "let t = 2;",
         ),
         ("ts", "const x = 'y';", "let z = 1;"),
-        ("nosuchlang", "fn main() { let s = 1; }", "plain two"),
-        ("", "fn main() { let s = 1; }", "plain two"),
     ];
-    let mut text = String::new();
-    for (lang, a, b) in sources {
-        writeln!(text, "```{lang}\n{a}\n{b}\n```\n").unwrap();
-    }
-    let blocks = render(&text, false);
-    assert_eq!(blocks.len(), 4);
+    let blocks = render(&fenced(&sources), false);
+    assert_eq!(blocks.len(), 2);
     for (block, (lang, a, b)) in blocks.iter().zip(sources) {
         let (language, lines) = runs_of(block);
         assert_eq!(language, lang);
@@ -272,15 +355,27 @@ fn code_blocks_arrive_as_highlighted_runs() {
             .iter()
             .any(|r| r.text.contains("'y'") && r.token == TokenView::String)
     );
-    for block in &blocks[2..] {
-        let (_, lines) = runs_of(block);
-        for line in lines {
-            assert_eq!(line.len(), 1);
-            assert_eq!(line[0].token, TokenView::Plain);
-        }
+}
+
+#[test]
+fn code_in_unknown_languages_is_plain() {
+    let sources = [
+        ("nosuchlang", "fn main() { let s = 1; }", "plain two"),
+        ("", "fn main() { let s = 1; }", "plain two"),
+    ];
+    let blocks = render(&fenced(&sources), false);
+    assert_eq!(blocks.len(), 2);
+    for (block, (lang, a, b)) in blocks.iter().zip(sources) {
+        let (language, lines) = runs_of(block);
+        assert_eq!(language, lang);
+        assert_eq!(
+            lines,
+            &vec![
+                vec![run(a, TokenView::Plain)],
+                vec![run(b, TokenView::Plain)]
+            ]
+        );
     }
-    let (_, unknown) = runs_of(&blocks[2]);
-    assert_eq!(unknown[1], vec![run("plain two", TokenView::Plain)]);
 }
 
 fn open_thread_with(entries: Vec<TranscriptEntry>) -> (FakeDesktop, Shell) {
@@ -328,7 +423,7 @@ fn push_change(
 }
 
 #[test]
-fn streaming_reply_reparses_and_finished_reply_renders_once() {
+fn streaming_reply_reparses_as_it_grows() {
     let (mut desktop, mut shell) =
         open_thread_with(vec![entry(0, EntryKind::Assistant, "Intro **bold", true)]);
     let (streaming, blocks) = reply_of(&shell, 0);
@@ -356,19 +451,32 @@ fn streaming_reply_reparses_and_finished_reply_renders_once() {
     let (language, lines) = runs_of(&blocks[2]);
     assert_eq!(language, "ts");
     assert_eq!(lines, &vec![vec![run("const x = 1;", TokenView::Plain)]]);
+}
 
-    let finished = format!("{grown}\n```\n");
+#[test]
+fn finished_reply_highlights_once_and_is_cached() {
+    let (mut desktop, mut shell) = open_thread_with(vec![entry(
+        0,
+        EntryKind::Assistant,
+        "```ts\nconst x = 1;",
+        true,
+    )]);
     let before = render_count();
     push_change(
         &mut desktop,
         &mut shell,
-        3,
+        2,
         0,
-        vec![entry(0, EntryKind::Assistant, &finished, false)],
+        vec![entry(
+            0,
+            EntryKind::Assistant,
+            "```ts\nconst x = 1;\n```\n",
+            false,
+        )],
     );
     let (streaming, blocks) = reply_of(&shell, 0);
     assert!(!streaming);
-    let (_, lines) = runs_of(&blocks[2]);
+    let (_, lines) = runs_of(&blocks[0]);
     assert!(has(&lines[0], "const", TokenView::Keyword));
     assert_eq!(
         render_count(),
@@ -379,7 +487,7 @@ fn streaming_reply_reparses_and_finished_reply_renders_once() {
     push_change(
         &mut desktop,
         &mut shell,
-        4,
+        3,
         1,
         vec![entry(1, EntryKind::User, "thanks", false)],
     );

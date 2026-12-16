@@ -149,9 +149,14 @@ Six columns at 120 pt are 720 pt, wider than any iPhone window, so the last head
 
 ### 7. UI tests (`apps/ios/PiUITests/DemoTests.swift`)
 
-- `testMarkdownReplyRenders` (new): open demo-3; find each element with `waitForExistence`, swiping the transcript up or down (at most 10 swipes) when it is not there. Links: `app.links["form docs"]` exists; `app.links["unsafe link"]` does not exist; a static text whose label contains "unsafe link" exists (`NSPredicate(format: "label CONTAINS %@", "unsafe link")`). Table: `let notes = app.staticTexts["Notes"]`, assert `!app.windows.firstMatch.frame.contains(notes.frame)`, then up to three `app.scrollViews["table"].swipeLeft()` until the window frame contains it. Never call `isHittable` on an off-screen element (it throws). Last: tap `app.links["form docs"]` and assert `XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 15)`.
-- `testOpenThreadStreamsAndLoadsOlder` (changed): `message-44` is now `app.otherElements["message-44"]` (a container). Read its frame height at the start; every 0.5 s while `Stop` exists, assert `frame.minX >= window.frame.minX` and `frame.maxX <= window.frame.maxX`; assert the final height is larger than the first. After Send shows, assert `app.staticTexts["expect(response.status).toBe(200);"]` exists. The rest of the test stays.
-- `testToolCallsFold` is unchanged and must still pass.
+One test per scenario. Each opens its demo thread and finds elements with the existing `reveal` helper (it swipes the transcript at most 10 times). Never call `isHittable` on an off-screen element (it throws).
+
+- `testOpenThreadStreamsAndLoadsOlder` (changed back to one topic): `message-44` is `app.otherElements["message-44"]` (a container). It checks that the reply grows (its frame height at the end is larger than at the start), the composer during and after the run, and that "Question 0" shows after scrolling up. It no longer checks the width or the code line.
+- `testStreamingReplyStaysInsideTheWindow` (new, the layout part moved out of the test above): open demo-1; read the height of `message-44`; every 0.5 s while `Stop` exists, assert `frame.minX >= window.frame.minX` and `frame.maxX <= window.frame.maxX`; after Send shows, assert the height grew and `app.staticTexts["expect(response.status).toBe(200);"]` exists.
+- `testMarkdownReplyDrawsBlocks` (new, split from `testMarkdownReplyRenders`): open demo-3; reveal "Fixed the contact form", "Update the endpoint" and the static text whose label contains the `return fetch(...)` code line.
+- `testMarkdownLinksOpenOnlyWhenSafe` (new, split): open demo-3; reveal `app.links["form docs"]`; assert `app.links["unsafe link"]` does not exist; reveal a static text whose label contains "unsafe link"; tap "form docs" and assert `XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 15)`.
+- `testWideTableScrollsSideways` (new, split): open demo-3; reveal `app.staticTexts["Notes"]`; assert `!app.windows.firstMatch.frame.contains(notes.frame)`; swipe left on `app.scrollViews["table"]` at most three times until the window frame contains it; assert it does.
+- `testMarkdownReplyRenders` is deleted. `testToolCallsFold` is unchanged and must still pass.
 - Every test class stays `@MainActor`.
 
 ### 8. Cost record
@@ -175,6 +180,12 @@ Measured on 2026-12-16, <machine>, with the commands below.
 
   followed by the commands above. The numbers shown are the TASK-360.8 spike numbers; the implementer replaces them with the measured ones.
 - `apps/ios/scripts/markdown-cost.test.mjs` (node:test): a function `readCost(markdown)` returns `{ before, after, added, renderMs, date }` or throws naming what is missing. Tests: the real README passes (all numbers positive, `|added - (after - before)| <= 0.01`, a date `YYYY-MM-DD` in a line starting `Measured on`); and fixtures with the section, a row, a number or the date removed each throw. Add the file to the `test:guards` list in `package.json`.
+
+## Size
+
+The change has 21 scenarios: 14 in `remote-client-core` and 7 in `ios-app`. The count grew in review fix round 2 because the user asked for one topic per scenario. The scope did not grow. The scenarios that were split into topics are now 9 markdown block scenarios, 2 highlighting scenarios, 2 streaming scenarios, 3 markdown UI scenarios and 1 streaming layout scenario.
+
+Keep one change. Every scenario belongs to one user-visible feature, markdown replies on the phone, and the code for all of it is already built and in review. Epic slices would ship nothing on their own: blocks without drawing, or drawing without blocks. They would only move tests that already pass into other pull requests.
 
 ## Spikes
 

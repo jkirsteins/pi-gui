@@ -63,23 +63,13 @@ final class DemoTests: XCTestCase {
         openThread(app, id: "demo-1")
         let last = app.otherElements["message-44"]
         XCTAssertTrue(last.waitForExistence(timeout: 10))
-        let window = app.windows.firstMatch.frame
         let firstHeight = last.frame.height
         XCTAssertTrue(app.buttons["Steer"].exists)
         XCTAssertTrue(app.buttons["Queue"].exists)
         XCTAssertTrue(app.buttons["Stop"].exists)
         XCTAssertFalse(app.buttons["Send"].exists)
-        let deadline = Date().addingTimeInterval(60)
-        while app.buttons["Stop"].exists, Date() < deadline {
-            let frame = last.frame
-            XCTAssertGreaterThanOrEqual(frame.minX, window.minX, "the reply starts inside the window")
-            XCTAssertLessThanOrEqual(frame.maxX, window.maxX, "the reply ends inside the window")
-            Thread.sleep(forTimeInterval: 0.5)
-        }
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 10), "the reply finishes")
+        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 60), "the reply finishes")
         XCTAssertGreaterThan(last.frame.height, firstHeight, "the streaming reply grows taller")
-        XCTAssertTrue(
-            app.staticTexts["expect(response.status).toBe(200);"].waitForExistence(timeout: 10), "the code line shows")
 
         let transcript = app.scrollViews["transcript"]
         let first = app.staticTexts["message-0"]
@@ -92,6 +82,26 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(first.label, "Question 0")
     }
 
+    func testStreamingReplyStaysInsideTheWindow() {
+        let app = launchDemo()
+        openThread(app, id: "demo-1")
+        let last = app.otherElements["message-44"]
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
+        let window = app.windows.firstMatch.frame
+        let firstHeight = last.frame.height
+        let deadline = Date().addingTimeInterval(60)
+        while app.buttons["Stop"].exists, Date() < deadline {
+            let frame = last.frame
+            XCTAssertGreaterThanOrEqual(frame.minX, window.minX, "the reply starts inside the window")
+            XCTAssertLessThanOrEqual(frame.maxX, window.maxX, "the reply ends inside the window")
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 10), "the reply finishes")
+        XCTAssertGreaterThan(last.frame.height, firstHeight, "the streaming reply grows taller")
+        XCTAssertTrue(
+            app.staticTexts["expect(response.status).toBe(200);"].waitForExistence(timeout: 10), "the code line shows")
+    }
+
     private func reveal(_ app: XCUIApplication, _ element: XCUIElement) {
         let transcript = app.scrollViews["transcript"]
         var swipes = 0
@@ -102,18 +112,36 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(element.exists, "\(element) shows after \(swipes) swipes")
     }
 
-    func testMarkdownReplyRenders() {
+    private func textContaining(_ app: XCUIApplication, _ part: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+    }
+
+    func testMarkdownReplyDrawsBlocks() {
         let app = launchDemo()
         openThread(app, id: "demo-3")
         reveal(app, app.staticTexts["Fixed the contact form"])
         reveal(app, app.staticTexts["Update the endpoint"])
         let codeLine = #"return fetch("/api/contact", { method: "POST", body: form });"#
-        reveal(app, app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", codeLine)).firstMatch)
+        reveal(app, textContaining(app, codeLine))
+    }
+
+    func testMarkdownLinksOpenOnlyWhenSafe() {
+        let app = launchDemo()
+        openThread(app, id: "demo-3")
         reveal(app, app.links["form docs"])
         XCTAssertFalse(app.links["unsafe link"].exists, "a javascript: link is not a link")
-        let unsafe = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "unsafe link")).firstMatch
-        reveal(app, unsafe)
+        reveal(app, textContaining(app, "unsafe link"))
+        XCTAssertFalse(app.links["unsafe link"].exists, "a javascript: link is not a link")
 
+        reveal(app, app.links["form docs"])
+        app.links["form docs"].tap()
+        XCTAssertTrue(
+            XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 15))
+    }
+
+    func testWideTableScrollsSideways() {
+        let app = launchDemo()
+        openThread(app, id: "demo-3")
         let notes = app.staticTexts["Notes"]
         reveal(app, notes)
         let window = app.windows.firstMatch
@@ -124,11 +152,6 @@ final class DemoTests: XCTestCase {
             swipes += 1
         }
         XCTAssertTrue(window.frame.contains(notes.frame), "Notes is inside the window after \(swipes) swipes")
-
-        reveal(app, app.links["form docs"])
-        app.links["form docs"].tap()
-        XCTAssertTrue(
-            XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 15))
     }
 
     func testToolCallsFold() {

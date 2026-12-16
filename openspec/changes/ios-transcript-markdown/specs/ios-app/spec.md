@@ -7,12 +7,18 @@ The thread screen SHALL draw the core's items in order: user messages as their p
 #### Scenario: The running demo thread streams and loads older entries on scroll
 
 - **WHEN** the user taps "Try demo" and opens "Add an offline banner"
-- **THEN** the reply `message-44` grows taller while the thread runs, and the composer shows Steer, Queue and Stop and no Send
-- **AND** the frame of `message-44`, read every half second while the reply streams, lies inside the window's width every time
-- **AND** within 60 seconds the reply finishes, the composer shows Send, and the code line `expect(response.status).toBe(200);` shows
+- **THEN** the last assistant message `message-44` grows while the thread runs, and the composer shows Steer, Queue and Stop and no Send
+- **AND** within 60 seconds the reply finishes and the composer shows Send
 - **WHEN** the user scrolls to the top of the transcript, up to 20 times
 - **THEN** the text "Question 0" shows
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testOpenThreadStreamsAndLoadsOlder`
+
+#### Scenario: The streaming reply stays inside the window as it grows
+
+- **WHEN** the user taps "Try demo" and opens "Add an offline banner"
+- **THEN** the frame of `message-44`, read every half second while the composer shows Stop, lies inside the window's width every time
+- **AND** after the reply finishes, its frame is taller than at the start, and the code line `expect(response.status).toBe(200);` shows
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testStreamingReplyStaysInsideTheWindow`
 
 #### Scenario: A run of tool calls shows as one row that expands
 
@@ -28,15 +34,27 @@ The thread screen SHALL draw the core's items in order: user messages as their p
 
 The app SHALL draw each block of a reply: headings, paragraphs, list items with their marker or a checkbox, quotes, code lines coloured by token class, tables, footnotes and rules. Swift SHALL build text from span text only (`AttributedString(span.text)`) and SHALL NOT parse markdown. Only a span with a link SHALL be a link, and a link SHALL open in the system browser.
 
-#### Scenario: The demo reply shows markdown, safe links and a table that scrolls sideways
+#### Scenario: The demo reply draws its markdown blocks
 
 - **WHEN** the user taps "Try demo" and opens "Fix the contact form"
 - **THEN** the heading "Fixed the contact form", the task item "Update the endpoint" and the code line `return fetch("/api/contact", { method: "POST", body: form });` show
-- **AND** a link "form docs" exists, and no link "unsafe link" exists while a text containing "unsafe link" shows
-- **AND** the table's last header "Notes" lies outside the window, and inside it after at most three swipes left on the table
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownReplyDrawsBlocks`
+
+#### Scenario: Only the safe link is a link, and it opens Safari
+
+- **WHEN** the user taps "Try demo" and opens "Fix the contact form"
+- **THEN** a link "form docs" exists, and no link "unsafe link" exists while a text containing "unsafe link" shows
 - **WHEN** the user taps the link "form docs"
 - **THEN** Safari (`com.apple.mobilesafari`) runs in the foreground within 15 seconds
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownReplyRenders`
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownLinksOpenOnlyWhenSafe`
+
+#### Scenario: A wide table scrolls sideways
+
+- **WHEN** the user taps "Try demo" and opens "Fix the contact form"
+- **THEN** the table's last header "Notes" lies outside the window
+- **WHEN** the user swipes left on the table, at most three times
+- **THEN** "Notes" lies inside the window
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWideTableScrollsSideways`
 
 ### Requirement: The cost of markdown rendering is recorded
 
