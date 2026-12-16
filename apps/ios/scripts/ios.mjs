@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options]. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | testflight | testflight-status. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -591,6 +592,182 @@ async function test(argv) {
   process.exit(code);
 }
 
+const ascAppId = "6848133447";
+const ascKeyId = process.env.ASC_KEY_ID ?? "3VV9UBJX9L";
+const ascIssuerId = process.env.ASC_ISSUER_ID ?? "7c4a2934-306b-4167-b087-30af3e9dea1c";
+const ascKeyPath = path.join(
+  homedir(),
+  ".appstoreconnect",
+  "private_keys",
+  `AuthKey_${ascKeyId}.p8`,
+);
+const teamId = "FN5YR78T7X";
+
+function requireAscKey() {
+  if (!fs.existsSync(ascKeyPath)) fail(`The App Store Connect API key is missing: ${ascKeyPath}`);
+}
+
+// Reads one App Store Connect API path with an ES256 token made from the key file. Prints no key material.
+async function ascGet(apiPath) {
+  requireAscKey();
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const body = `${encode({ alg: "ES256", kid: ascKeyId, typ: "JWT" })}.${encode({
+    iss: ascIssuerId,
+    iat: now,
+    exp: now + 1200,
+    aud: "appstoreconnect-v1",
+  })}`;
+  const signature = crypto
+    .sign("sha256", Buffer.from(body), {
+      key: crypto.createPrivateKey(fs.readFileSync(ascKeyPath)),
+      dsaEncoding: "ieee-p1363",
+    })
+    .toString("base64url");
+  const response = await fetch(`https://api.appstoreconnect.apple.com${apiPath}`, {
+    headers: { Authorization: `Bearer ${body}.${signature}` },
+  });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const details = (json.errors ?? []).map((error) => error.detail).join("; ");
+    fail(`App Store Connect answered ${response.status} for ${apiPath}: ${details}`);
+  }
+  return json;
+}
+
+// Archives the app in Release, checks its entitlement and uploads it to TestFlight for internal testers.
+async function testflight() {
+  const dirty = spawnSync("git", ["status", "--porcelain", "--untracked-files=no"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  }).stdout.trim();
+  if (dirty !== "") fail("Commit or stash your changes first: the build must match a commit.");
+  requireAscKey();
+  await generateCore();
+  await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
+  const out = path.join(repoRoot, "target", "ios-release");
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.mkdirSync(out, { recursive: true });
+  const buildNumber = new Date().toISOString().replace(/\D/g, "").slice(0, 12);
+  const keyFlags = [
+    "-authenticationKeyPath",
+    ascKeyPath,
+    "-authenticationKeyID",
+    ascKeyId,
+    "-authenticationKeyIssuerID",
+    ascIssuerId,
+  ];
+  const archive = path.join(out, "Pi.xcarchive");
+  const built = await run("xcodebuild", [
+    "archive",
+    "-project",
+    path.join(iosDir, "Pi.xcodeproj"),
+    "-scheme",
+    "Pi",
+    "-configuration",
+    "Release",
+    "-destination",
+    "generic/platform=iOS",
+    "-archivePath",
+    archive,
+    "-derivedDataPath",
+    path.join(out, "dd"),
+    "-skipPackagePluginValidation",
+    "-allowProvisioningUpdates",
+    ...keyFlags,
+    `CURRENT_PROJECT_VERSION=${buildNumber}`,
+  ]);
+  if (built.code !== 0) fail("The archive failed.");
+  const pattern = swiftWarningPattern(iosDir);
+  const warnings = [...new Set(built.output.split("\n").filter((line) => pattern.test(line)))];
+  if (warnings.length > 0) fail(`Swift warnings in the app:\n${warnings.join("\n")}`);
+  const signed = spawnSync(
+    "codesign",
+    [
+      "-d",
+      "--entitlements",
+      "-",
+      "--xml",
+      path.join(archive, "Products", "Applications", "Pi.app"),
+    ],
+    { encoding: "utf8" },
+  );
+  const converted = spawnSync("plutil", ["-convert", "json", "-o", "-", "-"], {
+    input: signed.stdout,
+    encoding: "utf8",
+  });
+  const attest = JSON.parse(converted.stdout || "{}")[
+    "com.apple.developer.devicecheck.appattest-environment"
+  ];
+  if (attest !== "production")
+    fail(`The archived app's App Attest environment is "${attest}", expected "production".`);
+  const options = path.join(out, "ExportOptions.plist");
+  const entries = [
+    ["method", "<string>app-store-connect</string>"],
+    ["destination", "<string>upload</string>"],
+    ["teamID", `<string>${teamId}</string>`],
+    ["signingStyle", "<string>automatic</string>"],
+    ["uploadSymbols", "<true/>"],
+    ["manageAppVersionAndBuildNumber", "<false/>"],
+    ["testFlightInternalTestingOnly", "<true/>"],
+  ];
+  fs.writeFileSync(
+    options,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n${entries
+      .map(([key, value]) => `\t<key>${key}</key>\n\t${value}`)
+      .join("\n")}\n</dict>\n</plist>\n`,
+  );
+  await must("xcodebuild", [
+    "-exportArchive",
+    "-archivePath",
+    archive,
+    "-exportPath",
+    path.join(out, "export"),
+    "-exportOptionsPlist",
+    options,
+    "-allowProvisioningUpdates",
+    ...keyFlags,
+  ]);
+  process.stdout.write(
+    `ok: uploaded build ${buildNumber}. App Store Connect processes it in about 5 to 30 minutes; then run node apps/ios/scripts/ios.mjs testflight-status.\n`,
+  );
+}
+
+// Fails unless the newest build is processed, available to internal testers and newer than the app's code.
+async function testflightStatus() {
+  const result = await ascGet(
+    `/v1/builds?filter[app]=${ascAppId}&sort=-uploadedDate&limit=1&include=buildBetaDetail&fields[builds]=version,uploadedDate,processingState,buildBetaDetail&fields[buildBetaDetails]=internalBuildState`,
+  );
+  const build = result.data?.[0];
+  if (!build)
+    fail(
+      `No build of app ${ascAppId} yet. Upload errors show at /v1/apps/${ascAppId}/buildUploads.`,
+    );
+  const { version, uploadedDate, processingState } = build.attributes;
+  if (processingState !== "VALID") fail(`Build ${version} is ${processingState}, not VALID.`);
+  const detail = (result.included ?? []).find((item) => item.type === "buildBetaDetails");
+  const state = detail?.attributes?.internalBuildState;
+  if (state !== "IN_BETA_TESTING")
+    fail(`Build ${version} is ${state} for internal testers, not IN_BETA_TESTING.`);
+  const newest = spawnSync(
+    "git",
+    [
+      "log",
+      "-1",
+      "--format=%cI",
+      "--",
+      "apps/ios/Pi",
+      "apps/ios/project.yml",
+      "crates/pi-remote-core",
+      "crates/pi-remote-protocol",
+    ],
+    { cwd: repoRoot, encoding: "utf8" },
+  ).stdout.trim();
+  if (!(Date.parse(uploadedDate) > Date.parse(newest)))
+    fail(`Build ${version} was uploaded before the newest app commit ${newest}.`);
+  process.stdout.write(`ok: build ${version} is VALID and IN_BETA_TESTING for internal testers\n`);
+}
+
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "build") await build();
@@ -599,9 +776,11 @@ async function main() {
   else if (command === "guardrails") await guardrails();
   else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
+  else if (command === "testflight") await testflight();
+  else if (command === "testflight-status") await testflightStatus();
   else
     fail(
-      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]... | testflight | testflight-status",
     );
 }
 

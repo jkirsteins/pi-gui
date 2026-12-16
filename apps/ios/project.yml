@@ -27,6 +27,12 @@ targets:
       properties:
         UILaunchScreen: {}
         NSCameraUsageDescription: Scan the pairing code that pi-gui shows on your Mac.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi

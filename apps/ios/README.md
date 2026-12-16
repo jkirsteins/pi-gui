@@ -94,12 +94,12 @@ Only in debug builds: `PI_TEST_SCAN_RESULT` replaces the camera's result, and `P
 
 Assistant replies are parsed and highlighted in the Rust core (`pulldown-cmark`, `syntect`, `two-face`). The cost:
 
-| Measure | Value |
-| --- | --- |
-| Stripped iOS core before | 1.22 MB |
-| Stripped iOS core after | 3.12 MB |
-| Added | 1.90 MB |
-| First render, 480-line TypeScript block | 70 ms |
+| Measure                                 | Value   |
+| --------------------------------------- | ------- |
+| Stripped iOS core before                | 1.22 MB |
+| Stripped iOS core after                 | 3.12 MB |
+| Added                                   | 1.90 MB |
+| First render, 480-line TypeScript block | 70 ms   |
 
 Measured on 2026-12-16, MacBook Pro (Apple M1 Max), with the commands below. MB means 10^6 bytes.
 
@@ -111,3 +111,31 @@ cp target/aarch64-apple-ios/release/libpi_remote_core.dylib /tmp/core.dylib && s
 # time: first render in a fresh release process, including the grammar load
 cargo run --release --locked -p pi-remote-core --example markdown_cost
 ```
+
+## TestFlight release
+
+`pnpm ios:testflight` archives the app in Release, signs it for distribution with automatic cloud signing and the App Store Connect API key, and uploads it to TestFlight as an internal-testing-only build. The tree must be clean. `node apps/ios/scripts/ios.mjs testflight-status` reads App Store Connect (read only) and fails unless the newest build is processed, available to internal testers and newer than the app's code. Processing takes about 5 to 30 minutes after the upload.
+
+| Item                                                                                                                                | Where it lives                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| App Store Connect app record "PadPi", app id `6848133447`, bundle id `me.kirsteins.pi`                                              | App Store Connect                                                                         |
+| API key `3VV9UBJX9L`, issuer `7c4a2934-306b-4167-b087-30af3e9dea1c` (override with `ASC_KEY_ID`, `ASC_ISSUER_ID`)                   | `~/.appstoreconnect/private_keys/AuthKey_3VV9UBJX9L.p8`, never in the repository          |
+| `Cloud Managed Apple Distribution` certificate                                                                                      | Apple's cloud; Xcode makes it on the first export; no local file                          |
+| App Store provisioning profile "iOS Team Store Provisioning Profile: me.kirsteins.pi"                                               | Made by Xcode (`-allowProvisioningUpdates`)                                               |
+| `Apple Development` certificate (Debug device builds, `record-app-attest`)                                                          | The login keychain                                                                        |
+| App Attest environment                                                                                                              | `Pi/Pi.entitlements` (Debug, development), `PiRelease.entitlements` (Release, production) |
+| Export compliance: uses non-exempt encryption (Noise, standard algorithms), declaration code in `ITSEncryptionExportComplianceCode` | `project.yml`; the declaration is in App Store Connect                                    |
+| Privacy manifest (`C617.1` file timestamp reason)                                                                                   | `Pi/PrivacyInfo.xcprivacy`                                                                |
+
+Upload errors show at `/v1/apps/6848133447/buildUploads`. The "Internal" beta group has access to every build.
+
+Export compliance: the app uses the Noise protocol (X25519, ChaCha20-Poly1305, BLAKE2s, through the Rust crate `snow`). That is standard third-party encryption, not proprietary. The declaration id is `76f822d9-7101-4c1a-a5a8-ca120617619a`. French availability was set to Yes because the App Store Connect API accepts third-party encryption only together with it. TASK-360.14 revisits this before the App Store.
+
+The app icon is a placeholder (the desktop pi icon, one file: `Pi/Assets.xcassets/AppIcon.appiconset/AppIcon.png`). TASK-360.14 is where the final icon is chosen; replacing that file swaps it.
+
+The Swift 6.4 optimizer (Xcode 27) crashes in Release on a `switch` over an optional inside a SwiftUI getter (`PairView.errorText`). The getter uses `guard let` instead.
+
+### Dogfood setup
+
+- Relay: `wss://pi-relay.kirsteins.me`. Check with the relay's deployed-run test and `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 5`.
+- Desktop: `pnpm --filter @pi-gui/desktop package:dir` writes the commit into the app's `Info.plist` as `PiGuiCommit`. Swap the new app into `apps/desktop/release/mac-arm64/pi-gui.app` of the primary checkout with two renames (the old app becomes `pi-gui.app.previous`, kept for rollback), then quit and reopen pi-gui. `node apps/desktop/scripts/check-running-build.mjs` checks the running app. Turn on `Settings -> Phone access`.
