@@ -46,3 +46,7 @@ index.html
 /spikes/remote-foundation/crux-ios/apple/generated/
 /spikes/remote-foundation/crux-ios/apple/*.xcodeproj/
 /spikes/remote-foundation/crux-ios/apple/SpikeApp/Info.plist
+
+# iOS app: generated bindings and Xcode project
+/apps/ios/generated/
+/apps/ios/*.xcodeproj/

@@ -1,0 +1,51 @@
+name: Pi
+packages:
+  PiRemoteCore:
+    path: ./generated/PiRemoteCore
+  PiRemoteTypes:
+    path: ./generated/PiRemoteTypes
+options:
+  bundleIdPrefix: me.kirsteins
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+targets:
+  Pi:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Pi
+    dependencies:
+      - package: PiRemoteCore
+      - package: PiRemoteTypes
+    info:
+      path: Pi/Info.plist
+      properties:
+        UILaunchScreen: {}
+        NSCameraUsageDescription: Scan the pairing code that pi-gui shows on your Mac.
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi
+  PiUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: PiUITests
+    dependencies:
+      - target: Pi
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi.uitests
+      GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Pi:
+    build:
+      targets:
+        Pi: all
+        PiUITests: [test]
+    test:
+      targets:
+        - PiUITests

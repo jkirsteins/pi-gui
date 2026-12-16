@@ -1,0 +1,350 @@
+#!/usr/bin/env node
+// Builds, guards and tests the iOS app. Usage: ios.mjs build | guardrails | test [options]. See apps/ios/README.md.
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const iosDir = path.join(repoRoot, "apps", "ios");
+const env = {
+  ...process.env,
+  PATH: `${path.join(homedir(), ".cargo", "bin")}${path.delimiter}${process.env.PATH ?? ""}`,
+};
+const boltffiVersion = "0.32.1";
+const boltffi = path.join(repoRoot, "target", "tools", "bin", "boltffi");
+
+function fail(message) {
+  process.stderr.write(`${message}\n`);
+  process.exit(1);
+}
+
+const stopSignal = "SIGTERM";
+const children = new Set();
+
+function killChildren() {
+  for (const child of children) child.kill("SIGTERM");
+}
+
+// Runs a command, streams its output and resolves with { code, output, stuck }.
+// With `finish`, the command is killed `finish.ms` after its output first matches `finish.pattern`
+// without having exited (xcodebuild sometimes hangs after the test summary). `stuck` is true only when
+// the watchdog fired and the child ended by exactly the signal the watchdog sent. A child that exits with
+// its own code, or ends by another signal (a crash), keeps a failing result.
+function run(command, args, { cwd = repoRoot, extraEnv = {}, quiet = false, finish = null } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { cwd, env: { ...env, ...extraEnv } });
+    children.add(child);
+    let output = "";
+    let stopped = false;
+    let timer = null;
+    const onData = (chunk) => {
+      output += chunk;
+      if (!quiet) process.stdout.write(chunk);
+      if (finish && !timer && finish.pattern.test(output)) {
+        timer = setTimeout(() => {
+          stopped = true;
+          child.kill(stopSignal);
+        }, finish.ms);
+      }
+    };
+    child.stdout.setEncoding("utf8").on("data", onData);
+    child.stderr.setEncoding("utf8").on("data", onData);
+    child.on("error", (error) => {
+      children.delete(child);
+      output += String(error);
+      resolve({ code: 127, output, stuck: false });
+    });
+    child.on("close", (code, signal) => {
+      children.delete(child);
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, output, stuck: stopped && signal === stopSignal });
+    });
+  });
+}
+
+async function must(command, args, options) {
+  const result = await run(command, args, options);
+  if (result.code !== 0) fail(`${command} ${args.join(" ")} failed with exit code ${result.code}`);
+  return result;
+}
+
+function swiftWarningPattern(projectDir) {
+  const dirs = new Set([projectDir, fs.realpathSync(projectDir)]);
+  const escaped = [...dirs].map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^(?:${escaped.join("|")})/(?:Pi|PiUITests)/.+\\.swift:\\d+:\\d+: warning:`);
+}
+
+// Generates the Xcode project and builds the app and its UI tests for the simulator.
+// Fails when xcodebuild fails and when the compiler warns about a Swift file of the app or its tests.
+export async function buildApp(projectDir, derivedDataPath) {
+  await must("xcodegen", ["generate", "--quiet"], { cwd: projectDir });
+  const result = await run("xcodebuild", [
+    "build-for-testing",
+    "-project",
+    path.join(projectDir, "Pi.xcodeproj"),
+    "-scheme",
+    "Pi",
+    "-configuration",
+    "Debug",
+    "-destination",
+    "generic/platform=iOS Simulator",
+    "-derivedDataPath",
+    derivedDataPath,
+    "-skipPackagePluginValidation",
+    "ARCHS=arm64",
+    "ONLY_ACTIVE_ARCH=YES",
+    "CODE_SIGN_IDENTITY=-",
+    "CODE_SIGN_STYLE=Manual",
+    "DEVELOPMENT_TEAM=",
+  ]);
+  const pattern = swiftWarningPattern(projectDir);
+  const warnings = [...new Set(result.output.split("\n").filter((line) => pattern.test(line)))];
+  if (result.code === 0 && warnings.length > 0) {
+    process.stderr.write(`Swift warnings in the app or its tests:\n${warnings.join("\n")}\n`);
+    return { code: 1, output: result.output };
+  }
+  return result;
+}
+
+async function build() {
+  await must("rustup", ["target", "add", "aarch64-apple-ios-sim"]);
+  const installed = spawnSync(boltffi, ["--version"], { encoding: "utf8" });
+  if (!(installed.stdout ?? "").includes(boltffiVersion)) {
+    await must("cargo", [
+      "install",
+      "--locked",
+      "boltffi_cli",
+      "--version",
+      boltffiVersion,
+      "--root",
+      path.join(repoRoot, "target", "tools"),
+    ]);
+  }
+  const generated = path.join(iosDir, "generated");
+  fs.rmSync(generated, { recursive: true, force: true });
+  await must("cargo", [
+    "run",
+    "--locked",
+    "-p",
+    "pi-remote-core",
+    "--bin",
+    "codegen",
+    "--features",
+    "facet_typegen",
+    "--",
+    generated,
+  ]);
+  await must(boltffi, ["pack", "apple", "--release"], {
+    cwd: path.join(repoRoot, "crates", "pi-remote-core"),
+    extraEnv: { IPHONEOS_DEPLOYMENT_TARGET: "18.0" },
+  });
+  const built = await buildApp(iosDir, path.join(repoRoot, "target", "ios"));
+  if (built.code !== 0) fail("The app build failed.");
+  const plist = path.join(
+    repoRoot,
+    "target",
+    "ios",
+    "Build",
+    "Products",
+    "Debug-iphonesimulator",
+    "Pi.app",
+    "Info.plist",
+  );
+  const read = (key) =>
+    spawnSync("plutil", ["-extract", key, "raw", "-o", "-", plist], {
+      encoding: "utf8",
+    }).stdout.trim();
+  if (read("CFBundleIdentifier") !== "me.kirsteins.pi")
+    fail("The built app's bundle id is not me.kirsteins.pi.");
+  if (read("NSCameraUsageDescription") === "")
+    fail("The built app has no NSCameraUsageDescription.");
+  process.stdout.write("ok: the app and its UI tests build\n");
+}
+
+async function guardrails() {
+  await build();
+  const expected = {
+    SWIFT_VERSION: "6.0",
+    SWIFT_STRICT_CONCURRENCY: "complete",
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES",
+    GCC_TREAT_WARNINGS_AS_ERRORS: "YES",
+  };
+  for (const target of ["Pi", "PiUITests"]) {
+    for (const configuration of ["Debug", "Release"]) {
+      const { output } = await must(
+        "xcodebuild",
+        [
+          "-project",
+          path.join(iosDir, "Pi.xcodeproj"),
+          "-target",
+          target,
+          "-configuration",
+          configuration,
+          "-showBuildSettings",
+        ],
+        { quiet: true },
+      );
+      for (const [key, value] of Object.entries(expected)) {
+        const found = output.match(new RegExp(`^\\s+${key} = (.*)$`, "m"))?.[1];
+        if (found !== value)
+          fail(`${target} ${configuration}: ${key} is ${found ?? "unset"}, expected ${value}.`);
+      }
+    }
+  }
+  process.stdout.write("ok: the build settings of both targets and both configurations\n");
+
+  const temp = fs.mkdtempSync(path.join(tmpdir(), "pi-ios-guardrails-"));
+  try {
+    for (const name of ["project.yml", "Pi", "PiUITests"]) {
+      fs.cpSync(path.join(iosDir, name), path.join(temp, name), { recursive: true });
+    }
+    fs.symlinkSync(path.join(iosDir, "generated"), path.join(temp, "generated"));
+    const derived = path.join(repoRoot, "target", "ios-guardrails");
+    const unused = "func guardrailProbe() { let unused = 1 }\n";
+    const probes = [
+      ["Pi", unused],
+      ["PiUITests", unused],
+      ["PiUITests", "import XCTest\nfunc guardrailProbe() { _ = XCUIApplication() }\n"],
+    ];
+    for (const [folder, source] of probes) {
+      const file = path.join(temp, folder, "GuardrailProbe.swift");
+      fs.writeFileSync(file, source);
+      try {
+        const result = await buildApp(temp, derived);
+        if (result.code === 0) fail(`The probe in ${folder} did not fail the build.`);
+        if (!result.output.includes("GuardrailProbe.swift"))
+          fail(`The probe in ${folder} failed the build without naming the probe file.`);
+      } finally {
+        fs.rmSync(file, { force: true });
+      }
+      process.stdout.write(`ok: the probe in ${folder} fails the build\n`);
+    }
+    const clean = await buildApp(temp, derived);
+    if (clean.code !== 0) fail("The copy without a probe did not build.");
+    process.stdout.write("ok: the copy without a probe builds\n");
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+function newestPhone() {
+  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" });
+  const version = (r) => r.version.split(".").map(Number);
+  const usable = JSON.parse(stdout).runtimes.filter((r) => r.isAvailable && r.platform === "iOS");
+  usable.sort((a, b) => {
+    const [x, y] = [version(a), version(b)];
+    for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
+      if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+    }
+    return 0;
+  });
+  const runtime = usable[0];
+  const phone = runtime?.supportedDeviceTypes.find((d) => d.productFamily === "iPhone");
+  if (!runtime || !phone) fail("No iOS runtime with an iPhone device type is installed.");
+  return { runtime: runtime.identifier, deviceType: phone.identifier };
+}
+
+async function test(argv) {
+  let noBuild = false;
+  let only = null;
+  const testEnv = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--no-build") noBuild = true;
+    else if (argv[i] === "--only") only = argv[++i];
+    else if (argv[i] === "--env") {
+      const [name, ...rest] = (argv[++i] ?? "").split("=");
+      if (!name) fail("--env needs NAME=VALUE");
+      testEnv[`TEST_RUNNER_${name}`] = rest.join("=");
+    } else fail(`Unknown option ${argv[i]}`);
+  }
+  if (!noBuild) await build();
+
+  const { runtime, deviceType } = newestPhone();
+  const name = `pi-ios-test-${process.pid}`;
+  const created = spawnSync("xcrun", ["simctl", "create", name, deviceType, runtime], {
+    encoding: "utf8",
+  });
+  const udid = created.stdout.trim();
+  if (created.status !== 0 || !udid) fail(`Could not create a simulator: ${created.stderr}`);
+  let deleted = null;
+  const cleanup = () => {
+    if (deleted !== null) return deleted;
+    spawnSync("xcrun", ["simctl", "shutdown", udid]);
+    spawnSync("xcrun", ["simctl", "delete", udid]);
+    const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], { encoding: "utf8" });
+    deleted = list.status === 0 && !list.stdout.includes(udid);
+    if (!deleted) process.stderr.write(`The simulator ${udid} was not deleted.\n`);
+    return deleted;
+  };
+  const onSignal = (signal) => {
+    killChildren();
+    cleanup();
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  process.on("exit", killChildren);
+  process.on("exit", cleanup);
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+
+  let code = 1;
+  try {
+    spawnSync("xcrun", ["simctl", "boot", udid], { stdio: "inherit" });
+    await must("xcrun", ["simctl", "bootstatus", udid, "-b"], { quiet: true });
+    const result = await run(
+      "xcodebuild",
+      [
+        "test-without-building",
+        "-project",
+        path.join(iosDir, "Pi.xcodeproj"),
+        "-scheme",
+        "Pi",
+        "-destination",
+        `id=${udid}`,
+        "-derivedDataPath",
+        path.join(repoRoot, "target", "ios"),
+        only ? `-only-testing:${only}` : "-skip-testing:PiUITests/DesktopE2ETests",
+      ],
+      {
+        extraEnv: testEnv,
+        finish: {
+          pattern: /Test Suite 'Selected tests' (passed|failed)/,
+          ms: Number(process.env.PI_IOS_FINISH_MS) || 120_000,
+        },
+      },
+    );
+    code = result.code;
+    if (result.stuck) {
+      process.stderr.write("xcodebuild did not exit after the test summary and was stopped.\n");
+      const passed = /Test Suite 'Selected tests' passed/.test(result.output);
+      const failed =
+        /\*\* TEST EXECUTE FAILED \*\*|Test Suite '[^']+' failed|Test Case '[^']+' failed/.test(
+          result.output,
+        );
+      code = passed && !failed ? 0 : 1;
+    }
+    if (code === 0 && !/Executed [1-9]\d* tests?/.test(result.output)) {
+      process.stderr.write("xcodebuild ran no test.\n");
+      code = 1;
+    }
+  } finally {
+    if (!cleanup()) code = 1;
+  }
+  process.exit(code);
+}
+
+async function main() {
+  const [command, ...rest] = process.argv.slice(2);
+  if (command === "build") await build();
+  else if (command === "guardrails") await guardrails();
+  else if (command === "test") await test(rest);
+  else
+    fail(
+      "usage: ios.mjs build | guardrails | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...",
+    );
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+}

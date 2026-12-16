@@ -52,6 +52,22 @@ impl Model {
         }
     }
 
+    fn screen(&self) -> ScreenView {
+        if self.state == ConnectionView::Starting {
+            ScreenView::Starting
+        } else if self.creds.is_some() || self.state == ConnectionView::Demo {
+            ScreenView::Threads
+        } else {
+            let waiting = !matches!(
+                self.state,
+                ConnectionView::Unpaired | ConnectionView::Incompatible { .. }
+            );
+            ScreenView::Pairing {
+                busy: self.pending.is_some() && waiting,
+            }
+        }
+    }
+
     /// Which of send, steer, queue and stop the open thread allows now.
     fn allowed(&self) -> [bool; 4] {
         match self.mirror.open_summary() {
@@ -312,6 +328,7 @@ impl App for RemoteCore {
                 title: summary.title.clone(),
                 status: status_view(summary.status),
                 entries: model.mirror.entries_view(),
+                items: crate::items::items(&model.mirror.entries),
                 has_older: model.mirror.start > 0,
                 loading_older: model.mirror.older_in_flight.is_some(),
                 composer: ComposerView {
@@ -328,6 +345,8 @@ impl App for RemoteCore {
             connection: model.state.clone(),
             pairing_error: model.pairing_error,
             stale,
+            screen: model.screen(),
+            banner: banner(&model.state, stale),
             projects: model.mirror.projects_view(),
             thread,
         }

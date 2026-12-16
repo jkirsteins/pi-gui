@@ -21,6 +21,7 @@ import {
   startInteractivePhone,
   startLocalRelay,
   stopStartedRelays,
+  turnOnPhoneAccess,
   writeUiState,
   type InteractivePhone,
 } from "../helpers/remote-bridge";
@@ -39,16 +40,6 @@ const isSnapshot = (message: Message): message is Snapshot => message.type === "
 const isChange = (message: Message): message is Change => message.type === "state_change";
 const seqOf = (message: Message): number | undefined =>
   isSnapshot(message) || isChange(message) ? message.content.seq : undefined;
-
-async function turnOn(window: Page): Promise<void> {
-  const { toggle, row } = await openPhoneAccessRow(window);
-  await toggle.click();
-  await expect(row.locator(".settings-row__description")).toHaveText("Status: Connected to relay", {
-    timeout: 15_000,
-  });
-  await window.keyboard.press("Escape");
-  await expect(window.getByTestId("settings-surface")).toHaveCount(0);
-}
 
 async function launchPhoneApp(options: {
   workspaceName: string;
@@ -71,7 +62,7 @@ async function launchPhoneApp(options: {
 }
 
 async function pairInteractive(harness: DesktopHarness, window: Page): Promise<InteractivePhone> {
-  await turnOn(window);
+  await turnOnPhoneAccess(window);
   const payload = await createRemotePairing(harness);
   const phone = await startInteractivePhone({
     payload,
