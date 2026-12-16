@@ -1,20 +1,26 @@
 import { spawn, spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
   clickSession,
   createNamedThread,
   makeUserDataDir,
   makeWorkspace,
+  writeProjectExtension,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 import {
   createRemotePairing,
+  heldPhoneCommands,
+  holdPhoneCommands,
+  releasePhoneCommands,
   startLocalRelay,
   stopStartedRelays,
   turnOnPhoneAccess,
   writeUiState,
 } from "../helpers/remote-bridge";
-import { startStopWorkRig } from "../helpers/stop-work-rig";
+import { endsWithToolResult, startStopWorkRig, userMessages } from "../helpers/stop-work-rig";
 
 const repoRoot = resolve(__dirname, "..", "..", "..", "..");
 const iosScript = resolve(repoRoot, "apps", "ios", "scripts", "ios.mjs");
@@ -90,6 +96,131 @@ test("the simulator app pairs, follows a thread and reconnects", async () => {
     if (code !== 0) {
       throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
     }
+  } finally {
+    if (child && child.exitCode === null) child.kill("SIGINT");
+    await rig.close().catch(() => undefined);
+  }
+});
+
+const askChoiceExtension = (logDir: string) => String.raw`
+import { appendFileSync } from "node:fs";
+
+export default function askChoice(pi) {
+  pi.registerTool({
+    name: "ask_choice",
+    label: "Ask choice",
+    description: "Ask the user to pick an option",
+    parameters: {
+      type: "object",
+      properties: { heading: { type: "string" }, options: { type: "array", items: { type: "string" } } },
+    },
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      const choice = await ctx.ui.select(params.heading + "\nWe need one store.", params.options, { signal });
+      appendFileSync(${JSON.stringify(join(logDir, "answers.jsonl"))}, JSON.stringify(choice ?? null) + "\n");
+      return { content: [{ type: "text", text: choice ? "picked " + choice : "closed" }], details: {} };
+    },
+  });
+}
+`;
+
+test("the simulator app answers a card, loses a race to the desktop, and follows the needs-you mark", async () => {
+  test.setTimeout(900_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const logDir = await makeUserDataDir("ios-cards-log-");
+  const workspacePath = await makeWorkspace("ios-cards");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  await writeProjectExtension(workspacePath, "ask-choice.ts", askChoiceExtension(logDir));
+  const rig = await startStopWorkRig({
+    workspacePath,
+    userDataDir,
+    reply: (request) => {
+      const last = userMessages(request).at(-1);
+      if (!endsWithToolResult(request) && last === "start") {
+        return { tool: "ask_choice", args: { heading: "Which database?", options: ["Postgres", "SQLite"] } };
+      }
+      if (!endsWithToolResult(request) && last === "again") {
+        return { tool: "ask_choice", args: { heading: "Which cache?", options: ["Redis", "None"] } };
+      }
+      return { text: "Done." };
+    },
+  });
+  const answers = async (): Promise<string[]> => {
+    try {
+      return (await readFile(join(logDir, "answers.jsonl"), "utf8"))
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as string);
+    } catch {
+      return [];
+    }
+  };
+  const sendFromWindow = async (text: string) => {
+    await rig.window.getByTestId("composer").fill(text);
+    await rig.window.getByTestId("send").click();
+  };
+  let child: ReturnType<typeof spawn> | undefined;
+  let output = "";
+  try {
+    await createNamedThread(rig.window, "Alpha");
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+
+    child = spawn(
+      "node",
+      [
+        iosScript,
+        "test",
+        "--no-build",
+        "--only",
+        "PiUITests/DesktopE2ETests/testAnswersCards",
+        "--env",
+        `PI_E2E_PAYLOAD=${payload}`,
+      ],
+      { cwd: repoRoot },
+    );
+    child.stdout?.on("data", (chunk) => (output += chunk));
+    child.stderr?.on("data", (chunk) => (output += chunk));
+    const exit = new Promise<number | null>((done) => {
+      child?.on("close", (code) => done(code));
+      child?.on("error", () => done(-1));
+    });
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    await clickSession(rig.window, "Alpha");
+    await sendFromWindow("start");
+    await expect.poll(answers, { timeout: 180_000 }).toEqual(["SQLite"]);
+    await expect
+      .poll(() => rig.server.requests.some((r) => userMessages(r).includes("keep it small")), {
+        timeout: 60_000,
+      })
+      .toBe(true);
+
+    await holdPhoneCommands(rig.harness);
+    await sendFromWindow("again");
+    await expect.poll(() => heldPhoneCommands(rig.harness), { timeout: 180_000 }).toBe(1);
+    await answerCard(rig.window, "None");
+    await expect.poll(answers, { timeout: 60_000 }).toEqual(["SQLite", "None"]);
+    await releasePhoneCommands(rig.harness);
+
+    const code = await Promise.race([
+      exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 300_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+    }
+    expect(await answers()).toEqual(["SQLite", "None"]);
   } finally {
     if (child && child.exitCode === null) child.kill("SIGINT");
     await rig.close().catch(() => undefined);

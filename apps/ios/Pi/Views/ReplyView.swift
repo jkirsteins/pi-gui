@@ -6,14 +6,22 @@ struct ReplyView: View {
     let blocks: [BlockView]
 
     var body: some View {
+        BlocksView(blocks: blocks)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("message-\(index)")
+    }
+}
+
+struct BlocksView: View {
+    let blocks: [BlockView]
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 BlockRow(block: block)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("message-\(index)")
     }
 }
 

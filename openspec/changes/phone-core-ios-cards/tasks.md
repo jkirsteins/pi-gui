@@ -20,13 +20,13 @@ Write each test first and see it fail before the code that makes it pass. Every 
 
 ## 4. iOS app
 
-- [ ] 4.1 In `apps/ios/PiUITests/DemoTests.swift`, add `testDemoApprovalIsReadAndAnswered` as its scenario says. Use `reveal` to scroll to texts. See it fail.
-- [ ] 4.2 Add `QuestionView.swift`, `CardBar.swift` and `BlocksView`, and change `ThreadScreen.swift` (decision 7). See 4.1 pass.
+- [x] 4.1 In `apps/ios/PiUITests/DemoTests.swift`, add `testDemoApprovalIsReadAndAnswered` as its scenario says. Use `reveal` to scroll to texts. See it fail.
+- [x] 4.2 Add `QuestionView.swift`, `CardBar.swift` and `BlocksView`, and change `ThreadScreen.swift` (decision 7). See 4.1 pass.
 - [ ] 4.3 Run `node apps/ios/scripts/ios.mjs test` (all demo and pairing tests, including `testComposerSendsSteersQueuesAndStops` and `testThreadListGroupsByProject`), `pnpm check:ios` and `node apps/ios/scripts/ios.mjs guardrails`, and see them pass.
 
 ## 5. End to end
 
-- [ ] 5.1 Add the hold hooks to `apps/desktop/electron/main.ts` and the helpers to `apps/desktop/tests/helpers/remote-bridge.ts` (decision 8).
+- [x] 5.1 Add the hold hooks to `apps/desktop/electron/main.ts` and the helpers to `apps/desktop/tests/helpers/remote-bridge.ts` (decision 8).
 - [ ] 5.2 Add `testAnswersCards` to `apps/ios/PiUITests/DesktopE2ETests.swift` and the Playwright test "the simulator app answers a card, loses a race to the desktop, and follows the needs-you mark" to `apps/desktop/tests/production/ios-app.spec.ts` (decision 9). Run it and see it pass.
 - [ ] 5.3 Run "the simulator app pairs, follows a thread and reconnects" in `ios-app.spec.ts` and see it still pass.
 

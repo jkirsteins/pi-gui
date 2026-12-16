@@ -21,3 +21,12 @@ extension XCUIApplication {
         descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 }
+
+extension XCUIApplication {
+    /// Pops the thread screen with the edge swipe; a tap on the back button does not pop it in the simulator.
+    func goBack() {
+        coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        XCTAssertTrue(textFields["composer-field"].waitForNonExistence(timeout: 10), "back to the thread list")
+    }
+}
