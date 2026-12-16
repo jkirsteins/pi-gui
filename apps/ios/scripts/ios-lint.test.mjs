@@ -146,3 +146,34 @@ test("swift-format output passes SwiftLint on the layout probe", async () => {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test("the iOS README lists every guardrail and the pinned versions", () => {
+  const readme = fs.readFileSync(path.join(iosDir, "README.md"), "utf8");
+  const section = readme.split(/^## Guardrails$/m)[1]?.split(/^## /m)[0] ?? "";
+  const channel = fs
+    .readFileSync(path.join(repoRoot, "rust-toolchain.toml"), "utf8")
+    .match(/^channel\s*=\s*"([^"]+)"/m)?.[1];
+  assert.ok(channel);
+  const required = [
+    swiftlintVersion,
+    swiftFormatVersion,
+    channel,
+    "SWIFT_TREAT_WARNINGS_AS_ERRORS",
+    ".swiftlint.yml",
+    ".swift-format",
+    "pnpm check:ios",
+    "pnpm check:rust",
+    "rust-toolchain.toml",
+    "rust-version",
+    "[workspace.lints]",
+    "unsafe_code",
+    "missing_docs",
+    "pedantic",
+    "pre-commit",
+    "pre-push",
+    "pnpm install",
+    "PI_GUI_TOOLS_DIR",
+  ];
+  for (const text of required)
+    assert.ok(section.includes(text), `the Guardrails section lacks ${text}`);
+});

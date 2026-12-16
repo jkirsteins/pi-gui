@@ -5,7 +5,7 @@
   "license": "MIT",
   "packageManager": "pnpm@10.25.0",
   "scripts": {
-    "postinstall": "node scripts/check-electron-install.mjs",
+    "postinstall": "node scripts/check-electron-install.mjs && node scripts/install-git-hooks.mjs",
     "dev": "pnpm --filter @pi-gui/desktop dev",
     "relay:deploy": "pnpm --filter @pi-gui/relay run deploy",
     "build": "pnpm --filter @pi-gui/desktop run build && pnpm --filter @pi-gui/website run build",
