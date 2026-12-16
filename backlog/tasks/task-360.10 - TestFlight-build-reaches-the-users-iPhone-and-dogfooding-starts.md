@@ -1,10 +1,10 @@
 ---
 id: TASK-360.10
 title: TestFlight build reaches the user's iPhone and dogfooding starts
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:39Z'
-updated_date: '2026-12-16T23:32:19Z'
+updated_date: '2026-12-16T23:51:40Z'
 labels:
   - remote
   - ios
@@ -65,3 +65,9 @@ Decided by the user on 2026-12-16 (final): PadPi sets ITSAppUsesNonExemptEncrypt
 
 Dogfooding confirmed by the user on 2026-12-17: PadPi build 2 (Xcode Cloud run #2, commit b506d9aa), installed from TestFlight, paired with the desktop over mobile data; following a thread, steering it and answering a card all work.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #173: https://github.com/jkirsteins/pi-gui/pull/173
+<!-- SECTION:FINAL_SUMMARY:END -->
