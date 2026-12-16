@@ -100,14 +100,45 @@ test("every workspace crate inherits the shared lints", () => {
     .stdout.split("\0")
     .filter((file) => file.endsWith(".rs"));
   const effectFile = "crates/pi-remote-core/src/effect.rs";
-  const optedOut = tracked.filter((file) => {
-    if (file.startsWith("spikes/") || file === effectFile) return false;
-    const text = readFileSync(path.join(repoRoot, file), "utf8");
-    return [...text.matchAll(/#!?\[\s*(allow|expect)\s*\(([^)]*)\)/g)].some((match) =>
-      match[2].split(",").some((lint) => lint.trim() === "missing_docs"),
-    );
-  });
-  assert.deepEqual(optedOut, []);
+  const forced = spawnSync(
+    "cargo",
+    [
+      "clippy",
+      "--workspace",
+      "--all-targets",
+      "--all-features",
+      "--locked",
+      "--message-format=json",
+      "--",
+      "--force-warn",
+      "missing_docs",
+    ],
+    {
+      cwd: repoRoot,
+      env: { ...env, CARGO_TARGET_DIR: path.join(repoRoot, "target", "rust-guardrails") },
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+    },
+  );
+  assert.equal(forced.status, 0, forced.stderr);
+  const reported = [
+    ...new Set(
+      forced.stdout
+        .split("\n")
+        .filter((line) => line.startsWith("{"))
+        .map((line) => JSON.parse(line))
+        .filter(
+          (message) =>
+            message.reason === "compiler-message" && message.message.code?.code === "missing_docs",
+        )
+        .map((message) => message.message.spans.find((span) => span.is_primary)?.file_name),
+    ),
+  ];
+  assert.deepEqual(
+    reported.filter((file) => !file.startsWith("spikes/") && file !== effectFile),
+    [],
+  );
+  assert.ok(reported.includes(effectFile), "the forced missing_docs lint did not run");
   const effectText = readFileSync(path.join(repoRoot, effectFile), "utf8");
   assert.deepEqual(
     (effectText.match(/^\s*pub\b.*$/gm) ?? []).map((line) => line.trim()),
