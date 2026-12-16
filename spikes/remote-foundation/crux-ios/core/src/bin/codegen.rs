@@ -1,3 +1,5 @@
+#![allow(missing_docs, reason = "spike code that the app does not ship")]
+
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};

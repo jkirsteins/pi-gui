@@ -2,14 +2,20 @@ import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { appendAssistantDelta } from "../../electron/conversation/app-store-timeline";
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
+import { CardClaims } from "../../electron/conversation/card-claims";
 
 const sessionRef: SessionRef = { workspaceId: "ws", sessionId: "sess" };
 
 interface DriverCall {
   readonly kind: "send" | "queue" | "unarchive" | "respond";
   readonly restoresArchived?: boolean;
-  readonly input?: { text?: string; literal?: boolean };
-  readonly messages?: readonly { text: string; mode: string; literal?: boolean }[];
+  readonly input?: { text?: string; literal?: boolean; attachments?: readonly unknown[] };
+  readonly messages?: readonly {
+    text: string;
+    mode: string;
+    literal?: boolean;
+    attachments?: readonly unknown[];
+  }[];
   readonly response?: unknown;
 }
 
@@ -30,13 +36,23 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     driver: {
       sendUserMessage: async (
         _ref: SessionRef,
-        input: { restoresArchived?: boolean; text?: string; literal?: boolean },
+        input: {
+          restoresArchived?: boolean;
+          text?: string;
+          literal?: boolean;
+          attachments?: readonly unknown[];
+        },
       ) => {
         calls.push({ kind: "send", restoresArchived: input.restoresArchived, input });
       },
       replaceQueuedMessages: async (
         _ref: SessionRef,
-        messages: readonly { text: string; mode: string; literal?: boolean }[],
+        messages: readonly {
+          text: string;
+          mode: string;
+          literal?: boolean;
+          attachments?: readonly unknown[];
+        }[],
         driverOptions?: { restoresArchived?: boolean },
       ) => {
         calls.push({ kind: "queue", restoresArchived: driverOptions?.restoresArchived, messages });
@@ -59,9 +75,9 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
       requestId === "r"
         ? { kind: "select" as const, requestId: "r", title: "Pick", options: ["A", "B"] }
         : undefined,
-    respondToHostUiRequest: async (_ref: SessionRef, response: unknown) => {
+    cardClaims: new CardClaims(),
+    sendHostUiResponse: async (_ref: SessionRef, response: unknown) => {
       calls.push({ kind: "respond", response });
-      return {} as never;
     },
     getQueuedComposerMessages: (): readonly unknown[] => [],
     passTurnGate: () => Promise.resolve(),
@@ -198,4 +214,123 @@ test("card text goes ahead of an earlier queued steer", async () => {
     ["card note", true],
     ["prior steer", undefined],
   ]);
+});
+
+test("a card that takes a note gets the text, and its files go as the user's message", async () => {
+  const file = {
+    id: "f1",
+    kind: "file",
+    name: "notes.txt",
+    mimeType: "text/plain",
+    fsPath: "/tmp/notes.txt",
+  };
+  const noteCard = {
+    kind: "select" as const,
+    requestId: "r",
+    title: "Pick",
+    options: ["A", "B"],
+    takesNote: true,
+  };
+  const { id: _id, ...sentFile } = file;
+  const answer = { requestId: "r", option: "A", text: "why", withAttachments: true };
+  const steps = (calls: readonly DriverCall[]) =>
+    calls.map((call) =>
+      call.kind === "respond"
+        ? ["respond", call.response]
+        : [
+            call.kind,
+            call.kind === "queue"
+              ? (call.messages ?? []).map((m) => [m.text, m.literal, m.attachments])
+              : [call.input?.text, call.input?.literal, call.input?.attachments],
+          ],
+    );
+  const prepare = (status: "idle" | "running") => {
+    const made = deliveryHost({ archived: false, status });
+    made.host.pendingDialog = () => noteCard as never;
+    made.host.conversationState.composerAttachmentsBySession.set("ws:sess", [file]);
+    return made;
+  };
+
+  const running = prepare("running");
+  await createConversationOwner(running.host as never).answerQuestionCard(
+    sessionRef,
+    answer,
+    sessionRef,
+  );
+  expect(steps(running.calls)).toEqual([
+    ["queue", [["", true, [sentFile]]]],
+    ["respond", { requestId: "r", value: "A", note: "why" }],
+  ]);
+  expect(running.calls.find((call) => call.kind === "queue")?.messages?.[0]?.mode).toBe("steer");
+  expect(
+    running.host.conversationState.composerAttachmentsBySession.get("ws:sess"),
+  ).toBeUndefined();
+
+  const idle = prepare("idle");
+  await createConversationOwner(idle.host as never).answerQuestionCard(
+    sessionRef,
+    answer,
+    sessionRef,
+  );
+  expect(steps(idle.calls)).toEqual([
+    ["respond", { requestId: "r", value: "A", note: "why" }],
+    ["send", ["", true, [sentFile]]],
+  ]);
+  expect(idle.host.conversationState.composerAttachmentsBySession.get("ws:sess")).toBeUndefined();
+
+  const refused = prepare("running");
+  refused.host.driver.replaceQueuedMessages = async () => {
+    throw new Error("the driver refused it");
+  };
+  await createConversationOwner(refused.host as never).answerQuestionCard(
+    sessionRef,
+    answer,
+    sessionRef,
+  );
+  expect(refused.calls.filter((call) => call.kind === "respond")).toEqual([]);
+  expect(refused.host.conversationState.composerAttachmentsBySession.get("ws:sess")).toEqual([
+    file,
+  ]);
+});
+
+test("an idle card reply that starts with ! keeps its files", async () => {
+  const { host, calls } = deliveryHost({ archived: false, status: "idle" });
+  const sentFile = {
+    kind: "file",
+    name: "notes.txt",
+    mimeType: "text/plain",
+    fsPath: "/tmp/notes.txt",
+  };
+  host.conversationState.composerAttachmentsBySession.set("ws:sess", [{ id: "f1", ...sentFile }]);
+  await createConversationOwner(host as never).answerQuestionCard(
+    sessionRef,
+    { requestId: "r", text: "!literal reply", withAttachments: true },
+    sessionRef,
+  );
+  expect(host.conversationState.composerAttachmentsBySession.get("ws:sess")).toBeUndefined();
+  expect(calls.find((call) => call.kind === "send")?.input).toMatchObject({
+    text: "!literal reply",
+    literal: true,
+    attachments: [sentFile],
+  });
+});
+
+test("an answered draft is cleared only while main still holds it", async () => {
+  const { host } = deliveryHost({ archived: false, status: "idle" });
+  const drafts = host.conversationState.composerDraftsBySession;
+  Object.assign(host, {
+    schedulePersistUiState: () => undefined,
+    setComposerDraftForSession: (ref: SessionRef, draft: string) => {
+      const key = `${ref.workspaceId}:${ref.sessionId}`;
+      if (draft === "") drafts.delete(key);
+      else drafts.set(key, draft);
+    },
+  });
+  const owner = createConversationOwner(host as never);
+  drafts.set("ws:sess", "first answer");
+  await owner.clearAnsweredComposerDraft(sessionRef, "first answer");
+  expect(drafts.get("ws:sess")).toBeUndefined();
+  drafts.set("ws:sess", "new reply");
+  await owner.clearAnsweredComposerDraft(sessionRef, "first answer");
+  expect(drafts.get("ws:sess")).toBe("new reply");
 });

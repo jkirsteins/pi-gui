@@ -14,6 +14,7 @@
   - Remove the hook, run the setup again, and assert that `ok` is true and HEAD moved.
 
   See the test fail.
+
 - [x] 2.2 In `setUpLifecycle`, when the commit exits non-zero, run `git restore --source=HEAD --staged --worktree -- <changed>`, then `git clean -fdq -- <changed>`. Return `{ ok: false, committed: [], rolledBack: true, report }`. The report reads `The setup commit failed, so the setup was undone and nothing changed.\n${output(commit)}${noteText}`. Add `rolledBack: boolean` to `SetupResult`; every other return sets it to `false`. Run the test and the whole file. Commit and push.
 
 ## 3. Setup texts and skipHooks
@@ -42,6 +43,7 @@
   - **Failed-tool test.** Use `startThread(worktree, { hasUI: false })` for the case without a UI. After that tool call, run `send("next")` and check its system prompt.
 
   See each test fail.
+
 - [x] 4.3 In `plugins/lifecycle/extensions/lifecycle.ts`, add `let setupFailure: SetupResult | undefined` next to `firstRunDone`. Add a helper `failSetup(ctx, result)`, which sets it and calls `showStatus(ctx, failedStatus(result.report))`. Add a helper `clearFailure()`.
 - [x] 4.4 Add `async function recover(ctx: ExtensionContext, dir: string, failure: SetupResult, signal: AbortSignal | undefined): Promise<{ result?: SetupResult; optedOut: boolean }>` as in decision 5. Call `failSetup` with each new failed result, so the status line shows the latest failure.
 - [x] 4.5 Change `offerSetup`:

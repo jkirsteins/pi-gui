@@ -93,6 +93,8 @@ export type {
   SessionTranscriptQuestion,
   QuestionRecordOutcome,
   QuestionRecordQuestion,
+  QuestionRecordSubtask,
+  QuestionRecordWrite,
   SessionTranscriptRole,
   SessionTranscriptShell,
   SessionTranscriptToolCall,

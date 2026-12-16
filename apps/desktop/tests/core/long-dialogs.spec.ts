@@ -9,7 +9,7 @@ import {
   makeWorkspace,
   writeProjectExtension,
 } from "../helpers/electron-app";
-import { answerCard } from "../helpers/question-cards";
+import { answerCard, askWithRecord } from "../helpers/question-cards";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
 type HostUiRequest = Extract<SessionDriverEvent, { type: "hostUiRequest" }>["request"];
@@ -36,7 +36,7 @@ async function pendingDialogCount(window: Page, sessionRef: SessionRef): Promise
   return state.sessionExtensionUiBySession[key]?.pendingDialogs.length ?? 0;
 }
 
-async function setup(name: string, request: HostUiRequest) {
+async function setup(name: string, request: HostUiRequest, withRecord = false) {
   const harness = await launchDesktop(await makeUserDataDir(), {
     initialWorkspaces: [await makeWorkspace(name)],
     testMode: "background",
@@ -45,12 +45,16 @@ async function setup(name: string, request: HostUiRequest) {
   await createNamedThread(window, "Asking thread");
   await setWindowSize(harness, window);
   const sessionRef = await selectedSessionRef(window);
-  await emitTestSessionEvent(harness, {
-    type: "hostUiRequest",
-    sessionRef,
-    timestamp: new Date().toISOString(),
-    request,
-  });
+  if (withRecord) {
+    await askWithRecord(harness, sessionRef, request);
+  } else {
+    await emitTestSessionEvent(harness, {
+      type: "hostUiRequest",
+      sessionRef,
+      timestamp: new Date().toISOString(),
+      request,
+    });
+  }
   return { harness, window, sessionRef };
 }
 
@@ -71,6 +75,12 @@ async function expectInsideWindow(window: Page, locator: ReturnType<Page["locato
   expect(topmost, "the element is covered at its centre point").toBe(true);
 }
 
+async function expectCardSmall(card: ReturnType<Page["locator"]>) {
+  const box = await card.boundingBox();
+  if (!box) throw new Error("Expected a bounding box");
+  expect(box.height).toBeLessThanOrEqual(240);
+}
+
 async function wheelToEnd(window: Page, scroller: ReturnType<Page["locator"]>) {
   await scroller.hover();
   await expect
@@ -87,29 +97,64 @@ async function wheelToEnd(window: Page, scroller: ReturnType<Page["locator"]>) {
 test("a very long confirmation keeps its buttons and the message box on screen", async () => {
   test.setTimeout(60_000);
   const message = Array.from({ length: 150 }, (_, i) => `Line ${i + 1} of the plan`).join("\n\n");
-  const { harness, window, sessionRef } = await setup("long-dialogs-confirm", {
-    kind: "confirm",
-    requestId: "long-confirm",
-    title: "Approve the long plan",
-    message,
-  });
+  const { harness, window, sessionRef } = await setup(
+    "long-dialogs-confirm",
+    {
+      kind: "confirm",
+      requestId: "long-confirm",
+      title: "Approve the long plan",
+      message,
+    },
+    true,
+  );
   try {
     const card = window.locator("[data-question-card]");
     await expectInsideWindow(window, card.getByRole("checkbox", { name: "Confirm", exact: true }));
-    await expectInsideWindow(window, card.getByTestId("question-card-text"));
-    await expectInsideWindow(window, card.getByTestId("question-card-send"));
-    await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
     await expectInsideWindow(window, window.getByTestId("composer"));
+    await expectInsideWindow(window, window.getByTestId("send"));
+    await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
+    await expectInsideWindow(window, card.getByTestId("question-card-show"));
+    await expectCardSmall(card);
+    await expect(card).not.toContainText("Line 1 of the plan");
 
-    const body = card.getByTestId("question-card-body");
-    await body.evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
-    await expect(body.getByText("Line 150 of the plan")).toBeInViewport();
+    const pane = window.getByTestId("timeline-pane");
+    const record = window.getByTestId("question-record");
+    await wheelToEnd(window, pane);
+    await expect(record.getByText("Line 150 of the plan")).toBeInViewport();
+    await expectInsideWindow(window, window.getByTestId("send"));
+
+    await card.getByTestId("question-card-show").click();
+    await expect(record.getByTestId("question-record-heading")).toBeInViewport();
 
     await answerCard(window, "Confirm", undefined, card);
     await expect(card).toHaveCount(0);
     await expect.poll(() => pendingDialogCount(window, sessionRef)).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a long unbroken question heading keeps Show in transcript in the window", async () => {
+  test.setTimeout(60_000);
+  const { harness, window } = await setup(
+    "long-dialogs-heading",
+    {
+      kind: "confirm",
+      requestId: "long-heading",
+      title: `Approve ${"LongIdentifier".repeat(16)}?`,
+      message: "Summary",
+    },
+    true,
+  );
+  try {
+    const card = window.locator("[data-question-card]");
+    await expectInsideWindow(window, card.getByTestId("question-card-show"));
+    await expectInsideWindow(window, card.getByRole("checkbox", { name: "Confirm", exact: true }));
+    await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
+    await card.getByTestId("question-card-show").click();
+    await expect(
+      window.getByTestId("question-record").getByTestId("question-record-heading"),
+    ).toBeInViewport();
   } finally {
     await harness.close();
   }
@@ -175,7 +220,9 @@ test("a design approval card keeps Confirm, Send, Cancel and the message box on 
   try {
     const window = await harness.firstWindow();
     await createNamedThread(window, "Asking thread");
-    await window.evaluate(() => globalThis.localStorage.setItem("pi-gui:approval-spec-layout", "folded"));
+    await window.evaluate(() =>
+      globalThis.localStorage.setItem("pi-gui:approval-spec-layout", "folded"),
+    );
     await setWindowSize(harness, window);
     const sessionRef = await selectedSessionRef(window);
     const composer = window.getByTestId("composer");
@@ -184,27 +231,32 @@ test("a design approval card keeps Confirm, Send, Cancel and the message box on 
 
     const card = window.locator("[data-question-card]");
     await expect(card).toBeVisible();
-    const body = card.getByTestId("question-card-body");
+    const record = window.getByTestId("question-record");
+    const pane = window.getByTestId("timeline-pane");
     const expectControlsOnScreen = async () => {
-      await expectInsideWindow(window, card.getByRole("tablist"));
-      await expectInsideWindow(window, card.getByRole("checkbox", { name: "Confirm", exact: true }));
-      await expectInsideWindow(window, card.getByTestId("question-card-text"));
-      await expectInsideWindow(window, card.getByTestId("question-card-send"));
+      await expectCardSmall(card);
+      await expect(card.getByRole("tab")).toHaveCount(0);
+      await expectInsideWindow(
+        window,
+        card.getByRole("checkbox", { name: "Confirm", exact: true }),
+      );
+      await expectInsideWindow(window, window.getByTestId("composer"));
+      await expectInsideWindow(window, window.getByTestId("send"));
       await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
     };
 
-    await card.getByRole("tab", { name: "Specs (20 scenarios)" }).click();
+    await record.getByRole("tab", { name: "Specs (20 scenarios)" }).click();
     await expectControlsOnScreen();
 
-    await card.getByRole("button", { name: "Expand all" }).click();
+    await record.getByRole("button", { name: "Expand all" }).click();
     await expectControlsOnScreen();
-    await wheelToEnd(window, body);
-    await expect(body.getByText("Scenario 10.2:", { exact: false })).toBeInViewport();
+    await wheelToEnd(window, pane);
+    await expect(record.getByText("Scenario 10.2:", { exact: false })).toBeInViewport();
 
-    await card.getByRole("tab", { name: "Design" }).click();
+    await record.getByRole("tab", { name: "Design" }).click();
     await expectControlsOnScreen();
-    await wheelToEnd(window, body);
-    await expect(body.getByText("Design line 300", { exact: true })).toBeInViewport();
+    await wheelToEnd(window, pane);
+    await expect(record.getByText("Design line 300", { exact: true })).toBeInViewport();
 
     await answerCard(window, "Confirm", undefined, card);
     await expect(card).toHaveCount(0);
@@ -232,8 +284,8 @@ test("a choice with many options keeps Dismiss and the message box on screen", a
     const last = card.getByRole("checkbox", { name: "Option 80", exact: true });
     await last.scrollIntoViewIfNeeded();
     await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
-    await expectInsideWindow(window, card.getByTestId("question-card-text"));
-    await expectInsideWindow(window, card.getByTestId("question-card-send"));
+    await expectInsideWindow(window, window.getByTestId("composer"));
+    await expectInsideWindow(window, window.getByTestId("send"));
     await expectInsideWindow(window, last);
     await answerCard(window, "Option 80", undefined, card);
     await expect(card).toHaveCount(0);
@@ -254,10 +306,10 @@ test("a long choice with a long note keeps its controls and the message box on s
   });
   try {
     const card = window.locator("[data-question-card]");
-    const note = card.getByTestId("question-card-text");
+    const note = window.getByTestId("composer");
     await note.fill(Array.from({ length: 10 }, (_, i) => `Note ${i + 1}`).join("\n"));
     await expectInsideWindow(window, note);
-    await expectInsideWindow(window, card.getByTestId("question-card-send"));
+    await expectInsideWindow(window, window.getByTestId("send"));
     await expectInsideWindow(window, card.getByTestId("extension-dialog-cancel"));
     await expectInsideWindow(window, window.getByTestId("composer"));
   } finally {

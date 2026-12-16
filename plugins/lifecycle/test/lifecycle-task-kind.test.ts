@@ -5,9 +5,6 @@ import { planPath, taskDir } from "../src/state.ts";
 import { harness } from "./support/harness.ts";
 import { join } from "node:path";
 
-const taskState = (system: string | undefined) =>
-  (system ?? "").slice((system ?? "").indexOf("# Task state"));
-
 test("the plan flag makes a new task a Plan, anything else a Spec", async () => {
   const kinds: [string | undefined, "plan" | undefined][] = [
     ["plan", "plan"],
@@ -58,7 +55,7 @@ test("the task state and the first lifecycle message name the kind", async () =>
   });
   await plan.input();
   const first = await plan.beforeAgentStart();
-  const planSection = taskState(first.systemPrompt);
+  const planSection = plan.taskState();
   assert.match(planSection, /^- Kind: Plan$/m);
   assert.ok(planSection.split("\n").includes(`- Plan file: ${planPath(plan.root)}`));
   assert.doesNotMatch(planSection, /OpenSpec change/);
@@ -70,7 +67,7 @@ test("the task state and the first lifecycle message name the kind", async () =>
   });
   await spec.input();
   const second = await spec.beforeAgentStart();
-  const specSection = taskState(second.systemPrompt);
+  const specSection = spec.taskState();
   assert.match(specSection, /^- Kind: Spec$/m);
   assert.match(specSection, /^- OpenSpec change: openspec\/changes\/greeting\/$/m);
   assert.doesNotMatch(specSection, /Plan file/);

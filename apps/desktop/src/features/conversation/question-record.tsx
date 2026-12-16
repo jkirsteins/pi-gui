@@ -1,22 +1,45 @@
 import { useState } from "react";
 import type { SessionTranscriptQuestion } from "@pi-gui/session-driver";
 import { questionOutcomeLabel, splitQuestionTitle } from "../../../contracts/question-dialogs";
-import { MessageMarkdown } from "./message-markdown";
+import { QuestionContent } from "./question-content";
 
 /**
- * A question card that has closed, kept where it was asked. Read-only: it names the question and
- * how it ended, and expands to the context and every option with the chosen one marked.
+ * A question kept where it was asked. While it waits it is drawn open, with its content; once
+ * closed it collapses to its outcome and expands to the content and every option.
  */
 export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuestion }) {
   const [expanded, setExpanded] = useState(false);
-  const { outcome, question } = item;
+  const { outcome, question, subtask } = item;
+  const { heading } = splitQuestionTitle(question.title);
+  const subtaskLine = subtask ? (
+    <div className="question-record__subtask" data-testid="question-record-subtask">
+      {subtask.taskId} {subtask.title}
+    </div>
+  ) : null;
+
   if (!outcome) {
-    return null;
+    return (
+      <article
+        className="timeline-item question-record"
+        data-testid="question-record"
+        data-open="true"
+      >
+        {subtaskLine}
+        <div className="question-record__header">
+          <span className="question-record__heading" data-testid="question-record-heading">
+            {heading}
+          </span>
+          <span className="question-record__waiting" data-testid="question-record-waiting">
+            Waiting for your answer
+          </span>
+        </div>
+        <div className="question-record__body" data-testid="question-record-body">
+          <QuestionContent question={question} />
+        </div>
+      </article>
+    );
   }
-  const { heading, context } = splitQuestionTitle(question.title);
-  const body = [context, question.kind === "confirm" ? question.message.trim() : ""]
-    .filter(Boolean)
-    .join("\n\n");
+
   const options = question.kind === "confirm" ? ["Confirm", "Cancel"] : question.options;
   const picked = outcome.type === "picked" ? outcome.option : undefined;
 
@@ -26,6 +49,7 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
       data-testid="question-record"
       data-outcome={outcome.type}
     >
+      {subtaskLine}
       <button
         aria-expanded={expanded}
         className="question-record__toggle"
@@ -42,7 +66,7 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
       </button>
       {expanded ? (
         <div className="question-record__body" data-testid="question-record-body">
-          {body ? <MessageMarkdown text={body} /> : null}
+          <QuestionContent question={question} />
           <ul className="question-record__options" data-testid="question-record-options">
             {options.map((option) => (
               <li

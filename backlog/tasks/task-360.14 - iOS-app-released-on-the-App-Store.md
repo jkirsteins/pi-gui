@@ -4,7 +4,7 @@ title: iOS app released on the App Store
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:50Z'
-updated_date: '2026-12-14T09:25:32Z'
+updated_date: '2026-12-16T22:36:12Z'
 labels:
   - remote
   - ios
@@ -40,4 +40,6 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 
 <!-- SECTION:NOTES:BEGIN -->
 Decided by the user on 2026-12-14: the iOS app's bundle id is `me.kirsteins.pi` (team FN5YR78T7X). TASK-360.1 registers this App ID with Push. Never register temporary App IDs.
+
+Decided by the user on 2026-12-16: the app declares ITSAppUsesNonExemptEncryption = false, like the user's other shipped apps. Encryption declaration 76f822d9-7101-4c1a-a5a8-ca120617619a is unused. Do not reopen the encryption or French-store question with the user; acceptance criterion #4 (export-compliance answers documented and set in the build) is met by documenting this setting.
 <!-- SECTION:NOTES:END -->

@@ -1,3 +1,5 @@
+//! Tests for the demo mode.
+
 mod common;
 use common::*;
 use pi_remote_core::*;
@@ -125,6 +127,112 @@ fn demo_host_simulates_a_desktop_inside_the_core() {
     assert!(!needs_you(&shell));
 
     assert!(!shell.view().stale);
+    assert!(shell.log.connects.is_empty());
+    assert_eq!(shell.log.stores.len(), stores);
+    assert_eq!(shell.log.randoms.len(), randoms);
+}
+
+fn demo_card_thread() -> Shell {
+    let mut shell = Shell::new();
+    shell.send(Event::Start);
+    shell.send(Event::StartDemo);
+    shell.send(Event::OpenThread {
+        thread: "demo-2".into(),
+    });
+    shell
+}
+
+fn question_item(shell: &Shell) -> ItemView {
+    thread_view(shell)
+        .items
+        .into_iter()
+        .find(|i| matches!(i, ItemView::Question { index: 6, .. }))
+        .expect("question 6")
+}
+
+fn outcome_of(shell: &Shell) -> Option<String> {
+    match question_item(shell) {
+        ItemView::Question { outcome, .. } => outcome,
+        _ => unreachable!(),
+    }
+}
+
+fn block_text(block: &BlockView) -> String {
+    match block {
+        BlockView::Paragraph { spans } | BlockView::Heading { spans, .. } => {
+            spans.iter().map(|s| s.text.as_str()).collect()
+        }
+        _ => String::new(),
+    }
+}
+
+fn demo_needs_you(shell: &Shell) -> bool {
+    shell.view().projects[0].threads[1].needs_you
+}
+
+#[test]
+fn demo_approval_card_is_read_and_answered() {
+    let mut shell = demo_card_thread();
+    let (stores, randoms) = (shell.log.stores.len(), shell.log.randoms.len());
+    let card = thread_view(&shell).card.expect("a card");
+    assert_eq!(card.heading, "Approve the dark mode design");
+    assert_eq!(card.subtask.as_deref(), Some("TASK-15 Dark mode"));
+    assert_eq!(card.options, vec!["Confirm".to_owned()]);
+    assert_eq!(card.close_label, "Cancel");
+    let ItemView::Question {
+        outcome, sections, ..
+    } = question_item(&shell)
+    else {
+        unreachable!()
+    };
+    assert_eq!(outcome, None);
+    assert_eq!(
+        sections
+            .iter()
+            .map(|s| s.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Proposal", "Design"]
+    );
+    let proposal = sections[0].blocks.as_ref().expect("Proposal is loaded");
+    assert_eq!(
+        block_text(&proposal[0]),
+        "Switch the app to a dark theme when the system is dark."
+    );
+    assert!(sections[1].blocks.is_none());
+
+    shell.send(Event::LoadSection {
+        question: "demo-card".into(),
+        section: 1,
+    });
+    let ItemView::Question { sections, .. } = question_item(&shell) else {
+        unreachable!()
+    };
+    let design = sections[1].blocks.as_ref().expect("Design is loaded");
+    assert_eq!(block_text(design.last().unwrap()), "End of the design.");
+
+    shell.send(Event::TickOption { index: 0 });
+    shell.send(Event::Send {
+        text: "Ship it".into(),
+    });
+    let view = thread_view(&shell);
+    assert!(view.card.is_none());
+    assert_eq!(outcome_of(&shell), Some("Confirm".into()));
+    assert!(view.entries.iter().any(|e| e.text == "Ship it"));
+    assert!(view.entries.last().unwrap().streaming);
+    assert!(!demo_needs_you(&shell));
+
+    let mut shell = demo_card_thread();
+    shell.send(Event::Send {
+        text: "Approved".into(),
+    });
+    assert_eq!(outcome_of(&shell), Some("Not answered".into()));
+    assert!(thread_view(&shell).card.is_none());
+
+    let mut shell = demo_card_thread();
+    shell.send(Event::DismissCard);
+    assert_eq!(outcome_of(&shell), Some("Cancel".into()));
+    assert!(thread_view(&shell).card.is_none());
+    assert!(!demo_needs_you(&shell));
     assert!(shell.log.connects.is_empty());
     assert_eq!(shell.log.stores.len(), stores);
     assert_eq!(shell.log.randoms.len(), randoms);

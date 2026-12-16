@@ -16,6 +16,7 @@ import {
   buildTestPhone,
   createRemotePairing,
   newTestPhoneIdentity,
+  type TestPhoneIdentity,
   openPhoneAccessRow,
   openSecondWindow,
   pairingSecretOf,
@@ -106,9 +107,10 @@ test("a pairing code shows its payload and expiry and works once", async () => {
     const code = await readPairingCode(window);
     expect(code.startsWith("PIR:")).toBe(true);
 
+    const firstIdentity = newTestPhoneIdentity();
     const first = await startTestPhone({
       payload: code,
-      identity: newTestPhoneIdentity(),
+      identity: firstIdentity,
       pair: true,
       timeoutMs: 4_000,
     });
@@ -123,9 +125,15 @@ test("a pairing code shows its payload and expiry and works once", async () => {
       pair: true,
       timeoutMs: 8_000,
     });
-    expect((await second.done).stdout).toContain("PHONE_FAIL handshake: Refused");
+    expect((await second.done).stdout).toContain("PHONE_FAIL relay closed 4446 not admitted");
     await dialog.getByRole("button", { name: "Decline", exact: true }).click();
     await expect(dialog).toHaveCount(0);
+    const firstAgain = await startTestPhone({
+      payload: code,
+      identity: firstIdentity,
+      timeoutMs: 15_000,
+    });
+    expect((await firstAgain.done).stdout).toContain("PHONE_FAIL relay closed 4447 not paired");
     await expect(window.getByText("No phone paired")).toBeVisible();
 
     await window.getByRole("button", { name: "Pair a phone" }).click();
@@ -139,7 +147,7 @@ test("a pairing code shows its payload and expiry and works once", async () => {
       pair: true,
       timeoutMs: 8_000,
     });
-    expect((await late.done).stdout).toContain("PHONE_FAIL handshake: Refused");
+    expect((await late.done).stdout).toContain("PHONE_FAIL relay closed 4446 not admitted");
   } finally {
     await harness.close();
   }
@@ -238,7 +246,7 @@ test("settings shows the paired phone and revoke cuts it off for good", async ()
         phone.failure,
         new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 10_000)),
       ]),
-    ).toBe("PHONE_FAIL handshake: Refused");
+    ).toBe("PHONE_FAIL relay closed 4410 dropped");
     expect(phone.received.length).toBe(count);
     await phone.close();
     await session.harness.close();
@@ -247,23 +255,31 @@ test("settings shows the paired phone and revoke cuts it off for good", async ()
     await openConnected(session.window);
     await expect(session.window.getByText("No phone paired")).toBeVisible();
     const refused = await startTestPhone({ payload, identity, timeoutMs: 15_000 });
-    expect((await refused.done).stdout).toContain("PHONE_FAIL handshake: Refused");
+    expect((await refused.done).stdout).toContain("PHONE_FAIL relay closed 4447 not paired");
   } finally {
     await session.harness.close();
   }
 });
 
-test("allowing a new phone replaces the paired phone, and declining keeps it", async () => {
+test("allowing a new phone replaces the paired phone, and declining removes both", async () => {
   test.setTimeout(240_000);
   const { userDataDir } = await profileWithRelay();
   const { harness, window } = await launch(userDataDir);
+  const replaces = (name: string) =>
+    `It replaces "${name}". "${name}" loses access even if you decline, and must pair again.`;
+  const notPaired = async (payload: string, identity: TestPhoneIdentity) => {
+    const phone = await startTestPhone({ payload, identity, timeoutMs: 15_000 });
+    expect((await phone.done).stdout).toContain("PHONE_FAIL relay closed 4447 not paired");
+  };
   try {
     await openConnected(window);
     const a = newTestPhoneIdentity();
     const b = newTestPhoneIdentity();
     const c = newTestPhoneIdentity();
+    const d = newTestPhoneIdentity();
+    const payloadA = await createRemotePairing(harness);
     const pairA = await startTestPhone({
-      payload: await createRemotePairing(harness),
+      payload: payloadA,
       identity: a,
       pair: true,
       name: "Phone A",
@@ -272,8 +288,9 @@ test("allowing a new phone replaces the paired phone, and declining keeps it", a
     expect(await pairA.result).toMatch(/^PHONE_OK /);
     await pairA.done;
 
+    const payloadB = await createRemotePairing(harness);
     const pairB = await startTestPhone({
-      payload: await createRemotePairing(harness),
+      payload: payloadB,
       identity: b,
       pair: true,
       name: "Phone B",
@@ -281,28 +298,18 @@ test("allowing a new phone replaces the paired phone, and declining keeps it", a
     });
     const dialog = window.getByRole("dialog", { name: "Allow this phone?" });
     await expect(dialog).toContainText("Phone B", { timeout: 15_000 });
-    await expect(dialog).toContainText('It replaces "Phone A", which loses access.');
+    await expect(dialog).toContainText(replaces("Phone A"));
     await pairB.done;
     await dialog.getByRole("button", { name: "Decline", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await openPhoneAccessRow(window);
-    await expect(window.getByText("Phone A", { exact: true })).toBeVisible();
-    const aAgain = await startTestPhone({
-      payload: await createRemotePairing(harness),
-      identity: a,
-      timeoutMs: 15_000,
-    });
-    expect(await aAgain.result).toMatch(/^PHONE_OK /);
-    await aAgain.done;
-    const bAgain = await startTestPhone({
-      payload: await createRemotePairing(harness),
-      identity: b,
-      timeoutMs: 15_000,
-    });
-    expect((await bAgain.done).stdout).toContain("PHONE_FAIL handshake: Refused");
+    await expect(window.getByText("No phone paired")).toBeVisible();
+    await notPaired(payloadA, a);
+    await notPaired(payloadB, b);
 
+    const payloadC = await createRemotePairing(harness);
     const pairC = await startTestPhone({
-      payload: await createRemotePairing(harness),
+      payload: payloadC,
       identity: c,
       pair: true,
       name: "Phone C",
@@ -310,22 +317,30 @@ test("allowing a new phone replaces the paired phone, and declining keeps it", a
     });
     await allowAwaitingPhone(window);
     await pairC.done;
-    const cAgain = await startTestPhone({
-      payload: await createRemotePairing(harness),
-      identity: c,
-      timeoutMs: 15_000,
-    });
+    await expect(window.getByRole("dialog")).toHaveCount(0);
+    const cAgain = await startTestPhone({ payload: payloadC, identity: c, timeoutMs: 15_000 });
     expect(await cAgain.result).toMatch(/^PHONE_OK /);
     await cAgain.done;
-    await openPhoneAccessRow(window);
-    await expect(window.getByText("Phone C", { exact: true })).toBeVisible();
-    await expect(window.getByText("Phone A", { exact: true })).toHaveCount(0);
-    const aLast = await startTestPhone({
-      payload: await createRemotePairing(harness),
-      identity: a,
-      timeoutMs: 15_000,
+
+    const payloadD = await createRemotePairing(harness);
+    const pairD = await startTestPhone({
+      payload: payloadD,
+      identity: d,
+      pair: true,
+      name: "Phone D",
+      timeoutMs: 30_000,
     });
-    expect((await aLast.done).stdout).toContain("PHONE_FAIL handshake: Refused");
+    await expect(dialog).toContainText("Phone D", { timeout: 15_000 });
+    await expect(dialog).toContainText(replaces("Phone C"));
+    await allowAwaitingPhone(window);
+    await pairD.done;
+    const dAgain = await startTestPhone({ payload: payloadD, identity: d, timeoutMs: 15_000 });
+    expect(await dAgain.result).toMatch(/^PHONE_OK /);
+    await dAgain.done;
+    await openPhoneAccessRow(window);
+    await expect(window.getByText("Phone D", { exact: true })).toBeVisible();
+    await expect(window.getByText("Phone C", { exact: true })).toHaveCount(0);
+    await notPaired(payloadC, c);
   } finally {
     await harness.close();
   }
@@ -375,7 +390,7 @@ test("the relay url can be changed and an unreachable relay is shown", async () 
     await save(session.window, ` ${relay.url}? `);
     await expectStatus(session.window, "Connected to relay", 15_000);
     const identity = await remoteIdentity(session.harness);
-    const watcher = await watchRoom(relay.url, roomIdOf(identity!.relayKey));
+    const watcher = await watchRoom(session.harness, relay.url, roomIdOf(identity!.relayKey));
     watchers.push(watcher);
     await waitForPresence(watcher, "online", 10_000);
     await session.harness.close();
@@ -503,7 +518,7 @@ test("a newly paired phone takes over the room and a revoked phone is dropped at
     const code = await readPairingCode(window);
     phoneB = await startInteractivePhone({
       payload: code,
-      identity: newTestPhoneIdentity({ derived: true }),
+      identity: newTestPhoneIdentity(),
       pair: true,
       name: "Phone B",
     });
@@ -555,7 +570,7 @@ test("a relay without handover support shows out of date and still pairs when th
       15_000,
     );
     await expect(window.getByRole("button", { name: "Pair a phone" })).toBeVisible();
-    const identity = newTestPhoneIdentity({ derived: true });
+    const identity = newTestPhoneIdentity();
     const payload = await createRemotePairing(harness);
     const pairing = await startTestPhone({
       payload,
@@ -592,7 +607,7 @@ test("a pairing code works only while its panel is on screen", async () => {
   const tryCode = (payload: string, timeoutMs: number) =>
     startTestPhone({
       payload,
-      identity: newTestPhoneIdentity({ derived: true }),
+      identity: newTestPhoneIdentity(),
       pair: true,
       timeoutMs,
     }).then((phone) => phone.done);
@@ -654,13 +669,15 @@ test("a pairing code works only while its panel is on screen", async () => {
     phoneA = undefined;
 
     for (const code of [c1, c2, c3, c4]) {
-      expect((await tryCode(code, 8_000)).stdout).toContain("PHONE_FAIL handshake: Refused");
+      expect((await tryCode(code, 8_000)).stdout).toContain(
+        "PHONE_FAIL relay closed 4446 not admitted",
+      );
     }
 
     await openPhoneAccessRow(window);
     await pairButton(window).click();
     const c5 = await readPairingCode(window);
-    const identityW = newTestPhoneIdentity({ derived: true });
+    const identityW = newTestPhoneIdentity();
     const phoneW = await startTestPhone({
       payload: c5,
       identity: identityW,
@@ -693,7 +710,7 @@ test("a pairing code works only while its panel is on screen", async () => {
     session = await launch(userDataDir);
     await openConnected(session.window);
     await goneFromFile(r);
-    expect((await tryCode(r, 8_000)).stdout).toContain("PHONE_FAIL handshake: Refused");
+    expect((await tryCode(r, 8_000)).stdout).toContain("PHONE_FAIL relay closed 4446 not admitted");
     await connect();
   } finally {
     await phoneA?.close();

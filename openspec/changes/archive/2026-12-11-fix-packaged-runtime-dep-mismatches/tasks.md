@@ -34,6 +34,7 @@ Why this works: A relative `release` resolves to `apps/desktop/release` in `asse
 Why the old commands are wrong: with `PI_APP_TEST_RELEASE_DIR` (and for the check, `PI_APP_PACKAGE_PLATFORM`) inherited from the caller, the check and both tests read another bundle than the one `package:dir` just built.
 
 Designer evidence (in the unfixed clone `/tmp/spike pkg/base`, which has no macOS bundle, with the override pointing at `/tmp/spike pkg/repo/apps/desktop/release`):
+
 - Finding 1, old check phase: exit 0, "Verified ... win-unpacked/resources/app.asar" from the other clone. New check phase: exit 1, "app.asar not found at /private/tmp/spike pkg/base/apps/desktop/release/mac-arm64/...".
 - Finding 2, old test phase: the Claude bridge test passed against the other clone's app. The smoke test failed only on the `/tmp` vs `/private/tmp` spelling of the path; the reviewer used `/private/tmp` and both passed. New test phase: both fail with "No .app bundle found under /private/tmp/spike pkg/base/apps/desktop/release".
 - In this worktree, with the override pointing at the unfixed clone, the new check phase exits 0 on this worktree's `apps/desktop/release/mac-arm64` bundle, and the new test phase passes 2 of 2.
@@ -85,7 +86,9 @@ test("electron-builder sets the key partition list with the signing keychain pas
     cscKeyPassword: "certificate-password",
     currentDir: scratch,
   });
-  const security = calls.filter(([file]) => file === "/usr/bin/security").map(([, ...args]) => args);
+  const security = calls
+    .filter(([file]) => file === "/usr/bin/security")
+    .map(([, ...args]) => args);
   const created = security.find(([command]) => command === "create-keychain");
   const partitionList = security.find(([command]) => command === "set-key-partition-list");
   assert.ok(created, "create-keychain was not called");
@@ -115,7 +118,10 @@ const appBuilderLibDir = path.dirname(
 );
 
 test("the nsis per-user install keeps the known folder path", () => {
-  const template = readFileSync(path.join(appBuilderLibDir, "templates", "nsis", "multiUser.nsh"), "utf8");
+  const template = readFileSync(
+    path.join(appBuilderLibDir, "templates", "nsis", "multiUser.nsh"),
+    "utf8",
+  );
   const start = template.indexOf("ReadRegStr $perUserInstallationFolder");
   const end = template.indexOf('StrCpy $INSTDIR "$0\\${APP_FILENAME}"', start);
   assert.ok(start >= 0 && end > start, "per-user install block not found in multiUser.nsh");
@@ -128,7 +134,10 @@ test("the nsis per-user install keeps the known folder path", () => {
     block.includes("KERNEL32::lstrcpynW(w .r0, p r2, i ${NSIS_MAX_STRLEN})"),
     "per-user block does not copy the known folder path into $0 with a bounded copy",
   );
-  assert.ok(block.includes("OLE32::CoTaskMemFree(p r2)"), "per-user block does not free the shell's string");
+  assert.ok(
+    block.includes("OLE32::CoTaskMemFree(p r2)"),
+    "per-user block does not free the shell's string",
+  );
 });
 ```
 
@@ -137,6 +146,7 @@ test("the nsis per-user install keeps the known folder path", () => {
 All three findings are accepted. None is refuted. The fixes change the THEN text and the "Verified by" lines of three scenarios in `specs/packaged-app-dependencies/spec.md`: "The macOS signing keychain is unlocked with its own password", "The NSIS per-user install keeps the known folder path" and "The release helper tests run both patch-fix tests". `spec.md` already carries the new text. The two packaged-app scenarios do not change.
 
 Findings:
+
 - Finding 1 (keychain test, accepted): `created[created.indexOf("-p") + 1]` is `undefined` when `-p` is last, and `partitionList[partitionList.indexOf("-k") + 1]` is `undefined` when `-k` is last. `assert.equal(undefined, undefined)` passes. Reproduced: the reviewer's mutant passes the round 1 test.
 - Finding 2 (NSIS test, accepted): the test checks substrings of the raw file, so a commented-out call still counts. Reproduced: the reviewer's mutant passes the round 1 test.
 - Finding 3 (release-helper scenario, accepted): the `node -e` check reads tokens of `package.json`, not what ran. Reproduced: with the names in a trailing `#` comment, the round 1 command exits 0 and neither patch test runs.
@@ -178,9 +188,17 @@ const requireFromAppBuilderLib = createRequire(path.join(appBuilderLibDir, "pack
 // Returns the value that follows `flag`. The flag must appear exactly once and be followed by a real value.
 function flagValue(args, flag) {
   const positions = args.flatMap((arg, index) => (arg === flag ? [index] : []));
-  assert.equal(positions.length, 1, `${args[0]} must pass ${flag} exactly once: ${JSON.stringify(args)}`);
+  assert.equal(
+    positions.length,
+    1,
+    `${args[0]} must pass ${flag} exactly once: ${JSON.stringify(args)}`,
+  );
   const value = args[positions[0] + 1];
-  assert.equal(typeof value, "string", `${args[0]} passes ${flag} with no value: ${JSON.stringify(args)}`);
+  assert.equal(
+    typeof value,
+    "string",
+    `${args[0]} passes ${flag} with no value: ${JSON.stringify(args)}`,
+  );
   assert.ok(
     value.length > 0 && !value.startsWith("-"),
     `${args[0]} passes ${flag} with no real value: ${JSON.stringify(args)}`,
@@ -207,15 +225,24 @@ test("electron-builder sets the key partition list with the signing keychain pas
     cscKeyPassword: "certificate-password",
     currentDir: scratch,
   });
-  const security = calls.filter(([file]) => file === "/usr/bin/security").map(([, ...args]) => args);
+  const security = calls
+    .filter(([file]) => file === "/usr/bin/security")
+    .map(([, ...args]) => args);
   const created = security.filter(([command]) => command === "create-keychain");
   const partitionLists = security.filter(([command]) => command === "set-key-partition-list");
   assert.equal(created.length, 1, `expected one create-keychain call: ${JSON.stringify(security)}`);
   // One certificate is imported, so its key partition list is set once.
-  assert.equal(partitionLists.length, 1, `expected one set-key-partition-list call: ${JSON.stringify(security)}`);
+  assert.equal(
+    partitionLists.length,
+    1,
+    `expected one set-key-partition-list call: ${JSON.stringify(security)}`,
+  );
   const keychainPassword = flagValue(created[0], "-p");
   const keychainFile = created[0].at(-1);
-  assert.ok(keychainFile.endsWith(".keychain"), `create-keychain does not end with the keychain file: ${JSON.stringify(created[0])}`);
+  assert.ok(
+    keychainFile.endsWith(".keychain"),
+    `create-keychain does not end with the keychain file: ${JSON.stringify(created[0])}`,
+  );
   assert.equal(flagValue(partitionLists[0], "-k"), keychainPassword);
   assert.equal(partitionLists[0].at(-1), keychainFile);
 });
@@ -301,11 +328,16 @@ function activeInstructions(script) {
     line += char;
   }
   lines.push(line);
-  return lines.map((entry) => entry.replace(/\s+/g, " ").trim()).filter((entry) => entry.length > 0);
+  return lines
+    .map((entry) => entry.replace(/\s+/g, " ").trim())
+    .filter((entry) => entry.length > 0);
 }
 
 test("the nsis per-user install keeps the known folder path", () => {
-  const template = readFileSync(path.join(appBuilderLibDir, "templates", "nsis", "multiUser.nsh"), "utf8");
+  const template = readFileSync(
+    path.join(appBuilderLibDir, "templates", "nsis", "multiUser.nsh"),
+    "utf8",
+  );
   const instructions = activeInstructions(template);
   const start = instructions.indexOf(expectedPerUserBlock[0]);
   assert.ok(start >= 0, "no active per-user install block in multiUser.nsh");
@@ -322,74 +354,77 @@ All runs were in clones outside the worktree. The fixed clone has app-builder-li
 
 Keychain (`out/codeSign/macCodeSign.js` in 26.18.1):
 
-| Mutation | Old | New |
-| --- | --- | --- |
-| None (real 26.18.1) | exit 0 | exit 0 |
-| Reviewer: `-p` and `-k` last, with no values | exit 0 | exit 1 |
-| Empty keychain password everywhere | exit 0 | exit 1 |
-| `-k` twice, the second with the certificate password | exit 0 | exit 1 |
-| A second `set-key-partition-list` call with the certificate password | exit 0 | exit 1 |
-| `set-key-partition-list` targets another keychain file | exit 0 | exit 1 |
+| Mutation                                                                                                                                       | Old    | New    |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
+| None (real 26.18.1)                                                                                                                            | exit 0 | exit 0 |
+| Reviewer: `-p` and `-k` last, with no values                                                                                                   | exit 0 | exit 1 |
+| Empty keychain password everywhere                                                                                                             | exit 0 | exit 1 |
+| `-k` twice, the second with the certificate password                                                                                           | exit 0 | exit 1 |
+| A second `set-key-partition-list` call with the certificate password                                                                           | exit 0 | exit 1 |
+| `set-key-partition-list` targets another keychain file                                                                                         | exit 0 | exit 1 |
 | `-k` removed; `-p` removed; `-k` last after a valid `-p`; `-k` followed by a flag; `-p` followed by a flag; `-k` gets the certificate password | exit 1 | exit 1 |
-| Plain 26.8.1 (patch reversed) | exit 1 | exit 1 |
+| Plain 26.8.1 (patch reversed)                                                                                                                  | exit 1 | exit 1 |
 
 NSIS (`templates/nsis/multiUser.nsh` in 26.18.1):
 
-| Mutation | Old | New |
-| --- | --- | --- |
-| None (real 26.18.1) | exit 0 | exit 0 |
-| Only a comment changed, including `;` and `#` inside it | exit 0 | exit 0 |
-| Reviewer: both calls commented with `#` | exit 0 | exit 1 |
-| Both calls commented with `;` | exit 0 | exit 1 |
-| Copy call in a one-line or a multi-line `/* */` block | exit 0 | exit 1 |
-| Copy call after `;` or `#` on the `${If}` line | exit 0 | exit 1 |
-| Copy call swallowed by a comment that ends with `\` | exit 0 | exit 1 |
-| Copy call inside `!if 0` ... `!endif` | exit 0 | exit 1 |
-| Guard changed to `${If} $1 == 1` | exit 0 | exit 1 |
-| `$0` overwritten after the copy | exit 0 | exit 1 |
-| Free call commented, copy active | exit 0 | exit 1 |
-| End anchor `StrCpy $INSTDIR ...` commented out | exit 0 | exit 1 |
-| `System::Store S`/`L` put back; fixed-size read put back | exit 1 | exit 1 |
-| Plain 26.8.1 (patch reversed) | exit 1 | exit 1 |
-| 26.8.1 with our old patch | exit 0 | exit 1 (upstream's fixed block differs from our patch; not a supported setup after this change) |
+| Mutation                                                 | Old    | New                                                                                             |
+| -------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------- |
+| None (real 26.18.1)                                      | exit 0 | exit 0                                                                                          |
+| Only a comment changed, including `;` and `#` inside it  | exit 0 | exit 0                                                                                          |
+| Reviewer: both calls commented with `#`                  | exit 0 | exit 1                                                                                          |
+| Both calls commented with `;`                            | exit 0 | exit 1                                                                                          |
+| Copy call in a one-line or a multi-line `/* */` block    | exit 0 | exit 1                                                                                          |
+| Copy call after `;` or `#` on the `${If}` line           | exit 0 | exit 1                                                                                          |
+| Copy call swallowed by a comment that ends with `\`      | exit 0 | exit 1                                                                                          |
+| Copy call inside `!if 0` ... `!endif`                    | exit 0 | exit 1                                                                                          |
+| Guard changed to `${If} $1 == 1`                         | exit 0 | exit 1                                                                                          |
+| `$0` overwritten after the copy                          | exit 0 | exit 1                                                                                          |
+| Free call commented, copy active                         | exit 0 | exit 1                                                                                          |
+| End anchor `StrCpy $INSTDIR ...` commented out           | exit 0 | exit 1                                                                                          |
+| `System::Store S`/`L` put back; fixed-size read put back | exit 1 | exit 1                                                                                          |
+| Plain 26.8.1 (patch reversed)                            | exit 1 | exit 1                                                                                          |
+| 26.8.1 with our old patch                                | exit 0 | exit 1 (upstream's fixed block differs from our patch; not a supported setup after this change) |
 
 Test file mutations, for both the keychain and the NSIS file:
 
-| Mutation | Old | New |
-| --- | --- | --- |
-| `test.skip(...)` | exit 0 | exit 1 |
-| `test.todo(...)` | exit 0 | exit 1 |
+| Mutation                                     | Old    | New    |
+| -------------------------------------------- | ------ | ------ |
+| `test.skip(...)`                             | exit 0 | exit 1 |
+| `test.todo(...)`                             | exit 0 | exit 1 |
 | Test not registered (`if (false) test(...)`) | exit 0 | exit 1 |
-| File absent | exit 1 | exit 1 |
+| File absent                                  | exit 1 | exit 1 |
 
 Release helpers (root `package.json` `test:release-helpers` in the fixed clone, round 2 test files present):
 
-| Script | Old | New |
-| --- | --- | --- |
-| R1.4 applied (today's committed script) | exit 0 | exit 0 |
-| Reviewer: both names in a trailing `#` comment | exit 0 | exit 1 |
-| Both files listed, `--test-name-pattern=GitHub` added | exit 0 | exit 1 |
-| Both files listed, `--test-skip-pattern` on both tests | exit 0 | exit 1 |
-| Names only echoed after the suite, files not listed | exit 0 | exit 1 |
-| Both files listed, script forces `--test-reporter=spec` | exit 0 | exit 1 (fails closed) |
-| Both files listed, keychain test `test.skip` | exit 0 | exit 1 |
-| Both files listed, NSIS test `test.todo` | exit 0 | exit 1 |
-| Another failing test added, script ends with `\|\| true` | exit 0 | exit 1 |
-| Keychain bug put back, script ends with `\|\| true` | exit 0 | exit 1 |
-| No patch-fix file listed; only one of the two listed | exit 1 | exit 1 |
+| Script                                                   | Old    | New                   |
+| -------------------------------------------------------- | ------ | --------------------- |
+| R1.4 applied (today's committed script)                  | exit 0 | exit 0                |
+| Reviewer: both names in a trailing `#` comment           | exit 0 | exit 1                |
+| Both files listed, `--test-name-pattern=GitHub` added    | exit 0 | exit 1                |
+| Both files listed, `--test-skip-pattern` on both tests   | exit 0 | exit 1                |
+| Names only echoed after the suite, files not listed      | exit 0 | exit 1                |
+| Both files listed, script forces `--test-reporter=spec`  | exit 0 | exit 1 (fails closed) |
+| Both files listed, keychain test `test.skip`             | exit 0 | exit 1                |
+| Both files listed, NSIS test `test.todo`                 | exit 0 | exit 1                |
+| Another failing test added, script ends with `\|\| true` | exit 0 | exit 1                |
+| Keychain bug put back, script ends with `\|\| true`      | exit 0 | exit 1                |
+| No patch-fix file listed; only one of the two listed     | exit 1 | exit 1                |
 
 What remains outside these checks:
+
 - The NSIS check reads source, so it cannot see changes outside the per-user block, such as a redefined `NSIS_MAX_STRLEN`. Running the installer needs Windows.
 - A different test file that registers a passing test under the same name would satisfy the TAP line. That is a change to the test files themselves, which R2.1 and R2.2 fix by exact content.
 
 ## Review fix round 3
 
 Both findings are accepted. None is refuted. `specs/packaged-app-dependencies/spec.md` already carries the new text:
+
 - The "Verified by" lines of "The macOS signing keychain is unlocked with its own password", "The NSIS per-user install keeps the known folder path" and "The release helper tests run both patch-fix tests" now keep the TAP output in a shell variable instead of a file.
 - The WHEN line of the NSIS scenario now names the makensis 3.04 reading rules.
 - The THEN lines and the two packaged-app scenarios do not change.
 
 Findings:
+
 - Finding 1 (NSIS parser, accepted): the round 2 parser treats `\` as a continuation only when LF follows it directly. makensis 3.04 strips CR, LF, spaces and tabs from the end of each line before it looks for `\` (`Source/script.cpp` `parseScript`), and ends a line at CR, LF, CR LF or LF CR (`Source/utf.cpp` `ReadLine`). Reproduced: the reviewer's CRLF mutant passes the round 2 command. The same pass found two siblings of the same kind that also pass it: a `#` comment ending in `\` followed by spaces with LF endings, and a `;` comment ending in `\` with CRLF.
 - Finding 2 (shared TAP file, accepted): all three round 2 commands write `/tmp/pi-gui-*.tap` and read it back, so a run can read another run's output. Reproduced for all three commands: with the reviewer's held `grep`, the skipped run exits 0 after a healthy run overwrote the file.
 
@@ -456,7 +491,11 @@ const expectedPerUserBlock = [
 // read as line breaks (form feed, vertical tab) are refused, so the result never depends on the mode.
 function activeInstructions(script) {
   const control = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.exec(script);
-  assert.equal(control, null, `multiUser.nsh holds control character ${JSON.stringify(control?.[0])}`);
+  assert.equal(
+    control,
+    null,
+    `multiUser.nsh holds control character ${JSON.stringify(control?.[0])}`,
+  );
   const lines = [];
   let pending = null;
   for (const physical of script.replace(/^\uFEFF/, "").split(/\r\n|\n\r|\r|\n/)) {
@@ -518,7 +557,10 @@ function activeInstructions(script) {
 }
 
 test("the nsis per-user install keeps the known folder path", () => {
-  const template = readFileSync(path.join(appBuilderLibDir, "templates", "nsis", "multiUser.nsh"), "utf8");
+  const template = readFileSync(
+    path.join(appBuilderLibDir, "templates", "nsis", "multiUser.nsh"),
+    "utf8",
+  );
   const instructions = activeInstructions(template);
   const start = instructions.indexOf(expectedPerUserBlock[0]);
   assert.ok(start >= 0, "no active per-user install block in multiUser.nsh");
@@ -535,20 +577,20 @@ All runs were in the fixed clone (app-builder-lib 26.18.1) or in copies of it ou
 
 NSIS (`templates/nsis/multiUser.nsh` in 26.18.1):
 
-| Mutation | Old | New |
-| --- | --- | --- |
-| None, saved as LF or as CRLF | exit 0 | exit 0 |
-| None, saved as CR only | exit 1 | exit 0 |
-| Only a comment changed | exit 0 | exit 0 |
-| Reviewer: `#` comment ending in `\` before the copy, CRLF file | exit 0 | exit 1 |
-| Same, LF file with CRLF on that line only | exit 0 | exit 1 |
-| `#` comment ending in `\` and spaces before the copy, LF | exit 0 | exit 1 |
-| `;` comment ending in `\` before the copy, CRLF | exit 0 | exit 1 |
-| Form feed in a comment | exit 0 | exit 1 (refused) |
-| Same continued `#` comment, CR only; LF CR break; CRLF file with LF on that line only | exit 1 | exit 1 |
-| `${If}` line ending in `\` swallows the copy, CRLF | exit 1 | exit 1 |
-| Multi-line `/* */` around the copy, CRLF or CR only | exit 1 | exit 1 |
-| All 14 round 2 NSIS mutations (`#`/`;` comments, `/* */`, call after `;` or `#`, continued LF comment, `!if 0`, `System::Store`, guard, `$0` overwrite, fixed-size read, free commented, end line commented) | exit 1 | exit 1 |
+| Mutation                                                                                                                                                                                                     | Old    | New              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | ---------------- |
+| None, saved as LF or as CRLF                                                                                                                                                                                 | exit 0 | exit 0           |
+| None, saved as CR only                                                                                                                                                                                       | exit 1 | exit 0           |
+| Only a comment changed                                                                                                                                                                                       | exit 0 | exit 0           |
+| Reviewer: `#` comment ending in `\` before the copy, CRLF file                                                                                                                                               | exit 0 | exit 1           |
+| Same, LF file with CRLF on that line only                                                                                                                                                                    | exit 0 | exit 1           |
+| `#` comment ending in `\` and spaces before the copy, LF                                                                                                                                                     | exit 0 | exit 1           |
+| `;` comment ending in `\` before the copy, CRLF                                                                                                                                                              | exit 0 | exit 1           |
+| Form feed in a comment                                                                                                                                                                                       | exit 0 | exit 1 (refused) |
+| Same continued `#` comment, CR only; LF CR break; CRLF file with LF on that line only                                                                                                                        | exit 1 | exit 1           |
+| `${If}` line ending in `\` swallows the copy, CRLF                                                                                                                                                           | exit 1 | exit 1           |
+| Multi-line `/* */` around the copy, CRLF or CR only                                                                                                                                                          | exit 1 | exit 1           |
+| All 14 round 2 NSIS mutations (`#`/`;` comments, `/* */`, call after `;` or `#`, continued LF comment, `!if 0`, `System::Store`, guard, `$0` overwrite, fixed-size read, free commented, end line commented) | exit 1 | exit 1           |
 
 makensis 3.04 comparison: the real makensis 3.04 macOS binary (NSIS 3.0.4.1 bundle, `-PPO`, probe `!error "ACTIVE"`) and the round 3 parser agreed on 24 of 24 probe scripts. The round 2 parser disagreed on 9, and on 6 of those it called a hidden line active. The cases are listed in design.md ("Evidence").
 
@@ -558,11 +600,11 @@ Release helpers: the R1.4 script gives exit 0. Each of these gives exit 1: no pa
 
 Race (two copies of the clone, one healthy, one with both patch tests skipped; a `grep` wrapper held the skipped run's read until the healthy run had finished):
 
-| Command | Skipped run, old | Skipped run, new | Healthy run, old and new |
-| --- | --- | --- | --- |
-| Keychain | exit 0 | exit 1 | exit 0 |
-| NSIS | exit 0 | exit 1 | exit 0 |
-| Release helpers | exit 0 | exit 1 | exit 0 |
+| Command         | Skipped run, old | Skipped run, new | Healthy run, old and new |
+| --------------- | ---------------- | ---------------- | ------------------------ |
+| Keychain        | exit 0           | exit 1           | exit 0                   |
+| NSIS            | exit 0           | exit 1           | exit 0                   |
+| Release helpers | exit 0           | exit 1           | exit 0                   |
 
 Without the wrapper, 10 free-running parallel pairs per new command: every skipped run exited 1 and every healthy run exited 0.
 

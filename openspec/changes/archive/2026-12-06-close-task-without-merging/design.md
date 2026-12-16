@@ -12,10 +12,12 @@ See proposal.md - Why. Relevant current state:
 ## Goals / Non-Goals
 
 **Goals:**
+
 - One move from any stage to Done for a dropped task, guarded by the user's explicit confirmation.
 - A dropped task looks done but visibly negative, and behaves like Done otherwise.
 
 **Non-Goals:**
+
 - Closing the pull request or deleting the branch from `set_stage`. The lead runs `gh pr close` itself before.
 - Changing the archive card text or the dock text ("Stage: Done" stays).
 - Any other negative outcome than "closed".

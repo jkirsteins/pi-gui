@@ -119,6 +119,8 @@ export function harness(options: Options = {}) {
   const handlers = new Map<string, Handler[]>();
   const tools = new Map<string, Tool>();
   const messages: unknown[] = [];
+  const taskStates: { content: string; display: unknown; deliverAs: unknown }[] = [];
+  const sessionMessages: unknown[] = [];
   const flags: Record<string, unknown> = { "pi-gui-task-kind": options.flag, ...options.flags };
   const fakePi = {
     on: (event: string, handler: Handler) =>
@@ -127,10 +129,30 @@ export function harness(options: Options = {}) {
     getSessionName: () => undefined,
     setSessionName: () => {},
     appendEntry: () => {},
-    sendMessage: (message: unknown) => messages.push(message),
+    sendMessage: (
+      message: { customType?: string; content?: string; display?: unknown },
+      sendOptions?: { deliverAs?: unknown },
+    ) => {
+      if (message.customType === "lifecycle-task-state") {
+        taskStates.push({
+          content: message.content ?? "",
+          display: message.display,
+          deliverAs: sendOptions?.deliverAs,
+        });
+        sessionMessages.push({
+          role: "custom",
+          customType: message.customType,
+          content: message.content,
+          display: message.display,
+        });
+      } else messages.push(message);
+    },
     registerTool: (tool: { name: string } & Tool) => tools.set(tool.name, tool),
     registerFlag: () => {},
     getFlag: (name: string) => flags[name],
+    setModel: async () => true,
+    getThinkingLevel: () => "medium",
+    setThinkingLevel: () => {},
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };
@@ -153,6 +175,7 @@ export function harness(options: Options = {}) {
           ? []
           : [{ type: "custom", customType: "lifecycle-role", data: { kind: "role", role } }],
       getSessionId: () => "s",
+      buildSessionProjection: () => ({ messages: sessionMessages }),
     },
     modelRegistry: {
       find: () => ({ id: "gate" }),
@@ -218,6 +241,15 @@ export function harness(options: Options = {}) {
     prompts,
     gateSignals,
     messages,
+    taskStates,
+    sessionMessages,
+    taskState: () => taskStates.at(-1)?.content ?? "",
+    /** A new plugin instance on the same session, as after a restart. */
+    restart() {
+      handlers.clear();
+      tools.clear();
+      started = undefined;
+    },
     write,
     openspecCalls: () => (existsSync(openspecLog) ? readFileSync(openspecLog, "utf8") : ""),
     state: () => readState(root),

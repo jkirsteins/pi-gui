@@ -108,6 +108,7 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     deliver: async () => undefined,
     publishWorkflows: () => undefined,
     pendingDialogs: () => [],
+    appendQuestionRecord: async () => undefined,
     respond: async () => undefined,
   });
   const marked = (taskId: string) =>

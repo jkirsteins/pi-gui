@@ -12,14 +12,14 @@ All spikes ran in a throwaway copy of this worktree (`git archive HEAD` into `/t
 
 Measured on the real Electron sidebar, Claude child row, macOS, title font 13px system UI, device pixel ratio 2:
 
-| Measure | `align-items: baseline` (today) | `align-items: center` |
-| --- | --- | --- |
-| Title text baseline | 351 | 351 |
-| Mark box top / bottom | 339 / 351 | 340 / 352 |
-| Mark path center | 345.0 | 346.0 |
-| Text center (baseline - cap height 9.16 / 2) | 346.42 | 346.42 |
-| Offset | 1.42px too high | 0.42px |
-| Text x-height center (baseline - 6.84 / 2) | 347.58 | 347.58 |
+| Measure                                      | `align-items: baseline` (today) | `align-items: center` |
+| -------------------------------------------- | ------------------------------- | --------------------- |
+| Title text baseline                          | 351                             | 351                   |
+| Mark box top / bottom                        | 339 / 351                       | 340 / 352             |
+| Mark path center                             | 345.0                           | 346.0                 |
+| Text center (baseline - cap height 9.16 / 2) | 346.42                          | 346.42                |
+| Offset                                       | 1.42px too high                 | 0.42px                |
+| Text x-height center (baseline - 6.84 / 2)   | 347.58                          | 347.58                |
 
 The mark box bottom equals the baseline exactly, so the cause is `.session-row__title-line { align-items: baseline }`: a flex item without text gets its bottom margin edge as its baseline, so the whole 12px icon sits on the baseline and rises above the letters. Its top (339) is 2.8px above the capital letters' top (341.8). Comparing box centers instead (title box center 346 vs mark box center 345) shows only a 1px difference, which is why the acceptance check measures against the text's ink (baseline and cap height), not its line box. Screenshots before and after confirmed the centered version reads as level with the text.
 
@@ -42,11 +42,11 @@ Rendered at 12px in the real sidebar in light and dark themes (injected into the
 
 Measured in the spike with the planned CSS:
 
-| Mark | Light theme | Dark theme |
-| --- | --- | --- |
-| Claude, fill `#D97757` | `rgb(217, 119, 87)` | `rgb(217, 119, 87)` |
+| Mark                                | Light theme                        | Dark theme                            |
+| ----------------------------------- | ---------------------------------- | ------------------------------------- |
+| Claude, fill `#D97757`              | `rgb(217, 119, 87)`                | `rgb(217, 119, 87)`                   |
 | OpenAI, `color: var(--text-strong)` | `rgb(40, 40, 37)`, luminance 0.021 | `rgb(238, 238, 234)`, luminance 0.853 |
-| Generic, `color: var(--muted-soft)` | `rgb(120, 120, 118)` | `rgb(150, 150, 147)` |
+| Generic, `color: var(--muted-soft)` | `rgb(120, 120, 118)`               | `rgb(150, 150, 147)`                  |
 
 The spec thresholds (OpenAI luminance below 0.2 on light, above 0.6 on dark) hold with wide margins. Theme switching in tests uses `window.piApp.setThemeMode("light" | "dark")` and the `dark` class on `<html>`, as in `apps/desktop/tests/core/review-ux.spec.ts`.
 

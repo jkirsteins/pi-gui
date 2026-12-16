@@ -1,6 +1,8 @@
+//! Tests that the protocol README matches the protocol.
+
 use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 
-const PROJECTION_NAMES: [&str; 9] = [
+const PROJECTION_NAMES: [&str; 13] = [
     "subscribe",
     "state_snapshot",
     "state_change",
@@ -8,6 +10,10 @@ const PROJECTION_NAMES: [&str; 9] = [
     "transcript_page",
     "command",
     "command_result",
+    "section_request",
+    "section_page",
+    "answer",
+    "dismiss",
     "seq",
     "base",
 ];
@@ -80,20 +86,17 @@ fn readme_documents_the_protocol_and_threat_model() {
 
 #[test]
 fn readme_check_ignores_headings_inside_code_fences() {
-    let valid = "## Protocol\n\ntext\n\n### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page command command_result seq base\n\n## Threat model\n\ntext\n\n### What the relay can see\n\ntext\n\n### What the relay cannot see\n\ntext\n";
+    let valid = "## Protocol\n\ntext\n\n### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss command command_result seq base\n\n## Threat model\n\ntext\n\n### What the relay can see\n\ntext\n\n### What the relay cannot see\n\ntext\n";
     assert_eq!(check_readme(valid), Ok(()));
     assert!(check_readme(&valid.replace("base", "bas")).is_err());
     assert!(
         check_readme(&valid.replace(
-            "### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page command command_result seq base\n\n",
+            "### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss command command_result seq base\n\n",
             ""
         ))
         .is_err()
     );
-    assert!(
-        check_readme(&valid.replace("transcript_page command ", "transcript_page request "))
-            .is_err()
-    );
+    assert!(check_readme(&valid.replace("dismiss command ", "dismiss request ")).is_err());
     let hide = |before: &str, after: &str| {
         valid.replace(
             "## Threat model\n",

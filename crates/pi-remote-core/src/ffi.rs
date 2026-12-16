@@ -1,4 +1,7 @@
-#![allow(clippy::used_underscore_items)]
+#![allow(
+    clippy::used_underscore_items,
+    reason = "the BoltFFI macros expand to items whose names start with an underscore"
+)]
 
 use crate::RemoteCore;
 use crux_core::{
@@ -20,6 +23,7 @@ impl Default for CoreFfi {
 
 #[boltffi::export]
 impl CoreFfi {
+    /// Makes a core with an empty model.
     #[must_use]
     pub fn new() -> Self {
         Self {

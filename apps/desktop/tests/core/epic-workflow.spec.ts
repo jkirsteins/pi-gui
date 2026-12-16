@@ -92,7 +92,7 @@ export default function mixedCards(pi) {
   pi.on("before_agent_start", async (event, ctx) => {
     const prompt = event.prompt ?? event.message?.content ?? "";
     if (prompt.includes("Work on backlog task TASK-1.2"))
-      void ctx.ui.confirm("Approve design: A", "Design A is ready.").then((answer) => log({ title: "Approve design: A", answer }));
+      void ctx.ui.confirm("Approve design: A", "Design A is ready.", { tabs: [{ label: "Proposal", markdown: "Proposal text" }, { label: "Design", markdown: "Design text" }] }).then((answer) => log({ title: "Approve design: A", answer }));
     if (prompt.includes("Work on backlog task TASK-1.3"))
       void ctx.ui.select("Which store?", ["Disk", "Memory"]).then((answer) => log({ title: "Which store?", answer }));
     if (prompt.includes("Work on backlog task TASK-1.4"))
@@ -373,20 +373,21 @@ test("the plan card makes the thread a workflow thread", async () => {
     await composer.press("Enter");
     const card = s.window.locator("[data-question-card]");
     await expect(card).toContainText("Run TASK-1 as a workflow?");
-    await expect(card).toContainText("Concurrency: 2");
-    await expect(card.locator("tbody tr")).toHaveCount(2);
-    await expect(card.locator("tbody tr").nth(0).locator("td")).toHaveText(["TASK-1.2", "-"]);
-    await expect(card.locator("tbody tr").nth(1).locator("td")).toHaveText([
+    const plan = s.window.locator('[data-testid="question-record"][data-open="true"]');
+    await expect(plan).toContainText("Concurrency: 2");
+    await expect(plan.locator("tbody tr")).toHaveCount(2);
+    await expect(plan.locator("tbody tr").nth(0).locator("td")).toHaveText(["TASK-1.2", "-"]);
+    await expect(plan.locator("tbody tr").nth(1).locator("td")).toHaveText([
       "TASK-1.3",
       "TASK-1.2",
     ]);
-    await expect(card.getByRole("listitem")).toHaveText([
+    await expect(plan.getByRole("listitem")).toHaveText([
       "Shared base: TASK-1.1, TASK-1.2",
       "Second layer: TASK-1.3",
       "TASK-1.2: Second",
       "TASK-1.3: Third",
     ]);
-    await expect(card).toContainText("Done already: TASK-1.1.");
+    await expect(plan).toContainText("Done already: TASK-1.1.");
     await answerCard(s.window, "Confirm", undefined, card);
 
     const badges = s.window.locator(".session-row__workflow");
@@ -417,8 +418,9 @@ test("the add card is shown and approved in the app", async () => {
     await composer.press("Enter");
     const card = s.window.locator("[data-question-card]");
     await expect(card).toContainText("Change the TASK-1 workflow?");
-    await expect(card).toContainText("Add: TASK-1.4.");
-    await expect(card.locator("tbody tr").filter({ hasText: "TASK-1.4" }).locator("td")).toHaveText(
+    const plan = s.window.locator('[data-testid="question-record"][data-open="true"]');
+    await expect(plan).toContainText("Add: TASK-1.4.");
+    await expect(plan.locator("tbody tr").filter({ hasText: "TASK-1.4" }).locator("td")).toHaveText(
       ["TASK-1.4", "TASK-1.2"],
     );
     await answerCard(s.window, "Confirm", undefined, card);
@@ -532,8 +534,9 @@ test("milestone names show on the plan card and the board, also after a restart"
     await composer.press("Enter");
     const card = s.window.locator("[data-question-card]");
     await expect(card).toContainText("Run TASK-1 as a workflow?");
-    await expect(card).toContainText("Shared base: TASK-1.1, TASK-1.2");
-    await expect(card).toContainText("Second layer: TASK-1.3");
+    const plan = s.window.locator('[data-testid="question-record"][data-open="true"]');
+    await expect(plan).toContainText("Shared base: TASK-1.1, TASK-1.2");
+    await expect(plan).toContainText("Second layer: TASK-1.3");
     await answerCard(s.window, "Confirm", undefined, card);
     await showBoard(s.window);
     const workflow = (await getDesktopState(s.window)).workflows[0]!;
@@ -860,8 +863,9 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
     expect(worktreeList.tasks.find((task) => task.id === "TASK-1.2")?.title).toBe("Second");
     const card = s.window.locator("[data-question-card]");
     await expect(card).toContainText("Run TASK-1 as a workflow?");
-    await expect(card.locator("tbody tr")).toHaveCount(2);
-    await expect(card.getByRole("listitem")).toHaveText([
+    const plan = s.window.locator('[data-testid="question-record"][data-open="true"]');
+    await expect(plan.locator("tbody tr")).toHaveCount(2);
+    await expect(plan.getByRole("listitem")).toHaveText([
       "Shared base: TASK-1.1, TASK-1.2",
       "Second layer: TASK-1.3",
       `TASK-1.2: ${primaryTitle}`,
@@ -1025,6 +1029,14 @@ test("a lead's cards are answered in the workflow thread", async () => {
     await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
     await expect(card).toContainText("Approve design: A");
     await expect(s.window.getByRole("dialog")).toHaveCount(0);
+    const records = s.window.getByTestId("question-record");
+    const approval = records.filter({ hasText: "Approve design: A" });
+    await expect(approval).toHaveAttribute("data-open", "true");
+    await expect(approval.getByTestId("question-record-subtask")).toHaveText("TASK-1.2 Second");
+    await expect(approval.getByRole("tab")).toHaveText(["Proposal", "Design"]);
+    const store = records.filter({ hasText: "Which store?" });
+    await expect(store).toHaveAttribute("data-open", "true");
+    await expect(store.getByTestId("question-record-subtask")).toHaveText("TASK-1.3 Third");
     await answerCard(s.window, "Confirm", undefined, card);
 
     await expect(card).toHaveCount(1);
@@ -1053,6 +1065,27 @@ test("a lead's cards are answered in the workflow thread", async () => {
     ]);
     await expect(card).toHaveCount(0);
     await expect(s.window.getByRole("dialog")).toHaveCount(0);
+
+    const labelled = records.filter({ has: s.window.getByTestId("question-record-subtask") });
+    await expect(labelled).toHaveCount(2);
+    await expect(labelled.getByTestId("question-record-outcome")).toHaveText(["Confirm", "Disk"]);
+    await expect(labelled.getByTestId("question-record-subtask")).toHaveText([
+      "TASK-1.2 Second",
+      "TASK-1.3 Third",
+    ]);
+    for (const index of [0, 1])
+      await expect(labelled.nth(index).getByTestId("question-record-toggle")).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+    await labelled.first().getByTestId("question-record-toggle").click();
+    await expect(labelled.first().getByRole("tab")).toHaveText(["Proposal", "Design"]);
+
+    await s.window.locator('[data-testid="workflow-row"][data-task-id="TASK-1.2"]').click();
+    await expect(s.window.locator(".chat-header__title")).toHaveText("TASK-1.2 Second");
+    await expect(records).toHaveCount(1);
+    await expect(records.getByTestId("question-record-outcome")).toHaveText("Confirm");
+    await expect(records.getByTestId("question-record-subtask")).toHaveCount(0);
   } finally {
     await s.harness.close();
     await s.server.close();

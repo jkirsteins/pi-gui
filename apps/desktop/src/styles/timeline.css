@@ -1420,6 +1420,30 @@
   line-height: 1.55;
 }
 
+.question-record__header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.question-record__waiting {
+  flex-shrink: 0;
+  color: var(--status-warning);
+  font-size: 12px;
+}
+
+.question-record__subtask {
+  padding: 10px 14px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.question-record[data-open="true"] .question-record__heading {
+  white-space: normal;
+}
+
 .question-record__options {
   display: grid;
   gap: 4px;

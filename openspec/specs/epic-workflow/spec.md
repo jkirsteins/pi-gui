@@ -275,13 +275,16 @@ pi-gui SHALL add a "workflow agent" section to the system prompt of every run of
 
 ### Requirement: The workflow thread shows its leads' cards to the user
 
-Every open card of a workflow lead other than an `ask_user` question (confirm, pick and text prompts, including the design approval and the plan approval) SHALL show in the workflow thread, after the workflow thread's own cards, one at a time, labelled with the subtask's ID and title. The user's answer there SHALL answer the lead's own card.
+Every open card of a workflow lead other than an `ask_user` question (confirmations, choices and text prompts, approvals included) SHALL show in the workflow thread, after its own cards, one at a time, labelled with the subtask's ID and title. The user's answer there SHALL answer the lead's card. A lead's confirmation or choice SHALL also be recorded in the workflow thread's transcript when it opens, with the subtask, and drawn like the thread's own questions. The lead keeps its own record.
 
 #### Scenario: A lead's cards are answered in the workflow thread
 
-- **WHEN** in the desktop app the workflow of TASK-1 runs with no edges and a project extension that makes TASK-1.2's lead open a confirm card "Approve design: A", TASK-1.3's lead open a pick card "Which store?" with the options "Disk" and "Memory", and TASK-1.4's lead open a text prompt "Which region?", and the user selects the workflow thread once all three are open
+- **WHEN** in the desktop app the workflow of TASK-1 runs with no edges and a project extension that makes TASK-1.2's lead open a confirm card "Approve design: A" with the tabs "Proposal" and "Design", TASK-1.3's lead open a pick card "Which store?" with the options "Disk" and "Memory", and TASK-1.4's lead open a text prompt "Which region?", and the user selects the workflow thread once all three are open
 - **THEN** the workflow thread shows one `[data-question-card]`, whose `[data-testid="question-card-subtask"]` reads "TASK-1.2 Second" and that contains "Approve design: A", and no dialog
-- **AND** after the user ticks "Confirm" and clicks Send, it shows only the card labelled "TASK-1.3 Third" with "Which store?"; after the user ticks "Disk" and clicks Send, it shows no question card and one dialog "Which region?" labelled "TASK-1.4 Fourth"; after the user types "eu" and submits, the extension's log shows that TASK-1.2's lead got confirmed, TASK-1.3's lead got "Disk" and TASK-1.4's lead got "eu"
+- **AND** the workflow thread's transcript has an open question record "Approve design: A" whose `[data-testid="question-record-subtask"]` reads "TASK-1.2 Second" and that shows the tabs "Proposal" and "Design", and an open question record "Which store?" labelled "TASK-1.3 Third"
+- **AND** after the user ticks "Confirm" and clicks the send button, it shows only the card labelled "TASK-1.3 Third" with "Which store?"; after the user ticks "Disk" and clicks the send button, it shows no question card and one dialog "Which region?" labelled "TASK-1.4 Fourth"; after the user types "eu" and submits, the extension's log shows that TASK-1.2's lead got confirmed, TASK-1.3's lead got "Disk" and TASK-1.4's lead got "eu"
+- **AND** the workflow thread's transcript then has exactly two question records with a subtask label, both collapsed: "Approve design: A" with the outcome "Confirm" and the label "TASK-1.2 Second", which expanded shows the tabs "Proposal" and "Design", and "Which store?" with the outcome "Disk" and the label "TASK-1.3 Third"
+- **AND** after the user selects TASK-1.2's lead thread, its transcript has a question record "Approve design: A" with the outcome "Confirm" and no subtask label
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a lead's cards are answered in the workflow thread"`
 
 ### Requirement: A lead thread asks the user nothing
@@ -306,13 +309,13 @@ A workflow lead's thread SHALL show no card and SHALL NOT have the waiting mark.
 
 ### Requirement: A workflow lead follows the workflow's rules
 
-pi-gui SHALL start each lead with the app-owned flag `pi-gui-workflow-lead` set to the workflow thread's session id, keeping the project's remembered flags. With it, the lifecycle plugin SHALL give the lead a "workflow lead" section and the workflow thread's id: every decision goes to `ask_user`; the workflow's answer counts as the user's; the user approves designs on their cards; merges run on a standing approval; a blocked merge is reported to the workflow.
+pi-gui SHALL start each lead with the app-owned flag `pi-gui-workflow-lead` set to the workflow thread's session id, keeping the project's remembered flags. With it, the lifecycle plugin SHALL give the lead a "workflow lead" section and, in Task state, the workflow thread's id: every decision goes to `ask_user`; the workflow's answer counts as the user's; the user approves designs on their cards; merges run on a standing approval; a blocked merge is reported to the workflow.
 
 #### Scenario: A workflow lead gets the workflow rules, and other leads do not
 
 - **WHEN** the lifecycle plugin runs a lead at stage discuss once with the flag `pi-gui-workflow-lead` set to "wf-1" and once without it, and in each run the lead's run starts and the lead calls `ask_user` with the question "Which way?" and a fake card that answers "Lazy picker"
-- **THEN** with the flag, the system prompt contains the heading "You lead a subtask of an epic workflow", the texts "counts as the user's answer", "standing approval to merge", "merge-approved" and "send_message_to_thread", and the line "- Workflow thread: session id wf-1"; and the `ask_user` reply is `The workflow thread answered "Which way?" with: Lazy picker. For this task this counts as the user's answer.`
-- **AND** without the flag, the system prompt contains none of "You lead a subtask of an epic workflow" and "Workflow thread: session id", and the reply is `The user answered "Which way?" with: Lazy picker`
+- **THEN** with the flag, the system prompt contains the heading "You lead a subtask of an epic workflow", the texts "counts as the user's answer", "standing approval to merge", "merge-approved" and "send_message_to_thread", and the Task state message contains the line "- Workflow thread: session id wf-1"; and the `ask_user` reply is `The workflow thread answered "Which way?" with: Lazy picker. For this task this counts as the user's answer.`
+- **AND** without the flag, neither the system prompt nor the Task state message contains "You lead a subtask of an epic workflow" or "Workflow thread: session id", and the reply is `The user answered "Which way?" with: Lazy picker`
 - **AND** in both runs the card's options include `askUser: true`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/workflow-lead.test.ts "a workflow lead gets the workflow rules, and other leads do not"`
 

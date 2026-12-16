@@ -58,16 +58,23 @@ Every screen SHALL show the core's banner title and detail at the top. The threa
 
 ### Requirement: An opened thread shows the live transcript
 
-The thread screen SHALL draw the core's items in order: messages as their plain text, and tool groups as compact rows. A tool group of more than one row SHALL be collapsed to its summary until the user taps it. When the top of the transcript shows and older entries exist, the app SHALL send `LoadOlder`.
+The thread screen SHALL draw the core's items in order: user messages as their plain text, assistant replies as their markdown blocks, and tool groups as compact rows. A reply SHALL never be wider than the screen: a long code line and a wide table scroll sideways. A tool group of more than one row SHALL be collapsed to its summary until the user taps it. When the top of the transcript shows and older entries exist, the app SHALL send `LoadOlder`.
 
 #### Scenario: The running demo thread streams and loads older entries on scroll
 
 - **WHEN** the user taps "Try demo" and opens "Add an offline banner"
-- **THEN** the last assistant message's text grows while the thread runs, and the composer shows Steer, Queue and Stop and no Send
+- **THEN** the last assistant message `message-44` grows while the thread runs, and the composer shows Steer, Queue and Stop and no Send
 - **AND** within 60 seconds the reply finishes and the composer shows Send
 - **WHEN** the user scrolls to the top of the transcript, up to 20 times
 - **THEN** the text "Question 0" shows
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testOpenThreadStreamsAndLoadsOlder`
+
+#### Scenario: The streaming reply stays inside the window as it grows
+
+- **WHEN** the user taps "Try demo" and opens "Add an offline banner"
+- **THEN** the frame of `message-44`, read every half second while the composer shows Stop, lies inside the window's width every time
+- **AND** after the reply finishes, its frame is taller than at the start, and the code line `expect(response.status).toBe(200);` shows
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testStreamingReplyStaysInsideTheWindow`
 
 #### Scenario: A run of tool calls shows as one row that expands
 
@@ -113,3 +120,96 @@ The app SHALL keep its credentials in the Keychain through the core's storage ef
 - **AND** the test then taps "Simulate network change" (the app runs with `PI_TEST_SEAMS=1`), and within 4 seconds the banner shows "Reconnecting (attempt 7)", which the backoff alone shows only 15 seconds or more after attempt 6
 - **AND** the XCUITest run exits with code 0 and the simulator is deleted
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app pairs, follows a thread and reconnects"`
+
+### Requirement: Assistant replies draw as markdown
+
+The app SHALL draw each block of a reply: headings, paragraphs, list items with their marker or a checkbox, quotes, code lines coloured by token class, tables, footnotes and rules. Swift SHALL build text from span text only (`AttributedString(span.text)`) and SHALL NOT parse markdown. Only a span with a link SHALL be a link, and a link SHALL open in the system browser.
+
+#### Scenario: The demo reply draws its markdown blocks
+
+- **WHEN** the user taps "Try demo" and opens "Fix the contact form"
+- **THEN** the heading "Fixed the contact form", the task item "Update the endpoint" and the code line `return fetch("/api/contact", { method: "POST", body: form });` show
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownReplyDrawsBlocks`
+
+#### Scenario: Only the safe link is a link, and it opens Safari
+
+- **WHEN** the user taps "Try demo" and opens "Fix the contact form"
+- **THEN** a link "form docs" exists, and no link "unsafe link" exists while a text containing "unsafe link" shows
+- **WHEN** the user taps the link "form docs"
+- **THEN** Safari (`com.apple.mobilesafari`) runs in the foreground within 15 seconds
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownLinksOpenOnlyWhenSafe`
+
+#### Scenario: A wide table scrolls sideways
+
+- **WHEN** the user taps "Try demo" and opens "Fix the contact form"
+- **THEN** the table's last header "Notes" lies outside the window
+- **WHEN** the user swipes left on the table, at most three times
+- **THEN** "Notes" lies inside the window
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWideTableScrollsSideways`
+
+### Requirement: The cost of markdown rendering is recorded
+
+`apps/ios/README.md` SHALL have a section `## Markdown cost` with a table that records the stripped iOS release core size before and after this change, the size added, and the first-render time of a 480-line TypeScript code block in a release build, with the date and machine of the measurement.
+
+#### Scenario: The README records the size and time numbers
+
+- **WHEN** the check reads `apps/ios/README.md`
+- **THEN** it finds the section `## Markdown cost` with the rows `Stripped iOS core before`, `Stripped iOS core after` and `Added`, each with a positive number in MB, where `Added` equals after minus before within 0.01 MB
+- **AND** the row `First render, 480-line TypeScript block` with a positive number in ms
+- **AND** a line starting `Measured on` that names a date in the form YYYY-MM-DD
+- **AND** the check exits non-zero when the section, a row, a number or the date is missing
+- **Verified by:** `node --test apps/ios/scripts/markdown-cost.test.mjs`
+
+### Requirement: The app is development-signed for team FN5YR78T7X with the App Attest entitlement
+
+The `Pi` target SHALL use automatic signing with team `FN5YR78T7X` and bundle id `me.kirsteins.pi`. In Debug it SHALL use `Pi/Pi.entitlements`, which holds only `com.apple.developer.devicecheck.appattest-environment` set to `development`. In Release it SHALL use `Pi/PiRelease.entitlements`, which holds only the same key set to `production`. The `PiUITests` target SHALL have no team, so no build registers another App ID. Simulator builds SHALL stay signed to run locally with no team.
+
+#### Scenario: Only the app target signs with the team and the App Attest entitlement
+
+- **WHEN** `node apps/ios/scripts/ios.mjs signing` generates the project and reads the build settings of both targets in Debug and Release, and the files `apps/ios/Pi/Pi.entitlements` and `apps/ios/Pi/PiRelease.entitlements`
+- **THEN** target `Pi` has `DEVELOPMENT_TEAM` `FN5YR78T7X`, `CODE_SIGN_STYLE` `Automatic` and `PRODUCT_BUNDLE_IDENTIFIER` `me.kirsteins.pi` in both configurations
+- **AND** target `Pi` has `CODE_SIGN_ENTITLEMENTS` `Pi/Pi.entitlements` in Debug and `Pi/PiRelease.entitlements` in Release
+- **AND** `Pi.entitlements` holds exactly one key, `com.apple.developer.devicecheck.appattest-environment`, with the value `development`, and `PiRelease.entitlements` holds exactly that key with the value `production`
+- **AND** target `PiUITests` has an empty `DEVELOPMENT_TEAM` in both configurations
+- **AND** the command exits 0, and it exits 1 when any of these differs
+- **Verified by:** `node apps/ios/scripts/ios.mjs signing`
+
+### Requirement: A question shows in the transcript, and the card above the composer answers it
+
+The thread screen SHALL draw each question item where it was asked, with its subtask label, heading, and "Waiting for your answer" or its outcome. A waiting question SHALL show its sections; an answered one SHALL show them after a tap. A tap on a section SHALL load it. While the core shows a card, a card bar above the composer SHALL show its subtask label, heading, options with a tick, and its close button. The composer's Send SHALL send the answer.
+
+#### Scenario: The demo approval is read and answered with an option and text, with text alone, and cancelled
+
+- **WHEN** the user taps "Try demo"
+- **THEN** the row "Approve the dark mode design" shows "Needs you"
+- **WHEN** the user opens it
+- **THEN** the card bar shows "TASK-15 Dark mode", the heading "Approve the dark mode design", the option "Confirm" and "Cancel", and the composer shows Send and no Steer or Queue
+- **AND** question 6 shows "TASK-15 Dark mode", "Waiting for your answer" and the text "Switch the app to a dark theme when the system is dark."
+- **WHEN** the user taps the section "Design"
+- **THEN** "End of the design." shows
+- **WHEN** the user taps "Confirm", types "Ship it" and taps Send
+- **THEN** the card bar is gone, question 6 shows the outcome "Confirm", "Ship it" shows as a message, and the text "Switch the app to a dark theme when the system is dark." no longer shows
+- **AND** after a tap on question 6 the text "Switch the app to a dark theme when the system is dark." shows again
+- **AND** back in the thread list the row "Approve the dark mode design" does not show "Needs you"
+- **WHEN** the app is launched again, the user starts the demo, opens the thread, types "Not yet" and taps Send
+- **THEN** question 6 shows the outcome "Not answered"
+- **WHEN** the app is launched again, the user starts the demo, opens the thread and taps "Cancel"
+- **THEN** the card bar is gone and question 6 shows the outcome "Cancel"
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testDemoApprovalIsReadAndAnswered`
+
+### Requirement: The app answers a real desktop's card through a local relay and shows a lost race
+
+A desktop in app test mode SHALL have the test hooks `holdPhoneCommands()`, `heldPhoneCommands(): number` and `releasePhoneCommands()`. While held, the desktop SHALL keep each `command` message from the phone in a queue and pass every other message on at once. Release SHALL pass the queued commands on in order and stop holding. The hooks SHALL NOT exist outside app test mode.
+
+#### Scenario: The simulator app answers a card, loses a race to the desktop, and follows the needs-you mark
+
+- **WHEN** a pi-gui desktop in e2e test mode has a thread "Alpha", a project tool that asks the choice named in its arguments with the context "We need one store." and logs each answer, and a scripted model that calls it with "Which database?" (Postgres, SQLite) after "start" and with "Which cache?" (Redis, None) after "again", and the app on a new simulator pairs through a local relay
+- **AND** the window sends "start" in Alpha
+- **THEN** the app's row "Alpha" shows "Needs you", and in Alpha the card bar shows "Which database?" with "Postgres", "SQLite" and "Dismiss", and the question shows "We need one store."
+- **WHEN** the app taps "SQLite", types "keep it small" and taps Send
+- **THEN** the tool's log holds "SQLite", the model gets the user message "keep it small", and the app's question shows the outcome "SQLite"
+- **WHEN** the test holds phone commands, the window sends "again", the app taps "Redis" and Send, and once the desktop holds 1 command the window ticks "None" and sends, and the test releases the commands
+- **THEN** the app shows "Answered on the desktop: None", its question for "Which cache?" shows the outcome "None", and the tool's log holds exactly "SQLite" and "None"
+- **AND** back in the thread list the app's row "Alpha" does not show "Needs you"
+- **AND** the XCUITest run exits with code 0
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app answers a card, loses a race to the desktop, and follows the needs-you mark"`

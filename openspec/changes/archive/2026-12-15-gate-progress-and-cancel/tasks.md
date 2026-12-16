@@ -40,7 +40,7 @@
 - [x] R1.2 (finding 2, rule 1, reproduced: Stop during a check took 6 s with a slow `git status`) Skip the ledger after a stopped check.
   - No contract change.
   - Test first: in `plugins/lifecycle/test/gates.test.ts`, add the test "a stopped check runs no git command after it". Use `worktree(twoChecks)` and an exec wrapper around `fake(pushed, calls)` that, for the command `bash -lc npm test -- one`, returns `{ code: 130, stdout: "", stderr: "", killed: "abort" }` after it aborts a local `AbortController`. Call `runChecks(root, scenarios, exec, { signal: controller.signal })` with the scenarios of `parseChange(changeDir(root, "c1"))`. Assert that no entry of `calls` after the `npm test -- one` entry starts with `git`, and that the failures say `was stopped`. It fails today because `codeState` runs `git status` after the stopped command.
-  - Fix in `runChecks` (`plugins/lifecycle/src/gates.ts`): right after `result = await exec("bash", ...)`, if `result.killed === "abort" || run.signal?.aborted`, push `Scenario "<name>" fails: \`<command>\` was stopped.` and `return failures` at once, before `codeState`. Remove the `&& result.killed !== "abort"` part of the `recordRun` condition, as it is no longer reachable.
+  - Fix in `runChecks` (`plugins/lifecycle/src/gates.ts`): right after `result = await exec("bash", ...)`, if `result.killed === "abort" || run.signal?.aborted`, push `Scenario "<name>" fails: \`<command>\` was stopped.`and`return failures`at once, before`codeState`. Remove the `&& result.killed !== "abort"`part of the`recordRun` condition, as it is no longer reachable.
   - Run the new test and the lifecycle suite.
 
 - [x] R1.3 (finding 4, rule 3, mutation passed: buffered updates still passed) Prove each update is sent before its step runs.
@@ -56,4 +56,5 @@
 - [x] R1.5 (finding 6, rule 3, mutation passed: `display: none` still passed) In `apps/desktop/tests/core/tool-progress.spec.ts`, after each `toHaveText("step one")` and `toHaveText("step two")`, add `await expect(progress).toBeVisible();`. No contract change. Run it with its `Verified by` command.
 
 Refuted:
+
 - Finding 3 (`keepTail` caps UTF-16 code units, not bytes): no rule met. No requirement or scenario states an output cap; only design decision 5 mentions it, and the review bar does not cover it. The cap is still fixed (16 Mi code units, at most 32 MiB of memory per stream), so output cannot grow without bound, and the purpose (no failure past 16 MiB as `execFile` had) holds. Not a material consequence (rule 2). The designer corrected the design wording to "16 Mi characters"; no code change.

@@ -30,6 +30,7 @@ function load(cwd: string) {
   const pi = new Proxy(
     {
       on: (event: string, handler: Handler) => handlers.set(event, handler),
+      sendMessage: () => {},
       registerTool: () => undefined,
       setSessionName: (name: string) => {
         session.name = name;
@@ -44,7 +45,11 @@ function load(cwd: string) {
   const ctx = {
     cwd,
     hasUI: false,
-    sessionManager: { getEntries: () => [], getSessionId: () => "s" },
+    sessionManager: {
+      getEntries: () => [],
+      getSessionId: () => "s",
+      buildSessionProjection: () => ({ messages: [] }),
+    },
     modelRegistry: { find: () => ({}) },
   };
   return {
@@ -89,7 +94,7 @@ test("a lead thread's edit and write calls are blocked with a reason naming who 
 
 test("a designer thread may edit the spec and is refused elsewhere in the worktree", async () => {
   const { wt, app } = await thread(
-    "Role: designer | Effort: high | Task: Fix x\n\nDesign it.",
+    "Role: designer | Effort: medium | Task: Fix x\n\nDesign it.",
     "design",
   );
   assert.equal(
@@ -111,7 +116,7 @@ test("an implementer thread can edit code in build", async () => {
 
 test("a designer brief makes a designer thread with the designer instructions", async () => {
   const { app } = await thread(
-    "Role: designer | Effort: high | Task: Fix x\n\nDesign it.",
+    "Role: designer | Effort: medium | Task: Fix x\n\nDesign it.",
     "design",
   );
   assert.equal(app.session.name, "Designer: Fix x");
@@ -122,7 +127,7 @@ test("a designer brief makes a designer thread with the designer instructions", 
 
 test("a designer thread in a Plan task may write the plan file and is refused elsewhere", async () => {
   const { wt, app } = await thread(
-    "Role: designer | Effort: high | Task: Fix x\n\nDesign it.",
+    "Role: designer | Effort: medium | Task: Fix x\n\nDesign it.",
     "design",
     "plan",
   );

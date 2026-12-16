@@ -65,7 +65,12 @@ import {
   sessionKey,
   THREAD_MESSAGE_CUSTOM_TYPE,
 } from "@pi-gui/session-driver";
-import type { QuestionRecordOutcome, QuestionRecordQuestion } from "@pi-gui/session-driver";
+import type {
+  QuestionRecordOutcome,
+  QuestionRecordQuestion,
+  QuestionRecordSubtask,
+  QuestionRecordWrite,
+} from "@pi-gui/session-driver";
 import type { ParsedShellCommand, ThreadMessageDetails } from "@pi-gui/session-driver";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
@@ -145,6 +150,7 @@ import {
   truncate,
   workspaceToRef,
   type RunOutcome,
+  isQuestionRecordEntry,
 } from "./session-supervisor-utils.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { installStepEnd } from "./compat/pi-step-end.js";
@@ -2198,6 +2204,47 @@ export class SessionSupervisor {
   }
 
   /**
+   * Writes one half of a question's record into a thread that did not ask it. It never marks
+   * the question open, so the thread is not told to ask it again after a restart.
+   */
+  async appendQuestionRecord(sessionRef: SessionRef, write: QuestionRecordWrite): Promise<void> {
+    const record = await this.ensureRecord(sessionRef);
+    const manager = this.requireSession(record).sessionManager;
+    if ("question" in write) {
+      this.recordQuestion(record, manager, write.requestId, write.question, nowIso(), undefined, {
+        ...(write.subtask ? { subtask: write.subtask } : {}),
+        markOpen: false,
+      });
+      return;
+    }
+    const asked = manager
+      .getEntries()
+      .map((entry) => (isQuestionRecordEntry(entry) ? entry : undefined))
+      .find(
+        (entry) =>
+          (entry?.data as { requestId?: unknown } | undefined)?.requestId === write.requestId &&
+          (entry?.data as { question?: unknown }).question !== undefined,
+      );
+    if (!asked) return;
+    const data = asked.data as {
+      question: QuestionRecordQuestion;
+      subtask?: QuestionRecordSubtask;
+    };
+    this.recordQuestion(
+      record,
+      manager,
+      write.requestId,
+      data.question,
+      asked.timestamp,
+      write.outcome,
+      {
+        ...(data.subtask ? { subtask: data.subtask } : {}),
+        markOpen: false,
+      },
+    );
+  }
+
+  /**
    * Holds thread messages out of sight until the thread's next run, which carries them after its
    * first message. Nothing is shown, saved or sent until then.
    */
@@ -3321,8 +3368,9 @@ export class SessionSupervisor {
       asked: () => {
         try {
           askedAt =
-            this.recordQuestion(record, manager, requestId, question, askedAt, undefined) ??
-            askedAt;
+            this.recordQuestion(record, manager, requestId, question, askedAt, undefined, {
+              markOpen: true,
+            }) ?? askedAt;
           recorded = true;
         } catch (error) {
           console.warn("[pi-sdk-driver] question record failed:", error);
@@ -3331,7 +3379,9 @@ export class SessionSupervisor {
       closed: (outcome) => {
         if (!recorded) return;
         try {
-          this.recordQuestion(record, manager, requestId, question, askedAt, outcome);
+          this.recordQuestion(record, manager, requestId, question, askedAt, outcome, {
+            markOpen: true,
+          });
         } catch (error) {
           console.warn("[pi-sdk-driver] question record failed:", error);
         }
@@ -3347,15 +3397,19 @@ export class SessionSupervisor {
     question: QuestionRecordQuestion,
     askedAt: string,
     outcome: QuestionRecordOutcome | undefined,
+    options: { readonly subtask?: QuestionRecordSubtask; readonly markOpen: boolean },
   ): string | undefined {
     if (record.closed) return undefined;
+    const { subtask, markOpen } = options;
     const entryId = manager.appendCustomEntry(
       QUESTION_RECORD_CUSTOM_TYPE,
-      outcome ? { requestId, outcome } : { requestId, question },
+      outcome ? { requestId, outcome } : { requestId, question, ...(subtask ? { subtask } : {}) },
     );
-    void this.catalogs.sessions
-      .setQuestionOpen(record.ref, requestId, outcome === undefined)
-      .catch((error: unknown) => console.warn("[pi-sdk-driver] question mark failed:", error));
+    if (markOpen) {
+      void this.catalogs.sessions
+        .setQuestionOpen(record.ref, requestId, outcome === undefined)
+        .catch((error: unknown) => console.warn("[pi-sdk-driver] question mark failed:", error));
+    }
     // The asked entry's own time is the item's place in the transcript, live and reloaded.
     const entryTime = outcome ? undefined : manager.getEntry(entryId)?.timestamp;
     const createdAt = entryTime ?? askedAt;
@@ -3371,6 +3425,7 @@ export class SessionSupervisor {
           requestId,
           createdAt,
           question,
+          ...(subtask ? { subtask } : {}),
           ...(outcome ? { outcome } : {}),
         },
         ...(record.runningRunId ? { runId: record.runningRunId } : {}),

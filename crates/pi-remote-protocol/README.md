@@ -64,13 +64,14 @@ How the envelope grows:
 
 ### Projection
 
-The desktop is the source of truth. The phone mirrors a projection of it and sends commands. The messages are `subscribe`, `state_snapshot`, `state_change`, `page_request`, `transcript_page`, `command` and `command_result`. These variants are part of protocol version 1: no peer of version 1 is released yet.
+The desktop is the source of truth. The phone mirrors a projection of it and sends commands. The messages are `subscribe`, `state_snapshot`, `state_change`, `page_request`, `transcript_page`, `section_request`, `section_page`, `command` and `command_result`. These variants are part of protocol version 1: no peer of version 1 is released yet.
 
-- Phone to desktop: `subscribe`, `page_request`, `command`. Desktop to phone: `state_snapshot`, `state_change`, `transcript_page`, `command_result`.
+- Phone to desktop: `subscribe`, `page_request`, `section_request`, `command`. Desktop to phone: `state_snapshot`, `state_change`, `transcript_page`, `section_page`, `command_result`.
 - The phone's first frame of every session is `subscribe`. The desktop answers every `subscribe` with a full `state_snapshot`. It includes `transcript`, the latest page of the subscribed thread, when `thread` is set. After that, changes carry a `transcript` part only for that thread.
 - Every push has a `seq`. A change's `base` is the `seq` of the desktop's last push to this phone. The phone applies a change only when `base` equals the `seq` of its last applied push. Otherwise it ignores the change and sends one `subscribe`, and ignores further changes until a snapshot arrives. A snapshot is always applied.
 - Applying a change: `projects`, when present, replaces the project list. Each entry of `threads` replaces the thread with the same id in place, or is appended. Ids in `removed_threads` are removed. `thread_order`, when present, is the full new order; threads it does not name keep their relative order after the named ones. `transcript`, when its `thread` is the open thread, replaces every entry with `index >= start` by its `entries`; for any other thread it is ignored.
 - Transcript entries are numbered from 0. In a page, `entries[i].index == start + i`. `page_request { thread, before }` asks for entries just before `before`; the desktop chooses the page size and answers `transcript_page` with entries up to `before - 1`. `start == 0` means there are no older entries.
+- Cards: `cards` of a snapshot or change is the open question card of the subscribed thread (an empty list in a change means it closed); a transcript entry of kind `question` is a question record with its `sections`. `section_request { thread, question, section, offset }` gets a `section_page` with the text from that UTF-8 byte offset and the section's byte length as `total`. The `answer` action (an option index, a text, or both) and the `dismiss` action carry the card's id.
 - `command` carries an id chosen by the phone. The desktop answers each one with `command_result`; `error` is a short text for the user when `ok` is false.
 - Every message must fit the 65519-byte plaintext limit. The desktop trims what it sends.
 - The desktop sends at most one push per 50 ms per phone. The relay closes a socket above 50 messages per second.
@@ -102,6 +103,7 @@ Limits:
 - Frame sizes and timing.
 - The cleartext ephemeral key of each handshake.
 - The phone id. It is a hash of the pairing secret and tells the relay nothing about the secret.
+- The App Attest key id, the public key and the assertion counter of the room's last attested phone. The relay stores them (one row per room) to check the phone's later proofs. Apple gives no stable device id with them.
 - It can drop, delay, replay or reorder frames.
 - It can replay a phone's first handshake message. The desktop then opens a session that nobody can use (see Handshake).
 

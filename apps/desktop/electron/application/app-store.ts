@@ -219,6 +219,8 @@ import {
   createConversationOwner,
   type ConversationOwner,
 } from "../conversation/app-store-composer";
+import { CardClaims } from "../conversation/card-claims";
+import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands";
 import {
   flagsForOpening,
   startedByFlag,
@@ -503,6 +505,7 @@ export class DesktopAppStore {
   private selectionEpoch = 0;
   private refreshStateDepth = 0;
   private readonly conversationOwner: ConversationOwner;
+  private readonly cardClaims = new CardClaims();
   private readonly workspaceOwner: WorkspaceOwner;
   private readonly orchestrationOwner: OrchestrationOwner;
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
@@ -778,8 +781,8 @@ export class DesktopAppStore {
         this.sessionState.extensionUiBySession
           .get(sessionKey(sessionRef))
           ?.pendingDialogs.find((dialog) => dialog.requestId === requestId),
-      respondToHostUiRequest: (sessionRef, response) =>
-        this.respondToHostUiRequest(sessionRef, response),
+      sendHostUiResponse: (sessionRef, response) => this.sendHostUiResponse(sessionRef, response),
+      cardClaims: this.cardClaims,
       answerQuickQuestion: (sessionRef, response) => this.answerQuickQuestion(sessionRef, response),
       mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
       runtimeAcceptsCommands: (sessionRef) => this.runtimeRouter.acceptsCommands(sessionRef),
@@ -1116,6 +1119,7 @@ export class DesktopAppStore {
       },
       pendingDialogs: (ref) =>
         this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
+      appendQuestionRecord: (ref, write) => this.driver.appendQuestionRecord(ref, write),
       respond: (ref, response) => this.answerDialog(ref, response),
       startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) => {
         const appFlags = workflowLeadFlag(
@@ -1817,6 +1821,13 @@ export class DesktopAppStore {
     return this.conversationOwner.updateComposerDraft(sessionRef, composerDraft);
   }
 
+  async clearAnsweredComposerDraft(
+    sessionRef: SessionRef,
+    sentDraft: string,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.clearAnsweredComposerDraft(sessionRef, sentDraft);
+  }
+
   async addComposerAttachments(
     sessionRef: SessionRef | undefined,
     attachments: readonly ComposerAttachment[],
@@ -1887,10 +1898,12 @@ export class DesktopAppStore {
       readonly requestId: string;
       readonly option?: string;
       readonly text?: string;
+      readonly withAttachments?: boolean;
       readonly untilOutcome?: boolean;
     },
+    attachmentsFrom?: SessionRef,
   ): Promise<DesktopAppState> {
-    return this.conversationOwner.answerQuestionCard(sessionRef, answer);
+    return this.conversationOwner.answerQuestionCard(sessionRef, answer, attachmentsFrom);
   }
 
   /** Shows why a card button did nothing, as the same toast an extension's notify uses. */
@@ -4821,13 +4834,20 @@ export class DesktopAppStore {
     sessionRef: SessionRef,
     response: HostUiResponse,
   ): Promise<DesktopAppState> {
+    return this.conversationOwner.closeQuestionCard(sessionRef, response);
+  }
+
+  async answerCardFromPhone(
+    sessionRef: SessionRef,
+    answer: PhoneCardAnswer,
+  ): Promise<CardAnswerResult> {
+    return this.conversationOwner.answerCardFromPhone(sessionRef, answer);
+  }
+
+  async sendHostUiResponse(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
     this.removePendingExtensionDialog(sessionRef, response.requestId);
     this.clearExtensionDialogTimeout(sessionRef, response.requestId);
-
-    return this.withErrorHandling(async () => {
-      await this.driver.respondToHostUiRequest(sessionRef, response);
-      return this.refreshState({ clearLastError: true });
-    });
+    await this.driver.respondToHostUiRequest(sessionRef, response);
   }
 
   private async refreshSessionCommands(sessionRef: SessionRef): Promise<void> {
@@ -5085,6 +5105,9 @@ export class DesktopAppStore {
           this.workflowOwner.relayQuestions().catch((error: unknown) => {
             console.error("[app-store] relayQuestions failed", error);
           });
+          this.workflowOwner.mirrorLeadQuestions().catch((error: unknown) => {
+            console.error("[app-store] mirrorLeadQuestions failed", error);
+          });
         }
         break;
     }
@@ -5188,6 +5211,17 @@ export class DesktopAppStore {
     subscriptionKey = sessionKey(event.sessionRef),
   ): Promise<void> {
     const key = sessionKey(event.sessionRef);
+    if (
+      event.type === "transcriptItemAppended" &&
+      event.item.kind === "question" &&
+      event.item.outcome
+    ) {
+      this.workflowOwner
+        .mirrorLeadOutcome(event.item.requestId, event.item.outcome)
+        .catch((error: unknown) => {
+          console.error("[app-store] mirrorLeadOutcome failed", error);
+        });
+    }
     if (subscriptionKey !== key) {
       this.migrateSessionSubscriptionKey(subscriptionKey, key);
     }

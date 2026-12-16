@@ -30,12 +30,12 @@ pnpm installs every required version correctly. electron-builder drops the neste
 
 Where the required versions are on disk, and why the packaged app gets another one:
 
-| Mismatch | Required version on disk | Top-level version that wins in the app |
-| --- | --- | --- |
-| `cross-spawn` for `pi-coding-agent` and `pi-mcp` | 7.1.2 in `node_modules/@earendil-works/pi-coding-agent/node_modules/` and `.../pi-mcp/node_modules/` | 7.0.6, the desktop app's own direct dependency |
-| `minimatch` for `pi-coding-agent` | 11.0.9 in `node_modules/@earendil-works/pi-coding-agent/node_modules/` | 11.0.3, the desktop app's own direct dependency (`apps/desktop/node_modules/minimatch`) |
-| `@aws-sdk/credential-provider-node` for `client-bedrock-runtime` | 3.972.83 in `node_modules/@aws-sdk/client-bedrock-runtime/node_modules/` | 3.972.61, the desktop app's direct dependency `^3.972.42` (`apps/desktop/node_modules/`) |
-| `@aws-sdk/token-providers` for `credential-provider-sso` 3.973.15 | 3.1129.0 in `node_modules/@aws-sdk/credential-provider-sso/node_modules/` | 3.1127.0, pinned exactly by both the desktop app and `client-bedrock-runtime` |
+| Mismatch                                                          | Required version on disk                                                                             | Top-level version that wins in the app                                                   |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `cross-spawn` for `pi-coding-agent` and `pi-mcp`                  | 7.1.2 in `node_modules/@earendil-works/pi-coding-agent/node_modules/` and `.../pi-mcp/node_modules/` | 7.0.6, the desktop app's own direct dependency                                           |
+| `minimatch` for `pi-coding-agent`                                 | 11.0.9 in `node_modules/@earendil-works/pi-coding-agent/node_modules/`                               | 11.0.3, the desktop app's own direct dependency (`apps/desktop/node_modules/minimatch`)  |
+| `@aws-sdk/credential-provider-node` for `client-bedrock-runtime`  | 3.972.83 in `node_modules/@aws-sdk/client-bedrock-runtime/node_modules/`                             | 3.972.61, the desktop app's direct dependency `^3.972.42` (`apps/desktop/node_modules/`) |
+| `@aws-sdk/token-providers` for `credential-provider-sso` 3.973.15 | 3.1129.0 in `node_modules/@aws-sdk/credential-provider-sso/node_modules/`                            | 3.1127.0, pinned exactly by both the desktop app and `client-bedrock-runtime`            |
 
 All four follow the same path through `app-builder-lib` 26.8.1 (`out/node-module-collector/`):
 
@@ -69,13 +69,13 @@ Upgrade `electron-builder` from 26.8.1 to 26.18.1 (latest on the `v26` tag). Rem
 
 All spikes ran in clones outside the worktree, under `/tmp/spike pkg/` (a path with a space, like the worktree), on macOS arm64 with Node 26.4.0 and pnpm 10.25.0.
 
-| Spike | Change | Result |
-| --- | --- | --- |
-| 0 | None (this worktree, f5db7c72) | Check fails with the 5 mismatches above. Packaging logs 19 "not found on disk" versions. |
-| 1 | `electron-builder` 26.18.1, patch removed, `pnpm install` | Packaging 2 min 5 s, no "not found on disk" warning. Check exits 0 in 11 s. Packaged smoke test passes. The desktop app's production package set (`pnpm list --prod`) is the same 450 `name@version` entries as before. |
-| 2 | Spike 1 plus the four `files` copies removed | Check exits 0. The packaged tree equals spike 1 except README and test files and the empty folder `client-bedrock-runtime/node_modules/@aws-sdk/credential-provider-sso/`. In the app, the MCP SDK and `ajv-formats` resolve `ajv` 8.18.0, `proper-lockfile` resolves `retry` 0.12.0, `credential-provider-sso` resolves `token-providers` 3.1129.0 and `client-bedrock-runtime` resolves 3.1127.0. Packaged smoke, packaged Claude bridge and packaged MCP status tests pass (3 + 1 tests). `pnpm verify:release-config` passes. |
-| 3 | Linux dir build on this Mac (`--linux --dir --config.npmRebuild=false`) | Unchanged clone: the Linux check fails with the same 5 mismatches. Spike 2: the Linux check exits 0. |
-| 4 | Windows x64 dir build on this Mac: `node scripts/package-windows.mjs --win --dir --x64 --publish never --config.npmRebuild=false` in `apps/desktop`, then `pnpm run verify:packaged-runtime-deps:windows` | Unchanged clone: packaging (34 s) logs the same 19 "not found on disk" versions, and the Windows check fails in 10 s with the same 5 mismatches. Spike 2: packaging (34 s) logs no such warning, and the Windows check exits 0 in 10 s ("Verified packaged runtime dependencies in .../release/win-unpacked/resources/app.asar"). |
+| Spike | Change                                                                                                                                                                                                    | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | None (this worktree, f5db7c72)                                                                                                                                                                            | Check fails with the 5 mismatches above. Packaging logs 19 "not found on disk" versions.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 1     | `electron-builder` 26.18.1, patch removed, `pnpm install`                                                                                                                                                 | Packaging 2 min 5 s, no "not found on disk" warning. Check exits 0 in 11 s. Packaged smoke test passes. The desktop app's production package set (`pnpm list --prod`) is the same 450 `name@version` entries as before.                                                                                                                                                                                                                                                                                                           |
+| 2     | Spike 1 plus the four `files` copies removed                                                                                                                                                              | Check exits 0. The packaged tree equals spike 1 except README and test files and the empty folder `client-bedrock-runtime/node_modules/@aws-sdk/credential-provider-sso/`. In the app, the MCP SDK and `ajv-formats` resolve `ajv` 8.18.0, `proper-lockfile` resolves `retry` 0.12.0, `credential-provider-sso` resolves `token-providers` 3.1129.0 and `client-bedrock-runtime` resolves 3.1127.0. Packaged smoke, packaged Claude bridge and packaged MCP status tests pass (3 + 1 tests). `pnpm verify:release-config` passes. |
+| 3     | Linux dir build on this Mac (`--linux --dir --config.npmRebuild=false`)                                                                                                                                   | Unchanged clone: the Linux check fails with the same 5 mismatches. Spike 2: the Linux check exits 0.                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 4     | Windows x64 dir build on this Mac: `node scripts/package-windows.mjs --win --dir --x64 --publish never --config.npmRebuild=false` in `apps/desktop`, then `pnpm run verify:packaged-runtime-deps:windows` | Unchanged clone: packaging (34 s) logs the same 19 "not found on disk" versions, and the Windows check fails in 10 s with the same 5 mismatches. Spike 2: packaging (34 s) logs no such warning, and the Windows check exits 0 in 10 s ("Verified packaged runtime dependencies in .../release/win-unpacked/resources/app.asar").                                                                                                                                                                                                 |
 
 Only signed native binaries differ in content between spike 0 and spike 1, because each build signs them again.
 
@@ -124,11 +124,11 @@ The deleted `patches/app-builder-lib@26.8.1.patch` fixed two bugs. Two test file
 
 Spike 5 (round 1 layout) and the round 2 and round 3 mutation spikes ran in clones outside the worktree. The fixed clone has app-builder-lib 26.18.1; the unchanged clone has 26.8.1. Each mutation was applied to the clone's `node_modules/app-builder-lib`, its test files or its root `package.json`, and then restored, and `cmp` confirmed each restore. Every result below uses the scenario commands as written in the spec: each was extracted from `spec.md` and is byte-identical to the spiked command.
 
-| Setup | Keychain | NSIS | Release helpers |
-| --- | --- | --- | --- |
-| Real 26.18.1, both files in `test:release-helpers` | exit 0 | exit 0 | exit 0 (29 tests, 0 fail) |
-| Plain 26.8.1 (patch reversed) | exit 1 | exit 1 | - |
-| Test file absent, `test.skip`, `test.todo`, or no test registered | exit 1 | exit 1 | exit 1 (skip, todo) |
+| Setup                                                             | Keychain | NSIS   | Release helpers           |
+| ----------------------------------------------------------------- | -------- | ------ | ------------------------- |
+| Real 26.18.1, both files in `test:release-helpers`                | exit 0   | exit 0 | exit 0 (29 tests, 0 fail) |
+| Plain 26.8.1 (patch reversed)                                     | exit 1   | exit 1 | -                         |
+| Test file absent, `test.skip`, `test.todo`, or no test registered | exit 1   | exit 1 | exit 1 (skip, todo)       |
 
 Mutations that the round 1 checks passed and the current checks fail (exit 1):
 
@@ -170,11 +170,11 @@ The parser was compared with the real makensis 3.04 macOS binary, run with `-PPO
 
 The race in the round 2 commands was reproduced and fixed. Two copies of the fixed clone ran each command at the same time, one healthy and one with both patch tests skipped. A `grep` wrapper held the skipped run's read until the healthy run had finished, as in the review:
 
-| Command | Skipped run, round 2 command | Skipped run, current command | Healthy run |
-| --- | --- | --- | --- |
-| Keychain | exit 0 (read the healthy run's file) | exit 1 | exit 0 |
-| NSIS | exit 0 | exit 1 | exit 0 |
-| Release helpers | exit 0 | exit 1 | exit 0 |
+| Command         | Skipped run, round 2 command         | Skipped run, current command | Healthy run |
+| --------------- | ------------------------------------ | ---------------------------- | ----------- |
+| Keychain        | exit 0 (read the healthy run's file) | exit 1                       | exit 0      |
+| NSIS            | exit 0                               | exit 1                       | exit 0      |
+| Release helpers | exit 0                               | exit 1                       | exit 0      |
 
 Without the wrapper, 10 free-running parallel pairs of each current command gave exit 1 for every skipped run and exit 0 for every healthy run.
 
@@ -188,14 +188,14 @@ Without the wrapper, 10 free-running parallel pairs of each current command gave
 
 Each change in the proposal maps to the scenarios that fail when it is wrong:
 
-| Change | Scenarios |
-| --- | --- |
-| `electron-builder` 26.18.1 and the lockfile | "A freshly packaged macOS app passes the dependency check". With 26.8.1 the packaging log has "dependency not found on disk" and the check finds the 5 mismatches. |
-| Delete the `app-builder-lib` patch and its `pnpm-workspace.yaml` entry | "The macOS signing keychain is unlocked with its own password" and "The NSIS per-user install keeps the known folder path". Both fail on 26.8.1 without the patch. |
-| Remove the `proper-lockfile` `retry` copy and the `token-providers` copy | "A freshly packaged macOS app passes the dependency check". The check walks `proper-lockfile`, `credential-provider-sso` and `client-bedrock-runtime`, and the log grep fails on any dropped version. |
-| Remove the MCP SDK and `ajv-formats` copies | "A freshly packaged macOS app passes the dependency check", through the log grep: the old collector drops `ajv@8.18.0` and `json-schema-traverse@1.0.0`. Also "The packaged app starts a thread and loads the Claude bridge", see below. |
-| The two test files | Their own two scenarios. They fail when the file is missing or its test is skipped, todo or not registered. |
-| `test:release-helpers` in the root `package.json` | "The release helper tests run both patch-fix tests". It fails unless the suite's output reports both patch tests as passed, and when any test fails. |
+| Change                                                                   | Scenarios                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `electron-builder` 26.18.1 and the lockfile                              | "A freshly packaged macOS app passes the dependency check". With 26.8.1 the packaging log has "dependency not found on disk" and the check finds the 5 mismatches.                                                                       |
+| Delete the `app-builder-lib` patch and its `pnpm-workspace.yaml` entry   | "The macOS signing keychain is unlocked with its own password" and "The NSIS per-user install keeps the known folder path". Both fail on 26.8.1 without the patch.                                                                       |
+| Remove the `proper-lockfile` `retry` copy and the `token-providers` copy | "A freshly packaged macOS app passes the dependency check". The check walks `proper-lockfile`, `credential-provider-sso` and `client-bedrock-runtime`, and the log grep fails on any dropped version.                                    |
+| Remove the MCP SDK and `ajv-formats` copies                              | "A freshly packaged macOS app passes the dependency check", through the log grep: the old collector drops `ajv@8.18.0` and `json-schema-traverse@1.0.0`. Also "The packaged app starts a thread and loads the Claude bridge", see below. |
+| The two test files                                                       | Their own two scenarios. They fail when the file is missing or its test is skipped, todo or not registered.                                                                                                                              |
+| `test:release-helpers` in the root `package.json`                        | "The release helper tests run both patch-fix tests". It fails unless the suite's output reports both patch tests as passed, and when any test fails.                                                                                     |
 
 The check does not walk the Claude bridge, so it cannot see the MCP SDK's dependencies. The Claude bridge test covers them. `pi-claude-bridge/src/index.ts` statically imports `./mcp-server.js`. That file imports `@modelcontextprotocol/sdk/server/mcp.js`, which imports `server/index.js`, and that imports `validation/ajv-provider.js`, which imports `ajv` and `ajv-formats`. So loading the bridge loads both. In a copy of the fixed app tree with `ajv` removed, as the old collector leaves it, importing `server/mcp.js` fails with "Cannot find package 'ajv'". The bridge extension would then not load, and the test's `claude-bridge` model check would fail.
 

@@ -1,9 +1,10 @@
 ---
 id: TASK-409
 title: Task lead can switch any worker thread to another model, with a reason
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T09:25:36Z'
+updated_date: '2026-12-16T09:33:34Z'
 labels:
   - lifecycle
 dependencies: []
@@ -36,3 +37,9 @@ Related tasks: TASK-228 (role tabs and one human entry point per piece of work),
 - [ ] #6 The lead's instructions say it may switch workers and must tell the user in its thread and in the merge recap; the reviewer's report names the model it ran on when it is not its usual one
 - [ ] #7 Automated tests cover each criterion above
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: lead-switches-worker-models (Spec task). Decisions: any worker, any model, any time, with a reason; the user confirms each switch on a card in the lead thread before it happens.
+<!-- SECTION:NOTES:END -->

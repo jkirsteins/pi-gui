@@ -4,7 +4,9 @@ import SwiftUI
 extension ItemView {
     var key: String {
         switch self {
-        case .message(let index, _, _, _): "m\(index)"
+        case .message(let index, _): "m\(index)"
+        case .reply(let index, _, _): "m\(index)"
+        case .question(let index, _, _, _, _, _): "q\(index)"
         case .tools(_, _, let tools): "t\(tools.first?.index ?? 0)"
         }
     }
@@ -14,6 +16,7 @@ struct ThreadScreen: View {
     @ObservedObject var core: CoreShell
     let thread: ThreadView
     @State private var expanded: Set<UInt32> = []
+    @State private var unfolded: Set<UInt32> = []
 
     var body: some View {
         ScrollView {
@@ -23,8 +26,14 @@ struct ThreadScreen: View {
                 }
                 ForEach(thread.items, id: \.key) { item in
                     switch item {
-                    case .message(let index, let kind, _, let text):
-                        MessageView(index: index, kind: kind, text: text)
+                    case .message(let index, let text):
+                        MessageView(index: index, text: text)
+                    case .reply(let index, _, let blocks):
+                        ReplyView(index: index, blocks: blocks)
+                    case .question(let index, let id, let heading, let subtask, let outcome, let sections):
+                        QuestionView(
+                            core: core, index: index, id: id, heading: heading, subtask: subtask,
+                            outcome: outcome, sections: sections, unfolded: $unfolded)
                     case .tools(let summary, _, let tools):
                         ToolGroupView(summary: summary, tools: tools, expanded: $expanded)
                     }
@@ -37,7 +46,12 @@ struct ThreadScreen: View {
         .navigationTitle(thread.title)
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            ComposerBar(core: core, composer: thread.composer)
+            VStack(spacing: 0) {
+                if let card = thread.card {
+                    CardBar(core: core, card: card)
+                }
+                ComposerBar(core: core, composer: thread.composer)
+            }
         }
     }
 

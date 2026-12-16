@@ -113,8 +113,12 @@ interface ComposerPanelProps {
     option: Extract<MentionOption, { kind: "extension" }>,
   ) => void;
   readonly pinnedCards?: ReactNode;
-  /** An open question for this thread, drawn above the composer. */
+  /** An open question for this thread, drawn inside the message box. */
   readonly questionCard?: ReactNode;
+  /** Set while a question card is open: its tick and the key of its pending answer. */
+  readonly questionAnswer?: { readonly ticked: boolean; readonly actionKey: string };
+  /** The key of the answer this box last sent to a card; it keeps the box busy after the card is gone. */
+  readonly answerKey?: string;
   readonly extensionDock?: ExtensionDockModel;
   readonly extensionDockExpanded: boolean;
   readonly onToggleExtensionDock: () => void;
@@ -177,6 +181,8 @@ export function ComposerPanel({
   onEnableMentionExtension,
   pinnedCards,
   questionCard,
+  questionAnswer,
+  answerKey,
   extensionDock,
   extensionDockExpanded,
   onToggleExtensionDock,
@@ -202,7 +208,10 @@ export function ComposerPanel({
     .join(" ");
   const hasComposerInput =
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
-  const primaryActionIsStop = selectedSession.status === "running" && !hasComposerInput;
+  const hasSendInput = questionAnswer
+    ? questionAnswer.ticked || hasComposerInput
+    : hasComposerInput;
+  const primaryActionIsStop = selectedSession.status === "running" && !hasSendInput;
 
   const sendKey = composerSendKey(workspaceId, selectedSession.id);
   const stopKey = composerStopKey(workspaceId, selectedSession.id);
@@ -211,7 +220,14 @@ export function ComposerPanel({
   const removeKeys = attachments.map((attachment) =>
     composerRemoveAttachmentKey(workspaceId, selectedSession.id, attachment.id),
   );
-  const pendingKeys = usePendingKeys([sendKey, stopKey, pickKey, addKey]);
+  const pendingKeys = usePendingKeys([
+    sendKey,
+    stopKey,
+    pickKey,
+    addKey,
+    ...(questionAnswer ? [questionAnswer.actionKey] : []),
+    ...(answerKey ? [answerKey] : []),
+  ]);
   const sendStopStatuses = useActionStatuses([sendKey, stopKey]);
   const attachStatuses = useActionStatuses([pickKey, addKey]);
   const modelKey = sessionModelKey(workspaceId, selectedSession.id);
@@ -231,7 +247,11 @@ export function ComposerPanel({
     thinkingKey,
     authKey,
     mentionKey,
+    ...(answerKey && answerKey !== questionAnswer?.actionKey ? [answerKey] : []),
   ]);
+  const cardPending =
+    (questionAnswer ? pendingKeys.has(questionAnswer.actionKey) : false) ||
+    (answerKey ? pendingKeys.has(answerKey) : false);
   const sendPending = pendingKeys.has(sendKey);
   const stopPending = pendingKeys.has(stopKey);
   const attachBusy = pendingKeys.has(pickKey) || pendingKeys.has(addKey);
@@ -243,8 +263,8 @@ export function ComposerPanel({
         inert={preparingTaskDraft || loadingThread}
       >
         <ExtensionNotices notices={extensionNotices} />
-        {questionCard}
         <ComposerSurface
+          questionCard={questionAnswer ? questionCard : undefined}
           lastError={lastError}
           activeSlashCommand={activeSlashCommand}
           activeSlashCommandMeta={activeSlashCommandMeta}
@@ -332,17 +352,25 @@ export function ComposerPanel({
                   <ActionPendingIndicator statuses={sendStopStatuses} />
                   <button
                     aria-label={primaryActionIsStop ? "Stop run" : "Send message"}
-                    aria-busy={(primaryActionIsStop ? stopPending : sendPending) || undefined}
+                    aria-busy={
+                      cardPending ||
+                      (primaryActionIsStop ? stopPending : !questionAnswer && sendPending) ||
+                      undefined
+                    }
                     title={mcp?.sendBlocked && !primaryActionIsStop ? blockedTooltip : undefined}
                     className="button button--primary button--cta-icon"
                     data-testid="send"
                     type="button"
                     disabled={
-                      (primaryActionIsStop ? stopPending : sendPending) ||
-                      (!primaryActionIsStop &&
-                        (!hasComposerInput ||
-                          modelOnboarding.requiresModelSelection ||
-                          mcp?.sendBlocked))
+                      cardPending ||
+                      (primaryActionIsStop
+                        ? stopPending
+                        : questionAnswer
+                          ? !hasSendInput
+                          : sendPending ||
+                            !hasSendInput ||
+                            modelOnboarding.requiresModelSelection ||
+                            mcp?.sendBlocked)
                     }
                     onClick={(event) => {
                       // The second click of a double click on Send can land on the Stop button.

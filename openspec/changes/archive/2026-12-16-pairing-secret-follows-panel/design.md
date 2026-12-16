@@ -56,6 +56,7 @@ pub fn clear_pairings(&mut self)
   ```
 
   The usual check at the end of `handle` reports the saved phones when the registry changed. A used or unknown id changes nothing and gives no output. The paired phone, the awaiting phone, the session and the connection are not touched.
+
 - `Bridge::new`: compute `reported_saved` from the loaded saved phones first, then call `saved.registry.clear_pairings()`. So the first `handle` call (`Start`) reports the saved phones without the old secrets when there were any, and main rewrites `remote-phones.json`. `self.admit` starts as `None`, so the new bridge sends no admit.
 - Cancel while not signed in: the bridge clears `self.admit` and sends nothing. The relay keeps an admit only on the desktop socket it came from (spike 2), and a reconnect opens a new socket, so no admit is left at the relay.
 - In the "new code" case, the new code's `admit` replaces the old one at the relay, because the relay holds one admit per desktop socket. The later cancel of the old code finds `self.admit` set to the new id, so it sends no `admit` with `ms` 0. This is right: the old id is no longer admitted.

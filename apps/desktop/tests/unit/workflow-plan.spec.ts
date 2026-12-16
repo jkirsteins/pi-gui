@@ -284,6 +284,7 @@ function changeSetup() {
     archiveLead: async () => undefined,
     publishWorkflows: () => undefined,
     pendingDialogs: () => [],
+    appendQuestionRecord: async () => undefined,
     respond: async () => undefined,
     threadTitle: () => "t",
     startLead: async () => {
