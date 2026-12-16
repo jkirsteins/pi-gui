@@ -130,6 +130,7 @@ function loadAssets(root: string): Assets {
 const ROLE_ENTRY = "lifecycle-role";
 const PARENT_FLAG = "pi-gui-parent-session";
 const THREAD_MESSAGE_TYPE = "pi-gui.thread-message";
+const TASK_STATE_TYPE = "lifecycle-task-state";
 const TASK_KIND_FLAG = "pi-gui-task-kind";
 const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
 const STARTED_BY_FLAG = "pi-gui-started-by";
@@ -766,6 +767,42 @@ function lifecycle(
     };
   }
 
+  function taskStateBlock(p: Place, state: TaskState, task: string | undefined): string {
+    return [
+      "# Task state",
+      `- Stage: ${state.stage}`,
+      `- Task: ${task ?? "(not named yet)"}`,
+      `- Kind: ${kindLabel(state)}`,
+      state.kind === "plan"
+        ? `- Plan file: ${planPath(p.checkout.root)}`
+        : `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
+      `- Worktree: ${p.checkout.root}`,
+      `- Primary checkout: ${p.checkout.primary}`,
+      workersLine(p.checkout.root),
+      ...(workflowLead() ? [`- Workflow thread: session id ${workflowThread()}`] : []),
+      p.base
+        ? `- Pull requests target base branch \`${p.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${p.base}\`.`
+        : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
+    ].join("\n");
+  }
+
+  function lastTaskState(ctx: ExtensionContext): string | undefined {
+    const messages = ctx.sessionManager.buildSessionProjection().messages as {
+      role?: string;
+      customType?: string;
+      content?: string | { type: string; text?: string }[];
+    }[];
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]!;
+      if (m.role !== "custom" || m.customType !== TASK_STATE_TYPE) continue;
+      if (typeof m.content === "string") return m.content;
+      return (m.content ?? [])
+        .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
+        .join("");
+    }
+    return undefined;
+  }
+
   pi.on("before_agent_start", async (event, ctx) => {
     place ??= await locate(ctx);
     if (!place) return;
@@ -835,24 +872,12 @@ function lifecycle(
       if (place.hasBacklog && assignment.kind === "role" && assignment.role === "lead")
         add("lead-backlog");
       const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined);
-      sections.push(
-        [
-          "# Task state",
-          `- Stage: ${state.stage}`,
-          `- Task: ${task ?? "(not named yet)"}`,
-          `- Kind: ${kindLabel(state)}`,
-          state.kind === "plan"
-            ? `- Plan file: ${planPath(place.checkout.root)}`
-            : `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
-          `- Worktree: ${place.checkout.root}`,
-          `- Primary checkout: ${place.checkout.primary}`,
-          workersLine(place.checkout.root),
-          ...(workflowLead() ? [`- Workflow thread: session id ${workflowThread()}`] : []),
-          place.base
-            ? `- Pull requests target base branch \`${place.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${place.base}\`.`
-            : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
-        ].join("\n"),
-      );
+      const block = taskStateBlock(place, state, task);
+      if (lastTaskState(ctx) !== block)
+        pi.sendMessage(
+          { customType: TASK_STATE_TYPE, content: block, display: false },
+          { deliverAs: "nextTurn" },
+        );
       if (assignment.kind === "blocked") {
         sections.push(
           `# Brief problem\n${assignment.error}\nThis thread kept its current model and has no role. Do no task work. Report this problem to your parent thread with send_message_to_thread and stop.`,

@@ -30,6 +30,7 @@ function load(cwd: string) {
   const pi = new Proxy(
     {
       on: (event: string, handler: Handler) => handlers.set(event, handler),
+      sendMessage: () => {},
       registerTool: () => undefined,
       setSessionName: (name: string) => {
         session.name = name;
@@ -44,7 +45,11 @@ function load(cwd: string) {
   const ctx = {
     cwd,
     hasUI: false,
-    sessionManager: { getEntries: () => [], getSessionId: () => "s" },
+    sessionManager: {
+      getEntries: () => [],
+      getSessionId: () => "s",
+      buildSessionProjection: () => ({ messages: [] }),
+    },
     modelRegistry: { find: () => ({}) },
   };
   return {
