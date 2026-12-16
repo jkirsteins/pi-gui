@@ -4,7 +4,7 @@ title: 'Role defaults: designer and task lead at medium effort, babysitter on So
 status: In Progress
 assignee: []
 created_date: '2026-12-16T12:11:24Z'
-updated_date: '2026-12-16T12:22:35Z'
+updated_date: '2026-12-16T12:31:59Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -40,4 +40,6 @@ Expected effect: designer threads at medium used about 4 to 5x fewer tokens than
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: role-defaults-medium-effort
+
+The table's lead entry (medium) has no effect on real lead threads yet: pi-gui starts task and subtask leads with the new-thread model and effort, and nothing applies roles.json's lead entry. Criterion #1 holds for the table lookup only, not as a real lead saving. A follow-up filed by the workflow thread under TASK-423 will apply it; TASK-423.2 waits on that follow-up.
 <!-- SECTION:NOTES:END -->
