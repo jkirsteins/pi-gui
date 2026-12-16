@@ -4,6 +4,7 @@ title: macOS desktop builds ship through App Store Connect and TestFlight
 status: To Do
 assignee: []
 created_date: '2026-12-16T22:00:03Z'
+updated_date: '2026-12-16T23:22:45Z'
 labels:
   - desktop
   - macos
@@ -38,3 +39,15 @@ Related tasks: TASK-360.10, TASK-360.14, TASK-367, TASK-419, TASK-102
 - [ ] #4 The user installs that build on their Mac from TestFlight and it starts
 - [ ] #5 The existing Developer ID signed and notarized dmg/zip release still builds
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-16T23:22:45Z
+
+---
+
+Duplicate of TASK-360.30 (moved into the TASK-360 epic at the user's request on 2026-12-17).
+
+---
+<!-- COMMENTS:END -->
