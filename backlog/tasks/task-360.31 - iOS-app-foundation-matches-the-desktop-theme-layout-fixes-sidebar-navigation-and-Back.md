@@ -3,10 +3,10 @@ id: TASK-360.31
 title: >-
   iOS app foundation matches the desktop: theme, layout fixes, sidebar
   navigation and Back
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T23:30:18Z'
-updated_date: '2026-12-16T23:33:00Z'
+updated_date: '2026-12-16T23:33:51Z'
 labels:
   - ios
   - remote
@@ -61,4 +61,6 @@ Related tasks: TASK-360.8, TASK-360.10, TASK-360.11, TASK-360.19, TASK-360.26, T
 
 <!-- SECTION:NOTES:BEGIN -->
 Split decided by the user on 2026-12-17, three parts: this task is the foundation: the shared theme, layout fixes on every screen, the thread list as the desktop sidebar, and the Back fix. Composer and activity indicators moved to TASK-360.32; transcript and cards moved to TASK-360.33. Both wait on this task and run in parallel after it. TASK-360.11 waits on both.
+
+OpenSpec change: ios-theme-layout-sidebar
 <!-- SECTION:NOTES:END -->
