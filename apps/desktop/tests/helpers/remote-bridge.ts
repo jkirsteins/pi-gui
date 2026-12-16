@@ -221,6 +221,17 @@ export async function openPhoneAccessRow(window: Page) {
   };
 }
 
+/** Turns phone access on in Settings and waits until the desktop reports it connected to the relay. */
+export async function turnOnPhoneAccess(window: Page): Promise<void> {
+  const { toggle, row } = await openPhoneAccessRow(window);
+  await toggle.click();
+  await expect(row.locator(".settings-row__description")).toHaveText("Status: Connected to relay", {
+    timeout: 15_000,
+  });
+  await window.keyboard.press("Escape");
+  await expect(window.getByTestId("settings-surface")).toHaveCount(0);
+}
+
 const testPhonePath = join(repoRoot, "target", "release", "examples", "test_phone");
 let testPhoneBuild: Promise<void> | undefined;
 
