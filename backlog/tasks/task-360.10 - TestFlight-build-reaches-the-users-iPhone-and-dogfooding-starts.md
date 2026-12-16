@@ -1,10 +1,10 @@
 ---
 id: TASK-360.10
 title: TestFlight build reaches the user's iPhone and dogfooding starts
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:39Z'
-updated_date: '2026-12-16T13:34:56Z'
+updated_date: '2026-12-16T21:23:17Z'
 labels:
   - remote
   - ios
@@ -56,4 +56,6 @@ This epic uploads with the local command only, not Xcode Cloud (user decision: n
 Checked by the workflow thread on 2026-12-16: the ASC API works with key 3VV9UBJX9L and the issuer above, but App Store Connect has no app record for me.kirsteins.pi yet (`/v1/apps?filter[bundleId]=me.kirsteins.pi` returns 0). The public API cannot create app records, so the user has to create it on the App Store Connect website. The workflow thread told the user.
 
 The user created the App Store Connect app record on 2026-12-16, confirmed through the API: app id 6848133447, name "PadPi", bundle id me.kirsteins.pi, SKU pi-gui, primary locale en-US. The bundle id was already registered as "XC me kirsteins pi" with Push Notifications and App Attest. Nothing more is needed from the user before uploading.
+
+OpenSpec change: ios-testflight-release
 <!-- SECTION:NOTES:END -->
