@@ -50,8 +50,8 @@ import { useWorkbenchWidth } from "../features/workbench/use-workbench-width";
 import type { WorkspaceFileLine } from "../features/conversation/workspace-file-line";
 import { buildModelOptions } from "../features/conversation/composer-commands";
 import { getDesktopShortcutLabel } from "../../contracts/ipc";
-import { isQuestionDialog, questionRequestIds } from "../../contracts/question-dialogs";
-import { shownCards, threadCards, type ThreadCard } from "../../contracts/workflow-cards";
+import { isQuestionDialog } from "../../contracts/question-dialogs";
+import { shownCards, type ThreadCard } from "../../contracts/workflow-cards";
 import { CommandPaletteSurface } from "../features/command-palette/command-palette-surface";
 import { deriveModelOnboardingState } from "../features/settings/model-onboarding";
 import type { SettingsSection } from "../features/settings/settings-view";
@@ -119,8 +119,6 @@ import { useSessionComposer } from "../features/conversation/hooks/use-session-c
 import { useTranscriptAnnotations } from "../features/conversation/annotations/use-transcript-annotations";
 import { SidebarDrawerBackdrop, useNarrowSidebarDrawer } from "../features/threads/sidebar-drawer";
 import { WorkspaceEmptyPanel } from "../features/threads/workspace-empty-panel";
-
-const EMPTY_QUESTION_IDS: ReadonlySet<string> = new Set();
 
 export default function App() {
   const desktop = useDesktopAppState();
@@ -330,24 +328,14 @@ export default function App() {
   const selectedExtensionUi = selectedSession
     ? snapshot?.sessionExtensionUiBySession[selectedSessionKey]
     : undefined;
-  const openQuestionIds = useMemo(
-    () =>
-      snapshot && selectedWorkspace && selectedSession
-        ? questionRequestIds(
-            threadCards(snapshot, {
-              workspaceId: selectedWorkspace.id,
-              sessionId: selectedSession.id,
-            }).map((card) => card.dialog),
-          )
-        : EMPTY_QUESTION_IDS,
-    [snapshot, selectedWorkspace, selectedSession],
-  );
   const timelineRows = useTimelineRows({
     transcript: pins.timeline,
     running: selectedSessionRunning,
     runningSince: selectedSession?.runningSince,
     turnChanges: turnChanges.turns,
-    openQuestionIds,
+    snapshot,
+    workspaceId: selectedWorkspace?.id,
+    sessionId: selectedSession?.id,
   });
   const viewport = useTimelineViewport({
     sessionKey: selectedSessionKey,
