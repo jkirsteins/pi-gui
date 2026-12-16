@@ -7,7 +7,7 @@ license = "MIT"
 [targets.apple]
 output = "../../apps/ios/generated/PiRemoteCore"
 include_macos = false
-ios_architectures = []
+ios_architectures = ["arm64"]
 simulator_architectures = ["arm64"]
 
 [targets.apple.swift]

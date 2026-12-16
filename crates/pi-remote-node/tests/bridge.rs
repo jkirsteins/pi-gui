@@ -837,6 +837,49 @@ fn a_revoked_phone_is_cut_off_and_refused() {
     assert_eq!(saved.awaiting.unwrap().key, key_text(&d));
     assert!(saved.registry.is_revoked(&c.public));
     assert!(!saved.registry.is_revoked(&d.public));
+
+    declining_the_awaiting_phone_revokes_the_paired_phone(&mut rig, &d);
+}
+
+/// D is paired on connection 3, E pairs and awaits, and E is declined: D and E are both revoked.
+fn declining_the_awaiting_phone_revokes_the_paired_phone(rig: &mut Rig, d: &StaticKeypair) {
+    // D is confirmed, E pairs and awaits, and E is declined: D and E are both revoked.
+    let evan = StaticKeypair::from_private([13; 32]);
+    rig.feed(BridgeInput::Confirm {
+        device: key_text(d),
+    });
+    rig.text(3, r#"{"type":"phone-joined"}"#);
+    let (_, out) = pair_phone(rig, 3, &evan, Some("E"), 10, 46);
+    let saved = saved_phones(&out);
+    assert_eq!(saved.phone.unwrap().key, key_text(d));
+    assert_eq!(saved.awaiting.unwrap().key, key_text(&evan));
+    let out = rig.feed(BridgeInput::Revoke {
+        device: key_text(&evan),
+    });
+    let drops = control_texts(&out);
+    assert!(
+        drops.contains(
+            &serde_json::json!({"type":"drop","phone":PairingSecret([10; 16]).phone_id()})
+        ),
+        "{drops:?}"
+    );
+    let saved = saved_phones(&out);
+    assert_eq!(saved.phone, None);
+    assert_eq!(saved.awaiting, None);
+    assert!(saved.registry.is_revoked(&d.public));
+    assert!(saved.registry.is_revoked(&evan.public));
+    assert_eq!(
+        out.iter()
+            .filter(|o| matches!(o, BridgeOutput::Close { .. }))
+            .count(),
+        1,
+        "one reconnect"
+    );
+    let (conn, _) = connect_of(&out);
+    rig.feed(BridgeInput::Opened { conn });
+    rig.text(conn, r#"{"type":"challenge","nonce":"n4"}"#);
+    rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
+    refused(rig, conn, d, 47);
 }
 
 #[test]

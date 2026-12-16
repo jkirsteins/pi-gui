@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 
+import { APPLE_ROOT, clientData, verifyAssertion, verifyAttestation } from "./attest.ts";
 import {
   CLOSE,
   admitExpiry,
@@ -22,6 +23,29 @@ interface Client {
   tokens: number;
   tokensAt: number;
   gone: boolean;
+  proven: boolean;
+  device: string;
+}
+
+interface RelayVars {
+  RELAY_MODE?: string;
+  APP_ATTEST_TEST_ROOT?: string;
+}
+
+type PhoneRow = {
+  phone: string;
+  key: string;
+  public_key: ArrayBuffer | null;
+  counter: number;
+};
+
+interface Proof {
+  type: "attest" | "assert";
+  key: string;
+  dev: boolean;
+  devValue: unknown;
+  attestation?: unknown;
+  assertion?: unknown;
 }
 
 type Close = { readonly code: number; readonly reason: string };
@@ -32,6 +56,10 @@ function encodeBase64Url(bytes: ArrayBuffer | Uint8Array): string {
   let text = "";
   for (const byte of new Uint8Array(bytes)) text += String.fromCharCode(byte);
   return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodeBase64(text: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 }
 
 function decodeBase64Url(text: string): Uint8Array<ArrayBuffer> {
@@ -53,9 +81,39 @@ export default {
 };
 
 export class Room extends DurableObject<Env> {
+  private readonly buckets = new Map<string, { tokens: number; at: number }>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  private get vars(): RelayVars {
+    return this.env as Env & RelayVars;
+  }
+
+  private get development(): boolean {
+    return this.vars.RELAY_MODE === "development";
+  }
+
+  private ensureTable(): void {
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS phone (id INTEGER PRIMARY KEY CHECK (id = 1), phone TEXT NOT NULL, key TEXT NOT NULL, public_key BLOB, counter INTEGER NOT NULL)",
+    );
+  }
+
+  private hasTable(): boolean {
+    return (
+      this.ctx.storage.sql
+        .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'phone'")
+        .toArray().length > 0
+    );
+  }
+
+  private row(): PhoneRow | undefined {
+    return this.ctx.storage.sql
+      .exec<PhoneRow>("SELECT phone, key, public_key, counter FROM phone WHERE id = 1")
+      .toArray()[0];
   }
 
   private attachment(ws: WebSocket): Client | null {
@@ -75,7 +133,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private phone(except?: WebSocket): WebSocket | undefined {
-    return this.clients("phone", except)[0];
+    return this.clients("phone", except).find((ws) => this.attachment(ws)?.proven);
   }
 
   private send(ws: WebSocket | undefined, data: string | ArrayBuffer): void {
@@ -107,8 +165,7 @@ export class Room extends DurableObject<Env> {
     }
     this.ctx.acceptWebSocket(server, [role]);
     const now = Date.now();
-    const nonce =
-      role === "desktop" ? encodeBase64Url(crypto.getRandomValues(new Uint8Array(32))) : "";
+    const nonce = encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
     server.serializeAttachment({
       role,
       room,
@@ -121,22 +178,15 @@ export class Room extends DurableObject<Env> {
       tokens: RATE_BURST,
       tokensAt: now,
       gone: false,
+      proven: false,
+      device: "",
     } satisfies Client);
     if (role === "desktop") {
       for (const old of this.clients("desktop", server)) {
         if (!this.attachment(old)!.authed) await this.closeClient(old, CLOSE.authFailed);
       }
-      server.send(JSON.stringify({ type: "challenge", nonce }));
-    } else {
-      const old = this.phone(server);
-      if (old) {
-        const same = this.attachment(old)!.phone === phoneId;
-        await this.closeClient(old, same ? CLOSE.replaced : CLOSE.anotherPhone);
-      }
-      this.send(this.desktop(), JSON.stringify({ type: "phone-joined" }));
-      server.send(this.presence());
-      await this.updateAlarm();
     }
+    server.send(JSON.stringify({ type: "challenge", nonce }));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -149,20 +199,17 @@ export class Room extends DurableObject<Env> {
       await this.closeClient(ws, CLOSE.frameTooLarge);
       return;
     }
-    const now = Date.now();
-    client.tokens = Math.min(
-      RATE_BURST,
-      client.tokens + ((now - client.tokensAt) * RATE_PER_SECOND) / 1000,
-    );
-    client.tokensAt = now;
-    if (client.tokens < 1) {
+    if (!this.spend(client)) {
       await this.closeClient(ws, CLOSE.rateLimited);
       return;
     }
-    client.tokens -= 1;
     ws.serializeAttachment(client);
     if (client.role === "desktop" && !client.authed) {
       await this.authenticate(ws, client, message);
+      return;
+    }
+    if (client.role === "phone" && !client.proven) {
+      await this.prove(ws, client, message);
       return;
     }
     if (typeof message === "string") {
@@ -170,6 +217,197 @@ export class Room extends DurableObject<Env> {
       return;
     }
     this.send(client.role === "phone" ? this.desktop() : this.phone(), message);
+  }
+
+  private spend(client: Client): boolean {
+    const now = Date.now();
+    const shared = client.role === "phone" && client.proven;
+    const bucket = shared
+      ? (this.buckets.get(client.device) ?? { tokens: RATE_BURST, at: now })
+      : { tokens: client.tokens, at: client.tokensAt };
+    bucket.tokens = Math.min(
+      RATE_BURST,
+      bucket.tokens + ((now - bucket.at) * RATE_PER_SECOND) / 1000,
+    );
+    bucket.at = now;
+    const allowed = bucket.tokens >= 1;
+    if (allowed) bucket.tokens -= 1;
+    if (shared) {
+      this.buckets.set(client.device, bucket);
+    } else {
+      client.tokens = bucket.tokens;
+      client.tokensAt = bucket.at;
+    }
+    return allowed;
+  }
+
+  private parseProof(message: string | ArrayBuffer): Proof | null {
+    if (typeof message !== "string") return null;
+    try {
+      const o = JSON.parse(message) as Record<string, unknown>;
+      if (typeof o !== "object" || o === null) return null;
+      if (o.type !== "attest" && o.type !== "assert") return null;
+      if (typeof o.key !== "string" || !/^[A-Za-z0-9_-]{22,43}$/.test(o.key)) return null;
+      return {
+        type: o.type,
+        key: o.key,
+        dev: "dev" in o,
+        devValue: o.dev,
+        attestation: o.attestation,
+        assertion: o.assertion,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private admits(phoneId: string): boolean {
+    const desktop = this.desktop();
+    const desk = desktop ? this.attachment(desktop) : null;
+    return desk !== null && desk.admit === phoneId && desk.admitUntil > Date.now();
+  }
+
+  private async prove(ws: WebSocket, client: Client, message: string | ArrayBuffer): Promise<void> {
+    const proof = this.parseProof(message);
+    if (!proof) {
+      await this.closeClient(ws, CLOSE.proofMissing);
+      return;
+    }
+    if (proof.dev && !this.development) {
+      await this.closeClient(ws, CLOSE.bypassRefused);
+      return;
+    }
+    if (proof.dev && proof.devValue !== true) {
+      await this.closeClient(ws, CLOSE.proofMissing);
+      return;
+    }
+    this.ensureTable();
+    let publicKey: Uint8Array | null = null;
+    let counter = 0;
+    if (proof.type === "attest") {
+      if (!this.admits(client.phone)) {
+        await this.closeClient(ws, CLOSE.notAdmitted);
+        return;
+      }
+      if (!proof.dev) {
+        const roots = [APPLE_ROOT];
+        const testRoot = this.vars.APP_ATTEST_TEST_ROOT;
+        if (this.development && testRoot) {
+          try {
+            roots.push(decodeBase64(testRoot));
+          } catch {
+            // an unreadable test root adds no trust
+          }
+        }
+        let result: Awaited<ReturnType<typeof verifyAttestation>> = { ok: false };
+        try {
+          if (typeof proof.attestation !== "string") throw new Error("attestation");
+          result = await verifyAttestation({
+            attestation: decodeBase64Url(proof.attestation),
+            key: decodeBase64Url(proof.key),
+            clientData: clientData(client.room, client.phone, client.nonce),
+            roots,
+            now: Date.now(),
+          });
+        } catch {
+          // a bad encoding is an invalid attestation
+        }
+        if (!result.ok) {
+          await this.closeClient(ws, CLOSE.attestationInvalid);
+          return;
+        }
+        publicKey = result.publicKey;
+      }
+    } else {
+      const row = this.row();
+      if (!this.matches(row, client, proof)) {
+        await this.closeClient(ws, CLOSE.notPaired);
+        return;
+      }
+      if (!proof.dev) {
+        let result: Awaited<ReturnType<typeof verifyAssertion>> = { ok: false, reason: "invalid" };
+        try {
+          if (typeof proof.assertion !== "string") throw new Error("assertion");
+          result = await verifyAssertion({
+            assertion: decodeBase64Url(proof.assertion),
+            publicKey: new Uint8Array(row!.public_key!),
+            clientData: clientData(client.room, client.phone, client.nonce),
+            counter: row!.counter,
+          });
+        } catch {
+          // a bad encoding is an invalid assertion
+        }
+        if (!result.ok) {
+          await this.closeClient(
+            ws,
+            result.reason === "replayed" ? CLOSE.assertionReplayed : CLOSE.assertionInvalid,
+          );
+          return;
+        }
+        counter = result.counter;
+      }
+    }
+
+    if (ws.readyState !== WebSocket.OPEN || this.attachment(ws)?.gone) return;
+    const live = this.phone(ws);
+    const admitted = this.admits(client.phone);
+    if (proof.type === "attest" && !admitted) {
+      await this.closeClient(ws, CLOSE.notAdmitted);
+      return;
+    }
+    const liveClient = live ? this.attachment(live)! : null;
+    if (liveClient && liveClient.phone !== client.phone && !admitted) {
+      await this.closeClient(ws, CLOSE.anotherPhone);
+      return;
+    }
+    if (proof.type === "attest") {
+      const old = this.row();
+      if (old) this.buckets.delete(old.key);
+      this.ctx.storage.sql.exec(
+        "INSERT OR REPLACE INTO phone VALUES (1, ?, ?, ?, 0)",
+        client.phone,
+        proof.key,
+        publicKey
+          ? publicKey.buffer.slice(
+              publicKey.byteOffset,
+              publicKey.byteOffset + publicKey.byteLength,
+            )
+          : null,
+      );
+    } else if (!proof.dev) {
+      const changed = this.ctx.storage.sql.exec(
+        "UPDATE phone SET counter = ? WHERE id = 1 AND phone = ? AND key = ? AND counter < ?",
+        counter,
+        client.phone,
+        proof.key,
+        counter,
+      ).rowsWritten;
+      if (changed === 0) {
+        await this.closeClient(
+          ws,
+          this.matches(this.row(), client, proof) ? CLOSE.assertionReplayed : CLOSE.notPaired,
+        );
+        return;
+      }
+    } else if (!this.matches(this.row(), client, proof)) {
+      await this.closeClient(ws, CLOSE.notPaired);
+      return;
+    }
+    ws.serializeAttachment({ ...this.attachment(ws)!, proven: true, device: proof.key, nonce: "" });
+    if (liveClient && live) {
+      await this.closeClient(
+        live,
+        liveClient.phone === client.phone ? CLOSE.replaced : CLOSE.anotherPhone,
+      );
+    }
+    this.send(ws, this.presence());
+    this.send(this.desktop(), JSON.stringify({ type: "phone-joined" }));
+    await this.updateAlarm();
+  }
+
+  private matches(row: PhoneRow | undefined, client: Client, proof: Proof): boolean {
+    if (!row || row.phone !== client.phone || row.key !== proof.key) return false;
+    return proof.dev ? row.public_key === null : row.public_key !== null;
   }
 
   private async control(ws: WebSocket, client: Client, text: string): Promise<void> {
@@ -188,6 +426,16 @@ export class Room extends DurableObject<Env> {
       const until = admitExpiry(Date.now(), ms);
       ws.serializeAttachment({ ...client, admit: until > 0 ? id : "", admitUntil: until });
     } else if (control.type === "drop") {
+      if (client.admit === id) {
+        client.admit = "";
+        client.admitUntil = 0;
+        ws.serializeAttachment(client);
+      }
+      if (this.hasTable()) {
+        const row = this.row();
+        if (row && row.phone === id) this.buckets.delete(row.key);
+        this.ctx.storage.sql.exec("DELETE FROM phone WHERE phone = ?", id);
+      }
       const live = this.phone();
       if (live && this.attachment(live)!.phone === id) await this.closeClient(live, CLOSE.dropped);
     }
@@ -239,7 +487,7 @@ export class Room extends DurableObject<Env> {
     if (client.role === "desktop" && client.authed && !this.desktop(ws)) {
       this.send(this.phone(), this.presence());
     }
-    if (client.role === "phone" && !this.phone(ws)) {
+    if (client.role === "phone" && client.proven && !this.phone(ws)) {
       this.send(this.desktop(), JSON.stringify({ type: "phone-left" }));
     }
     await this.updateAlarm();

@@ -60,6 +60,11 @@ final class CoreShell: ObservableObject {
             if let bytes = try? storeOutput(for: operation).bincodeSerialize() { resolve(id, bytes) }
         case .socket(let operation):
             sockets.perform(operation, request: id)
+        case .attest(let operation):
+            Task {
+                let output = await AppAttest.perform(operation)
+                if let bytes = try? output.bincodeSerialize() { resolve(id, bytes) }
+            }
         }
     }
 

@@ -117,6 +117,50 @@ impl Operation for TimerOperation {
     type Output = ();
 }
 
+/// A request to the shell to attest a new key or assert with an existing one.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum AttestOperation {
+    /// Make a new key and attest it.
+    Attest {
+        /// The SHA-256 of the client data.
+        client_data_hash: Vec<u8>,
+    },
+    /// Sign the client data with an attested key.
+    Assert {
+        /// The key id bytes.
+        key: Vec<u8>,
+        /// The SHA-256 of the client data.
+        client_data_hash: Vec<u8>,
+    },
+}
+
+/// The shell's answer to an attest request.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum AttestOutput {
+    /// A new key and its attestation.
+    Attested {
+        /// The key id bytes.
+        key: Vec<u8>,
+        /// The attestation object.
+        attestation: Vec<u8>,
+    },
+    /// An assertion by an attested key.
+    Asserted {
+        /// The assertion object.
+        assertion: Vec<u8>,
+    },
+    /// The device has no App Attest.
+    Unsupported,
+    /// App Attest failed.
+    Failed,
+}
+
+impl Operation for AttestOperation {
+    type Output = AttestOutput;
+}
+
 /// The events the shell sends to the core.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
 #[repr(C)]
@@ -200,6 +244,15 @@ pub enum Event {
         conn: u32,
         /// The event.
         event: SocketEvent,
+    },
+    /// The shell answered an App Attest request.
+    #[serde(skip)]
+    #[facet(skip)]
+    Proof {
+        /// The connection the proof is for.
+        conn: u32,
+        /// The shell's answer.
+        output: AttestOutput,
     },
     /// A retry timer fired.
     #[serde(skip)]

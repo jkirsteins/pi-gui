@@ -893,3 +893,13 @@ test("the lead writes an understanding summary and the user confirms it on a car
   ])
     assert.ok(card.includes(phrase), phrase);
 });
+
+test("the lead starts designers at medium and raises them to high only with a reason", () => {
+  const lead = read("lead.md");
+  hasLines(section(lead, "Design"), [
+    "  - `medium` by default.",
+    "  - `high` only for a hard or broad design, or when an earlier designer on this task failed a gate because it skipped work.",
+    "    `high` needs a second line, `Reason: <why the design needs it>`. The plugin refuses a brief without it.",
+  ]);
+  assert.doesNotMatch(lead, /Choose the effort from the difficulty of the design/);
+});

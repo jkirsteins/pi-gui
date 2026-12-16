@@ -115,7 +115,7 @@ test("turning phone access on and off starts and ends the bridge", async () => {
     expect(bridges[0]!.pid).not.toBe(mainPid);
     const pid = bridges[0]!.pid;
 
-    const watcher = await watchRoom(relay.url, await connectedRoom(harness));
+    const watcher = await watchRoom(harness, relay.url, await connectedRoom(harness));
     watchers.push(watcher);
     await waitForPresence(watcher, "online", 5_000);
 
@@ -155,7 +155,7 @@ test("the bridge comes back in the same room after a restart", async () => {
   const watchers: { close(): void }[] = [];
   try {
     await expectStatus(window, "Connected to relay", 15_000);
-    const watcher = await watchRoom(relay.url, room);
+    const watcher = await watchRoom(harness, relay.url, room);
     watchers.push(watcher);
     await waitForPresence(watcher, "online", 5_000);
     expect((await remoteIdentity(harness))!.relayKey).toBe(keys.relayKey);
@@ -246,7 +246,7 @@ test("the bridge reconnects after network loss, a relay restart and wake", async
     expect(again.stdout, again.stderr).toMatch(/PHONE_OK /);
 
     // Wake from sleep: main's resume handler opens a new connection at once.
-    const watcher = await watchRoom(relay.url, await connectedRoom(harness));
+    const watcher = await watchRoom(harness, relay.url, await connectedRoom(harness));
     watchers.push(watcher);
     await waitForPresence(watcher, "online", 5_000);
     await simulateResume(harness);

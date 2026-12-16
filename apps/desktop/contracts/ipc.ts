@@ -368,6 +368,7 @@ export const desktopIpc = {
   steerQueuedComposerMessage: "pi-gui:steer-queued-composer-message",
   persistComposerDraft: "pi-gui:persist-composer-draft",
   updateComposerDraft: "pi-gui:update-composer-draft",
+  clearAnsweredComposerDraft: "pi-gui:clear-answered-composer-draft",
   flushPendingComposerDraft: "pi-gui:flush-pending-composer-draft",
   pendingComposerDraftFlushed: "pi-gui:pending-composer-draft-flushed",
   submitComposer: "pi-gui:submit-composer",
@@ -1062,6 +1063,8 @@ export interface PiDesktopApi {
       readonly requestId: string;
       readonly option?: string;
       readonly text?: string;
+      /** Send the message box's attachments with the answer, taken from the sender window's thread. */
+      readonly withAttachments?: boolean;
       /** The sidebar's quick answer: return only when the answer's outcome has landed. */
       readonly untilOutcome?: boolean;
     },
@@ -1143,6 +1146,8 @@ export interface PiDesktopApi {
   }): Promise<void>;
   /** Saves the draft typed in `target`, even if another task is selected by the time it lands. */
   updateComposerDraft(composerDraft: string, target: SessionRef): Promise<DesktopAppState>;
+  /** Clears a thread's draft after its text was sent as a card answer, only while main still holds that text. */
+  clearAnsweredComposerDraft(target: SessionRef, sentDraft: string): Promise<DesktopAppState>;
   /**
    * Runs `handler` when the window is about to close or the app to quit; it should resolve
    * once the debounced draft has been saved. Main waits a bounded time for it.

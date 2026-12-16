@@ -7,6 +7,7 @@ import type {
 } from "../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../contracts/ipc";
 import type { ThreadCard } from "../../contracts/workflow-cards";
+import type { CardAnswer } from "../features/extensions/question-card";
 import type { ScheduledEditorState } from "../features/scheduled-tasks/scheduled-task-editor";
 import {
   hostUiResponseKey,
@@ -107,12 +108,12 @@ export function useAppActions(params: UseAppActionsParams) {
   );
 
   const answerCard = useCallback(
-    (card: ThreadCard, answer: { readonly option?: string; readonly text?: string }) => {
+    async (card: ThreadCard, answer: CardAnswer): Promise<boolean> => {
       if (!api) {
-        return;
+        return false;
       }
       const { workspaceId: ownerWorkspaceId, sessionId: ownerSessionId } = card.owner;
-      void runStateAction({
+      return runStateAction({
         key: hostUiResponseKey(ownerWorkspaceId, ownerSessionId, card.dialog.requestId),
         label: "Answering...",
         run: () =>
@@ -122,11 +123,17 @@ export function useAppActions(params: UseAppActionsParams) {
           }),
       })
         .then((outcome) => {
-          if (outcome.kind === "succeeded") {
-            focusComposer();
-          }
+          if (outcome.kind !== "succeeded") return false;
+          focusComposer();
+          const open =
+            outcome.state.sessionExtensionUiBySession[`${ownerWorkspaceId}:${ownerSessionId}`]
+              ?.pendingDialogs ?? [];
+          return !open.some((dialog) => dialog.requestId === card.dialog.requestId);
         })
-        .catch(logUnexpectedActionError);
+        .catch((error) => {
+          logUnexpectedActionError(error);
+          return false;
+        });
     },
     [api, runStateAction, focusComposer],
   );

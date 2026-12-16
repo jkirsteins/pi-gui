@@ -209,3 +209,120 @@ fn lost_silent_or_refused_socket_retries_with_backoff_and_jitter() {
     assert_eq!(shell.state(), ConnectionView::Online);
     assert_eq!(shell.saves(), saves);
 }
+
+const NONCE: &str = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
+
+fn attested() -> AttestOutput {
+    AttestOutput::Attested {
+        key: vec![7; 32],
+        attestation: vec![1, 2, 3],
+    }
+}
+
+fn pairing_shell(desktop: &mut FakeDesktop) -> Shell {
+    let mut shell = Shell::new();
+    shell.send(Event::Start);
+    let code = desktop.pairing_code(5, 61_000);
+    shell.send(Event::Pair { code, name: None });
+    shell.socket(SocketEvent::Opened);
+    shell.challenge(NONCE);
+    shell
+}
+
+/// A core paired with an attested key.
+fn paired_with_key(desktop: &mut FakeDesktop) -> Shell {
+    let mut shell = pairing_shell(desktop);
+    shell.attested(attested());
+    shell.presence(true);
+    assert_eq!(shell.handshake(desktop), Ok(true));
+    desktop.read(&shell);
+    shell
+}
+
+fn is_assert(operation: &AttestOperation) -> bool {
+    matches!(operation, AttestOperation::Assert { .. })
+}
+
+fn quiet(shell: &mut Shell) {
+    let before = (shell.log.connects.len(), shell.log.timers.len());
+    shell.send(Event::Foreground);
+    shell.advance(600_000);
+    assert_eq!(
+        (shell.log.connects.len(), shell.log.timers.len()),
+        before,
+        "no retry timer and no new socket"
+    );
+}
+
+#[test]
+fn relay_refusals_end_the_pairing_and_proof_errors_retry() {
+    // (a) a paired core is refused with 4447
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_with_key(&mut desktop);
+    shell.closed(4447);
+    assert_eq!(shell.state(), ConnectionView::Revoked);
+    assert_eq!(shell.store, None);
+    quiet(&mut shell);
+
+    // (b) and (c) a pairing core is refused with 4446 or 4445
+    for code in [4446, 4445] {
+        let mut desktop = FakeDesktop::new();
+        let mut shell = pairing_shell(&mut desktop);
+        shell.attested(attested());
+        shell.closed(code);
+        let view = shell.view();
+        assert_eq!(view.connection, ConnectionView::Unpaired);
+        assert_eq!(view.pairing_error, Some(PairingError::Refused));
+        assert_eq!(shell.saves(), 0);
+        assert_eq!(shell.store, None);
+        quiet(&mut shell);
+    }
+
+    // (d) a paired core whose assertion is invalid retries and asserts again
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_with_key(&mut desktop);
+    shell.closed(1006);
+    shell.advance(600_000);
+    shell.socket(SocketEvent::Opened);
+    shell.challenge(NONCE);
+    assert!(is_assert(shell.log.attests.last().unwrap()));
+    shell.attested(AttestOutput::Asserted { assertion: vec![1] });
+    let before = shell.log.timers.len();
+    shell.closed(4443);
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 2 });
+    assert!(shell.log.timers.len() > before, "waits with backoff");
+    shell.advance(600_000);
+    shell.socket(SocketEvent::Opened);
+    shell.challenge(NONCE);
+    assert!(is_assert(shell.log.attests.last().unwrap()));
+    assert_eq!(shell.log.attests.len(), 3, "one attest, then two asserts");
+
+    // (e) a refused attestation retries and attests again
+    let mut desktop = FakeDesktop::new();
+    let mut shell = pairing_shell(&mut desktop);
+    shell.attested(attested());
+    shell.closed(4442);
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 1 });
+    shell.advance(600_000);
+    shell.socket(SocketEvent::Opened);
+    shell.challenge(NONCE);
+    assert_eq!(shell.log.attests.len(), 2);
+    assert!(
+        shell
+            .log
+            .attests
+            .iter()
+            .all(|a| matches!(a, AttestOperation::Attest { .. }))
+    );
+
+    // (f) the shell fails to attest: close, retry with backoff
+    let mut desktop = FakeDesktop::new();
+    let mut shell = pairing_shell(&mut desktop);
+    let closes = shell.log.closes.len();
+    shell.attested(AttestOutput::Failed);
+    assert_eq!(shell.log.closes.len(), closes + 1);
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 1 });
+    let connects = shell.log.connects.len();
+    shell.advance(600_000);
+    assert_eq!(shell.log.connects.len(), connects + 1);
+}
