@@ -139,22 +139,22 @@ The view model SHALL have a `screen` and a `banner`, so a shell draws them witho
 - **WHEN** test cores are brought, with the test harness and a fake desktop, into each state of the table below
 - **THEN** the view's banner has exactly the title, detail and tone of that row, where `-` means no detail:
 
-  | State | Title | Detail | Tone |
-  | --- | --- | --- | --- |
-  | starting | Starting | - | neutral |
-  | unpaired | Not paired | Pair with the code from pi-gui Settings on your Mac. | neutral |
-  | connecting | Connecting | - | neutral |
-  | online, before the snapshot (stale) | Waiting for the desktop | If pi-gui asks, allow this phone. | neutral |
-  | online with a snapshot | Online | - | good |
-  | desktop offline | Desktop offline | Showing the last view. It is read-only. | warning |
-  | reconnecting, attempt 0 | Reconnecting | Showing the last view. It is read-only. | warning |
-  | reconnecting, attempt 5 | Reconnecting (attempt 5) | Showing the last view. It is read-only. | warning |
-  | in use elsewhere, retrying | In use elsewhere | Another phone is using this desktop. Retrying. | warning |
-  | in use elsewhere, not retrying | In use elsewhere | This phone is connected in another place. Open the app again to retry. | warning |
-  | incompatible, phone 1 to 1, desktop 2 to 2 | Update needed | Update this app. It speaks protocol 1 to 1, and the desktop speaks 2 to 2. | error |
-  | incompatible, phone 1 to 1, desktop 0 to 0 | Update needed | Update pi-gui on your Mac. This app speaks protocol 1 to 1, and the desktop speaks 0 to 0. | error |
-  | revoked | Access revoked | The desktop removed this phone. Pair again. | error |
-  | demo | Demo | No desktop is connected. | neutral |
+  | State                                      | Title                    | Detail                                                                                     | Tone    |
+  | ------------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------ | ------- |
+  | starting                                   | Starting                 | -                                                                                          | neutral |
+  | unpaired                                   | Not paired               | Pair with the code from pi-gui Settings on your Mac.                                       | neutral |
+  | connecting                                 | Connecting               | -                                                                                          | neutral |
+  | online, before the snapshot (stale)        | Waiting for the desktop  | If pi-gui asks, allow this phone.                                                          | neutral |
+  | online with a snapshot                     | Online                   | -                                                                                          | good    |
+  | desktop offline                            | Desktop offline          | Showing the last view. It is read-only.                                                    | warning |
+  | reconnecting, attempt 0                    | Reconnecting             | Showing the last view. It is read-only.                                                    | warning |
+  | reconnecting, attempt 5                    | Reconnecting (attempt 5) | Showing the last view. It is read-only.                                                    | warning |
+  | in use elsewhere, retrying                 | In use elsewhere         | Another phone is using this desktop. Retrying.                                             | warning |
+  | in use elsewhere, not retrying             | In use elsewhere         | This phone is connected in another place. Open the app again to retry.                     | warning |
+  | incompatible, phone 1 to 1, desktop 2 to 2 | Update needed            | Update this app. It speaks protocol 1 to 1, and the desktop speaks 2 to 2.                 | error   |
+  | incompatible, phone 1 to 1, desktop 0 to 0 | Update needed            | Update pi-gui on your Mac. This app speaks protocol 1 to 1, and the desktop speaks 0 to 0. | error   |
+  | revoked                                    | Access revoked           | The desktop removed this phone. Pair again.                                                | error   |
+  | demo                                       | Demo                     | No desktop is connected.                                                                   | neutral |
 
 - **AND** the screen is starting before the start event; pairing and not busy when unpaired; pairing and busy after a valid pairing code while the handshake is in flight; threads once the desktop accepted the pairing; pairing and not busy when revoked; and threads in the demo
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core screen screen_and_banner_follow_the_connection`

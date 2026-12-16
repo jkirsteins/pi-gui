@@ -84,7 +84,11 @@ export function resolveBundledTools(options: {
   readonly arch: string;
 }): BundledTools | undefined;
 
-export function writeToolLaunchers(dir: string, tools: BundledTools, platform: NodeJS.Platform): void;
+export function writeToolLaunchers(
+  dir: string,
+  tools: BundledTools,
+  platform: NodeJS.Platform,
+): void;
 ```
 
 - The tools folder is `<resourcesPath>/tools/node_modules` when packaged, else `<appPath>/bundled-tools/node_modules`.

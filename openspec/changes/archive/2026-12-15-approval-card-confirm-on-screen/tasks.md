@@ -1,4 +1,3 @@
-
 ## Review fix round 1
 
 All three findings are accepted under rule 3: each is a failure the review bar covers ("inside the window", "scroll inside the card", "still answers the question"), and the reviewer ran the current check against it and the check passed. The contract does not change: the scenario text and its Verified by command stay the same, and the test keeps its name "a design approval card keeps Confirm, Send, Cancel and the message box on screen". All edits are in `apps/desktop/tests/core/long-dialogs.spec.ts`. The CSS rule does not change.

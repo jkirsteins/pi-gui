@@ -49,9 +49,10 @@ with these lines, in the same indented style as the Build section's implementer 
 ```
 
 The test `the lead starts designers at medium and raises them to high only with a reason` in `plugins/lifecycle/test/prompts.test.ts` reads `section(read("lead.md"), "Design")` and checks:
+
 - `/^\s*- `medium` by default\./m`
 - `/^\s*- `high` only for a hard or broad design, or when an earlier designer on this task failed a gate because it skipped work/m`
-- `/`high` needs a second line, `Reason: /`
+- `/`high`needs a second line,`Reason: /`
 - `/The plugin refuses a brief without it/`
 - and `assert.doesNotMatch(read("lead.md"), /Choose the effort from the difficulty of the design/)`.
 

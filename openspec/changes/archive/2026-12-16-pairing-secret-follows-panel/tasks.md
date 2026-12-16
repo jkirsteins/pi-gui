@@ -65,6 +65,7 @@ Commit the edits under `openspec/changes/pairing-secret-follows-panel/` (both `s
     ```
 
     Why the hook's code is a safe barrier: the bridge handles its inputs in order, and `RemoteBridgeOwner` resolves pairing requests first in, first out. So the first `pairing` output resolves the window's request, and main's handler runs (and, after the fix, posts `cancel_pairing`) before the second output resolves the hook. Run it with this round's runner command (below) and see it fail on the current code. The file keeps both secrets, so the poll times out.
+
   - Fix. Replace `pairingCodes`, `cancelWindowCodes` and the `createPhonePairing` handler with this code, and change one line in the `cancelPhonePairing` handler:
 
     ```ts
@@ -107,6 +108,7 @@ Commit the edits under `openspec/changes/pairing-secret-follows-panel/` (both `s
     ```
 
     In the `cancelPhonePairing` handler, replace `pairingCodes.get(event.sender)?.delete(id);` with `pairingWindows.get(event.sender)?.ids.delete(id);`. Spike 4 in `design.md` shows that a reload emits `did-start-navigation` with `isMainFrame` true and `isInPlace` false while the web contents lives.
+
   - Run the new test with the runner command below, `pnpm --dir apps/desktop run typecheck`, and the `Verified by` command of `a pairing code works only while its panel is on screen`. Commit and push.
 
 - [x] R1.2 (finding 2, rule 3: the check missed main's handler skipping the validator) Add this test to `apps/desktop/tests/core/phone-pairing.spec.ts`, after the R1.1 test. Import `type PiDesktopApi` from `../../contracts/ipc` and `makeUserDataDir` if the file does not import them yet.

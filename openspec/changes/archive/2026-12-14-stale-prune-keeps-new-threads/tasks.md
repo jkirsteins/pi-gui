@@ -56,7 +56,7 @@ Source: reviewer findings on PR #129 at head `e10b6252`. All three were checked 
   - In `forkThread` in `apps/desktop/electron/workspace/app-store-worktree.ts`, add `store.noteSessionCreated(session.ref);` as the line right before `store.updateSessionConfig(session.ref, session.config);`.
   - Leave the other session-creating paths alone. Every other path calls `seedSession`, except the `createWorktree` path that creates a session from `fromSessionId` (around line 48). That path writes no per-session state, so a prune has nothing of it to delete.
 - [x] R1.2 (finding 2, accepted, rule 3: the review bar says the title reaches the sidebar, and the check passed with an empty sidebar title) In the title test, after the header assertion, add:
-  `await expect(window.locator(".session-row__select", { hasText: "Stale prune title" })).toBeVisible();`
+      `await expect(window.locator(".session-row__select", { hasText: "Stale prune title" })).toBeVisible();`
   - Checked: with this line, the reviewer's mutation (`sidebar.tsx` renders "" when the title is "Stale prune title") fails the test with "element(s) not found". Without the mutation it passes.
 - [x] R1.3 (finding 3, accepted, rule 5: `apps/desktop/tests/AGENTS.md` "Simulate user behavior through Playwright first. Do not add IPC/state shortcuts for visible behavior") In the title test, replace the `startThreadViaIpc` call and the later `await started;` with the visible New thread flow:
   ```ts
@@ -143,7 +143,9 @@ Source: reviewer findings on PR #129 at head `e10b6252`. All three were checked 
       await expect(
         window.locator(".session-row__select", { hasText: "Stale prune title" }),
       ).toBeVisible();
-      await expect(window.locator(".session-row__select", { hasText: "New thread" })).toHaveCount(0);
+      await expect(window.locator(".session-row__select", { hasText: "New thread" })).toHaveCount(
+        0,
+      );
     } finally {
       await harness.close();
     }
