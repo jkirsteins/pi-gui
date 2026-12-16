@@ -4,6 +4,7 @@ import { createLifecycleBuiltin } from "../extensions/lifecycle-builtin";
 import { createOrchestrationRuntimeExtension } from "../orchestration/orchestration-runtime";
 import { createScheduledTaskRuntimeExtension } from "../scheduled-tasks/scheduled-task-runtime";
 import { createWorkflowRuntimeExtension } from "../workflows/workflow-runtime";
+import { checkMermaidMarkdown, mermaidProblemsText } from "./mermaid-check";
 import {
   createRuntimeOrchestrationBridge,
   createRuntimeScheduledTaskBridge,
@@ -54,7 +55,10 @@ export function buildRuntimeBuiltins(
       }),
     },
     {
-      ...createLifecycleBuiltin(config.lifecycleRoot, config.bundledTools),
+      ...createLifecycleBuiltin(config.lifecycleRoot, config.bundledTools, async (markdown) => {
+        const { problems } = await checkMermaidMarkdown(markdown);
+        return problems.length ? mermaidProblemsText(problems) : undefined;
+      }),
       name: LIFECYCLE_BUILTIN_NAME,
     },
     createGitForceGuardBuiltin(),

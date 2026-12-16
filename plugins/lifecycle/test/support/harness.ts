@@ -8,9 +8,10 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import lifecycle from "../../extensions/lifecycle.ts";
+import { createLifecycle } from "../../extensions/lifecycle.ts";
 import { planPath, readState, writeState, type TaskState } from "../../src/state.ts";
 import { writeWorkers } from "../../src/workers.ts";
 
@@ -41,7 +42,11 @@ export interface Options {
   inPrimary?: boolean;
   /** Picks the answer of a `select` card; the first option by default. */
   select?: (title: string, options: string[]) => string | undefined;
+  /** The Mermaid check the lifecycle is built with. */
+  checkMermaid?: (markdown: string) => Promise<string | undefined>;
 }
+
+const pluginRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 export const PASS = '{"pass":true,"failures":[]}';
 
@@ -193,7 +198,7 @@ export function harness(options: Options = {}) {
   let started: Promise<void> | undefined;
   const start = () =>
     (started ??= (async () => {
-      lifecycle(fakePi as never);
+      createLifecycle(pluginRoot, { checkMermaid: options.checkMermaid })(fakePi as never);
       for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
     })());
 
@@ -247,7 +252,7 @@ export function harness(options: Options = {}) {
     async otherLead(name: string, params: unknown): Promise<string> {
       const otherHandlers = new Map<string, Handler[]>();
       const otherTools = new Map<string, Tool>();
-      lifecycle({
+      createLifecycle(pluginRoot, { checkMermaid: options.checkMermaid })({
         ...fakePi,
         on: (event: string, handler: Handler) =>
           otherHandlers.set(event, [...(otherHandlers.get(event) ?? []), handler]),

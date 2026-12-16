@@ -15,8 +15,12 @@ export function lifecycleRoot(options: {
 }
 
 /** The task lifecycle as one pi-gui built-in: its tools, prompts, usage warning and bundled skills. */
-export function createLifecycleBuiltin(root: string, tools?: Tools): BuiltinExtension {
-  const { lifecycle, usageWarning } = lifecycleFactories(root, tools);
+export function createLifecycleBuiltin(
+  root: string,
+  tools?: Tools,
+  checkMermaid?: (markdown: string) => Promise<string | undefined>,
+): BuiltinExtension {
+  const { lifecycle, usageWarning } = lifecycleFactories(root, tools, checkMermaid);
   return {
     name: "pi-gui-lifecycle",
     displayName: "Task lifecycle",
