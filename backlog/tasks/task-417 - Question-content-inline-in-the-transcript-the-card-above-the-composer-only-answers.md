@@ -3,9 +3,10 @@ id: TASK-417
 title: >-
   Question content inline in the transcript; the card above the composer only
   answers
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T09:41:56Z'
+updated_date: '2026-12-16T09:42:52Z'
 labels: []
 dependencies: []
 priority: high
@@ -40,3 +41,9 @@ Related tasks: TASK-342 (card options toggle and Send), TASK-103 (approval Confi
 - [ ] #3 In an epic workflow thread, a subtask's question is drawn and recorded in the workflow transcript labelled with the subtask, and the answer reaches that subtask lead
 - [ ] #4 Existing question behaviour (toggle, Send, typed reply, Stop, archive, restart recovery) is unchanged
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: inline-question-content
+<!-- SECTION:NOTES:END -->
