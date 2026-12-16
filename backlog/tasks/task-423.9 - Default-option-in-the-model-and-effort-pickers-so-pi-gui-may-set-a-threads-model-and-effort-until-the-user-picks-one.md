@@ -1,0 +1,44 @@
+---
+id: TASK-423.9
+title: >-
+  "Default" option in the model and effort pickers, so pi-gui may set a thread's
+  model and effort until the user picks one
+status: To Do
+assignee: []
+created_date: '2026-12-16T23:25:26Z'
+labels:
+  - cost-optimization
+  - lifecycle
+dependencies:
+  - TASK-423.2
+parent_task_id: TASK-423
+priority: medium
+type: feature
+ordinal: 544000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Part of TASK-423 (read it for the measurements and sources). Asked for by the user during TASK-423.2.
+
+Wanted: the model picker and the effort picker offer "Default" as an option of their own, instead of showing the default model or effort. While a thread is on "Default", pi-gui may set and change its model and effort (for example the lifecycle role table's lead entry, or the switch to high effort when an epic plan is approved). Once the user picks a real model or effort, pi-gui leaves that picker's value alone. Each picker counts on its own.
+
+Today:
+- The New thread composer shows the default model and effort. pi-gui records a pick only when the user touches a picker, with the flags `pi-gui-model-picked` and `pi-gui-effort-picked` (added by TASK-423.7, merged). An untouched picker uses the role table's lead entry, even when "Default reasoning effort for new threads" or the default model setting has a value.
+- After a thread starts, pi-gui does not record whether the user changed model or effort in the thread's own picker. So TASK-423.2 raises a workflow thread to high effort once, at plan approval, unless the user picked an effort in New thread, and never sets it back.
+
+Scope: the New thread composer pickers and the in-thread pickers (UI), how the picked state is set and saved per thread, and replacing the touched-picker rule in one place for every lead (TASK-423.7) and the workflow switch to high (TASK-423.2). Decide in design what the settings "Default reasoning effort for new threads" and the default model mean once "Default" exists.
+
+Waits on TASK-423.2, which ships with the touched-picker rule.
+
+Related tasks: TASK-423.7, TASK-423.2, TASK-181 (per-role model and effort override in Settings).
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 The New thread composer and the in-thread pickers offer a Default option for model and for effort
+- [ ] #2 A thread whose picker is on Default gets the model or effort pi-gui sets, including the lifecycle lead entry and the workflow switch to high
+- [ ] #3 After the user picks a real model or effort in either picker, pi-gui never changes that value
+- [ ] #4 The picked state survives an app restart
+<!-- AC:END -->
