@@ -345,3 +345,73 @@ The change has 26 scenarios in its delta specs: 17 relay, 3 phone core, 1 bridge
 Recommendation: keep one change. The parts are one protocol. A relay slice alone would refuse every phone core and break the desktop end-to-end tests until the core and the test phone follow. A phone slice alone has nothing to talk to. The Ji17 fixtures and the deploy close the loop and need everything before them.
 
 If the user wants slices anyway, the least bad split is two backlog subtasks: (a) relay, core, test phone, desktop tests, docs, with development proofs and the test authority only, not deployed; (b) iOS signing and shell, the Ji17 fixtures and the real-root scenario, and the production deploy. Slice (a) alone is not usable by anyone outside the repository, so this design does not recommend it.
+
+## Review fix round 1
+
+Reviewer findings on PR #164 at `85e6d14e`. The designer reproduced all three with `/tmp/relay-review-probe/probe.mjs`, which uses the checked-in `startRelay` and relay client helpers:
+
+- Development relay: admit P for 60 s, P attests, drop P. The drop gave 4410 and `phone-left`, P's assertion gave 4447, and then a new development attest for P gave `presence: online`.
+- Production relay: an attest with a valid key and `"dev":false`, `"dev":null` or `"dev":"yes"` was closed with 4441. `"dev":true` was closed with 4445.
+- The no-proof test authenticates the desktop before the phone connects, so its `ready.phone` check cannot see a phone at all.
+
+### Finding 1 (accepted, Rule 1): `drop` must end a matching admit
+
+The requirement says a dropped phone cannot prove itself again "until the desktop admits it" again. The worker's `drop` branch in `control()` deletes the key but leaves the desktop attachment's `admit` and `admitUntil`. Both `admits()` checks then pass on the old admit, also for an attestation whose verification was in flight when the drop arrived.
+
+Fix, in `apps/relay/src/worker.ts`, `control()`, `drop` branch. As its first statement, before the SQL delete, add:
+
+```ts
+if (client.admit === id) {
+  client.admit = "";
+  client.admitUntil = 0;
+  ws.serializeAttachment(client);
+}
+```
+
+Use `client`, not a fresh `deserializeAttachment()`, so the token bucket update of this message is kept (as the `admit` branch does). No other change is needed. The final `admits(client.phone)` check after the crypto awaits reads the desktop's attachment again, so an attestation in flight during the drop is closed with 4446. A drop that comes after that check runs after the row is written, so it deletes the row and closes the phone with 4410, as today.
+
+Contract change: the requirement "The desktop can drop its phone at once" now says the drop ends the admit for that id. Its scenario "Drop closes only the matching phone" adds a final step: still within the 60000 ms admit, A sends a new attestation and is closed with 4446 `not admitted`.
+
+Test: in `apps/relay/test/relay.test.mjs`, extend `drop closes only the matching phone and deletes its key`. `pair()` already admits A with `ms` 60000. After the existing 4447 step, connect A again with `devAttest(id)` (the helper `pair()` uses) and assert `{ code: 4446, reason: "not admitted" }` within 1000 ms, then keep the existing `sleep(500)` and `desktop.received` empty check last. Before the fix this step fails: A gets `presence: online`.
+
+Docs: `apps/relay/README.md`, protocol item 7. Replace "so the phone cannot prove itself again until the desktop admits it and it attests again" with "and ends the desktop's admit for that id, so the phone cannot prove itself again until a new admit and a new attestation".
+
+### Finding 2 (accepted, Rule 1): any `dev` field in production gives 4445
+
+The requirement says a relay without development mode SHALL close any proof with a `dev` field with 4445. `parseProof()` returns null for a `dev` value other than `true`, so `prove()` closes it with 4441 before the production guard.
+
+Fix, in `apps/relay/src/worker.ts`:
+
+1. `interface Proof` gets `devValue: unknown`.
+2. In `parseProof()`, delete the line `if ("dev" in o && o.dev !== true) return null;`, and add `devValue: o.dev` to the returned object. `dev` stays `"dev" in o`.
+3. In `prove()`, directly after the `proof.dev && !this.development` check (4445), add: `if (proof.dev && proof.devValue !== true) { await this.closeClient(ws, CLOSE.proofMissing); return; }`.
+
+So: production closes every proof with a `dev` field with 4445, whatever the value. Development closes a `dev` field that is not `true` with 4441, as before.
+
+Contract change: the production part of the scenario "A production relay refuses the bypass and the test root, and a development relay accepts the bypass" adds an attest with `"dev":false` and one with `"dev":null`, each closed with 4445.
+
+Test: in `only a development relay accepts the development proof and a test root`, on the production relay after the existing development attest for X, connect two more X sockets with `connectPhone(production.url, key.room, idX, { text: JSON.stringify({ type: "attest", key: idX, dev: false }) })` and the same with `dev: null` (the `{ text }` option sends the text as the first message without waiting for the challenge, which the relay accepts). Each must be closed with `{ code: 4445, reason: "bypass refused" }`. Before the fix both get 4441.
+
+Docs: README protocol check table, row "Has a `dev` field ...": append "(any value)". Add a row after it: "Has a `dev` field whose value is not `true` (development mode) | 4441 `proof missing`".
+
+### Finding 3 (accepted, Rule 3): the no-proof check must authenticate the desktop while the unproven phone is in the room
+
+The requirement says `ready` SHALL report no phone while the only phone is unproven. The test authenticates the desktop first, so `ready` runs before the phone exists, and the mutation `this.clients("phone").length > 0` survives. The code is right today (the probe got `ready.phone: false` with an unproven phone connected first); only the check is too weak.
+
+Contract change: the scenario "A room with only an unproven phone forwards nothing" now has the phone socket connect first and the desktop authenticate while it is open.
+
+Test: rewrite `a room forwards nothing until a phone has proven itself`:
+
+1. `const phone = await connectPhone(url, key.room, phoneId());` and assert its first message has `type` `challenge`.
+2. Then `const desktop = await connectDesktop(url, key);` and assert `await desktop.nextJson()` equals `ready(false)`.
+3. The rest stays: the desktop sends `bytes(4)`, `sleep(500)`, the phone sends `bytes(4)`, the phone is closed with 4441 `proof missing`, `phone.received` and `desktop.received` are empty.
+
+With the mutation above, step 2 gets `"phone":true` and fails. The worker needs no change.
+
+### After the fixes
+
+Relay code changes, so the bundle hash changes, and `the deployed run records a live smoke run of the current bundle in production mode` fails until the hosted relay is redeployed (Decision 14, steps 1 to 4).
+
+### Refuted findings
+
+None.

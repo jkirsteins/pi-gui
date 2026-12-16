@@ -46,3 +46,13 @@
 ## 8. Finish
 
 - [x] 8.1 Run every `Verified by` command of this change, `pnpm --filter @pi-gui/relay test`, `pnpm typecheck` and `pnpm lint`. Review the diff for unused code (for example the removed `--phone-id`), duplicate paths and unsafe escapes. If any relay code changed after task 7.3, repeat 7.3. Commit and push.
+
+## Review fix round 1
+
+Read `## Review fix round 1` in `design.md` first. It names the exact edits.
+
+- [x] R1.1 Finding 1 (Rule 1): extend `drop closes only the matching phone and deletes its key` with the 4446 step and see it fail. Clear the matching admit in the `drop` branch of `control()` in `apps/relay/src/worker.ts`. Update README protocol item 7. Run its `Verified by` command.
+- [x] R1.2 Finding 2 (Rule 1): add the `"dev":false` and `"dev":null` steps to `only a development relay accepts the development proof and a test root` and see them fail. Change `Proof`, `parseProof()` and `prove()` as written. Update the README check table. Run its `Verified by` command.
+- [x] R1.3 Finding 3 (Rule 3): rewrite `a room forwards nothing until a phone has proven itself` so the phone connects before the desktop authenticates. Confirm it fails with the mutation `this.clients("phone").length > 0` in the `ready` reply, then revert the mutation. Run its `Verified by` command.
+- [x] R1.4 Commit the spec edits in `openspec/changes/relay-app-attest/specs/relay/spec.md` with these fixes. Run `pnpm --filter @pi-gui/relay run typecheck`, `pnpm --filter @pi-gui/relay test` (except the deployed-run test) and the readme check. Commit and push.
+- [ ] R1.5 Redeploy the hosted relay as in Decision 14, steps 1 to 4, through the Cloudflare MCP tools. Never `wrangler login` or `wrangler deploy`. Run `node plugins/lifecycle/bin/check.mjs apps/relay/test/deploy.test.mjs "the deployed run records a live smoke run of the current bundle in production mode"`. Commit and push.

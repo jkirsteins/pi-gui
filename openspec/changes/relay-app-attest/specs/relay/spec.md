@@ -55,7 +55,7 @@ A phone socket SHALL count as the room's phone only after the relay accepts its 
 
 #### Scenario: A room with only an unproven phone forwards nothing
 
-- **WHEN** an authenticated desktop is in a room, a phone socket connects and sends only `ping`, the desktop sends a binary frame, 500 milliseconds pass, and then the phone socket sends a binary frame
+- **WHEN** a phone socket connects to a room and sends only `ping`, then a desktop authenticates in that room while the phone socket is still open, the desktop sends a binary frame, 500 milliseconds pass, and then the phone socket sends a binary frame
 - **THEN** the phone socket gets only the `challenge` and no other message
 - **AND** the desktop's `ready` has `"phone":false`, and the desktop gets no `phone-joined` and no binary frame
 - **AND** the phone socket is closed with code 4441 and reason `proof missing`
@@ -67,8 +67,8 @@ A relay SHALL be in development mode only when its `RELAY_MODE` variable is exac
 
 #### Scenario: A production relay refuses the bypass and the test root, and a development relay accepts the bypass
 
-- **WHEN** a relay runs without `RELAY_MODE` but with a test authority's root in `APP_ATTEST_TEST_ROOT`, an authenticated desktop admits phone X, and connections with id X send a development attest, and then a valid attestation by the test authority, and a connection with phone id Y sends a development assert
-- **THEN** the development proofs are closed with code 4445 and reason `bypass refused`, the test attestation with 4442 `attestation invalid`, and the desktop gets no message
+- **WHEN** a relay runs without `RELAY_MODE` but with a test authority's root in `APP_ATTEST_TEST_ROOT`, an authenticated desktop admits phone X, and connections with id X send a development attest, then an attest with a valid key and `"dev":false`, then one with `"dev":null`, and then a valid attestation by the test authority, and a connection with phone id Y sends a development assert
+- **THEN** the development attest, the `"dev":false` and `"dev":null` attests and Y's development assert are each closed with code 4445 and reason `bypass refused`, the test attestation with 4442 `attestation invalid`, and the desktop gets no message
 - **WHEN** a relay runs with `RELAY_MODE` `development`, an authenticated desktop admits phone X, X sends a development attest, closes, and connects again with a development assert of the same key
 - **THEN** each connection gets `desktop online`, and the desktop gets `phone-joined` for each
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "only a development relay accepts the development proof and a test root"`
@@ -156,14 +156,14 @@ The relay SHALL close a client that sends a frame of more than 65535 bytes with 
 
 ### Requirement: The desktop can drop its phone at once
 
-The authenticated desktop SHALL be able to send `{"type":"drop","phone":"<phone id>"}`. When the connected phone socket has that id, the relay SHALL close it with code 4410 and reason `dropped`, and the desktop SHALL get `phone-left`. The relay SHALL delete the stored key of that phone id, whether or not it is connected, so that phone cannot prove itself again until the desktop admits it and it attests again. A drop for an id with no socket and no stored key SHALL do nothing.
+The authenticated desktop SHALL be able to send `{"type":"drop","phone":"<phone id>"}`. When the connected phone has that id, the relay SHALL close it with 4410 `dropped`, and the desktop SHALL get `phone-left`. The relay SHALL delete that id's stored key and end the desktop's admit for that id, so the phone cannot prove itself again until a new admit and a new attestation. A drop for another id SHALL do nothing.
 
 #### Scenario: Drop closes only the matching phone
 
-- **WHEN** an authenticated desktop and paired phone A are in a room, the desktop sends `drop` for another phone id, 500 milliseconds pass, the desktop sends `drop` for A's id, and then A connects again and sends an assertion
+- **WHEN** an authenticated desktop admitted phone A with `ms` 60000 and A attested and is in the room, the desktop sends `drop` for another phone id, 500 milliseconds pass, the desktop sends `drop` for A's id, A connects again and sends an assertion, and then, still within the 60000 ms, A connects again and sends a new attestation
 - **THEN** after the first drop, A's socket stays open and the desktop gets no message
 - **AND** after the second drop, A is closed with code 4410 and reason `dropped` within 1 second, and the desktop gets `phone-left`
-- **AND** A's new connection is closed with code 4447 and reason `not paired`, and the desktop gets no message for it
+- **AND** A's assertion is closed with code 4447 and reason `not paired`, A's new attestation is closed with code 4446 and reason `not admitted`, and the desktop gets no message for either
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "drop closes only the matching phone and deletes its key"`
 
 ### Requirement: One command deploys the relay, and the docs explain it
