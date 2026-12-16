@@ -5,6 +5,7 @@ import { desktopIpc } from "../../contracts/ipc";
 import {
   createNamedThread,
   getDesktopState,
+  type PiAppWindow,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
@@ -701,7 +702,7 @@ test("a reply to a question closed meanwhile stays in the message box", async ()
     await waitForMainIpcCalls(harness, desktopIpc.answerQuestionCard, 1);
     await window.evaluate(
       ({ workspaceId, sessionId, requestId }) =>
-        window.piApp!.respondToHostUiRequest(workspaceId, sessionId, {
+        (window as PiAppWindow).piApp!.respondToHostUiRequest(workspaceId, sessionId, {
           requestId,
           cancelled: true,
         }),
