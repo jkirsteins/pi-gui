@@ -55,9 +55,10 @@ The root `Cargo.toml` SHALL define `[workspace.lints]` that deny `unsafe_code`, 
 
 #### Scenario: Every crate inherits the lints and the Rust check passes
 
-- **WHEN** the test lists the workspace members with `cargo metadata --no-deps`, and reads each member's `Cargo.toml`, the root `Cargo.toml` and every tracked `.rs` file of the members
+- **WHEN** the test lists the workspace members with `cargo metadata --no-deps`, reads each member's `Cargo.toml`, the root `Cargo.toml` and the `.rs` files under `crates/pi-remote-core/src`, and runs `cargo clippy --workspace --all-targets --all-features --locked --message-format=json -- --force-warn missing_docs`, which reports missing docs whatever opt-out the source has
 - **THEN** every member has `[lints]` with `workspace = true`, and the root defines the four lint levels above
-- **AND** an `allow` or `expect` of `missing_docs` appears only in files under `spikes/` and in `crates/pi-remote-core/src/effect.rs`, whose only `pub` item is `pub enum Effect`, and `crates/pi-remote-core/src/effects.rs` re-exports from it only `Effect` and `EffectFfi`, by name
+- **AND** that clippy run succeeds and reports missing docs only in files under `spikes/` and in `crates/pi-remote-core/src/effect.rs`, and at least once in `effect.rs`
+- **AND** the only `pub` item of `effect.rs` is `pub enum Effect`, and `crates/pi-remote-core/src/effects.rs` re-exports from it only `Effect` and `EffectFfi`, by name
 - **AND** `scripts/check-rust.mjs`, run in a temporary workspace whose only clippy finding is a `needless_return` in code that only a non-default feature compiles, exits non-zero and names `needless_return`
 - **AND** `pnpm check:rust` exits 0
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/rust-guardrails.test.mjs "every workspace crate inherits the shared lints" && pnpm check:rust`
@@ -89,7 +90,7 @@ The root `postinstall` script SHALL run `node scripts/install-git-hooks.mjs`, wh
 
 ### Requirement: Pre-commit formats staged Swift and Rust files and blocks only on lint findings
 
-Pre-commit SHALL format the staged content of staged iOS Swift files and `.rs` files with the pinned formatters and stage the result, keeping unstaged parts out of the commit and in the working tree, without `git stash`. A SwiftLint or clippy finding, a file that cannot be formatted, or a failed index write SHALL block the commit; formatting alone SHALL not. It SHALL write only to regular working tree files. With no staged Swift or Rust file, it SHALL start no tool (design.md Decision 8).
+Pre-commit SHALL format the staged content of staged iOS Swift and `.rs` files with the pinned formatters and stage it, keeping unstaged parts in the working tree, without `git stash`. A SwiftLint or clippy finding, an unformattable file, or a failed index write SHALL block the commit; formatting alone SHALL not. It SHALL write only to regular working tree files that no symlink leads to. With no staged Swift or Rust file, it SHALL start no tool (design.md Decision 8).
 
 #### Scenario: A commit with no Swift or Rust file runs no tool
 
@@ -106,6 +107,8 @@ Pre-commit SHALL format the staged content of staged iOS Swift files and `.rs` f
 - **AND** each working tree file still holds the unstaged edit, `git status --porcelain` shows each file only as changed in the working tree (` M`), and `git stash list` is as long as before
 - **WHEN** a badly indented edit of the Rust file is staged, its working tree copy is replaced by a symlink to an untracked file that holds the same bytes, and `git commit` runs
 - **THEN** the commit succeeds and holds the formatter's output of the staged edit, the working tree copy is still a symlink, and the untracked file's bytes are unchanged
+- **WHEN** a badly indented edit of the Rust file is staged, its folder `crates/probe/src` is then moved to an untracked folder and replaced by a symlink to it, and `git commit` runs
+- **THEN** the commit succeeds and holds the formatter's output of the staged edit, `crates/probe/src` is still a symlink, and the file in the untracked folder still holds the staged bytes
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/git-hooks.test.mjs "pre-commit formats and re-stages only the staged part of Swift and Rust files"`
 
 #### Scenario: Pre-commit blocks a commit on a SwiftLint or clippy finding

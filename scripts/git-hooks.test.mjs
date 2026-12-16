@@ -279,6 +279,24 @@ test("pre-commit formats and re-stages only the staged part of Swift and Rust fi
     assert.equal(git(linked, ["show", `HEAD:${rustFile}`]).stdout, expectedLink);
     assert.ok(fs.lstatSync(path.join(linked, rustFile)).isSymbolicLink());
     assert.equal(fs.readFileSync(outside, "utf8"), stagedLink);
+
+    fs.rmSync(path.join(linked, rustFile));
+    const stagedFolder = rustProbe("          40");
+    write(linked, rustFile, stagedFolder);
+    git(linked, ["add", rustFile]);
+    const srcDir = path.join(linked, "crates", "probe", "src");
+    const moved = path.join(linked, "moved-src");
+    fs.renameSync(srcDir, moved);
+    fs.symlinkSync(moved, srcDir);
+    const expectedFolder = run("rustfmt", ["--edition", "2024", "--emit", "stdout"], {
+      cwd: linked,
+      input: stagedFolder,
+    }).stdout;
+    const folderCommit = git(linked, ["commit", "-q", "-m", "symlinked folder"]);
+    assert.equal(folderCommit.status, 0, `${folderCommit.stdout}\n${folderCommit.stderr}`);
+    assert.equal(git(linked, ["show", `HEAD:${rustFile}`]).stdout, expectedFolder);
+    assert.ok(fs.lstatSync(srcDir).isSymbolicLink());
+    assert.equal(fs.readFileSync(path.join(moved, "lib.rs"), "utf8"), stagedFolder);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

@@ -43,6 +43,17 @@ function formatBytes(file, bytes, tools) {
   return result.stdout;
 }
 
+// "plain" when every parent of `file` (relative to the worktree root) is a real folder and `file` is a regular file.
+function workingCopyKind(file) {
+  const parts = file.split("/");
+  for (let i = 1; i <= parts.length; i += 1) {
+    const stat = fs.lstatSync(parts.slice(0, i).join("/"), { throwIfNoEntry: false });
+    if (!stat) return "missing";
+    if (i === parts.length ? !stat.isFile() : !stat.isDirectory()) return "other";
+  }
+  return "plain";
+}
+
 function stageFormatted(file, staged, formatted) {
   const entry = gitText(["ls-files", "-s", "-z", "--", file]).split("\0")[0];
   const [mode] = entry.split(" ");
@@ -50,11 +61,11 @@ function stageFormatted(file, staged, formatted) {
   git(["update-index", "--cacheinfo", `${mode},${oid},${file}`]);
   process.stdout.write(`pre-commit: formatted ${file}\n`);
 
-  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (!stat) return;
-  if (!stat.isFile()) {
+  const kind = workingCopyKind(file);
+  if (kind === "missing") return;
+  if (kind === "other") {
     process.stdout.write(
-      `pre-commit: ${file} is formatted in the commit; its working tree copy is not a regular file, so it is unchanged.\n`,
+      `pre-commit: ${file} is formatted in the commit; its working tree copy is not a regular file in real folders, so it is unchanged.\n`,
     );
     return;
   }
