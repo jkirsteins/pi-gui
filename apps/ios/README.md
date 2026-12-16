@@ -114,22 +114,34 @@ cargo run --release --locked -p pi-remote-core --example markdown_cost
 
 ## TestFlight release
 
-`pnpm ios:testflight` archives the app in Release, signs it for distribution with automatic cloud signing and the App Store Connect API key, and uploads it to TestFlight as an internal-testing-only build. The tree must be clean. `node apps/ios/scripts/ios.mjs testflight-status` reads App Store Connect (read only) and fails unless the newest build is processed, available to internal testers and newer than the app's code. Processing takes about 5 to 30 minutes after the upload.
+TestFlight builds come from Xcode Cloud, never from a local upload: Xcode Cloud owns the build numbers, and a local upload with its own number would block them. Three commands:
 
-| Item                                                                                                                                | Where it lives                                                                            |
-| ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| App Store Connect app record "PadPi", app id `6848133447`, bundle id `me.kirsteins.pi`                                              | App Store Connect                                                                         |
-| API key `3VV9UBJX9L`, issuer `7c4a2934-306b-4167-b087-30af3e9dea1c` (override with `ASC_KEY_ID`, `ASC_ISSUER_ID`)                   | `~/.appstoreconnect/private_keys/AuthKey_3VV9UBJX9L.p8`, never in the repository          |
-| `Cloud Managed Apple Distribution` certificate                                                                                      | Apple's cloud; Xcode makes it on the first export; no local file                          |
-| App Store provisioning profile "iOS Team Store Provisioning Profile: me.kirsteins.pi"                                               | Made by Xcode (`-allowProvisioningUpdates`)                                               |
-| `Apple Development` certificate (Debug device builds, `record-app-attest`)                                                          | The login keychain                                                                        |
-| App Attest environment                                                                                                              | `Pi/Pi.entitlements` (Debug, development), `PiRelease.entitlements` (Release, production) |
-| Export compliance: uses non-exempt encryption (Noise, standard algorithms), declaration code in `ITSEncryptionExportComplianceCode` | `project.yml`; the declaration is in App Store Connect                                    |
-| Privacy manifest (`C617.1` file timestamp reason)                                                                                   | `Pi/PrivacyInfo.xcprivacy`                                                                |
+- `pnpm ios:testflight` starts the Xcode Cloud workflow `TestFlight` on the pushed branch (the tree must be clean and `HEAD` pushed), waits for the cloud build, then waits until App Store Connect has processed the build and cleared it for internal testers.
+- `node apps/ios/scripts/ios.mjs testflight-status` reads App Store Connect (read only) and fails unless the newest successful `TestFlight` build is from the app's current code, processed and available to internal testers.
+- `node apps/ios/scripts/ios.mjs generate` builds the Rust core, its bindings and `Pi.xcodeproj` (the same step Xcode Cloud runs after the clone).
+
+What Xcode Cloud needs:
+
+- The committed `Pi.xcworkspace`, which points at the generated, git-ignored `Pi.xcodeproj`. Xcode Cloud needs a container file in the repository.
+- `ci_scripts/ci_post_clone.sh`: installs xcodegen, node and rustup when missing, then runs `ios.mjs generate`. It adds about 5 minutes to each cloud build.
+- The workflow `TestFlight`, made once in Xcode (Product > Xcode Cloud > Create Workflow, app `Pi`): start condition Manual Start on any branch, the newest released Xcode, action Archive - iOS, scheme `Pi`, Deployment Preparation "TestFlight (Internal Testing Only)", post-action TestFlight Internal Testing for the group "Internal".
+- App Store Connect's access to the GitHub repository `jkirsteins/pi-gui`, granted when the workflow is made.
+
+| Item                                                                                                              | Where it lives                                                                            |
+| ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| App Store Connect app record "PadPi", app id `6848133447`, bundle id `me.kirsteins.pi`                            | App Store Connect                                                                         |
+| API key `3VV9UBJX9L`, issuer `7c4a2934-306b-4167-b087-30af3e9dea1c` (override with `ASC_KEY_ID`, `ASC_ISSUER_ID`) | `~/.appstoreconnect/private_keys/AuthKey_3VV9UBJX9L.p8`, never in the repository          |
+| `Cloud Managed Apple Distribution` certificate                                                                    | Apple's cloud; Xcode Cloud signs with it; no local file                                   |
+| App Store provisioning profile "iOS Team Store Provisioning Profile: me.kirsteins.pi"                             | Managed by Xcode Cloud                                                                    |
+| Xcode Cloud workflow `TestFlight` and its access to GitHub `jkirsteins/pi-gui`                                    | App Store Connect                                                                         |
+| `Apple Development` certificate (Debug device builds, `record-app-attest`)                                        | The login keychain                                                                        |
+| App Attest environment                                                                                            | `Pi/Pi.entitlements` (Debug, development), `PiRelease.entitlements` (Release, production) |
+| Export compliance: `ITSAppUsesNonExemptEncryption` false, as in the user's other apps                             | `project.yml`                                                                             |
+| Privacy manifest (`C617.1` file timestamp reason)                                                                 | `Pi/PrivacyInfo.xcprivacy`                                                                |
 
 Upload errors show at `/v1/apps/6848133447/buildUploads`. The "Internal" beta group has access to every build.
 
-Export compliance: the app uses the Noise protocol (X25519, ChaCha20-Poly1305, BLAKE2s, through the Rust crate `snow`). That is standard third-party encryption, not proprietary. The declaration id is `76f822d9-7101-4c1a-a5a8-ca120617619a`. French availability was set to Yes because the App Store Connect API accepts third-party encryption only together with it. TASK-360.14 revisits this before the App Store.
+An encryption declaration was filed earlier through the API: `76f822d9-7101-4c1a-a5a8-ca120617619a`. It is left untouched and the build does not use it.
 
 The app icon is a placeholder (the desktop pi icon, one file: `Pi/Assets.xcassets/AppIcon.appiconset/AppIcon.png`). TASK-360.14 is where the final icon is chosen; replacing that file swaps it.
 

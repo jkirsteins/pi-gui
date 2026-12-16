@@ -607,171 +607,230 @@ const ascKeyPath = path.join(
   "private_keys",
   `AuthKey_${ascKeyId}.p8`,
 );
-const teamId = "FN5YR78T7X";
-
 function requireAscKey() {
   if (!fs.existsSync(ascKeyPath)) fail(`The App Store Connect API key is missing: ${ascKeyPath}`);
 }
 
-// Reads one App Store Connect API path with an ES256 token made from the key file. Prints no key material.
-async function ascGet(apiPath) {
+// Calls the App Store Connect API with an ES256 token made from the key file. Prints no key material.
+async function ascRequest(method, apiPath, body) {
   requireAscKey();
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
-  const body = `${encode({ alg: "ES256", kid: ascKeyId, typ: "JWT" })}.${encode({
+  const head = `${encode({ alg: "ES256", kid: ascKeyId, typ: "JWT" })}.${encode({
     iss: ascIssuerId,
     iat: now,
     exp: now + 1200,
     aud: "appstoreconnect-v1",
   })}`;
   const signature = crypto
-    .sign("sha256", Buffer.from(body), {
+    .sign("sha256", Buffer.from(head), {
       key: crypto.createPrivateKey(fs.readFileSync(ascKeyPath)),
       dsaEncoding: "ieee-p1363",
     })
     .toString("base64url");
-  const response = await fetch(`https://api.appstoreconnect.apple.com${apiPath}`, {
-    headers: { Authorization: `Bearer ${body}.${signature}` },
+  const url = apiPath.startsWith("https://")
+    ? apiPath
+    : `https://api.appstoreconnect.apple.com${apiPath}`;
+  const response = await fetch(url, {
+    method,
+    headers: {
+      Authorization: `Bearer ${head}.${signature}`,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
   });
   const json = await response.json().catch(() => ({}));
   if (!response.ok) {
     const details = (json.errors ?? []).map((error) => error.detail).join("; ");
-    fail(`App Store Connect answered ${response.status} for ${apiPath}: ${details}`);
+    fail(`App Store Connect answered ${response.status} for ${method} ${apiPath}: ${details}`);
   }
   return json;
 }
 
-// Archives the app in Release, checks its entitlement and uploads it to TestFlight for internal testers.
-async function testflight() {
-  const dirty = spawnSync("git", ["status", "--porcelain", "--untracked-files=no"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  }).stdout.trim();
-  if (dirty !== "") fail("Commit or stash your changes first: the build must match a commit.");
-  requireAscKey();
-  await generateCore();
-  await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
-  const out = path.join(repoRoot, "target", "ios-release");
-  fs.rmSync(out, { recursive: true, force: true });
-  fs.mkdirSync(out, { recursive: true });
-  const buildNumber = new Date().toISOString().replace(/\D/g, "").slice(0, 12);
-  const keyFlags = [
-    "-authenticationKeyPath",
-    ascKeyPath,
-    "-authenticationKeyID",
-    ascKeyId,
-    "-authenticationKeyIssuerID",
-    ascIssuerId,
-  ];
-  const archive = path.join(out, "Pi.xcarchive");
-  const built = await run("xcodebuild", [
-    "archive",
-    "-project",
-    path.join(iosDir, "Pi.xcodeproj"),
-    "-scheme",
-    "Pi",
-    "-configuration",
-    "Release",
-    "-destination",
-    "generic/platform=iOS",
-    "-archivePath",
-    archive,
-    "-derivedDataPath",
-    path.join(out, "dd"),
-    "-skipPackagePluginValidation",
-    "-allowProvisioningUpdates",
-    ...keyFlags,
-    `CURRENT_PROJECT_VERSION=${buildNumber}`,
-  ]);
-  if (built.code !== 0) fail("The archive failed.");
-  const pattern = swiftWarningPattern(iosDir);
-  const warnings = [...new Set(built.output.split("\n").filter((line) => pattern.test(line)))];
-  if (warnings.length > 0) fail(`Swift warnings in the app:\n${warnings.join("\n")}`);
-  const signed = spawnSync(
-    "codesign",
-    [
-      "-d",
-      "--entitlements",
-      "-",
-      "--xml",
-      path.join(archive, "Products", "Applications", "Pi.app"),
-    ],
-    { encoding: "utf8" },
-  );
-  const converted = spawnSync("plutil", ["-convert", "json", "-o", "-", "-"], {
-    input: signed.stdout,
-    encoding: "utf8",
-  });
-  const attest = JSON.parse(converted.stdout || "{}")[
-    "com.apple.developer.devicecheck.appattest-environment"
-  ];
-  if (attest !== "production")
-    fail(`The archived app's App Attest environment is "${attest}", expected "production".`);
-  const options = path.join(out, "ExportOptions.plist");
-  const entries = [
-    ["method", "<string>app-store-connect</string>"],
-    ["destination", "<string>upload</string>"],
-    ["teamID", `<string>${teamId}</string>`],
-    ["signingStyle", "<string>automatic</string>"],
-    ["uploadSymbols", "<true/>"],
-    ["manageAppVersionAndBuildNumber", "<false/>"],
-    ["testFlightInternalTestingOnly", "<true/>"],
-  ];
-  fs.writeFileSync(
-    options,
-    `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n${entries
-      .map(([key, value]) => `\t<key>${key}</key>\n\t${value}`)
-      .join("\n")}\n</dict>\n</plist>\n`,
-  );
-  await must("xcodebuild", [
-    "-exportArchive",
-    "-archivePath",
-    archive,
-    "-exportPath",
-    path.join(out, "export"),
-    "-exportOptionsPlist",
-    options,
-    "-allowProvisioningUpdates",
-    ...keyFlags,
-  ]);
-  process.stdout.write(
-    `ok: uploaded build ${buildNumber}. App Store Connect processes it in about 5 to 30 minutes; then run node apps/ios/scripts/ios.mjs testflight-status.\n`,
-  );
+const ascGet = (apiPath) => ascRequest("GET", apiPath);
+
+async function ascAll(apiPath) {
+  const items = [];
+  for (let next = apiPath; next;) {
+    const page = await ascGet(next);
+    items.push(...(page.data ?? []));
+    next = page.links?.next;
+  }
+  return items;
 }
 
-// Fails unless the newest build is processed, available to internal testers and newer than the app's code.
-async function testflightStatus() {
-  const result = await ascGet(
-    `/v1/builds?filter[app]=${ascAppId}&sort=-uploadedDate&limit=1&include=buildBetaDetail&fields[builds]=version,uploadedDate,processingState,buildBetaDetail&fields[buildBetaDetails]=internalBuildState`,
-  );
-  const build = result.data?.[0];
-  if (!build)
+async function findWorkflow() {
+  const products = (await ascGet(`/v1/ciProducts?filter[app]=${ascAppId}&fields[ciProducts]=name`))
+    .data;
+  if (products?.length !== 1)
     fail(
-      `No build of app ${ascAppId} yet. Upload errors show at /v1/apps/${ascAppId}/buildUploads.`,
+      "No Xcode Cloud product for PadPi yet. Create the workflow in Xcode: see apps/ios/README.md.",
     );
-  const { version, uploadedDate, processingState } = build.attributes;
-  if (processingState !== "VALID") fail(`Build ${version} is ${processingState}, not VALID.`);
+  const product = products[0].id;
+  const workflows = (
+    await ascGet(`/v1/ciProducts/${product}/workflows?fields[ciWorkflows]=name,isEnabled`)
+  ).data;
+  const workflow = (workflows ?? []).find((item) => item.attributes.name === "TestFlight");
+  if (!workflow?.attributes.isEnabled) fail("No enabled Xcode Cloud workflow named TestFlight.");
+  return { product, workflow: workflow.id };
+}
+
+const buildDetailPath = (id) =>
+  `/v1/builds/${id}?include=buildBetaDetail&fields[builds]=version,processingState&fields[buildBetaDetails]=internalBuildState`;
+
+function buildStates(result) {
   const detail = (result.included ?? []).find((item) => item.type === "buildBetaDetails");
-  const state = detail?.attributes?.internalBuildState;
-  if (state !== "IN_BETA_TESTING")
-    fail(`Build ${version} is ${state} for internal testers, not IN_BETA_TESTING.`);
-  const newest = spawnSync(
-    "git",
-    [
-      "log",
-      "-1",
-      "--format=%cI",
-      "--",
-      "apps/ios/Pi",
-      "apps/ios/project.yml",
-      "crates/pi-remote-core",
-      "crates/pi-remote-protocol",
-    ],
-    { cwd: repoRoot, encoding: "utf8" },
-  ).stdout.trim();
-  if (!(Date.parse(uploadedDate) > Date.parse(newest)))
-    fail(`Build ${version} was uploaded before the newest app commit ${newest}.`);
-  process.stdout.write(`ok: build ${version} is VALID and IN_BETA_TESTING for internal testers\n`);
+  return {
+    version: result.data.attributes.version,
+    processingState: result.data.attributes.processingState,
+    internalState: detail?.attributes?.internalBuildState,
+  };
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function gitOut(args) {
+  return spawnSync("git", args, { cwd: repoRoot, encoding: "utf8" }).stdout.trim();
+}
+
+// Starts the Xcode Cloud workflow TestFlight on the pushed HEAD and waits until the build is available to internal testers.
+async function testflight() {
+  if (gitOut(["status", "--porcelain", "--untracked-files=no"]) !== "")
+    fail("Commit your changes first.");
+  const branch = gitOut(["rev-parse", "--abbrev-ref", "HEAD"]);
+  if (branch === "HEAD") fail("Check out a branch first.");
+  spawnSync("git", ["fetch", "origin", branch], { cwd: repoRoot });
+  const head = gitOut(["rev-parse", "HEAD"]);
+  if (head !== gitOut(["rev-parse", `origin/${branch}`]))
+    fail(`Push ${branch} first: Xcode Cloud builds what GitHub has.`);
+  const { product, workflow } = await findWorkflow();
+  const repository = (
+    await ascGet(
+      `/v1/ciProducts/${product}/primaryRepositories?fields[scmRepositories]=ownerName,repositoryName`,
+    )
+  ).data?.[0];
+  if (!repository) fail("The Xcode Cloud product has no repository.");
+  const references = await ascAll(
+    `/v1/scmRepositories/${repository.id}/gitReferences?fields[scmGitReferences]=name,kind,isDeleted&limit=200`,
+  );
+  const reference = references.find(
+    (item) =>
+      item.attributes.kind === "BRANCH" &&
+      item.attributes.name === branch &&
+      !item.attributes.isDeleted,
+  );
+  if (!reference)
+    fail(`Xcode Cloud does not list branch ${branch} yet. Wait a minute and run this again.`);
+  const started = await ascRequest("POST", "/v1/ciBuildRuns", {
+    data: {
+      type: "ciBuildRuns",
+      relationships: {
+        workflow: { data: { type: "ciWorkflows", id: workflow } },
+        sourceBranchOrTag: { data: { type: "scmGitReferences", id: reference.id } },
+      },
+    },
+  });
+  const run = started.data.id;
+  process.stdout.write(`started Xcode Cloud build ${started.data.attributes?.number ?? run}\n`);
+  let progress = "";
+  const deadline = Date.now() + 90 * 60_000;
+  let result;
+  for (;;) {
+    result = (
+      await ascGet(
+        `/v1/ciBuildRuns/${run}?fields[ciBuildRuns]=number,executionProgress,completionStatus,sourceCommit`,
+      )
+    ).data;
+    if (result.attributes.executionProgress !== progress) {
+      progress = result.attributes.executionProgress;
+      process.stdout.write(`${progress}\n`);
+    }
+    if (progress === "COMPLETE") break;
+    if (Date.now() > deadline) fail("The Xcode Cloud build did not finish in 90 minutes.");
+    await sleep(30_000);
+  }
+  if (result.attributes.completionStatus !== "SUCCEEDED") {
+    const lines = [];
+    for (const action of await ascAll(`/v1/ciBuildRuns/${run}/actions`)) {
+      for (const issue of await ascAll(`/v1/ciBuildActions/${action.id}/issues`))
+        lines.push(issue.attributes.message);
+    }
+    fail(`The Xcode Cloud build ${result.attributes.completionStatus}:\n${lines.join("\n")}`);
+  }
+  if (result.attributes.sourceCommit?.commitSha !== head)
+    fail(`The Xcode Cloud build is of ${result.attributes.sourceCommit?.commitSha}, not ${head}.`);
+  const builds = (await ascGet(`/v1/ciBuildRuns/${run}/builds`)).data ?? [];
+  if (builds.length !== 1) fail(`The Xcode Cloud build made ${builds.length} builds, expected 1.`);
+  const buildDeadline = Date.now() + 60 * 60_000;
+  for (;;) {
+    const states = buildStates(await ascGet(buildDetailPath(builds[0].id)));
+    if (["INVALID", "FAILED"].includes(states.processingState))
+      fail(
+        `Build ${states.version} is ${states.processingState}. See /v1/apps/${ascAppId}/buildUploads.`,
+      );
+    if (states.processingState === "VALID" && states.internalState !== "PROCESSING") {
+      if (states.internalState !== "IN_BETA_TESTING")
+        fail(
+          `Build ${states.version} is ${states.internalState} for internal testers, not IN_BETA_TESTING.`,
+        );
+      process.stdout.write(
+        `ok: Xcode Cloud build ${result.attributes.number} uploaded build ${states.version}; it is IN_BETA_TESTING for internal testers.\n`,
+      );
+      return;
+    }
+    if (Date.now() > buildDeadline)
+      fail("App Store Connect did not finish processing in 60 minutes.");
+    await sleep(30_000);
+  }
+}
+
+// Fails unless the newest successful Xcode Cloud build of the app is processed, available to internal testers and from the app's current code.
+async function testflightStatus() {
+  const { workflow } = await findWorkflow();
+  const run = (
+    await ascGet(
+      `/v1/ciWorkflows/${workflow}/buildRuns?sort=-number&limit=20&fields[ciBuildRuns]=number,completionStatus,sourceCommit`,
+    )
+  ).data.find((item) => item.attributes.completionStatus === "SUCCEEDED");
+  if (!run) fail("No successful Xcode Cloud build of workflow TestFlight yet.");
+  const commit = run.attributes.sourceCommit?.commitSha ?? "";
+  if (spawnSync("git", ["cat-file", "-e", `${commit}^{commit}`], { cwd: repoRoot }).status !== 0)
+    fail(`Run git fetch: commit ${commit} is not here.`);
+  const paths = [
+    "apps/ios/Pi",
+    "apps/ios/project.yml",
+    "crates/pi-remote-core",
+    "crates/pi-remote-protocol",
+  ];
+  if (
+    spawnSync("git", ["diff", "--quiet", commit, "HEAD", "--", ...paths], { cwd: repoRoot })
+      .status !== 0
+  )
+    fail(
+      `The newest TestFlight build is from ${commit}, and the app changed since in: ${gitOut([
+        "diff",
+        "--name-only",
+        commit,
+        "HEAD",
+        "--",
+        ...paths,
+      ])
+        .split("\n")
+        .join(", ")}`,
+    );
+  const builds = (await ascGet(`/v1/ciBuildRuns/${run.id}/builds`)).data ?? [];
+  if (builds.length !== 1)
+    fail(`Xcode Cloud build ${run.attributes.number} made ${builds.length} builds.`);
+  const states = buildStates(await ascGet(buildDetailPath(builds[0].id)));
+  if (states.processingState !== "VALID")
+    fail(`Build ${states.version} is ${states.processingState}, not VALID.`);
+  if (states.internalState !== "IN_BETA_TESTING")
+    fail(
+      `Build ${states.version} is ${states.internalState} for internal testers, not IN_BETA_TESTING.`,
+    );
+  process.stdout.write(
+    `ok: Xcode Cloud build ${run.attributes.number} (build ${states.version}, commit ${commit}) is VALID and IN_BETA_TESTING for internal testers\n`,
+  );
 }
 
 async function main() {
