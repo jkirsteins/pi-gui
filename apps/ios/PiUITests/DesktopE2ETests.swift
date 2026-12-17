@@ -7,7 +7,16 @@ final class DesktopE2ETests: XCTestCase {
     }
 
     private func alphaRow(_ app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Alpha'")).firstMatch
+        app.staticTexts.matching(NSPredicate(format: "identifier ENDSWITH '-title' AND label == 'Alpha'")).firstMatch
+    }
+
+    private func alphaId(_ app: XCUIApplication, timeout: TimeInterval) -> String? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let id = app.threadId(titled: "Alpha") { return id }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return nil
     }
 
     private func send(_ app: XCUIApplication, _ text: String) {
@@ -78,12 +87,12 @@ final class DesktopE2ETests: XCTestCase {
         field.typeText(payload)
         app.buttons["Pair"].tap()
 
-        let row = alphaRow(app)
-        XCTAssertTrue(row.waitForExistence(timeout: 180), "the thread Alpha shows after Allow")
-        let deadline = Date().addingTimeInterval(180)
-        while !row.label.contains("Needs you"), Date() < deadline { Thread.sleep(forTimeInterval: 0.5) }
-        XCTAssertTrue(row.label.contains("Needs you"), "Alpha needs you: \(row.label)")
-        row.tap()
+        let alpha = alphaId(app, timeout: 180)
+        XCTAssertNotNil(alpha, "the thread Alpha shows after Allow")
+        guard let alpha else { return }
+        let mark = app.element("thread-\(alpha)-mark")
+        waitForLabel(mark, equals: "Needs you", timeout: 180)
+        app.element("thread-\(alpha)-title").tap()
 
         waitForLabel(app.staticTexts["card-heading"], equals: "Which database?", timeout: 120)
         XCTAssertEqual(app.buttons["card-option-0"].label, "Postgres")
@@ -102,12 +111,10 @@ final class DesktopE2ETests: XCTestCase {
         waitForLabel(app.staticTexts["composer-error"], equals: "Answered on the desktop: None", timeout: 120)
         XCTAssertTrue(outcome.matching(NSPredicate(format: "label == 'None'")).firstMatch.waitForExistence(timeout: 60))
 
-        app.goBack()
-        let back = alphaRow(app)
-        XCTAssertTrue(back.waitForExistence(timeout: 10))
-        let gone = Date().addingTimeInterval(60)
-        while back.label.contains("Needs you"), Date() < gone { Thread.sleep(forTimeInterval: 0.5) }
-        XCTAssertFalse(back.label.contains("Needs you"), "Alpha no longer needs you: \(back.label)")
+        app.tapBack()
+        XCTAssertTrue(app.element("thread-\(alpha)-title").waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            app.element("thread-\(alpha)-mark").waitForNonExistence(timeout: 60), "Alpha no longer needs you")
     }
 
     private func answerText(_ app: XCUIApplication, _ text: String) {

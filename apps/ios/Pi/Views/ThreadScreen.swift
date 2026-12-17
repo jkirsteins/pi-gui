@@ -20,7 +20,7 @@ struct ThreadScreen: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
                 if thread.hasOlder {
                     olderRow
                 }
@@ -41,6 +41,7 @@ struct ThreadScreen: View {
             }
             .padding()
         }
+        .background(Theme.Palette.main)
         .accessibilityIdentifier("transcript")
         .defaultScrollAnchor(.bottom)
         .navigationTitle(thread.title)

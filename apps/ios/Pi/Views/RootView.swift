@@ -7,12 +7,14 @@ struct RootView: View {
 
     var body: some View {
         content
-            .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    BannerBar(banner: core.view.banner)
-                    seams
-                }
-            }
+            .tint(Theme.Palette.accent)
+    }
+
+    private var banner: some View {
+        VStack(spacing: 0) {
+            BannerBar(banner: core.view.banner)
+            seams
+        }
     }
 
     @ViewBuilder
@@ -20,7 +22,7 @@ struct RootView: View {
         #if DEBUG
             if ProcessInfo.processInfo.environment["PI_TEST_SEAMS"] == "1" {
                 Button("Simulate network change") { network.pathUpdated() }
-                    .font(.caption2)
+                    .font(Theme.Font.badge)
                     .accessibilityIdentifier("test-network-change")
             }
         #endif
@@ -32,11 +34,14 @@ struct RootView: View {
         case .starting:
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.Palette.main)
         case .pairing(let busy):
             PairView(core: core, busy: busy)
+                .safeAreaInset(edge: .top, spacing: 0) { banner }
         case .threads:
             NavigationStack {
                 ThreadListView(core: core)
+                    .safeAreaInset(edge: .top, spacing: 0) { banner }
                     .navigationTitle("Threads")
                     .navigationBarTitleDisplayMode(.inline)
                     .navigationDestination(
@@ -47,6 +52,7 @@ struct RootView: View {
                     ) {
                         if let thread = core.view.thread {
                             ThreadScreen(core: core, thread: thread)
+                                .safeAreaInset(edge: .top, spacing: 0) { banner }
                         }
                     }
             }

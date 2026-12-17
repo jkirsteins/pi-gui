@@ -8,6 +8,7 @@ struct ScannerSheet: View {
     var body: some View {
         NavigationStack {
             content
+                .tint(Theme.Palette.accent)
                 .navigationTitle("Scan QR code")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -43,7 +44,11 @@ struct ScannerSheet: View {
             }
         } else {
             Text("The camera is not available. Paste the code instead.")
-                .padding()
+                .font(Theme.Font.body)
+                .foregroundStyle(Theme.Palette.muted)
+                .padding(Theme.Space.lg)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.Palette.main)
         }
     }
 }

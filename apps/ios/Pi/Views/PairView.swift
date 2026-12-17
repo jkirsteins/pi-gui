@@ -13,6 +13,8 @@ struct PairView: View {
                 TextField("Pairing code", text: $code)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .font(Theme.Font.body)
+                    .foregroundStyle(Theme.Palette.text)
                     .accessibilityIdentifier("pairing-code")
                 Button("Pair") { core.send(.pair(code: code, name: nil)) }
                     .disabled(busy)
@@ -24,18 +26,24 @@ struct PairView: View {
                     .disabled(busy)
                     .accessibilityIdentifier("try-demo")
             }
+            .listRowBackground(Theme.Palette.surface)
             if busy {
                 HStack {
                     ProgressView()
                     Text("Connecting to your desktop...")
+                        .foregroundStyle(Theme.Palette.muted)
                 }
+                .listRowBackground(Color.clear)
             }
             if let message = errorText {
                 Text(verbatim: message)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Theme.Palette.error)
                     .accessibilityIdentifier("pairing-error")
+                    .listRowBackground(Color.clear)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Theme.Palette.main)
         .sheet(isPresented: $scanning) {
             ScannerSheet { scanned in core.send(.pair(code: scanned, name: nil)) }
         }
