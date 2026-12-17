@@ -30,8 +30,8 @@ export interface CatalogStorage {
     setStoppedReplyId(sessionRef: SessionRef, replyId: string | undefined): Promise<void>;
     /** Marks a question card as open for the thread, or removes the mark. */
     setQuestionOpen(sessionRef: SessionRef, requestId: string, open: boolean): Promise<void>;
-    /** Returns every open-question mark and clears them all in one write. */
-    takeOpenQuestions(): Promise<{ sessionRef: SessionRef; requestIds: string[] }[]>;
+    /** Returns every open-question mark; it changes nothing. */
+    listOpenQuestions(): Promise<{ sessionRef: SessionRef; requestIds: string[] }[]>;
     deleteSession(sessionRef: SessionRef): Promise<void>;
   };
   worktrees: {

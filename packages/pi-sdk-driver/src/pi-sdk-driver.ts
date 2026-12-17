@@ -189,6 +189,14 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.respondToHostUiRequest(sessionRef, response);
   }
 
+  /** Shows marked questions again from their records; see SessionSupervisor.restoreQuestions. */
+  restoreQuestions(
+    sessionRef: SessionRef,
+    requestIds: readonly string[],
+  ): Promise<readonly string[]> {
+    return this.supervisor.restoreQuestions(sessionRef, requestIds);
+  }
+
   subscribe(sessionRef: SessionRef, listener: SessionEventListener): Unsubscribe {
     return this.supervisor.subscribe(sessionRef, listener);
   }

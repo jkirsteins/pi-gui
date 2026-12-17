@@ -17,6 +17,7 @@ function fixture() {
     promptStarting: false,
     extensionCommandsRunning: 0,
     queuedStartScheduled: false,
+    restoredRequestIds: new Set<string>(),
     queuedStartRecheck: false,
     sendsSettling: 0,
     queueStepsPending: 0,

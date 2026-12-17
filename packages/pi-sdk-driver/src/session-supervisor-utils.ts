@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { confirmTabs } from "./confirm-tabs.js";
 import {
   SENT_FROM_CUSTOM_TYPE,
@@ -440,12 +441,17 @@ export function isQuestionRecordEntry(entry: { readonly type: string }): entry i
 }
 
 /** Rebuilds a saved question from its known fields only. */
-function parseQuestionRecordQuestion(value: unknown): QuestionRecordQuestion | undefined {
+export function parseQuestionRecordQuestion(value: unknown): QuestionRecordQuestion | undefined {
   if (!isRecord(value) || typeof value.title !== "string") return undefined;
   if (value.kind === "select") {
     const { options } = value;
     return Array.isArray(options) && options.every((option) => typeof option === "string")
-      ? { kind: "select", title: value.title, options: [...(options as string[])] }
+      ? {
+          kind: "select",
+          title: value.title,
+          options: [...(options as string[])],
+          ...(value.askUser === true ? { askUser: true as const } : {}),
+        }
       : undefined;
   }
   if (value.kind === "confirm" && typeof value.message === "string") {
@@ -1161,4 +1167,108 @@ export function singleFlight<T>(
   });
   inFlight.set(key, promise);
   return promise;
+}
+
+type BranchEntry = ReturnType<SessionManager["getBranch"]>[number];
+
+/**
+ * The marked questions, in transcript order, that no user message follows and that have no
+ * outcome entry: the ones a card can be shown for again.
+ */
+export function restorableQuestionIds(
+  branch: readonly BranchEntry[],
+  requestIds: readonly string[],
+): string[] {
+  const answered = new Set<string>();
+  const picked: string[] = [];
+  let userMessageSeen = false;
+  for (let index = branch.length - 1; index >= 0; index -= 1) {
+    const entry = branch[index]!;
+    if (entry.type === "message") {
+      if ((entry.message as { role?: unknown }).role === "user") userMessageSeen = true;
+      continue;
+    }
+    if (!isQuestionRecordEntry(entry)) continue;
+    const data: unknown = entry.data;
+    if (!isRecord(data) || typeof data.requestId !== "string") continue;
+    if (data.outcome !== undefined) {
+      answered.add(data.requestId);
+      continue;
+    }
+    if (
+      !userMessageSeen &&
+      !answered.has(data.requestId) &&
+      requestIds.includes(data.requestId) &&
+      parseQuestionRecordQuestion(data.question)
+    ) {
+      picked.unshift(data.requestId);
+    }
+  }
+  return picked;
+}
+
+/** The saved asked half of a question, rebuilt, or undefined when the branch has none. */
+export function askedQuestionOf(
+  branch: readonly BranchEntry[],
+  requestId: string,
+): QuestionRecordQuestion | undefined {
+  for (const entry of branch) {
+    if (!isQuestionRecordEntry(entry)) continue;
+    const data: unknown = entry.data;
+    if (isRecord(data) && data.requestId === requestId && data.question !== undefined) {
+      return parseQuestionRecordQuestion(data.question);
+    }
+  }
+  return undefined;
+}
+
+function normalQuestion(question: QuestionRecordQuestion): QuestionRecordQuestion | undefined {
+  return parseQuestionRecordQuestion(JSON.parse(JSON.stringify(question)));
+}
+
+/**
+ * The option a user picked on a card shown again that the same card, asked now, takes: the newest
+ * such answer that no identical card was asked after. Each answer is taken by one card.
+ */
+export function restoredAnswerOption(
+  branch: readonly BranchEntry[],
+  question: QuestionRecordQuestion,
+): string | undefined {
+  const wanted = normalQuestion(question);
+  if (!wanted) return undefined;
+  const asked = new Map<string, QuestionRecordQuestion>();
+  const askedAt: { question: QuestionRecordQuestion; index: number }[] = [];
+  const candidates: { question: QuestionRecordQuestion; option: string; index: number }[] = [];
+  for (const [index, entry] of branch.entries()) {
+    if (!isQuestionRecordEntry(entry)) continue;
+    const data: unknown = entry.data;
+    if (!isRecord(data) || typeof data.requestId !== "string") continue;
+    if (data.question !== undefined) {
+      const parsed = parseQuestionRecordQuestion(data.question);
+      if (parsed && !asked.has(data.requestId)) {
+        asked.set(data.requestId, parsed);
+        askedAt.push({ question: parsed, index });
+      }
+      continue;
+    }
+    const outcome = parseQuestionRecordOutcome(data.outcome);
+    const question = asked.get(data.requestId);
+    if (data.restored === true && outcome?.type === "picked" && question) {
+      candidates.push({ question, option: outcome.option, index });
+    }
+  }
+  const same = (a: QuestionRecordQuestion, b: QuestionRecordQuestion) =>
+    isDeepStrictEqual(normalQuestion(a), normalQuestion(b));
+  for (let c = candidates.length - 1; c >= 0; c -= 1) {
+    const candidate = candidates[c]!;
+    if (
+      askedAt.some(
+        (half) => half.index > candidate.index && same(half.question, candidate.question),
+      )
+    ) {
+      continue;
+    }
+    if (same(candidate.question, wanted)) return candidate.option;
+  }
+  return undefined;
 }

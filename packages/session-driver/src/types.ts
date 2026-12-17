@@ -382,6 +382,8 @@ export type HostUiRequest =
       /** Shown in place of the message by hosts that can draw tabs. */
       readonly tabs?: readonly HostUiTab[];
       readonly defaultValue?: boolean;
+      /** Shown again after pi-gui stopped, from its record. */
+      readonly restored?: boolean;
       readonly timeoutMs?: number;
     }
   | {
@@ -406,6 +408,8 @@ export type HostUiRequest =
       readonly quickAnswerProgress?: Readonly<Record<string, string>>;
       /** The lifecycle's ask_user question. */
       readonly askUser?: boolean;
+      /** Shown again after pi-gui stopped, from its record. */
+      readonly restored?: boolean;
       readonly timeoutMs?: number;
     }
   | {
@@ -527,6 +531,14 @@ export interface SessionDriver {
     sessionRef: SessionRef,
   ): Promise<readonly import("./runtime-types.js").RuntimeCommandRecord[]>;
   respondToHostUiRequest(sessionRef: SessionRef, response: HostUiResponse): Promise<void>;
+  /**
+   * Shows again the marked questions of the thread that no user message follows, from their
+   * records, and clears the other marks. Returns the ids shown again.
+   */
+  restoreQuestions(
+    sessionRef: SessionRef,
+    requestIds: readonly string[],
+  ): Promise<readonly string[]>;
   subscribe(sessionRef: SessionRef, listener: SessionEventListener): Unsubscribe;
   closeSession(sessionRef: SessionRef): Promise<void>;
 }

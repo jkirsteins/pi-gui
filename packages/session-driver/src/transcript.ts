@@ -153,7 +153,12 @@ export interface SessionTranscriptShell {
 export const QUESTION_RECORD_CUSTOM_TYPE = "pi-gui.question";
 
 export type QuestionRecordQuestion =
-  | { readonly kind: "select"; readonly title: string; readonly options: readonly string[] }
+  | {
+      readonly kind: "select";
+      readonly title: string;
+      readonly options: readonly string[];
+      readonly askUser?: true;
+    }
   | {
       readonly kind: "confirm";
       readonly title: string;
@@ -202,7 +207,12 @@ export function questionOf(request: HostUiRequest): QuestionRecordQuestion | und
         ...(request.tabs && request.tabs.length > 0 ? { tabs: request.tabs } : {}),
       };
     case "select":
-      return { kind: "select", title: request.title, options: [...request.options] };
+      return {
+        kind: "select",
+        title: request.title,
+        options: [...request.options],
+        ...(request.askUser === true ? { askUser: true as const } : {}),
+      };
     case "input":
     case "editor":
     case "notify":
