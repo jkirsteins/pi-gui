@@ -8,12 +8,14 @@ import type { DesktopAppState, SessionExtensionUiUpdate } from "../../contracts/
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { PushScheduler, type PushSchedulerOptions } from "../windows/push-scheduler";
 import { openQuestionIds } from "./phone-questions";
+import { imageMessage } from "./phone-images";
 import { handlePhoneCommand, type PhoneCommandHost } from "./phone-commands";
 import {
   changeMessage,
   findSessionByKey,
   pageMessage,
   projectCards,
+  projectAttachments,
   projectQuestionSections,
   projectThreads,
   projectTranscript,
@@ -36,15 +38,6 @@ export interface PhoneViewHost {
 
 const sameJson = (left: unknown, right: unknown): boolean =>
   JSON.stringify(left) === JSON.stringify(right);
-
-function sameEntry(left: TranscriptEntry, right: TranscriptEntry): boolean {
-  return (
-    left.kind === right.kind &&
-    left.text === right.text &&
-    left.streaming === right.streaming &&
-    sameJson(left.question, right.question)
-  );
-}
 
 export const RESEND_SNAPSHOT: unique symbol = Symbol("resend snapshot");
 export type PhoneDiff = PhoneChange | typeof RESEND_SNAPSHOT;
@@ -93,7 +86,7 @@ export function diffProjection(
   if (old && current && old.thread === current.thread) {
     const shared = Math.min(old.entries.length, current.entries.length);
     let start = 0;
-    while (start < shared && sameEntry(old.entries[start]!, current.entries[start]!)) {
+    while (start < shared && sameJson(old.entries[start], current.entries[start])) {
       start += 1;
     }
     if (start < shared || old.entries.length !== current.entries.length) {
@@ -168,6 +161,15 @@ export class PhoneView {
         if (page) this.host.send(page);
         return;
       }
+      case "image_request": {
+        const { thread, image, offset } = message.content;
+        imageMessage(this.lastProjection, thread, image, offset)
+          .then((answer) => {
+            if (answer && !this.disposed) this.host.send(answer);
+          })
+          .catch((error: unknown) => console.error("[phone] image failed", error));
+        return;
+      }
       case "command": {
         const result = handlePhoneCommand(message.content, this.host.commands);
         if (result instanceof Promise) {
@@ -223,6 +225,7 @@ export class PhoneView {
             thread,
             entries: projectTranscript(transcript ?? [], session.status, openIds),
             questions: projectQuestionSections(transcript ?? [], openIds),
+            attachments: projectAttachments(transcript ?? [], openIds),
           },
         });
       })
