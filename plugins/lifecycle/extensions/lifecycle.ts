@@ -277,6 +277,40 @@ function lifecycle(
   let replyRun: number | undefined;
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
   const reserved = new Map<string, WorkerRole>();
+  /** Tool call ids of create_child_thread calls that start a helper. */
+  const helperCalls = new Set<string>();
+
+  /** Asks pi-gui to archive a direct child once it is idle and has reported. Does not wait. */
+  function archiveWhenReported(ctx: ExtensionContext, childThreadId: string): void {
+    pi.events.emit("pi-gui:archive-child", {
+      sessionId: ctx.sessionManager.getSessionId(),
+      childThreadId,
+      when: "reported",
+    });
+  }
+
+  /** Asks pi-gui to archive an idle direct child now and waits for the answer. */
+  function archiveChildNow(
+    ctx: ExtensionContext,
+    childThreadId: string,
+  ): Promise<{ archived: boolean; reason?: string }> {
+    const sessionId = ctx.sessionManager.getSessionId();
+    return new Promise((resolveResult) => {
+      const timer = setTimeout(
+        () => resolveResult({ archived: false, reason: "pi-gui did not answer" }),
+        10_000,
+      );
+      pi.events.emit("pi-gui:archive-child", {
+        sessionId,
+        childThreadId,
+        when: "now",
+        reply: (result: { archived: boolean; reason?: string }) => {
+          clearTimeout(timer);
+          resolveResult(result);
+        },
+      });
+    });
+  }
   /** The setup is offered only before a thread's first run. */
   let firstRunDone = false;
   /** The last setup failure the user has not recovered from or opted out of. */
@@ -1084,9 +1118,28 @@ function lifecycle(
         [...reserved.values()],
         prompt,
         roleTable,
+        stateOf(place).stage,
       );
       if (decision.kind === "block") return { block: true, reason: decision.reason };
+      if (decision.kind === "helper") helperCalls.add(event.toolCallId);
       if (decision.kind === "allow") reserved.set(event.toolCallId, decision.role);
+      if (decision.kind === "replace") {
+        reserved.set(event.toolCallId, decision.role);
+        const result = await archiveChildNow(ctx, decision.old.threadId);
+        if (!result.archived) {
+          reserved.delete(event.toolCallId);
+          return {
+            block: true,
+            reason: `The implementer (session id ${decision.old.sessionId}) is still working or could not be archived: ${result.reason ?? "unknown reason"}. Wait for its report, then start the fix round implementer again. If it is stuck, stop it with stop_child_thread first.`,
+          };
+        }
+        const root = place.checkout.root;
+        const workers = readWorkers(root);
+        if (workers.implementer?.sessionId === decision.old.sessionId) {
+          delete workers.implementer;
+          writeWorkers(root, workers);
+        }
+      }
       return;
     }
     if (event.toolName === "bash") {
@@ -1139,7 +1192,10 @@ function lifecycle(
     if (event.toolName === "create_child_thread") {
       const role = reserved.get(event.toolCallId);
       reserved.delete(event.toolCallId);
+      const helper = helperCalls.delete(event.toolCallId);
       const child = createdChild(event.details);
+      if (helper && child && !event.isError && place?.active)
+        archiveWhenReported(ctx, child.threadId);
       if (!role || !child || event.isError || !place?.active) return;
       const root = place.checkout.root;
       writeWorkers(root, {
@@ -1165,6 +1221,7 @@ function lifecycle(
   // A call blocked by another extension or aborted skips tool_result; its reservation must not stay.
   pi.on("tool_execution_end", (event) => {
     reserved.delete(event.toolCallId);
+    helperCalls.delete(event.toolCallId);
   });
 
   type ProgressUpdate = (update: {
@@ -2260,6 +2317,22 @@ function lifecycle(
             )
           : "No backlog task is linked, so no backlog task was changed.",
       );
+    }
+    if (
+      assignment.kind === "role" &&
+      assignment.role === "lead" &&
+      current.stage !== "monitor" &&
+      target === "monitor"
+    ) {
+      const workers = readWorkers(root);
+      for (const role of ["designer", "reviewer"] as const) {
+        const worker = workers[role];
+        if (!worker) continue;
+        archiveWhenReported(ctx, worker.threadId);
+        delete workers[role];
+      }
+      writeWorkers(root, workers);
+      report.push("pi-gui archives the designer and the reviewer once they are idle.");
     }
     if (signalsTaskDone(assignment, current.stage, target)) {
       // pi-gui stops the threads this lead started and completes their scheduled tasks.

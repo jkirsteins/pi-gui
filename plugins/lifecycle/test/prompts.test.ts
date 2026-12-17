@@ -358,18 +358,33 @@ test("the lead's Done step reports how the task ended", () => {
     assert.ok(done.includes(word), `Done step lacks ${word}`);
 });
 
-test("the lead starts each worker role once and sends later work to the same thread", () => {
+test("the lead starts each worker once per phase and starts a new helper for follow-up work", () => {
   const lead = read("lead.md");
   const build = section(lead, "Build");
   assert.match(build, /Start the implementer once/);
   assert.match(
     build,
-    /every later piece of work for it[^\n]*same thread with `send_message_to_thread`/i,
+    /every later piece of work for it in build and pr[^\n]*same thread with `send_message_to_thread`/i,
   );
   assert.match(build, /listed under Task state/);
   assert.match(build, /second thread for a role is refused/);
   assert.match(build, /`Unknown thread`[^\n]*archived[^\n]*start a new one/);
   assert.doesNotMatch(lead, /one implementer at a time/i);
+  const review = section(lead, "Review");
+  assert.match(review, /Each fix round goes to a new implementer[^\n]*`create_child_thread`/);
+  assert.match(review, /plugin first archives the previous implementer/);
+  assert.match(review, /`Review fix round <N>`[^\n]*accepted[^\n]*pull request number/);
+  assert.match(
+    review,
+    /archive commit, `gh pr ready`[^\n]*current implementer, the one listed under Task state/,
+  );
+  assert.match(section(lead, "Merge"), /pi-gui archives the designer and the reviewer/);
+  const rule = read("always.md")
+    .split("\n")
+    .find((line) => line.startsWith("10. "));
+  assert.ok(rule);
+  assert.match(rule, /pi-gui archives a helper once its report has reached you/);
+  assert.match(rule, /start a new helper/);
 });
 
 test("the babysitter sends behaviour fixes to the lead and starts no implementer", () => {
@@ -569,7 +584,8 @@ test("the lead sends blocking findings through the designer and points the imple
   const lead = read("lead.md");
   hasLines(section(lead, "Review"), [
     "- Blocking findings go to the designer first, never straight to the implementer. Send every BLOCKING line word for word, with the fix round number, to the existing designer thread with `send_message_to_thread`. The designer checks each finding and writes a fix plan in a `## Review fix round <N>` section. If the designer was archived, start a new one. Its brief names the change folder (or the plan file), the review log, the BLOCKING lines and the fix round number.",
-    "- Send the implementer the findings the designer accepted, and point it at the `Review fix round <N>` section. Add no design choices of your own. If the designer accepted no finding, skip the implementer.",
+    "- Each fix round goes to a new implementer, so it starts with clean context. Start it with `create_child_thread` and an implementer brief. The plugin first archives the previous implementer, so only one implementer is ever visible. If the previous implementer is still working, the call is refused: wait for its report. Do not send a fix round to the previous implementer.",
+    "- The fix round brief names the change folder (or, in a Plan task, the plan file), the `Review fix round <N>` section to follow, the findings the designer accepted word for word, the pull request number and branch (the pull request exists and stays a draft), and the full output of any failed gate. Add no design choices of your own. If the designer accepted no finding, skip the implementer.",
     "- At most 2 fix rounds, and each round goes through the designer. After that, stop and give the user the remaining list. Never lower the bar to finish.",
   ]);
   assert.ok(!lead.includes("Blocking findings go to the implementer"));
