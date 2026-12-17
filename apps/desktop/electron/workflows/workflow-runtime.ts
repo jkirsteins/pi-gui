@@ -224,9 +224,12 @@ export function createProposeEpicPlanTool(deps: WorkflowToolDeps): ToolDefinitio
         return reply(
           "This thread already runs a workflow. Nothing was stored. Use update_epic_plan to change it.",
         );
-      return reply(
-        `The user approved the plan. This thread is now the workflow thread of ${parent.id}; pi-gui starts the leads and shows the board. Tell the user and end your turn.`,
-      );
+      return {
+        ...reply(
+          `The user approved the plan. This thread is now the workflow thread of ${parent.id}; pi-gui starts the leads and shows the board. Tell the user and end your turn.`,
+        ),
+        details: { workflowApproved: true },
+      };
     },
   };
 }

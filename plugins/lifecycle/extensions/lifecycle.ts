@@ -1194,6 +1194,16 @@ function lifecycle(
   });
 
   pi.on("tool_result", async (event, ctx) => {
+    if (event.toolName === "propose_epic_plan") {
+      const approved =
+        (event.details as { workflowApproved?: unknown } | undefined)?.workflowApproved === true;
+      if (!approved || event.isError) return;
+      place ??= await locate(ctx);
+      if (!place?.active || assignment.kind !== "role" || assignment.role !== "lead") return;
+      if ((EFFORTS as readonly unknown[]).includes(pi.getFlag(EFFORT_PICKED_FLAG))) return;
+      pi.setThinkingLevel("high" as never);
+      return;
+    }
     if (event.toolName === "create_child_thread") {
       const role = reserved.get(event.toolCallId);
       reserved.delete(event.toolCallId);
