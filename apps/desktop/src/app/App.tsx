@@ -60,11 +60,8 @@ import { NewThreadNoProjects, NewThreadView } from "../features/threads/new-thre
 import {
   buildThreadSidebarModel,
   sessionThreadKey,
-  threadIndicator,
-  type ThreadIndicator,
   type ThreadListEntry,
 } from "../../contracts/thread-groups";
-import { taskThreadsOf } from "../../contracts/task-threads";
 import { Sidebar, useExpandedThreads } from "../features/threads/sidebar";
 import { ScriptRunSurface } from "../features/project-runs/run-view";
 import { ThreadSwitcher } from "../features/threads/thread-switcher";
@@ -100,6 +97,7 @@ import { useThreadSearch } from "../features/conversation/hooks/use-thread-searc
 import { useWorkspaceMenu } from "../features/threads/hooks/use-workspace-menu";
 import { useThreadActions } from "../features/threads/hooks/use-thread-actions";
 import { useThreadSidebarModel } from "../features/threads/use-thread-sidebar-model";
+import { useTaskThreads } from "./use-task-threads";
 import { ChatHeaderActionError, ChatHeaderActions } from "../features/threads/chat-header-actions";
 import { useNewThreadController } from "../features/threads/hooks/use-new-thread-controller";
 import {
@@ -398,45 +396,11 @@ export default function App() {
   const threadSidebarModelRef = useRef(threadSidebarModel);
   threadSidebarModelRef.current = threadSidebarModel;
 
-  const taskThreads = useMemo(
-    () =>
-      snapshot && selectedWorkspace && selectedSession
-        ? taskThreadsOf(snapshot, {
-            workspaceId: selectedWorkspace.id,
-            sessionId: selectedSession.id,
-          })
-        : undefined,
-    [snapshot, selectedWorkspace, selectedSession],
-  );
-  // A selected worker or helper has no sidebar row, so its lead's row stands for it.
-  const sidebarSelected = useMemo(() => {
-    const lead = taskThreads?.[0];
-    if (!snapshot || !lead || lead.sessionId === selectedSession?.id) return undefined;
-    const workspace = snapshot.workspaces.find((entry) => entry.id === lead.workspaceId);
-    const session = workspace?.sessions.find((entry) => entry.id === lead.sessionId);
-    return workspace && session ? { workspace, session } : undefined;
-  }, [snapshot, taskThreads, selectedSession?.id]);
-  const taskIndicators = useMemo(() => {
-    const indicators = new Map<string, ThreadIndicator>();
-    if (!taskThreads || !threadSidebarModel) return indicators;
-    const entries = new Map(
-      [...threadSidebarModel.recencyOrder, ...threadSidebarModel.archivedThreads].map(
-        (entry) => [sessionThreadKey(entry), entry] as const,
-      ),
-    );
-    for (const thread of taskThreads) {
-      const key = `${thread.workspaceId}:${thread.sessionId}`;
-      const entry = entries.get(key);
-      indicators.set(key, entry ? threadIndicator({ ...entry, children: undefined }) : "none");
-    }
-    return indicators;
-  }, [taskThreads, threadSidebarModel]);
   const threadOnScreenKey = snapshot?.activeView === "threads" ? selectedSessionKey : "";
   const threadOnScreenKeyRef = useRef(threadOnScreenKey);
   threadOnScreenKeyRef.current = threadOnScreenKey;
-  const selectThreadRef = useRef<(target: { workspaceId: string; sessionId: string }) => void>(
-    () => {},
-  );
+  const task = useTaskThreads(snapshot, selectedWorkspace, selectedSession, threadSidebarModel);
+  const { selectThreadRef } = task;
   const openable = useOpenableThreads(snapshot, selectThreadRef);
   useEffect(() => {
     // Opening a thread is use; sending always happens in the thread on screen.
@@ -1012,8 +976,7 @@ export default function App() {
           activeView={snapshot.activeView}
           selectedRunId={snapshot.selectedRunId}
           scriptRuns={snapshot.scriptRuns}
-          selectedWorkspace={sidebarSelected?.workspace ?? selectedWorkspace}
-          selectedSession={sidebarSelected?.session ?? selectedSession}
+          {...task.sidebar}
           visibleWorkspaces={visibleWorkspaces}
           threadSidebarModel={threadSidebarModel ?? buildThreadSidebarModel(snapshot)}
           threadShortcutOrderRef={threadShortcutOrderRef}
@@ -1328,9 +1291,7 @@ export default function App() {
                 onDismissExtensionDock={shownExtensionDock.dismiss}
                 extensionNotices={selectedExtensionUi?.notices}
                 annotations={transcriptAnnotations}
-                taskThreads={taskThreads}
-                taskIndicators={taskIndicators}
-                onSelectThread={handleSelectSession}
+                {...task.composer}
               />
               <ModalPrompt {...extensionDialogs} />
               {treeModalState.open ? (

@@ -1274,7 +1274,11 @@ export class DesktopAppStore {
   ): Pick<DesktopAppState, "orchestrationChildren" | "childThreadLinks"> {
     return {
       orchestrationChildren: children,
-      childThreadLinks: childThreadLinksOf(children, this.state.childThreadLinks, workerRoleOfBrief),
+      childThreadLinks: childThreadLinksOf(
+        children,
+        this.state.childThreadLinks,
+        workerRoleOfBrief,
+      ),
     };
   }
 

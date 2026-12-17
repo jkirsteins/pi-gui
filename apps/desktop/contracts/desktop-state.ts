@@ -329,15 +329,15 @@ export function childThreadLinksOf(
   return children.map((child) => {
     const role = roleOf(child.goal);
     return {
-    id: child.id,
-    parentWorkspaceId: child.parentWorkspaceId,
-    parentSessionId: child.parentSessionId,
-    childWorkspaceId: child.childWorkspaceId,
-    childSessionId: child.childSessionId,
-    title: child.title,
-    status: child.status,
-    ...(role ? { role } : {}),
-  };
+      id: child.id,
+      parentWorkspaceId: child.parentWorkspaceId,
+      parentSessionId: child.parentSessionId,
+      childWorkspaceId: child.childWorkspaceId,
+      childSessionId: child.childSessionId,
+      title: child.title,
+      status: child.status,
+      ...(role ? { role } : {}),
+    };
   });
 }
 

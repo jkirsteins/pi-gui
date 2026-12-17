@@ -223,7 +223,10 @@ export function buildThreadSidebarModel(
       const quickAnswer = cards.every((card) => card.owner.sessionId === entry.session.id)
         ? quickAnswerDialog(cards.map((card) => card.dialog))
         : undefined;
-      const lead = taskLeadOf(state, { workspaceId: entry.workspaceId, sessionId: entry.session.id });
+      const lead = taskLeadOf(state, {
+        workspaceId: entry.workspaceId,
+        sessionId: entry.session.id,
+      });
       const taskMember = lead !== undefined && `${lead.workspaceId}:${lead.sessionId}` !== key;
       return {
         ...entry,
@@ -250,7 +253,13 @@ export function buildThreadSidebarModel(
     )
     .sort((left, right) => comparePinnedThreads(left, right, state.pinnedSessionOrder));
   const historyThreads = entries
-    .filter((entry) => !entry.session.archivedAt && !entry.session.pinnedAt && !entry.parentKey && !entry.taskMember)
+    .filter(
+      (entry) =>
+        !entry.session.archivedAt &&
+        !entry.session.pinnedAt &&
+        !entry.parentKey &&
+        !entry.taskMember,
+    )
     .sort((left, right) => compareByRecency(left.session, right.session));
   const archivedThreads = entries
     .filter((entry) => !entry.taskMember && Boolean(entry.session.archivedAt))
