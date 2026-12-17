@@ -1,10 +1,10 @@
 ---
 id: TASK-409
 title: Task lead can switch any worker thread to another model, with a reason
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T09:25:36Z'
-updated_date: '2026-12-16T09:33:34Z'
+updated_date: '2026-12-17T04:37:10Z'
 labels:
   - lifecycle
 dependencies: []
@@ -43,3 +43,9 @@ Related tasks: TASK-228 (role tabs and one human entry point per piece of work),
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: lead-switches-worker-models (Spec task). Decisions: any worker, any model, any time, with a reason; the user confirms each switch on a card in the lead thread before it happens.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #175: https://github.com/jkirsteins/pi-gui/pull/175
+<!-- SECTION:FINAL_SUMMARY:END -->
