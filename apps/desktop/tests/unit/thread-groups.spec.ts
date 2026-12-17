@@ -917,3 +917,67 @@ test("a changed quick answer is not served from the cached row", () => {
   expect(next.recencyOrder[0]?.awaitingAnswer).toBe(true);
   expect(next.recencyOrder[0]?.quickAnswer?.requestId).toBe("replacement");
 });
+
+test("a task lead rolls up its hidden workers", () => {
+  const cases: ReadonlyArray<{
+    implementer: Partial<SessionRecord>;
+    helper: Partial<SessionRecord>;
+    asks?: boolean;
+    expected: string;
+  }> = [
+    { implementer: { status: "running" }, helper: {}, expected: "running" },
+    { implementer: {}, helper: {}, asks: true, expected: "waiting" },
+    { implementer: {}, helper: { turnWait: "slot" }, expected: "slot" },
+    {
+      implementer: { status: "running", archivedAt: isoDaysAgo(0) },
+      helper: {},
+      expected: "none",
+    },
+    { implementer: {}, helper: {}, expected: "none" },
+  ];
+  for (const { implementer, helper, asks, expected } of cases) {
+    const model = buildThreadSidebarModel(
+      state(
+        [
+          workspace(
+            "ws",
+            "Task",
+            [
+              session("lead", "Lead", { updatedAt: isoDaysAgo(0) }),
+              session("impl", "Implementer", { updatedAt: isoDaysAgo(0), ...implementer }),
+              session("help", "Helper", { updatedAt: isoDaysAgo(0), ...helper }),
+            ],
+            { kind: "worktree", usesOpenSpec: true },
+          ),
+        ],
+        {
+          childThreadLinks: [
+            { ...link("a", "lead", "impl"), role: "implementer" },
+            link("b", "lead", "help"),
+          ],
+          sessionExtensionUiBySession: asks
+            ? {
+                "ws:help": {
+                  statuses: [],
+                  widgets: [],
+                  notices: [],
+                  pendingDialogs: [
+                    { kind: "select", requestId: "q", title: "Which?", options: ["A"] },
+                  ],
+                },
+              }
+            : {},
+        },
+      ),
+      nowMs,
+    );
+    const lead = model.workspaceGroups[0]!.threads.find((entry) => entry.session.id === "lead")!;
+    expect(threadIndicator(lead)).toBe(expected);
+    const rows = flattenThreadTrees(
+      model.workspaceGroups[0]!.threads,
+      new Set([sessionThreadKey(lead)]),
+    );
+    expect(rows.map((entry) => entry.session.id)).toEqual(["lead"]);
+    expect(model.workspaceGroups[0]!.threads.map((entry) => entry.session.id)).toEqual(["lead"]);
+  }
+});

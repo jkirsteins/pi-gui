@@ -1,0 +1,153 @@
+## Context
+
+Backlog task TASK-228 wants one human entry point per piece of work. The user split it on 2026-12-17. This change is the first slice: the pill row, read-only workers and helpers with "Chat with Lead", and no worker rows in the sidebar. TASK-228.1 (workflow subtask leads, "Chat with Workflow") and TASK-228.2 (main-process blocking on every IPC path) come later.
+
+Today:
+
+- A thread's children come from `childThreadLinks` (`apps/desktop/contracts/desktop-state.ts`). Main derives them from `orchestrationChildren` with `childThreadLinksOf`. Each child record keeps its `create_child_thread` prompt in `goal`.
+- `buildThreadSidebarModel` (`apps/desktop/contracts/thread-groups.ts`) nests every child under its parent with `nestThreads`. It lifts pinned and archived children to top-level rows. `threadIndicator` rolls up nested states through `entry.children`.
+- The task summary already calls a thread a task thread when its workspace has `kind === "worktree"` and `usesOpenSpec` (`apps/desktop/src/features/task-summary/task-summary-model.ts`).
+- The lifecycle plugin names a worker's role in the first line of its brief (`Role: <role> | Effort: <effort> | Task: <task>`, `parseBrief` in `plugins/lifecycle/src/roles.ts`). A child with no header is a helper (TASK-365).
+
+## Goals / Non-Goals
+
+**Goals:** the confirmed understanding of 2026-12-17 and TASK-228 acceptance criteria #1, #2, #3, #6, #8 for plain tasks, and #7 for plain threads and task leads.
+
+**Non-Goals:**
+
+- Workflow subtask leads and "Chat with Workflow" (TASK-228.1).
+- Refusing user messages in main on every IPC path (TASK-228.2). In this slice only the UI is read-only.
+- Sending the new task-thread data over the remote API. The phone task (TASK-360.39) does that.
+- A stage in the pill row, role icons, keyboard arrow navigation between pills, a Stop button for workers, and a way to reach archived workers.
+
+## Decisions
+
+### 1. What a task thread is
+
+A thread is a task thread when its workspace has `kind === "worktree"` and `usesOpenSpec === true`. This is the rule the task summary already uses. It matches the lifecycle plugin, which runs only in a linked worktree that has `openspec/config.yaml` (`findCheckout` and `hasOpenSpec` in the plugin).
+
+The lead of a task thread is its top ancestor through `childThreadLinks`. A thread with no parent link is its own lead. `create_child_thread` creates the child in the parent's workspace (`createChildThreadRecord` in `apps/desktop/electron/orchestration/app-store-orchestration.ts`), so a lead's workers and helpers share its worktree workspace.
+
+Workflow links (`workflowLinks` in `buildThreadSidebarModel`) are not child links. So a workflow subtask lead is its own lead and gets its own pill row (not checked; see the Review bar). It stays nested under its workflow thread in the sidebar, which an existing `epic-workflow` scenario checks.
+
+### 2. The shared contract: `apps/desktop/contracts/task-threads.ts`
+
+The desktop renderer and, later, the phone use this file. It is pure and imports only types.
+
+```ts
+export const WORKER_ROLES = ["designer", "implementer", "reviewer", "babysitter"] as const;
+export type WorkerRole = (typeof WORKER_ROLES)[number];
+export type TaskThreadRole = "lead" | WorkerRole | "helper";
+
+/** Mirrors roleLabel in plugins/lifecycle/src/roles.ts; the renderer cannot import that file. */
+export const WORKER_ROLE_LABELS: Readonly<Record<WorkerRole, string>> = {
+  designer: "Designer",
+  implementer: "Implementer",
+  reviewer: "Reviewer",
+  babysitter: "PR Babysitter",
+};
+
+export interface TaskThread {
+  readonly workspaceId: string;
+  readonly sessionId: string;
+  readonly role: TaskThreadRole;
+  /** "Lead", the worker's role label, or the helper's thread title. */
+  readonly label: string;
+}
+
+type TaskThreadsInput = Pick<DesktopAppState, "workspaces" | "childThreadLinks">;
+
+export function isTaskWorkspace(workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec">): boolean;
+/** The task's lead, or undefined when the thread is not a task thread. */
+export function taskLeadOf(input: TaskThreadsInput, ref: SessionRef): SessionRef | undefined;
+/** The pill list: the lead, then unarchived workers in WORKER_ROLES order, then unarchived helpers oldest first. Undefined outside a task. */
+export function taskThreadsOf(input: TaskThreadsInput, ref: SessionRef): readonly TaskThread[] | undefined;
+```
+
+Rules:
+
+- `taskLeadOf` returns undefined when the thread's workspace is not a task workspace. Otherwise it walks up `childThreadLinks` by child key and stops at a thread with no parent link. A cycle stops the walk at the last thread before the repeat.
+- `taskThreadsOf` collects every thread under the lead at any depth (a helper of the designer is a grandchild). A thread's role is its link's `role` when set, else "helper". It leaves out archived threads, except the thread `ref` names, so the selected thread always has a pill and exactly one pill is selected. The lead is always first, archived or not. Workers with the same role keep `childThreadLinks` order. Helpers keep `childThreadLinks` order. That order is creation order, because main appends each new child to `orchestrationChildren`.
+- A thread whose session is missing from `workspaces` gets no entry.
+
+### 3. `ChildThreadLink.role` comes from main
+
+- `ChildThreadLink` gets `readonly role?: WorkerRole`. It is set only for a child whose brief names a worker role.
+- `childThreadLinksOf(children, previous, roleOf)` gets a third argument `roleOf: (goal: string) => WorkerRole | undefined`. It sets `role` from `roleOf(child.goal)`, and its "nothing changed" check also compares `role`.
+- New `apps/desktop/electron/orchestration/worker-role.ts` exports `workerRoleOfBrief(goal: string): WorkerRole | undefined`. It calls `parseBrief` from `plugins/lifecycle/src/roles.ts`. It returns the role when the result is a brief whose role is not "lead", and undefined for no brief, a bad brief or a "lead" brief. `app-store.ts` (`orchestrationChildrenState`) passes it to `childThreadLinksOf`.
+- Why not import `parseBrief` in the contract: the renderer's `tsconfig.json` has `allowImportingTsExtensions: false`, and `roles.ts` imports `./stages.ts` (spike 1). Main's `tsconfig.electron.json` allows it, and `app-store-workflows.ts` already imports plugin files.
+- Nothing new is saved. Children saved before this change also keep `goal`, so the same function gives them a role (not checked; see the Review bar).
+
+### 4. Sidebar model (`apps/desktop/contracts/thread-groups.ts`)
+
+- `ThreadListEntry` gets `readonly taskMember?: true`. It is set on every entry for which `taskLeadOf` returns another thread.
+- `nestThreads`: a task member is nested under its parent even when it is pinned. An archived task member is not nested and is left out of every sidebar list. Other children keep today's rules.
+- `pinnedThreads` and `archivedThreads` leave out task members. `historyThreads` already leaves out nested entries.
+- `recencyOrder` keeps unarchived task members. The thread switcher (Cmd-K) and the phone projection (`apps/desktop/electron/remote/phone-projection.ts`) read it, so the intent is that neither changes. Members stay entries in the model, so `desktop-remote-api`'s rule "needs_you equals threadIndicator(row), nested or not" is meant to keep holding (spike 4). This change does not check either; see the Review bar.
+- Roll-up does not change: `threadIndicator` still walks `entry.children`. Task members stay in the lead's `children`, so the lead rolls them up. Archived members are not nested, so they do not roll up.
+- `flattenThreadTrees(roots, expanded)`: when `expanded` is given, it skips children with `taskMember`. With no `expanded` it still lists every row.
+- The sidebar (`apps/desktop/src/features/threads/sidebar.tsx`) draws a row's expand control and nested rows only for children without `taskMember`. So a lead with only workers and helpers has no expand control.
+- The sidebar marks the lead's row active while a task member is selected: the active key is `taskLeadOf(selected)` when that is set, else the selected thread (`rowActive` near `sidebar.tsx:1981`).
+
+### 5. The pill row
+
+- New component `apps/desktop/src/features/conversation/task-pills.tsx`. It renders `<div role="tablist" aria-label="Task threads" className="task-pills">` and one `<button role="tab">` per `TaskThread`, with `aria-selected`, `data-session-id` and `data-indicator`. The button text is the `label`. A helper label is cut by CSS with an ellipsis at a fixed max width, and the full title goes in `title`.
+- The indicator is `threadIndicator({ ...entry, children: undefined })` for the thread's sidebar-model entry (from `recencyOrder`, or `archivedThreads` for an archived lead). With no entry it is "none". When the indicator is "running", the pill draws `<span className="task-pill__status task-pill__status--running" aria-hidden="true">`, a small spinner in the style of the sidebar spinner. Other non-"none" marks draw a small dot with `task-pill__status--<indicator>`.
+- Clicking a pill calls the same select action as a sidebar row click (`handleSelectSession` in `App.tsx`). No new selection state exists: the selected pill is always the selected thread.
+- `ComposerPanel` gets `taskThreads?: readonly TaskThread[]` and `onSelectThread`. It draws the pill row first inside `.conversation--composer`, right above `.composer__surface` or the read-only box. `App.tsx` passes `taskThreadsOf(snapshot, selected)`. Outside a task the prop is undefined and nothing is drawn.
+- Styles go in `apps/desktop/src/styles/main.css`: rounded pills, the selected pill outlined, a 6px gap to the box below.
+
+### 6. The read-only box
+
+- When the selected thread's `TaskThread.role` is not "lead", `ComposerPanel` draws `<div className="composer__read-only" data-testid="composer-read-only">` in place of `ComposerSurface`, the send, stop and attach buttons, and the MCP and action-error notices (the notices' absence is not checked).
+- It holds: `<p>Subagents are read-only. The Lead Agent coordinates with them as necessary.</p>`, the `ModelSelector` with `disabled` set, the `ContextMeter` with the thread's usage, and `<button type="button">Chat with Lead</button>`, which calls `onSelectThread` with the lead (`taskThreads[0]`).
+- The message box rules and keys of `use-session-composer.tsx` do not change. With no text field the composer ref stays null, and no send path starts from this box.
+
+### 7. Threads outside a task
+
+No pill row, no read-only box, and today's sidebar nesting. This covers projects without OpenSpec, Local threads in an OpenSpec project, and every child thread of such threads.
+
+## Spikes and assumptions
+
+1. **The renderer cannot import `plugins/lifecycle/src/roles.ts`.** In `/tmp/spike-tsext-GtGy`, a `tsc` project with `allowImportingTsExtensions: false` (as `apps/desktop/tsconfig.json`) imports a file that imports `"./stages.ts"`. `tsc` fails with `TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled.` So the role is computed in main (Decision 3) and the labels are mirrored (Decision 2).
+2. **Child threads live in the parent's workspace.** `createChildThreadRecord` calls `store.driver.createSession(workspace, ...)` with the parent's workspace (`app-store-orchestration.ts` around line 352). So task members share the lead's worktree.
+3. **New children are appended.** `app-store-orchestration.ts` around line 409 builds `[...orchestrationChildren, child]`, so `childThreadLinks` order is creation order.
+4. **What the phone projection reads.** Code reading: `projectThreads` in `phone-projection.ts` reads `model.recencyOrder` and `threadIndicator(entry)`. Decision 4 keeps members in `recencyOrder`, so its input does not change. No scenario checks the phone output.
+5. **Existing tests that touch a task worker's sidebar row.** A search of `apps/desktop/tests/core` for tests that write `openspec/config.yaml` and use `.session-row` or "Expand children of" finds only `task-summary.spec.ts` "a worker shows its lead's task facts". Its scenario changes in this change. `epic-workflow.spec.ts` expands the workflow thread's children, which are leads, not task members. The other OpenSpec tests (`archive-finished-task`, `task-done-stand-down`, `quiet-notifications`, `merge-card`, `sidebar-quick-answers`, `task-pull-requests`) read workers from state only, or use the lead's row. Sidebar unit and e2e tests that nest children use projects without OpenSpec, so they keep passing.
+6. **A worker's context meter has data.** `readSessionUsage` runs for every session at turn boundaries, and `app-store.ts` stores it for any session event (`updateSessionUsage`). The plan-limits e2e test shows the meter on a fresh thread. After a worker replies, its usage is in `sessionUsageBySession`.
+7. **The lifecycle plugin does not block test children.** The tests create children with `runOrchestrationRuntimeTool`, as `task-summary.spec.ts` does. That path skips the model's tool call, so the plugin's one-thread-per-role check and stage rules do not apply.
+
+## Risks / Trade-offs
+
+- An archived worker or helper is no longer reachable from the sidebar or a pill. The user accepted this ("An archived worker or helper thread has no pill"). Restoring the lead does not restore them, as today.
+- Cmd-K still lists unarchived workers. Picking one shows it with its pill selected and the read-only box. This is consistent, and it is not tested.
+- Only the UI is read-only. Queue edits, steer, slash commands and the remote API can still reach a worker until TASK-228.2.
+- A brief whose header the plugin rejects makes a blocked thread. It shows as a helper pill. This is rare and harmless.
+
+## Review bar
+
+The scenario checks prove:
+
+- Pill membership and order in the real app: a new task chat has only "Lead"; all four worker labels in role order, although they are created in another order; helpers of the lead and of a worker, by title and oldest first; an archived helper loses its pill; each pill's session id; one selected pill; no other text in the row, so no stage; the row's place right above the message box.
+- The running spinner on a worker's pill, its end, and the lead pill's "none" mark.
+- Switching with a pill: the selected thread, the transcript, the topbar title, the read-only box, the selected pill and the lead's row as the active sidebar row.
+- The read-only box for a worker and a helper: the exact notice, disabled model and effort chips, the context meter and "Chat with Lead"; no text field, no editable element, no send, stop or attach button, and no enabled button other than "Chat with Lead" and the context meter. "Chat with Lead" returns to the lead's editable message box, which also covers TASK-228 criterion #7 for a task lead.
+- Threads outside a task, in a project without OpenSpec and as a Local thread in an OpenSpec project: no pill row, no read-only box, an editable message box, a message that gets a reply, and a child nested in the sidebar.
+- The sidebar, in workspace and in time grouping: no row for a live, pinned or archived task member, an empty or absent Pinned section, and no expand control on the lead.
+- The lead's roll-up from hidden members in the sidebar model: run, question, turn-slot wait, and no roll-up from an archived member.
+- The task summary card of a worker selected by its pill.
+- Leads nested under a workflow thread keep their nesting: the existing `epic-workflow` scenario "leads start in their own worktrees and nest under the workflow" checks this, and it still runs.
+
+They leave out:
+
+- The look: pill shape, outline, colours, spacing, the spinner and dot styles, the helper title cut and its `title` tooltip, light and dark themes, and the read-only box layout.
+- Pill marks other than "running" and "none" ("waiting", "failed", "slot" and the rest) in the real app. They come from the same `threadIndicator` the sidebar uses.
+- The contract's edge cases (Decision 2): link cycles, a session missing from `workspaces`, a selected archived member keeping its pill, two unarchived workers with the same role, and an archived lead.
+- Role edge cases (Decision 3): a bad brief or a "lead" brief giving a helper pill, and children saved before this change.
+- A workflow subtask lead's own pill row.
+- Cmd-K and Cmd-number selection of task members, and the phone projection and remote `needs_you` with task members (Decision 4).
+- That the MCP and action-error notices are absent from the read-only box.
+- Re-render scope and performance of the pill row.
+- Any path other than the message box that sends a user message to a worker (TASK-228.2).
+
+These are accepted risks.

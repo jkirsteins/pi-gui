@@ -229,6 +229,7 @@ import {
 } from "../orchestration/child-parent-flag";
 import { workflowLeadOf } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
+import { workerRoleOfBrief } from "../orchestration/worker-role";
 import {
   createOrchestrationOwner,
   type OrchestrationOwner,
@@ -1273,7 +1274,7 @@ export class DesktopAppStore {
   ): Pick<DesktopAppState, "orchestrationChildren" | "childThreadLinks"> {
     return {
       orchestrationChildren: children,
-      childThreadLinks: childThreadLinksOf(children, this.state.childThreadLinks),
+      childThreadLinks: childThreadLinksOf(children, this.state.childThreadLinks, workerRoleOfBrief),
     };
   }
 
