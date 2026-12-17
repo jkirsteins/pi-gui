@@ -130,6 +130,7 @@ test("only a stored plan marks its tool result as approved", async () => {
     changeWorkflow: async () => ({ saved: false, reason: "not expected" }),
     answerQuestion: async () => ({ answered: false, reason: "not expected" }),
     approve: async (caller) => {
+      if (caller.sessionId === "lost-race") return false;
       saved.push(caller);
       return true;
     },
@@ -151,11 +152,13 @@ test("only a stored plan marks its tool result as approved", async () => {
     await run("a", valid),
     await run("a", valid),
     await run("b", { ...valid, edges: [{ task: "TASK-1.3", waits_on: "TASK-9" }] }),
+    await run("lost-race", valid),
   ];
   confirmed = false;
   details.push(await run("b", valid));
   expect(details[0]?.workflowApproved).toBe(true);
   expect(details.slice(1).map((entry) => entry.workflowApproved)).toEqual([
+    undefined,
     undefined,
     undefined,
     undefined,

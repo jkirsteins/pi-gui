@@ -19,3 +19,16 @@
 
 - [x] 3.1 In `plugins/lifecycle`, run `npm test`.
 - [x] 3.2 Run `openspec validate workflow-lead-high-effort --strict`. Commit and push.
+
+## Review fix round 1
+
+- [x] R1.1 (Rule 3: the check missed an approved plan whose store fails.) In `apps/desktop/tests/unit/workflow-plan.spec.ts`, test `only a stored plan marks its tool result as approved`:
+  - In the `approve` fake, add `if (caller.sessionId === "lost-race") return false;` as its first line, before `saved.push(caller)`.
+  - In the `details` array, add `await run("lost-race", valid),` after the TASK-9 run. `confirmed` is still `true` there.
+  - Make the `toEqual` list four `undefined` entries instead of three.
+  - Why it fails before the fix: the test never reached the `!stored` reply, so a `workflowApproved: true` on that reply passed. The designer checked this in a scratch copy: with that mutation the new test fails, and against the current `workflow-runtime.ts` it passes. No product code changes.
+- [x] R1.2 (Rule 3: the check missed a removed `place.active` guard.) In `plugins/lifecycle/test/lifecycle-lead-model.test.ts`, test `results without an approval and threads that are not the lead change no effort`: change `setup({ where: "primary" })` to `setup({ where: "primary", savedRole: "lead" })`. Keep the rest of the test.
+  - Why it fails before the fix: the primary-checkout thread had no role, so the role check alone stopped it. The designer checked this in a scratch copy: with the `!place?.active ||` guard removed, the changed test fails (efforts `["high"]`), and against the current `lifecycle.ts` it passes. No product code changes.
+- [x] R1.3 Commit the spec edits in `openspec/changes/workflow-lead-high-effort/specs/` with these test fixes. Run both scenarios' `Verified by` commands, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts`, and `npm test` in `plugins/lifecycle`. Push.
+
+NOTE, not in this round: the later-effort check does not assert the raise to high before the user's change. It meets no blocking rule: the raise is proven by its own scenario, "An approved epic plan raises the lead to high".

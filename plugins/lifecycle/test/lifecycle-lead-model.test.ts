@@ -271,7 +271,7 @@ test("results without an approval and threads that are not the lead change no ef
   await lead.toolResult({});
   assert.equal(lead.efforts.length, before);
 
-  const primary = setup({ where: "primary" });
+  const primary = setup({ where: "primary", savedRole: "lead" });
   await primary.toolResult({ workflowApproved: true });
   assert.deepEqual(primary.efforts, []);
 
