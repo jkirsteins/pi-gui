@@ -6,6 +6,7 @@ import type {
   ImageSource,
   Message,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import { readImagePage } from "../../electron/remote/phone-images";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { fakeClock, fakeHost, session, stateOf } from "./phone-fake-host";
@@ -40,6 +41,7 @@ test("image requests get pages of the open thread's images and image_missing for
     await mkdir(file("folder.png"));
     await writeFile(file("note.jpg"), note);
     await writeFile(file("other.png"), png(1000));
+    await writeFile(file("tool.png"), png(2000));
 
     const names = ["shot.png", "big.png", "fake.png", "folder.png", "gone.png"];
     const text = names.map((name) => `![x](${file(name)})`).join("\n");
@@ -57,6 +59,12 @@ test("image requests get pages of the open thread's images and image_missing for
         ],
       }),
       row("message", { role: "assistant", text }),
+      row("tool", {
+        callId: "c",
+        toolName: "read",
+        label: `Read ${file("tool.png")}`,
+        status: "success",
+      }),
       row("question", {
         id: "question:q1",
         requestId: "q1",
@@ -115,20 +123,38 @@ test("image requests get pages of the open thread's images and image_missing for
       { type: "file", content: { path: file("folder.png") } },
       { type: "file", content: { path: file("gone.png") } },
       { type: "file", content: { path: file("other.png") } },
+      { type: "file", content: { path: file("tool.png") } },
       { type: "file", content: { path: "//host/share/x.png" } },
     ];
     for (const image of missing) {
       expect(await ask(image, 0)).toEqual([
-        { type: "image_missing", content: { thread: "ws:t", image } },
+        { type: "image_missing", content: { thread: "ws:t", image, offset: 0 } },
       ]);
     }
     const shotImage: ImageSource = { type: "file", content: { path: file("shot.png") } };
     expect(await ask(shotImage, 100_000)).toEqual([
-      { type: "image_missing", content: { thread: "ws:t", image: shotImage } },
+      { type: "image_missing", content: { thread: "ws:t", image: shotImage, offset: 100_000 } },
     ]);
     expect(await ask(shotImage, 0, "ws:other")).toEqual([]);
     view.dispose();
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("page 0 is the bytes whose signature was checked", async () => {
+  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  let reads = 0;
+  const handle = {
+    stat: async () => ({ isFile: () => true, size: 3000 }),
+    read: async (buffer: Buffer, offset: number, length: number) => {
+      buffer.fill(0, offset, offset + length);
+      if (reads === 0) Buffer.from(signature).copy(buffer, offset);
+      else Buffer.from("not an image").copy(buffer, offset);
+      reads += 1;
+      return { bytesRead: length, buffer };
+    },
+  };
+  const page = await readImagePage(handle as never, 0, 3000);
+  expect(page?.bytes.subarray(0, 8)).toEqual(Buffer.from(signature));
 });

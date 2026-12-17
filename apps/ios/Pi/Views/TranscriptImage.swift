@@ -29,7 +29,8 @@ private struct LoadsImage: ViewModifier {
             case .loading, .failed: return
             default: break
             }
-            if core.image(key) == nil, !core.isBroken(key) {
+            let redraw = key.hasPrefix("mermaid:") && state == nil
+            if (core.image(key) == nil && !core.isBroken(key)) || redraw {
                 core.send(.loadImage(key: key))
             }
         }

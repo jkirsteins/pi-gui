@@ -574,10 +574,13 @@ public struct MessageImageMissingInner: Codable {
 	public let thread: String
 	/// The image that cannot be read.
 	public let image: ImageSource
+	/// The offset of the request this answers.
+	public let offset: UInt32
 
-	public init(thread: String, image: ImageSource) {
+	public init(thread: String, image: ImageSource, offset: UInt32) {
 		self.thread = thread
 		self.image = image
+		self.offset = offset
 	}
 }
 /// A message sent through an open session.

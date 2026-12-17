@@ -74,6 +74,27 @@ impl Model {
             .then_some(ImageSource::Attachment { entry, index })
     }
 
+    fn images_unsupported(&self) -> bool {
+        self.session_version()
+            .is_some_and(|version| version < IMAGES_SINCE_VERSION)
+    }
+
+    fn fail_all_images(&mut self) {
+        let keys: Vec<String> = self
+            .images
+            .current
+            .take()
+            .map(|current| current.key)
+            .into_iter()
+            .chain(self.images.queue.drain(..))
+            .collect();
+        for key in keys {
+            self.images
+                .states
+                .insert(key, ImageState::Failed(String::new()));
+        }
+    }
+
     pub(crate) fn load_image(&mut self, key: &str) -> Cmd {
         if key.starts_with("mermaid:") {
             return self.load_diagram(key);
@@ -102,6 +123,10 @@ impl Model {
 
     /// Starts the next queued image when none is in flight.
     pub(crate) fn pump_images(&mut self) -> Cmd {
+        if self.images_unsupported() {
+            self.fail_all_images();
+            return Command::done();
+        }
         if self.images.current.is_some() || self.stale() {
             return Command::done();
         }
@@ -194,13 +219,16 @@ impl Model {
         self.request_image(next)
     }
 
-    pub(crate) fn on_image_missing(&mut self, thread: &str, image: &ImageSource) -> Cmd {
+    pub(crate) fn on_image_missing(
+        &mut self,
+        thread: &str,
+        image: &ImageSource,
+        offset: u32,
+    ) -> Cmd {
         let is_current = self.mirror.open.as_deref() == Some(thread)
-            && self
-                .images
-                .current
-                .as_ref()
-                .is_some_and(|current| current.source == *image);
+            && self.images.current.as_ref().is_some_and(|current| {
+                current.source == *image && offset as usize == current.bytes.len()
+            });
         if !is_current {
             return Command::done();
         }
@@ -209,6 +237,10 @@ impl Model {
 
     /// After a snapshot the image in flight starts again; otherwise the next one starts.
     pub(crate) fn restart_image(&mut self) -> Cmd {
+        if self.images_unsupported() {
+            self.fail_all_images();
+            return Command::done();
+        }
         match self.images.current.as_mut() {
             Some(current) => {
                 current.total = None;

@@ -427,5 +427,7 @@ pub enum Message {
         thread: String,
         /// The image that cannot be read.
         image: ImageSource,
+        /// The offset of the request this answers.
+        offset: u32,
     },
 }

@@ -72,6 +72,10 @@ fn page_of(image: ImageSource, offset: u32, total: u32, bytes: &[u8]) -> Message
     })
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 #[test]
 fn images_load_in_order_page_by_page_and_fail_cleanly() {
     let mut desktop = FakeDesktop::new();
@@ -103,6 +107,16 @@ fn images_load_in_order_page_by_page_and_fail_cleanly() {
     open(&mut desktop, &mut shell, 2);
     assert_eq!(requests(&mut desktop, &shell), vec![(attachment(), 0)]);
     assert_eq!(state(&shell, "att:T:0:0"), Some(ImageStateView::Loading));
+    shell.deliver(
+        &mut desktop,
+        &Message::ImageMissing {
+            thread: "T".into(),
+            image: attachment(),
+            offset: 48_000,
+        },
+    );
+    assert_eq!(state(&shell, "att:T:0:0"), Some(ImageStateView::Loading));
+    assert!(requests(&mut desktop, &shell).is_empty());
 
     shell.deliver(
         &mut desktop,
@@ -127,6 +141,7 @@ fn images_load_in_order_page_by_page_and_fail_cleanly() {
         &Message::ImageMissing {
             thread: "T".into(),
             image: file("/tmp/s.png"),
+            offset: 0,
         },
     );
     assert_eq!(
@@ -182,4 +197,32 @@ fn images_load_in_order_page_by_page_and_fail_cleanly() {
         Some(ImageStateView::Failed { .. })
     ));
     assert!(requests(&mut old, &shell).is_empty());
+
+    // a desktop that came back with version 1: the image in flight and the queued one fail, nothing is sent
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.send(Event::OpenThread { thread: "T".into() });
+    desktop.read(&shell);
+    open(&mut desktop, &mut shell, 1);
+    for key in ["file:/tmp/s.png", "file:/tmp/m.png"] {
+        shell.send(Event::LoadImage { key: key.into() });
+    }
+    assert_eq!(
+        requests(&mut desktop, &shell),
+        vec![(file("/tmp/s.png"), 0)]
+    );
+    shell.closed(1006);
+    shell.advance(500);
+    let mut downgraded = desktop.restarted();
+    downgraded.versions = VersionRange { min: 1, max: 1 };
+    assert_eq!(shell.connect_and_handshake(&mut downgraded), Ok(false));
+    downgraded.read(&shell);
+    open(&mut downgraded, &mut shell, 1);
+    assert!(requests(&mut downgraded, &shell).is_empty());
+    for key in ["file:/tmp/s.png", "file:/tmp/m.png"] {
+        assert!(matches!(
+            state(&shell, key),
+            Some(ImageStateView::Failed { .. })
+        ));
+    }
 }

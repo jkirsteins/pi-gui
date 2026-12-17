@@ -314,6 +314,8 @@ export type Message =
 	thread: string;
 	/** The image that cannot be read. */
 	image: ImageSource;
+	/** The offset of the request this answers. */
+	offset: number;
 }};
 
 /** What the phone asks a thread to do. */

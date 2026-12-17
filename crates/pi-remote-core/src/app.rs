@@ -142,8 +142,12 @@ impl Model {
                 return self.section_requests(next.into_iter().collect());
             }
             Message::ImagePage(page) => return self.on_image_page(&page),
-            Message::ImageMissing { thread, image } => {
-                return self.on_image_missing(&thread, &image);
+            Message::ImageMissing {
+                thread,
+                image,
+                offset,
+            } => {
+                return self.on_image_missing(&thread, &image, offset);
             }
             Message::CommandResult { id, ok, error } => {
                 let Some(at) = self.commands.iter().position(|c| c.id == id) else {

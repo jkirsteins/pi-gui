@@ -182,8 +182,9 @@ fn image_messages_and_entry_fields_have_the_documented_json() {
     let missing = Message::ImageMissing {
         thread: "t".into(),
         image: file(),
+        offset: 0,
     };
-    let json = r#"{"type":"image_missing","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}}}}"#;
+    let json = r#"{"type":"image_missing","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}},"offset":0}}"#;
     assert_eq!(serde_json::to_string(&missing).unwrap(), json);
     round_trip::<Message>(json);
 }

@@ -333,6 +333,7 @@ impl DemoHost {
             return vec![Message::ImageMissing {
                 thread: thread.into(),
                 image,
+                offset,
             }];
         }
         if thread == SLOW_THREAD && offset == 0 {
@@ -349,6 +350,7 @@ impl DemoHost {
             return vec![Message::ImageMissing {
                 thread: thread.into(),
                 image,
+                offset,
             }];
         }
         let end = (start + IMAGE_PAGE).min(png.len());

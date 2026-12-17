@@ -40,6 +40,13 @@ extension DemoTests {
         let first = diagrams.element(boundBy: 0)
         scrollUp(app, to: first)
         waitForValue(first, "loaded", timeout: 30)
+        app.tapBack()
+        openThread(app, id: "demo-4")
+        let again = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "diagram-mermaid:")
+        ).element(boundBy: 0)
+        scrollUp(app, to: again)
+        waitForValue(again, "loaded", timeout: 10)
 
         let remote = textContaining(app, "https://example.com/badge.png")
         scrollUp(app, to: remote)
@@ -69,6 +76,10 @@ extension DemoTests {
         XCTAssertTrue(meta.waitForExistence(timeout: 5), "the folded tool rows show")
         XCTAssertTrue(meta.label.hasSuffix("failed"), "the failed tool row ends with failed: \(meta.label)")
 
+        checkSlowChart(app)
+    }
+
+    func checkSlowChart(_ app: XCUIApplication) {
         app.tapBack()
         openThread(app, id: "demo-3")
         let chart = app.element("image-file:/demo/slow-chart.png")
