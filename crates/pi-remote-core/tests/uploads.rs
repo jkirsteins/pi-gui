@@ -53,7 +53,12 @@ fn pattern(len: usize) -> Vec<u8> {
 }
 
 fn attach(shell: &mut Shell, kind: AttachKind, name: &str, bytes: Vec<u8>) {
+    attach_in(shell, "t", kind, name, bytes);
+}
+
+fn attach_in(shell: &mut Shell, thread: &str, kind: AttachKind, name: &str, bytes: Vec<u8>) {
     shell.send(Event::Attach {
+        thread: thread.into(),
         kind,
         name: name.into(),
         bytes,
@@ -125,6 +130,10 @@ fn attachments_are_added_shown_removed_and_refused() {
     shell.send(Event::OpenThread { thread: "u".into() });
     assert!(composer(&shell).attachments.is_empty());
     assert!(desktop.read(&shell).iter().all(|m| !is_upload(m)));
+    let images = shell.images.len();
+    attach(&mut shell, AttachKind::Image, "late.png", vec![1; 10]);
+    assert!(composer(&shell).attachments.is_empty());
+    assert_eq!(shell.images.len(), images);
 
     let (mut old, _desktop) = online(Some(VersionRange { min: 1, max: 2 }), ThreadStatus::Idle);
     assert!(!composer(&old).can_attach);
@@ -345,7 +354,7 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
     shell.send(Event::Send { text: "hi".into() });
     shell.advance(100);
     shell.send(Event::OpenThread { thread: "u".into() });
-    attach(&mut shell, AttachKind::File, "u.txt", vec![2; 5]);
+    attach_in(&mut shell, "u", AttachKind::File, "u.txt", vec![2; 5]);
     assert!(!composer(&shell).can_send);
     shell.send(Event::Send { text: "no".into() });
     let messages = drive(&mut shell, &mut desktop);

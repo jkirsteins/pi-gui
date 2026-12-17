@@ -52,6 +52,7 @@ func primaryAction(composer: ComposerView, hasInput: Bool) -> PrimaryAction {
 
 struct ComposerBar: View {
     @ObservedObject var core: CoreShell
+    let thread: String
     let composer: ComposerView
     let card: CardView?
     @State private var text = ""
@@ -119,7 +120,7 @@ struct ComposerBar: View {
                     .accessibilityIdentifier("composer-running")
             }
             Spacer(minLength: 0)
-            AttachMenu(core: core, enabled: composer.canAttach)
+            AttachMenu(core: core, thread: thread, enabled: composer.canAttach)
             let action = primaryAction(composer: composer, hasInput: hasInput)
             if case .steer(queue: true) = action {
                 Button("Queue") { submit(.queue(text: text)) }

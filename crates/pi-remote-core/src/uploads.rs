@@ -135,8 +135,14 @@ impl Model {
                 .is_some_and(|version| version >= UPLOADS_SINCE_VERSION)
     }
 
-    pub(crate) fn attach(&mut self, kind: AttachKind, name: String, bytes: Vec<u8>) -> Cmd {
-        if !self.can_attach() {
+    pub(crate) fn attach(
+        &mut self,
+        thread: &str,
+        kind: AttachKind,
+        name: String,
+        bytes: Vec<u8>,
+    ) -> Cmd {
+        if self.mirror.open.as_deref() != Some(thread) || !self.can_attach() {
             return Command::done();
         }
         if bytes.len() > MAX_UPLOAD_BYTES as usize {

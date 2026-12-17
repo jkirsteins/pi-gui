@@ -9,13 +9,14 @@ import { session, stateOf } from "./phone-fake-host";
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 function png(size: number, marked = false): Buffer {
-  const bytes = Buffer.alloc(size, 0x11);
+  const bytes = Buffer.alloc(size);
+  for (let index = 0; index < size; index += 1) bytes[index] = (index * 31 + 7) % 251;
   Buffer.from(PNG_SIGNATURE).copy(bytes);
   if (marked) bytes[20] = 0xee;
   return bytes;
 }
 
-async function rig() {
+async function rig(writeFile?: (file: string, bytes: Buffer) => Promise<void>) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "phone-uploads-"));
   const root = path.join(dir, "remote-uploads");
   const sent: Message[] = [];
@@ -29,6 +30,7 @@ async function rig() {
     measure: (bytes) =>
       bytes[20] === 0xee ? { width: 8193, height: 10 } : { width: 100, height: 100 },
     send: (message) => sent.push(message),
+    ...(writeFile ? { writeFile } : {}),
   });
   const results = () =>
     sent.flatMap((message) => (message.type === "upload_result" ? [message.content] : []));
@@ -75,6 +77,12 @@ test("uploads are put back together and checked like the composer, and an invali
   ]);
   expect(results()).toEqual([{ upload: "c1-0", ok: true }]);
   expect(sent.length).toBe(3);
+  const taken = await uploads.take("c1", idle, ["c1-0"]);
+  if (!("attachments" in taken)) throw new Error(taken.error);
+  const held = taken.attachments[0];
+  if (held?.kind !== "image") throw new Error("expected an image");
+  expect(held.mimeType).toBe("image/png");
+  expect(Buffer.from(held.data, "base64").equals(png(960000))).toBe(true);
 
   const heic = Buffer.concat([
     Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]),
@@ -152,7 +160,7 @@ test("uploads are put back together and checked like the composer, and an invali
 });
 
 test("phone files land in the thread's folder with safe, unique names only when the message is sent", async () => {
-  const { dir, root, uploads, send, files } = await rig();
+  const { dir, root, uploads, send, files, answered } = await rig();
   const idle = "ws:idle";
   const longName = `${"x".repeat(300)}.md`;
   const names = [
@@ -221,12 +229,44 @@ test("phone files land in the thread's folder with safe, unique names only when 
   expect(await files(".incoming")).toEqual([]);
 
   uploads.chunk({ upload: "c3-0", offset: 0, data: Buffer.from("three").toString("base64") });
-  for (let tries = 0; tries < 400 && (await files(".incoming")).length === 0; tries += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
+  await answered("c3-0");
   expect(await files(".incoming")).toHaveLength(1);
   await uploads.dispose();
   expect(await files(".incoming")).toEqual([]);
   expect(await fs.readdir(dir)).toEqual(["remote-uploads"]);
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test("dispose waits for a file that is still being written", async () => {
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const { dir, uploads, files } = await rig(async (file, bytes) => {
+    await fs.writeFile(file, bytes, { flag: "wx" });
+    await gate;
+  });
+  uploads.start({
+    upload: "c1-0",
+    command: "c1",
+    thread: "ws:idle",
+    kind: "file",
+    name: "a.txt",
+    size: 3,
+  });
+  uploads.chunk({ upload: "c1-0", offset: 0, data: Buffer.from("abc").toString("base64") });
+  for (let tries = 0; tries < 400 && (await files(".incoming")).length === 0; tries += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  expect(await files(".incoming")).toHaveLength(1);
+  let settled = false;
+  const done = uploads.dispose().then(() => {
+    settled = true;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(settled).toBe(false);
+  open();
+  await done;
+  expect(await files(".incoming")).toEqual([]);
   await fs.rm(dir, { recursive: true, force: true });
 });

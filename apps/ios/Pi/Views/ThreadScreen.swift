@@ -49,7 +49,7 @@ struct ThreadScreen: View {
             .background(Theme.Palette.main)
             .accessibilityIdentifier("transcript")
             .defaultScrollAnchor(.bottom)
-            ComposerBar(core: core, composer: thread.composer, card: thread.card)
+            ComposerBar(core: core, thread: thread.id, composer: thread.composer, card: thread.card)
         }
         .background(Theme.Palette.main)
         .navigationTitle(thread.title)

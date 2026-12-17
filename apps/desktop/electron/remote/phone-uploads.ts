@@ -42,6 +42,7 @@ export interface PhoneUploadsOptions {
   readonly snapshot: () => DesktopAppState;
   readonly measure: (bytes: Buffer) => ImageSize | undefined;
   readonly send: (message: Message) => void;
+  readonly writeFile?: (file: string, bytes: Buffer) => Promise<void>;
 }
 
 export type TakeResult =
@@ -93,6 +94,9 @@ export function threadFolderName(thread: string): string {
   return thread.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, (dots) => "_".repeat(dots.length));
 }
 
+const writeNew = (file: string, bytes: Buffer): Promise<void> =>
+  fs.writeFile(file, bytes, { flag: "wx" });
+
 const ignore = (): void => undefined;
 
 async function removeQuietly(file: string): Promise<void> {
@@ -102,6 +106,7 @@ async function removeQuietly(file: string): Promise<void> {
 export class PhoneUploads {
   private receiving: Receiving | undefined;
   private held: Held[] = [];
+  private readonly completions = new Set<Promise<void>>();
   private disposed = false;
 
   constructor(private readonly options: PhoneUploadsOptions) {}
@@ -158,7 +163,7 @@ export class PhoneUploads {
       completing: false,
     };
     this.receiving = receiving;
-    if (size === 0) this.complete(receiving).catch(ignore);
+    if (size === 0) this.track(receiving);
   }
 
   chunk(raw: unknown): void {
@@ -183,7 +188,7 @@ export class PhoneUploads {
     receiving.received += bytes.length;
     receiving.chunkCount += 1;
     if (receiving.received === receiving.size) {
-      this.complete(receiving).catch(ignore);
+      this.track(receiving);
     } else if (receiving.chunkCount % UPLOAD_ACK_EVERY === 0) {
       this.options.send({
         type: "upload_ack",
@@ -231,9 +236,19 @@ export class PhoneUploads {
   async dispose(): Promise<void> {
     this.disposed = true;
     this.receiving = undefined;
+    await Promise.all([...this.completions]);
     const held = this.held;
     this.held = [];
     await Promise.all(held.map((entry) => this.discard(entry)));
+  }
+
+  private track(receiving: Receiving): void {
+    const done: Promise<void> = this.complete(receiving)
+      .catch(ignore)
+      .finally(() => {
+        this.completions.delete(done);
+      });
+    this.completions.add(done);
   }
 
   private async claimName(
@@ -319,7 +334,7 @@ export class PhoneUploads {
     const waiting = path.join(this.options.root, ".incoming", randomUUID());
     try {
       await fs.mkdir(path.dirname(waiting), { recursive: true });
-      await fs.writeFile(waiting, bytes, { flag: "wx" });
+      await (this.options.writeFile ?? writeNew)(waiting, bytes);
     } catch {
       await removeQuietly(waiting);
       if (this.receiving === receiving && !this.disposed) {

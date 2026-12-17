@@ -250,6 +250,8 @@ pub enum Event {
     },
     /// The user added an attachment to the composer.
     Attach {
+        /// The thread the pick was made in.
+        thread: String,
         /// Whether it is an image or a file.
         kind: AttachKind,
         /// The name.

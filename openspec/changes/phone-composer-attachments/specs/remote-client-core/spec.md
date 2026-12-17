@@ -2,21 +2,23 @@
 
 ### Requirement: The composer holds the attachments the shell adds
 
-The core SHALL keep the open thread's composer attachments with their bytes, list them in the composer view without bytes, and hand each image to the shell once through the image effect. It SHALL allow attachments only on an open, current thread on protocol version 3 or higher, refuse one over 25 MB with an error, remove one on request, and clear them when a thread opens or closes.
+The core SHALL keep the open thread's composer attachments with their bytes, list them in the composer view without bytes, and hand each image to the shell once through the image effect. It SHALL allow attachments only on an open, current thread on protocol version 3 or higher, add one only when the thread it names is the open one, refuse one over 25 MB with an error, remove one on request, and clear them when a thread opens or closes.
 
 #### Scenario: Attachments are added, shown, removed and refused
 
 - **WHEN** a paired core on a version 3 session has the idle thread T open
 - **THEN** the composer view can attach and lists no attachment
-- **WHEN** the shell sends `Attach` for the image "a.png" with 1000 bytes and then for the file "notes.txt" with 10 bytes
+- **WHEN** the shell sends `Attach` for thread T with the image "a.png" with 1000 bytes and then with the file "notes.txt" with 10 bytes
 - **THEN** the composer view lists, in order, attachment 1, an image "a.png" of 1000 bytes with the key "draft:1", and attachment 2, a file "notes.txt" of 10 bytes with no key
 - **AND** the shell got exactly one image effect, with the key "draft:1" and exactly those 1000 bytes
-- **WHEN** the shell sends `Attach` for the file "big.bin" with 26214401 bytes
+- **WHEN** the shell sends `Attach` for thread T with the file "big.bin" with 26214401 bytes
 - **THEN** the list does not change, and the composer error is "big.bin is larger than 25 MB."
 - **WHEN** the shell sends `RemoveAttachment` for attachment 1
 - **THEN** the composer view lists only "notes.txt"
 - **WHEN** the shell opens thread U
 - **THEN** the composer view lists no attachment
+- **WHEN** the shell then sends `Attach` for thread T with the image "late.png" with 10 bytes
+- **THEN** U's composer view still lists no attachment, and the shell gets no further image effect
 - **AND** separately, a core on a version 2 session, a core in the demo, and a core whose view is stale each cannot attach, and `Attach` adds nothing to their lists
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads attachments_are_added_shown_removed_and_refused`
 

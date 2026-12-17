@@ -506,7 +506,12 @@ impl Model {
             Event::DismissCard => self.dismiss_card(),
             Event::LoadSection { question, section } => self.load_section(&question, section),
             Event::LoadImage { key } => self.load_image(&key),
-            Event::Attach { kind, name, bytes } => self.attach(kind, name, bytes),
+            Event::Attach {
+                thread,
+                kind,
+                name,
+                bytes,
+            } => self.attach(&thread, kind, name, bytes),
             Event::RemoveAttachment { id } => self.remove_attachment(id),
             Event::UploadTick(generation) => self.on_upload_tick(generation),
             Event::Appearance { dark } => self.set_appearance(dark),

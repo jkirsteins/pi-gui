@@ -453,22 +453,20 @@ test("a phone message with attachments takes the window's path", async () => {
   }
 
   const callCount = onPhone.driverCalls.length;
-  await upload("c4-0", "c4", "ws:idle", "file", "other.txt", Buffer.from("x"));
-  await upload("c5-0", "c5", "ws:idle", "file", "twice.txt", Buffer.from("x"));
-  const invalid = [
-    command("i1", "ws:idle", attach(["nope-0"], "")),
-    command("i2", "ws:idle", attach(["c4-0"], "")),
-    command("i3", "ws:idle", attach(["c5-0", "c5-0"], "")),
-    command("i4", "ws:idle", attach(["c1-0"], "")),
-    command("i5", "ws:idle", attach([], "")),
-  ];
-  for (const raw of invalid) {
+  const refused = async (raw: ReturnType<typeof command>) => {
     const answer = await handlePhoneCommand(raw, phone);
     expect(answer).toMatchObject({ type: "command_result", content: { id: raw.id, ok: false } });
     expect(
       (answer as Extract<Message, { type: "command_result" }>).content.error?.length ?? 0,
     ).toBeGreaterThan(0);
-  }
+  };
+  await upload("c4-0", "c4", "ws:idle", "file", "other.txt", Buffer.from("x"));
+  await refused(command("i1", "ws:idle", attach(["nope-0"], "")));
+  await refused(command("i2", "ws:idle", attach(["c4-0"], "")));
+  await upload("c5-0", "c5", "ws:idle", "file", "twice.txt", Buffer.from("x"));
+  await refused(command("i3", "ws:idle", attach(["c5-0", "c5-0"], "")));
+  await refused(command("i4", "ws:idle", attach(["c1-0"], "")));
+  await refused(command("i5", "ws:idle", attach([], "")));
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(onPhone.driverCalls).toHaveLength(callCount);
   await uploads.dispose();
