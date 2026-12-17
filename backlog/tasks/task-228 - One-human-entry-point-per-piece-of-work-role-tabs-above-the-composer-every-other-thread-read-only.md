@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-07T15:28:24Z'
-updated_date: '2026-12-17T16:05:42Z'
+updated_date: '2026-12-17T21:17:59Z'
 labels:
   - lifecycle
   - desktop
@@ -84,4 +84,6 @@ A row of four tabs (Lead, Worker, Reviewer, PR Monitor) with Worker selected, ab
 2026-12-17: Split by the user's choice. First slice (this task's OpenSpec change): pill row above the composer (one pill per main role plus one per helper, archived threads have no pill, a new chat shows only Lead), worker/helper threads leave the sidebar, read-only notice with Chat with Lead for task workers. Workflow-lead read-only and main-process blocking moved to subtasks.
 
 2026-12-17: TASK-360.39 (iOS phone thread list and worker pills, lead thread 01a284ba-0a5c-70e6-a713-f13bc416d3d1) mirrors this change and reuses its role/parent data; it waits for this PR to merge into jk. Its lead asked for a send_message_to_thread note (1) when the design is approved, with the change name, and (2) when the PR merges or is closed.
+
+2026-12-17: First slice merged in PR #188 (https://github.com/jkirsteins/pi-gui/pull/188), merge commit 610388fe, OpenSpec change worker-pills. It delivers task worker pills above the message box (role pills plus helper pills with vendor marks, no pill for archived threads), read-only workers and helpers with Chat with Lead (no rename; question cards stay answerable), task workers removed from the sidebar (workflow subtask leads stay nested, each with its own pills; plain threads unchanged), and a neutral grey rolled-up sidebar spinner. The OpenSpec change was merged before it was archived into openspec/specs, so `openspec archive worker-pills` still has to run on jk. TASK-360.39's lead was told. Remaining work: TASK-228.1, TASK-228.2 and TASK-228.3.
 <!-- SECTION:NOTES:END -->
