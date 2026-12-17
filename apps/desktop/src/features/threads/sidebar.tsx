@@ -2009,7 +2009,7 @@ const ThreadSessionRow = memo(
       "--backlog-anchor": `--backlog-${thread.session.id.replace(/[^\w-]/g, "_")}`,
     } as CSSProperties;
     const threadKey = sessionThreadKey(thread);
-    const children = thread.children ?? [];
+    const children = (thread.children ?? []).filter((child) => !child.taskMember);
     const childrenOpen = Boolean(tree?.expanded.has(threadKey));
     const pinned = Boolean(thread.session.pinnedAt);
     const actionContext = showContext ? ` in ${thread.contextLabel}` : "";

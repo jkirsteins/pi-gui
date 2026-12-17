@@ -23,7 +23,9 @@ export interface TaskThread {
 
 type TaskThreadsInput = Pick<DesktopAppState, "workspaces" | "childThreadLinks">;
 
-export function isTaskWorkspace(workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec">): boolean {
+export function isTaskWorkspace(
+  workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec">,
+): boolean {
   return workspace.kind === "worktree" && workspace.usesOpenSpec === true;
 }
 
@@ -56,7 +58,7 @@ export function taskLeadOf(input: TaskThreadsInput, ref: SessionRef): SessionRef
   }
 }
 
-/** The pill list: the lead, then unarchived workers in WORKER_ROLES order, then unarchived helpers oldest first. Undefined outside a task. */
+/** The pill list: the lead, then unarchived workers in WORKER_ROLES order, then unarchived helpers oldest first (childThreadLinks lists the newest child first). Undefined outside a task. */
 export function taskThreadsOf(
   input: TaskThreadsInput,
   ref: SessionRef,
@@ -70,12 +72,12 @@ export function taskThreadsOf(
   const selectedKey = keyOf(ref.workspaceId, ref.sessionId);
   const leadKey = keyOf(lead.workspaceId, lead.sessionId);
 
-  const childrenByParent = new Map<string, typeof input.childThreadLinks[number][]>();
+  const childrenByParent = new Map<string, (typeof input.childThreadLinks)[number][]>();
   for (const link of input.childThreadLinks) {
     const key = keyOf(link.parentWorkspaceId, link.parentSessionId);
     childrenByParent.set(key, [...(childrenByParent.get(key) ?? []), link]);
   }
-  const members: typeof input.childThreadLinks[number][] = [];
+  const members: (typeof input.childThreadLinks)[number][] = [];
   const visited = new Set<string>([leadKey]);
   const queue = [leadKey];
   while (queue.length > 0) {
@@ -88,25 +90,34 @@ export function taskThreadsOf(
     }
   }
   const order = new Map(input.childThreadLinks.map((link, index) => [link.id, index]));
-  members.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  // childThreadLinks lists the newest child first, so reverse it to get creation order.
+  members.sort((a, b) => order.get(b.id)! - order.get(a.id)!);
 
   const live = members.filter((link) => {
     const session = sessionOf(link.childWorkspaceId, link.childSessionId);
     if (!session) return false;
     return !session.archivedAt || keyOf(link.childWorkspaceId, link.childSessionId) === selectedKey;
   });
-  const entry = (link: typeof live[number], role: TaskThreadRole, label: string): TaskThread => ({
+  const entry = (link: (typeof live)[number], role: TaskThreadRole, label: string): TaskThread => ({
     workspaceId: link.childWorkspaceId,
     sessionId: link.childSessionId,
     role,
     label,
   });
   const workers = WORKER_ROLES.flatMap((role) =>
-    live.filter((link) => link.role === role).map((link) => entry(link, role, WORKER_ROLE_LABELS[role])),
+    live
+      .filter((link) => link.role === role)
+      .map((link) => entry(link, role, WORKER_ROLE_LABELS[role])),
   );
   const helpers = live
     .filter((link) => !link.role)
-    .map((link) => entry(link, "helper", sessionOf(link.childWorkspaceId, link.childSessionId)?.title ?? link.title));
+    .map((link) =>
+      entry(
+        link,
+        "helper",
+        sessionOf(link.childWorkspaceId, link.childSessionId)?.title ?? link.title,
+      ),
+    );
   return [
     { workspaceId: lead.workspaceId, sessionId: lead.sessionId, role: "lead", label: "Lead" },
     ...workers,

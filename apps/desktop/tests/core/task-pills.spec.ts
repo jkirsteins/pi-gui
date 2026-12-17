@@ -1,0 +1,404 @@
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { SessionRef } from "@pi-gui/session-driver";
+import {
+  getDesktopState,
+  makeGitWorkspace,
+  startThreadFromSurface,
+  waitForWorkspaceByPath,
+} from "../helpers/electron-app";
+import type { ScriptedChatRequest } from "../helpers/scripted-openai-server";
+import {
+  blockingCommand,
+  createChild,
+  selectedRef,
+  startStopWorkRig,
+  userMessages,
+  type StopWorkRig,
+} from "../helpers/stop-work-rig";
+
+const run = promisify(execFile);
+const READ_ONLY_NOTICE =
+  "Subagents are read-only. The Lead Agent coordinates with them as necessary.";
+
+async function makeProject(name: string, openspec: boolean): Promise<string> {
+  const repo = await makeGitWorkspace(name);
+  if (openspec) {
+    await mkdir(join(repo, "openspec"), { recursive: true });
+    await writeFile(join(repo, "openspec", "config.yaml"), "schema: spec-driven\n");
+    await run("git", ["add", "."], { cwd: repo });
+    await run("git", ["commit", "-m", "Use OpenSpec"], { cwd: repo });
+  }
+  return repo;
+}
+
+/** Each thread answers by its first user message, so a thread's reply text is known. */
+function replyByFirstMessage(extra?: (first: string, request: ScriptedChatRequest) => unknown) {
+  return (request: ScriptedChatRequest) => {
+    const first = userMessages(request)[0] ?? "";
+    const custom = extra?.(first, request);
+    if (custom) return custom as never;
+    if (first.startsWith("Role: implementer")) return { text: "Implementer reply." };
+    if (first.startsWith("Role: designer")) return { text: "Designer reply." };
+    if (first.startsWith("Role: reviewer")) return { text: "Reviewer reply." };
+    if (first.startsWith("Role: babysitter")) return { text: "Babysitter reply." };
+    if (first.includes("Read the parser docs")) return { text: "Helper reply." };
+    if (first.includes("Check the spec wording")) return { text: "Designer helper reply." };
+    if (first.includes("Say hello")) return { text: "Child hello reply." };
+    return { text: "Lead reply." };
+  };
+}
+
+async function startRig(
+  project: string,
+  reply = replyByFirstMessage(),
+  extraWorkspaces?: readonly string[],
+): Promise<StopWorkRig> {
+  const rig = await startStopWorkRig({
+    workspacePath: project,
+    reply,
+    ...(extraWorkspaces ? { extraWorkspaces } : {}),
+  });
+  await waitForWorkspaceByPath(rig.window, project);
+  return rig;
+}
+
+async function waitForReplies(window: Page, count: number): Promise<void> {
+  await expect(window.locator(".timeline-item--assistant")).toHaveCount(count, { timeout: 60_000 });
+}
+
+async function startTaskThread(window: Page): Promise<SessionRef> {
+  await startThreadFromSurface(window, { environment: "worktree", prompt: "Ship it" });
+  await waitForReplies(window, 1);
+  return selectedRef(window);
+}
+
+const tablist = (window: Page) => window.getByRole("tablist", { name: "Task threads" });
+const tab = (window: Page, name: string) => tablist(window).getByRole("tab", { name, exact: true });
+const readOnly = (window: Page) => window.getByTestId("composer-read-only");
+
+async function child(rig: StopWorkRig, parent: SessionRef, prompt: string): Promise<SessionRef> {
+  const created = await createChild(rig.harness, parent, prompt);
+  const childSessionId = String(created.details?.childSessionId);
+  let found: SessionRef | undefined;
+  await expect
+    .poll(async () => {
+      const link = (await getDesktopState(rig.window)).childThreadLinks.find(
+        (entry) =>
+          entry.parentSessionId === parent.sessionId && entry.childSessionId === childSessionId,
+      );
+      found = link && { workspaceId: link.childWorkspaceId, sessionId: link.childSessionId };
+      return Boolean(found);
+    })
+    .toBe(true);
+  return found!;
+}
+
+async function sessionTitle(window: Page, ref: SessionRef): Promise<string> {
+  const state = await getDesktopState(window);
+  return state.workspaces
+    .find((workspace) => workspace.id === ref.workspaceId)!
+    .sessions.find((session) => session.id === ref.sessionId)!.title;
+}
+
+async function tabTexts(window: Page): Promise<string[]> {
+  return (await tablist(window).getByRole("tab").allTextContents()).map((text) => text.trim());
+}
+
+async function expectTabs(window: Page, expected: readonly string[]): Promise<void> {
+  await expect.poll(() => tabTexts(window), { timeout: 30_000 }).toEqual(expected);
+  expect((await tablist(window).textContent())?.trim()).toBe(expected.join(""));
+}
+
+async function box(locator: Locator) {
+  const result = await locator.boundingBox();
+  if (!result) throw new Error("element has no box");
+  return result;
+}
+
+async function expectPlainComposer(window: Page): Promise<void> {
+  await expect(tablist(window)).toHaveCount(0);
+  await expect(readOnly(window)).toHaveCount(0);
+  await expect(window.getByTestId("composer")).toBeVisible();
+  await expect(window.getByTestId("composer")).toBeEditable();
+}
+
+test("the pills follow the task's live threads", async () => {
+  test.setTimeout(240_000);
+  const rig = await startRig(await makeProject("task-pills-live", true));
+  const { window } = rig;
+  try {
+    const lead = await startTaskThread(window);
+    await expectTabs(window, ["Lead"]);
+    await expect(tab(window, "Lead")).toHaveAttribute("aria-selected", "true");
+    const pills = await box(tablist(window));
+    const surface = await box(window.locator(".composer__surface"));
+    expect(pills.y + pills.height).toBeLessThanOrEqual(surface.y);
+    expect(surface.y - (pills.y + pills.height)).toBeLessThanOrEqual(16);
+    expect(Math.abs(pills.x - surface.x)).toBeLessThanOrEqual(1);
+
+    await child(rig, lead, "Role: babysitter | Effort: low | Task: Ship it");
+    await child(rig, lead, "Role: reviewer | Effort: low | Task: Ship it");
+    const leadHelper = await child(rig, lead, "Read the parser docs and report back.");
+    await child(rig, lead, "Role: implementer | Effort: low | Task: Ship it");
+    const designer = await child(rig, lead, "Role: designer | Effort: low | Task: Ship it");
+    const designerHelper = await child(rig, designer, "Check the spec wording and report back.");
+
+    const leadHelperTitle = await sessionTitle(window, leadHelper);
+    const designerHelperTitle = await sessionTitle(window, designerHelper);
+    await expectTabs(window, [
+      "Lead",
+      "Designer",
+      "Implementer",
+      "Reviewer",
+      "PR Babysitter",
+      leadHelperTitle,
+      designerHelperTitle,
+    ]);
+    const ids = await tablist(window)
+      .getByRole("tab")
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-session-id")));
+    expect(ids[0]).toBe(lead.sessionId);
+    expect(ids[1]).toBe(designer.sessionId);
+    expect(ids.slice(-2)).toEqual([leadHelper.sessionId, designerHelper.sessionId]);
+    await expect(tablist(window).locator('[aria-selected="true"]')).toHaveCount(1);
+    await expect(tab(window, "Lead")).toHaveAttribute("aria-selected", "true");
+
+    await window.evaluate((target) => globalThis.window.piApp!.archiveSession(target), leadHelper);
+    await expectTabs(window, [
+      "Lead",
+      "Designer",
+      "Implementer",
+      "Reviewer",
+      "PR Babysitter",
+      designerHelperTitle,
+    ]);
+  } finally {
+    await rig.close();
+  }
+});
+
+test("a running worker's pill shows the spinner", async () => {
+  test.setTimeout(240_000);
+  const gate = await mkdtemp(join(tmpdir(), "task-pills-gate-"));
+  const rig = await startRig(
+    await makeProject("task-pills-running", true),
+    replyByFirstMessage((first, request) => {
+      if (!first.startsWith("Role: implementer")) return undefined;
+      const tools = request.messages.filter((message) => message.role === "tool").length;
+      return tools === 0
+        ? { tool: "bash", args: { command: blockingCommand(gate) } }
+        : { text: "Implementer reply." };
+    }),
+  );
+  const { window } = rig;
+  try {
+    const lead = await startTaskThread(window);
+    await child(rig, lead, "Role: implementer | Effort: low | Task: Ship it");
+    await expect
+      .poll(() =>
+        stat(join(gate, "started")).then(
+          () => true,
+          () => false,
+        ),
+      )
+      .toBe(true);
+    await expect(tab(window, "Implementer")).toHaveAttribute("data-indicator", "running");
+    await expect(tab(window, "Implementer").locator(".task-pill__status--running")).toHaveCount(1);
+    await expect(tab(window, "Lead")).toHaveAttribute("data-indicator", "none");
+
+    await writeFile(join(gate, "release"), "");
+    await expect(tab(window, "Implementer")).toHaveAttribute("data-indicator", "none", {
+      timeout: 60_000,
+    });
+    await expect(tab(window, "Implementer").locator(".task-pill__status--running")).toHaveCount(0);
+  } finally {
+    await rig.close();
+  }
+});
+
+test("clicking the implementer pill shows the implementer", async () => {
+  test.setTimeout(240_000);
+  const rig = await startRig(await makeProject("task-pills-click", true));
+  const { window } = rig;
+  try {
+    const lead = await startTaskThread(window);
+    const implementer = await child(rig, lead, "Role: implementer | Effort: low | Task: Ship it");
+    await expect(tab(window, "Implementer")).toBeVisible();
+    await tab(window, "Implementer").click();
+
+    await expect
+      .poll(async () => (await selectedRef(window)).sessionId)
+      .toBe(implementer.sessionId);
+    await expect(window.locator(".timeline-item--assistant").last()).toContainText(
+      "Implementer reply.",
+      { timeout: 60_000 },
+    );
+    await expect(window.getByText("Lead reply.")).toHaveCount(0);
+    const state = await getDesktopState(window);
+    const record = state.workspaces
+      .find((workspace) => workspace.id === implementer.workspaceId)!
+      .sessions.find((session) => session.id === implementer.sessionId)!;
+    const title =
+      state.sessionExtensionUiBySession[`${implementer.workspaceId}:${implementer.sessionId}`]
+        ?.title || record.title;
+    await expect(window.locator('[data-testid="topbar"] .chat-header__title')).toHaveText(title);
+    await expect(tab(window, "Implementer")).toHaveAttribute("aria-selected", "true");
+    await expect(tablist(window).locator('[aria-selected="false"]')).toHaveCount(
+      (await tablist(window).getByRole("tab").count()) - 1,
+    );
+    await expect(readOnly(window)).toBeVisible();
+    const active = window.locator(".session-row--active");
+    await expect(active).toHaveCount(1);
+    await expect(active).toHaveAttribute("data-session-id", lead.sessionId);
+  } finally {
+    await rig.close();
+  }
+});
+
+test("a worker and a helper are read-only, and chat with lead returns", async () => {
+  test.setTimeout(240_000);
+  const rig = await startRig(await makeProject("task-pills-readonly", true));
+  const { window } = rig;
+  try {
+    const lead = await startTaskThread(window);
+    await child(rig, lead, "Role: implementer | Effort: low | Task: Ship it");
+    const helper = await child(rig, lead, "Read the parser docs and report back.");
+    const helperTitle = await sessionTitle(window, helper);
+
+    const expectReadOnly = async () => {
+      const readOnlyBox = readOnly(window);
+      await expect(readOnlyBox).toBeVisible();
+      await expect(readOnlyBox).toContainText(READ_ONLY_NOTICE);
+      const badges = readOnlyBox.locator(".model-selector__badge");
+      expect(await badges.count()).toBeGreaterThan(0);
+      for (const badge of await badges.all()) await expect(badge).toBeDisabled();
+      await expect(readOnlyBox.locator(".context-meter")).toHaveCount(1);
+      await expect(readOnlyBox.getByRole("button", { name: "Chat with Lead" })).toBeVisible();
+      await expect(window.getByTestId("composer")).toHaveCount(0);
+      await expect(window.getByTestId("send")).toHaveCount(0);
+      await expect(window.locator("footer.composer textarea")).toHaveCount(0);
+      await expect(window.locator('footer.composer [contenteditable="true"]')).toHaveCount(0);
+      for (const name of ["Attach files", "Send message", "Stop run"]) {
+        await expect(window.getByRole("button", { name, exact: true })).toHaveCount(0);
+      }
+      const enabled = await readOnlyBox.locator("button:not([disabled])").evaluateAll((nodes) =>
+        nodes.map((node) => ({
+          chat: node.textContent?.trim() === "Chat with Lead",
+          ring: node.classList.contains("context-meter__ring"),
+        })),
+      );
+      expect(enabled.every((item) => item.chat || item.ring)).toBe(true);
+    };
+
+    await tab(window, "Implementer").click();
+    await expectReadOnly();
+    await tab(window, helperTitle).click();
+    await expect.poll(async () => (await selectedRef(window)).sessionId).toBe(helper.sessionId);
+    await expectReadOnly();
+
+    await window.getByRole("button", { name: "Chat with Lead" }).click();
+    await expect.poll(async () => (await selectedRef(window)).sessionId).toBe(lead.sessionId);
+    await expect(tab(window, "Lead")).toHaveAttribute("aria-selected", "true");
+    await expect(readOnly(window)).toHaveCount(0);
+    await expect(window.getByTestId("composer")).toBeVisible();
+    await expect(window.getByTestId("composer")).toBeEditable();
+  } finally {
+    await rig.close();
+  }
+});
+
+test("a plain thread and its child", async () => {
+  test.setTimeout(240_000);
+  const plain = await makeProject("task-pills-plain", false);
+  const spec = await makeProject("task-pills-spec", true);
+  const rig = await startRig(plain, replyByFirstMessage(), [spec]);
+  const { window } = rig;
+  try {
+    await startThreadFromSurface(window, { prompt: "Hello" });
+    await waitForReplies(window, 1);
+    const parent = await selectedRef(window);
+    await expectPlainComposer(window);
+    const childThread = await child(rig, parent, "Say hello.");
+
+    const parentKey = `${parent.workspaceId}:${parent.sessionId}`;
+    await window.getByRole("button", { name: /^Expand children of/ }).click();
+    const childRow = window.locator(`.session-row[data-session-id="${childThread.sessionId}"]`);
+    await expect(childRow).toHaveAttribute("data-parent-thread", parentKey);
+    await childRow.locator(".session-row__select").click();
+    await expect
+      .poll(async () => (await selectedRef(window)).sessionId)
+      .toBe(childThread.sessionId);
+    await expectPlainComposer(window);
+
+    await window
+      .locator(`.session-row[data-session-id="${parent.sessionId}"] .session-row__select`)
+      .click();
+    await expect.poll(async () => (await selectedRef(window)).sessionId).toBe(parent.sessionId);
+    await expectPlainComposer(window);
+    await window.getByTestId("composer").click();
+    await window.keyboard.type("Again");
+    await window.keyboard.press("Enter");
+    await expect(window.locator(".timeline-item--assistant")).toHaveCount(2, { timeout: 60_000 });
+
+    await startThreadFromSurface(window, {
+      prompt: "Local chat",
+      workspaceName: "task-pills-spec",
+    });
+    await waitForReplies(window, 1);
+    await expectPlainComposer(window);
+  } finally {
+    await rig.close();
+  }
+});
+
+test("only the lead's row shows", async () => {
+  test.setTimeout(240_000);
+  const rig = await startRig(await makeProject("task-pills-sidebar", true));
+  const { window } = rig;
+  try {
+    const lead = await startTaskThread(window);
+    const implementer = await child(rig, lead, "Role: implementer | Effort: low | Task: Ship it");
+    const helper = await child(rig, lead, "Read the parser docs and report back.");
+    await window.evaluate(
+      (target) => globalThis.window.piApp!.setSessionPinned(target, true),
+      implementer,
+    );
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        return state.workspaces
+          .find((workspace) => workspace.id === implementer.workspaceId)
+          ?.sessions.find((session) => session.id === implementer.sessionId)?.pinnedAt;
+      })
+      .toBeTruthy();
+    await window.evaluate((target) => globalThis.window.piApp!.archiveSession(target), helper);
+    const toggle = window.locator(".archived-thread-group__toggle");
+    if ((await toggle.count()) > 0 && (await toggle.getAttribute("aria-expanded")) !== "true") {
+      await toggle.click();
+    }
+
+    const check = async () => {
+      for (const ref of [implementer, helper]) {
+        await expect(
+          window.locator(`.session-row[data-session-id="${ref.sessionId}"]`),
+        ).toHaveCount(0);
+      }
+      await expect(window.locator(`.session-row[data-session-id="${lead.sessionId}"]`)).toHaveCount(
+        1,
+      );
+      await expect(window.locator(".pinned-thread-group .session-row")).toHaveCount(0);
+      await expect(window.getByRole("button", { name: /^Expand children of/ })).toHaveCount(0);
+    };
+    await check();
+    await window.evaluate(() => globalThis.window.piApp!.setThreadGrouping("time"));
+    await expect(window.locator(".session-row").first()).toBeVisible();
+    await check();
+  } finally {
+    await rig.close();
+  }
+});

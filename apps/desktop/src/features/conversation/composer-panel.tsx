@@ -51,6 +51,8 @@ import type {
 } from "../settings/model-onboarding";
 import { ContextMeter } from "./context-meter";
 import { ModelSelector } from "./model-selector";
+import { TaskPills, type TaskPillsProps } from "./task-pills";
+import type { TaskThread } from "../../../contracts/task-threads";
 import { ExtensionNotices } from "../extensions/extension-notices";
 import { McpComposerBlockedNotice } from "./mcp-card";
 import { ExtensionFlagsBadge } from "../threads/extension-flags-selector";
@@ -125,6 +127,10 @@ interface ComposerPanelProps {
   readonly onDismissExtensionDock: () => void;
   readonly extensionNotices?: readonly SessionExtensionNoticeRecord[];
   readonly annotations: TranscriptAnnotations;
+  /** Set in a task thread: the pill row, with the lead first. */
+  readonly taskThreads?: readonly TaskThread[];
+  readonly taskIndicators?: TaskPillsProps["indicators"];
+  readonly onSelectThread?: TaskPillsProps["onSelect"];
 }
 
 export function ComposerPanel({
@@ -189,6 +195,9 @@ export function ComposerPanel({
   onDismissExtensionDock,
   extensionNotices,
   annotations,
+  taskThreads,
+  taskIndicators,
+  onSelectThread,
 }: ComposerPanelProps) {
   useRenderSection("render:composer");
   useRenderCount("composer");
@@ -256,143 +265,188 @@ export function ComposerPanel({
   const stopPending = pendingKeys.has(stopKey);
   const attachBusy = pendingKeys.has(pickKey) || pendingKeys.has(addKey);
 
+  const readOnly =
+    taskThreads !== undefined &&
+    taskThreads.find((thread) => thread.sessionId === selectedSession.id)?.role !== "lead";
+
   return (
     <footer className="composer" aria-busy={preparingTaskDraft || loadingThread}>
       <div
         className="conversation conversation--composer"
         inert={preparingTaskDraft || loadingThread}
       >
+        {taskThreads && onSelectThread ? (
+          <TaskPills
+            threads={taskThreads}
+            selected={{ workspaceId, sessionId: selectedSession.id }}
+            indicators={taskIndicators ?? new Map()}
+            onSelect={onSelectThread}
+          />
+        ) : null}
         <ExtensionNotices notices={extensionNotices} />
-        <ComposerSurface
-          questionCard={questionAnswer ? questionCard : undefined}
-          lastError={lastError}
-          activeSlashCommand={activeSlashCommand}
-          activeSlashCommandMeta={activeSlashCommandMeta}
-          topNotice={
-            <ModelOnboardingNoticeBanner
-              notice={modelOnboarding.notice}
-              onOpenSettings={onOpenModelSettings}
-            />
-          }
-          composerDraft={composerDraft}
-          setComposerDraft={setComposerDraft}
-          composerRef={composerRef}
-          attachments={attachments}
-          queuedMessages={queuedMessages}
-          editingQueuedMessageId={editingQueuedMessageId}
-          slashSections={slashSections}
-          slashOptions={slashOptions}
-          selectedSlashCommand={selectedSlashCommand}
-          selectedSlashOption={selectedSlashOption}
-          showSlashMenu={showSlashMenu}
-          showSlashOptionMenu={showSlashOptionMenu}
-          slashOptionEmptyState={slashOptionEmptyState}
-          slashOptionsDisabled={slashOptionsDisabled}
-          onClearSlashCommand={onClearSlashCommand}
-          onComposerKeyDown={onComposerKeyDown}
-          onComposerPaste={onComposerPaste}
-          onComposerDrop={onComposerDrop}
-          onRemoveAttachment={onRemoveAttachment}
-          onEditQueuedMessage={onEditQueuedMessage}
-          onCancelQueuedEdit={onCancelQueuedEdit}
-          onRemoveQueuedMessage={onRemoveQueuedMessage}
-          onSteerQueuedMessage={onSteerQueuedMessage}
-          onSelectSlashCommand={onSelectSlashCommand}
-          onSelectSlashOption={onSelectSlashOption}
-          showMentionMenu={showMentionMenu}
-          mentionOptions={mentionOptions}
-          selectedMentionIndex={selectedMentionIndex}
-          onSelectMention={onSelectMention}
-          onEnableMentionExtension={onEnableMentionExtension}
-          textareaLabel="Composer"
-          textareaTestId="composer"
-          textareaPlaceholder="Ask pi to inspect the repo, run a fix, or continue the current thread..."
-          pinnedCards={pinnedCards}
-          actionTarget={{ workspaceId, sessionId: selectedSession.id }}
-          extensionDock={extensionDock}
-          extensionDockExpanded={extensionDockExpanded}
-          onToggleExtensionDock={onToggleExtensionDock}
-          onDismissExtensionDock={onDismissExtensionDock}
-          annotationChip={
-            <AnnotationChip annotations={annotations.list} onRemove={annotations.remove} />
-          }
-          footer={
-            <div className="composer__footer">
-              <div className="composer__footer-row">
-                <div className="composer__config">
-                  <ModelSelector
-                    runtime={runtime}
-                    provider={provider}
-                    modelId={modelId}
-                    thinkingLevel={thinkingLevel}
-                    disabled={selectedSession.status === "running"}
-                    modelBusy={pickerPending.has(modelKey)}
-                    thinkingBusy={pickerPending.has(thinkingKey)}
-                    unselectedModelLabel={modelOnboarding.unselectedModelLabel}
-                    emptyModelTitle={modelOnboarding.emptyModelTitle}
-                    onSetModel={onSetModel}
-                    onSetThinking={onSetThinking}
-                  />
-                  <ActionPendingIndicator statuses={pickerStatuses} />
-                  <ExtensionFlagsBadge values={extensionFlags} />
-                  <ContextMeter usage={usage} />
-                </div>
-                <div className="composer__actions">
-                  <ActionPendingIndicator statuses={attachStatuses} />
-                  <button
-                    aria-label="Attach files"
-                    aria-busy={attachBusy || undefined}
-                    className="icon-button composer__attach"
-                    type="button"
-                    disabled={pendingKeys.has(pickKey)}
-                    onClick={onPickAttachments}
-                  >
-                    <PlusIcon />
-                  </button>
-                  <ActionPendingIndicator statuses={sendStopStatuses} />
-                  <button
-                    aria-label={primaryActionIsStop ? "Stop run" : "Send message"}
-                    aria-busy={
-                      cardPending ||
-                      (primaryActionIsStop ? stopPending : !questionAnswer && sendPending) ||
-                      undefined
-                    }
-                    title={mcp?.sendBlocked && !primaryActionIsStop ? blockedTooltip : undefined}
-                    className="button button--primary button--cta-icon"
-                    data-testid="send"
-                    type="button"
-                    disabled={
-                      cardPending ||
-                      (primaryActionIsStop
-                        ? stopPending
-                        : questionAnswer
-                          ? !hasSendInput
-                          : sendPending ||
-                            !hasSendInput ||
-                            modelOnboarding.requiresModelSelection ||
-                            mcp?.sendBlocked)
-                    }
-                    onClick={(event) => {
-                      // The second click of a double click on Send can land on the Stop button.
-                      if (primaryActionIsStop && event.detail > 1) {
-                        return;
+        {readOnly ? (
+          <div className="composer__read-only" data-testid="composer-read-only">
+            <p className="composer__read-only-notice">
+              Subagents are read-only. The Lead Agent coordinates with them as necessary.
+            </p>
+            <div className="composer__footer-row">
+              <div className="composer__config">
+                <ModelSelector
+                  runtime={runtime}
+                  provider={provider}
+                  modelId={modelId}
+                  thinkingLevel={thinkingLevel}
+                  disabled
+                  modelBusy={false}
+                  thinkingBusy={false}
+                  unselectedModelLabel={modelOnboarding.unselectedModelLabel}
+                  emptyModelTitle={modelOnboarding.emptyModelTitle}
+                  onSetModel={onSetModel}
+                  onSetThinking={onSetThinking}
+                />
+                <ContextMeter usage={usage} />
+              </div>
+              <button
+                type="button"
+                className="button"
+                onClick={() => onSelectThread?.(taskThreads![0]!)}
+              >
+                Chat with Lead
+              </button>
+            </div>
+          </div>
+        ) : (
+          <ComposerSurface
+            questionCard={questionAnswer ? questionCard : undefined}
+            lastError={lastError}
+            activeSlashCommand={activeSlashCommand}
+            activeSlashCommandMeta={activeSlashCommandMeta}
+            topNotice={
+              <ModelOnboardingNoticeBanner
+                notice={modelOnboarding.notice}
+                onOpenSettings={onOpenModelSettings}
+              />
+            }
+            composerDraft={composerDraft}
+            setComposerDraft={setComposerDraft}
+            composerRef={composerRef}
+            attachments={attachments}
+            queuedMessages={queuedMessages}
+            editingQueuedMessageId={editingQueuedMessageId}
+            slashSections={slashSections}
+            slashOptions={slashOptions}
+            selectedSlashCommand={selectedSlashCommand}
+            selectedSlashOption={selectedSlashOption}
+            showSlashMenu={showSlashMenu}
+            showSlashOptionMenu={showSlashOptionMenu}
+            slashOptionEmptyState={slashOptionEmptyState}
+            slashOptionsDisabled={slashOptionsDisabled}
+            onClearSlashCommand={onClearSlashCommand}
+            onComposerKeyDown={onComposerKeyDown}
+            onComposerPaste={onComposerPaste}
+            onComposerDrop={onComposerDrop}
+            onRemoveAttachment={onRemoveAttachment}
+            onEditQueuedMessage={onEditQueuedMessage}
+            onCancelQueuedEdit={onCancelQueuedEdit}
+            onRemoveQueuedMessage={onRemoveQueuedMessage}
+            onSteerQueuedMessage={onSteerQueuedMessage}
+            onSelectSlashCommand={onSelectSlashCommand}
+            onSelectSlashOption={onSelectSlashOption}
+            showMentionMenu={showMentionMenu}
+            mentionOptions={mentionOptions}
+            selectedMentionIndex={selectedMentionIndex}
+            onSelectMention={onSelectMention}
+            onEnableMentionExtension={onEnableMentionExtension}
+            textareaLabel="Composer"
+            textareaTestId="composer"
+            textareaPlaceholder="Ask pi to inspect the repo, run a fix, or continue the current thread..."
+            pinnedCards={pinnedCards}
+            actionTarget={{ workspaceId, sessionId: selectedSession.id }}
+            extensionDock={extensionDock}
+            extensionDockExpanded={extensionDockExpanded}
+            onToggleExtensionDock={onToggleExtensionDock}
+            onDismissExtensionDock={onDismissExtensionDock}
+            annotationChip={
+              <AnnotationChip annotations={annotations.list} onRemove={annotations.remove} />
+            }
+            footer={
+              <div className="composer__footer">
+                <div className="composer__footer-row">
+                  <div className="composer__config">
+                    <ModelSelector
+                      runtime={runtime}
+                      provider={provider}
+                      modelId={modelId}
+                      thinkingLevel={thinkingLevel}
+                      disabled={selectedSession.status === "running"}
+                      modelBusy={pickerPending.has(modelKey)}
+                      thinkingBusy={pickerPending.has(thinkingKey)}
+                      unselectedModelLabel={modelOnboarding.unselectedModelLabel}
+                      emptyModelTitle={modelOnboarding.emptyModelTitle}
+                      onSetModel={onSetModel}
+                      onSetThinking={onSetThinking}
+                    />
+                    <ActionPendingIndicator statuses={pickerStatuses} />
+                    <ExtensionFlagsBadge values={extensionFlags} />
+                    <ContextMeter usage={usage} />
+                  </div>
+                  <div className="composer__actions">
+                    <ActionPendingIndicator statuses={attachStatuses} />
+                    <button
+                      aria-label="Attach files"
+                      aria-busy={attachBusy || undefined}
+                      className="icon-button composer__attach"
+                      type="button"
+                      disabled={pendingKeys.has(pickKey)}
+                      onClick={onPickAttachments}
+                    >
+                      <PlusIcon />
+                    </button>
+                    <ActionPendingIndicator statuses={sendStopStatuses} />
+                    <button
+                      aria-label={primaryActionIsStop ? "Stop run" : "Send message"}
+                      aria-busy={
+                        cardPending ||
+                        (primaryActionIsStop ? stopPending : !questionAnswer && sendPending) ||
+                        undefined
                       }
-                      onSubmit();
-                    }}
-                  >
-                    {primaryActionIsStop ? <StopSquareIcon /> : <ArrowUpIcon />}
-                  </button>
+                      title={mcp?.sendBlocked && !primaryActionIsStop ? blockedTooltip : undefined}
+                      className="button button--primary button--cta-icon"
+                      data-testid="send"
+                      type="button"
+                      disabled={
+                        cardPending ||
+                        (primaryActionIsStop
+                          ? stopPending
+                          : questionAnswer
+                            ? !hasSendInput
+                            : sendPending ||
+                              !hasSendInput ||
+                              modelOnboarding.requiresModelSelection ||
+                              mcp?.sendBlocked)
+                      }
+                      onClick={(event) => {
+                        // The second click of a double click on Send can land on the Stop button.
+                        if (primaryActionIsStop && event.detail > 1) {
+                          return;
+                        }
+                        onSubmit();
+                      }}
+                    >
+                      {primaryActionIsStop ? <StopSquareIcon /> : <ArrowUpIcon />}
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          }
-        />
-        {actionErrorStatuses.some((status) => status.phase === "failed") ? (
+            }
+          />
+        )}
+        {!readOnly && actionErrorStatuses.some((status) => status.phase === "failed") ? (
           <div className="composer__action-errors" data-testid="composer-action-errors">
             <ActionErrorAlert statuses={actionErrorStatuses} />
           </div>
         ) : null}
-        {mcp?.sendBlocked ? (
+        {!readOnly && mcp?.sendBlocked ? (
           <McpComposerBlockedNotice rows={mcp.openRows ?? []} onShowCard={mcp.showCard} />
         ) : null}
       </div>

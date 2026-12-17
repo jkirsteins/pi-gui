@@ -60,8 +60,11 @@ import { NewThreadNoProjects, NewThreadView } from "../features/threads/new-thre
 import {
   buildThreadSidebarModel,
   sessionThreadKey,
+  threadIndicator,
+  type ThreadIndicator,
   type ThreadListEntry,
 } from "../../contracts/thread-groups";
+import { taskThreadsOf } from "../../contracts/task-threads";
 import { Sidebar, useExpandedThreads } from "../features/threads/sidebar";
 import { ScriptRunSurface } from "../features/project-runs/run-view";
 import { ThreadSwitcher } from "../features/threads/thread-switcher";
@@ -394,6 +397,40 @@ export default function App() {
   const threadSidebarModel = useThreadSidebarModel(snapshot);
   const threadSidebarModelRef = useRef(threadSidebarModel);
   threadSidebarModelRef.current = threadSidebarModel;
+
+  const taskThreads = useMemo(
+    () =>
+      snapshot && selectedWorkspace && selectedSession
+        ? taskThreadsOf(snapshot, {
+            workspaceId: selectedWorkspace.id,
+            sessionId: selectedSession.id,
+          })
+        : undefined,
+    [snapshot, selectedWorkspace, selectedSession],
+  );
+  // A selected worker or helper has no sidebar row, so its lead's row stands for it.
+  const sidebarSelected = useMemo(() => {
+    const lead = taskThreads?.[0];
+    if (!snapshot || !lead || lead.sessionId === selectedSession?.id) return undefined;
+    const workspace = snapshot.workspaces.find((entry) => entry.id === lead.workspaceId);
+    const session = workspace?.sessions.find((entry) => entry.id === lead.sessionId);
+    return workspace && session ? { workspace, session } : undefined;
+  }, [snapshot, taskThreads, selectedSession?.id]);
+  const taskIndicators = useMemo(() => {
+    const indicators = new Map<string, ThreadIndicator>();
+    if (!taskThreads || !threadSidebarModel) return indicators;
+    const entries = new Map(
+      [...threadSidebarModel.recencyOrder, ...threadSidebarModel.archivedThreads].map(
+        (entry) => [sessionThreadKey(entry), entry] as const,
+      ),
+    );
+    for (const thread of taskThreads) {
+      const key = `${thread.workspaceId}:${thread.sessionId}`;
+      const entry = entries.get(key);
+      indicators.set(key, entry ? threadIndicator({ ...entry, children: undefined }) : "none");
+    }
+    return indicators;
+  }, [taskThreads, threadSidebarModel]);
   const threadOnScreenKey = snapshot?.activeView === "threads" ? selectedSessionKey : "";
   const threadOnScreenKeyRef = useRef(threadOnScreenKey);
   threadOnScreenKeyRef.current = threadOnScreenKey;
@@ -975,8 +1012,8 @@ export default function App() {
           activeView={snapshot.activeView}
           selectedRunId={snapshot.selectedRunId}
           scriptRuns={snapshot.scriptRuns}
-          selectedWorkspace={selectedWorkspace}
-          selectedSession={selectedSession}
+          selectedWorkspace={sidebarSelected?.workspace ?? selectedWorkspace}
+          selectedSession={sidebarSelected?.session ?? selectedSession}
           visibleWorkspaces={visibleWorkspaces}
           threadSidebarModel={threadSidebarModel ?? buildThreadSidebarModel(snapshot)}
           threadShortcutOrderRef={threadShortcutOrderRef}
@@ -1291,6 +1328,9 @@ export default function App() {
                 onDismissExtensionDock={shownExtensionDock.dismiss}
                 extensionNotices={selectedExtensionUi?.notices}
                 annotations={transcriptAnnotations}
+                taskThreads={taskThreads}
+                taskIndicators={taskIndicators}
+                onSelectThread={handleSelectSession}
               />
               <ModalPrompt {...extensionDialogs} />
               {treeModalState.open ? (
