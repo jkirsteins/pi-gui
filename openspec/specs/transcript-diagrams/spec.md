@@ -8,7 +8,7 @@ Defines how pi-gui shows Mermaid diagrams in transcript messages, and how it tel
 
 ### Requirement: Closed mermaid code blocks render as diagrams
 
-The system SHALL render a fenced code block with the language `mermaid` as an SVG diagram in place, in every surface that renders markdown with `MessageMarkdown`: assistant messages, user messages and question card tabs. It SHALL do so once the block's closing fence is present. It SHALL render the diagram with Mermaid's `strict` security level. Code blocks in any other language SHALL render as plain code blocks, as before.
+The system SHALL render a fenced code block with the language `mermaid` as an SVG diagram in place, in every surface that renders markdown with `MessageMarkdown`: assistant messages, user messages and the tabs of a question's record. It SHALL do so once the block's closing fence is present. It SHALL render the diagram with Mermaid's `strict` security level. Code blocks in any other language SHALL render as plain code blocks, as before.
 
 #### Scenario: A mermaid block shows as a diagram next to an ordinary code block
 
@@ -22,8 +22,8 @@ The system SHALL render a fenced code block with the language `mermaid` as an SV
 
 - **WHEN** a thread holds a user message with a closed `mermaid` block (a flowchart from "Ask" to "Answer"), and a confirmation request arrives whose one tab's markdown is a closed `mermaid` block (a flowchart from "Plan" to "Ship")
 - **THEN** the user message shows a `mermaid-block` with `data-state="diagram"` whose `svg` contains "Ask" and "Answer"
-- **AND** the question card shows a `mermaid-block` with `data-state="diagram"` whose `svg` contains "Plan" and "Ship"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/mermaid-diagrams.spec.ts -g "user messages and question card tabs render mermaid too"`
+- **AND** the question's record in the transcript shows a `mermaid-block` with `data-state="diagram"` whose `svg` contains "Plan" and "Ship"
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/mermaid-diagrams.spec.ts -g "user messages and question tabs render mermaid too"`
 
 #### Scenario: Diagram source cannot inject markup
 

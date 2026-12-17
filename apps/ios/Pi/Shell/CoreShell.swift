@@ -14,8 +14,10 @@ final class CoreShell: ObservableObject {
     }
 
     init() {
-        // The core's own first view always decodes; a failure here is a build mismatch.
-        view = try! ViewModel.bincodeDeserialize(input: [UInt8](core.view()))
+        guard let first = try? ViewModel.bincodeDeserialize(input: [UInt8](core.view())) else {
+            fatalError("The core's first view did not decode. The app and the core come from different builds.")
+        }
+        view = first
     }
 
     func send(_ event: Event) {
@@ -55,20 +57,27 @@ final class CoreShell: ObservableObject {
             let prefix = withUnsafeBytes(of: &length) { [UInt8]($0) }
             resolve(id, prefix + bytes)
         case .store(let operation):
-            let output: StoreOutput
-            switch operation {
-            case .load:
-                output = .loaded(value: Keychain.load())
-            case .save(let value):
-                Keychain.save(value)
-                output = .done
-            case .delete:
-                Keychain.delete()
-                output = .done
-            }
-            if let bytes = try? output.bincodeSerialize() { resolve(id, bytes) }
+            if let bytes = try? storeOutput(for: operation).bincodeSerialize() { resolve(id, bytes) }
         case .socket(let operation):
             sockets.perform(operation, request: id)
+        case .attest(let operation):
+            Task {
+                let output = await AppAttest.perform(operation)
+                if let bytes = try? output.bincodeSerialize() { resolve(id, bytes) }
+            }
+        }
+    }
+
+    private func storeOutput(for operation: StoreOperation) -> StoreOutput {
+        switch operation {
+        case .load:
+            return .loaded(value: Keychain.load())
+        case .save(let value):
+            Keychain.save(value)
+            return .done
+        case .delete:
+            Keychain.delete()
+            return .done
         }
     }
 }

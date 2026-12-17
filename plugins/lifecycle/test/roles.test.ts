@@ -51,17 +51,6 @@ test("a malformed header is an error", () => {
   assert.ok(r && "error" in r);
 });
 
-test("the implementer runs on Sonnet, the reviewer on GPT-6.2 Sol and every other role on Opus", () => {
-  assert.equal(resolveRole("implementer", table).modelId, "claude-sonnet-5-5");
-  const reviewer = resolveRole("reviewer", table);
-  assert.equal(reviewer.provider, "openai-codex");
-  assert.equal(reviewer.modelId, "gpt-6.2-sol");
-  assert.equal(reviewer.effort, "high");
-  for (const role of ["lead", "designer", "babysitter", "gate"] as const) {
-    assert.equal(resolveRole(role, table).modelId, "claude-opus-5-5", role);
-  }
-});
-
 test("every role but the reviewer runs through the Claude Code bridge", () => {
   for (const role of ["lead", "designer", "implementer", "babysitter", "gate"] as const) {
     assert.equal(resolveRole(role, table).provider, "claude-bridge", role);
@@ -79,14 +68,45 @@ test("only the reviewer has a fallback model, and it is Opus on the bridge", () 
   });
 });
 
-test("the lead defaults to high effort", () => {
-  assert.equal(resolveRole("lead", table).effort, "high");
+test("the designer and the lead run on Opus at medium by default", () => {
+  for (const role of ["designer", "lead"] as const) {
+    const r = resolveRole(role, table);
+    assert.equal(r.provider, "claude-bridge", role);
+    assert.equal(r.modelId, "claude-opus-5-5", role);
+    assert.equal(r.effort, "medium", role);
+  }
+  const high = resolveRole("designer", table, "high");
+  assert.equal(high.modelId, "claude-opus-5-5");
+  assert.equal(high.effort, "high");
 });
 
-test("the designer runs on Opus with high effort by default", () => {
-  const r = resolveRole("designer", table);
-  assert.equal(r.modelId, "claude-opus-5-5");
-  assert.equal(r.effort, "high");
+test("the babysitter runs on Sonnet at medium and the other roles keep their models", () => {
+  assert.deepEqual(Object.keys(table).sort(), [
+    "babysitter",
+    "designer",
+    "gate",
+    "implementer",
+    "lead",
+    "reviewer",
+  ]);
+  for (const role of ["babysitter", "implementer"] as const) {
+    const r = resolveRole(role, table);
+    assert.deepEqual(
+      [r.provider, r.modelId, r.effort],
+      ["claude-bridge", "claude-sonnet-5-5", "medium"],
+      role,
+    );
+  }
+  const gate = resolveRole("gate", table);
+  assert.deepEqual(
+    [gate.provider, gate.modelId, gate.effort],
+    ["claude-bridge", "claude-opus-5-5", "medium"],
+  );
+  const reviewer = resolveRole("reviewer", table);
+  assert.deepEqual(
+    [reviewer.provider, reviewer.modelId, reviewer.effort],
+    ["openai-codex", "gpt-6.2-sol", "high"],
+  );
 });
 
 test("a brief's effort replaces the table default but never the model", () => {

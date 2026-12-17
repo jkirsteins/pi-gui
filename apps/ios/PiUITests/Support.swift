@@ -2,7 +2,10 @@ import XCTest
 
 extension XCTestCase {
     @MainActor
-    func waitForLabel(_ element: XCUIElement, equals expected: String, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line) {
+    func waitForLabel(
+        _ element: XCUIElement, equals expected: String, timeout: TimeInterval, file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if element.exists, element.label == expected { return }
@@ -16,5 +19,14 @@ extension XCTestCase {
 extension XCUIApplication {
     func element(_ identifier: String) -> XCUIElement {
         descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+}
+
+extension XCUIApplication {
+    // Edge swipe, because the nav bar Back button does not pop in UI tests; see TASK-360.27.
+    func goBack() {
+        coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        XCTAssertTrue(textFields["composer-field"].waitForNonExistence(timeout: 10), "back to the thread list")
     }
 }

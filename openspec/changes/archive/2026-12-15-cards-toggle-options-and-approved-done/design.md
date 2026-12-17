@@ -59,14 +59,14 @@ Add the IPC call `answerQuestionCard(workspaceId, sessionId, answer)` with `answ
 
 Add `answerQuestionCard(sessionRef, answer)` to the conversation owner in `app-store-composer.ts` (exposed through `AppStore` like `respondToHostUiRequest`). It reads the pending dialog by request id; when there is none it only refreshes state. The answer response is `{ requestId, value: option }` for a select and `{ requestId, confirmed: true }` for a confirmation. Then:
 
-| Ticked | Text | Card takes a note | Thread | Steps |
-| --- | --- | --- | --- | --- |
-| yes | no | any | any | answer |
-| yes | yes | yes | any | answer with `note: text` |
-| yes | yes | no | running | queue `text` as the user's steer, then answer |
-| yes | yes | no | idle | answer, then send `text` as the user's message |
-| no | yes | any | running | queue `text` as the user's steer, then close the thread's open questions (today's typed reply) |
-| no | yes | any | idle | close this card (`cancelled: true`), then send `text` as the user's message |
+| Ticked | Text | Card takes a note | Thread  | Steps                                                                                          |
+| ------ | ---- | ----------------- | ------- | ---------------------------------------------------------------------------------------------- |
+| yes    | no   | any               | any     | answer                                                                                         |
+| yes    | yes  | yes               | any     | answer with `note: text`                                                                       |
+| yes    | yes  | no                | running | queue `text` as the user's steer, then answer                                                  |
+| yes    | yes  | no                | idle    | answer, then send `text` as the user's message                                                 |
+| no     | yes  | any               | running | queue `text` as the user's steer, then close the thread's open questions (today's typed reply) |
+| no     | yes  | any               | idle    | close this card (`cancelled: true`), then send `text` as the user's message                    |
 
 "Queue as the user's steer" and "send as the user's message" reuse the steps of `queueForRunningTurn` and of the idle send in `sendComposerMessage`, with `userSubmit: true`. They SHALL NOT read or clear the composer draft or attachments of the thread. Extract one helper, `deliverCardText(store, sessionRef, text, { closesQuestions })`, used by the four text rows, so the composer path keeps its behavior. Answering uses the existing `respondToHostUiRequest` steps (remove the pending dialog, clear its timeout, call the driver).
 
@@ -193,15 +193,15 @@ The user decides.
 
 The fix plans are in `tasks.md`, section "Review fix round 1". No scenario text and no `Verified by` command changed, so the contract is unchanged. Every new test is a regression test.
 
-| Finding | Verdict | Reason |
-| --- | --- | --- |
-| 1. Done uses a merge approval revoked while its gate runs | Accepted, rule 1 | The reviewer's test fails. The final state check in `setStage` does not compare `mergeApproval`. |
-| 2. A recap can undo an ending changed meanwhile | Accepted, rule 1 | The reviewer's test fails. The final check does not compare `outcome`. |
-| 3. Idle card text can run a shell or extension command | Accepted, rule 2 (not rule 4) | The driver parses the text as a command, so a text-alone reply is lost. The text is the user's own, so this is not a security issue. |
-| 4. The running path answers the card when its text did not reach the turn | Accepted, rule 2 | A refused queue write becomes an error state and the answer is still sent. A card steer behind a queued shell command waits in the app. |
-| 5. A long choice with a long note pushes Dismiss and the message box off screen | Accepted, rule 1 | Reproduced in Electron: the card is 780 px in a 600 px window, and `.composer textarea` outranks the note's 120 px limit. |
-| 6. The option is trimmed in validation | Accepted, rule 2 | "A " becomes "A": a wrong answer, or a refused valid option. |
-| 7. Duplicate labels show two ticked rows | Refuted (NOTE) | `select` returns only the label, so both rows give the same answer. No material consequence. |
+| Finding                                                                         | Verdict                       | Reason                                                                                                                                  |
+| ------------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Done uses a merge approval revoked while its gate runs                       | Accepted, rule 1              | The reviewer's test fails. The final state check in `setStage` does not compare `mergeApproval`.                                        |
+| 2. A recap can undo an ending changed meanwhile                                 | Accepted, rule 1              | The reviewer's test fails. The final check does not compare `outcome`.                                                                  |
+| 3. Idle card text can run a shell or extension command                          | Accepted, rule 2 (not rule 4) | The driver parses the text as a command, so a text-alone reply is lost. The text is the user's own, so this is not a security issue.    |
+| 4. The running path answers the card when its text did not reach the turn       | Accepted, rule 2              | A refused queue write becomes an error state and the answer is still sent. A card steer behind a queued shell command waits in the app. |
+| 5. A long choice with a long note pushes Dismiss and the message box off screen | Accepted, rule 1              | Reproduced in Electron: the card is 780 px in a 600 px window, and `.composer textarea` outranks the note's 120 px limit.               |
+| 6. The option is trimmed in validation                                          | Accepted, rule 2              | "A " becomes "A": a wrong answer, or a refused valid option.                                                                            |
+| 7. Duplicate labels show two ticked rows                                        | Refuted (NOTE)                | `select` returns only the label, so both rows give the same answer. No material consequence.                                            |
 
 Card text is now "literal" (RF1.3, RF1.4): a new `literal` flag on `SessionMessageInput` and `SessionQueuedMessage`. Such text is never a shell command, an extension command or a prompt template. It is queued before any queued shell command. A delivery that fails leaves the card open with its tick and text.
 
@@ -209,9 +209,9 @@ Card text is now "literal" (RF1.3, RF1.4): a new `literal` flag on `SessionMessa
 
 The fix plans are in `tasks.md`, section "Review fix round 2". No scenario text and no `Verified by` command changed, so the contract is unchanged. Every new test is a regression test.
 
-| Finding | Verdict | Reason |
-| --- | --- | --- |
+| Finding                                                                | Verdict          | Reason                                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1. A literal card reply queued just after the run went idle is dropped | Accepted, rule 1 | The reviewer's driver test fails, and passes for an ordinary message. pi got no copy, so the delivery count treats it as delivered. Fix: the driver records literal messages pi was never given and keeps them until they start. |
-| 2. Card text arrives one request after an earlier steer | Accepted, rule 1 | The reviewer's Electron test fails. pi delivers steers one at a time in queue order. Fix: card text goes to the front of the queue. This also replaces the round 1 insertion before shell commands, so it is less code. |
+| 2. Card text arrives one request after an earlier steer                | Accepted, rule 1 | The reviewer's Electron test fails. pi delivers steers one at a time in queue order. Fix: card text goes to the front of the queue. This also replaces the round 1 insertion before shell commands, so it is less code.          |
 
 One delivery path for both was considered: handing the text to the driver with the answer and letting it steer or start a turn. It would bypass main's turn gate, queue list and transcript rows, so it is a larger change than these two fixes.

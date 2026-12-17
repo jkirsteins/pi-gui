@@ -58,8 +58,8 @@ Why 4403 for the replaced phone: the phone core treats 4409 as final ("replaced 
 ### 3. Relay docs (`apps/relay/README.md`)
 
 - Protocol section: document `admit`, `drop`, `version` in `ready`, and the derived phone id. Replace the sentence "A phone holds the room while its app is connected, so the old phone's app must be closed or revoked before a new phone can pair." with the handover rule. Phone close rules: add "4410: reconnect with backoff; the next handshake tells the phone whether it was revoked".
-- Limits table: a row `` | `ADMIT_MAX_MS` | 300000 | Longest time one admit lasts | ``.
-- Close codes table: a row `` | 4410 | `dropped` | The desktop dropped this phone (Revoke) | ``.
+- Limits table: a row ``| `ADMIT_MAX_MS` | 300000 | Longest time one admit lasts |``.
+- Close codes table: a row ``| 4410 | `dropped` | The desktop dropped this phone (Revoke) |``.
 - The readme test already demands one row for each number and close code in `limits.ts`.
 
 ### 4. Smoke script (`apps/relay/scripts/smoke.mjs`)

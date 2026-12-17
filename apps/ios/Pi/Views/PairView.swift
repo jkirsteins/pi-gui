@@ -42,10 +42,10 @@ struct PairView: View {
     }
 
     private var errorText: String? {
-        switch core.view.pairingError {
-        case .invalidCode: "This is not a pi-gui pairing code."
-        case .refused: "The desktop refused this code. Make a new code in pi-gui Settings."
-        case nil: nil
+        guard let error = core.view.pairingError else { return nil }
+        switch error {
+        case .invalidCode: return "This is not a pi-gui pairing code."
+        case .refused: return "The desktop refused this code. Make a new code in pi-gui Settings."
         }
     }
 }

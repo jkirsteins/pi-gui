@@ -41,15 +41,26 @@ export function buildDisplayTimelineItems(
     /** When the running turn started; shown as elapsed time on the "Working" line. */
     readonly runningSince?: string;
     readonly turnChanges?: readonly TurnChangeSummary[];
-    /** Questions whose card is still open in this render; their record waits for the card. */
+    /** Questions whose card is open in this render; their record is drawn open, without an outcome. */
     readonly openQuestionIds?: ReadonlySet<string>;
   } = {},
 ): readonly DisplayTimelineItem[] {
-  // A question with no outcome, or whose card is still open, is drawn as the live card only.
+  // An open question's record has no outcome. A record with no outcome whose question is not
+  // open is left out: the short gap between a card closing and its outcome arriving.
+  const isOpen = (item: TimelineTranscriptItem) =>
+    item.kind === "question" && options.openQuestionIds?.has(item.requestId) === true;
   const hidden = (item: TimelineTranscriptItem) =>
-    item.kind === "question" && (!item.outcome || options.openQuestionIds?.has(item.requestId));
-  const transcript = fullTranscript.some(hidden)
-    ? fullTranscript.filter((item) => !hidden(item))
+    item.kind === "question" && !item.outcome && !isOpen(item);
+  const reopened = (item: TimelineTranscriptItem) =>
+    item.kind === "question" && item.outcome !== undefined && isOpen(item);
+  const transcript = fullTranscript.some((item) => hidden(item) || reopened(item))
+    ? fullTranscript
+        .filter((item) => !hidden(item))
+        .map((item) => {
+          if (!reopened(item) || item.kind !== "question") return item;
+          const { outcome: _outcome, ...open } = item;
+          return open;
+        })
     : fullTranscript;
   // Marker to emit immediately before the transcript item at that index.
   // Index `transcript.length` means "after the last item".

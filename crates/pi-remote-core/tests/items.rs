@@ -1,3 +1,5 @@
+//! Tests for the transcript items of the view model.
+
 mod common;
 use common::*;
 use pi_remote_core::*;
@@ -43,8 +45,6 @@ fn consecutive_tool_entries_fold_into_one_group() {
         vec![
             ItemView::Message {
                 index: 10,
-                kind: EntryKindView::User,
-                streaming: false,
                 text: "**not bold**".into()
             },
             ItemView::Tools {
@@ -52,11 +52,20 @@ fn consecutive_tool_entries_fold_into_one_group() {
                 running: true,
                 tools: vec![tool(11, "Read a.ts", false), tool(12, "Ran tests", true)]
             },
-            ItemView::Message {
+            ItemView::Reply {
                 index: 13,
-                kind: EntryKindView::Assistant,
                 streaming: false,
-                text: "# Done".into()
+                blocks: vec![BlockView::Heading {
+                    level: 1,
+                    spans: vec![SpanView {
+                        text: "Done".into(),
+                        bold: false,
+                        italic: false,
+                        strike: false,
+                        code: false,
+                        link: None
+                    }]
+                }]
             },
             ItemView::Tools {
                 summary: "Edit a.ts".into(),

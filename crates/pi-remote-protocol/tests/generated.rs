@@ -1,3 +1,5 @@
+//! Tests that the generated TypeScript and Swift types match the protocol.
+
 use std::collections::{BTreeMap, HashMap};
 use typeshare_core::context::{ParseContext, ParseFileContext};
 use typeshare_core::language::{Language, Swift, TypeScript};
@@ -63,6 +65,14 @@ fn generated_types_match_the_rust_envelope() {
         "export interface StateSnapshot",
         "export interface StateChange",
         "export type ThreadAction",
+        "\"section_request\"",
+        "\"section_page\"",
+        "\"answer\"",
+        "\"dismiss\"",
+        "export interface Card",
+        "export enum CardClose",
+        "export interface QuestionEntry",
+        "export interface SectionPage",
     ] {
         assert!(typescript.contains(needle), "TypeScript lacks {needle}");
     }
@@ -80,4 +90,24 @@ fn generated_types_match_the_rust_envelope() {
             "{file} is stale; run PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated"
         );
     }
+}
+
+/// JSON as this crate serialized it before cards and question entries existed.
+#[test]
+fn messages_serialized_before_cards_read_and_write_unchanged() {
+    use pi_remote_protocol::{StateChange, StateSnapshot, TranscriptEntry};
+
+    fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned>(json: &str) {
+        let value: T = serde_json::from_str(json).expect("old JSON deserializes");
+        assert_eq!(serde_json::to_string(&value).expect("serializes"), json);
+    }
+    round_trip::<TranscriptEntry>(
+        r#"{"index":3,"kind":"assistant","text":"hello","streaming":false}"#,
+    );
+    round_trip::<StateSnapshot>(
+        r#"{"seq":1,"projects":[{"id":"p1","name":"pi-gui"}],"threads":[{"id":"t1","project_id":"p1","title":"Add a banner","status":"running","stage":"build","needs_you":false}],"transcript":{"thread":"t1","start":0,"entries":[{"index":0,"kind":"user","text":"hi","streaming":false}]}}"#,
+    );
+    round_trip::<StateChange>(
+        r#"{"seq":2,"base":1,"threads":[{"id":"t1","project_id":"p1","title":"Add a banner","status":"idle","needs_you":true}],"removed_threads":["t2"],"thread_order":["t1"]}"#,
+    );
 }

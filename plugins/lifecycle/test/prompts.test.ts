@@ -263,6 +263,9 @@ test("ask guidance tells agents to embed screenshots as local markdown images", 
     appendEntry: () => {},
     registerTool: (tool: { name: string; parameters: never }) => tools.set(tool.name, tool),
     registerFlag: () => {},
+    setModel: async () => true,
+    getThinkingLevel: () => "medium",
+    setThinkingLevel: () => {},
     getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
@@ -908,4 +911,24 @@ test("the lead writes an understanding summary and the user confirms it on a car
     "confirms an understanding",
   ])
     assert.ok(card.includes(phrase), phrase);
+});
+
+test("the ask guidance says to answer the user's reply before asking again", () => {
+  const line = read("ask.md")
+    .split("\n")
+    .find((l) => l.includes("answer_to_reply") && l.includes("answer what they said first"));
+  assert.ok(line, "the reply bullet exists");
+  assert.match(line, /plain text/);
+  assert.match(line, /end(ing)? your turn/);
+  assert.match(line, /answer_to_reply/);
+});
+
+test("the lead starts designers at medium and raises them to high only with a reason", () => {
+  const lead = read("lead.md");
+  hasLines(section(lead, "Design"), [
+    "  - `medium` by default.",
+    "  - `high` only for a hard or broad design, or when an earlier designer on this task failed a gate because it skipped work.",
+    "    `high` needs a second line, `Reason: <why the design needs it>`. The plugin refuses a brief without it.",
+  ]);
+  assert.doesNotMatch(lead, /Choose the effort from the difficulty of the design/);
 });

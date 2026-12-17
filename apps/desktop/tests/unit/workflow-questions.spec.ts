@@ -84,6 +84,7 @@ test("only the workflow's own lead questions are relayed and answered, once each
       delivered.push({ ref: to, text });
     },
     pendingDialogs: (of) => dialogs[of.sessionId] ?? [],
+    appendQuestionRecord: async () => undefined,
     respond: async (of, response) => {
       if (rejectNext) {
         rejectNext = false;
@@ -188,4 +189,51 @@ test("answer_subtask_question answers through main and records the answer, and r
   result = { answered: false, reason: "No open question." };
   expect(await run(good)).toBe("No open question.");
   expect(records).toHaveLength(1);
+});
+
+test("a lead question still pending after its outcome is not recorded again", async () => {
+  const workflows = [workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1")])];
+  const confirm = (requestId: string, title: string): SessionExtensionDialogRecord => ({
+    kind: "confirm",
+    requestId,
+    title,
+    message: "m",
+  });
+  let held: SessionExtensionDialogRecord[] = [confirm("first", "First")];
+  const writes: [string, string, string][] = [];
+  const host: WorkflowOwnerHost = {
+    workflows: () => workflows,
+    saveWorkflows: async () => undefined,
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
+    threadTitle: () => "Epic thread",
+    startLead: async () => {
+      throw new Error("not expected");
+    },
+    deliver: async () => undefined,
+    pendingDialogs: () => held,
+    appendQuestionRecord: async (to, write) => {
+      writes.push([
+        to.sessionId,
+        write.requestId,
+        "outcome" in write ? write.outcome.type : "asked",
+      ]);
+    },
+    respond: async () => undefined,
+  };
+  const owner = createWorkflowOwner(host);
+
+  await owner.mirrorLeadQuestions();
+  await owner.mirrorLeadOutcome("first", { type: "closed" });
+  held = [confirm("first", "First"), confirm("second", "Second")];
+  await owner.mirrorLeadQuestions();
+
+  expect(writes).toEqual([
+    ["wf-1", "first", "asked"],
+    ["wf-1", "first", "closed"],
+    ["wf-1", "second", "asked"],
+  ]);
 });

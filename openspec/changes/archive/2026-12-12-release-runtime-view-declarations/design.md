@@ -9,10 +9,12 @@ Main (`extension-view-owner.ts`) only calls `views.dispose` for dropped views th
 ## Goals / Non-Goals
 
 **Goals:**
+
 - The runtime holds no reference to a declaration or its backend after unregister, reload or invalidation.
 - A test proves the held declarations do not grow across reloads.
 
 **Non-Goals:**
+
 - Changes to main, the wire protocol, `desktop-extension-bridge.ts` or the renderer.
 - Other memory work in the epic.
 
@@ -23,6 +25,7 @@ Main (`extension-view-owner.ts`) only calls `views.dispose` for dropped views th
 Replace the global `declarations` map with `generations: Map<string, { target: SessionRef; declarations: Map<string, DesktopViewDeclaration> }>`, keyed by generation. Keep the `ids` WeakMap so the same declaration object keeps the same id within its generation.
 
 `onChanged(runtime)`:
+
 1. For every other generation whose target has the same `workspaceId` and `sessionId` as `runtime.target`, release the whole generation. This is the reload case when no invalidation came first.
 2. Build the new id -> declaration map for `runtime.generation` from `runtime.declarations`.
 3. Release every id that was in the old map for this generation but is not in the new map. This is the unregister case.
@@ -47,6 +50,7 @@ The declaration and its backend must be created inside a helper function, so no 
 `.gitignore` line 9 is `release-*/` (commit 6a032aca, "Ignore generated release launch output"). It matches any folder named `release-*` anywhere, so it ignores `openspec/changes/release-runtime-view-declarations/`. We keep the change name and anchor the rule instead.
 
 The output the rule is for is created under `apps/desktop/`:
+
 - `apps/desktop/release-notification-onboarding` (`apps/desktop/package.json`, script `test:prod:notification-onboarding`, `-c.directories.output=release-notification-onboarding`).
 - `apps/desktop/release-candidate` (`.github/workflows/ci.yml` and `release.yml`, `release-artifacts.mjs --output apps/desktop/release-candidate`).
 

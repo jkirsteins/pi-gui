@@ -42,6 +42,9 @@ test("the lifecycle loads its assets from the folder it is given", async () => {
     const pi = {
       registerTool: (tool: { name: string }) => tools.push(tool.name),
       registerFlag: () => {},
+      setModel: async () => true,
+      getThinkingLevel: () => "medium",
+      setThinkingLevel: () => {},
       on: (name: string) => events.push(name),
       events: { on: () => () => {}, emit: () => {} },
     };

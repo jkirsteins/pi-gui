@@ -1,17 +1,17 @@
 # pi-gui relay
 
-A Cloudflare Worker with one SQLite-backed Durable Object per room. It forwards opaque binary frames between one desktop and one phone. It reads no frame, stores nothing, and logs nothing. The architecture is in [docs/remote-architecture.md](../../docs/remote-architecture.md).
+A Cloudflare Worker with one SQLite-backed Durable Object per room. It forwards opaque binary frames between one desktop and one phone. It reads no frame and logs nothing. It stores only the App Attest key of the room's last attested phone (see [App Attest](#app-attest)). The architecture is in [docs/remote-architecture.md](../../docs/remote-architecture.md).
 
 ## Protocol
 
-Version 1. URLs:
+Version 1 (the phone must prove itself, see below). URLs:
 
 - Desktop: `wss://<host>/v1/rooms/<room id>/desktop`
 - Phone: `wss://<host>/v1/rooms/<room id>/phone/<phone id>`
 
 The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 relay key (43 characters, `^[A-Za-z0-9_-]{43}$`). The phone id is the first 16 bytes of SHA-256(`pi-remote-phone-id-v1\n` followed by the 16-byte pairing secret) as unpadded base64url (22 characters). It is the same for every connection of one pairing. An older phone core may use 16 random bytes instead. Other paths get HTTP 404, and a request without `Upgrade: websocket` gets HTTP 426.
 
-**Frames.** Binary frames are data: one Noise message each, forwarded unchanged and with no header, in both directions. Text frames are control: the relay sends JSON objects with a `type` field, and clients send only `ping` and, from a desktop, one `auth` message, then `admit` and `drop` (below). Any other text from a client is ignored (it still counts toward the rate limit), except that a desktop's first message must be `auth`.
+**Frames.** Binary frames are data: one Noise message each, forwarded unchanged and with no header, in both directions. Text frames are control: the relay sends JSON objects with a `type` field, and clients send only `ping`, and from a desktop one `auth` message, then `admit` and `drop`, and from a phone one proof (below). Any other text from a desktop is ignored (it still counts toward the rate limit), except that a desktop's first message must be `auth`. A phone's first message must be a proof.
 
 **Heartbeat.** Every client sends the text `ping` as soon as its socket opens, and then every 5 seconds. The runtime answers `pong`, which clients ignore. The first `ping` matters: a socket that the relay closes before the client sent anything may not see the close code. A client with no `ping` for 15 seconds is closed with 4408.
 
@@ -23,19 +23,42 @@ The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 r
 4. Relay to desktop: `{"type":"phone-joined"}` each time a phone socket joins, also when it replaces the same phone's old socket. `{"type":"phone-left"}` when the phone leaves and no new socket replaced it.
 5. On `ready` with `phone: true`, on each `phone-joined` and on each `phone-left`, the desktop drops its Noise session with the phone. The phone's next frame starts a new handshake.
 6. Desktop to relay, after `ready`: `{"type":"admit","phone":"<phone id>","ms":<n>}`. For `n` milliseconds, at most 300000 (`ADMIT_MAX_MS`), a phone with that id that connects replaces the connected phone, which is closed with 4403. An admit replaces the earlier one, and `ms` 0 or less ends it. The relay keeps it only in the desktop socket's attachment, never in storage. Text from a phone is never an admit.
-7. Desktop to relay: `{"type":"drop","phone":"<phone id>"}`. When the connected phone has that id, it is closed with 4410 and the desktop gets `phone-left`. A drop for another id does nothing, and the relay keeps no record of it.
+7. Desktop to relay: `{"type":"drop","phone":"<phone id>"}`. When the connected phone has that id, it is closed with 4410 and the desktop gets `phone-left`. The relay deletes the stored key of that phone id, whether or not it is connected, and ends the desktop's admit for that id, so the phone cannot prove itself again until a new admit and a new attestation. A drop for an id with no socket and no stored key does nothing.
 8. A desktop frame while no phone is connected is dropped. A new authenticated desktop replaces the old one, which is closed with 4409. A room has at most one desktop waiting for auth: a newer connection closes an older unauthenticated one with 4401.
 
 **Phone connection.**
 
-1. Relay to phone, as its first message: `{"type":"presence","desktop":"online"}` or `{"type":"presence","desktop":"offline"}`.
-2. Relay to phone: `{"type":"presence","desktop":"online"}` each time a desktop authenticates, including a replacement. The phone starts a new Noise handshake after each `online`.
-3. Relay to phone: `{"type":"presence","desktop":"offline"}` when the authenticated desktop leaves and no other one is in the room.
-4. Phone to relay: binary data, forwarded to the authenticated desktop or dropped when there is none.
-5. A room holds one phone. A connection with the same phone id replaces the old socket (closed with 4409). A connection with another phone id is refused with 4403 while a phone socket is open, unless the desktop admitted that id. The phone id is not a credential: the phone is proven by its Noise session.
-6. Close codes on the phone side: 4409 is final (do not reconnect). 4403 is final for automatic retries: show it, and try again only when the app comes to the foreground. 4408, 4410, 4413 and 4429: reconnect with backoff. After 4410 the next handshake tells the phone whether it was revoked.
+1. Early check: when a proven phone with another id is in the room and the desktop does not admit this id, the relay closes the new socket at once with 4403, with no challenge.
+2. Relay to phone, as its first message: `{"type":"challenge","nonce":"<43 base64url characters>"}`.
+3. Phone to relay, as its first message (a `ping` before it is fine), exactly one proof:
+   - `{"type":"attest","key":"<key id>","attestation":"<attestation object>"}`: the first time the phone joins a room, with a new key.
+   - `{"type":"assert","key":"<key id>","assertion":"<assertion object>"}`: every later connection, with the same key.
+   - `{"type":"attest","key":"<key>","dev":true}` or `{"type":"assert","key":"<key>","dev":true}`: the development proof, with no Apple data. Only a development relay accepts it.
 
-A phone holds the room while its app is connected. A new phone takes over the room only while the desktop admits its id, which the desktop does while the pairing code's one-time secret is valid and unused. Without an admit, the old phone must be closed or revoked first.
+   Binary values are unpadded base64url. `key` matches `^[A-Za-z0-9_-]{22,43}$`. An App Attest key id is the SHA-256 of the public key (43 characters).
+
+4. **Client data** is the UTF-8 text `pi-relay-phone-v1\n<room id>\n<phone id>\n<nonce>`. The App Attest `clientDataHash` is its SHA-256. Room `room-1`, phone `WH2zbxNIaypRgFiPHCdroA` and a nonce of 43 `C` characters give `33f2f757a70e3f6ecc474fa352f353caa76a44b7ca80881489822c240660a314`.
+5. The relay checks in this order. The first failure closes the socket, and the desktop gets no message:
+
+   | Check                                                                                                                     | Close                      |
+   | ------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+   | Not a text JSON object with `type` `attest` or `assert` and a valid `key` (binary frame, other text)                      | 4441 `proof missing`       |
+   | Has a `dev` field (any value) and the relay is not in development mode                                                    | 4445 `bypass refused`      |
+   | Has a `dev` field whose value is not `true` (development mode)                                                            | 4441 `proof missing`       |
+   | `attest`: the desktop does not admit this phone id now                                                                    | 4446 `not admitted`        |
+   | `attest` (not dev): the attestation fails a check in [App Attest](#app-attest)                                            | 4442 `attestation invalid` |
+   | `assert`: no stored row for this phone id, a different `key`, or a dev proof for a row with a public key (or the reverse) | 4447 `not paired`          |
+   | `assert` (not dev): the counter is not above the stored counter (checked before the signature)                            | 4444 `assertion replayed`  |
+   | `assert` (not dev): bad CBOR, wrong app id hash or bad signature                                                          | 4443 `assertion invalid`   |
+
+6. After an accepted proof the socket is the room's **proven phone**. Only a proven phone is the room's phone: a socket that has not proven itself gets no presence, the desktop gets no `phone-joined` for it, `ready` reports no phone for it, and no frame passes to or from it.
+7. Relay to phone, as its first message after the proof: `{"type":"presence","desktop":"online"}` or `{"type":"presence","desktop":"offline"}`. Relay to desktop: `{"type":"phone-joined"}`.
+8. Relay to phone: `{"type":"presence","desktop":"online"}` each time a desktop authenticates, including a replacement. The phone starts a new Noise handshake after each `online`. Relay to phone: `{"type":"presence","desktop":"offline"}` when the authenticated desktop leaves and no other one is in the room.
+9. Phone to relay: binary data, forwarded to the authenticated desktop or dropped when there is none.
+10. A room holds one phone. A connection with the same phone id replaces the old socket (closed with 4409) once its proof is accepted. A connection with another phone id is refused with 4403 while a proven phone socket is open, unless the desktop admitted that id.
+11. Close codes on the phone side: 4409 is final (do not reconnect). 4403 is final for automatic retries: show it, and try again only when the app comes to the foreground. 4445, 4446 and 4447 end the pairing (the phone shows it as refused or revoked). 4408, 4410, 4413, 4429 and 4441 to 4444: reconnect with backoff. After 4410 the next connection is closed with 4447.
+
+A phone holds the room while its app is connected. A new phone takes over the room only while the desktop admits its id, which the desktop does while the pairing code's one-time secret is valid and unused, and only with a valid attestation. Without an admit, the old phone must be closed or revoked first.
 
 ## Limits
 
@@ -49,27 +72,56 @@ A phone holds the room while its app is connected. A new phone takes over the ro
 | `HEARTBEAT_CHECK_MS`   | 10000  | How often the relay checks while a desktop and phone are in |
 | `ADMIT_MAX_MS`         | 300000 | Longest time one admit lasts                                |
 
+The two rate rows count per attested device (its key) for a phone, and per socket for a desktop and for a phone that has not proven itself. A new socket of the same device goes on with the same bucket, so a reconnect does not refill it. A device has one live socket: a new socket of the same phone id replaces the old one.
+
 ## Close codes
 
-| Code | Reason                    | When                                                             |
-| ---- | ------------------------- | ---------------------------------------------------------------- |
-| 4401 | `auth failed`             | A desktop failed the challenge, or a newer desktop pushed it off |
-| 4403 | `another phone connected` | A phone with another phone id tried to join                      |
-| 4408 | `heartbeat timeout`       | No `ping` for 15 seconds                                         |
-| 4409 | `replaced`                | A newer socket of the same desktop key or phone id took over     |
-| 4410 | `dropped`                 | The desktop dropped this phone (Revoke)                          |
-| 4413 | `frame too large`         | A frame was over 65535 bytes                                     |
-| 4429 | `rate limited`            | A client sent messages faster than its rate limit                |
+| Code | Reason                    | When                                                                |
+| ---- | ------------------------- | ------------------------------------------------------------------- |
+| 4401 | `auth failed`             | A desktop failed the challenge, or a newer desktop pushed it off    |
+| 4403 | `another phone connected` | A phone with another phone id tried to join                         |
+| 4408 | `heartbeat timeout`       | No `ping` for 15 seconds                                            |
+| 4409 | `replaced`                | A newer socket of the same desktop key or phone id took over        |
+| 4410 | `dropped`                 | The desktop dropped this phone (Revoke)                             |
+| 4413 | `frame too large`         | A frame was over 65535 bytes                                        |
+| 4429 | `rate limited`            | A client sent messages faster than its rate limit                   |
+| 4441 | `proof missing`           | A phone's first message was no proof                                |
+| 4442 | `attestation invalid`     | An attestation failed a check                                       |
+| 4443 | `assertion invalid`       | An assertion had bad CBOR, the wrong app id or a bad signature      |
+| 4444 | `assertion replayed`      | An assertion's counter was not above the stored counter             |
+| 4445 | `bypass refused`          | A development proof reached a relay that is not in development mode |
+| 4446 | `not admitted`            | An attestation came for a phone id the desktop does not admit       |
+| 4447 | `not paired`              | An assertion came for a phone with no matching stored key           |
+
+## App Attest
+
+The relay accepts a new phone only with an Apple App Attest attestation, and a paired phone only with an assertion by the attested key. Apple attests that the key lives in the Secure Enclave of a genuine device and belongs to a genuine copy of the app, with no account and no personal data.
+
+**What the relay checks** (`src/attest.ts`, WebCrypto, no library), for an attestation:
+
+1. The CBOR object has `fmt` `apple-appattest`, two certificates (leaf, intermediate) and `authData`.
+2. The leaf is signed by the intermediate and the intermediate by Apple's App Attestation Root CA (built in, SHA-256 `1cb9823ba28ba6ad2d33a006941de2ae4f513ef1d4e831b9f7e0fa7b6242c932`), all valid now.
+3. `SHA-256(authData || SHA-256(client data))` equals the nonce in the leaf's extension `1.2.840.113635.100.8.2`.
+4. The SHA-256 of the leaf's public key equals `key`.
+5. `authData` names the app id `FN5YR78T7X.me.kirsteins.pi` (`APP_ID`), has counter 0, the environment `appattestdevelop` or `appattest` (the relay accepts both), and a credential id equal to `key`.
+
+The receipt is ignored. An assertion is checked the same way: the signature over `SHA-256(authenticatorData || SHA-256(client data))` verifies with the stored public key, `authenticatorData` names the app id, and its counter is above the stored counter. A fork of the app with another app id must change `APP_ID` in `src/attest.ts`.
+
+**What a room stores.** One SQLite table `phone` with at most one row (`id` is always 1): the last attested phone's id, its key id, its 65-byte public key (NULL for a development key) and the last accepted assertion counter. An accepted attestation replaces the row at once, an accepted assertion raises the counter, and a `drop` for the phone id deletes the row. The relay stores no frame, no admit, no nonce, no rate bucket and no IP address.
+
+**Development mode.** A relay is in development mode only when its `RELAY_MODE` variable is exactly `development`. It then accepts the development proof (no Apple data) under the same admit and stored-key rules, and trusts the extra root in `APP_ATTEST_TEST_ROOT` (standard base64 of a DER certificate, used by tests that make their own certificate authority). Any other value or none is production: a proof with a `dev` field is closed with 4445 and `APP_ATTEST_TEST_ROOT` is ignored. `pnpm --filter @pi-gui/relay dev` and the test helper set `RELAY_MODE` through `wrangler dev --var`. `wrangler.jsonc` has no `vars`, so a deployed relay runs in production mode. Never set `RELAY_MODE` on a public relay.
 
 ## Develop and test
 
 ```sh
 pnpm install
-pnpm --filter @pi-gui/relay run dev
+pnpm --filter @pi-gui/relay dev
 pnpm --filter @pi-gui/relay test
 node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "<test name>"
 pnpm --filter @pi-gui/relay run types   # after a wrangler.jsonc change
 ```
+
+`pnpm --filter @pi-gui/relay dev` runs a development relay on `ws://localhost:8787`. To pair the iOS simulator (which has no App Attest and sends the development proof), set the desktop's relay URL to `ws://localhost:8787` in `Settings -> Phone access` and pair as usual. A production relay, such as the hosted one, refuses the simulator with 4445.
 
 The tests run the Worker in the local Workers runtime through `wrangler dev`. They need no login and never deploy.
 
@@ -87,7 +139,7 @@ On another Cloudflare account:
 4. `pnpm --filter @pi-gui/relay run types`
 5. `pnpm relay:deploy`
 
-Then point the desktop's relay URL at the new host.
+A deployed relay runs in production mode. Do not set `RELAY_MODE` and do not add `vars` to the config. If you use another app id, change `APP_ID` in `src/attest.ts`. Then point the desktop's relay URL at the new host.
 
 ## Deployed run
 
@@ -142,5 +194,43 @@ other phone refused
 admitted phone took over
 phone dropped
 phone got offline
+RELAY_SMOKE_OK
+```
+
+Update, 2026-12-16: phones must now prove themselves with Apple App Attest (TASK-360.16). The hosted relay runs in production mode: it has no `vars`, so it refuses the development proof and ignores test roots. This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `b96b0a96886b71344c4b2818759f8060e03f266e544426426871102ae073b44c`. The upload had the one `ROOM` binding (read back from the script settings), no vars and no migration, because `v1` was already applied. `workers.dev` and preview URLs stayed off and the custom domain was not touched.
+
+Smoke run (after the update):
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
+RELAY_SMOKE_OK
+```
+
+Update, 2026-12-16 (review fixes): `drop` now ends the desktop's admit for that phone id, and in production any proof with a `dev` field is closed with 4445. This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `c1ee205e2c3380727a6e010de7495f13d215da4bbba19a156d06234c4730e337`. The upload had the one `ROOM` binding (read back from the script settings), no vars and no migration. `workers.dev` and preview URLs stayed off and the custom domain was not touched.
+
+Smoke run (after the update):
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
 RELAY_SMOKE_OK
 ```

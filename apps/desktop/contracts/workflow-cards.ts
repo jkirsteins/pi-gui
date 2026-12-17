@@ -1,5 +1,6 @@
 import type { HostUiRequest } from "@pi-gui/session-driver";
 import type { DesktopAppState, SessionExtensionDialogRecord } from "./desktop-state";
+import { questionRequestIds } from "./question-dialogs";
 import type { WorkflowNodeView, WorkflowView } from "./workflows";
 
 export interface ThreadRef {
@@ -67,6 +68,11 @@ export function threadCards(state: CardState, ref: ThreadRef): ThreadCard[] {
     }
   }
   return cards;
+}
+
+/** The request ids of every open question the thread's view draws, whichever card shows first. */
+export function openQuestionIds(state: CardState, ref: ThreadRef): ReadonlySet<string> {
+  return questionRequestIds(threadCards(state, ref).map((card) => card.dialog));
 }
 
 /** The cards the thread's view draws: a workflow thread shows one card at a time, other threads all of theirs. */

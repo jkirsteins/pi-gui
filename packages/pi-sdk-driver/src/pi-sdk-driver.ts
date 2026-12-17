@@ -14,6 +14,7 @@ import type {
   ForkSessionOptions,
   ForkSessionResult,
   HostUiResponse,
+  QuestionRecordWrite,
   SessionDriver,
   SessionEventListener,
   SessionModelSelection,
@@ -128,6 +129,11 @@ export class PiSdkDriver implements SessionDriver {
     note: { readonly customType: string; readonly text: string },
   ): Promise<void> {
     return this.supervisor.appendThreadNote(sessionRef, note);
+  }
+
+  /** One half of a question's record written into a thread that did not ask it. */
+  appendQuestionRecord(sessionRef: SessionRef, write: QuestionRecordWrite): Promise<void> {
+    return this.supervisor.appendQuestionRecord(sessionRef, write);
   }
 
   /** Thread messages kept out of sight until the thread's next run. */

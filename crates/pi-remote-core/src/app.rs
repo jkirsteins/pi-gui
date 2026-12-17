@@ -1,17 +1,36 @@
 use crate::connection::PendingPairing;
-use crate::credentials::Credentials;
+use crate::credentials::{Credentials, RelayKey};
 use crate::demo::DemoHost;
-use crate::effects::*;
+use crate::effects::{
+    Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput, TimerOperation,
+};
+use crate::mirror::SectionAsk;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
-use crate::view::*;
+use crate::view::{
+    CardView, ComposerView, ConnectionView, PairingError, ScreenView, ThreadView, ViewModel, banner,
+};
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
-    FrameError, Initiator, Message, PairingPayload, Session, StateChange, ThreadAction,
+    CardClose, FrameError, Initiator, Message, PairingPayload, Session, StateChange, ThreadAction,
     ThreadStatus,
 };
 
 pub(crate) type Cmd = Command<Effect, Event>;
 
+/// A command sent and not answered yet.
+pub(crate) struct PendingCommand {
+    pub id: String,
+    /// The open thread when the command was sent; the result shows there.
+    pub open: String,
+    /// The card an answer or dismiss is for.
+    pub card: Option<String>,
+}
+
+/// The state of the app. Only the core changes it.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the flags are independent facts of the connection: live, fresh_start, waiting, one_try, store_busy"
+)]
 #[derive(Default)]
 pub struct Model {
     pub(crate) state: ConnectionView,
@@ -27,10 +46,14 @@ pub struct Model {
     pub(crate) timer_gen: u32,
     pub(crate) one_try: bool,
     pub(crate) hb_pings: u32,
+    /// A new key sent in an `attest` on this connection that the relay has not accepted yet.
+    pub(crate) sent_key: Option<RelayKey>,
     pub(crate) handshake: Option<Initiator>,
     pub(crate) session: Option<Session>,
     pub(crate) mirror: Mirror,
-    pub(crate) commands: Vec<(String, String)>,
+    pub(crate) commands: Vec<PendingCommand>,
+    /// The ticked option of a card: the card id and the option.
+    pub(crate) ticked: Option<(String, u32)>,
     pub(crate) command_counter: u32,
     /// The open thread's composer error; opening or closing a thread clears it.
     pub(crate) composer_error: Option<String>,
@@ -40,6 +63,7 @@ pub struct Model {
     pub(crate) demo_gen: u32,
 }
 
+/// The Crux app of the phone.
 #[derive(Default)]
 pub struct RemoteCore;
 
@@ -72,8 +96,9 @@ impl Model {
     fn allowed(&self) -> [bool; 4] {
         match self.mirror.open_summary() {
             Some(thread) if !self.stale() => match thread.status {
-                ThreadStatus::Running => [false, true, true, true],
-                _ => [true, false, false, false],
+                ThreadStatus::Running if self.mirror.cards.is_empty() => [false, true, true, true],
+                ThreadStatus::Running => [!self.shown_card_pending(), false, false, true],
+                _ => [!self.shown_card_pending(), false, false, false],
             },
             _ => [false; 4],
         }
@@ -93,15 +118,30 @@ impl Model {
 
     pub(crate) fn handle_message(&mut self, message: Message) -> Cmd {
         match message {
-            Message::StateSnapshot(snapshot) => self.mirror.apply_snapshot(snapshot),
-            Message::StateChange(change) => return self.on_change(change),
-            Message::TranscriptPage(page) => self.mirror.apply_page(page),
+            Message::StateSnapshot(snapshot) => {
+                if !self.mirror.apply_snapshot(snapshot) {
+                    return Command::done();
+                }
+                return self.auto_sections();
+            }
+            Message::StateChange(change) => {
+                let resync = self.on_change(change);
+                return resync.and(self.auto_sections());
+            }
+            Message::TranscriptPage(page) => {
+                self.mirror.apply_page(page);
+                return self.auto_sections();
+            }
+            Message::SectionPage(page) => {
+                let next = self.mirror.apply_section_page(page);
+                return self.section_requests(next.into_iter().collect());
+            }
             Message::CommandResult { id, ok, error } => {
-                let Some(at) = self.commands.iter().position(|(pending, _)| *pending == id) else {
+                let Some(at) = self.commands.iter().position(|c| c.id == id) else {
                     return Command::done();
                 };
-                let (_, thread) = self.commands.remove(at);
-                if self.mirror.open.as_ref() != Some(&thread) {
+                let pending = self.commands.remove(at);
+                if self.mirror.open.as_ref() != Some(&pending.open) {
                     return Command::done();
                 }
                 self.composer_error = (!ok).then(|| {
@@ -111,6 +151,136 @@ impl Model {
             _ => {}
         }
         Command::done()
+    }
+
+    fn auto_sections(&mut self) -> Cmd {
+        if self.stale() {
+            return Command::done();
+        }
+        let asks = self.mirror.auto_requests();
+        self.section_requests(asks)
+    }
+
+    fn section_requests(&mut self, asks: Vec<SectionAsk>) -> Cmd {
+        let Some(thread) = self.mirror.open.clone() else {
+            return Command::done();
+        };
+        let commands: Vec<_> = asks
+            .into_iter()
+            .map(|(question, section, offset)| {
+                self.transmit(Message::SectionRequest {
+                    thread: thread.clone(),
+                    question,
+                    section,
+                    offset,
+                })
+                .unwrap_or_else(|_| Command::done())
+            })
+            .collect();
+        Command::all(commands)
+    }
+
+    fn shown_card(&self) -> Option<&pi_remote_protocol::Card> {
+        self.mirror.cards.first()
+    }
+
+    fn shown_card_pending(&self) -> bool {
+        self.shown_card()
+            .is_some_and(|card| self.card_pending(&card.id))
+    }
+
+    fn card_pending(&self, card: &str) -> bool {
+        self.commands
+            .iter()
+            .any(|c| c.card.as_deref() == Some(card))
+    }
+
+    fn tick_option(&mut self, index: u32) -> Cmd {
+        let Some(card) = self.shown_card() else {
+            return Command::done();
+        };
+        if self.stale() || self.card_pending(&card.id) || index as usize >= card.options.len() {
+            return Command::done();
+        }
+        let id = card.id.clone();
+        let same = self.ticked.as_ref() == Some(&(id.clone(), index));
+        self.ticked = (!same).then_some((id, index));
+        Command::done()
+    }
+
+    fn answer(&mut self, text: &str) -> Cmd {
+        let Some(card) = self.shown_card() else {
+            return Command::done();
+        };
+        if self.stale() || self.card_pending(&card.id) {
+            return Command::done();
+        }
+        let option = self
+            .ticked
+            .as_ref()
+            .filter(|(id, _)| *id == card.id)
+            .map(|(_, option)| *option);
+        let text = (!text.trim().is_empty()).then(|| text.to_owned());
+        if option.is_none() && text.is_none() {
+            return Command::done();
+        }
+        let (id, thread) = (card.id.clone(), card.thread.clone());
+        self.send_command(
+            thread,
+            Some(id.clone()),
+            ThreadAction::Answer {
+                card: id,
+                option,
+                text,
+            },
+        )
+    }
+
+    fn dismiss_card(&mut self) -> Cmd {
+        let Some(card) = self.shown_card() else {
+            return Command::done();
+        };
+        if self.stale() || self.card_pending(&card.id) {
+            return Command::done();
+        }
+        let (id, thread) = (card.id.clone(), card.thread.clone());
+        self.send_command(thread, Some(id.clone()), ThreadAction::Dismiss { card: id })
+    }
+
+    fn load_section(&mut self, question: &str, section: u32) -> Cmd {
+        if self.stale() || !self.mirror.request_section(question, section) {
+            return Command::done();
+        }
+        self.section_requests(vec![(question.to_owned(), section, 0)])
+    }
+
+    fn send_command(&mut self, thread: String, card: Option<String>, action: ThreadAction) -> Cmd {
+        let Some(open) = self.mirror.open.clone() else {
+            return Command::done();
+        };
+        let id = format!("c{}", self.command_counter + 1);
+        self.commands.push(PendingCommand {
+            id: id.clone(),
+            open,
+            card,
+        });
+        match self.transmit(Message::Command {
+            id: id.clone(),
+            thread,
+            action,
+        }) {
+            Ok(send) => {
+                self.command_counter += 1;
+                send
+            }
+            Err(error) => {
+                self.commands.retain(|c| c.id != id);
+                if error == FrameError::TooLarge {
+                    self.composer_error = Some("Too long to send.".into());
+                }
+                Command::done()
+            }
+        }
     }
 
     fn on_change(&mut self, change: StateChange) -> Cmd {
@@ -129,6 +299,7 @@ impl Model {
             ThreadAction::Steer { text } => (steer, Some(text)),
             ThreadAction::Queue { text } => (queue, Some(text)),
             ThreadAction::Stop => (stop, None),
+            ThreadAction::Answer { .. } | ThreadAction::Dismiss { .. } => (false, None),
         };
         let blank = text.is_some_and(|t| t.trim().is_empty());
         let Some(thread) = self.mirror.open.clone() else {
@@ -137,25 +308,7 @@ impl Model {
         if !allowed || blank {
             return Command::done();
         }
-        let id = format!("c{}", self.command_counter + 1);
-        self.commands.push((id.clone(), thread.clone()));
-        match self.transmit(Message::Command {
-            id: id.clone(),
-            thread: thread.clone(),
-            action,
-        }) {
-            Ok(send) => {
-                self.command_counter += 1;
-                send
-            }
-            Err(error) => {
-                self.commands.retain(|(pending, _)| *pending != id);
-                if error == FrameError::TooLarge {
-                    self.composer_error = Some("Too long to send.".into());
-                }
-                Command::done()
-            }
-        }
+        self.send_command(thread, None, action)
     }
 
     fn start_pairing(&mut self, code: &str, name: Option<String>) -> Cmd {
@@ -178,6 +331,7 @@ impl Model {
             key: None,
             phone_id,
             name,
+            relay_key: None,
         });
         self.state = ConnectionView::Connecting;
         self.fresh_start = true;
@@ -239,17 +393,14 @@ impl Model {
                 })
             }
             Event::Loaded(value) if self.state == ConnectionView::Starting => {
-                match value.as_deref().and_then(Credentials::decode) {
-                    Some(creds) => {
-                        self.creds = Some(creds);
-                        self.state = ConnectionView::Connecting;
-                        self.fresh_start = true;
-                        self.connect()
-                    }
-                    None => {
-                        self.state = ConnectionView::Unpaired;
-                        Command::done()
-                    }
+                if let Some(creds) = value.as_deref().and_then(Credentials::decode) {
+                    self.creds = Some(creds);
+                    self.state = ConnectionView::Connecting;
+                    self.fresh_start = true;
+                    self.connect()
+                } else {
+                    self.state = ConnectionView::Unpaired;
+                    Command::done()
                 }
             }
             Event::Pair { code, name } => self.start_pairing(&code, name),
@@ -267,6 +418,7 @@ impl Model {
             Event::Socket { conn, event } => self.on_socket(conn, event),
             Event::Seed { epoch, bytes } => self.on_seed(epoch, bytes),
             Event::Jitter { generation, bytes } => self.on_jitter(generation, bytes),
+            Event::Proof { conn, output } => self.on_proof(conn, output),
             Event::RetryDue(generation) => self.on_retry_due(generation),
             Event::HeartbeatDue(conn) => self.on_heartbeat(conn),
             Event::OpenThread { thread } => {
@@ -292,7 +444,11 @@ impl Model {
                     None => Command::done(),
                 }
             }
+            Event::Send { text } if self.shown_card().is_some() => self.answer(&text),
             Event::Send { text } => self.act(ThreadAction::Send { text }),
+            Event::TickOption { index } => self.tick_option(index),
+            Event::DismissCard => self.dismiss_card(),
+            Event::LoadSection { question, section } => self.load_section(&question, section),
             Event::Steer { text } => self.act(ThreadAction::Steer { text }),
             Event::Queue { text } => self.act(ThreadAction::Queue { text }),
             Event::Stop => self.act(ThreadAction::Stop),
@@ -311,6 +467,7 @@ impl App for RemoteCore {
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         let quiet = matches!(event, Event::HeartbeatDue(_) | Event::StoreDone);
         let command = model.handle(event);
+        model.mirror.refresh_replies();
         if quiet {
             command
         } else {
@@ -328,7 +485,7 @@ impl App for RemoteCore {
                 title: summary.title.clone(),
                 status: status_view(summary.status),
                 entries: model.mirror.entries_view(),
-                items: crate::items::items(&model.mirror.entries),
+                items: crate::items::items(&model.mirror),
                 has_older: model.mirror.start > 0,
                 loading_older: model.mirror.older_in_flight.is_some(),
                 composer: ComposerView {
@@ -336,9 +493,25 @@ impl App for RemoteCore {
                     can_steer,
                     can_queue,
                     can_stop,
-                    pending: model.commands.iter().any(|(_, t)| t == open),
+                    pending: model.commands.iter().any(|c| c.open == *open),
                     error: model.composer_error.clone(),
                 },
+                card: model.mirror.cards.first().map(|card| CardView {
+                    subtask: card.subtask.clone(),
+                    heading: card.heading.clone(),
+                    options: card.options.clone(),
+                    ticked: model
+                        .ticked
+                        .as_ref()
+                        .filter(|(id, _)| *id == card.id)
+                        .map(|(_, option)| *option),
+                    close_label: match card.close {
+                        CardClose::Dismiss => "Dismiss",
+                        CardClose::Cancel => "Cancel",
+                    }
+                    .into(),
+                    pending: model.card_pending(&card.id),
+                }),
             }
         });
         ViewModel {

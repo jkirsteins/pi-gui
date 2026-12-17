@@ -146,7 +146,7 @@ In `plugins/lifecycle/prompts/lead-backlog.md`, replace the line that starts wit
 In `plugins/lifecycle/prompts/babysitter.md`, replace the line `   - out of scope: create a backlog task.` with:
 
 ```markdown
-   - out of scope: report it to the lead with `send_message_to_thread`, which offers it to the user.
+- out of scope: report it to the lead with `send_message_to_thread`, which offers it to the user.
 ```
 
 The babysitter is a worker and never asks the user, so the lead makes the offer.

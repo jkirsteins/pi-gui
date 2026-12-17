@@ -7,16 +7,24 @@ const FORMAT: u8 = 1;
 /// What the desktop shows in a QR code and the phone scans once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairingPayload {
+    /// The URL of the relay.
     pub relay_url: String,
+    /// The id of the room on the relay.
     pub room_id: String,
+    /// The desktop's public key.
     pub desktop_key: PublicKey,
+    /// The one-time pairing secret.
     pub secret: PairingSecret,
 }
 
+/// Why a pairing payload could not be built or read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PayloadError {
+    /// The relay URL is not valid.
     InvalidRelayUrl,
+    /// The room id is not valid.
     InvalidRoomId,
+    /// The text is not a pairing payload.
     Malformed,
 }
 
@@ -32,6 +40,16 @@ fn valid_room_id(room: &[u8]) -> bool {
 }
 
 impl PairingPayload {
+    /// Encodes the payload as text for a QR code.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PayloadError::InvalidRelayUrl`] or [`PayloadError::InvalidRoomId`] when a length or
+    /// the room id is not valid.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "valid_room_id and valid_url_len bound both lengths below 256"
+    )]
     pub fn encode(&self) -> Result<String, PayloadError> {
         let url = self.relay_url.as_bytes();
         let room = self.room_id.as_bytes();
@@ -51,6 +69,15 @@ impl PairingPayload {
         Ok(format!("{PREFIX}{}", BASE32_NOPAD.encode(&bytes)))
     }
 
+    /// Decodes the text of a QR code.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`PayloadError`] when the text is not a valid pairing payload.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: `take` checks the length before the fixed-size conversions.
     pub fn decode(text: &str) -> Result<Self, PayloadError> {
         let body = text.strip_prefix(PREFIX).ok_or(PayloadError::Malformed)?;
         let bytes = BASE32_NOPAD

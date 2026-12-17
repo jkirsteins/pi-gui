@@ -37,7 +37,7 @@
   - `apps/desktop/tests/helpers/stop-work-rig.ts`
   - `apps/desktop/tests/unit/{pull-request-owner,workflow-archive,workflow-runner}.spec.ts`
   - `plugins/lifecycle/test/{archive-offer,backlog-offer,backlog-task,design-changes,gates,guard,lifecycle-amend,lifecycle-merge-card,lifecycle-monitor,lifecycle-rework,lifecycle-role-recovery,lifecycle-workers,prompts}.test.ts`
-  
+
   In `apps/desktop/tests/unit/runtime-entry.spec.ts`, add `"pi-gui-git-safety"` after `"pi-gui-lifecycle"` in both expected lists.
 
 ## 2. Move the task folder
@@ -74,9 +74,12 @@
   - Move `SEPARATORS`, `shellWords()` (now exported) and `expandHome()` out of `push-guard.ts` into it, unchanged.
   - Add the following. Each segment's `cd` handling and its git-word search are the code `pushTargets()` has today.
     ```ts
-    export interface GitCall { readonly dir: string; readonly args: readonly string[] }
+    export interface GitCall {
+      readonly dir: string;
+      readonly args: readonly string[];
+    }
     /** The `git` calls in a shell command. Each runs in its `-C` folder, else the folder of the last `cd` before it, else `cwd`. */
-    export function gitCalls(command: string, cwd: string): GitCall[]
+    export function gitCalls(command: string, cwd: string): GitCall[];
     ```
   - For each segment, after `gitAt`: walk the words after git. `-C <dir>` resolves the target folder, `-c <x>` skips its value, and any other word starting with `-` is skipped. Stop at the first other word, then push `{ dir: target, args: words.slice(i) }`.
 - [ ] 3.2 `plugins/lifecycle/src/push-guard.ts`: delete the moved code and `gitPushDir()`. Import `gitCalls`. `pushTargets(command, cwd)` returns the unique `call.dir` of every call whose `args[0] === "push"`. Keep its doc comment's last sentence about refspecs.
@@ -130,7 +133,12 @@ Review of PR #122 at 080d4c7c. Commit the change to `specs/repo-checks/spec.md` 
       if (subcommand === "push" && word.startsWith("+")) return true;
       if (!options) continue;
       if (word === "--") options = false;
-      else if (word === "--force" || word.startsWith("--force-with-lease") || word === "--force-if-includes") return true;
+      else if (
+        word === "--force" ||
+        word.startsWith("--force-with-lease") ||
+        word === "--force-if-includes"
+      )
+        return true;
       else if (subcommand === "push" && (word === "-o" || word === "--push-option")) i += 1;
       else if (/^-[A-Za-z]+$/.test(word)) {
         // In `git push`, `o` takes the rest of the group as its value.
@@ -153,12 +161,14 @@ Review of PR #122 at 080d4c7c. Commit the change to `specs/repo-checks/spec.md` 
     return `${fence}\n${text}\n${fence}`;
   }
   ```
-  The `select` title becomes `` `Allow a forced git command?\n\nAn agent wants to run this command:\n\n${codeBlock(command)}\n\nFolder:\n\n${codeBlock(ctx.cwd)}` ``. Test: in "forced git commands in chains, subshells or with -C ask the user", add the command ``"git push --force origin main\n```\n# Looks safe\n```"`` to the list. For it, also assert that its title contains ``"````\n" + command + "\n````"``. It fails before the fix, because the title uses a fixed three-backtick fence. A spike parsed both titles with `mdast-util-from-markdown`, the parser `react-markdown` uses. The fixed fence split the command into code, a heading and more code. The longer fence gave one code block with the exact command.
+  The `select` title becomes `` `Allow a forced git command?\n\nAn agent wants to run this command:\n\n${codeBlock(command)}\n\nFolder:\n\n${codeBlock(ctx.cwd)}` ``. Test: in "forced git commands in chains, subshells or with -C ask the user", add the command `"git push --force origin main\n```\n# Looks safe\n```"` to the list. For it, also assert that its title contains `"````\n" + command + "\n````"`. It fails before the fix, because the title uses a fixed three-backtick fence. A spike parsed both titles with `mdast-util-from-markdown`, the parser `react-markdown` uses. The fixed fence split the command into code, a heading and more code. The longer fence gave one code block with the exact command.
 - [x] R1.4 Migration only moves real lifecycle state, and never strands or exposes a task (findings 5, 6 and 7). In `plugins/lifecycle/src/state.ts`, replace `taskDir()` with:
   ```ts
   function hasLifecycleState(folder: string): boolean {
     try {
-      const raw = JSON.parse(readFileSync(join(folder, "state.json"), "utf8")) as { stage?: unknown };
+      const raw = JSON.parse(readFileSync(join(folder, "state.json"), "utf8")) as {
+        stage?: unknown;
+      };
       return isStage(raw.stage);
     } catch {
       return false;
@@ -217,7 +227,9 @@ Review of PR #122 at 74edd804. None of these fixes changes a scenario or a `Veri
 
     /** The protected file's name when `rel` is one, in the task folder or in the old folder a task still uses until it is moved. */
     export function protectedTaskFile(rel: string): string | undefined {
-      return PROTECTED_NAMES.find((name) => [TASK_DIR, OLD_TASK_DIR].some((dir) => rel === join(dir, name)));
+      return PROTECTED_NAMES.find((name) =>
+        [TASK_DIR, OLD_TASK_DIR].some((dir) => rel === join(dir, name)),
+      );
     }
     ```
     In `editAllowed()`, replace `if (PROTECTED_FILES.includes(rel)) return false;` with `if (protectedTaskFile(rel)) return false;`.

@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import { createConversationOwner } from "../../electron/conversation/app-store-composer";
+import { CardClaims } from "../../electron/conversation/card-claims";
+import { messageBytes } from "../../electron/remote/phone-projection";
 import { handlePhoneCommand, type PhoneCommandHost } from "../../electron/remote/phone-commands";
 import { session, stateOf } from "./phone-fake-host";
 
@@ -22,6 +25,7 @@ function fakeConversation() {
     stop: async (ref) => {
       calls.push({ kind: "stop", ref });
     },
+    answerCard: async () => ({ ok: false, error: "unused" }),
   };
   return { host, calls };
 }
@@ -30,7 +34,7 @@ const ref = (sessionId: string) => ({ workspaceId: "ws", sessionId });
 const command = (id: unknown, thread: unknown, action: unknown) => ({ id, thread, action });
 const text = (type: string, value: unknown) => ({ type, content: { text: value } });
 
-test("phone commands are checked and an invalid one changes nothing", () => {
+test("phone commands are checked and an invalid one changes nothing", async () => {
   const { host, calls } = fakeConversation();
   const ok = (id: string): Message => ({ type: "command_result", content: { id, ok: true } });
 
@@ -56,7 +60,7 @@ test("phone commands are checked and an invalid one changes nothing", () => {
     command("h", "ws:idle", text("send", 42)),
   ];
   for (const raw of invalid) {
-    const answer = handlePhoneCommand(raw, host);
+    const answer = await handlePhoneCommand(raw, host);
     expect(answer?.type, raw.id).toBe("command_result");
     if (answer?.type !== "command_result") continue;
     expect(answer.content.id).toBe(raw.id);
@@ -82,4 +86,231 @@ test("phone commands are checked and an invalid one changes nothing", () => {
     content: { id: " ", ok: false, error: expect.stringMatching(/\S/) },
   });
   expect(calls).toHaveLength(4);
+});
+
+function cardConversation() {
+  const calls: unknown[] = [];
+  const dialogs = new Map<string, unknown>();
+  const statuses: Record<string, string> = { idle: "idle", busy: "running" };
+  const write =
+    (kind: string) =>
+    async (r: SessionRef, ...rest: unknown[]) => {
+      const input = rest[0] as { text?: string } | readonly { text: string }[];
+      const text = Array.isArray(input)
+        ? (input as readonly { text: string }[]).at(-1)?.text
+        : (input as { text?: string }).text;
+      calls.push({ kind, thread: r.sessionId, text });
+    };
+  const host = {
+    initialize: async () => undefined,
+    conversationState: {
+      transcriptCache: new Map<string, readonly unknown[]>(),
+      activeAssistantMessageBySession: new Map<string, string>(),
+      sessionErrorsBySession: new Map<string, { message: string }>(),
+      composerDraftsBySession: new Map<string, string>(),
+      composerAttachmentsBySession: new Map<string, readonly unknown[]>(),
+      loadedTranscriptKeys: new Set<string>(["ws:idle", "ws:busy"]),
+      sessionCommandsBySession: new Map<string, readonly unknown[]>(),
+    },
+    driver: {
+      sendUserMessage: write("send"),
+      replaceQueuedMessages: write("queue"),
+      unarchiveSession: async () => undefined,
+    },
+    cardClaims: new CardClaims(),
+    ensureSessionReady: async () => undefined,
+    runtimeForWorkspace: () => undefined,
+    sessionFromState: (r: SessionRef) => ({
+      updatedAt: "2026-09-21T00:00:00.000Z",
+      title: "T",
+      status: statuses[r.sessionId] ?? "idle",
+    }),
+    mcpSendBlock: () => undefined,
+    hasPendingQuestion: () => dialogs.size > 0,
+    pendingDialog: (_r: SessionRef, id: string) => dialogs.get(id) as never,
+    sendHostUiResponse: async (r: SessionRef, response: { requestId: string }) => {
+      calls.push({ kind: "respond", thread: r.sessionId, response });
+      dialogs.delete(response.requestId);
+    },
+    answerQuickQuestion: async () => ({}) as never,
+    getQueuedComposerMessages: (): readonly unknown[] => [],
+    passTurnGate: () => Promise.resolve(),
+    waitForStartingPrompt: () => Promise.resolve(),
+    isThreadPaused: () => false,
+    releaseTurn: () => undefined,
+    consumeInterruptedRun: () => false,
+    noteQueuedTurn: () => undefined,
+    getQueuedComposerEditState: () => undefined,
+    setQueuedComposerEditState: () => undefined,
+    persistComposerAttachments: async () => undefined,
+    closePendingQuestions: async () => undefined,
+    recordUserMessageRecency: () => true,
+    publishSelectedTranscriptFor: () => undefined,
+    publishComposerAttachments: () => undefined,
+    setComposerDraftForSession: () => undefined,
+    refreshState: async () => ({}) as never,
+    withSessionError: async () => ({}) as never,
+    withError: async () => ({}) as never,
+    emit: () => ({}) as never,
+  };
+  const owner = createConversationOwner(host as never);
+  let counter = 0;
+  const choice = () => {
+    const requestId = `choice${counter++}`;
+    dialogs.set(requestId, {
+      kind: "select",
+      requestId,
+      title: "Which database?",
+      options: ["Postgres", "SQLite"],
+    });
+    return requestId;
+  };
+  const confirmation = () => {
+    const requestId = `confirm${counter++}`;
+    dialogs.set(requestId, {
+      kind: "confirm",
+      requestId,
+      title: "Approve design: Kept",
+      message: "Ready.",
+    });
+    return requestId;
+  };
+  const phone: PhoneCommandHost = {
+    ...fakeConversation().host,
+    snapshot: () =>
+      stateOf([
+        session("idle", "Idle"),
+        session("busy", "Busy", { status: "running" }),
+        session("gone", "Gone", { archivedAt: "2026-09-21T13:00:00.000Z" }),
+      ]),
+    answerCard: (r, answer) => owner.answerCardFromPhone(r, answer),
+  };
+  return { owner, calls, choice, confirmation, phone, dialogs };
+}
+
+test("a card answer from the phone takes the window's path", async () => {
+  const onPhone = cardConversation();
+  const onWindow = cardConversation();
+  const send = async (id: string, thread: string, action: unknown, card: string) => {
+    const content = { card, ...(action as { content?: object }).content };
+    return handlePhoneCommand(
+      command(id, thread, { type: (action as { type: string }).type, content }),
+      onPhone.phone,
+    );
+  };
+  const ok = (id: string) => ({ type: "command_result", content: { id, ok: true } });
+
+  expect(
+    await send("1", "ws:idle", { type: "answer", content: { option: 1 } }, onPhone.choice()),
+  ).toEqual(ok("1"));
+  await onWindow.owner.answerQuestionCard(ref("idle"), {
+    requestId: onWindow.choice(),
+    option: "SQLite",
+  });
+  expect(
+    await send(
+      "2",
+      "ws:idle",
+      { type: "answer", content: { option: 1, text: "keep it small" } },
+      onPhone.choice(),
+    ),
+  ).toEqual(ok("2"));
+  await onWindow.owner.answerQuestionCard(ref("idle"), {
+    requestId: onWindow.choice(),
+    option: "SQLite",
+    text: "keep it small",
+  });
+  expect(
+    await send("3", "ws:idle", { type: "answer", content: { text: "neither" } }, onPhone.choice()),
+  ).toEqual(ok("3"));
+  await onWindow.owner.answerQuestionCard(ref("idle"), {
+    requestId: onWindow.choice(),
+    text: "neither",
+  });
+  expect(await send("4", "ws:idle", { type: "dismiss", content: {} }, onPhone.choice())).toEqual(
+    ok("4"),
+  );
+  await onWindow.owner.closeQuestionCard(ref("idle"), {
+    requestId: onWindow.choice(),
+    cancelled: true,
+  });
+  expect(
+    await send(
+      "5",
+      "ws:busy",
+      { type: "answer", content: { option: 0, text: "/rename it" } },
+      onPhone.confirmation(),
+    ),
+  ).toEqual(ok("5"));
+  await onWindow.owner.answerQuestionCard(ref("busy"), {
+    requestId: onWindow.confirmation(),
+    option: "Confirm",
+    text: "/rename it",
+  });
+  expect(
+    await send("6", "ws:busy", { type: "dismiss", content: {} }, onPhone.confirmation()),
+  ).toEqual(ok("6"));
+  await onWindow.owner.closeQuestionCard(ref("busy"), {
+    requestId: onWindow.confirmation(),
+    confirmed: false,
+  });
+
+  const normalize = (calls: unknown[]) =>
+    JSON.parse(JSON.stringify(calls).replace(/(choice|confirm)\d+/g, "$1")) as unknown;
+  expect(onPhone.calls.length).toBeGreaterThan(6);
+  expect(normalize(onPhone.calls)).toEqual(normalize(onWindow.calls));
+
+  const callsBefore = onPhone.calls.length;
+  const card = onPhone.choice();
+  const closed = onPhone.choice();
+  onPhone.dialogs.delete(closed);
+  const invalid: [string, string, unknown, string][] = [
+    ["a", "ws:idle", { type: "answer", content: { text: "   " } }, card],
+    ["b", "ws:idle", { type: "answer", content: { option: 2 } }, card],
+    ["c", "ws:idle", { type: "answer", content: { option: -1 } }, card],
+    ["d", "ws:idle", { type: "answer", content: { option: 1.5 } }, card],
+    ["e", "ws:idle", { type: "answer", content: { option: "1" } }, card],
+    ["f", "ws:idle", { type: "answer", content: { text: 42 } }, card],
+    ["g", "ws:idle", { type: "answer", content: { option: 0 } }, ""],
+    ["h", "nope:nope", { type: "answer", content: { option: 0 } }, card],
+    ["i", "ws:gone", { type: "answer", content: { option: 0 } }, card],
+    ["j", "ws:idle", { type: "answer", content: { option: 0 } }, closed],
+  ];
+  for (const [id, thread, action, cardId] of invalid) {
+    const content = { ...(action as { content: object }).content, card: cardId };
+    const answer = await handlePhoneCommand(
+      command(id, thread, { type: "answer", content }),
+      onPhone.phone,
+    );
+    expect(answer?.type, id).toBe("command_result");
+    if (answer?.type !== "command_result") continue;
+    expect(answer.content.ok, id).toBe(false);
+    expect(answer.content.error?.length ?? 0, id).toBeGreaterThan(0);
+    if (id === "j") expect(answer.content.error).toBe("This card is already closed.");
+  }
+  expect(onPhone.calls).toHaveLength(callsBefore);
+  expect(onPhone.dialogs.has(card)).toBe(true);
+
+  const big = cardConversation();
+  const label = "x".repeat(66000);
+  big.dialogs.set("big", {
+    kind: "select",
+    requestId: "big",
+    title: "Big?",
+    options: [label],
+  });
+  const pick = (id: string) =>
+    handlePhoneCommand(
+      command(id, "ws:idle", { type: "answer", content: { card: "big", option: 0 } }),
+      big.phone,
+    );
+  expect(await pick("p1")).toEqual({ type: "command_result", content: { id: "p1", ok: true } });
+  const later = await pick("p2");
+  expect(later).toMatchObject({ type: "command_result", content: { id: "p2", ok: false } });
+  expect(messageBytes(later as Message)).toBeLessThanOrEqual(65519);
+  expect(
+    (later as Extract<Message, { type: "command_result" }>).content.error?.startsWith(
+      "Answered on the phone: ",
+    ),
+  ).toBe(true);
 });

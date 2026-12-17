@@ -268,9 +268,9 @@ When a lead's turn settles in monitor with a UI and a ready pull request, the pl
 #### Scenario: The merge card in the app
 
 - **WHEN** the desktop app opens a task worktree in the monitor stage with the real lifecycle plugin, a scripted model and a fake `gh` first on `PATH` that prints a ready pull request numbered 21, and the user starts a lead thread
-- **THEN** a card "PR #21 is ready. Merge it?" with the options "Merge and archive", "Merge, keep open" and "Not yet" is shown above the message box, the thread's row shows the waiting mark, and the send button reads "Send message"
-- **AND** ticking "Merge, keep open", typing "bump the version" in the card and clicking the card's Send shows one `merge-approved` message in the thread, and the model receives it as the next user message, ending with "The user added: bump the version"
-- **AND** in a second run, typing "wait for QA" in the card with no option ticked and clicking Send closes the card, the model's next input is the user message "wait for QA", no second `merge-approved` message is shown, and after that reply exactly one merge card is open
+- **THEN** a card "PR #21 is ready. Merge it?" with the options "Merge and archive", "Merge, keep open" and "Not yet" is shown in the message box above its text field, the thread's row shows the waiting mark, and the send button reads "Send message"
+- **AND** ticking "Merge, keep open", typing "bump the version" in the message box and clicking the send button shows one `merge-approved` message in the thread, and the model receives it as the next user message, ending with "The user added: bump the version"
+- **AND** in a second run, typing "wait for QA" in the message box with no option ticked and clicking the send button closes the card, the model's next input is the user message "wait for QA", no second `merge-approved` message is shown, and after that reply exactly one merge card is open
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/merge-card.spec.ts`
 
 ### Requirement: A task can end without merging, after the user approves

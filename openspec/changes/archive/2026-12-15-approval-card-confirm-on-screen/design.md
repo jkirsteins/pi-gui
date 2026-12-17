@@ -5,10 +5,12 @@ A confirmation card (`.question-card`, `apps/desktop/src/styles/main.css` about 
 ## Goals / Non-Goals
 
 Goals:
+
 - The "Confirm" option, Send, Cancel and the message box of a confirmation card are visible at 1000x600, with or without tabs.
 - A check that fails while they are covered.
 
 Non-Goals:
+
 - The lifecycle plugin, the dialog protocol, the two-pane layout and the window minimum size.
 - Choice cards with many options. They keep their scrolling options row.
 

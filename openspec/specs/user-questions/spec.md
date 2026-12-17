@@ -8,25 +8,27 @@ Defines how a question to the user is shown, kept, marked and answered, and how 
 
 ### Requirement: A question is a card, not a modal
 
-The system SHALL draw a confirmation or a choice requested for a thread as a card above that thread's message box, without covering the thread or taking the keyboard, and SHALL keep drawing text prompts (input and editor) as modals.
+The system SHALL draw a confirmation or a choice requested for a thread as a card at the top of that thread's message box, inside the message box's border, without covering the thread or taking the keyboard, and SHALL keep drawing text prompts (input and editor) as modals. The card SHALL hold only its first line, the subtask label, the options, Dismiss or Cancel, the feedback, and "Show in transcript", which scrolls the transcript to the question's record. The record SHALL hold the rest.
 
 #### Scenario: Confirmation with a long message
 
-- **WHEN** a thread is asked to confirm something with a markdown message
-- **THEN** a card in the composer footer shows the title and the rendered message, no modal or backdrop is shown, the message box still takes typing, and confirming closes the card and keeps the typed draft
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts`
+- **WHEN** a thread is asked to confirm "Approve design: Default to worktree" with a markdown message that has the heading "What changes" and the list item "Scenario: default is worktree"
+- **THEN** a card in the composer footer shows the title and none of the message's text, and the transcript has one question record with the title whose body shows the heading "What changes" and the list item rendered
+- **AND** no modal or backdrop is shown, and the message box still takes typing
+- **AND** after the user clears the message box, ticking "Confirm" and clicking the send button closes the card
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a question is a card above the composer and leaves the thread usable"`
 
 #### Scenario: Confirmation without a message
 
 - **WHEN** a thread is asked to confirm something with a title only, first idle and then running
-- **THEN** the card shows the title, and offers "or type a reply below" only while the thread is running
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts`
+- **THEN** the card shows the title, and it shows the text "or type a reply below" neither while the thread is idle nor while it is running
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a confirmation without a message still draws, with no reply hint"`
 
 #### Scenario: Text prompt
 
 - **WHEN** a thread is asked for a line of text
 - **THEN** it is shown as a modal dialog and no question card is shown
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts`
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a text prompt is still a modal"`
 
 #### Scenario: Which prompts are questions
 
@@ -140,18 +142,20 @@ The system SHALL offer agents an `ask_user` tool that takes a question, a contex
 
 ### Requirement: Long questions and prompts keep their buttons on screen
 
-The system SHALL keep the answer controls of a question card (its text field, Send, and Dismiss or Cancel) and the buttons of a text prompt inside the window however long its message, title or list of options is, by scrolling the long part inside the card or dialog. A question card SHALL also leave the message box on screen.
+The system SHALL keep the answer controls of a question card (its options, and Dismiss or Cancel), the message box and its send button, and the buttons of a text prompt inside the window however long the question's message, title, tabs or list of options are. A question card SHALL stay small because it holds none of the question's context, message or tabs, and SHALL scroll a long list of options inside the card. A text prompt SHALL scroll its long part inside the dialog.
 
 #### Scenario: Confirmation with a very long message
 
-- **WHEN** in a 1000x600 window a thread is asked to confirm something whose message is 150 lines long
-- **THEN** the "Confirm" option, the card's text field, Send, Cancel and the message box are fully inside the window, the message scrolls inside the card to its last line, and ticking "Confirm" and clicking Send answers the question
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/long-dialogs.spec.ts -g "a very long confirmation keeps its buttons and the message box on screen"`
+- **WHEN** in a 1000x600 window a thread is asked to confirm "Approve the long plan" with a message of 150 lines, "Line 1 of the plan" to "Line 150 of the plan"
+- **THEN** the "Confirm" option, Cancel, "Show in transcript", the message box and its send button are fully inside the window, and the card is at most 240 pixels tall and shows no line of the message
+- **AND** after the transcript is scrolled to its end with the mouse wheel, "Line 150 of the plan" in the question's record is in view and the send button is still fully inside the window
+- **AND** after a click on "Show in transcript", the record's heading "Approve the long plan" is in view, and ticking "Confirm" and clicking the send button answers the question
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/long-dialogs.spec.ts -g "a very long confirmation keeps its buttons and the message box on screen"`
 
 #### Scenario: Choice with many options
 
 - **WHEN** in a 1000x600 window a thread is asked to pick one of 80 options
-- **THEN** the card's text field, Send, Dismiss and the message box are fully inside the window, the options scroll inside the card, and the last option can be scrolled to, ticked and sent
+- **THEN** Dismiss, the message box and its send button are fully inside the window, the options scroll inside the card, and the last option can be scrolled to, ticked and sent
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/long-dialogs.spec.ts -g "a choice with many options keeps Dismiss and the message box on screen"`
 
 #### Scenario: Text prompt with a very long title
@@ -178,30 +182,31 @@ The system SHALL close a thread's open questions unanswered when the user archiv
 
 ### Requirement: A confirmation can show tabs
 
-The system SHALL draw a confirmation that comes with tabs as a card with a tab strip in place of its message, with the first tab selected, each tab's markdown shown only while its tab is selected, and the "Confirm" option with Send, and Cancel, answering the question from any tab.
+The system SHALL draw a confirmation that comes with tabs in the question's record in the transcript, with a tab strip in place of its message, the first tab selected, and each tab's markdown shown only while its tab is selected. The card SHALL show no tab strip, only the "Confirm" option and Cancel. Ticking "Confirm" and sending from the message box, or Cancel, SHALL answer the question whichever tab is selected.
 
 #### Scenario: Switching tabs
 
-- **WHEN** a thread is asked to confirm something with tabs "Proposal", "Specs (2 scenarios)" and "Design"
-- **THEN** the card shows the three tabs with "Proposal" selected and its text shown, the message is not shown, clicking "Design" shows the design text and hides the proposal text, pressing the left arrow key on the focused tab selects "Specs (2 scenarios)", and ticking "Confirm" and clicking Send answers the question
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a confirmation with tabs opens on the first tab and switches between them"`
+- **WHEN** a thread is asked to confirm something with the message "The fallback summary" and the tabs "Proposal", "Specs (2 scenarios)" and "Design"
+- **THEN** the question's record in the transcript shows the three tabs with "Proposal" selected and its text shown, the card shows no tab, and neither the record nor the card shows "The fallback summary"
+- **AND** clicking "Design" in the record shows the design text and hides the proposal text, pressing the left arrow key on the focused tab selects "Specs (2 scenarios)", and ticking "Confirm" on the card and clicking the send button answers the question
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a confirmation with tabs opens on the first tab and switches between them"`
 
 #### Scenario: A very long tab keeps the buttons on screen
 
-- **WHEN** in a 1000x600 window with the spec layout "Folded scenarios", a thread is asked to confirm something with tabs "Proposal", "Specs (20 scenarios)" whose outline has 10 requirements with 2 scenarios each, and "Design" with 300 lines, and the user opens the Specs tab, clicks "Expand all", and later opens the Design tab
-- **THEN** after each of these steps the tab strip, the "Confirm" option, Send, Cancel and the message box are fully inside the window and not covered by any other element, without scrolling the page
-- **AND** the scenario list scrolls inside the card to its last scenario, the Design tab scrolls inside the card to its last line, and ticking "Confirm" and clicking Send answers the question
+- **WHEN** in a 1000x600 window with the spec layout "Folded scenarios", a thread is asked to confirm something with tabs "Proposal", "Specs (20 scenarios)" whose outline has 10 requirements with 2 scenarios each, and "Design" with 300 lines, and the user opens the Specs tab in the question's record, clicks "Expand all", and later opens the Design tab
+- **THEN** after each of these steps the card's "Confirm" option, Cancel, the message box and its send button are fully inside the window and not covered by any other element, without scrolling the page, and the card is at most 240 pixels tall and has no tab strip
+- **AND** after "Expand all" the transcript can be scrolled with the mouse wheel until "Scenario 10.2:" is in view, after the Design tab opens it can be scrolled until "Design line 300" is in view, and ticking "Confirm" and clicking the send button answers the question
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/long-dialogs.spec.ts -g "a design approval card keeps Confirm, Send, Cancel and the message box on screen"`
 
 ### Requirement: A question card shows formatted markdown
 
-The system SHALL render the markdown of a question card's message and tabs as formatted text, never showing markdown syntax as literal characters, and SHALL size its headings to fit the card: no smaller than the card's text and no larger than 18px.
+The system SHALL render the markdown of a question's message and tabs in its record as formatted text, never showing markdown syntax as literal characters, and SHALL size its headings to fit the record: no smaller than the record's text and no larger than 18px.
 
 #### Scenario: A spec in a tab
 
 - **WHEN** a confirmation's tab holds markdown with headings of levels 1 to 4, a bulleted list with bold words, and inline code
-- **THEN** the tab shows them as headings, a list, bold text and code, the visible text contains no "#", "**" or backtick characters, and every heading's font size is at least the card text's size and at most 18px
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "tab markdown is formatted, with headings sized for the card"`
+- **THEN** the tab in the question's record shows them as headings, a list, bold text and code, the visible text contains no "#", "**" or backtick characters, and every heading's font size is at least the record text's size and at most 18px
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "tab markdown is formatted, with headings sized for the record"`
 
 ### Requirement: An extension can attach tabs to a confirmation
 
@@ -221,13 +226,14 @@ The system SHALL pass the tabs an extension gives in the options of a confirmati
 
 ### Requirement: A question shows its context
 
-The system SHALL show the first line of a question's title as the card's heading and the rest of the title as rendered markdown under it, in a box that scrolls inside the card with no length limit. An OS notification for a question SHALL show only the first line.
+The system SHALL show the first line of a question's title as the heading of its card and of its record in the transcript. The system SHALL show the rest of the title as rendered markdown in the record, under the heading, with no length limit, and SHALL NOT show it on the card. An OS notification for a question SHALL show only the first line.
 
 #### Scenario: Choice with a long markdown context
 
 - **WHEN** a thread is asked to choose, with a title whose first line is the question and whose other lines are markdown with a heading, a table and 40 list items
-- **THEN** the card's heading is only the question, the heading, table and list items are rendered, the context scrolls inside the card, and the options are shown
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a question's context under its first line renders as scrollable markdown"`
+- **THEN** the card's heading is only the question, and the card shows the options and none of the context
+- **AND** the question's record in the transcript has the question as its heading, and shows the context's heading, table and 40 list items rendered
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-cards.spec.ts -g "a question's context under its first line renders as markdown in its record"`
 
 #### Scenario: Splitting a title
 
@@ -263,7 +269,7 @@ While the spec layout is "Folded scenarios", the system SHALL show an outlined t
 
 ### Requirement: An outlined tab can show two panes
 
-While the spec layout is "Two panes", the system SHALL show an outlined tab as a list box "Requirements" of all items, grouped by group title with badges and detail counts, beside the selected item's group title and text, its title, badge, text and details. The list's first entry SHALL be selected when the tab opens, even a group without items. A click, or the arrow keys, Home and End, SHALL select an entry. A card body below 640 pixels SHALL show the folded layout.
+While the spec layout is "Two panes", the system SHALL show an outlined tab as a list box "Requirements" of all items, grouped by group title with badges and detail counts, beside the selected item's group title and text, its title, badge, text and details. The list's first entry SHALL be selected when the tab opens, even a group without items. A click, or the arrow keys, Home and End, SHALL select an entry. A tab body below 640 pixels wide SHALL show the folded layout.
 
 #### Scenario: The list selects the requirement shown beside it
 
@@ -273,9 +279,9 @@ While the spec layout is "Two panes", the system SHALL show an outlined tab as a
 
 #### Scenario: A narrow card falls back to folded scenarios
 
-- **WHEN** the spec layout is "Two panes", the window is 640 pixels wide, and the user opens an outlined Specs tab
+- **WHEN** the spec layout is "Two panes", the window is 640 pixels wide, and the user opens an outlined Specs tab in a question's record
 - **THEN** no "Requirements" list box is shown, the fold buttons are shown, and no detail text is shown
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/approval-spec-layout.spec.ts -g "a narrow card shows folded scenarios even with two panes chosen"`
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/approval-spec-layout.spec.ts -g "a narrow transcript shows folded scenarios even with two panes chosen"`
 
 #### Scenario: A Changes tab opens on its reason and shows its rows
 
@@ -329,13 +335,13 @@ In both spec layouts, the system SHALL show the badge of an outline detail next 
 
 ### Requirement: A question is recorded in the thread
 
-The system SHALL write every confirmation and choice a thread asks into that thread's session, at the point where it was asked, with its title, its options or its message. It SHALL NOT keep a confirmation's tabs in the record. When the question closes, the system SHALL add how it ended to the same record. The record SHALL stay where it was asked, SHALL be the same after the session is reopened, and SHALL NOT be part of the model's context.
+The system SHALL write every confirmation and choice a thread asks into that thread's session, at the point where it was asked, with its title, its options or its message, and a confirmation's tabs. When the question closes, the system SHALL add how it ended to the same record. The record SHALL stay where it was asked, SHALL be the same after the session is reopened, and SHALL NOT be part of the model's context.
 
 #### Scenario: Recorded where it was asked and kept on reopen
 
 - **WHEN** after a first user message, an extension asks to choose with a title whose later lines are a context, the user picks the second option, the extension asks to confirm with a message and two tabs, the user confirms, and then a second user message is sent
-- **THEN** the transcript has one question record for each question, between the two user messages and in the order asked; the choice record holds the title, the options and the outcome (the second option); the confirmation record holds the title, the message and the outcome "Confirm", and no tabs; after the session is closed and opened again the transcript has the same items in the same order; and the model's context holds no text of either question
-- **Verified by:** `pnpm --filter @pi-gui/session-driver run build && pnpm --filter @pi-gui/pi-sdk-driver run build && node --test --test-name-pattern "a question is recorded where it was asked and kept on reopen" packages/pi-sdk-driver/test/question-records.test.mts`
+- **THEN** the transcript has one question record for each question, between the two user messages and in the order asked; the choice record holds the title, the options and the outcome (the second option); the confirmation record holds the title, the message, tabs equal to the two tabs asked, and the outcome "Confirm"; after the session is closed and opened again the transcript has the same items in the same order, tabs included; and the model's context holds no text of either question
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node --test --test-name-pattern "a question is recorded where it was asked and kept on reopen" packages/pi-sdk-driver/test/question-records.test.mts'`
 
 ### Requirement: Every question card is recorded and nothing else
 
@@ -365,13 +371,17 @@ The system SHALL give each closed question one outcome: the option the user pick
 
 ### Requirement: A record is drawn collapsed and read-only
 
-The system SHALL draw a closed question's record in the timeline where it was asked, collapsed to the question's first line and its outcome. Expanded, the record SHALL show the rest of the title and the message as formatted markdown, and every option with the chosen one marked. The record SHALL have no control that answers. While the question is still open, its record SHALL NOT be drawn.
+While a question is open, the system SHALL draw its record where it was asked, open: the first line, "Waiting for your answer", and the question's content (the rest of the title and the message as markdown, or the tabs). The open record SHALL have no toggle and no option list. Once the question closes, the record SHALL collapse to the first line and the outcome. Expanded, it SHALL show the content as asked and every option, with the chosen one marked. A record SHALL have no control that answers.
 
 #### Scenario: Collapsed, expanded and after relaunch
 
-- **WHEN** a thread asks to choose between "Red" and "Blue" with a markdown context and the user picks "Blue", then asks to confirm with a markdown message and two tabs and the user clicks Cancel, then asks the same choice again and the user clicks Dismiss, and then the app is relaunched
-- **THEN** no record is drawn while each card is open; after each answer the record's heading is exactly the question's first line and its outcome is exactly "Blue", then "Cancel", then "Not answered", with no body shown; expanding the first record shows the context's heading and bold text formatted and both options with only "Blue" marked as chosen; expanding the confirmation record shows its message's heading and list item formatted with no "##" or "**" left, no tabs, and "Confirm" and "Cancel" with only "Cancel" marked as chosen; no record has a button named after an option, "Confirm", "Cancel" or "Dismiss"; and after the relaunch the three records show again, collapsed, with the same outcomes
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/question-records.spec.ts -g "an answered question is kept in the thread, collapsed, and survives relaunch"`
+- **WHEN** a thread asks to choose between "Red" and "Blue" with a markdown context and the user picks "Blue", then asks to confirm with a markdown message and the two tabs "Proposal" and "Design" and the user clicks Cancel, then asks the same choice again and the user clicks Dismiss, and then the app is relaunched
+- **THEN** while each card is open, the newest record shows the question's first line, "Waiting for your answer", and the context, or for the confirmation the two tabs with "Proposal" selected and its text, and that record has no toggle and no option list
+- **AND** after each answer the record's heading is exactly the question's first line and its outcome is exactly "Blue", then "Cancel", then "Not answered", with no body shown
+- **AND** expanding the first record shows the context's heading and bold text formatted and both options with only "Blue" marked as chosen; expanding the confirmation record shows the tabs "Proposal" and "Design" with "Proposal" selected and its text, a click on "Design" shows the design text, and "Confirm" and "Cancel" are listed with only "Cancel" marked as chosen
+- **AND** no record has a button named after an option, "Confirm", "Cancel" or "Dismiss"
+- **AND** after the relaunch the three records show again, collapsed, with the same outcomes, and the expanded confirmation record shows both tabs
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-records.spec.ts -g "an answered question is kept in the thread, collapsed, and survives relaunch"`
 
 ### Requirement: Only a question cut off by its session closing stays marked open
 
@@ -385,12 +395,12 @@ The system SHALL mark a question as open for its thread in the catalog when its 
 
 ### Requirement: A question cut off by pi-gui stopping is asked again after launch
 
-When pi-gui launches, the system SHALL send each thread one message about its marked questions that no user message follows. The message SHALL be a thread message from pi-gui, with no thread behind it. It SHALL name each question, say that the user did not answer or close it and that nothing was approved, and tell the agent to call the tool that asked it again (`set_stage` for an approval). The system SHALL NOT answer any card itself, and SHALL send at most one message per mark. A tick or text that was not sent SHALL NOT be kept.
+When pi-gui launches, the system SHALL send each thread one message about its marked questions that no user message follows. The message SHALL be a thread message from pi-gui, with no thread behind it. It SHALL name each question, say that the user did not answer or close it and that nothing was approved, and tell the agent to call the tool that asked it again (`set_stage` for an approval). The system SHALL NOT answer any card itself, and SHALL send at most one message per mark. A tick that was not sent SHALL NOT be kept.
 
 #### Scenario: Killed with a choice open
 
-- **WHEN** a thread's scripted model calls the project tool `pick_db`, which asks the choice "Which database?" with the options "Postgres" and "SQLite", the user ticks "SQLite" and types "half done" in the card without sending, and while the card is open the app's process group is killed with SIGKILL and the app is launched again with the same profile, with no user input
-- **THEN** the scripted model receives exactly one request whose last message is a user message that contains "Which database?", "Postgres", "did not answer" and "set_stage"; the model calls `pick_db` again and the card "Which database?" is shown in the thread with no option ticked and an empty text field; and after the user ticks "Postgres" and clicks Send the next model request ends with the tool result "picked Postgres"
+- **WHEN** a thread's scripted model calls the project tool `pick_db`, which asks the choice "Which database?" with the options "Postgres" and "SQLite", the user ticks "SQLite" without sending, and while the card is open the app's process group is killed with SIGKILL and the app is launched again with the same profile, with no user input
+- **THEN** the scripted model receives exactly one request whose last message is a user message that contains "Which database?", "Postgres", "did not answer" and "set_stage"; the model calls `pick_db` again and the card "Which database?" is shown in the thread with no option ticked; and after the user ticks "Postgres" and clicks the send button the next model request ends with the tool result "picked Postgres"
 - **AND** with the thread selected, its transcript has a `thread-message-row` element whose `message-project-origin` element reads "From pi-gui", the expanded row has no `thread-message-open` button, and no `.timeline-item__bubble` element contains "did not answer"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/reask-after-restart.spec.ts -g "a choice open when the app is killed is asked again after launch"`
 
@@ -418,50 +428,57 @@ A helper thread in a task SHALL NOT ask the user. The `ask_user` tool SHALL refu
 
 ### Requirement: A card's options toggle, and a tick never answers
 
-Every question card above a thread's message box SHALL show its options one per row with a checkbox mark; a confirmation shows the one option "Confirm". A click or Space on an option SHALL tick it, or untick it when it is ticked. Ticking one option SHALL untick the others. A tick SHALL NOT answer the card. Dismiss, and Cancel on a confirmation, SHALL close the card without an answer as before.
+Every question card in a thread's message box SHALL show its options one per row with a checkbox mark; a confirmation shows the one option "Confirm". A click or Space on an option SHALL tick it, or untick it when it is ticked. Ticking one option SHALL untick the others. A tick SHALL NOT answer the card. Dismiss, and Cancel on a confirmation, SHALL close the card without an answer as before.
 
 #### Scenario: Ticking and unticking
 
 - **WHEN** a thread's scripted model calls `ask_user` with the options "Postgres", "SQLite" and "Files", and the user clicks "Postgres", then "SQLite", then "SQLite" again
 - **AND** in a second thread the scripted model calls the project tool `approve_design`, which asks the confirmation "Approve design: Kept" and logs what it returned, and the user clicks "Confirm" twice
-- **THEN** the `ask_user` card shows three rows with the role checkbox; after the first click only "Postgres" has `aria-checked` "true", after the second only "SQLite", and after the third none; Send is disabled before the first click and after the third
+- **THEN** the `ask_user` card shows three rows with the role checkbox; after the first click only "Postgres" has `aria-checked` "true", after the second only "SQLite", and after the third none
 - **AND** the confirmation card shows one row "Confirm", with `aria-checked` "true" after the first click and "false" after the second
 - **AND** both cards are still open, the model received no request in either thread after its card opened, and the tool's log is empty
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "a click ticks and unticks an option and never answers"`
 
-### Requirement: A card has a text field and a Send button
-
-Under its options a question card SHALL show a text field with the placeholder "Add more context, if you want..." and a Send button. Send SHALL be disabled while no option is ticked and the field is empty. Tab SHALL reach every option, the field and Send, and Enter in the field SHALL send.
-
-#### Scenario: Keyboard alone
-
-- **WHEN** a thread's scripted model calls `ask_user` with the options "Postgres" and "SQLite", focus is put on the "Postgres" row, and the user presses Tab, then Space, then Tab, types "small data" and presses Enter
-- **THEN** after Space "SQLite" has `aria-checked` "true" and "Postgres" has "false", the second Tab puts focus in the text field, and after Enter the card is closed and the next model request holds the `ask_user` result naming "SQLite" and a user message "small data"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "options can be ticked and sent with the keyboard alone"`
-
 ### Requirement: Send answers with the ticked option and passes on the text
 
-Send with a ticked option SHALL answer the card with it. Text typed with it SHALL reach the thread that asked: the extension gets it when the card takes a note, otherwise it is the user's message. In a running thread that message SHALL reach the turn before the answer, so the model reads both in one request; in an idle thread it is sent after the answer. The message box SHALL keep its draft.
+Sending from the message box with a ticked option SHALL answer the card with it. Text typed in the message box SHALL reach the thread that asked: the extension gets it when the card takes a note, otherwise it is the user's message. In a running thread that message SHALL reach the turn before the answer, so the model reads both in one request; in an idle thread it is sent after the answer. After the card closes, the message box SHALL be empty.
 
 #### Scenario: Option and text together
 
-- **WHEN** the message box holds the draft "draft text", a thread's scripted model calls `ask_user` with the options "Postgres" and "SQLite", and the user ticks "SQLite", types "keep it small" in the card and clicks Send
-- **AND** the model then calls the project tool `approve_design`, which asks the confirmation "Approve design: Kept" with two tabs and logs what it returned, and the user ticks "Confirm", types "rename the flag" and clicks Send
-- **THEN** after each Send the card closes, and the next model request holds the tool's result followed by a user message with the typed text: first a result naming "SQLite" and the message "keep it small", then the result of `approve_design` and the message "rename the flag"
-- **AND** the tool's log holds exactly one entry, approved, and the message box still holds "draft text"
+- **WHEN** a thread's scripted model calls `ask_user` with the options "Postgres" and "SQLite", and the user ticks "SQLite", types "keep it small" in the message box and clicks the send button
+- **AND** the model then calls the project tool `approve_design`, which asks the confirmation "Approve design: Kept" with two tabs and logs what it returned, and the user ticks "Confirm", types "rename the flag" in the message box and clicks the send button
+- **THEN** after each send the card closes and the message box is empty, and the next model request holds the tool's result followed by a user message with the typed text: first a result naming "SQLite" and the message "keep it small", then the result of `approve_design` and the message "rename the flag"
+- **AND** the tool's log holds exactly one entry, approved
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "send delivers the ticked option and the typed text together"`
+
+#### Scenario: Option and text in an idle thread
+
+- **WHEN** the user sends "start idle ask", the scripted model ends its turn, and then a project extension opens the choice "Which database?" with the options "Postgres" and "SQLite" without waiting, and logs what it returned
+- **AND** the user ticks "SQLite", types "use the small one" in the message box and clicks the send button
+- **THEN** before the tick the send button is labelled "Send message" and is disabled
+- **AND** after the send the card closes and the message box is empty, the extension's log holds exactly "SQLite", and the next model request ends with the user message "use the small one"
+- **AND** the extension logged its answer before the model request that holds "use the small one" was made
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "in an idle thread send delivers the ticked option and then the typed text"`
 
 ### Requirement: Send with text alone is a reply
 
-Send with text and no option ticked SHALL close the card without an answer and deliver the text as the user's reply, as a reply typed in the message box is. In an idle thread the card closes first and the text is then sent as a new message. The card's action SHALL NOT run.
+Sending from the message box with text and no option ticked SHALL close the card without an answer and deliver the text as the user's reply, in a running and in an idle thread. In an idle thread the card closes first and the text is then sent as a new message. The card's action SHALL NOT run. After the card closes, the message box SHALL be empty.
 
 #### Scenario: Text alone
 
-- **WHEN** a thread's scripted model calls `ask_user` with the options "Postgres" and "SQLite", and the user types "neither, use files" in the card with no option ticked and clicks Send
-- **AND** the model then calls the project tool `approve_design`, and the user types "not like this" with no option ticked and clicks Send
-- **THEN** after each Send the card closes; the `ask_user` result says the question was closed without an answer, and the same model request holds the user message "neither, use files"
+- **WHEN** a thread's scripted model calls `ask_user` with the options "Postgres" and "SQLite", and the user types "neither, use files" in the message box with no option ticked and clicks the send button
+- **AND** the model then calls the project tool `approve_design`, and the user types "not like this" in the message box with no option ticked and clicks the send button
+- **THEN** after each send the card closes and the message box is empty; the `ask_user` result says the question was closed without an answer, and the same model request holds the user message "neither, use files"
 - **AND** the tool's log holds exactly one entry, not approved, and the next model request holds the user message "not like this"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "text alone closes the card unanswered and reaches the thread as a reply"`
+
+#### Scenario: Text alone in an idle thread
+
+- **WHEN** the user sends "start idle ask", the scripted model ends its turn, and then a project extension opens the choice "Which database?" with the options "Postgres" and "SQLite" without waiting, and logs what it returned
+- **AND** the user types "neither, ask me later" in the message box with no option ticked and presses Enter
+- **THEN** the card closes and the message box is empty, the extension's log holds exactly one entry with no choice, and the next model request ends with the user message "neither, ask me later"
+- **AND** the extension logged that the card closed before the model request that holds "neither, ask me later" was made
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "in an idle thread text alone closes the card unanswered and is sent as a new message"`
 
 ### Requirement: An extension can take the typed text with the answer
 
@@ -486,7 +503,7 @@ The system SHALL pass to the question an optional `change` on an outline group, 
 
 ### Requirement: A text change shows as rendered rows with marked words
 
-In both spec layouts, the system SHALL show an entry with a `change` as its note and then rendered rows, one per line, in place of its `markdown`. Rows SHALL show no raw markdown markers and no diff prefix, and SHALL wrap inside the card. Removed words SHALL be struck through and added words underlined, both tinted. A wholly removed or added row SHALL be marked as a whole. A tab with a `change` SHALL have a toggle button "Source diff" that shows every entry's `markdown` instead.
+In both spec layouts, the system SHALL show an entry with a `change` as its note and then rendered rows, one per line, in place of its `markdown`. Rows SHALL show no raw markdown markers and no diff prefix, and SHALL wrap inside the question's record. Removed words SHALL be struck through and added words underlined, both tinted. A wholly removed or added row SHALL be marked as a whole. A tab with a `change` SHALL have a toggle button "Source diff" that shows every entry's `markdown` instead.
 
 #### Scenario: A changed step and an added step
 
@@ -505,7 +522,7 @@ In both spec layouts, the system SHALL show an entry with a `change` as its note
 
 #### Scenario: Long identifiers wrap inside the card
 
-- **WHEN** the window is 640 pixels wide and a confirmation is asked with a "Changes" tab whose changed detail adds the step "- **AND** the approval card lists \`apps/desktop/src/features/extensions/a-file-name-that-is-much-too-long-for-one-line-of-the-card.tsx\` for approval" and the step "- **AND** the key \`<key>\` is kept", where `<key>` is "LongIdentifier" written 16 times with nothing between, and the user opens the detail
+- **WHEN** the window is 640 pixels wide and a confirmation is asked, shown in its record in the transcript, with a "Changes" tab whose changed detail adds the step "- **AND** the approval card lists \`apps/desktop/src/features/extensions/a-file-name-that-is-much-too-long-for-one-line-of-the-card.tsx\` for approval" and the step "- **AND** the key \`<key>\` is kept", where `<key>` is "LongIdentifier" written 16 times with nothing between, and the user opens the detail
 - **THEN** the inline code of each of the two added rows covers more than one line
 - **AND** neither of the two rows nor the tab panel is wider inside than it is outside, so nothing scrolls sideways
 - **AND** each of the two words "approval" in the first added row lies on a single line
@@ -522,3 +539,164 @@ The system SHALL keep the unchanged rows that are at most three rows away from a
 - **AND** each table row's block is the table's three lines, unchanged
 - **AND** the changed row's parts are "Run step 15" unchanged, "once." removed and "twice." added
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/text-change.spec.ts -g "a long text folds unchanged rows and changes a code block and a table as whole rows"`
+
+### Requirement: An agent answers the user's reply before it asks again
+
+After the user replies to an `ask_user` card, the agent SHALL answer what they said before it puts a new card to them. It answers in plain text and ends its turn, or in the `answer_to_reply` parameter of its next `ask_user` call. Every reply to a card SHALL count the same, however it was sent. The new card SHALL show the answer first.
+
+#### Scenario: The guidance says to answer first
+
+- **WHEN** an agent reads how to ask the user
+- **THEN** it is told to answer what the user said in a reply first, in plain text or in `answer_to_reply`, before it puts the next decision to them
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the ask guidance says to answer the user's reply before asking again"`
+
+#### Scenario: The text after a reply says to answer first
+
+- **WHEN** the user picks an option, or closes a card without picking one
+- **THEN** the text the agent gets back tells it to answer what the user said first, in plain text or in `answer_to_reply`, before it puts the next decision to them
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "the text after a reply tells the agent to answer it before asking again"`
+
+#### Scenario: Every reply requires an answer before the next card
+
+- **WHEN** the user replies to a card in any of these ways: ticks an option; ticks an option and adds text; types text on the card with no option; or types a message after the card closed, in the same run or in a later one. Then the agent calls `ask_user` in the run that received the reply without `answer_to_reply`, or with it blank
+- **THEN** in every case the tool shows no card and returns the same refusal, which tells the agent to answer in `answer_to_reply`, or in plain text and end its turn
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "every kind of reply to a card requires an answer before the next card"`
+
+#### Scenario: The answer is shown first on the next card
+
+- **WHEN** the user replied to a card, and the agent calls `ask_user` with `answer_to_reply`
+- **THEN** the card shows the question, then the answer under the heading "Answer to your reply", then the context
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "the answer to the reply is shown first on the next card"`
+
+#### Scenario: When a reply counts as answered
+
+- **WHEN** a card with `answer_to_reply` was shown and the user dismissed it with no text; or the agent answered in plain text, the run ended, and the user's next message started a new run
+- **THEN** the next `ask_user` call without `answer_to_reply` shows its card
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "a reply counts as answered after a card with the answer or at the end of its run"`
+
+#### Scenario: What is not a reply
+
+- **WHEN** the user dismisses a card with no text and no message follows in the run; or the next run is started by another thread's message; or an extension sends a message after a closed card; or the epic workflow answers or closes a workflow lead's card
+- **THEN** the next `ask_user` call without `answer_to_reply` shows its card
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "a dismissed card, a thread message, an extension message and a workflow answer are not replies"`
+
+### Requirement: A card and the message box share one border and one input
+
+A question card SHALL be drawn at the top of the thread's message box, inside its one border, and the message box SHALL keep all its parts. The card SHALL have no text field and no Send button. The message box's text field and send button SHALL answer the card. Tab SHALL reach the options, Dismiss or Cancel, then the text field, where Enter sends. Without a card, the message box SHALL work as before.
+
+#### Scenario: One border, one text field, one send button
+
+- **WHEN** a thread's scripted model calls `ask_user` with the options "Postgres" and "SQLite"
+- **THEN** the element `composer-surface` contains the card (`[data-question-card]`), the text field `composer` and the button `send`
+- **AND** the card contains no `textarea`, no `input`, no element `question-card-send` and no button named "Send"; its computed top, left and right border widths are "0px"; the computed border width of `composer-surface` is not "0px"
+- **AND** the composer footer (`footer.composer`) contains exactly one `textarea`
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "the card and the message box share one border, one text field and one send button"`
+
+#### Scenario: Keyboard alone
+
+- **WHEN** a thread's scripted model calls `ask_user` with the options "Postgres" and "SQLite", focus is put on the "Postgres" row, and the user presses Tab, then Space, then Tab, then Tab, types "small data" and presses Enter
+- **THEN** after Space "SQLite" has `aria-checked` "true" and "Postgres" has "false"; the second Tab puts focus on Dismiss and the third on the text field `composer`
+- **AND** after Enter the card is closed, the text field `composer` is empty, and the next model request ends with the `ask_user` result "picked SQLite" and the user message "small data"
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "options can be ticked and sent with the keyboard alone"`
+
+#### Scenario: Without a card the message box works as before
+
+- **WHEN** a thread's scripted model calls `ask_user` with the options "Postgres" and "SQLite", the user ticks "Postgres" and clicks the send button, and the model ends its turn with "Done."
+- **THEN** `composer-surface` contains no `[data-question-card]`, the send button is labelled "Send message" and is disabled while the text field is empty
+- **AND** after the user types "hello" and presses Enter the text field is empty and the next model request ends with the user message "hello"
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "without a card the message box sends as before"`
+
+### Requirement: A ticked option counts as input for the send button
+
+While a question card is open in the message box, a ticked option, typed text, an attachment or an annotation SHALL count as input. While the thread runs, the send button SHALL be "Send message" when there is input and "Stop run" when there is none. While the thread is idle and there is no input, the send button SHALL be "Send message" and disabled. Without an open card, the rules of the message box do not change.
+
+#### Scenario: An option alone in a running thread sends, it does not stop
+
+- **WHEN** a thread's scripted model calls `ask_user` with the options "Postgres" and "SQLite" and the text field is empty; the user ticks "SQLite", unticks it, ticks it again, and clicks the send button
+- **THEN** before the first tick and after the untick the send button is labelled "Stop run"; after each tick it is labelled "Send message" and enabled
+- **AND** after the click the card is closed, and the next model request ends with the `ask_user` result "picked SQLite" with no user message after it
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "a ticked option alone sends instead of stopping a running thread"`
+
+### Requirement: Attachments and annotations go with the answer
+
+Sending a card from the message box SHALL deliver its attachments and annotations with its text, on the text's route. Annotations go in front of the text, as in a normal message. When the card takes a note, the note SHALL get the text and annotations, and the attachments SHALL reach the thread as a user message on that route. They SHALL leave the message box once delivered, and stay when delivery fails.
+
+#### Scenario: Option, text and a file in a running thread
+
+- **WHEN** a thread's scripted model calls `ask_user` with the options "Postgres" and "SQLite", the user drops the file "notes.txt" on the message box, ticks "SQLite", types "see the notes" and clicks the send button
+- **THEN** the card closes, the message box is empty and shows no attachment
+- **AND** the next model request ends with the `ask_user` result "picked SQLite" followed by one user message whose text contains "notes.txt" and "see the notes"
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "in a running thread a ticked option, text and a file reach the model in one request"`
+
+#### Scenario: Option and a file in an idle thread
+
+- **WHEN** the user sends "start idle ask", the scripted model ends its turn, and then a project extension opens the choice "Which database?" with the options "Postgres" and "SQLite" without waiting, and logs what it returned
+- **AND** the user drops the file "notes.txt" on the message box, ticks "SQLite" and clicks the send button with no text typed
+- **THEN** the card closes and the message box shows no attachment, the extension's log holds exactly "SQLite", and the next model request ends with a user message whose text contains "notes.txt"
+- **AND** the extension logged its answer before the model request that holds "notes.txt" was made
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "in an idle thread a ticked option and a file are sent after the answer"`
+
+#### Scenario: A file alone is a reply
+
+- **WHEN** a thread's scripted model calls `ask_user` with the options "Postgres" and "SQLite", the text field is empty, and the user drops the file "notes.txt" on the message box with no option ticked
+- **THEN** before the drop the send button is labelled "Stop run", and after the drop it is labelled "Send message" and enabled
+- **AND** after the user clicks it the card closes and the message box shows no attachment; the `ask_user` result says the question was closed without an answer, and the same model request holds a user message whose text contains "notes.txt"
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "a file alone closes the card unanswered and reaches the thread as a reply"`
+
+#### Scenario: Option and an annotation in an idle thread
+
+- **WHEN** the user sends "start idle ask", the scripted model ends its turn with the reply "Asking about the database.", and then a project extension opens the choice "Which database?" with the options "Postgres" and "SQLite" without waiting, and logs what it returned
+- **AND** the user selects "the database" in that reply, adds it to the chat with the comment "only the small one", ticks "Postgres" and clicks the send button with no text typed
+- **THEN** the card closes, the element `annotation-chip` is gone, and the extension's log holds exactly "Postgres"
+- **AND** the next model request ends with a user message whose text starts with "<annotation>" and contains "the database" and "only the small one"
+- **AND** the extension logged its answer before the model request that holds "only the small one" was made
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "in an idle thread a ticked option and an annotation are sent after the answer"`
+
+#### Scenario: An annotation alone is a reply
+
+- **WHEN** the user sends "start idle ask", the scripted model ends its turn with the reply "Asking about the database.", and then a project extension opens the choice "Which database?" with the options "Postgres" and "SQLite" without waiting, and logs what it returned
+- **AND** with no option ticked and no text typed, the user selects "the database" in that reply and adds it to the chat with the comment "ask me later"
+- **THEN** before the annotation is added the send button is labelled "Send message" and is disabled, and after it is added the button is labelled "Send message" and is enabled
+- **AND** after the user clicks it the card closes, the element `annotation-chip` is gone, the extension's log holds exactly one entry with no choice, and the next model request ends with a user message whose text starts with "<annotation>" and contains "the database" and "ask me later"
+- **AND** the extension logged that the card closed before the model request that holds "ask me later" was made
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/question-card-toggle.spec.ts -g "in an idle thread an annotation alone closes the card unanswered and is sent as a reply"`
+
+#### Scenario: A card that takes a note gets the text, and the files go as a user message
+
+- **WHEN** main answers a select that takes a note with the option "A", the text "why" and the attachments of a message box that holds one file, first for a running thread and then for an idle thread
+- **THEN** for the running thread main first queues one literal steer with empty text and that file, then answers with the value "A" and the note "why"
+- **AND** for the idle thread main first answers with the value "A" and the note "why", then sends one literal user message with empty text and that file
+- **AND** in both cases the message box's attachments are empty afterwards; and when the queue write is refused for the running thread, the card is not answered and the file stays in the message box
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-submit-recovery.spec.ts -g "a card that takes a note gets the text, and its files go as the user's message"`
+
+### Requirement: A question can be recorded in another thread
+
+The driver SHALL let pi-gui write a question's record into a thread that did not ask it: first the question with an optional subtask ID and title, then its outcome. The record SHALL be projected and kept on reopen like any other record, with its subtask. Writing it SHALL NOT mark the question open for that thread in the catalog, so the thread is never told to ask it again after a restart.
+
+#### Scenario: A record written for another thread
+
+- **WHEN** after a first user message in a thread, pi-gui writes into it a record for request "q1" with the confirmation "Approve design: A", the message "Design A is ready.", two tabs and the subtask "TASK-1.2" "Second", then the outcome "Confirm" for "q1", and then the session is closed and opened again
+- **THEN** while the session is open and after it is opened again, the transcript holds exactly one question record, for "q1", with the title, the message, tabs equal to the two tabs, the subtask "TASK-1.2" "Second" and the outcome "Confirm"
+- **AND** the catalog never marks "q1" open for the thread, and the model's context holds no text of the question
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node --test --test-name-pattern "a question recorded for another thread is kept on reopen and marks nothing open" packages/pi-sdk-driver/test/question-records.test.mts'`
+
+### Requirement: The first answer to a card wins
+
+Main SHALL let only the first answer to an open question card act, from a window (Send, a quick answer, Dismiss or Cancel) or from the phone. The first answer SHALL claim the card before anything is delivered. A later answer SHALL change nothing. A window answer that loses SHALL act as an answer to a closed card does today. A phone answer that loses SHALL get `ok` false with a message that names the winner. An answer that leaves the card open SHALL give the claim back.
+
+#### Scenario: The first answer wins and a later one changes nothing
+
+- **WHEN** a fake conversation host that records every driver call holds a running thread with the open choice "Which database?" with the options "Postgres" and "SQLite", the phone answers "Postgres" with the text "phone text" and its queue write is held, and while it is held the window sends "SQLite" with the text "desk text", the window clicks Dismiss, and the phone answers option 1; then the write is released
+- **THEN** the window's send fails with "This question was closed before your answer reached it. Your message was not sent.", its Dismiss changes nothing, the second phone answer gets `ok` false with "Answered on the phone: Postgres", and the first gets `ok` true
+- **AND** the host recorded exactly one queue write, "phone text", and one response, the value "Postgres"
+- **WHEN** after that the window sends the option "SQLite" alone and the phone answers option 1
+- **THEN** the window's send records no driver call and the phone gets `ok` false with "Answered on the phone: Postgres"
+- **WHEN** on a new card of an idle thread the window sends "SQLite" while the runtime's response is held, and the phone answers option 0 and then dismisses
+- **THEN** both phone commands get `ok` false with "Answered on the desktop: SQLite", and the host recorded one response, the value "SQLite"
+- **WHEN** on a new card of the running thread the window sends the text "neither" alone while its queue write is held, and the phone answers option 0
+- **THEN** the phone gets `ok` false with "Closed on the desktop without an answer."
+- **WHEN** on a new card the phone answers option 0 with a text whose queue write the driver refuses with "the driver refused it"
+- **THEN** the phone gets `ok` false with "the driver refused it", the card is still open, and a window send of "SQLite" then answers it
+- **WHEN** a card is closed by Stop and the phone then answers it
+- **THEN** the phone gets `ok` false with "This card is already closed."
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/card-answer-race.spec.ts -g "the first answer wins and a later one changes nothing"`

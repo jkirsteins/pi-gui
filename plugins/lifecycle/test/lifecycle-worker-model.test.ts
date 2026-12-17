@@ -115,7 +115,11 @@ async function thread(root: string, opts: Opts) {
       return split(model);
     },
     thinkingLevel: undefined,
-    sessionManager: { getEntries: () => entries, getSessionId: () => opts.sessionId ?? "s" },
+    sessionManager: {
+      buildSessionProjection: () => ({ messages: [] }),
+      getEntries: () => entries,
+      getSessionId: () => opts.sessionId ?? "s",
+    },
     modelRegistry: {
       find: (provider: string, id: string) =>
         (opts.unknown ?? []).includes(`${provider}/${id}`) ? undefined : { provider, id },
@@ -220,7 +224,10 @@ test("a declined or closed card leaves the worker's model unchanged", async () =
   assert.equal(readPendingSwitch(root, "rev-session"), undefined);
   await reviewer.run("again");
   assert.deepEqual(reviewer.modelsSet, []);
-  assert.deepEqual(reviewer.messages, []);
+  assert.deepEqual(
+    reviewer.messages.filter((m) => m.customType === "lifecycle-model-switch"),
+    [],
+  );
 });
 
 test("an unknown or signed-out model is refused before any card", async () => {
@@ -342,7 +349,10 @@ test("a worker takes the switched model at its next run, keeps its role, task an
   assert.equal(readWorkerModel(root, "rev-session"), OPUS);
   await reviewer.run("and again");
   assert.deepEqual(reviewer.modelsSet, [OPUS]);
-  assert.equal(reviewer.messages.length, 1);
+  assert.equal(
+    reviewer.messages.filter((m) => m.customType === "lifecycle-model-switch").length,
+    1,
+  );
 });
 
 test("a switch the worker cannot apply leaves its model and says so in its thread", async () => {

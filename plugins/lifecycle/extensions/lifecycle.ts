@@ -10,6 +10,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
   answerText,
+  ANSWER_REPLY_FIRST,
   askError,
   designSummary,
   designTabs,
@@ -87,6 +88,7 @@ import {
 } from "../src/workers.ts";
 import { signalsTaskDone, TASK_DONE_EVENT } from "../src/task-done.ts";
 import {
+  EFFORTS,
   parseBacklogTask,
   parseBrief,
   resolveRole,
@@ -139,9 +141,12 @@ const ROLE_ENTRY = "lifecycle-role";
 const WORKER_ROLE_NAMES = ["designer", "implementer", "reviewer", "babysitter"] as const;
 const PARENT_FLAG = "pi-gui-parent-session";
 const THREAD_MESSAGE_TYPE = "pi-gui.thread-message";
+const TASK_STATE_TYPE = "lifecycle-task-state";
 const TASK_KIND_FLAG = "pi-gui-task-kind";
 const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
 const STARTED_BY_FLAG = "pi-gui-started-by";
+const MODEL_PICKED_FLAG = "pi-gui-model-picked";
+const EFFORT_PICKED_FLAG = "pi-gui-effort-picked";
 
 interface Place {
   checkout: Checkout;
@@ -236,6 +241,14 @@ function lifecycle(
     description: "Thread id of the thread whose start_thread call started this one. Set by pi-gui.",
     type: "string",
   });
+  pi.registerFlag(MODEL_PICKED_FLAG, {
+    description: "True when the user picked a model in New thread. Set by pi-gui.",
+    type: "boolean",
+  });
+  pi.registerFlag(EFFORT_PICKED_FLAG, {
+    description: "The effort the user picked in New thread. Set by pi-gui.",
+    type: "string",
+  });
   const hasFlag = (name: string): boolean => {
     const value = pi.getFlag(name);
     return typeof value === "string" && value.trim() !== "";
@@ -259,6 +272,9 @@ function lifecycle(
   let mergeCard: AbortController | undefined;
   /** Counts runs, so a settle whose `gh` call outlived it does not raise a card in a newer run. */
   let runs = 0;
+  let typedInputs = 0;
+  let replyAwaited = false;
+  let replyRun: number | undefined;
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
   const reserved = new Map<string, WorkerRole>();
   /** The setup is offered only before a thread's first run. */
@@ -612,6 +628,28 @@ function lifecycle(
     mergeCard = undefined;
   });
 
+  /** Sets the table's lead model and effort, except for what the user picked in New thread. */
+  async function applyLeadModel(ctx: ExtensionContext): Promise<void> {
+    const target = resolveRole("lead", roleTable);
+    const modelPicked = pi.getFlag(MODEL_PICKED_FLAG) === true;
+    const picked = pi.getFlag(EFFORT_PICKED_FLAG);
+    const effort = (EFFORTS as readonly unknown[]).includes(picked) ? picked : target.effort;
+    if (!modelPicked) {
+      const model = ctx.modelRegistry.find(target.provider, target.modelId);
+      if (!model || !(await pi.setModel(model))) {
+        const primary = `${target.provider}/${target.modelId}`;
+        const current = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "the thread's model";
+        pi.sendMessage({
+          customType: "lifecycle-model-fallback",
+          content: `The lead runs on ${current} because ${primary} is not available (no sign-in or unknown model). To use ${primary}, sign in with /login ${target.provider} and start a new thread.`,
+          display: true,
+        });
+      }
+    }
+    // Set last: pi's setModel resets the effort to the default effort setting.
+    pi.setThinkingLevel(effort as never);
+  }
+
   /** Gives a thread in an active place its role from a message it receives. */
   async function assignRole(ctx: ExtensionContext, p: Place, input: string): Promise<void> {
     if (!p.active) return;
@@ -673,17 +711,25 @@ function lifecycle(
       return;
     }
     if (next.kind === "role") {
-      // A thread the user starts in a task worktree leads that task. Its model is the user's choice.
+      // A thread the user starts in a task worktree leads that task. It runs on the table's lead model and effort, except for what the user picked in New thread.
       if (!readState(p.checkout.root))
         writeState(p.checkout.root, {
           stage: "discuss",
           ...(pi.getFlag(TASK_KIND_FLAG) === "plan" ? { kind: "plan" as const } : {}),
         });
+      await applyLeadModel(ctx);
     }
     remember(next);
   }
 
   pi.on("input", async (event, ctx) => {
+    if (event.source !== "extension") {
+      typedInputs += 1;
+      if (replyAwaited) {
+        replyAwaited = false;
+        replyRun = event.streamingBehavior ? runs : runs + 1;
+      }
+    }
     place ??= await locate(ctx);
     if (place) await assignRole(ctx, place, firstUserText(ctx) ?? event.text ?? "");
     return { action: "continue" as const };
@@ -827,6 +873,67 @@ function lifecycle(
     );
   });
 
+  function taskStateBlock(p: Place, state: TaskState, task: string | undefined): string {
+    return [
+      "# Task state",
+      `- Stage: ${state.stage}`,
+      `- Task: ${task ?? "(not named yet)"}`,
+      `- Kind: ${kindLabel(state)}`,
+      state.kind === "plan"
+        ? `- Plan file: ${planPath(p.checkout.root)}`
+        : `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
+      `- Worktree: ${p.checkout.root}`,
+      `- Primary checkout: ${p.checkout.primary}`,
+      workersLine(p.checkout.root),
+      ...(workflowLead() ? [`- Workflow thread: session id ${workflowThread()}`] : []),
+      p.base
+        ? `- Pull requests target base branch \`${p.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${p.base}\`.`
+        : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
+    ].join("\n");
+  }
+
+  function currentTaskStateBlock(p: Place): string {
+    const state = stateOf(p);
+    const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined);
+    return taskStateBlock(p, state, task);
+  }
+
+  function lastTaskState(ctx: ExtensionContext): string | undefined {
+    const messages = ctx.sessionManager.buildSessionProjection().messages as {
+      role?: string;
+      customType?: string;
+      content?: string | { type: string; text?: string }[];
+    }[];
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]!;
+      if (m.role !== "custom" || m.customType !== TASK_STATE_TYPE) continue;
+      if (typeof m.content === "string") return m.content;
+      return (m.content ?? [])
+        .map((part) => (part.type === "text" ? (part.text ?? "") : ""))
+        .join("");
+    }
+    return undefined;
+  }
+
+  // A compaction inside a run can drop the Task state, and pi's retry skips before_agent_start.
+  pi.on("context", async (event) => {
+    if (!place?.active) return;
+    const messages = event.messages as { role?: string; customType?: string }[];
+    if (messages.some((m) => m.role === "custom" && m.customType === TASK_STATE_TYPE)) return;
+    let at = 0;
+    messages.forEach((m, i) => {
+      if (m.role === "compactionSummary") at = i + 1;
+    });
+    const injected = {
+      role: "custom",
+      customType: TASK_STATE_TYPE,
+      content: currentTaskStateBlock(place),
+      display: false,
+      timestamp: 0,
+    };
+    return { messages: [...messages.slice(0, at), injected, ...messages.slice(at)] as never };
+  });
+
   pi.on("before_agent_start", async (event, ctx) => {
     place ??= await locate(ctx);
     if (!place) return;
@@ -896,25 +1003,12 @@ function lifecycle(
       add(backlogPrompt);
       if (place.hasBacklog && assignment.kind === "role" && assignment.role === "lead")
         add("lead-backlog");
-      const task = state.taskName ?? (assignment.kind === "role" ? assignment.task : undefined);
-      sections.push(
-        [
-          "# Task state",
-          `- Stage: ${state.stage}`,
-          `- Task: ${task ?? "(not named yet)"}`,
-          `- Kind: ${kindLabel(state)}`,
-          state.kind === "plan"
-            ? `- Plan file: ${planPath(place.checkout.root)}`
-            : `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
-          `- Worktree: ${place.checkout.root}`,
-          `- Primary checkout: ${place.checkout.primary}`,
-          workersLine(place.checkout.root),
-          ...(workflowLead() ? [`- Workflow thread: session id ${workflowThread()}`] : []),
-          place.base
-            ? `- Pull requests target base branch \`${place.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${place.base}\`.`
-            : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
-        ].join("\n"),
-      );
+      const block = currentTaskStateBlock(place);
+      if (lastTaskState(ctx) !== block)
+        pi.sendMessage(
+          { customType: TASK_STATE_TYPE, content: block, display: false },
+          { deliverAs: "nextTurn" },
+        );
       if (assignment.kind === "blocked") {
         sections.push(
           `# Brief problem\n${assignment.error}\nThis thread kept its current model and has no role. Do no task work. Report this problem to your parent thread with send_message_to_thread and stop.`,
@@ -1276,20 +1370,30 @@ function lifecycle(
           description:
             "The answers to choose from, each a few words. Put the one you recommend first and end it with (recommended).",
         },
+        answer_to_reply: {
+          type: "string",
+          description:
+            "Your answer to what the user said in their reply to your last question. Required after the user replied to a question in this run. It is shown first on the card, before the context.",
+        },
       },
       required: ["question", "context", "options"],
     } as never,
     async execute(_id, params, signal, _onUpdate, ctx) {
-      const { question, context, options } = params as {
+      const { question, context, options, answer_to_reply } = params as {
         question?: unknown;
         context?: unknown;
         options?: unknown;
+        answer_to_reply?: unknown;
       };
       place ??= await locate(ctx);
       if (!mayAskUser(place?.active === true, assignment))
         return text(
           "Workers do not ask the user. Put the question to your lead with send_message_to_thread and end your turn.",
         );
+      const answerToReply =
+        typeof answer_to_reply === "string" && answer_to_reply.trim() ? answer_to_reply : undefined;
+      if (!workflowLead() && replyRun === runs && answerToReply === undefined)
+        return text(ANSWER_REPLY_FIRST);
       const error = askError(question, context, options);
       if (error) return text(error);
       if (!ctx.hasUI)
@@ -1297,12 +1401,21 @@ function lifecycle(
           "This thread cannot show a question card. Ask the question in your reply instead, listing the options, and end your turn.",
         );
       const labels = (options as string[]).map((option) => option.trim());
-      const title = questionTitle(question as string, context as string);
+      const title = questionTitle(question as string, context as string, answerToReply);
+      if (!workflowLead()) {
+        replyAwaited = false;
+        replyRun = undefined;
+      }
+      const typedBefore = typedInputs;
       // The signal closes the card when the run is stopped.
       const answer = await ctx.ui.select(title, labels, {
         signal,
         askUser: true,
       } as ExtensionUIDialogOptions);
+      if (!workflowLead()) {
+        if (answer !== undefined || typedInputs !== typedBefore) replyRun = runs;
+        else replyAwaited = true;
+      }
       return text(
         answerText(oneLine(question as string), answer, workflowLead() ? "workflow" : "user"),
       );

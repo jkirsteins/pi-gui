@@ -105,6 +105,7 @@ import {
   useDismissibleExtensionDock,
 } from "../features/extensions/extension-session-ui";
 import { PinnedCards, usePinnedCards } from "../features/extensions/pinned-cards";
+import { useOpenQuestion } from "../features/extensions/use-open-question";
 import { ModalPrompt, PendingQuestionCard } from "../features/extensions/question-card";
 import { PhoneConfirmDialog } from "./phone-confirm-dialog";
 import { TreeModal } from "../features/conversation/tree-modal";
@@ -333,7 +334,7 @@ export default function App() {
     running: selectedSessionRunning,
     runningSince: selectedSession?.runningSince,
     turnChanges: turnChanges.turns,
-    dialogs: selectedExtensionUi?.pendingDialogs,
+    snapshot,
   });
   const viewport = useTimelineViewport({
     sessionKey: selectedSessionKey,
@@ -618,7 +619,17 @@ export default function App() {
   }, [shownWorkspaceId, shownRuntimeLoaded]);
 
   const transcriptAnnotations = useTranscriptAnnotations(selectedSessionKey);
+  const threadCardList =
+    snapshot && selectedWorkspace && selectedSession
+      ? shownCards(snapshot, { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id })
+      : [];
+  const { openQuestion, extensionDialogs, questionAnswer } = useOpenQuestion(
+    threadCardList,
+    appActions.respondToDialog,
+    (card) => viewport.scrollToItem(`question:${card.dialog.requestId}`),
+  );
   const {
+    answerKey,
     composerAttachments,
     windowComposerError,
     submitComposerDraft,
@@ -655,6 +666,8 @@ export default function App() {
     appendNewThreadAttachment: newThread.appendAttachment,
     onNewThreadComposerError: newThread.setComposerError,
     annotations: transcriptAnnotations,
+    openQuestion,
+    answerCard: appActions.answerCard,
   });
 
   useEffect(() => {
@@ -846,21 +859,6 @@ export default function App() {
     navigation.selectThread(target);
   };
   selectThreadRef.current = handleSelectSession;
-
-  const threadCardList =
-    snapshot && selectedWorkspace && selectedSession
-      ? shownCards(snapshot, { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id })
-      : [];
-  const firstQuestionCard = threadCardList.find((card) => isQuestionDialog(card.dialog));
-  const extensionDialogs = {
-    cards: threadCardList,
-    onRespond: appActions.respondToDialog,
-    onSend: appActions.answerCard,
-    canReply:
-      selectedSession?.status === "running" &&
-      firstQuestionCard?.owner.workspaceId === selectedWorkspace?.id &&
-      firstQuestionCard?.owner.sessionId === selectedSession?.id,
-  };
 
   const handleToggleExtensionDock = () => {
     if (!selectedExtensionDock || !selectedExtensionUiInstance) {
@@ -1285,6 +1283,8 @@ export default function App() {
                   />
                 }
                 questionCard={<PendingQuestionCard {...extensionDialogs} />}
+                questionAnswer={questionAnswer}
+                answerKey={answerKey}
                 extensionDock={shownExtensionDock.dock}
                 extensionDockExpanded={isSelectedExtensionDockExpanded}
                 onToggleExtensionDock={handleToggleExtensionDock}

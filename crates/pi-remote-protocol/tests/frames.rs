@@ -1,3 +1,5 @@
+//! Tests for encrypted frames and sessions.
+
 mod common;
 use common::*;
 use pi_remote_protocol::*;
@@ -11,6 +13,7 @@ fn msg(seq: u32) -> Message {
         removed_threads: vec![],
         thread_order: None,
         transcript: None,
+        cards: None,
     })
 }
 

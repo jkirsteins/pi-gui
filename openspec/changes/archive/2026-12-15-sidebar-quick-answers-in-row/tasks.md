@@ -12,7 +12,7 @@ The branch already holds most of the work for the first design. This plan ports 
   - `apps/desktop/electron/orchestration/orchestration-runtime.ts`: jk's side (drop `archiveTaskFailedEvent`).
   - `apps/desktop/tests/core/sidebar-quick-answers.spec.ts`: start from jk's file and port the branch's helpers in task 2.
   - `apps/desktop/tests/unit/question-dialogs.spec.ts`: keep jk's tests and the branch's test "quick answer progress text comes only from the sender's own entries".
-  Run `pnpm check` and commit the merge.
+    Run `pnpm check` and commit the merge.
 
 ## 2. Test lead and helpers
 

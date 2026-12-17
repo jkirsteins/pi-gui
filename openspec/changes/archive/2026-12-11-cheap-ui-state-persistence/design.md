@@ -10,25 +10,25 @@ The lag probe tag `ui-state.write` wraps `persistUiState` (`tagOwnMethods`, app-
 
 All spikes ran on a read-only copy of the user's real `~/Library/Application Support/pi/ui-state.json`, copied to `/tmp/spike-279/`, with Node 26 on the user's Mac. Scripts: `/tmp/spike-279/measure.mjs`, `compare.mjs`, `samejson.mjs`, `store-io.mjs`.
 
-| What | Result |
-| --- | --- |
-| File size, pretty | 17.7 MB, version 19 |
-| Children | 270, all with `childSessionId`; 15.4 MB compact; per child median 55 KB, max 148 KB |
-| Everything except children | 103 KB pretty, 98 KB compact (largest: `lastInteractedAtBySession` 64 KB, `lastViewedAtBySession` 29 KB) |
-| `JSON.stringify` whole state, pretty / compact | 40 ms / 31 ms |
-| `JSON.parse` whole file (the writer's re-read) | 32 ms |
-| `JSON.stringify` state without children | 0.12 ms |
-| `JSON.stringify` the largest child | 0.21 ms |
-| `structuredClone` of all children | 25 ms |
-| Exact JSON-equality check of all 270 children against copies with no shared objects | 4.6 to 4.8 ms |
-| The same check when nested objects are shared | 0.16 ms |
-| Migration: stringify all 270 children (sync part) | 21 ms |
-| Migration: 270 fsynced atomic file writes (async, one time) | 0.74 s in total |
-| Load 270 child files (read and parse, async) | 46 ms |
-| One child file rewrite with fsync | 6 ms, async |
-| Inodes after one child rewrite by temp file and rename | only that file has a new inode |
-| Restore order: sort by `createdAt` descending, then `id` | equals the saved array order exactly |
-| Child ids | all UUIDs, unique |
+| What                                                                                | Result                                                                                                   |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| File size, pretty                                                                   | 17.7 MB, version 19                                                                                      |
+| Children                                                                            | 270, all with `childSessionId`; 15.4 MB compact; per child median 55 KB, max 148 KB                      |
+| Everything except children                                                          | 103 KB pretty, 98 KB compact (largest: `lastInteractedAtBySession` 64 KB, `lastViewedAtBySession` 29 KB) |
+| `JSON.stringify` whole state, pretty / compact                                      | 40 ms / 31 ms                                                                                            |
+| `JSON.parse` whole file (the writer's re-read)                                      | 32 ms                                                                                                    |
+| `JSON.stringify` state without children                                             | 0.12 ms                                                                                                  |
+| `JSON.stringify` the largest child                                                  | 0.21 ms                                                                                                  |
+| `structuredClone` of all children                                                   | 25 ms                                                                                                    |
+| Exact JSON-equality check of all 270 children against copies with no shared objects | 4.6 to 4.8 ms                                                                                            |
+| The same check when nested objects are shared                                       | 0.16 ms                                                                                                  |
+| Migration: stringify all 270 children (sync part)                                   | 21 ms                                                                                                    |
+| Migration: 270 fsynced atomic file writes (async, one time)                         | 0.74 s in total                                                                                          |
+| Load 270 child files (read and parse, async)                                        | 46 ms                                                                                                    |
+| One child file rewrite with fsync                                                   | 6 ms, async                                                                                              |
+| Inodes after one child rewrite by temp file and rename                              | only that file has a new inode                                                                           |
+| Restore order: sort by `createdAt` descending, then `id`                            | equals the saved array order exactly                                                                     |
+| Child ids                                                                           | all UUIDs, unique                                                                                        |
 
 Result for one save on this data:
 
@@ -83,7 +83,7 @@ In `initializeInternal` (app-store.ts):
    - for a version other than 19, the existing `ui-state.pre-workbench-v<version>.<uuid>.json` path (unchanged);
    - for version 19 with `orchestrationChildren` present, `ui-state.pre-child-store.<uuid>.json` in the same folder;
    - otherwise `undefined`.
-   The copy is written with `wx`, so it never replaces another copy. The rotating `.bak` stays as it is.
+     The copy is written with `wx`, so it never replaces another copy. The rotating `.bak` stays as it is.
 
 Why the store wins when both have an id: an older build cannot see the child store. After a downgrade it starts with no children and can only add new ids to `ui-state.json`. So an id found in both places can only come from a stale file, for example a `.bak` from before the migration. New ids from an older build are taken over on the next start, and the file is copied and rewritten again.
 
@@ -99,14 +99,14 @@ Why the store wins when both have an id: an older build cannot see the child sto
 
 Callers that save now, and why:
 
-| Caller | Why it waits for the write |
-| --- | --- |
-| `flushPersistence` (quit) | The process ends next. |
-| `saveTaskWorkbenchTemplate` | It rolls the template back and reports the error when the save fails. |
-| `setBuiltinExtensionEnabled` | It rolls the switch back when the save fails; new sessions read the set at once. |
-| `setBundledMcpServerEnabled` | Same as above, for MCP server switches. |
+| Caller                                                                    | Why it waits for the write                                                                                           |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `flushPersistence` (quit)                                                 | The process ends next.                                                                                               |
+| `saveTaskWorkbenchTemplate`                                               | It rolls the template back and reports the error when the save fails.                                                |
+| `setBuiltinExtensionEnabled`                                              | It rolls the switch back when the save fails; new sessions read the set at once.                                     |
+| `setBundledMcpServerEnabled`                                              | Same as above, for MCP server switches.                                                                              |
 | `sendMessageToThreadToolResult`, the save right after `expectChildNotice` | The notice marker must be on disk before a message is delivered. Delivery cannot be undone and can last a whole run. |
-| `sendChildNotice`, the save right after `setNoticeDue(..., undefined)` | The marker must be cleared on disk before the notice is sent, so a crash cannot send it twice. |
+| `sendChildNotice`, the save right after `setNoticeDue(..., undefined)`    | The marker must be cleared on disk before the notice is sent, so a crash cannot send it twice.                       |
 
 Every other caller uses `schedulePersistUiState()`:
 
@@ -169,14 +169,14 @@ Together they bound saves per hour and bytes serialized per save. Expected per-s
 
 ## Tests
 
-| Scenario | Test |
-| --- | --- |
-| Typing 50 characters saves UI state at most twice | apps/desktop/tests/core/ui-state-persistence.spec.ts, "typing 50 characters saves ui state at most twice" |
-| Drafts, settings and child changes survive a quit right after the change | same file, "drafts, settings and child changes survive a quit right after the change" |
-| Children in an older ui-state.json move into the child store | same file, "children in an older ui-state file move into the child store" |
-| A save writes only the children that changed | apps/desktop/tests/unit/orchestration-child-store.spec.ts, "a save writes only the children that changed" |
-| A damaged child file is recovered from its backup or left unchanged | same file, "a damaged child file is recovered from its backup or left unchanged" |
-| Later writes do not read the saved file again | apps/desktop/tests/unit/persisted-data.spec.ts, "ui-state is compact and later writes do not read the saved file" |
+| Scenario                                                                 | Test                                                                                                              |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Typing 50 characters saves UI state at most twice                        | apps/desktop/tests/core/ui-state-persistence.spec.ts, "typing 50 characters saves ui state at most twice"         |
+| Drafts, settings and child changes survive a quit right after the change | same file, "drafts, settings and child changes survive a quit right after the change"                             |
+| Children in an older ui-state.json move into the child store             | same file, "children in an older ui-state file move into the child store"                                         |
+| A save writes only the children that changed                             | apps/desktop/tests/unit/orchestration-child-store.spec.ts, "a save writes only the children that changed"         |
+| A damaged child file is recovered from its backup or left unchanged      | same file, "a damaged child file is recovered from its backup or left unchanged"                                  |
+| Later writes do not read the saved file again                            | apps/desktop/tests/unit/persisted-data.spec.ts, "ui-state is compact and later writes do not read the saved file" |
 
 New package script in apps/desktop/package.json: `"test:core:ui-state-persistence": "pnpm build && node scripts/run-core-spec.mjs apps/desktop/tests/core/ui-state-persistence.spec.ts"`.
 
@@ -195,18 +195,18 @@ This section replaces the earlier text where they differ: D1 (which file names `
 
 ### Results per finding
 
-| # | Finding | Result |
-| --- | --- | --- |
-| 1 | Quit can finish while a child write is still in flight | Accepted. Probe `quit`: `outcome: flushed`, disk title `original`. |
-| 2 | `mkdir` before the write queue lets an older child write land last | Accepted. Probe `order`: file holds `older`, and the next save returns no ids. |
-| 3 | A child with only its `.json.bak` left is dropped at startup | Accepted. The writer's corrupt-recovery path renames the primary away before it installs the new file, and on Windows `renameReplace` deletes the target before the rename. A crash in either window leaves only `.bak`. Probe `missing`: zero children loaded. |
-| 4 | A primary that parses but fails the child schema blocks startup despite a valid `.bak` | Refuted. See below. |
-| 5 | A child-only write failure rolls back three settings that `ui-state.json` already saved | Accepted. Probe `rollback`: `EISDIR` on the child, but the new switch is already in `ui-state.json`. |
-| 6 | Change detection compares the pre-decoder object, so changes that the decoder removes still cause writes | Accepted. Probe `normalization`: the same bytes are written twice and the second save returns the id. |
-| 7 | The quit test does not prove a changed child was written | Accepted. The child title is re-derived from the session title at startup (`projectOrchestrationChild`, `title: session?.title || child.title`), so the final check passes without any child save. |
-| 8 | The migration test does not prove that children are written before `ui-state.json` loses them | Accepted. With the two awaits swapped, the test still passed. |
-| 9 | The store unit test checks too little (one evidence status, five files, no serialization check) | Accepted. |
-| 10 | The validate-once test does not prove that later writes do not read the file | Accepted. Spike: with `await readJsonWithBackup(filePath)` put back in the fast path, the planned read-count test fails (`Expected: 0, Received: 2`). |
+| #   | Finding                                                                                                  | Result                                                                                                                                                                                                                                                          |
+| --- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Quit can finish while a child write is still in flight                                                   | Accepted. Probe `quit`: `outcome: flushed`, disk title `original`.                                                                                                                                                                                              |
+| 2   | `mkdir` before the write queue lets an older child write land last                                       | Accepted. Probe `order`: file holds `older`, and the next save returns no ids.                                                                                                                                                                                  |
+| 3   | A child with only its `.json.bak` left is dropped at startup                                             | Accepted. The writer's corrupt-recovery path renames the primary away before it installs the new file, and on Windows `renameReplace` deletes the target before the rename. A crash in either window leaves only `.bak`. Probe `missing`: zero children loaded. |
+| 4   | A primary that parses but fails the child schema blocks startup despite a valid `.bak`                   | Refuted. See below.                                                                                                                                                                                                                                             |
+| 5   | A child-only write failure rolls back three settings that `ui-state.json` already saved                  | Accepted. Probe `rollback`: `EISDIR` on the child, but the new switch is already in `ui-state.json`.                                                                                                                                                            |
+| 6   | Change detection compares the pre-decoder object, so changes that the decoder removes still cause writes | Accepted. Probe `normalization`: the same bytes are written twice and the second save returns the id.                                                                                                                                                           |
+| 7   | The quit test does not prove a changed child was written                                                 | Accepted. The child title is re-derived from the session title at startup (`projectOrchestrationChild`, `title: session?.title                                                                                                                                  |     | child.title`), so the final check passes without any child save. |
+| 8   | The migration test does not prove that children are written before `ui-state.json` loses them            | Accepted. With the two awaits swapped, the test still passed.                                                                                                                                                                                                   |
+| 9   | The store unit test checks too little (one evidence status, five files, no serialization check)          | Accepted.                                                                                                                                                                                                                                                       |
+| 10  | The validate-once test does not prove that later writes do not read the file                             | Accepted. Spike: with `await readJsonWithBackup(filePath)` put back in the fast path, the planned read-count test fails (`Expected: 0, Received: 2`).                                                                                                           |
 
 ### Why finding 4 is refuted
 
@@ -230,7 +230,7 @@ File `apps/desktop/electron/persistence/orchestration-child-store.ts`:
   2. Else `decoded = decodePersistedOrchestrationChild(child, child.id)`, and set `savedInput` to the child.
   3. If `savedDecoded.get(id)` is set and `sameJson` to `decoded`: push `inFlight.get(id)` (when set) to `waits`, and continue. Nothing is written.
   4. Else set `savedDecoded` to `decoded`, push the id to the result, and push `this.startWrite(id, contents)` to `waits`. `contents` is `` `${JSON.stringify({ version: 1, child: decoded })}\n` ``.
-  After the loop: `await settleAll(waits)`, then return the ids.
+     After the loop: `await settleAll(waits)`, then return the ids.
 - `private startWrite(id, contents): Promise<void>` calls `writeFileAtomicQueued(join(this.directory, fileNameOf(id)), contents, (value) => decodeChildFile(value, id), { validateExistingOnce: true })` directly, with no `await` and no `mkdir` before it. The first-write path of `writeFileAtomicQueued` already creates the folder inside the queue. So the write joins the per-path queue in the same tick as `save` is called. On rejection: if `inFlight.get(id)` is still this write, delete `id` from `savedInput` and `savedDecoded`, then rethrow. Finally: if `inFlight.get(id)` is still this write, delete it. Set `inFlight.set(id, write)` before returning.
 - Module function `async function settleAll(promises: readonly Promise<void>[]): Promise<void>`: `Promise.allSettled`, then throw the first rejection reason.
 - Remove the `mkdir` import and the `writeChild` method.
@@ -322,6 +322,7 @@ The scheduler moves out of `DesktopAppStore` into a small class that a unit test
   ```
 
   The default clock uses `Date.now`, `setTimeout` and `clearTimeout`. `request()` and `cancel()` hold the code that is now inline in `schedulePersistUiState` and `clearPersistUiStateSchedule` (app-store.ts): fields `timer` and `burstStartedAt`, delay `max(0, min(250, burstStartedAt + 1000 - now))`. When the timer fires it calls `cancel()` and then `save()`.
+
 - `DesktopAppStore` gets the field `uiStateSaveScheduler = new SaveScheduler(() => void this.persistUiState().catch(log))`, with the same error log as today. `schedulePersistUiState()` keeps its readiness check and then calls `request()`. `clearPersistUiStateSchedule()` calls `cancel()`. The fields `persistUiStateTimer` and `persistUiStateBurstStartedAt` are removed.
 - New test `apps/desktop/tests/unit/save-scheduler.spec.ts`, "a burst saves at least once per second and spaced requests save 250 ms after each". It uses a fake clock written in the test: `now`, a map of timers, and `advanceTo(time)`, which runs due timers in time order (then in creation order) and sets `now` to each timer's time before it runs. The test calls `advanceTo(t)` and then `request()` for t = 0, 100, ..., 2,900, then `advanceTo(5000)`, and expects the saves at `[1000, 2000, 3000]`. Then it calls `advanceTo(t)` and `request()` for t = 10,000, 10,400 and 10,800, then `advanceTo(12000)`, and expects `[10250, 10650, 11050]`.
 - Spike (`/tmp/spike-279s/`): the head's logic, moved unchanged into the class, passes the test. A plain 250 ms trailing debounce fails it (one save at 3,150 ms instead of three).
@@ -330,14 +331,14 @@ The scheduler moves out of `DesktopAppStore` into a small class that a unit test
 
 The independent design check found that no scenario proved that later writes of a child file do not read it. The designer then compared every promise in `proposal.md` and the spec with the scenarios, and closed these gaps:
 
-| Promise | Gap | Fix |
-| --- | --- | --- |
-| Later writes of a child file do not read it | Only checked for `ui-state.json` | Scenario 3: count `readFile` calls under the store folder during the second and third saves; require 0 |
-| A save writes only children whose saved form changed | Scenario 3 changes the input and the saved form together, so a store that compares inputs passes | Scenario 3: a fourth save adds an empty `command` to one evidence entry of another child; the saved form leaves it out, so the save returns no ids and changes no file |
-| Only six places save at once; every other caller uses the scheduler | No check | New scenario "Only the listed places save at once": a source guard |
-| Quit writes every pending change, including a child write in flight | Only checked by regression tests that no scenario named | New scenario "A save waits for child writes still in flight" |
-| A child file that parses but is not valid stops startup | Scenario 4 checks the store's load, not startup | The requirement now states the store-level rule (loading fails, file unchanged); startup stopping on a failed load is the existing path (D3 step 1) |
-| The proposal's "no child data is lost", "nothing is capped" and "an older build can still read it" | Not checkable as scenarios | Removed from the proposal. D3 keeps the reasoning about older builds. Out of scope keeps "caps or pruning of evidence" |
+| Promise                                                                                            | Gap                                                                                              | Fix                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Later writes of a child file do not read it                                                        | Only checked for `ui-state.json`                                                                 | Scenario 3: count `readFile` calls under the store folder during the second and third saves; require 0                                                                 |
+| A save writes only children whose saved form changed                                               | Scenario 3 changes the input and the saved form together, so a store that compares inputs passes | Scenario 3: a fourth save adds an empty `command` to one evidence entry of another child; the saved form leaves it out, so the save returns no ids and changes no file |
+| Only six places save at once; every other caller uses the scheduler                                | No check                                                                                         | New scenario "Only the listed places save at once": a source guard                                                                                                     |
+| Quit writes every pending change, including a child write in flight                                | Only checked by regression tests that no scenario named                                          | New scenario "A save waits for child writes still in flight"                                                                                                           |
+| A child file that parses but is not valid stops startup                                            | Scenario 4 checks the store's load, not startup                                                  | The requirement now states the store-level rule (loading fails, file unchanged); startup stopping on a failed load is the existing path (D3 step 1)                    |
+| The proposal's "no child data is lost", "nothing is capped" and "an older build can still read it" | Not checkable as scenarios                                                                       | Removed from the proposal. D3 keeps the reasoning about older builds. Out of scope keeps "caps or pruning of evidence"                                                 |
 
 Scenario 3 test additions, in `apps/desktop/tests/unit/orchestration-child-store.spec.ts`, "a save writes only the children that changed":
 
@@ -383,11 +384,11 @@ New scenario "Only the listed places save at once". Test "only the listed places
 
 Review of PR #77 at `81142680`. The reviewer closed findings 1, 2, 3, 5, 6, 8, 9 and 10 of round 1 and withdrew finding 4. Three BLOCKING findings stay open: the quit check (old finding 7), the order part of "a save waits for child writes still in flight", and the call-site guard. The designer re-ran the reviewer's mutants in `/tmp/pr77-r1-review.XNpX4O/` and tried every fix below in `/tmp/spike-279q/` (outside the worktree). Each planned check failed on the reviewer's mutant in every run and passed on the planned code in every run.
 
-| # | Finding | Result |
-| --- | --- | --- |
-| 1 | The quit scenario passes when `flushPersistence` does not save: the scheduled save writes the changes before the quit | Accepted. The `no-quit` mutant passes because the 250 ms timer writes first. |
-| 2 | The order part releases the held write right after it starts the newer save, so a newer save whose setup runs outside the write queue may still land first | Accepted. On the `old-order` mutant (`mkdir` before the queue again) the order part passed 4 of 5 runs. |
-| 3 | The call-site guard misses `this["persistUiStateFile"]()` and other ways to reach a save method | Accepted. The `aliased-call` mutant passes the guard; `extra-call` fails it. |
+| #   | Finding                                                                                                                                                    | Result                                                                                                  |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 1   | The quit scenario passes when `flushPersistence` does not save: the scheduled save writes the changes before the quit                                      | Accepted. The `no-quit` mutant passes because the 250 ms timer writes first.                            |
+| 2   | The order part releases the held write right after it starts the newer save, so a newer save whose setup runs outside the write queue may still land first | Accepted. On the `old-order` mutant (`mkdir` before the queue again) the order part passed 4 of 5 runs. |
+| 3   | The call-site guard misses `this["persistUiStateFile"]()` and other ways to reach a save method                                                            | Accepted. The `aliased-call` mutant passes the guard; `extra-call` fails it.                            |
 
 ### R2.1 The quit check holds the scheduled saves (finding 1)
 
@@ -462,10 +463,10 @@ These changes are applied to `specs/ui-state-persistence/spec.md`. Test names an
 
 Review of PR #77 at `a322a020`: two BLOCKING findings. The user decided how to solve both, by architecture rather than lists. Evidence of the reviewer: `/tmp/pr77-r2-review.jKcEnK/`. Spikes of the designer: `/tmp/spike-279h/` (finding 1) and `/tmp/spike-279e/` (finding 2), both outside the worktree.
 
-| # | Finding | Result |
-| --- | --- | --- |
-| 1 | The hold hook is installed when `PI_APP_TEST_MODE` has any value, also values the app treats as normal mode (for example `false`) | Accepted. Fixed by merging `origin/jk`, which has `a5deb994`. |
-| 2 | The source guard misses a destructured alias of the child store and the qualified string `"orchestrationChildStore.save"` | Accepted. Replaced by an owner that encapsulates the writers; the source guard is deleted. |
+| #   | Finding                                                                                                                           | Result                                                                                     |
+| --- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 1   | The hold hook is installed when `PI_APP_TEST_MODE` has any value, also values the app treats as normal mode (for example `false`) | Accepted. Fixed by merging `origin/jk`, which has `a5deb994`.                              |
+| 2   | The source guard misses a destructured alias of the child store and the qualified string `"orchestrationChildStore.save"`         | Accepted. Replaced by an owner that encapsulates the writers; the source guard is deleted. |
 
 ### R3.1 Merge origin/jk (finding 1)
 
@@ -482,7 +483,7 @@ New file `apps/desktop/electron/persistence/ui-state-persistence.ts`:
 
 ```ts
 export interface UiStateSnapshot {
-  readonly uiState: PersistedUiState;                  // ui-state.json without children
+  readonly uiState: PersistedUiState; // ui-state.json without children
   readonly children: readonly OrchestrationChildThread[]; // persisted form
 }
 export class UiStatePersistence {
@@ -494,11 +495,14 @@ export class UiStatePersistence {
   #scheduledSavesHeld = false;
   constructor(userDataDir: string, snapshot: () => UiStateSnapshot);
   get ready(): boolean;
-  load(): Promise<{ persisted: LegacyPersistedUiState; storedChildren: OrchestrationChildThread[] }>;
+  load(): Promise<{
+    persisted: LegacyPersistedUiState;
+    storedChildren: OrchestrationChildThread[];
+  }>;
   migrateLegacyChildren(): Promise<void>; // startup only; throws unless pending; children first, then ui-state.json
   markReady(): void;
-  block(): void;                          // also cancels the scheduler
-  requestSave(): void;                    // debounced; only when ready
+  block(): void; // also cancels the scheduler
+  requestSave(): void; // debounced; only when ready
   flushNow(options?: { readonly uiStateOnly?: boolean }): Promise<void>;
   holdScheduledSavesForTest(): void;
 }
@@ -522,13 +526,13 @@ New file `apps/desktop/electron/persistence/ui-state-file.ts`: `writePersistedUi
 
 How the 13 entries of the deleted guard map onto the owner:
 
-| Old entry | Now |
-| --- | --- |
+| Old entry                                                                                                                    | Now                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `flushPersistence`, constructor (orchestration host), `sendChildNotice`, `sendMessageToThreadToolResult` -> `persistUiState` | Unchanged calls of `DesktopAppStore.persistUiState()`, which calls `flushNow()` |
-| `uiStateSaveScheduler` -> `persistUiState` | The owner's `#scheduler` calls `flushNow()` |
-| `persistUiState` -> `writePersistedUiState` and `orchestrationChildStore.save` | Inside `flushNow()` |
-| `initializeInternal` -> `orchestrationChildStore.save` and `writePersistedUiState` | Inside `migrateLegacyChildren()` |
-| `persistUiStateFile` -> `writePersistedUiState`; the three settings saves -> `persistUiStateFile` | `flushNow({ uiStateOnly: true })` |
+| `uiStateSaveScheduler` -> `persistUiState`                                                                                   | The owner's `#scheduler` calls `flushNow()`                                     |
+| `persistUiState` -> `writePersistedUiState` and `orchestrationChildStore.save`                                               | Inside `flushNow()`                                                             |
+| `initializeInternal` -> `orchestrationChildStore.save` and `writePersistedUiState`                                           | Inside `migrateLegacyChildren()`                                                |
+| `persistUiStateFile` -> `writePersistedUiState`; the three settings saves -> `persistUiStateFile`                            | `flushNow({ uiStateOnly: true })`                                               |
 
 Repository guards:
 
@@ -546,19 +550,19 @@ Spike results:
 - `tsc -p tsconfig.electron.json --noEmit`, `eslint` on the changed files, `node scripts/check-host-boundary.mjs`, and `node --test scripts/check-host-boundary.test.mjs scripts/state-owner-boundary.test.mjs` pass. The unit specs `persisted-data`, `workbench-persistence`, `orchestration-child-store`, `save-scheduler` and `lag-probe` pass (63 tests).
 - Mutants in `setSidebarCollapsed`, each checked 5 times with the type check plus both guards (all deterministic):
 
-| Mutant | Result |
-| --- | --- |
-| `await this.uiStatePersistence.#children.save([])` | fails 5 of 5 (TS18013, not accessible outside the class) |
-| Reviewer's destructured alias: `const { orchestrationChildStore: children } = this; await children.save(...)` | fails 5 of 5 (TS2339, no such property) |
-| Destructured writer: `const { writeUiStateFile } = this.uiStatePersistence` | fails 5 of 5 (TS2339) |
-| Qualified string, adapted: `this["uiStatePersistence"]["#children"].save([])` | fails 5 of 5 (TS7053) |
-| `import { OrchestrationChildStore } ...; new OrchestrationChildStore(dir).save([])` | fails 5 of 5 (import guard) |
-| `import { writePersistedUiState } from "../persistence/ui-state-file"` and a call | fails 5 of 5 (import guard) |
-| `import { writeFileAtomicQueued } ...` and a call with `ui-state.json` | fails 5 of 5 (state-owner guard) |
-| `#children` made a public field | fails 5 of 5 (owner API test: extra member `children`) |
-| `#children` made a TypeScript `private` field | fails 5 of 5 (owner API test) |
-| A new public raw method `writeRawForTest()` on the owner | fails 5 of 5 (owner API test) |
-| An extra `await this.uiStatePersistence.flushNow()` in `setSidebarCollapsed` | passes 5 of 5 |
+| Mutant                                                                                                        | Result                                                   |
+| ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `await this.uiStatePersistence.#children.save([])`                                                            | fails 5 of 5 (TS18013, not accessible outside the class) |
+| Reviewer's destructured alias: `const { orchestrationChildStore: children } = this; await children.save(...)` | fails 5 of 5 (TS2339, no such property)                  |
+| Destructured writer: `const { writeUiStateFile } = this.uiStatePersistence`                                   | fails 5 of 5 (TS2339)                                    |
+| Qualified string, adapted: `this["uiStatePersistence"]["#children"].save([])`                                 | fails 5 of 5 (TS7053)                                    |
+| `import { OrchestrationChildStore } ...; new OrchestrationChildStore(dir).save([])`                           | fails 5 of 5 (import guard)                              |
+| `import { writePersistedUiState } from "../persistence/ui-state-file"` and a call                             | fails 5 of 5 (import guard)                              |
+| `import { writeFileAtomicQueued } ...` and a call with `ui-state.json`                                        | fails 5 of 5 (state-owner guard)                         |
+| `#children` made a public field                                                                               | fails 5 of 5 (owner API test: extra member `children`)   |
+| `#children` made a TypeScript `private` field                                                                 | fails 5 of 5 (owner API test)                            |
+| A new public raw method `writeRawForTest()` on the owner                                                      | fails 5 of 5 (owner API test)                            |
+| An extra `await this.uiStatePersistence.flushNow()` in `setSidebarCollapsed`                                  | passes 5 of 5                                            |
 
 ### What the owner does not prove
 

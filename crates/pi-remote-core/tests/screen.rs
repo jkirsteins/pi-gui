@@ -1,3 +1,5 @@
+//! Tests for the screen and the banner.
+
 mod common;
 use common::*;
 use pi_remote_core::*;
@@ -29,7 +31,10 @@ fn online(desktop: &mut FakeDesktop) -> Shell {
 }
 
 const READ_ONLY: &str = "Showing the last view. It is read-only.";
-
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 #[test]
 fn screen_and_banner_follow_the_connection() {
     // starting, unpaired, connecting, pairing busy
