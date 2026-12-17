@@ -1,6 +1,8 @@
 ## Context
 
-Backlog task TASK-228 wants one human entry point per piece of work. The user split it on 2026-12-17. This change is the first slice: the pill row, read-only workers and helpers with "Chat with Lead", and no worker rows in the sidebar. TASK-228.1 (workflow subtask leads, "Chat with Workflow") and TASK-228.2 (main-process blocking on every IPC path) come later.
+Backlog task TASK-228 wants one human entry point per piece of work. The user split it on 2026-12-17. This change is the first slice: the pill row, read-only workers and helpers with "Chat with Lead", and no worker rows in the sidebar. TASK-228.1 (workflow subtask leads, "Chat with Workflow"), TASK-228.2 (main-process blocking on every IPC path) and TASK-228.3 (one rule for every thread) come later.
+
+After the user saw the first build (2026-12-17), the task went back to design and gained two parts: the vendor mark on worker and helper pills (Decision 8), and a muted spinner on rows whose running mark is rolled up (Decision 9).
 
 Today:
 
@@ -18,6 +20,7 @@ Today:
 - Workflow subtask leads and "Chat with Workflow" (TASK-228.1).
 - Refusing user messages in main on every IPC path (TASK-228.2). In this slice only the UI is read-only.
 - Sending the new task-thread data over the remote API. The phone task (TASK-360.39) does that.
+- One rule for every thread: plain child threads losing their sidebar rows and becoming read-only pills, and hiding the pill row while only "Lead" would show. The user split this off as TASK-228.3 on 2026-12-17.
 - A stage in the pill row, role icons, keyboard arrow navigation between pills, a Stop button for workers, and a way to reach archived workers.
 
 ## Decisions
@@ -28,7 +31,7 @@ A thread is a task thread when its workspace has `kind === "worktree"` and `uses
 
 The lead of a task thread is its top ancestor through `childThreadLinks`. A thread with no parent link is its own lead. `create_child_thread` creates the child in the parent's workspace (`createChildThreadRecord` in `apps/desktop/electron/orchestration/app-store-orchestration.ts`), so a lead's workers and helpers share its worktree workspace.
 
-Workflow links (`workflowLinks` in `buildThreadSidebarModel`) are not child links. So a workflow subtask lead is its own lead and gets its own pill row (not checked; see the Review bar). It stays nested under its workflow thread in the sidebar, which an existing `epic-workflow` scenario checks.
+Workflow links (`workflowLinks` in `buildThreadSidebarModel`) are not child links. So a workflow subtask lead is its own lead. When it is selected it shows its own pill row (Lead and its workers and helpers), and its workers and helpers have no sidebar row. The subtask lead itself stays nested under its workflow thread in the sidebar. The unit scenario "A workflow's subtask lead nests under the workflow and has its own pills" checks the model and the contract for this. The pill row it draws is the same component as for any lead.
 
 ### 2. The shared contract: `apps/desktop/contracts/task-threads.ts`
 
@@ -95,7 +98,8 @@ Rules:
 - The indicator is `threadIndicator({ ...entry, children: undefined })` for the thread's sidebar-model entry (from `recencyOrder`, or `archivedThreads` for an archived lead). With no entry it is "none". When the indicator is "running", the pill draws `<span className="task-pill__status task-pill__status--running" aria-hidden="true">`, a small spinner in the style of the sidebar spinner. Other non-"none" marks draw a small dot with `task-pill__status--<indicator>`.
 - Clicking a pill calls the same select action as a sidebar row click (`handleSelectSession` in `App.tsx`). No new selection state exists: the selected pill is always the selected thread.
 - `ComposerPanel` gets `taskThreads?: readonly TaskThread[]` and `onSelectThread`. It draws the pill row first inside `.conversation--composer`, right above `.composer__surface` or the read-only box. `App.tsx` passes `taskThreadsOf(snapshot, selected)`. Outside a task the prop is undefined and nothing is drawn.
-- Styles go in `apps/desktop/src/styles/main.css`: rounded pills, the selected pill outlined, a 6px gap to the box below.
+- Styles go in `apps/desktop/src/styles/main.css`: rounded pills, the selected pill outlined, a 6px gap to the box below. The pill spinner keeps `--status-running` (Decision 9 does not apply to pills).
+- Worker and helper pills draw the vendor mark after the label (Decision 8).
 
 ### 6. The read-only box
 
@@ -106,6 +110,23 @@ Rules:
 ### 7. Threads outside a task
 
 No pill row, no read-only box, and today's sidebar nesting. This covers projects without OpenSpec, Local threads in an OpenSpec project, and every child thread of such threads.
+
+### 8. Vendor marks on worker and helper pills
+
+- The user chose on 2026-12-17 to keep the vendor logo for task workers, now on their pills.
+- Move `ModelMarkGlyph` out of `sidebar.tsx` into `apps/desktop/src/features/threads/model-mark-glyph.tsx` and export it, with a small `ModelMarkBadge({ mark, className })` that renders `<span role="img" data-model-mark={mark} aria-label={MODEL_MARK_LABEL[mark]} className={className}><ModelMarkGlyph mark={mark} /></span>`. The sidebar row and the pill both use `ModelMarkBadge`; the sidebar keeps the class `session-row__model-mark`, the pill uses `task-pill__model-mark`.
+- The pill's mark is `modelMark(session.config?.provider ?? session.modelProvider)`, the same expression the sidebar uses (`sidebar.tsx` near line 2019), from the thread's `SessionRecord`. The "Lead" pill draws none, as a top-level row draws none.
+- `TaskThread` does not change. `use-task-threads.ts` passes a map from thread key to mark, like the indicators map.
+- The scenario switches the model with `window.piApp.setSessionModel(workspaceId, sessionId, "openai", "gpt-5")`. The rig's `models.json` gets an `openai` provider with a `gpt-5` model at the scripted server, as `sidebar-model-mark.spec.ts` does with its custom models.
+
+### 9. The muted rolled-up spinner
+
+- The user decided on 2026-12-17: a row whose running mark comes only from threads under it draws the spinner muted; a row that runs itself keeps the normal colour. Marks and priority do not change. The rule holds for every row with nested or hidden threads: plain parents, task leads and workflow threads.
+- `apps/desktop/contracts/thread-groups.ts` exports `runningSource(thread: ThreadListEntry): "own" | "rolled-up" | undefined`. It returns undefined unless `threadIndicator(thread) === "running"`. Then it returns "own" when `thread.session.status === "running"`, else "rolled-up".
+- The sidebar row sets `data-running-source` to that value (no attribute when undefined). A "rolled-up" spinner gets the extra class `session-row__status--rolled-up`.
+- `apps/desktop/src/styles/tokens.css` adds `--status-running-muted`, next to `--status-running`, in every theme preset and appearance that sets `--status-running` or `--success`. Start from `color-mix(in srgb, var(--status-running) 55%, var(--muted-soft))` and adjust per preset until the contrast check passes (3:1 against the row background).
+- `apps/desktop/src/styles/sidebar.css`: `.session-row__status--rolled-up` sets `border-top-color` and `border-right-color` to `var(--status-running-muted)`. Size, border width and animation stay the same, so the existing scenario "Lead and worker spinners look the same" now compares those, not the colour.
+- Pills keep `--status-running`: a pill shows only its own thread's activity.
 
 ## Spikes and assumptions
 
@@ -125,12 +146,23 @@ No pill row, no read-only box, and today's sidebar nesting. This covers projects
 - Only the UI is read-only. Queue edits, steer, slash commands and the remote API can still reach a worker until TASK-228.2.
 - A brief whose header the plugin rejects makes a blocked thread. It shows as a helper pill. This is rare and harmless.
 
+## Size
+
+The change has 13 new or changed scenarios, one over the line:
+
+- 6 in `task-thread-pills`, 2 in `sidebar-thread-hierarchy`, 3 new and 1 reworded in `sidebar-child-activity`, and 1 changed in `task-summary`. The `sidebar-model-mark` delta changes only requirement text; its two scenarios are copied unchanged.
+
+Keep it as one change. The user asked for the vendor mark and the muted spinner to land with the pills. The pills, hidden workers and read-only box are already built and pushed. Each added scenario checks one behaviour the user asked for. The larger rework (one rule for every thread) is already split off as TASK-228.3.
+
 ## Review bar
 
 The scenario checks prove:
 
 - Pill membership and order in the real app: a new task chat has only "Lead"; all four worker labels in role order, although they are created in another order; helpers of the lead and of a worker, by title and oldest first; an archived helper loses its pill; each pill's session id; one selected pill; no other text in the row, so no stage; the row's place right above the message box.
-- The running spinner on a worker's pill, its end, and the lead pill's "none" mark.
+- The running spinner on a worker's pill in `--status-running`, its end, and the lead pill's "none" mark.
+- The vendor mark on worker and helper pills, following each thread's provider (OpenAI and generic), with the vendored logo path, and no mark on "Lead".
+- The rolled-up spinner: `runningSource` in the status logic; on the real sidebar, the attribute, the class, the muted colour against the normal colour, and at least 3:1 contrast in every theme preset in Light and Dark; the unchanged size and motion of lead and worker spinners.
+- A workflow's subtask lead in the model and the contract: nested under the workflow thread, its worker hidden, and its own pill list (Lead, Implementer), separate from the workflow thread's.
 - Switching with a pill: the selected thread, the transcript, the topbar title, the read-only box, the selected pill and the lead's row as the active sidebar row.
 - The read-only box for a worker and a helper: the exact notice, disabled model and effort chips, the context meter and "Chat with Lead"; no text field, no editable element, no send, stop or attach button, and no enabled button other than "Chat with Lead" and the context meter. "Chat with Lead" returns to the lead's editable message box, which also covers TASK-228 criterion #7 for a task lead.
 - Threads outside a task, in a project without OpenSpec and as a Local thread in an OpenSpec project: no pill row, no read-only box, an editable message box, a message that gets a reply, and a child nested in the sidebar.
@@ -145,7 +177,9 @@ They leave out:
 - Pill marks other than "running" and "none" ("waiting", "failed", "slot" and the rest) in the real app. They come from the same `threadIndicator` the sidebar uses.
 - The contract's edge cases (Decision 2): link cycles, a session missing from `workspaces`, a selected archived member keeping its pill, two unarchived workers with the same role, and an archived lead.
 - Role edge cases (Decision 3): a bad brief or a "lead" brief giving a helper pill, and children saved before this change.
-- A workflow subtask lead's own pill row.
+- A workflow subtask lead's pill row drawn in the real app (the model and contract are checked; the component is the one scenario 1 checks).
+- The Claude mark on pills (the mapping and the logos are checked by `sidebar-model-mark`).
+- The muted spinner on a task lead or a workflow thread in the real app. `runningSource` and the CSS class are the same for every row.
 - Cmd-K and Cmd-number selection of task members, and the phone projection and remote `needs_you` with task members (Decision 4).
 - That the MCP and action-error notices are absent from the read-only box.
 - Re-render scope and performance of the pill row.

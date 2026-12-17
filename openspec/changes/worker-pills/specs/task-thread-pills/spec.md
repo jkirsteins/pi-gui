@@ -15,14 +15,27 @@ When a task thread (a thread in a worktree of an OpenSpec project) is selected, 
 
 ### Requirement: A pill shows its thread's status mark
 
-Each pill SHALL carry in `data-indicator` the status mark that the thread's own sidebar row would show if no thread were nested under it, by the rules of `threadIndicator`. While that mark is "running", the pill SHALL draw one running spinner, an element with the class `task-pill__status--running`.
+Each pill SHALL carry in `data-indicator` the status mark that the thread's own sidebar row would show if no thread were nested under it, by the rules of `threadIndicator`. While that mark is "running", the pill SHALL draw one running spinner, an element with the class `task-pill__status--running`, in the normal running colour `--status-running`, because a pill shows only its own thread's activity.
 
 #### Scenario: A running worker's pill shows the spinner
 
 - **WHEN** in a task thread that has replied, the lead starts a child thread with the prompt "Role: implementer | Effort: low | Task: Ship it", the implementer's reply runs a bash command that waits until the test creates a release file, and then the test creates the file
 - **THEN** while the command waits, the "Implementer" tab has `data-indicator="running"` and holds exactly one `.task-pill__status--running` element, and the "Lead" tab has `data-indicator="none"`
+- **AND** while the command waits, that element's computed `border-top-color` equals the computed value of `--status-running` on the document element
 - **AND** after the implementer's run ends, the "Implementer" tab has `data-indicator="none"` and holds no `.task-pill__status--running` element
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:task-pills --grep "a running worker's pill shows the spinner"`
+
+### Requirement: Worker and helper pills show the model vendor mark
+
+Each worker and helper pill SHALL draw the same vendor mark that a child thread's sidebar row draws (`sidebar-model-mark`): one element with `role="img"`, `data-model-mark` and the label "Claude model", "OpenAI model" or "Model", chosen from the thread's current model provider. The "Lead" pill SHALL draw no mark.
+
+#### Scenario: Pills show each thread's vendor mark
+
+- **WHEN** the task rig's `models.json` also defines provider `openai` with model `gpt-5` at the scripted server, a task thread has replied, the lead starts child threads with the prompts "Role: implementer | Effort: low | Task: Ship it" and "Read the parser docs and report back.", and the test switches the implementer to `openai/gpt-5` with `window.piApp.setSessionModel`
+- **THEN** the "Implementer" tab holds exactly one `[role="img"]` element, labelled "OpenAI model", containing exactly one path whose `d` attribute equals the vendored OpenAI path
+- **AND** the helper's tab, whose thread runs on provider `scripted-test`, holds exactly one `[role="img"]` element, labelled "Model"
+- **AND** the "Lead" tab holds no `[role="img"]` element
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:task-pills --grep "pills show each thread's vendor mark"`
 
 ### Requirement: Clicking a pill shows its thread in place
 
