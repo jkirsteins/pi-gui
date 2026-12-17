@@ -3,10 +3,10 @@ id: TASK-360.31
 title: >-
   iOS app foundation matches the desktop: theme, layout fixes, sidebar
   navigation and Back
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T23:30:18Z'
-updated_date: '2026-12-17T13:20:47Z'
+updated_date: '2026-12-17T13:28:31Z'
 labels:
   - ios
   - remote
@@ -66,3 +66,9 @@ OpenSpec change: ios-theme-layout-sidebar
 
 Closed as duplicates: TASK-360.27
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #176 into jk at the user's instruction. The iOS app has a shared desktop theme, the banner moved below the navigation bar (fixes Back, TASK-360.27), a sidebar-style thread list with marks and stage badges, and 44 pt controls on pairing, thread rows and navigation bars. Two flaky UI tests are skipped and backlogged: TASK-360.36 (composer) and TASK-360.37 (sidebar). The user declined the final iOS gate run because of load.
+<!-- SECTION:FINAL_SUMMARY:END -->
