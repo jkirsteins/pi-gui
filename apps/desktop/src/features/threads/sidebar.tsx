@@ -16,8 +16,8 @@ import { useRenderSection } from "../../lib/lag-probe";
 import { useRenderCount } from "../../lib/render-counts";
 import { RelativeTime } from "../../lib/relative-time";
 import { useStableList, useStableProps } from "../../lib/stable-props";
-import { CLAUDE_LOGO_PATH, OPENAI_LOGO_PATH } from "./model-mark-logos";
-import { MODEL_MARK_LABEL, modelMark, type ModelMark } from "./model-mark";
+import { ModelMarkBadge } from "./model-mark-glyph";
+import { modelMark } from "./model-mark";
 import { createPortal } from "react-dom";
 import {
   DndContext,
@@ -96,6 +96,7 @@ import {
   sessionThreadKey,
   sidebarRowKey,
   threadIndicator,
+  runningSource,
   threadHistoryPreview,
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
@@ -1975,6 +1976,7 @@ const ThreadSessionRow = memo(
     useRenderCount(overlay ? "row-overlay" : `row:${thread.workspaceId}:${thread.session.id}`);
     const { t } = useTranslation();
     const indicatorVariant = threadIndicator(thread);
+    const source = runningSource(thread);
     const tree = useContext(ThreadListContext);
     const target = { workspaceId: thread.workspaceId, sessionId: thread.session.id };
     const onSelect = () => onSelectSession?.(target);
@@ -2009,7 +2011,7 @@ const ThreadSessionRow = memo(
       "--backlog-anchor": `--backlog-${thread.session.id.replace(/[^\w-]/g, "_")}`,
     } as CSSProperties;
     const threadKey = sessionThreadKey(thread);
-    const children = thread.children ?? [];
+    const children = (thread.children ?? []).filter((child) => !child.taskMember);
     const childrenOpen = Boolean(tree?.expanded.has(threadKey));
     const pinned = Boolean(thread.session.pinnedAt);
     const actionContext = showContext ? ` in ${thread.contextLabel}` : "";
@@ -2039,6 +2041,7 @@ const ThreadSessionRow = memo(
           style={style}
           className={classes}
           data-sidebar-indicator={indicatorVariant}
+          data-running-source={source}
           data-session-pinned={pinned ? "true" : "false"}
           aria-busy={showActionFeedback && isActionBusy(actionStatuses) ? true : undefined}
           data-session-id={thread.session.id}
@@ -2104,7 +2107,9 @@ const ThreadSessionRow = memo(
                 />
               ) : null}
               {indicatorVariant === "running" ? (
-                <span className="session-row__status session-row__status--running" />
+                <span
+                  className={`session-row__status session-row__status--running${source === "rolled-up" ? " session-row__status--rolled-up" : ""}`}
+                />
               ) : null}
               {indicatorVariant === "slot" ? (
                 <span
@@ -2169,16 +2174,7 @@ const ThreadSessionRow = memo(
             </span>
             {thread.isWorkflow ? <span className="session-row__workflow">Workflow</span> : null}
             {stageTitle.stage ? <StageBadge stage={stageTitle.stage} /> : null}
-            {mark ? (
-              <span
-                className="session-row__model-mark"
-                data-model-mark={mark}
-                role="img"
-                aria-label={MODEL_MARK_LABEL[mark]}
-              >
-                <ModelMarkGlyph mark={mark} />
-              </span>
-            ) : null}
+            {mark ? <ModelMarkBadge mark={mark} className="session-row__model-mark" /> : null}
           </button>
           {thread.workflowProgress ? (
             <span
@@ -2428,39 +2424,5 @@ export function StageBadge({ stage }: { readonly stage: ThreadStage }) {
     >
       {stage}
     </span>
-  );
-}
-
-function ModelMarkGlyph({ mark }: { mark: ModelMark }) {
-  if (mark === "claude") {
-    return (
-      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
-        <path d={CLAUDE_LOGO_PATH} fill="#D97757" />
-      </svg>
-    );
-  }
-  if (mark === "openai") {
-    return (
-      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
-        <path d={OPENAI_LOGO_PATH} fill="currentColor" fillRule="evenodd" />
-      </svg>
-    );
-  }
-  return (
-    <svg
-      viewBox="2.5 2.5 15 15"
-      width="12"
-      height="12"
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-    >
-      <path
-        d="M10 3.3 15.8 6.4v7.2L10 16.7 4.2 13.6V6.4L10 3.3Z"
-        strokeLinejoin="round"
-        strokeWidth="1.4"
-      />
-      <path d="M4.5 6.65 10 9.7l5.5-3.05M10 9.8v6.5" strokeWidth="1.2" />
-    </svg>
   );
 }

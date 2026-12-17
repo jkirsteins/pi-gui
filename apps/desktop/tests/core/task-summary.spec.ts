@@ -14,8 +14,6 @@ import {
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 import {
-  childOf,
-  childRef,
   createChild,
   selectedRef,
   startStopWorkRig,
@@ -461,7 +459,10 @@ test("a worker shows its lead's task facts", async () => {
       lead,
       "Role: implementer | Effort: low | Task: Ship it",
     );
-    const worker = childRef(await childOf(window, lead, String(created.details?.childSessionId)));
+    const worker: SessionRef = {
+      workspaceId: lead.workspaceId,
+      sessionId: String(created.details?.childSessionId),
+    };
     await expect
       .poll(
         async () =>
@@ -472,15 +473,21 @@ test("a worker shows its lead's task facts", async () => {
       )
       .toBe(2);
 
-    await window.getByRole("button", { name: /^Expand children of/ }).click();
+    const pill = (name: string) =>
+      window.getByRole("tablist", { name: "Task threads" }).getByRole("tab", { name, exact: true });
+    const selectByPill = async (name: string, ref: SessionRef) => {
+      await pill(name).focus();
+      await window.keyboard.press("Enter");
+      await expect.poll(async () => (await selectedRef(window)).sessionId).toBe(ref.sessionId);
+    };
     await openCard(window);
-    await selectThread(window, worker, true);
+    await selectByPill("Implementer", worker);
     await expectClosed(window);
     await openCard(window);
     await expectTaskCard(window);
-    await selectThread(window, lead, true);
+    await selectByPill("Lead", lead);
     await expectClosed(window);
-    await selectThread(window, worker, true);
+    await selectByPill("Implementer", worker);
     await expectClosed(window);
   } finally {
     await rig.close();

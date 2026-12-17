@@ -1,4 +1,5 @@
 import type { WorkflowView } from "./workflows";
+import type { WorkerRole } from "./task-threads";
 import type {
   ExtensionFlagValues,
   HostUiRequest,
@@ -299,12 +300,15 @@ export interface ChildThreadLink {
   readonly childSessionId: string;
   readonly title: string;
   readonly status: OrchestrationChildThreadStatus;
+  /** Set only for a child whose brief names a worker role; main fills it. */
+  readonly role?: WorkerRole;
 }
 
 /** Derives the links, returning `previous` when nothing the window draws has changed. */
 export function childThreadLinksOf(
   children: readonly OrchestrationChildThread[],
-  previous: readonly ChildThreadLink[] = [],
+  previous: readonly ChildThreadLink[],
+  roleOf: (goal: string) => WorkerRole | undefined,
 ): readonly ChildThreadLink[] {
   const same =
     children.length === previous.length &&
@@ -317,19 +321,24 @@ export function childThreadLinksOf(
         link.childWorkspaceId === child.childWorkspaceId &&
         link.childSessionId === child.childSessionId &&
         link.title === child.title &&
-        link.status === child.status
+        link.status === child.status &&
+        link.role === roleOf(child.goal)
       );
     });
   if (same) return previous;
-  return children.map((child) => ({
-    id: child.id,
-    parentWorkspaceId: child.parentWorkspaceId,
-    parentSessionId: child.parentSessionId,
-    childWorkspaceId: child.childWorkspaceId,
-    childSessionId: child.childSessionId,
-    title: child.title,
-    status: child.status,
-  }));
+  return children.map((child) => {
+    const role = roleOf(child.goal);
+    return {
+      id: child.id,
+      parentWorkspaceId: child.parentWorkspaceId,
+      parentSessionId: child.parentSessionId,
+      childWorkspaceId: child.childWorkspaceId,
+      childSessionId: child.childSessionId,
+      title: child.title,
+      status: child.status,
+      ...(role ? { role } : {}),
+    };
+  });
 }
 
 export interface SendChildThreadFollowUpInput {
