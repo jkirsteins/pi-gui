@@ -358,10 +358,12 @@ function lifecycle(
 
   let progressTimer: ReturnType<typeof setInterval> | undefined;
   let progressStopped = false;
+  let progressGeneration = 0;
 
   /** Replaces the stage text with the facts-based progress line. Never fails a run. */
   function refreshProgress(ctx: ExtensionContext): void {
     void (async () => {
+      const generation = ++progressGeneration;
       try {
         const live = () =>
           !progressStopped &&
@@ -373,7 +375,8 @@ function lifecycle(
         const root = place!.checkout.root;
         const state = stateOf(place!);
         const facts = await readProgressFacts(root, state, exec);
-        if (live()) showStatus(ctx, progressLine(state, facts, Date.now()));
+        if (live() && generation === progressGeneration)
+          showStatus(ctx, progressLine(state, facts, Date.now()));
       } catch {
         // The progress line is a nicety; a failed refresh changes nothing.
       }
@@ -615,6 +618,7 @@ function lifecycle(
     muteIfWorker(ctx);
     if (place.noOpenSpec) showStatus(ctx, OFF_STATUS);
     await registerBacklog(place);
+    if (place.active) showStage(ctx, stateOf(place).stage);
   });
 
   pi.on("agent_settled" as never, async (_event: unknown, ctx: ExtensionContext) => {
@@ -2014,7 +2018,8 @@ function lifecycle(
       if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
       try {
         const tried = stateOf(place);
-        writeState(root, { ...tried, gateTries: [...(tried.gateTries ?? []), Date.now()] });
+        if (tried.stage === current.stage && tried.stageEnteredAt === current.stageEnteredAt)
+          writeState(root, { ...tried, gateTries: [...(tried.gateTries ?? []), Date.now()] });
       } catch {
         // A gate try that cannot be counted must not fail the call.
       }

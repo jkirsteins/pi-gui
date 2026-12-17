@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setDockWarning } from "../src/dock.ts";
 import { readLedger } from "../src/ledger.ts";
+import { nodeExec, type Exec } from "../src/exec.ts";
 import { readState } from "../src/state.ts";
 import { harness, PASS } from "./support/harness.ts";
 
@@ -178,6 +179,7 @@ test("showing progress runs no check, calls no model and sends no message", asyn
   await h.beforeAgentStart();
   await until(() => h.statuses.some((s) => s?.includes("Last commit")));
   const sent = h.messages.length;
+  const states = h.taskStates.length;
   for (let i = 0; i < 5; i += 1) {
     const before = h.statuses.length;
     t.mock.timers.tick(60000);
@@ -186,5 +188,76 @@ test("showing progress runs no check, calls no model and sends no message", asyn
   assert.equal(existsSync(marker), false);
   assert.equal(h.prompts.length, 0);
   assert.equal(h.messages.length, sent);
+  assert.equal(h.taskStates.length, states);
+  await h.shutdown();
+});
+
+test("an older refresh does not overwrite a newer stage", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let armed = false;
+  let held: (() => void) | undefined;
+  let reached = false;
+  const exec: Exec = async (cmd, args, options) => {
+    if (armed && cmd === "git" && args[0] === "rev-parse" && args[1] === "HEAD^{tree}") {
+      armed = false;
+      reached = true;
+      await new Promise<void>((resolve) => (held = resolve));
+    }
+    return nodeExec(cmd, args, options);
+  };
+  const h = harness({
+    exec,
+    state: { stage: "build", taskName: "Greet", change: "x" },
+    files: FILES,
+    gate: () => PASS,
+  });
+  git(h.root, "add", "-A");
+  commitAt(h.root, OLD, "work");
+  await h.beforeAgentStart();
+  await until(() => h.statuses.some((s) => s?.includes("Last commit")));
+  armed = true;
+  t.mock.timers.tick(60000);
+  await until(() => reached);
+  await h.call("set_stage", { stage: "design", reason: "rework" });
+  await until(() => {
+    const last = h.statuses.at(-1) ?? "";
+    return last.startsWith("Stage: Design") && last.includes("Gate tries");
+  });
+  held!();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(h.statuses.at(-1)!.startsWith("Stage: Design"), h.statuses.at(-1));
+  await h.shutdown();
+});
+
+test("a gate try is not counted when the stage changed during the gate", async () => {
+  const script =
+    "const fs=require('fs');const p='.pi-gui/bundled-plugins/lifecycle/state.json';" +
+    "const s=JSON.parse(fs.readFileSync(p,'utf8'));s.stage='design';s.stageEnteredAt=Date.now();" +
+    "delete s.gateTries;fs.writeFileSync(p,JSON.stringify(s));";
+  const h = buildTask(`node -e "${script}"`);
+  git(h.root, "add", "-A");
+  commitAt(h.root, OLD, "work");
+  git(h.main, "init", "-q", "--bare", `${h.main}-origin`);
+  git(h.main, "remote", "add", "origin", `${h.main}-origin`);
+  git(h.main, "push", "-q", "origin", "main");
+  git(h.root, "push", "-q", "-u", "origin", "pi/kind");
+  await h.call("set_stage", { stage: "pr" });
+  const state = readState(h.root)!;
+  assert.equal(state.stage, "design");
+  assert.equal(state.gateTries, undefined);
+});
+
+test("an open task thread shows and refreshes its progress line without a new run", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const h = buildTask("true");
+  git(h.root, "add", "-A");
+  commitAt(h.root, OLD, "work");
+  await h.hasTool("set_stage");
+  await until(() => h.statuses.some((s) => s?.includes("Gate tries")));
+  h.write("src/new.ts", "export const n = 1;\n");
+  git(h.root, "add", "-A");
+  commitAt(h.root, new Date().toISOString(), "new work");
+  t.mock.timers.tick(60000);
+  await until(() => h.statuses.some((s) => s?.includes("Last commit 0m ago")));
   await h.shutdown();
 });

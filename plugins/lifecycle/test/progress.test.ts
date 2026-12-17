@@ -97,11 +97,12 @@ test("runs on other code do not count", async () => {
   recordRun(r.root, { command: "check-B", exitCode: 0, tree: t1, at: NOW });
   const state = r.state();
   assert.ok((await line(r.root, state)).includes(" | Scenarios not known yet | "));
-  recordRun(r.root, { command: "check-A", exitCode: 0, tree: t2, at: NOW });
-  r.commit("openspec/notes.md");
+  recordRun(r.root, { command: "check-A", exitCode: 1, tree: t2, at: NOW - 60000 });
+  const t3 = r.commit("openspec/notes.md");
+  recordRun(r.root, { command: "check-A", exitCode: 0, tree: t3, at: NOW });
   r.write("src/a.ts", "uncommitted\n");
   const text = await line(r.root, state);
-  assert.ok(text.split(" | ")[1]!.startsWith("Scenarios 1/"), text);
+  assert.ok(text.split(" | ")[1]!.startsWith("Scenarios 1/2 pass"), text);
 });
 
 test("a check that failed on three code versions is named, one that passed since is not", async () => {

@@ -9,8 +9,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
-import lifecycle from "../../extensions/lifecycle.ts";
+import { delimiter, dirname, join, resolve } from "node:path";
+import lifecycle, { createLifecycle } from "../../extensions/lifecycle.ts";
+import type { Exec } from "../../src/exec.ts";
+import { fileURLToPath } from "node:url";
 import { planPath, readState, writeState, type TaskState } from "../../src/state.ts";
 import { writeWorkers } from "../../src/workers.ts";
 
@@ -18,6 +20,8 @@ type Handler = (event: unknown, ctx: unknown) => unknown;
 type Tool = { execute: (...args: unknown[]) => Promise<{ content: { text: string }[] }> };
 
 export interface Options {
+  /** Runs every command the plugin runs, in place of the real one. */
+  exec?: Exec;
   state?: TaskState;
   flag?: string;
   /** The role saved in the session: lead by default; "none" saves nothing. */
@@ -229,7 +233,11 @@ export function harness(options: Options = {}) {
   let started: Promise<void> | undefined;
   const start = () =>
     (started ??= (async () => {
-      lifecycle(fakePi as never);
+      if (options.exec)
+        createLifecycle(resolve(dirname(fileURLToPath(import.meta.url)), "../.."), {
+          setupExec: options.exec,
+        })(fakePi as never);
+      else lifecycle(fakePi as never);
       for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
     })());
 
