@@ -156,6 +156,11 @@ export interface QueuedComposerMessage {
   readonly updatedAt: string;
 }
 
+export interface ThreadActivity {
+  readonly text: string;
+  readonly source: "output" | "summary";
+}
+
 export interface SessionRecord {
   readonly id: string;
   readonly title: string;
@@ -177,6 +182,8 @@ export interface SessionRecord {
   readonly runtimeStatus?: RuntimeStatus;
   /** Set while an agent start for this thread waits at the turn gate. */
   readonly turnWait?: "slot" | "load";
+  /** One-line "what the agent is doing" text for the sidebar; not saved. */
+  readonly activity?: ThreadActivity;
   /** Set on a thread of a pausing or paused tree; `root` names the top-level thread, on any other. */
   readonly pause?: {
     readonly state: "pausing" | "paused";
