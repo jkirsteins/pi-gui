@@ -5,6 +5,8 @@ export interface ExecResult {
   stdout: string;
   stderr: string;
   killed?: "timeout" | "abort";
+  /** The command's process group, set by nodeExec when the command ended by itself. */
+  group?: number;
 }
 export type Exec = (
   cmd: string,
@@ -112,12 +114,26 @@ export const nodeExec: Exec = (cmd, args, options) =>
     child.on("close", (code) => {
       closed = true;
       if (killed) return settleKilled();
-      finish({ code: code ?? 1, stdout, stderr });
+      finish({
+        code: code ?? 1,
+        stdout,
+        stderr,
+        ...(!win && child.pid !== undefined ? { group: child.pid } : {}),
+      });
     });
     child.stdin.on("error", () => {});
     if (options.input !== undefined) child.stdin.end(options.input);
     else child.stdin.end();
   });
+
+/** Kills a process group left behind by a command that ended; an empty group is not an error. */
+export function killGroup(group: number): void {
+  try {
+    process.kill(-group, "SIGKILL");
+  } catch {
+    // no process is left in the group
+  }
+}
 
 /** A program to run in place of a tool's bare name: the program, its leading arguments and its environment. */
 export interface ToolCommand {

@@ -40,6 +40,8 @@ export interface TaskState {
   understanding?: string;
   /** PR number the workflow's standing merge approval was sent for, while that pull request stays ready. */
   autoMergeSent?: number;
+  /** The user waived the task's local scenario checks, in `stage`, at epoch ms `at`. Lasts for the rest of the task. */
+  checksWaived?: { by: "user"; stage: Stage; at: number };
   /** Epoch ms when the current stage started. */
   stageEnteredAt?: number;
   /** Epoch ms of each gate try in the current stage. */
@@ -117,6 +119,18 @@ function isMergeApproval(value: unknown): value is { pr: number; archive: boolea
   );
 }
 
+function isChecksWaived(value: unknown): value is NonNullable<TaskState["checksWaived"]> {
+  const waived = value as { by?: unknown; stage?: unknown; at?: unknown } | null | undefined;
+  return (
+    typeof waived === "object" &&
+    waived !== null &&
+    waived.by === "user" &&
+    isStage(waived.stage) &&
+    typeof waived.at === "number" &&
+    Number.isFinite(waived.at)
+  );
+}
+
 export function readState(root: string): TaskState | undefined {
   try {
     const raw = JSON.parse(readFileSync(join(taskDir(root), "state.json"), "utf8")) as Record<
@@ -142,6 +156,7 @@ export function readState(root: string): TaskState | undefined {
       ...(Number.isInteger(raw.autoMergeSent) && (raw.autoMergeSent as number) > 0
         ? { autoMergeSent: raw.autoMergeSent as number }
         : {}),
+      ...(isChecksWaived(raw.checksWaived) ? { checksWaived: raw.checksWaived } : {}),
       ...(typeof raw.stageEnteredAt === "number" && Number.isFinite(raw.stageEnteredAt)
         ? { stageEnteredAt: raw.stageEnteredAt }
         : {}),
