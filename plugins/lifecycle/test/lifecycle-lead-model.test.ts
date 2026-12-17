@@ -15,6 +15,7 @@ interface Opts {
   refused?: string[];
   where?: "worktree" | "primary" | "no-openspec";
   savedLead?: boolean;
+  savedRole?: string;
 }
 
 function setup(opts: Opts = {}) {
@@ -45,6 +46,12 @@ function setup(opts: Opts = {}) {
       type: "custom",
       customType: "lifecycle-role",
       data: { kind: "role", role: "lead", task: "x", effort: "medium" },
+    });
+  if (opts.savedRole)
+    entries.push({
+      type: "custom",
+      customType: "lifecycle-role",
+      data: { kind: "role", role: opts.savedRole, task: "x", effort: "medium" },
     });
   const state = { level: opts.level ?? "high" };
   const fakePi = {
@@ -113,6 +120,21 @@ function setup(opts: Opts = {}) {
       ctx,
     );
   };
+  const toolResult = async (details: unknown) => {
+    await handlers.get("session_start")?.({}, ctx);
+    await handlers.get("tool_result")?.(
+      {
+        type: "tool_result",
+        toolName: "propose_epic_plan",
+        toolCallId: "c",
+        input: {},
+        content: [],
+        details,
+        isError: false,
+      },
+      ctx,
+    );
+  };
   const role = () =>
     saved.filter((s) => s.customType === "lifecycle-role").at(-1)?.data as
       { kind?: string; role?: string } | undefined;
@@ -128,6 +150,7 @@ function setup(opts: Opts = {}) {
     input,
     threadMessage,
     laterRun,
+    toolResult,
     role,
   };
 }
@@ -209,4 +232,50 @@ test("a lead whose table model is not available keeps its model, leads, and says
     assert.equal(t.messages[0]?.display, true);
     assert.ok(String(t.messages[0]?.content).includes(OPUS));
   }
+});
+
+test("a lead whose epic plan is approved runs its next request at high effort", async () => {
+  const t = setup();
+  await t.laterRun("Fix the sidebar");
+  assert.equal(t.state.level, "medium");
+  const before = t.efforts.length;
+  await t.toolResult({ workflowApproved: true });
+  assert.deepEqual(t.efforts.slice(before), ["high"]);
+  assert.equal(t.state.level, "high");
+});
+
+test("a lead with a picked effort keeps it when its epic plan is approved", async () => {
+  const t = setup({ flags: { "pi-gui-effort-picked": "low" }, level: "off" });
+  await t.laterRun("Fix the sidebar");
+  const before = t.efforts.length;
+  await t.toolResult({ workflowApproved: true });
+  assert.equal(t.efforts.length, before);
+  assert.equal(t.state.level, "low");
+});
+
+test("an effort the user sets after the epic plan is approved is left alone", async () => {
+  const t = setup();
+  await t.laterRun("Fix the sidebar");
+  await t.toolResult({ workflowApproved: true });
+  t.state.level = "low";
+  const before = t.efforts.length;
+  await t.laterRun("Continue");
+  assert.equal(t.efforts.length, before);
+  assert.equal(t.state.level, "low");
+});
+
+test("results without an approval and threads that are not the lead change no effort", async () => {
+  const lead = setup();
+  await lead.laterRun("Fix the sidebar");
+  const before = lead.efforts.length;
+  await lead.toolResult({});
+  assert.equal(lead.efforts.length, before);
+
+  const primary = setup({ where: "primary" });
+  await primary.toolResult({ workflowApproved: true });
+  assert.deepEqual(primary.efforts, []);
+
+  const designer = setup({ savedRole: "designer" });
+  await designer.toolResult({ workflowApproved: true });
+  assert.deepEqual(designer.efforts, []);
 });
