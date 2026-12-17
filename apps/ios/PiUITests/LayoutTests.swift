@@ -28,8 +28,7 @@ extension XCTestCase {
         app.buttons["Try demo"].tap()
         waitForLabel(app.staticTexts["banner-title"], equals: "Demo", timeout: 10)
         XCTAssertTrue(app.element("thread-demo-1-title").waitForExistence(timeout: 10))
-        visit(app, "thread-list", .threadList, nil)
-
+        // The demo's running thread streams only for a short time, so it comes first.
         for (id, name) in [("demo-1", "thread-running"), ("demo-2", "thread-card")] {
             app.element("thread-\(id)-title").tap()
             XCTAssertTrue(app.textFields["composer-field"].waitForExistence(timeout: 10))
@@ -41,6 +40,7 @@ extension XCTestCase {
             let detail = app.staticTexts["banner-detail"]
             visit(app, name, .thread, detail.exists ? detail : app.staticTexts["banner-title"])
             app.tapBack()
+            if id == "demo-1" { visit(app, "thread-list", .threadList, nil) }
         }
     }
 }
