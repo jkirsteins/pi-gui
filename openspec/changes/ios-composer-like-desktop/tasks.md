@@ -15,8 +15,8 @@ Local scenario checks are waived for this task. Do not run tests locally. GitHub
 
 ## 3. Composer view in the core
 
-- [ ] 3.1 Add `composer_view_follows_the_summary_the_run_state_and_the_connection` to `crates/pi-remote-core/tests/mirror.rs`, using the helpers of `unreachable_desktop_keeps_a_stale_read_only_view`.
-- [ ] 3.2 Add the fields to `ComposerView` and fill them in `view()`; set the demo's model and thinking level (design decision 8). Regenerate the Swift types with `node apps/ios/scripts/ios.mjs generate`. Commit and push.
+- [x] 3.1 Add `composer_view_follows_the_summary_the_run_state_and_the_connection` to `crates/pi-remote-core/tests/mirror.rs`, using the helpers of `unreachable_desktop_keeps_a_stale_read_only_view`.
+- [x] 3.2 Add the fields to `ComposerView` and fill them in `view()`; set the demo's model and thinking level (design decision 8). Regenerate the Swift types with `node apps/ios/scripts/ios.mjs generate`. Commit and push.
 
 ## 4. iOS composer
 
