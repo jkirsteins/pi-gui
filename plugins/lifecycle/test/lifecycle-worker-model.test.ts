@@ -404,4 +404,6 @@ test("a worker whose new model cannot keep its effort names both efforts in the 
   for (const part of [SOL, "openai/gpt-4.1-mini", REASON, "high", "off"])
     assert.ok(body.includes(part), part);
   assert.ok(!body.includes("effort are unchanged"));
+  assert.ok(body.includes("Effort was high;"));
+  assert.ok(body.includes("now runs at effort off."));
 });
