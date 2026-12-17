@@ -44,6 +44,7 @@ struct CardBar: View {
                     options
                     ScrollView { options }.frame(maxHeight: 240)
                 }
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("card-options")
             }
         }
