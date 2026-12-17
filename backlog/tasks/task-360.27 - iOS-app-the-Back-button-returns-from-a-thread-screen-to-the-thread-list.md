@@ -4,7 +4,7 @@ title: 'iOS app: the Back button returns from a thread screen to the thread list
 status: To Do
 assignee: []
 created_date: '2026-12-16T20:12:46Z'
-updated_date: '2026-12-16T23:30:39Z'
+updated_date: '2026-12-17T13:20:42Z'
 labels:
   - ios
   - remote
@@ -39,3 +39,15 @@ Related tasks: TASK-360.8, TASK-360.10, TASK-360.26
 <!-- SECTION:NOTES:BEGIN -->
 Folded into TASK-360.31 (iOS app looks and works like the desktop app) on 2026-12-17. Close this as a duplicate when TASK-360.31 merges.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-17T13:20:42Z
+
+---
+
+Duplicate of TASK-360.31. Cause: the connection banner sat in a safeAreaInset around the whole NavigationStack; on iOS 26 it was drawn over the navigation bar and took the taps on Back. Fixed in PR #176 by moving the banner into each screen below its bar; UI tests use tapBack() again.
+
+---
+<!-- COMMENTS:END -->
