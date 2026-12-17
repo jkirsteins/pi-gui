@@ -3,10 +3,10 @@ id: TASK-435.1
 title: >-
   A lifecycle task shows facts-based progress: time in stage, scenarios passing,
   last commit, gate tries, quiet time
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T10:00:14Z'
-updated_date: '2026-12-17T10:03:36Z'
+updated_date: '2026-12-17T10:18:03Z'
 labels:
   - lifecycle
   - progress
@@ -33,3 +33,9 @@ First slice of TASK-435. Today a task in Build shows only its stage. The most tr
 - [ ] #5 When the same scenario check failed on several different code versions with no new pass, the task shows that as information naming the check
 - [ ] #6 No progress signal stops, pauses or messages a run
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: task-progress-facts. Decided 2026-12-17: build on the check ledger as it is (gate runs only until TASK-431.1 lands); add timestamps to ledger runs; show 'not known yet' before the first recorded run and the age of the result. Worker run recording stays in TASK-431.1.
+<!-- SECTION:NOTES:END -->
