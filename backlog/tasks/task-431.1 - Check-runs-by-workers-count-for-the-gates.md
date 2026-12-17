@@ -1,10 +1,10 @@
 ---
 id: TASK-431.1
 title: Check runs by workers count for the gates
-status: In Progress
+status: To Do
 assignee: []
 created_date: '2026-12-17T07:55:02Z'
-updated_date: '2026-12-17T11:49:30Z'
+updated_date: '2026-12-17T12:47:12Z'
 labels:
   - lifecycle
   - gates
@@ -43,4 +43,6 @@ Parent TASK-431 holds the full measurements and causes.
 2026-12-17: in TASK-360.31 an iOS run by the implementer hung for 60 minutes until the bash timeout. apps/ios/scripts/ios.mjs notes that xcodebuild sometimes hangs after the test summary. Gates already have CHECK_TIMEOUT_MS (src/gates.ts); runs by workers have no time limit. The user approved adding the time-limit criterion.
 
 2026-12-17: picked up as OpenSpec change record-worker-check-runs. Flaky-test quarantine moved to TASK-431.2; no run durations in this task (user decision).
+
+2026-12-17: first attempt stopped by the user to rethink (PR #183 closed, branch kept; change record-worker-check-runs not merged). What was built: a worker tool run_check that accepts only scenario check commands or suites named in openspec/lifecycle.json, shares one function with the gates, reuses a recorded pass on the same code, and runs with CHECK_TIMEOUT_MS. Why it stopped: the ledger decides 'same code' by git-diffing tree ids outside openspec/, which made recency between equivalent trees (pass on A, failure on openspec-only commit B) hard to specify; review needed two rewrites of the failing-run scenario, and the user found the result overcomplicated. Idea considered but not chosen: key ledger entries by a fingerprint of files outside openspec/, newest result per command and fingerprint wins. The user also said check commands should not live in specs (TASK-305.16).
 <!-- SECTION:NOTES:END -->
