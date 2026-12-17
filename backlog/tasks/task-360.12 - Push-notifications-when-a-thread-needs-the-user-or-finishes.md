@@ -4,7 +4,7 @@ title: Push notifications when a thread needs the user or finishes
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:44Z'
-updated_date: '2026-12-14T16:48:13Z'
+updated_date: '2026-12-17T12:46:46Z'
 labels:
   - remote
   - ios
@@ -35,11 +35,13 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #3 The notification shows only generic text, without thread title or content, and tapping it opens the app on that thread
 - [ ] #4 Push requests are rate limited per room, and the relay keeps no device tokens after sending
 - [ ] #5 The APNs key is a Worker secret and never in the repository, and sandbox or production is selectable by configuration
-- [ ] #6 Tests cover the relay against a mocked APNs endpoint, the desktop sending the right push requests, and tap handling with a simulated push in the simulator
+- [ ] #6 Focused tests cover the relay against a mocked APNs endpoint in the Workers runtime, the desktop's push requests in unit tests, and tap routing in cargo tests of the core. No simulator or live end-to-end runs
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Decided by the user on 2026-12-14: agents deploy the relay through the Cloudflare MCP tools, uploading the bundle built by wrangler with no login. They never ask the user for `wrangler login`. `pnpm relay:deploy` (wrangler) is the documented one-command deploy for self-hosters only, and its check is a dry run.
+
+Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
 <!-- SECTION:NOTES:END -->
