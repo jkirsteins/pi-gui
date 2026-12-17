@@ -88,6 +88,11 @@ enum Theme {
         static let target: CGFloat = 44
     }
 
+    enum Attachment {
+        static let thumbnail: CGFloat = 56
+        static let chipMaxWidth: CGFloat = 240
+    }
+
     enum Icon {
         static let folder = "folder"
         static let ready = "checkmark"
