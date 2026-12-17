@@ -75,72 +75,91 @@ fn online(threads: Vec<ThreadSummary>) -> (Shell, FakeDesktop) {
     (shell, desktop)
 }
 
+fn rolled(summary: ThreadSummary) -> ThreadSummary {
+    ThreadSummary {
+        rolled_up_running: true,
+        ..summary
+    }
+}
+
+fn marks_of_rows(shell: &Shell) -> Vec<(String, ThreadIndicatorView)> {
+    shell.view().projects[0]
+        .threads
+        .iter()
+        .map(|t| (t.id.clone(), t.indicator))
+        .collect()
+}
+
 #[test]
 fn only_leads_and_other_threads_are_listed() {
-    let (mut shell, mut desktop) = online(vec![
-        lead(
+    let task = |extra: Vec<TaskThread>| ThreadSummary {
+        workflow_thread: Some("F".into()),
+        ..rolled(lead(
             "L",
             ThreadStatus::Idle,
-            vec![
-                pill("L", "Lead", ThreadStatus::Idle, false),
-                pill("D", "Designer", ThreadStatus::Idle, false),
-                pill("I", "Implementer", ThreadStatus::Running, false),
-            ],
-        ),
+            [
+                vec![
+                    pill("L", "Lead", ThreadStatus::Idle, false),
+                    pill("D", "Designer", ThreadStatus::Idle, false),
+                    pill("I", "Implementer", ThreadStatus::Running, false),
+                ],
+                extra,
+            ]
+            .concat(),
+        ))
+    };
+    let flow = |rolled_up| ThreadSummary {
+        rolled_up_running: rolled_up,
+        ..thread("F", "p", "Workflow", ThreadStatus::Idle)
+    };
+    let (mut shell, mut desktop) = online(vec![
+        flow(true),
+        task(Vec::new()),
         member("D", "L"),
         ThreadSummary {
             status: ThreadStatus::Running,
             ..member("I", "L")
         },
-        thread("P", "p", "Plain", ThreadStatus::Idle),
+        thread("R", "p", "Runs", ThreadStatus::Running),
+        ThreadSummary {
+            needs_you: true,
+            ..rolled(thread("P", "p", "Plain", ThreadStatus::Idle))
+        },
         thread("C", "p", "Child", ThreadStatus::Idle),
     ]);
-    assert_eq!(row_ids(&shell), ids(&["L", "P", "C"]));
-    let l = shell.view().projects[0].threads[0].clone();
-    assert_eq!(l.indicator, ThreadIndicatorView::Running);
-    assert_eq!(l.status, ThreadStatusView::Idle);
+    assert_eq!(row_ids(&shell), ids(&["F", "R", "P", "C"]));
+    assert_eq!(
+        marks_of_rows(&shell),
+        vec![
+            ("F".to_owned(), ThreadIndicatorView::RunningRolledUp),
+            ("R".to_owned(), ThreadIndicatorView::Running),
+            ("P".to_owned(), ThreadIndicatorView::Waiting),
+            ("C".to_owned(), ThreadIndicatorView::None),
+        ]
+    );
+    assert_eq!(
+        shell.view().projects[0].threads[0].status,
+        ThreadStatusView::Idle
+    );
 
     let mut add = change(1, 0);
     add.threads = vec![
-        lead(
-            "L",
-            ThreadStatus::Idle,
-            vec![
-                pill("L", "Lead", ThreadStatus::Idle, false),
-                pill("D", "Designer", ThreadStatus::Idle, false),
-                pill("I", "Implementer", ThreadStatus::Running, false),
-                pill("H", "Check docs", ThreadStatus::Idle, false),
-            ],
-        ),
+        task(vec![pill("H", "Check docs", ThreadStatus::Idle, false)]),
         member("H", "L"),
     ];
     shell.deliver(&mut desktop, &Message::StateChange(add));
-    assert_eq!(row_ids(&shell), ids(&["L", "P", "C"]));
-    assert_eq!(
-        shell.view().projects[0].threads[0].indicator,
-        ThreadIndicatorView::Running
-    );
+    assert_eq!(row_ids(&shell), ids(&["F", "R", "P", "C"]));
 
-    let mut idle = change(2, 1);
-    idle.threads = vec![
-        lead(
-            "L",
-            ThreadStatus::Idle,
-            vec![
-                pill("L", "Lead", ThreadStatus::Idle, false),
-                pill("D", "Designer", ThreadStatus::Idle, false),
-                pill("I", "Implementer", ThreadStatus::Idle, false),
-                pill("H", "Check docs", ThreadStatus::Idle, false),
-            ],
-        ),
-        member("I", "L"),
+    let mut clear = change(2, 1);
+    clear.threads = vec![
+        flow(false),
+        ThreadSummary {
+            rolled_up_running: false,
+            ..task(Vec::new())
+        },
     ];
-    shell.deliver(&mut desktop, &Message::StateChange(idle));
-    assert_eq!(row_ids(&shell), ids(&["L", "P", "C"]));
-    assert_eq!(
-        shell.view().projects[0].threads[0].indicator,
-        ThreadIndicatorView::None
-    );
+    shell.deliver(&mut desktop, &Message::StateChange(clear));
+    assert_eq!(marks_of_rows(&shell)[0].1, ThreadIndicatorView::None);
 }
 
 #[test]
@@ -271,4 +290,71 @@ fn worker_is_read_only_and_chat_with_lead_opens_the_lead() {
     assert_eq!(view.id, "L");
     assert!(view.read_only.is_none());
     assert_eq!(allows(&shell), [true, false, false, false]);
+}
+
+#[test]
+fn workflow_pills_open_a_subtask_lead_with_its_own_pills() {
+    use ThreadIndicatorView::{None, RunningRolledUp, Waiting};
+    let allows_send = |shell: &Shell| shell.view().thread.unwrap().composer.can_send;
+    let flow_pills = vec![
+        pill("F", "Workflow", ThreadStatus::Idle, false),
+        TaskThread {
+            rolled_up_running: true,
+            ..pill("S1", "TASK-9.1", ThreadStatus::Idle, false)
+        },
+        pill("S2", "TASK-9.2", ThreadStatus::Idle, true),
+    ];
+    let (mut shell, mut desktop) = online(vec![
+        ThreadSummary {
+            workflow_threads: flow_pills,
+            ..thread("F", "p", "Workflow", ThreadStatus::Idle)
+        },
+        ThreadSummary {
+            workflow_thread: Some("F".into()),
+            ..lead(
+                "S1",
+                ThreadStatus::Idle,
+                vec![
+                    pill("S1", "Lead", ThreadStatus::Idle, false),
+                    pill("I1", "Implementer", ThreadStatus::Idle, false),
+                ],
+            )
+        },
+        ThreadSummary {
+            workflow_thread: Some("F".into()),
+            ..thread("S2", "p", "Two", ThreadStatus::Idle)
+        },
+        member("I1", "S1"),
+    ]);
+    shell.send(Event::OpenThread { thread: "F".into() });
+    desktop.read(&shell);
+    assert_eq!(
+        marks(&shell),
+        vec![
+            ("Workflow".to_owned(), true, None),
+            ("TASK-9.1".to_owned(), false, RunningRolledUp),
+            ("TASK-9.2".to_owned(), false, Waiting),
+        ]
+    );
+    assert!(shell.view().thread.unwrap().read_only.is_none());
+    assert!(allows_send(&shell));
+
+    shell.send(Event::OpenThread {
+        thread: "S1".into(),
+    });
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::Subscribe {
+            thread: Some("S1".into())
+        }]
+    );
+    assert_eq!(
+        marks(&shell),
+        vec![
+            ("Lead".to_owned(), true, None),
+            ("Implementer".to_owned(), false, None),
+        ]
+    );
+    assert!(shell.view().thread.unwrap().read_only.is_none());
+    assert!(allows_send(&shell));
 }

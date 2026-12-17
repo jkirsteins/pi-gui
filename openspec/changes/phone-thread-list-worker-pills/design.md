@@ -183,6 +183,38 @@ The `summary` helper of the demo leaves every new field empty or false. The new 
 
 Other demo tests: `testThreadListMirrorsTheSidebar` checks the four old rows and their relative order only (and is skipped, TASK-360.37). `LayoutTests` and the cargo demo tests open `demo-1` to `demo-3` only. So the new rows break no existing check.
 
+### 7. A pill row wider than the screen (pending approval: the user decided on 2026-12-17; the specs follow when design reopens)
+
+The row is one line that scrolls sideways and never wraps, unlike the desktop, which wraps. The current `TaskPillRow` is already a horizontal `ScrollView` with an `HStack`, so it never wraps.
+
+**Core** (`crates/pi-remote-core/src/view.rs`, `src/app.rs`). New fields of `ThreadView`, computed from `pills`:
+
+```rust
+/// The index in `pills` of the selected pill.
+pub selected_pill: Option<u32>,
+/// The lowest index in `pills` of a pill with the `Waiting` mark.
+pub first_waiting_pill: Option<u32>,
+/// The highest index in `pills` of a pill with the `Waiting` mark.
+pub last_waiting_pill: Option<u32>,
+```
+
+These are the only rules the view needs. A needs-you dot shows at the leading edge when `first_waiting_pill` is lower than the lowest visible pill index. It shows at the trailing edge when `last_waiting_pill` is higher than the highest visible index. The view only measures which pills are visible.
+
+**iOS** (`apps/ios/Pi/Views/TaskPillRow.swift`). All the APIs below are in the iOS 18.0 SDK, which is the app's deployment target (`apps/ios/project.yml`). I checked them in the installed SDK's SwiftUI and SwiftUICore interfaces: `onScrollVisibilityChange(threshold:_:)` and `onScrollGeometryChange(for:of:action:)` are iOS 18.0, `ScrollGeometry` has `visibleRect` and `contentSize`, and `ScrollViewProxy.scrollTo(_:anchor:)` is iOS 14.0. No screen in the app fades an edge or scrolls to an item today, so there is no local pattern to follow. These are the plain SwiftUI tools.
+
+- **Selected pill in view.** Wrap the `ScrollView` in `ScrollViewReader`. Give each pill `.id(pill.id)`. In `.onAppear` and in `.onChange(of: selectedPillId)`, call `proxy.scrollTo(selectedPillId, anchor: .center)`. The change uses `withAnimation`. `selectedPillId` is `pills[selected_pill].id`.
+- **Visible pills.** Keep `@State private var visible: Set<Int>`. Give each pill `.onScrollVisibilityChange(threshold: 0.5) { shown in ... }`, which inserts or removes its index. A pill counts as out of view when less than half of it shows.
+- **Fade.** Keep `@State private var fade: (leading: Bool, trailing: Bool)`. Fill it with `.onScrollGeometryChange(for: FadeEdges.self)`, where `FadeEdges` is a small `Equatable` struct: leading is `visibleRect.minX > 1`, and trailing is `visibleRect.maxX < contentSize.width - 1`. Draw the fade as a `.mask` on the `ScrollView`: a horizontal `LinearGradient` that goes from clear to black over `Theme.Space.xl` (24 pt) at each faded edge, and solid black elsewhere.
+- **Needs-you dots.** In an `.overlay` at each edge, draw the dot the pill row already uses for `Waiting`: `Circle().fill(Theme.Palette.warning).frame(width: 8, height: 8)`. It has `.accessibilityLabel("Needs you")` and the identifier `pill-row-waiting-leading` or `pill-row-waiting-trailing`. It shows when the core rule above holds for the current `visible` set. No dot shows while `visible` is empty (before the first layout).
+- **Test hooks.** The row's container gets `.accessibilityElement(children: .contain)`, the identifier `pill-row` and an `.accessibilityValue` naming the faded edges: `""`, `"fade-leading"`, `"fade-trailing"` or `"fade-leading fade-trailing"`. The children stay accessible.
+
+**Demo** (`crates/pi-remote-core/src/demo.rs`). A task whose pills are wider than any iPhone, in project `demo-website`, after the existing threads:
+
+- `demo-9` "Write the release notes", idle, needs the user (rolled up from `demo-11`), `task_threads`: `demo-9` "Lead" (idle), `demo-10` "Check every link in the release notes draft" (idle), `demo-11` "Spell check the release notes before they ship" (idle, needs the user).
+- `demo-10` and `demo-11` with those titles, `task_lead` `demo-9`, idle, `history(4)`. `demo-11` needs the user.
+
+The two helper labels are about 280 pt each in `Theme.Font.rowMeta` (footnote), so the row is over 600 pt wide. That is wider than every iPhone in portrait (430 pt at most). `ios.mjs` picks the first iPhone device type of the newest runtime (`newestPhone`). The threads have no stream, so the demo timer does not change (see Decision 4a). The new row needs the user, which is the existing `Waiting` row mark. No existing test opens or counts it.
+
 ### 5. No refusal in the desktop
 
 The phone stays read-only at the core only. The desktop does not refuse phone commands to workers in this change. Reasons: TASK-228.2 adds refusal of user messages to workers in main on every path, and phone commands reach the same main paths (`phone-commands.ts` calls `host.commands`). A second refusal rule only for the phone would duplicate that rule and could drift from it. Until TASK-228.2 lands, an older phone or a hand-made client can still send to a worker. That is the same gap the desktop accepts until TASK-228.2.
@@ -218,7 +250,11 @@ The scenario checks prove:
 - In the core: the list hides members and subtask leads; the green, grey and needs-you list marks; the task pill row of the lead and of a member (order, labels, selected pill, marks), its update after a change, no pills outside a task; the workflow pill row and a subtask lead opening with its own task pills; the read-only view and its notice text, the composer allowing nothing for a member, no command frame for send, steer, queue or stop on a member, and that opening the lead with `OpenThread` gives back the lead's composer; workflow threads and subtask leads keep their composer.
 - In the iOS app, on the demo workflow and task: the workflow row's grey mark (its label "Running in subthreads"), the subtask pill's `running-rolled-up` value against the implementer pill's own `running` value, no list row for the subtask lead or the workers, the workflow's pills, a tap on the subtask pill opening the lead with its task pills, the pills and their order above the composer field, the selected pill, a tap on a worker pill showing the read-only notice and "Chat with Lead" with no composer field, and "Chat with Lead" bringing back the lead and its composer field.
 
+- Decision 7 (pending approval): in the core, `selected_pill`, `first_waiting_pill` and `last_waiting_pill` as the selection and the needs-you marks change. In the iOS app, on the overflowing demo task: one line, the `pill-row` fade value at each edge, the selected pill inside the window when the thread opens and after Chat with Lead, and the trailing needs-you dot showing and hiding.
+
 They leave out:
+
+- Decision 7: the look of the fade and of the edge dots, the scroll animation, the leading needs-you dot (the demo has no needs-you pill before the selected one in view), and rows on an iPad.
 
 - The look of the iOS pill row, the read-only box and the marks: the actual colours of the green and grey spinners, spacing, the spinner and dot, light and dark mode. The marks are checked in the core only.
 - TASK-228's own rules (roles, order, archived threads, link cycles) and the sidebar's nesting rules. TASK-228 and the sidebar tests check them.

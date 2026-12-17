@@ -82,6 +82,8 @@ pub enum ThreadIndicatorView {
     Running,
     /// The thread is ready.
     Ready,
+    /// Threads under this one run; it does not run itself. Drawn as the grey spinner.
+    RunningRolledUp,
     /// The last run failed.
     Failed,
 }
