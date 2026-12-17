@@ -23,7 +23,7 @@ extension View {
     }
 }
 
-/// The desktop's Default theme. `scripts/theme.test.mjs` checks every value against the desktop.
+/// The desktop's Default theme.
 enum Theme {
     enum Palette {
         static let sidebar = Color(light: 0xf6f6f6, dark: 0x181817)
