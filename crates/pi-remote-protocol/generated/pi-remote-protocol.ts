@@ -40,6 +40,35 @@ export interface Hello {
 	name?: string;
 }
 
+/** Where an image of a thread comes from. */
+export type ImageSource = 
+	/** An image attachment of a user entry. */
+	| { type: "attachment", content: {
+	/** The index of the entry. */
+	entry: number;
+	/** The position among the image attachments of the entry. */
+	index: number;
+}}
+	/** A local file the transcript refers to. */
+	| { type: "file", content: {
+	/** The path of the file on the desktop. */
+	path: string;
+}};
+
+/** A page of the bytes of an image. */
+export interface ImagePage {
+	/** The thread of the image. */
+	thread: string;
+	/** The image the page belongs to. */
+	image: ImageSource;
+	/** The byte offset of this page. */
+	offset: number;
+	/** The size of the whole image in bytes. */
+	total: number;
+	/** The bytes of this page, as standard base64 with padding. */
+	data: string;
+}
+
 /** A project that groups threads. */
 export interface Project {
 	/** The project id. */
@@ -120,6 +149,14 @@ export enum EntryKind {
 	Question = "question",
 }
 
+/** The tool call of a transcript entry of kind `tool`. */
+export interface ToolCall {
+	/** The name of the tool. */
+	name: string;
+	/** Whether the call failed. */
+	failed: boolean;
+}
+
 /** One numbered entry of a thread transcript. */
 export interface TranscriptEntry {
 	/** The position of the entry in the transcript. */
@@ -132,6 +169,12 @@ export interface TranscriptEntry {
 	streaming: boolean;
 	/** The question record, for an entry of kind `question`. */
 	question?: QuestionEntry;
+	/** The names of the image attachments of a user entry. */
+	images?: string[];
+	/** The tool call, for an entry of kind `tool`. */
+	tool?: ToolCall;
+	/** How long the turn that starts here worked, in milliseconds. */
+	worked_ms?: number;
 }
 
 /** A run of transcript entries; `entries[i].index == start + i`. */
@@ -253,6 +296,24 @@ export type Message =
 	| { type: "push_registration", content: {
 	/** The push token of the phone. */
 	token: string;
+}}
+	/** Asks for a page of an image. Needs protocol version 2. */
+	| { type: "image_request", content: {
+	/** The thread of the image. */
+	thread: string;
+	/** The image to read. */
+	image: ImageSource;
+	/** The byte offset to start at. */
+	offset: number;
+}}
+	/** A page of an image. */
+	| { type: "image_page", content: ImagePage }
+	/** Says that an image cannot be read. */
+	| { type: "image_missing", content: {
+	/** The thread of the image. */
+	thread: string;
+	/** The image that cannot be read. */
+	image: ImageSource;
 }};
 
 /** What the phone asks a thread to do. */

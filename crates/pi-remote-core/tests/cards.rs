@@ -28,6 +28,9 @@ fn question(index: u32, id: &str, outcome: Option<&str>, sections: &[&str]) -> T
             outcome: outcome.map(str::to_owned),
             sections: sections.iter().map(|s| (*s).to_owned()).collect(),
         }),
+        images: Vec::new(),
+        tool: None,
+        worked_ms: None,
     }
 }
 

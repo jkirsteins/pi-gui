@@ -77,6 +77,9 @@ fn entry(index: u32, kind: EntryKind, text: &str) -> TranscriptEntry {
         text: text.into(),
         streaming: false,
         question: None,
+        images: Vec::new(),
+        tool: None,
+        worked_ms: None,
     }
 }
 
@@ -94,6 +97,9 @@ fn history(count: u32) -> Vec<TranscriptEntry> {
                 text,
                 streaming: false,
                 question: None,
+                images: Vec::new(),
+                tool: None,
+                worked_ms: None,
             }
         })
         .collect()
@@ -117,6 +123,9 @@ impl DemoHost {
             text: reply[..WORDS_PER_TICK * 2].join(" "),
             streaming: true,
             question: None,
+            images: Vec::new(),
+            tool: None,
+            worked_ms: None,
         });
         let thread = |summary, entries, stream| DemoThread {
             summary,
@@ -177,6 +186,9 @@ impl DemoHost {
                                 outcome: None,
                                 sections: vec!["Proposal".into(), "Design".into()],
                             }),
+                            images: Vec::new(),
+                            tool: None,
+                            worked_ms: None,
                         });
                         entries
                     },
@@ -294,6 +306,9 @@ impl DemoHost {
                         text,
                         streaming: false,
                         question: None,
+                        images: Vec::new(),
+                        tool: None,
+                        worked_ms: None,
                     });
                     thread.entries.push(TranscriptEntry {
                         index: next + 1,
@@ -301,6 +316,9 @@ impl DemoHost {
                         text: String::new(),
                         streaming: true,
                         question: None,
+                        images: Vec::new(),
+                        tool: None,
+                        worked_ms: None,
                     });
                     thread.stream = Some(Stream {
                         index: next + 1,
@@ -466,6 +484,9 @@ impl DemoHost {
                         text,
                         streaming: false,
                         question: None,
+                        images: Vec::new(),
+                        tool: None,
+                        worked_ms: None,
                     });
                     thread.entries.push(TranscriptEntry {
                         index,
@@ -473,6 +494,9 @@ impl DemoHost {
                         text: String::new(),
                         streaming: true,
                         question: None,
+                        images: Vec::new(),
+                        tool: None,
+                        worked_ms: None,
                     });
                     thread.stream = Some(Stream {
                         index,
@@ -507,6 +531,9 @@ impl DemoHost {
                     text,
                     streaming: false,
                     question: None,
+                    images: Vec::new(),
+                    tool: None,
+                    worked_ms: None,
                 });
                 thread.entries.push(TranscriptEntry {
                     index,
@@ -514,6 +541,9 @@ impl DemoHost {
                     text: String::new(),
                     streaming: true,
                     question: None,
+                    images: Vec::new(),
+                    tool: None,
+                    worked_ms: None,
                 });
                 thread.stream = Some(Stream {
                     index,
@@ -530,6 +560,9 @@ impl DemoHost {
                     text,
                     streaming: false,
                     question: None,
+                    images: Vec::new(),
+                    tool: None,
+                    worked_ms: None,
                 });
             }
             ThreadAction::Queue { text } => thread.queued.push(text),

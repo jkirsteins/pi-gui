@@ -379,6 +379,9 @@ pub fn entry(index: u32, kind: EntryKind, text: &str, streaming: bool) -> Transc
         text: text.into(),
         streaming,
         question: None,
+        images: Vec::new(),
+        tool: None,
+        worked_ms: None,
     }
 }
 
