@@ -50,7 +50,8 @@ struct ThreadScreen: View {
                 TaskPillRow(core: core, pills: thread.pills)
             }
             if let readOnly = thread.readOnly {
-                ReadOnlyBox(core: core, readOnly: readOnly)
+                ReadOnlyBox(
+                    core: core, readOnly: readOnly, card: thread.card, stale: thread.composer.stale)
             } else {
                 ComposerBar(core: core, composer: thread.composer, card: thread.card)
             }

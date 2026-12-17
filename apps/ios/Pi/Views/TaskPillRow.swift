@@ -56,9 +56,21 @@ struct TaskPillRow: View {
 struct ReadOnlyBox: View {
     @ObservedObject var core: CoreShell
     let readOnly: ReadOnlyView
+    let card: CardView?
+    let stale: Bool
 
     var body: some View {
         VStack(spacing: Theme.Space.sm) {
+            if let card {
+                CardBar(core: core, card: card, stale: stale)
+                    .id(card.id)
+                if card.ticked != nil {
+                    Button("Send") { core.send(.send(text: "")) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(card.pending || stale)
+                        .accessibilityIdentifier("send")
+                }
+            }
             Text(verbatim: readOnly.notice)
                 .font(Theme.Font.rowMeta)
                 .foregroundStyle(Theme.Palette.muted)
