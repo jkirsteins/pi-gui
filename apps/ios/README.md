@@ -20,8 +20,6 @@ Run all of them from the repository root.
 | `pnpm check:ios`                                                                                     | Runs SwiftLint and swift-format over the app and the UI tests, without changing a file. See Guardrails.                                                                                                                                                    |
 | `node apps/ios/scripts/ios.mjs guardrails`                                                           | Checks the build settings below and proves, with probe files in a temporary copy, that a warning fails the build.                                                                                                                                          |
 
-`node apps/ios/scripts/ios.mjs layout [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...` builds once, then runs `PiUITests/LayoutTests` (or `--only`) four times, each on a new simulator that is deleted afterwards: iPhone SE (3rd generation) in light mode at the default text size, the same in dark mode at `accessibility-extra-large`, iPhone 17 Pro Max in light mode at `accessibility-extra-large`, and in dark mode at the default size. The appearance and text size are set with `xcrun simctl ui`, and the tests read the appearance as `PI_LAYOUT_APPEARANCE`. It runs all four and exits 1 when any fails. It takes about 10 minutes and is not part of CI. To save the screenshots for review, run `layout --no-build --only PiUITests/ScreenshotTests/testCaptureScreens --env PI_SCREENSHOT_DIR=<absolute folder>`.
-
 Output goes to `target/ios` (the build and test products) and `target/ios-guardrails`. `apps/ios/generated` and `apps/ios/Pi.xcodeproj` are generated and not committed.
 
 ## Guardrails

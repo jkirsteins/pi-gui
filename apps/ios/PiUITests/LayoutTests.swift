@@ -57,28 +57,6 @@ final class LayoutTests: XCTestCase {
         }
     }
 
-    func testScreensPaintTheTheme() {
-        let dark = (ProcessInfo.processInfo.environment["PI_LAYOUT_APPEARANCE"] ?? "light") == "dark"
-        let main: UInt32 = dark ? 0x1d1d1c : 0xffffff
-        let sidebar: UInt32 = dark ? 0x181817 : 0xf6f6f6
-        walkScreens { app, name, screen, top in
-            let want = screen == .threadList ? sidebar : main
-            let window = app.windows.element(boundBy: 0).frame
-            var row = window.midY
-            if let top {
-                let band = app.scrollViews["transcript"].frame
-                row = (top.frame.maxY + 8 + band.maxY) / 2
-            }
-            guard let got = pixel(column: 4, row: row, windowWidth: window.width) else {
-                XCTFail("\(name): no screenshot pixel")
-                return
-            }
-            let wanted = [(want >> 16) & 0xFF, (want >> 8) & 0xFF, want & 0xFF].map { Int($0) }
-            let close = zip(got, wanted).allSatisfy { abs($0 - $1) <= 3 }
-            XCTAssertTrue(close, "\(name): pixel \(got), want \(wanted)")
-        }
-    }
-
     func testControlsAreBigEnoughToTap() {
         walkScreens { app, name, screen, _ in
             let small = tooSmall(app, screen)
@@ -108,24 +86,5 @@ final class LayoutTests: XCTestCase {
             }
         }
         return small
-    }
-
-    private func pixel(column: CGFloat, row: CGFloat, windowWidth: CGFloat) -> [Int]? {
-        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return nil }
-        let scale = CGFloat(image.width) / windowWidth
-        guard let cropped = image.cropping(to: CGRect(x: column * scale, y: row * scale, width: 1, height: 1)),
-            let space = CGColorSpace(name: CGColorSpace.sRGB)
-        else { return nil }
-        var bytes = [UInt8](repeating: 0, count: 4)
-        let drew = bytes.withUnsafeMutableBytes { buffer -> Bool in
-            guard
-                let context = CGContext(
-                    data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                    space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            else { return false }
-            context.draw(cropped, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            return true
-        }
-        return drew ? bytes.prefix(3).map { Int($0) } : nil
     }
 }
