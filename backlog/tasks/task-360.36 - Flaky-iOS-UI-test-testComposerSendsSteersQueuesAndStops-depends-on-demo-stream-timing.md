@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T11:42:37Z'
+updated_date: '2026-12-17T11:46:59Z'
 labels:
   - ios
   - tests
@@ -31,3 +32,9 @@ Related tasks: TASK-360.31, TASK-360.32
 <!-- AC:BEGIN -->
 - [ ] #1 testComposerSendsSteersQueuesAndStops passes reliably on a loaded Mac and no longer depends on how long the demo reply streams
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Disabled in TASK-360.31 (PR #176) with `throw XCTSkip("Flaky: ... TASK-360.36")` at the top of the test, at the user's request. Fixing it includes removing that skip.
+<!-- SECTION:NOTES:END -->
