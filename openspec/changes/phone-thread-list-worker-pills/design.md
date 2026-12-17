@@ -1,97 +1,123 @@
 ## Context
 
-TASK-228 (OpenSpec change `worker-pills`, in build in another worktree, not merged yet) changes the desktop:
+TASK-228 (OpenSpec change `worker-pills`, merged into `jk` as `610388fe`, PR #188) changed the desktop:
 
 - The sidebar lists a task's lead only. Its workers and helpers have no row. The lead's row rolls up their running and waiting states.
+- A rolled-up running mark is a neutral grey spinner (`--status-running-muted`, `data-running-source="rolled-up"`). A thread that runs itself has the green spinner. `runningSource(entry)` in `apps/desktop/contracts/thread-groups.ts` returns `"own"`, `"rolled-up"` or undefined.
 - A pill row above the message box shows "Lead", one pill per worker role that has an unarchived thread, and one pill per unarchived helper.
 - A worker or helper is read-only. The message box is replaced by the notice "Subagents are read-only. The Lead Agent coordinates with them as necessary." and a "Chat with Lead" button.
-- A shared contract `apps/desktop/contracts/task-threads.ts` holds the rules: `isTaskWorkspace`, `taskLeadOf(input, ref)` and `taskThreadsOf(input, ref)`. `taskThreadsOf` returns the pill list: the lead first with label "Lead", then workers in role order with their role labels, then helpers oldest first with their thread titles. Each entry has `workspaceId`, `sessionId`, `role` and `label`. It returns undefined outside a task. `ChildThreadLink` gets `role?: WorkerRole`, which main fills from the child's brief.
-- TASK-228 keeps task members in `buildThreadSidebarModel(...).recencyOrder` (its Decision 4). The phone projection reads that list today, so its output does not change under TASK-228.
+- `apps/desktop/contracts/task-threads.ts` holds the rules: `isTaskWorkspace`, `taskLeadOf(input, ref)` and `taskThreadsOf(input, ref)`. `taskThreadsOf` returns the pill list: the lead first with label "Lead", then workers in role order with their role labels, then helpers oldest first with their thread titles.
+- Task members stay in `buildThreadSidebarModel(...).recencyOrder`, with `taskMember: true`.
+
+Epic workflows (already on `jk`): `state.workflows[]` holds each workflow thread and its `nodes`. A node has `taskId`, `title`, `ordinal` and, once started, `lead` (the subtask lead's thread). `buildThreadSidebarModel` turns each `node.lead` into a link from the workflow thread to the lead (`workflowLinks`). So in the sidebar a subtask lead is nested under its workflow row (its entry has `parentKey` set to the workflow's key), and the workflow row has `isWorkflow: true`. The workflow row rolls up its subtask leads, and through them their workers.
 
 Today the phone (`apps/desktop/electron/remote/phone-projection.ts`) sends one flat `ThreadSummary` per thread of `recencyOrder`. The Rust core (`crates/pi-remote-core`) shows them grouped by project. The iOS app only draws the core's view model.
 
-This change makes the phone match TASK-228. It is backlog task TASK-360.39.
+This change makes the phone match the desktop, and adds a pill row for a workflow's subtask leads. It is backlog task TASK-360.39.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- The phone's list shows task leads and other threads, but no task member.
+- The phone's list shows task leads, workflow threads and other threads, but no task member and no workflow subtask lead.
 - The open thread of a task shows the lead's pill row, in the desktop's order and with the desktop's labels.
-- A worker or helper is read-only on the phone, with the desktop's notice and "Chat with Lead".
-- All role data comes from TASK-228's contract. The phone adds no role logic.
+- The open workflow thread shows a pill row: its own pill, then one pill per subtask lead. A subtask lead opens with its own task pills.
+- A worker or helper is read-only on the phone, with the desktop's notice and "Chat with Lead". Workflow threads and subtask leads stay writable.
+- A list row tells rolled-up running (grey) from own running (green), as the desktop does.
+- All role, workflow and roll-up data comes from the desktop's contracts. The phone adds no rule of its own.
 - Older phones keep working.
 
 **Non-Goals:**
 
-- The desktop UI (TASK-228).
+- The desktop UI (TASK-228, TASK-228.1).
 - Refusing user messages to workers in the desktop, on any path (TASK-228.2).
+- A "Chat with Workflow" button, and read-only subtask leads (TASK-228.1).
+- An expand and collapse nesting list on the phone. The epic workflow thread files that in the backlog.
 - Cards, pairing, transcript rendering, the iPad layout (TASK-360.28) and new threads from the phone (TASK-360.11).
 - Nesting non-task child threads in the phone list. Today they are listed flat, and they stay so.
 
 ## Decisions
 
-### 1. Protocol: two optional fields on `ThreadSummary`
+### 1. Protocol: optional fields on `ThreadSummary`
 
 In `crates/pi-remote-protocol/src/envelope.rs`:
 
 ```rust
-/// One thread of a task, as the desktop's pill row shows it.
+/// One pill of a pill row, as the desktop computes it.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct TaskThread {
     /// The thread id.
     pub id: String,
-    /// "Lead", the worker's role label, or the helper's thread title.
+    /// The label to show.
     pub label: String,
     /// The run state of the thread itself.
     pub status: ThreadStatus,
-    /// Whether the thread itself waits for the user.
+    /// Whether the pill shows the needs-you mark.
     pub needs_you: bool,
+    /// Whether the pill shows the grey running mark: threads under it run, the thread itself does not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rolled_up_running: bool,
 }
 
 // New fields of ThreadSummary, after needs_you:
+/// Whether the row shows the grey running mark: threads under it run, the thread itself does not.
+#[serde(default, skip_serializing_if = "is_false")]
+pub rolled_up_running: bool,
 /// The id of the task's lead, when this thread is a worker or helper of a task.
 #[serde(default, skip_serializing_if = "Option::is_none")]
 pub task_lead: Option<String>,
 /// The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order.
 #[serde(default, skip_serializing_if = "Vec::is_empty")]
 pub task_threads: Vec<TaskThread>,
+/// The id of the workflow thread, when this thread is a subtask lead of an epic workflow.
+#[serde(default, skip_serializing_if = "Option::is_none")]
+pub workflow_thread: Option<String>,
+/// The pills of a workflow thread: its own pill first, then its subtask leads.
+#[serde(default, skip_serializing_if = "Vec::is_empty")]
+pub workflow_threads: Vec<TaskThread>,
 ```
 
-Regenerate both generated files with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`.
+Add a private `fn is_false(value: &bool) -> bool { !*value }` to the file. Regenerate both generated files with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`.
 
-Why these two fields and no role field:
+Why these fields:
 
-- The core needs to know which threads to hide and where "Chat with Lead" goes. `task_lead` gives both.
-- The pill list is sent ready-made, in the desktop's order and with the desktop's labels. The core needs no role table and no ordering rule. The role enum would add a wire type that the phone does not use.
-- The pill status is the thread's own state, without its children. This matches the desktop pill, which uses `threadIndicator({ ...entry, children: undefined })`. A member's own `ThreadSummary.needs_you` rolls up its helpers, so it is not the same value.
+- The core needs to know which threads to hide and where "Chat with Lead" goes. `task_lead` and `workflow_thread` give both. They are separate because a worker is read-only and a subtask lead is not.
+- Each pill list is sent ready-made, in the desktop's order and with labels. The core needs no role table and no ordering rule.
+- **Grey spinner: a wire field, not a core rule.** The core could tell rolled-up running for a task lead from `task_threads` alone. It cannot for a workflow thread: a subtask lead is often idle while its own workers run, and those workers are not in the workflow's pills. A plain parent thread also rolls up its children on the desktop. So the desktop sends its own answer, `runningSource(entry) === "rolled-up"`, and the core copies no roll-up rule. The field is false and left out in every other case, so it costs nothing for most threads.
 
-Members stay in the projected list as their own `ThreadSummary`. So `subscribe` to a member works as it does today (`phone-view.ts` opens only listed threads), and the core has the member's title and status for the open thread.
+Members and subtask leads stay in the projected list as their own `ThreadSummary`. So `subscribe` to them works as it does today (`phone-view.ts` opens only listed threads), and the core has their title and status for the open thread.
 
-Older phones: today's core decodes a `ThreadSummary` with unknown fields and drops them (spike 1). An older phone shows the list flat, as today.
+Older phones: today's core decodes a `ThreadSummary` with unknown fields and drops them (spike 1). An older phone shows the list flat, as today, with no grey spinner.
 
 ### 2. Desktop projection
 
-In `projectThreads` (`apps/desktop/electron/remote/phone-projection.ts`), for each entry of `recencyOrder`, with `ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id }`:
+In `projectThreads` (`apps/desktop/electron/remote/phone-projection.ts`), build one `Map` from session key to entry over `model.recencyOrder` before the loop. Then for each entry, with `ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id }`:
 
-- `lead = taskLeadOf(state, ref)`. When `lead` is set and is not `ref` itself, set `task_lead: sessionKey(lead)`.
-- `pills = taskThreadsOf(state, ref)`. When the thread is its own lead (`lead` equals `ref`) and `pills` is set, set `task_threads` to `pills` mapped to `TaskThread`:
-  - `id`: `sessionKey(pill)`.
-  - `label`: `cutTitle(pill.label)` (the same 120-character cut as titles).
-  - `status`: `THREAD_STATUS[pillEntry.session.status]`, where `pillEntry` is the pill thread's entry in `model.recencyOrder`.
-  - `needs_you`: `threadIndicator({ ...pillEntry, children: undefined }) === "waiting"`.
-  - A pill thread with no entry in `recencyOrder` gets `status` idle and `needs_you` false. TASK-228 draws "none" in that case too.
-- Leave both fields out otherwise. Every other field keeps today's rule. The lead's `needs_you` keeps the rolled-up `threadIndicator(entry)`.
+- `rolled_up_running: runningSource(entry) === "rolled-up"`. Leave it out when false.
+- **Task fields.** `lead = taskLeadOf(state, ref)`. When `lead` is set and is not `ref` itself, set `task_lead: sessionKey(lead)`. When the thread is its own lead and `taskThreadsOf(state, ref)` is set and not empty, set `task_threads` to its entries mapped with the **own** marks of the pill thread's entry `e` (as the desktop pill draws them):
+  - `id`: `sessionKey(pill)`, `label`: `cutTitle(pill.label)`.
+  - `status`: `THREAD_STATUS[e.session.status]`.
+  - `needs_you`: `threadIndicator({ ...e, children: undefined }) === "waiting"`.
+  - `rolled_up_running`: false.
+  - A pill thread with no entry gets `status` idle and `needs_you` false. TASK-228 draws "none" in that case too.
+- **Workflow fields.** The parent of an entry is the entry named by `entry.parentKey`.
+  - When the parent has `isWorkflow` and the entry is the `lead` of a node of that workflow (in `state.workflows`), set `workflow_thread` to the parent's id. This is the sidebar's own nesting, so it follows the sidebar's rules (an archived or pinned lead is not nested, so it gets no field and stays listed). A plain child thread of the workflow thread is not a node lead, so it stays listed, as today.
+  - When the entry has `isWorkflow`, set `workflow_threads`: first the workflow's own pill (`label` "Workflow", own marks as for task pills). Then one pill per child of the entry (`entry.children`) that is a node lead of this workflow, ordered by node `ordinal`, then `taskId` with numeric compare. Export the comparator in `apps/desktop/contracts/workflow-order.ts` as `compareWorkflowNodes` and reuse it. Each subtask pill has `label`: the node's `taskId`, and the **rolled-up** marks of its nested row (as the desktop sidebar draws that row): `status` own, `needs_you: threadIndicator(child) === "waiting"`, `rolled_up_running: runningSource(child) === "rolled-up"`.
+- Every other field keeps today's rule. A lead's `needs_you` keeps the rolled-up `threadIndicator(entry)`.
 
-Build one `Map` from session key to entry over `model.recencyOrder` before the loop. The fields add bytes, and `LIST_BUDGET_BYTES` already counts every summary, so the list may hold fewer threads.
+The fields add bytes, and `LIST_BUDGET_BYTES` already counts every summary, so the list may hold fewer threads.
 
-### 3. Core: list, pill row and read-only box
+### 3. Core: list, marks, pill row and read-only box
 
-The core keeps the summaries as sent (`Mirror.threads`). New view types in `crates/pi-remote-core/src/view.rs`:
+The core keeps the summaries as sent (`Mirror.threads`). In `crates/pi-remote-core/src/view.rs`:
 
 ```rust
-/// One pill of the open task thread.
+// New variant of ThreadIndicatorView, after Ready:
+/// Threads under this one run; it does not run itself. Drawn as the grey spinner.
+RunningRolledUp,
+
+/// One pill of the open thread's pill row.
 pub struct PillView {
     /// The thread id; open it with `Event::OpenThread`.
     pub id: String,
@@ -112,7 +138,7 @@ pub struct ReadOnlyView {
 }
 
 // New fields of ThreadView:
-/// The pill row; empty when the thread is not part of a task.
+/// The pill row; empty when the thread has none.
 pub pills: Vec<PillView>,
 /// Set when the thread is a worker or helper.
 pub read_only: Option<ReadOnlyView>,
@@ -120,31 +146,42 @@ pub read_only: Option<ReadOnlyView>,
 
 Rules:
 
-- **List.** `Mirror::projects_view` leaves out every summary with `task_lead` set. A project whose only threads are members has no row, as a project with no thread has none today. The row's `indicator` of a summary with `task_threads` is: `Waiting` when `needs_you`; else `Running` when its own status or any pill's status is running; else today's rule. This copies the desktop lead row's roll-up of running members. `ThreadRow.status` stays the thread's own status.
-- **Pills.** For the open summary, the lead summary is the summary named by its `task_lead`, or the open summary itself when it has `task_threads`. `pills` is that lead summary's `task_threads`, in the sent order, each with `selected` equal to `pill.id == open id` and `indicator` from the existing `indicator` rule applied to the pill's `status` and `needs_you`. `pills` is empty when there is no lead summary, for example outside a task or when the lead is not listed.
-- **Read-only.** `read_only` is set when the open summary has `task_lead`. Its `lead` is that id. Then `Model::allowed()` returns `[false; 4]`, so the composer allows nothing and `act` drops `Send`, `Steer`, `Queue` and `Stop`. A card on a member thread can still be answered: `Event::Send` with a shown card goes to `answer`, as today, because cards are out of scope.
+- **Mark.** The existing `indicator` rule in `src/mirror.rs` gets one step, in the desktop's order: `Waiting` when `needs_you`; `Running` when the status is running; `Ready` for a ready stage; `RunningRolledUp` when `rolled_up_running`; `Failed`; else `None`. The same rule makes list row marks and pill marks (a pill has no stage).
+- **List.** `Mirror::projects_view` leaves out every summary with `task_lead` or `workflow_thread` set. A project whose only threads are hidden has no row, as a project with no thread has none today. `ThreadRow.status` stays the thread's own status.
+- **Pills.** For the open summary:
+  - When it has `workflow_threads`, `pills` is that list.
+  - Else the lead summary is the summary named by its `task_lead`, or the open summary itself when it has `task_threads`. `pills` is that lead summary's `task_threads`.
+  - Else `pills` is empty. This also covers a lead that is not listed.
+  - Each pill keeps the sent order, has `selected` equal to `pill.id == open id`, and its `indicator` from the mark rule.
+- **Read-only.** `read_only` is set only when the open summary has `task_lead`. Its `lead` is that id. Then `Model::allowed()` returns `[false; 4]`, so the composer allows nothing and `act` drops `Send`, `Steer`, `Queue` and `Stop`. A workflow thread and a subtask lead keep the normal composer. A card on a member thread can still be answered: `Event::Send` with a shown card goes to `answer`, as today, because cards are out of scope.
 - **Switching.** A pill tap and "Chat with Lead" send the existing `Event::OpenThread { thread }`. No new event exists.
 
 ### 4. iOS
 
 `apps/ios/Pi/Views/ThreadScreen.swift` draws, from the core's `ThreadView`:
 
-- When `pills` is not empty: a horizontal row of pills right above the composer. Each pill is a `Button` with `.accessibilityIdentifier("pill-\(pill.id)")`, its `label` shown with `Text(verbatim:)`, and `.accessibilityAddTraits(.isSelected)` when `selected`. It shows a spinner for `Running`, a dot for `Waiting`, and the selected style for `selected`. A tap sends `OpenThread` with the pill's `id`. Put the row in a new file `apps/ios/Pi/Views/TaskPillRow.swift`. Use the colours and fonts of `apps/ios/Pi/Theme/Theme.swift` (TASK-360.31).
+- When `pills` is not empty: a horizontal row of pills right above the composer. Each pill is a `Button` with `.accessibilityIdentifier("pill-\(pill.id)")`, its `label` shown with `Text(verbatim:)`, and `.accessibilityAddTraits(.isSelected)` when `selected`. It shows the green spinner for `Running`, the grey spinner for `RunningRolledUp`, a dot for `Waiting`, and the selected style for `selected`. It sets `.accessibilityValue` to its mark: `running`, `running-rolled-up`, `waiting`, `ready`, `failed` or `none`. A tap sends `OpenThread` with the pill's `id`. Put the row in a new file `apps/ios/Pi/Views/TaskPillRow.swift`. Use the colours and fonts of `apps/ios/Pi/Theme/Theme.swift` (TASK-360.31).
 - When `read_only` is set: in place of `ComposerBar`, a box with the `notice` text (`.accessibilityIdentifier("read-only-notice")`) and a "Chat with Lead" button that sends `OpenThread` with `read_only.lead`. The card bar stays as it is.
-
-### 4a. A task in the demo
-
-The UI tests run against the demo host inside the core (`crates/pi-remote-core/src/demo.rs`, started by "Try demo"), as every test in `apps/ios/PiUITests/DemoTests.swift` does. The demo gets one task in project `demo-website`, after `demo-4`, all idle and with no stream, so the demo timer does not change:
-
-- `demo-5` "Add a pricing page", stage `build`, backlog task `TASK-20`, `task_threads`: `demo-5` "Lead", `demo-6` "Designer", `demo-7` "Implementer", each idle and not needing the user.
-- `demo-6` "Designer: Add a pricing page" and `demo-7` "Implementer: Add a pricing page", each with `task_lead` `demo-5`.
-- Each has `history(4)` as entries.
-
-The `summary` helper of the demo sets `task_lead: None` and `task_threads: Vec::new()`. The three new threads set the fields after the call. The demo keeps answering commands for any thread. The core already drops composer actions on `demo-6` and `demo-7` (Decision 3).
-
-Other demo tests: `testThreadListMirrorsTheSidebar` checks the four old rows and their relative order only (and is skipped, TASK-360.37). `LayoutTests` and the cargo demo tests open `demo-1` to `demo-3` only. So the new rows break no existing check.
+- `apps/ios/Pi/Views/ThreadRowView.swift` draws `.runningRolledUp` as `RunningSpinner` in the theme's muted colour (`Theme.Palette.mutedStrong`), with the mark label "Running in subthreads" (`.running` keeps the label "Running"). `RunningSpinner` (`ThreadRowView.swift`, line 134 on 2026-12-17) takes no colour today: its arc is hard-coded to `Theme.Palette.success`. Add a stored property `var color: Color = Theme.Palette.success` and stroke the arc with `color`. Existing callers keep the green default. The grey mark is `RunningSpinner(color: Theme.Palette.mutedStrong)`, in the list row and in `TaskPillRow.swift`.
 
 The guardrails of TASK-360.20 apply: Swift 6, warnings as errors, SwiftLint and swift-format.
+
+### 4a. A workflow and a task in the demo
+
+The UI tests run against the demo host inside the core (`crates/pi-remote-core/src/demo.rs`, started by "Try demo"), as every test in `apps/ios/PiUITests/DemoTests.swift` does. The demo gets one workflow and one task in project `demo-website`, after `demo-4`, with no stream. The implementer runs, so the UI test can see a green and a grey mark that never change:
+
+- `demo-8` "Run epic TASK-30", idle, no stage, `rolled_up_running` true, `workflow_threads`: `demo-8` "Workflow" (idle), `demo-5` "TASK-30.1" (idle, `rolled_up_running` true), neither needing the user.
+- `demo-5` "Add a pricing page", idle, stage `build`, backlog task `TASK-30.1`, `rolled_up_running` true, `workflow_thread` `demo-8`, `task_threads`: `demo-5` "Lead" (idle), `demo-6` "Designer" (idle), `demo-7` "Implementer" (running), none needing the user.
+- `demo-6` "Designer: Add a pricing page" (idle) and `demo-7` "Implementer: Add a pricing page" (running), each with `task_lead` `demo-5`.
+
+These are the values the desktop would send for this tree (Decision 2): only `demo-7` runs itself, so `demo-5` and `demo-8` roll it up.
+
+A running thread with no stream is safe in the demo. `DemoHost::tick` changes only threads that have a `stream` (`stream_tick` skips the rest), and `Model::on_demo_tick` sends the next timer in every case, whatever a thread's status. So `demo-7` stays running, its summary is never sent again, and the timer runs as before. The cargo demo tests wait only on `demo-1` and `demo-3`. The core drops every composer action on `demo-7`, so no stop can reach the demo.
+- Each has `history(4)` as entries.
+
+The `summary` helper of the demo leaves every new field empty or false. The new threads set their fields after the call. The demo keeps answering commands for any thread. The core already drops composer actions on `demo-6` and `demo-7` (Decision 3).
+
+Other demo tests: `testThreadListMirrorsTheSidebar` checks the four old rows and their relative order only (and is skipped, TASK-360.37). `LayoutTests` and the cargo demo tests open `demo-1` to `demo-3` only. So the new rows break no existing check.
 
 ### 5. No refusal in the desktop
 
@@ -152,22 +189,24 @@ The phone stays read-only at the core only. The desktop does not refuse phone co
 
 ### 6. Dependency on TASK-228
 
-The design uses TASK-228's approved contract (`worker-pills` design, Decision 2). That code is not in `jk` yet. The implementer first merges `jk` after TASK-228's pull request is merged. Nothing from TASK-228 is copied into this worktree. If the merged names differ from the approved contract, use the merged names; the behaviour of this change stays the same.
+TASK-228 is merged into `jk` (`610388fe`). The implementer merges `jk` first. Nothing from TASK-228 is copied.
 
 ## Spikes and assumptions
 
 1. **Today's core ignores unknown `ThreadSummary` fields.** In `/tmp/spike-summary-APf3`, a binary that depends on this worktree's `pi-remote-protocol` decodes a `state_snapshot` whose threads carry `task_threads` and `task_lead`. It decodes, and serializing it back drops both fields. No type in the crate uses `deny_unknown_fields`. So an older phone keeps working and shows the flat list.
-2. **The phone opens only listed threads.** Code reading: `PhoneView.refresh` in `apps/desktop/electron/remote/phone-view.ts` projects a transcript only when the open thread is in the projected list. So members stay listed (Decision 1).
+2. **The phone opens only listed threads.** Code reading: `PhoneView.refresh` in `apps/desktop/electron/remote/phone-view.ts` projects a transcript only when the open thread is in the projected list. So hidden threads stay listed (Decision 1).
 3. **The core's composer gate already drops actions.** Code reading: `Model::act` in `crates/pi-remote-core/src/app.rs` sends nothing when `allowed()` is false for the action. So read-only needs only the change to `allowed()`.
 4. **The UI tests already have a host without a desktop.** Code reading: `DemoTests.launchDemo` taps "Try demo", and the core's `DemoHost` feeds its pushes through the same mirror as a desktop. `ios.mjs` passes `--only` to `xcodebuild` as `-only-testing:<Target/Class/test>` (`apps/ios/scripts/ios.mjs`, `runOnSimulator`), so `--only PiUITests/DemoTests/testTaskPillsAndReadOnlyWorker` runs that one test. Today `ios.mjs test` creates a new simulator per run and deletes it after; TASK-360.32 changes it to reuse one named simulator per worktree.
-5. **Not checked: TASK-228's code.** `apps/desktop/contracts/task-threads.ts` does not exist yet in TASK-228's worktree (checked 2026-12-17). This design relies on its approved design: the exports and rules of its Decision 2, `ChildThreadLink.role`, and task members staying in `recencyOrder` (its Decision 4). Task 0.1 merges its code before anything else.
+5. **TASK-228's code on `jk` (read with `git show origin/jk:...` on 2026-12-17).** `task-threads.ts` exports `isTaskWorkspace`, `taskLeadOf`, `taskThreadsOf`, `WORKER_ROLES` and `WORKER_ROLE_LABELS` as approved. `thread-groups.ts` exports `runningSource(entry)`, sets `taskMember` and `isWorkflow`, keeps task members in `recencyOrder`, and nests subtask leads under their workflow through `workflowLinks` built from `workflow.nodes[].lead` (so their entries have `parentKey`). `workflow-order.ts` orders nodes with a private `compareNodes` (ordinal, then `taskId` numeric). `WorkflowNodeView` has `taskId`, `title`, `ordinal` and `lead`.
+6. **Why the core cannot derive the grey spinner.** In `threadIndicator`, a row's nested run comes from any thread nested under it at any depth. A workflow row's nested threads include its subtask leads' workers (nesting is recursive), and those workers are in no pill list the workflow sends. So the core cannot rebuild the answer from the pills (Decision 1).
 
 ## Risks / Trade-offs
 
-- A member whose lead does not fit the list budget is hidden, and its lead is not listed. The user cannot reach it from the phone. This needs more than 100 threads or 32 KB of summaries. The desktop sidebar has no budget, so it does not have this case.
+- A hidden thread whose lead or workflow thread does not fit the list budget is hidden, and its parent is not listed. The user cannot reach it from the phone. This needs more than 100 threads or 32 KB of summaries. The desktop sidebar has no budget, so it does not have this case.
 - A pill whose thread did not fit the list budget shows, but opening it shows no transcript. Same cause, same rarity.
+- From a subtask lead there is no pill back to its workflow; the user goes back to the list. "Chat with Workflow" is TASK-228.1.
 - Until TASK-228.2, the desktop accepts a phone command to a worker from an older phone (Decision 5).
-- The list row of a lead shows its own status in `ThreadRow.status` and the rolled-up mark in `indicator`. The iOS row draws the mark, so this matches the desktop.
+- A pinned or archived subtask lead is not nested on the desktop, so it is listed on the phone and has no pill, as on the desktop.
 
 ## Review bar
 
@@ -175,13 +214,14 @@ The scenario checks prove:
 
 - The protocol fields round-trip, and a `ThreadSummary` without them reads and writes unchanged. The generated types match (existing check).
 - The projection's task fields for a task in a worktree with OpenSpec: `task_lead` on workers and helpers (also a helper of a worker), the lead's `task_threads` ids and labels in the desktop's order, no archived member, each pill's own `status` and `needs_you`, the lead's rolled-up `needs_you`, and no task fields on threads outside a task.
-- In the core: the list hides members, the lead row's rolled-up running mark, the pill row of the lead and of a member (order, labels, selected pill, marks), its update after a change, no pills outside a task, the read-only view and its notice text, the composer allowing nothing for a member, no command frame for send, steer, queue or stop on a member, and that opening the lead with `OpenThread` gives back the lead's composer.
-- In the iOS app, on the demo task: no list row for the workers, the pills and their order above the composer field, the selected pill, a tap on a worker pill showing the read-only notice and "Chat with Lead" with no composer field, and "Chat with Lead" bringing back the lead and its composer field.
+- The projection's workflow fields and grey flag: `workflow_thread` on started subtask leads only, the workflow's pills in node order with "Workflow" first and task ids as labels, a subtask pill's rolled-up running and needs-you from its workers, `rolled_up_running` on the workflow row and on a lead row whose worker runs, and not on a thread that runs itself.
+- In the core: the list hides members and subtask leads; the green, grey and needs-you list marks; the task pill row of the lead and of a member (order, labels, selected pill, marks), its update after a change, no pills outside a task; the workflow pill row and a subtask lead opening with its own task pills; the read-only view and its notice text, the composer allowing nothing for a member, no command frame for send, steer, queue or stop on a member, and that opening the lead with `OpenThread` gives back the lead's composer; workflow threads and subtask leads keep their composer.
+- In the iOS app, on the demo workflow and task: the workflow row's grey mark (its label "Running in subthreads"), the subtask pill's `running-rolled-up` value against the implementer pill's own `running` value, no list row for the subtask lead or the workers, the workflow's pills, a tap on the subtask pill opening the lead with its task pills, the pills and their order above the composer field, the selected pill, a tap on a worker pill showing the read-only notice and "Chat with Lead" with no composer field, and "Chat with Lead" bringing back the lead and its composer field.
 
 They leave out:
 
-- The look of the iOS pill row and read-only box: colours, spacing, the spinner and dot, light and dark mode. The pill marks are checked in the core only.
-- TASK-228's own rules (roles, order, archived threads, link cycles). TASK-228 checks them.
+- The look of the iOS pill row, the read-only box and the marks: the actual colours of the green and grey spinners, spacing, the spinner and dot, light and dark mode. The marks are checked in the core only.
+- TASK-228's own rules (roles, order, archived threads, link cycles) and the sidebar's nesting rules. TASK-228 and the sidebar tests check them.
 - The list budget cases of Risks.
 - A card on a member thread.
 - Desktop refusal of commands to workers (TASK-228.2).

@@ -1,20 +1,22 @@
 ## ADDED Requirements
 
-### Requirement: The thread list hides a task's workers and helpers
+### Requirement: The thread list hides workers, helpers and subtask leads, and tells rolled-up running from own running
 
-The core's thread list SHALL leave out every thread whose summary has `task_lead`. Other threads SHALL be listed as before. A task lead's row SHALL show the running mark when the lead itself or any thread of its `task_threads` runs, unless the lead needs the user.
+The core's thread list SHALL leave out every thread whose summary has `task_lead` or `workflow_thread`. Other threads SHALL be listed as before. A row SHALL have the mark `Running` when its thread runs itself, and `RunningRolledUp` when it does not run but has `rolled_up_running`. `Waiting` SHALL win over both.
 
-#### Scenario: Only leads and other threads are listed, and a lead shows a running worker
+#### Scenario: Only leads, workflows and other threads are listed, with green and grey running marks
 
-- **WHEN** the desktop sends a snapshot with project P1 holding, in order, a lead L (idle, `task_threads` L idle, D idle, I running), a designer D and an implementer I (both with `task_lead` L), a thread P and a child thread C of P (neither with task fields); then a change that adds a helper H with `task_lead` L and appends H to L's `task_threads`; then a change that makes every pill of L idle
-- **THEN** after the snapshot P1's rows are L, P and C, in that order, and L's row has the running mark and status idle
-- **AND** after the first change the rows are still L, P and C
-- **AND** after the second change L's row has no mark
+- **WHEN** the desktop sends a snapshot with project P1 holding, in order, a workflow thread F (idle, `rolled_up_running`), a subtask lead L (idle, `rolled_up_running`, `workflow_thread` F, `task_threads` L, D, I), a designer D and an implementer I (both with `task_lead` L, I running), a thread R (running), a thread P (idle, needing the user, `rolled_up_running`) and a child thread C of P (no task fields)
+- **AND** then a change that adds a helper H with `task_lead` L, then a change that clears `rolled_up_running` on F and L
+- **THEN** after the snapshot P1's rows are F, R, P and C, in that order
+- **AND** F has the mark `RunningRolledUp` and status idle, R has `Running`, and P has `Waiting`
+- **AND** after the first change the rows are still F, R, P and C
+- **AND** after the second change F has no mark
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads only_leads_and_other_threads_are_listed`
 
 ### Requirement: An open task thread shows the lead's pill row
 
-The open thread's view SHALL have `pills`: the `task_threads` of its task's lead, in the sent order, with label, the existing status mark rule applied to each pill's `status` and `needs_you`, and the open thread's pill selected. The lead's summary SHALL be the open thread's own when it has `task_threads`, or the summary named by its `task_lead`. `pills` SHALL be empty when there is no such summary. A pill SHALL open its thread with `OpenThread`.
+The open thread's view SHALL have `pills`: the `task_threads` of its task's lead, in the sent order, with label, the mark rule applied to each pill, and the open thread's pill selected. The lead's summary SHALL be the open thread's own when it has `task_threads`, or the summary named by its `task_lead`. `pills` SHALL be empty when there is no such summary. A pill SHALL open its thread with `OpenThread`.
 
 #### Scenario: The lead and a worker show the same pills with their own pill selected
 
@@ -25,6 +27,18 @@ The open thread's view SHALL have `pills`: the `task_threads` of its task's lead
 - **AND** opening D sends `subscribe` for D, and the view shows D with the same five pills and only "Designer" selected
 - **AND** with P open the pills are empty
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads lead_and_worker_show_the_same_pills`
+
+### Requirement: An open workflow thread shows its subtask leads as pills
+
+When the open summary has `workflow_threads`, the view's `pills` SHALL be that list, in the sent order, with the mark rule applied to each pill and the open thread's pill selected. A subtask lead SHALL open with its own `task_threads` as pills. The workflow thread and a subtask lead SHALL keep the normal composer.
+
+#### Scenario: The workflow's pills open a subtask lead with its own pills
+
+- **WHEN** the desktop sends a snapshot with a workflow thread F (idle, `workflow_threads`: F "Workflow" idle; S1 "TASK-9.1" idle with `rolled_up_running`; S2 "TASK-9.2" idle needing the user), subtask leads S1 and S2 (each with `workflow_thread` F; S1 with `task_threads` S1 "Lead", I1 "Implementer"), and I1 with `task_lead` S1
+- **AND** the user opens F, then opens S1 with `OpenThread`
+- **THEN** with F open, the pills are "Workflow", "TASK-9.1", "TASK-9.2" in that order, only "Workflow" is selected, the marks are none, `RunningRolledUp` and `Waiting`, there is no `read_only`, and the composer allows send
+- **AND** opening S1 sends `subscribe` for S1, and the view shows S1 with the pills "Lead", "Implementer", only "Lead" selected, no `read_only`, and a composer that allows send
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads workflow_pills_open_a_subtask_lead_with_its_own_pills`
 
 ### Requirement: A worker or helper is read-only and Chat with Lead returns to the lead
 

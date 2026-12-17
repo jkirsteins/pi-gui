@@ -29,3 +29,18 @@ A task's workers and helpers SHALL carry `task_lead`. A task's lead SHALL carry 
 - **AND** L's own `needs_you` is true, from D's card
 - **AND** D, I, H1, H2, P and C have no `task_threads`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "task members name their lead and the lead lists its pills"`
+
+### Requirement: The projection marks workflow subtask leads, lists a workflow's pills and flags rolled-up running
+
+A started subtask lead that the sidebar nests under its workflow thread SHALL carry `workflow_thread`. The workflow thread SHALL carry `workflow_threads`: its own pill "Workflow", then one pill per nested subtask lead in node order, labelled with the node's task id, with the marks of its nested sidebar row. Every summary SHALL carry `rolled_up_running` when `runningSource` of its row is "rolled-up".
+
+#### Scenario: A workflow lists its subtask leads as pills and rows flag rolled-up running
+
+- **WHEN** the projection is built from a state with a primary workspace holding a workflow thread F with a workflow record whose nodes are TASK-9.2 (ordinal 2, lead S2), TASK-9.1 (ordinal 1, lead S1), TASK-9.3 (no lead) and TASK-9.4 (lead S4, archived); a plain child thread C of F (no role); S1 and S2 in worktree workspaces that use OpenSpec; S1 idle with an implementer I1 (role implementer) that runs; S2 idle with a designer D2 that has an open select card; and a thread R that runs itself
+- **THEN** S1 and S2 have `workflow_thread` equal to F's id, and F, C, I1, D2 and R have none
+- **AND** F's `workflow_threads` ids and labels are, in order: F "Workflow", S1 "TASK-9.1", S2 "TASK-9.2", and S4 has no pill
+- **AND** the pill of S1 has status "idle" and `rolled_up_running` true, the pill of S2 has `needs_you` true, and the pill of F has `rolled_up_running` false and `needs_you` false
+- **AND** `rolled_up_running` is true for S1, and false for R, I1, S2, D2 and C
+- **AND** F has `needs_you` true and `rolled_up_running` false, because a waiting mark wins over a running one, as in the sidebar
+- **AND** S1 still has `task_threads` with I1, and I1 has `task_lead` S1
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a workflow lists its subtask leads as pills and rows flag rolled-up running"`
