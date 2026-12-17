@@ -274,13 +274,31 @@ extension DemoTests {
         }
     }
 
+    private func openWorkflowAndCheckPills(_ app: XCUIApplication) -> XCUIElement {
+        XCTAssertTrue(app.element("thread-demo-8-title").waitForExistence(timeout: 10))
+        XCTAssertEqual(app.element("thread-demo-8-mark").label, "Running in subthreads")
+        for id in ["demo-5", "demo-6", "demo-7"] {
+            XCTAssertFalse(app.element("thread-\(id)").exists, "no row for \(id)")
+        }
+        openThread(app, id: "demo-8")
+
+        let flow = app.element("pill-demo-8")
+        let subtask = app.element("pill-demo-5")
+        XCTAssertTrue(flow.waitForExistence(timeout: 10))
+        XCTAssertTrue(subtask.waitForExistence(timeout: 10))
+        XCTAssertEqual(flow.label, "Workflow")
+        XCTAssertEqual(subtask.label, "TASK-30.1")
+        XCTAssertLessThan(flow.frame.minX, subtask.frame.minX)
+        XCTAssertLessThanOrEqual(flow.frame.maxY, app.textFields["composer-field"].frame.minY)
+        XCTAssertTrue(flow.isSelected)
+        XCTAssertFalse(subtask.isSelected)
+        XCTAssertEqual(subtask.value as? String, "running-rolled-up")
+        return subtask
+    }
+
     func testTaskPillsAndReadOnlyWorker() {
         let app = launchDemo()
-        XCTAssertTrue(app.element("thread-demo-5-title").waitForExistence(timeout: 10))
-        XCTAssertFalse(app.element("thread-demo-6").exists, "no row for the designer")
-        XCTAssertFalse(app.element("thread-demo-7").exists, "no row for the implementer")
-        openThread(app, id: "demo-5")
-
+        openWorkflowAndCheckPills(app).tap()
         let lead = app.element("pill-demo-5")
         let designer = app.element("pill-demo-6")
         let implementer = app.element("pill-demo-7")
@@ -293,10 +311,12 @@ extension DemoTests {
         XCTAssertLessThan(lead.frame.minX, designer.frame.minX)
         XCTAssertLessThan(designer.frame.minX, implementer.frame.minX)
         let field = app.textFields["composer-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
         XCTAssertLessThanOrEqual(lead.frame.maxY, field.frame.minY, "the pills sit above the composer field")
         XCTAssertTrue(lead.isSelected)
         XCTAssertFalse(designer.isSelected)
         XCTAssertFalse(implementer.isSelected)
+        XCTAssertEqual(implementer.value as? String, "running")
 
         implementer.tap()
         let notice = app.element("read-only-notice")

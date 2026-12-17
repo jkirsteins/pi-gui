@@ -117,13 +117,13 @@ fn task_summary(id: &str, title: &str) -> ThreadSummary {
     )
 }
 
-fn task_thread(id: &str, label: &str) -> TaskThread {
+fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: bool) -> TaskThread {
     TaskThread {
         id: id.into(),
         label: label.into(),
-        status: ThreadStatus::Idle,
+        status,
         needs_you: false,
-        rolled_up_running: false,
+        rolled_up_running,
     }
 }
 
@@ -303,10 +303,27 @@ impl DemoHost {
                 ),
                 thread(
                     ThreadSummary {
+                        stage: None,
+                        backlog_task: None,
+                        rolled_up_running: true,
+                        workflow_threads: vec![
+                            task_thread("demo-8", "Workflow", ThreadStatus::Idle, false),
+                            task_thread("demo-5", "TASK-30.1", ThreadStatus::Idle, true),
+                        ],
+                        ..task_summary("demo-8", "Run epic TASK-30")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        backlog_task: Some("TASK-30.1".into()),
+                        rolled_up_running: true,
+                        workflow_thread: Some("demo-8".into()),
                         task_threads: vec![
-                            task_thread("demo-5", "Lead"),
-                            task_thread("demo-6", "Designer"),
-                            task_thread("demo-7", "Implementer"),
+                            task_thread("demo-5", "Lead", ThreadStatus::Idle, false),
+                            task_thread("demo-6", "Designer", ThreadStatus::Idle, false),
+                            task_thread("demo-7", "Implementer", ThreadStatus::Running, false),
                         ],
                         ..task_summary("demo-5", "Add a pricing page")
                     },
@@ -323,6 +340,7 @@ impl DemoHost {
                 ),
                 thread(
                     ThreadSummary {
+                        status: ThreadStatus::Running,
                         task_lead: Some("demo-5".into()),
                         ..task_summary("demo-7", "Implementer: Add a pricing page")
                     },

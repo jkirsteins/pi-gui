@@ -28,6 +28,7 @@ struct TaskPillRow: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(verbatim: pill.label))
+                    .accessibilityValue(Self.value(pill.indicator))
                     .accessibilityAddTraits(pill.selected ? .isSelected : [])
                     .accessibilityIdentifier("pill-\(pill.id)")
                 }
@@ -38,11 +39,24 @@ struct TaskPillRow: View {
         .background(Theme.Palette.main)
     }
 
+    private static func value(_ indicator: ThreadIndicatorView) -> String {
+        switch indicator {
+        case .running: "running"
+        case .runningRolledUp: "running-rolled-up"
+        case .waiting: "waiting"
+        case .ready: "ready"
+        case .failed: "failed"
+        case .none: "none"
+        }
+    }
+
     @ViewBuilder
     private func mark(_ indicator: ThreadIndicatorView) -> some View {
         switch indicator {
         case .running:
             RunningSpinner()
+        case .runningRolledUp:
+            RunningSpinner(color: Theme.Palette.mutedStrong)
         case .waiting:
             Circle().fill(Theme.Palette.warning).frame(width: 8, height: 8)
         case .failed:

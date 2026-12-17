@@ -97,6 +97,9 @@ struct ThreadRowView: View {
         case .running:
             RunningSpinner()
                 .markLabel("Running", id: thread.id)
+        case .runningRolledUp:
+            RunningSpinner(color: Theme.Palette.mutedStrong)
+                .markLabel("Running in subthreads", id: thread.id)
         case .ready:
             Image(systemName: Theme.Icon.ready)
                 .font(Theme.Font.badge)
@@ -132,13 +135,14 @@ private struct StageTone {
 }
 
 struct RunningSpinner: View {
+    var color: Color = Theme.Palette.success
     @State private var turning = false
 
     var body: some View {
         ZStack {
             Circle().stroke(Theme.Palette.lineStrong, lineWidth: 2)
             Circle().trim(from: 0, to: 0.25)
-                .stroke(Theme.Palette.success, lineWidth: 2)
+                .stroke(color, lineWidth: 2)
                 .rotationEffect(.degrees(turning ? 360 : 0))
         }
         .frame(width: 11, height: 11)
