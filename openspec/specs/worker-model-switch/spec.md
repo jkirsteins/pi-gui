@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change lead-switches-worker-models. Update Purpose after archive.
+The task lead can switch one of its workers to another model. The user confirms on a card, and the worker applies the switch at its next run with a visible note.
 
 ## Requirements
 
