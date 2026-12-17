@@ -67,6 +67,7 @@ export function createRuntimeOrchestrationBridge(
     muteNotifications: (ctx) =>
       notifyMain("orchestration.muteNotifications", [callerThreadOf(ctx)]),
     archiveTask: call("archiveTask"),
+    archiveChild: call("archiveChild"),
     standDownTask: call("standDownTask"),
     pullRequests: (ctx, signal) =>
       callMain("orchestration.pullRequests", [callerThreadOf(ctx)], { signal }) as never,
@@ -118,6 +119,7 @@ export function createOrchestrationHostHandlers(
     "orchestration.muteNotifications": ([caller]) =>
       bridge.muteNotifications(contextOf(caller as CallerThread)),
     "orchestration.archiveTask": run(bridge.archiveTask),
+    "orchestration.archiveChild": run(bridge.archiveChild),
     "orchestration.standDownTask": run(bridge.standDownTask),
     "orchestration.pullRequests": ([caller]) =>
       bridge.pullRequests(contextOf(caller as CallerThread), new AbortController().signal),

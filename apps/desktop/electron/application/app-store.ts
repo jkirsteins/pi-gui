@@ -970,6 +970,7 @@ export class DesktopAppStore {
       archiveIdleSession: async (ref) => {
         await this.workspaceOwner.archiveIdleSession(ref);
       },
+      archiveDescendants: (ref) => this.workspaceOwner.archiveDescendants(ref),
       stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
       appendThreadNote: (ref, text) => this.appendStopNote(ref, text),
       isHeldByPause: (ref) => this.threadPauses.isListed(ref),
@@ -2051,6 +2052,14 @@ export class DesktopAppStore {
 
   listThreadsToolResult(parentRef: SessionRef, workspace?: string) {
     return this.orchestrationOwner.listThreadsToolResult(parentRef, workspace);
+  }
+
+  async archiveChildOnRequest(
+    parentRef: SessionRef,
+    input: { readonly childThreadId: string; readonly when: "now" | "reported" },
+  ) {
+    await this.initialize();
+    return this.orchestrationOwner.archiveChildOnRequest(parentRef, input);
   }
 
   async archiveChildThreadsToolResult(parentRef: SessionRef, threadIds: readonly string[]) {

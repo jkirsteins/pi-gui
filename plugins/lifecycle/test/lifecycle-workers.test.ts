@@ -400,3 +400,23 @@ test("a worker that gets a second brief keeps its role, model and title", async 
   assert.deepEqual(worker.calls, { setModel: 1, setThinkingLevel: 1, setSessionName: 1 });
   assert.match(await worker.systemPrompt(), /Your role: implementer/i);
 });
+
+test("an implementer brief in review replaces the recorded implementer, and only once per turn", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { createDecision } = await import("../src/workers.ts");
+  const table = JSON.parse(
+    readFileSync(new URL("../roles.json", import.meta.url), "utf8"),
+  ) as Parameters<typeof createDecision>[3];
+  const old = { sessionId: "s1", threadId: "t1", createdAt: "now" };
+  assert.deepEqual(createDecision({ implementer: old }, [], IMPLEMENTER, table, "review"), {
+    kind: "replace",
+    role: "implementer",
+    old,
+  });
+  assert.equal(
+    createDecision({ implementer: old }, ["implementer"], IMPLEMENTER, table, "review").kind,
+    "block",
+  );
+  assert.equal(createDecision({ implementer: old }, [], IMPLEMENTER, table, "build").kind, "block");
+  assert.equal(createDecision({ implementer: old }, [], REVIEWER, table, "review").kind, "allow");
+});

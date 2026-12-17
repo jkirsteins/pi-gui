@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { nextAssignment } from "./assign.ts";
 import { ROLES, type Role, type RoleTable } from "./roles.ts";
+import type { Stage } from "./stages.ts";
 import { keepOutOfGit, taskDir } from "./state.ts";
 
 export type WorkerRole = Exclude<Role, "lead">;
@@ -50,7 +51,10 @@ export function writeWorkers(root: string, workers: Workers): void {
 }
 
 export type CreateDecision =
-  { kind: "block"; reason: string } | { kind: "allow"; role: WorkerRole } | { kind: "helper" };
+  | { kind: "block"; reason: string }
+  | { kind: "allow"; role: WorkerRole }
+  | { kind: "replace"; role: "implementer"; old: Worker }
+  | { kind: "helper" };
 
 /** Decides a create_child_thread call from its prompt, the recorded workers and roles reserved by calls still running. */
 export function createDecision(
@@ -58,6 +62,7 @@ export function createDecision(
   reserved: readonly WorkerRole[],
   prompt: string,
   table: RoleTable,
+  stage: Stage,
 ): CreateDecision {
   const { assignment, brief } = nextAssignment({ kind: "none" }, prompt, table);
   if (assignment.kind === "blocked") return { kind: "block", reason: assignment.error };
@@ -68,6 +73,16 @@ export function createDecision(
       reason:
         "This task already has its lead: the thread the user started. Do not start another one. Use the roles implementer, reviewer or babysitter.",
     };
+  }
+  if (brief.role === "implementer" && stage === "review" && workers.implementer) {
+    if (reserved.includes("implementer")) {
+      return {
+        kind: "block",
+        reason:
+          "An implementer thread is being created by another call in this turn. Start only one thread per role.",
+      };
+    }
+    return { kind: "replace", role: "implementer", old: workers.implementer };
   }
   const existing = workers[brief.role];
   if (existing) {

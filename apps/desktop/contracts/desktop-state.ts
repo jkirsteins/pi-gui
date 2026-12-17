@@ -283,6 +283,8 @@ export interface OrchestrationChildThread {
    * true once the child is seen running, so a stale idle event is not read as the run's end.
    */
   readonly noticeDue?: { readonly requestedAt: string; readonly runSeen: boolean };
+  /** Archive this child once it is idle and its report is in the parent's transcript. */
+  readonly archiveWhenReported?: true;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

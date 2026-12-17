@@ -457,6 +457,7 @@ function validateOrchestrationChild(child: unknown, path: string): void {
       "evidence",
       "supervisionLoop",
       "noticeDue",
+      "archiveWhenReported",
       "createdAt",
       "updatedAt",
     ],
@@ -550,6 +551,8 @@ function validateOrchestrationChild(child: unknown, path: string): void {
     !toPersistedSupervisionLoop(record.supervisionLoop, toOrchestrationStatus(record.status))
   )
     fail(`${path}.supervisionLoop`);
+  if (record.archiveWhenReported !== undefined && record.archiveWhenReported !== true)
+    fail(`${path}.archiveWhenReported`);
   if (record.noticeDue !== undefined) {
     const due = objectRecord(record.noticeDue) ?? fail(`${path}.noticeDue`);
     knownKeys(due, ["requestedAt", "runSeen"], `${path}.noticeDue`);
@@ -689,6 +692,7 @@ function toPersistedOrchestrationChildren(value: unknown): OrchestrationChildThr
         evidence: toPersistedEvidence(candidate.evidence, id),
         ...(supervisionLoop ? { supervisionLoop } : {}),
         ...(noticeDue ? { noticeDue } : {}),
+        ...(candidate.archiveWhenReported === true ? { archiveWhenReported: true as const } : {}),
         createdAt,
         updatedAt,
       },

@@ -36,6 +36,8 @@ import { latestSessionActivityAt, previewFromTranscript } from "../application/a
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import { buildChildCompletionNotice, type ChildRunStatus } from "./child-completion-notice";
 import {
+  type ArchiveChildResult,
+  type ArchiveChildWhen,
   archiveChildThreadsAction,
   createChildThreadAction,
   createChildThreadPromptFromToolOutput,
@@ -117,6 +119,8 @@ interface OrchestrationOwnerHost {
   lastRunOutcome(sessionRef: SessionRef): SessionRunOutcome | undefined;
   /** Archives only if the driver confirms nothing is in flight; throws otherwise. */
   archiveIdleSession(sessionRef: SessionRef): Promise<void>;
+  /** Archives the thread's unarchived descendants, deepest first. */
+  archiveDescendants(sessionRef: SessionRef): Promise<void>;
   /**
    * The Stop button's steps for a thread that is running or has queued messages; returns
    * whether there was anything to stop. `dropNotice` forgets the notice owed to its parent.
@@ -192,6 +196,11 @@ interface OrchestrationOwnerHost {
 }
 
 export interface OrchestrationOwner {
+  /** Archives a direct child of `parentRef` now, or marks it to be archived once it has reported. */
+  archiveChildOnRequest(
+    parentRef: SessionRef,
+    input: { readonly childThreadId: string; readonly when: ArchiveChildWhen },
+  ): Promise<ArchiveChildResult>;
   archiveChildThreadsToolResult(
     parentRef: SessionRef,
     threadIds: readonly string[],
@@ -252,6 +261,7 @@ export interface OrchestrationOwner {
 
 export function createOrchestrationOwner(store: OrchestrationOwnerHost): OrchestrationOwner {
   return {
+    archiveChildOnRequest: (parentRef, input) => archiveChildOnRequest(store, parentRef, input),
     archiveChildThreadsToolResult: (parentRef, threadIds) =>
       archiveChildThreadsToolResult(store, parentRef, threadIds),
     reconcileDueSupervisionLoops: () => reconcileDueSupervisionLoops(store),
@@ -810,6 +820,89 @@ async function archiveChildThreadsToolResult(
   };
 }
 
+/** Child thread id -> notice deliveries begun and not yet in the parent's transcript or failed. */
+const noticesOnTheirWay = new Map<string, number>();
+/** Children whose archive is running, so one child is not archived twice at once. */
+const archivesRunning = new Set<string>();
+
+function archiveBlocker(
+  store: OrchestrationOwnerHost,
+  child: OrchestrationChildThread,
+): string | undefined {
+  const busy = busyChildReason(store, child);
+  // A run that ended without any reply (stopped, failed) still counts as a run that happened.
+  const endedWithoutReply =
+    busy === NOT_STARTED_REASON && store.lastRunOutcome(childSessionRef(child)) !== undefined;
+  if (busy && !endedWithoutReply) return busy;
+  if (child.noticeDue) return "The child still owes its parent a notice";
+  if ((noticesOnTheirWay.get(child.id) ?? 0) > 0)
+    return "The child's report is still on its way to its parent";
+  return undefined;
+}
+
+async function archiveChildNow(
+  store: OrchestrationOwnerHost,
+  child: OrchestrationChildThread,
+): Promise<void> {
+  const ref = childSessionRef(child);
+  await store.ensureSessionReady(ref);
+  await store.archiveDescendants(ref);
+  await store.archiveIdleSession(ref);
+  updateChildSupervisionLoop(store, child.id, "stop", "Child thread archived.");
+  store.schedulePersistUiState();
+  store.emit();
+}
+
+async function archiveChildOnRequest(
+  store: OrchestrationOwnerHost,
+  parentRef: SessionRef,
+  input: { readonly childThreadId: string; readonly when: ArchiveChildWhen },
+): Promise<ArchiveChildResult> {
+  await store.initialize();
+  let child: OrchestrationChildThread;
+  try {
+    child = ownDirectChild(store, parentRef, input.childThreadId);
+  } catch (error) {
+    return { archived: false, reason: errorMessage(error) };
+  }
+  if (store.sessionFromState(childSessionRef(child))?.archivedAt) return { archived: true };
+  if (input.when === "now") {
+    const reason = archiveBlocker(store, child);
+    if (reason) return { archived: false, reason };
+    if (archivesRunning.has(child.id))
+      return { archived: false, reason: "The child is being archived already" };
+    archivesRunning.add(child.id);
+    try {
+      await archiveChildNow(store, child);
+      return { archived: true };
+    } catch (error) {
+      return { archived: false, reason: errorMessage(error) };
+    } finally {
+      archivesRunning.delete(child.id);
+    }
+  }
+  store.replaceOrchestrationChildren(
+    store
+      .orchestrationChildren()
+      .map((entry) => (entry.id === child.id ? { ...entry, archiveWhenReported: true } : entry)),
+  );
+  await store.persistUiState();
+  tryArchiveReported(store, child.id);
+  return { archived: false, reason: "Archived once it has reported." };
+}
+
+/** Archives a child marked `archiveWhenReported` once it is idle and its report is delivered. */
+function tryArchiveReported(store: OrchestrationOwnerHost, childThreadId: string): void {
+  const child = store.orchestrationChildren().find((entry) => entry.id === childThreadId);
+  if (!child?.archiveWhenReported || archivesRunning.has(child.id)) return;
+  if (store.sessionFromState(childSessionRef(child))?.archivedAt) return;
+  if (archiveBlocker(store, child)) return;
+  archivesRunning.add(child.id);
+  archiveChildNow(store, child)
+    .catch(() => undefined)
+    .finally(() => archivesRunning.delete(child.id));
+}
+
 async function stopChildThreadToolResult(
   store: OrchestrationOwnerHost,
   parentRef: SessionRef,
@@ -908,6 +1001,8 @@ function assertArchivableChild(store: OrchestrationOwnerHost, ref: SessionRef): 
   if (openDescendant) throw new Error("This child has its own unarchived child threads.");
 }
 
+const NOT_STARTED_REASON = "Child thread has not started its work";
+
 /** Busy means running, with queued messages, or not yet started; any last run outcome is idle. */
 function busyChildReason(
   store: OrchestrationOwnerHost,
@@ -919,7 +1014,7 @@ function busyChildReason(
   const status = toOrchestrationStatus(session.status, ref, store, child.evidence);
   if (status === "running" || status === "waiting")
     return "Child thread is running or has queued messages";
-  if (status === "queued") return "Child thread has not started its work";
+  if (status === "queued") return NOT_STARTED_REASON;
   return undefined;
 }
 
@@ -1428,10 +1523,17 @@ function handleChildSessionEvent(store: OrchestrationOwnerHost, event: SessionDr
     return;
   }
   const key = sessionKey(event.sessionRef);
-  const child = store
+  const children = store
     .orchestrationChildren()
-    .find((entry) => entry.noticeDue && sessionKey(childSessionRef(entry)) === key);
-  if (child) checkChildNotice(store, child);
+    .filter(
+      (entry) =>
+        (entry.noticeDue || entry.archiveWhenReported) &&
+        sessionKey(childSessionRef(entry)) === key,
+    );
+  for (const child of children) {
+    if (child.noticeDue) checkChildNotice(store, child);
+    tryArchiveReported(store, child.id);
+  }
 }
 
 /**
@@ -1462,6 +1564,9 @@ function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChi
 }
 
 async function reportInterruptedChildRuns(store: OrchestrationOwnerHost): Promise<void> {
+  for (const child of store.orchestrationChildren()) {
+    if (child.archiveWhenReported) tryArchiveReported(store, child.id);
+  }
   // Delivery to an idle parent returns only after its run ends, so each child goes on its own.
   await Promise.all(
     store
@@ -1531,12 +1636,27 @@ async function deliverChildNotice(
   decideStatus: (child: OrchestrationChildThread) => Promise<ChildRunStatus>,
 ): Promise<void> {
   const find = () => store.orchestrationChildren().find((entry) => entry.id === childThreadId);
+  let onItsWay = false;
+  let stopWatching = () => {};
+  const arrived = () => {
+    if (!onItsWay) return;
+    onItsWay = false;
+    const count = (noticesOnTheirWay.get(childThreadId) ?? 1) - 1;
+    if (count > 0) noticesOnTheirWay.set(childThreadId, count);
+    else noticesOnTheirWay.delete(childThreadId);
+    tryArchiveReported(store, childThreadId);
+  };
   try {
     const found = find();
     if (!found?.noticeDue) return;
+    onItsWay = true;
+    noticesOnTheirWay.set(childThreadId, (noticesOnTheirWay.get(childThreadId) ?? 0) + 1);
     const status = await decideStatus(found);
     const child = find();
-    if (!child?.noticeDue) return;
+    if (!child?.noticeDue) {
+      arrived();
+      return;
+    }
     const requestedAt = Date.parse(child.noticeDue.requestedAt);
     setNoticeDue(store, child.id, undefined);
     await store.persistUiState();
@@ -1556,10 +1676,15 @@ async function deliverChildNotice(
         ...(reply && Date.parse(reply.createdAt) >= requestedAt ? { finalReply: reply.text } : {}),
       }),
     );
-    await store.deliverBackgroundInstruction(parentSessionRef(child), text, {
+    const noticeId = randomUUID();
+    const parentRef = parentSessionRef(child);
+    // A busy parent takes the notice into its queue and the delivery returns at once: the
+    // report is in the parent's transcript only when the watch sees it.
+    stopWatching = watchTranscriptFor(store, parentRef, noticeId, arrived);
+    await store.deliverBackgroundInstruction(parentRef, text, {
       rollbackOnError: true,
       threadMessage: {
-        id: randomUUID(),
+        id: noticeId,
         kind: "run-ended",
         status,
         senderWorkspaceId: childRef.workspaceId,
@@ -1569,8 +1694,51 @@ async function deliverChildNotice(
       },
     });
   } catch (error) {
+    stopWatching();
     console.warn(`[orchestration] dropped the notice for child ${childThreadId}:`, error);
+    arrived();
   }
+}
+
+const NOTICE_WATCH_LIMIT_MS = 10 * 60_000;
+
+/** Calls `found` once, when the session's transcript holds the thread message with `messageId`. */
+function watchTranscriptFor(
+  store: OrchestrationOwnerHost,
+  sessionRef: SessionRef,
+  messageId: string,
+  found: () => void,
+): () => void {
+  let stopped = false;
+  const check = () => {
+    if (stopped) return;
+    const present = store
+      .transcriptFor(sessionRef)
+      .some((item) => item.kind === "custom" && item.threadMessage?.id === messageId);
+    if (!present) return;
+    stop();
+    found();
+  };
+  const unsubscribe = store.subscribeToSessionEvents((event) => {
+    if (sessionKey(event.sessionRef) === sessionKey(sessionRef)) check();
+  });
+  const timer = setInterval(check, 250);
+  timer.unref();
+  // A notice that never shows (its delivery was rolled back) must not hold the archive for good.
+  const giveUp = setTimeout(() => {
+    if (stopped) return;
+    stop();
+    found();
+  }, NOTICE_WATCH_LIMIT_MS);
+  giveUp.unref();
+  function stop(): void {
+    stopped = true;
+    unsubscribe();
+    clearInterval(timer);
+    clearTimeout(giveUp);
+  }
+  check();
+  return stop;
 }
 
 function childSessionRef(child: OrchestrationChildThread): SessionRef {
