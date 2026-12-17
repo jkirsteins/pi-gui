@@ -4,7 +4,7 @@ title: iOS transcript and cards look like the desktop app
 status: To Do
 assignee: []
 created_date: '2026-12-16T23:32:45Z'
-updated_date: '2026-12-17T06:24:48Z'
+updated_date: '2026-12-17T12:48:28Z'
 labels:
   - ios
   - remote
@@ -35,11 +35,11 @@ Related tasks: TASK-360.19, TASK-360.26, TASK-360.31, TASK-360.32, TASK-360.11, 
 <!-- AC:BEGIN -->
 - [ ] #1 The transcript follows the desktop's look: message styling, markdown, folded tool calls and question records
 - [ ] #2 Cards follow the desktop's look, with content in the transcript and only the answer controls in the card above the composer
-- [ ] #3 UI tests against the demo host cover both criteria above, and simulator screenshots of the transcript and each card kind are shown next to the matching desktop screens for the user's approval
+- [ ] #3 The app builds and the iOS guardrails pass (`pnpm check:ios`); the user checks the result on the TestFlight build that every push to `jk` produces. No simulator UI tests, end-to-end runs or screenshot checks
 - [ ] #4 Images render in the phone transcript as they do on the desktop: markdown images in assistant text and image attachments in user messages, loaded with a placeholder while loading and a clear fallback when an image cannot be shown
 - [ ] #5 Mermaid diagrams render as diagrams in the phone transcript, as the desktop does, with a readable fallback to the source when a diagram cannot be rendered
 - [ ] #6 The card above the composer looks the same as the desktop's card row inside the composer box (rounded inset bar with its title, open chevron and dismiss x), and its answer controls match the desktop
-- [ ] #7 Every tappable control in the transcript and cards (tool-call folds, card options, chevrons, dismiss) has a phone-sized touch target of at least 44 by 44 points, checked by a UI test
+- [ ] #7 Every tappable control in the transcript and cards (tool-call folds, card options, chevrons, dismiss) uses the shared 44-by-44-point minimum touch size from the theme
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -53,4 +53,6 @@ Open design points for the designer to settle with the user:
 - **Size:** this may push the task past one reviewable pull request. If so, split images and Mermaid into their own subtask, and tell the workflow thread before building.
 
 Added by the user on 2026-12-17: 'I want the text entry/card form to be the same looking as in the electron app, AND I want the touch targets to be appropriately sized for phone'. The user's reference (desktop composer, dark): one rounded framed box with a light border. Inside it, at the top, the card row as a rounded inset bar (e.g. 'Stage: Build' with a chevron to open and an x to dismiss). Below it the multi-line text field with the placeholder 'Ask pi to inspect the repo, run a fix, or continue the current thread...'. At the bottom, a row of rounded chips (model 'claude-bridge:claude-opus-5-5', effort 'medium'), a small spinner while running, and on the right a '+' button and a square rounded Send button with an up arrow. The composer box itself is TASK-360.32; this task owns the card row and its answer controls inside it.
+
+Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
 <!-- SECTION:NOTES:END -->
