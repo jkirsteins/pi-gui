@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:16Z'
-updated_date: '2026-12-15T14:47:32Z'
+updated_date: '2026-12-17T12:49:08Z'
 labels:
   - ios
   - remote
@@ -75,4 +75,6 @@ Decided by the user on 2026-12-14: a desktop pairs with exactly one phone. A roo
 Decided by the user on 2026-12-14: agents deploy the relay through the Cloudflare MCP tools, uploading the bundle built by wrangler with no login. They never ask the user for `wrangler login`. `pnpm relay:deploy` (wrangler) is the documented one-command deploy for self-hosters only, and its check is a dry run.
 
 Decided by the user on 2026-12-15 (TASK-360.6): phone handover is keyed to the pairing secret. The new phone's relay id is derived from the one-time pairing secret. While the QR code is open (at most 5 minutes), the desktop tells the relay to admit exactly that id, and the admitted phone replaces the connected one; nobody else can kick the current phone. On Revoke, the desktop tells the relay to drop the phone at once. TASK-360.6 changes the relay, the phone core and the protocol crate as needed, and redeploys the relay through the Cloudflare MCP tools.
+
+Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
 <!-- SECTION:NOTES:END -->
