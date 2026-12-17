@@ -1,9 +1,10 @@
 ---
 id: TASK-435.3
 title: A running thread shows a short line saying what it is doing now
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T10:02:28Z'
+updated_date: '2026-12-17T10:18:15Z'
 labels:
   - lifecycle
   - progress
@@ -27,3 +28,9 @@ Third slice of TASK-435. Facts say whether a task progresses but not what it is 
 - [ ] #3 The line is visibly distinct from the facts-based progress
 - [ ] #4 A failed summary model call leaves the model-free line in place and does not affect the run
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: thread-activity-line
+<!-- SECTION:NOTES:END -->
