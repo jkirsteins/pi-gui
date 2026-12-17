@@ -144,7 +144,14 @@ test("a waived task runs no scenario check and the other gate parts still block"
 
   writeState(h.root, { ...readState(h.root)!, stage: "review" });
   writeFileSync(join(taskDir(h.root), "review-log.md"), "- [x] BLOCKING: done\n");
-  h.write(SPEC_PATH, spec(scenario("First", failing), scenario("Second", `${failing}; true`), scenario("Third", `${failing}; exit 2`)));
+  h.write(
+    SPEC_PATH,
+    spec(
+      scenario("First", failing),
+      scenario("Second", `${failing}; true`),
+      scenario("Third", `${failing}; exit 2`),
+    ),
+  );
   const amended = await h.call("amend_contract", { reason: "Added a scenario" });
   assert.match(amended, /The user approved the contract change/);
   assert.ok(amended.includes(WAIVED_LINE), amended);

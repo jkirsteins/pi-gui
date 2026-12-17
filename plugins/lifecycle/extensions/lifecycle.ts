@@ -176,6 +176,8 @@ function text(value: string) {
 /** Longest `summary` set_stage stores, counted after trimming. */
 const SUMMARY_LIMIT = 800;
 
+const WAIVED_LINE = "Scenario checks were waived by the user and were not run.";
+
 function gateText(title: string, gate: GateResult): string {
   return gate.ok
     ? `${title}: passed.`
@@ -1258,14 +1260,21 @@ function lifecycle(
     );
   }
 
+  /** The waiver line for a reply about a gate whose scenario checks were skipped, or "". */
+  function waiverNote(p: Place, stage: Stage, state: TaskState): string {
+    const checked = (stage === "pr" || stage === "monitor") && state.kind !== "plan";
+    return checked && readState(p.checkout.root)?.checksWaived ? `\n${WAIVED_LINE}` : "";
+  }
+
   /** The script part of the gate into `stage`. Returns undefined when that step has no gate. */
   async function scriptGate(
     p: Place,
     stage: Stage,
     state: TaskState,
-    run: GateRun = {},
+    given: GateRun = {},
   ): Promise<GateResult | undefined> {
     const root = p.checkout.root;
+    const run: GateRun = { ...given, waived: () => readState(root)?.checksWaived !== undefined };
     const needChange = (): GateResult => ({
       ok: false,
       failures: ['No OpenSpec change is set. Pass "change" to set_stage.'],
@@ -1484,8 +1493,9 @@ function lifecycle(
       if (signal?.aborted) return text("The run was stopped. The gate was not checked to the end.");
       refreshProgress(ctx);
       if (!gate) return text(`The step into ${stage} has no script gate.`);
+      const waived = waiverNote(place, stage, stateOf(place));
       return text(
-        `${gateText(`Gate into ${stage}`, gate)}\nThe independent checklist check and the user's approval run only in set_stage.`,
+        `${gateText(`Gate into ${stage}`, gate)}${waived}\nThe independent checklist check and the user's approval run only in set_stage.`,
       );
     },
   });
@@ -1785,7 +1795,10 @@ function lifecycle(
       );
       report.push(verdictText("Independent amendment check", verdict));
       if (!verdict.pass) return text(`${report.join("\n")}\nNothing changed.`);
-      const failures = await runChecks(root, amendment.checked, exec);
+      const failures = await runChecks(root, amendment.checked, exec, {
+        waived: () => readState(root)?.checksWaived !== undefined,
+      });
+      if (readState(root)?.checksWaived) report.push(WAIVED_LINE);
       if (failures.length)
         return text(`${report.join("\n")}\n${failures.join("\n")}\nNothing changed.`);
       const changes = designChanges(snapshot, change, reason, shownDir);
@@ -2091,6 +2104,10 @@ function lifecycle(
       if (gate) {
         mergedNumber = (gate as MergedResult).number;
         report.push(gateText(`Script gate into ${target}`, gate));
+        if (gate.ok) {
+          const waived = waiverNote(place, target, next).trim();
+          if (waived) report.push(waived);
+        }
         if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
       if (
@@ -2324,7 +2341,12 @@ function lifecycle(
       }
     }
     try {
-      const { gateTries: _tries, stageEnteredAt: _entered, ...rest } = next;
+      const { gateTries: _tries, stageEnteredAt: _entered, ...kept } = next;
+      // A waiver the user gave while the gate ran is not in `next`.
+      const rest =
+        kept.checksWaived || !latest.checksWaived
+          ? kept
+          : { ...kept, checksWaived: latest.checksWaived };
       writeState(
         root,
         target !== current.stage

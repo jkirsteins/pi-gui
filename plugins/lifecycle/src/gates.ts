@@ -174,7 +174,11 @@ export const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
 export interface GateRun {
   signal?: AbortSignal;
   onProgress?: (text: string) => void;
+  /** True once the user waived the scenario checks; no command starts and a running one is killed. */
+  waived?: () => boolean;
 }
+
+const WAIVER_POLL_MS = 500;
 
 /**
  * Runs each distinct check command once and returns one failure per failing scenario. A command
@@ -186,10 +190,12 @@ export async function runChecks(
   exec: Exec,
   run: GateRun = {},
 ): Promise<string[]> {
+  if (run.waived?.()) return [];
   const failures: string[] = [];
   const seen = new Map<string, ExecResult>();
   const commands = new Set(scenarios.filter((s) => s.verifiedBy).map((s) => s.verifiedBy));
   for (const s of scenarios) {
+    if (run.waived?.()) return [];
     if (run.signal?.aborted) return failures;
     if (!s.verifiedBy) {
       failures.push(`${s.file}:${s.line} scenario "${s.name}" has no check.`);
@@ -202,11 +208,22 @@ export async function runChecks(
       if (before && (await passedOnSameCode(root, s.verifiedBy, before.tree, exec))) {
         result = { code: 0, stdout: "", stderr: "" };
       } else {
-        result = await exec("bash", ["-lc", s.verifiedBy], {
-          cwd: root,
-          timeoutMs: CHECK_TIMEOUT_MS,
-          signal: run.signal,
-        });
+        const waiver = new AbortController();
+        const poll = run.waived
+          ? setInterval(() => {
+              if (run.waived?.()) waiver.abort();
+            }, WAIVER_POLL_MS)
+          : undefined;
+        try {
+          result = await exec("bash", ["-lc", s.verifiedBy], {
+            cwd: root,
+            timeoutMs: CHECK_TIMEOUT_MS,
+            signal: run.signal ? AbortSignal.any([run.signal, waiver.signal]) : waiver.signal,
+          });
+        } finally {
+          clearInterval(poll);
+        }
+        if (run.waived?.()) return [];
         if (result.killed === "abort" || run.signal?.aborted) {
           failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
           return failures;
