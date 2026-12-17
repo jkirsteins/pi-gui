@@ -30,6 +30,10 @@ export function setDockStage(sessionId: string, text: string | undefined): void 
   entry(sessionId).stage = text;
 }
 
+export function dockStage(sessionId: string): string | undefined {
+  return store.get(sessionId)?.stage;
+}
+
 export function setDockWarning(sessionId: string, text: string | undefined): void {
   entry(sessionId).warning = text;
 }

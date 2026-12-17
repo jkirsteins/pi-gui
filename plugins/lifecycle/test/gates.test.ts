@@ -554,10 +554,13 @@ test("check runs are recorded with their tree only when the worktree is clean", 
   const tree = gitIn(t.root, "rev-parse", "HEAD^{tree}");
   const failures = await runChecks(t.root, scenarios, t.exec);
   assert.equal(failures.length, 1);
-  assert.deepEqual(readLedger(t.root), [
-    { command: "true", exitCode: 0, tree },
-    { command: "exit 3", exitCode: 3, tree },
-  ]);
+  assert.deepEqual(
+    readLedger(t.root).map(({ at, ...run }) => (typeof at === "number" ? run : { ...run, at })),
+    [
+      { command: "true", exitCode: 0, tree },
+      { command: "exit 3", exitCode: 3, tree },
+    ],
+  );
   const recorded = readLedger(t.root);
   writeFileSync(join(t.root, "junk.txt"), "x\n");
   await runChecks(t.root, scenarios.slice(0, 1), t.exec);

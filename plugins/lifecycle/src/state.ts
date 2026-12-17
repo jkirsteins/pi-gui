@@ -40,6 +40,10 @@ export interface TaskState {
   understanding?: string;
   /** PR number the workflow's standing merge approval was sent for, while that pull request stays ready. */
   autoMergeSent?: number;
+  /** Epoch ms when the current stage started. */
+  stageEnteredAt?: number;
+  /** Epoch ms of each gate try in the current stage. */
+  gateTries?: number[];
 }
 export interface Checkout {
   /** Top folder of this checkout. */
@@ -137,6 +141,13 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.understanding === "string" ? { understanding: raw.understanding } : {}),
       ...(Number.isInteger(raw.autoMergeSent) && (raw.autoMergeSent as number) > 0
         ? { autoMergeSent: raw.autoMergeSent as number }
+        : {}),
+      ...(typeof raw.stageEnteredAt === "number" && Number.isFinite(raw.stageEnteredAt)
+        ? { stageEnteredAt: raw.stageEnteredAt }
+        : {}),
+      ...(Array.isArray(raw.gateTries) &&
+      raw.gateTries.every((t) => typeof t === "number" && Number.isFinite(t))
+        ? { gateTries: raw.gateTries as number[] }
         : {}),
     };
   } catch {
