@@ -85,6 +85,19 @@ test("the design checklist asks about redundant scenarios and scope beyond the p
   }
 });
 
+test("the design checklist asks that matrix, pixel and full UI suite checks are marked expensive", () => {
+  const prompt = buildGatePrompt("design", files);
+  const checklist = prompt.slice(
+    prompt.indexOf("Checklist:\n"),
+    prompt.indexOf("\nReply with one JSON object"),
+  );
+  const item =
+    "Every check that runs a device or appearance matrix, compares pixels or screenshots, or runs a full UI suite has a `- **Expensive:** <why>` line in its scenario.";
+  assert.ok(
+    checklist.split("\n").some((l) => /^\d+\. /.test(l) && l.replace(/^\d+\. /, "") === item),
+  );
+});
+
 test("an independent check that times out or is stopped fails", async () => {
   const seen: AbortSignal[] = [];
   const never = (_prompt: string, signal: AbortSignal) => {
