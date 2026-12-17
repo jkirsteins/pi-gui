@@ -662,6 +662,39 @@ function lifecycle(
     }
   });
 
+  // The answer to a merge card shown again after pi-gui stopped arrives as a message from pi-gui.
+  pi.on("message_end", async (event, ctx) => {
+    if (assignment.kind !== "role" || assignment.role !== "lead") return;
+    place ??= await locate(ctx);
+    if (!place?.active) return;
+    const message = event.message as unknown as {
+      role?: string;
+      customType?: string;
+      details?: {
+        appSender?: { kind?: string };
+        restoredAnswer?: { title?: unknown; option?: unknown };
+      };
+    };
+    if (message.role !== "custom" || message.customType !== THREAD_MESSAGE_TYPE) return;
+    const answer = message.details?.restoredAnswer;
+    if (message.details?.appSender?.kind !== "pi-gui" || !answer) return;
+    if (typeof answer.title !== "string" || typeof answer.option !== "string") return;
+    const found = /^PR #(\d+) is ready\. Merge it\?$/.exec(answer.title.split("\n")[0] ?? "");
+    if (!found) return;
+    const root = place.checkout.root;
+    const latest = readState(root);
+    if (!latest) return;
+    if (answer.option === "Merge and archive" || answer.option === "Merge, keep open") {
+      writeState(root, {
+        ...latest,
+        mergeApproval: { pr: Number(found[1]), archive: answer.option === "Merge and archive" },
+      });
+    } else if (answer.option === "Not yet" && latest.mergeApproval) {
+      const { mergeApproval: _approval, ...rest } = latest;
+      writeState(root, rest);
+    }
+  });
+
   // A new run in this thread (the user's message, a worker's report) closes an open merge card.
   pi.on("agent_start", async () => {
     runs += 1;

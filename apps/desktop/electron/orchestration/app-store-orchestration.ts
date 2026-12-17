@@ -133,6 +133,8 @@ interface OrchestrationOwnerHost {
   isHeldByPause(sessionRef: SessionRef): boolean;
   /** The thread's tree is pausing or paused: a message to it waits in its queue until Resume. */
   isThreadPaused(sessionRef: SessionRef): boolean;
+  /** A card shown again after pi-gui stopped is open: a message to the thread waits in its queue. */
+  hasRestoredCard(sessionRef: SessionRef): boolean;
   ensureSessionSubscription(sessionRef: SessionRef): Promise<void>;
   subscribeToSessionEvents(
     listener: (event: SessionDriverEvent, state: DesktopAppState) => void | Promise<void>,
@@ -199,8 +201,11 @@ export interface OrchestrationOwner {
   reconcileDueSupervisionLoops(): { readonly changed: boolean };
   /** Tells a child's parent when a run the parent started there has ended. */
   handleChildSessionEvent(event: SessionDriverEvent): void;
-  /** At startup, reports runs the parent started that the app quit before they ended. */
-  reportInterruptedChildRuns(): Promise<void>;
+  /**
+   * At startup, reports runs the parent started that the app quit before they ended. A child in
+   * `skip` continues or waits on a card, so its notice comes when its run ends.
+   */
+  reportInterruptedChildRuns(skip: ReadonlySet<string>): Promise<void>;
   cancelChildRunsForParent(parentRef: SessionRef): Promise<void>;
   /**
    * Forgets the completion notice owed for a child thread, for a stop whose parent needs no
@@ -256,7 +261,7 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
       archiveChildThreadsToolResult(store, parentRef, threadIds),
     reconcileDueSupervisionLoops: () => reconcileDueSupervisionLoops(store),
     handleChildSessionEvent: (event) => handleChildSessionEvent(store, event),
-    reportInterruptedChildRuns: () => reportInterruptedChildRuns(store),
+    reportInterruptedChildRuns: (skip) => reportInterruptedChildRuns(store, skip),
     cancelChildRunsForParent: (parentRef) => cancelChildRunsForParent(store, parentRef),
     dropChildNotice: (childRef) => dropChildNotice(store, childRef),
     childNoticesSettled,
@@ -1167,9 +1172,10 @@ async function sendMessageToThreadToolResult(
   try {
     if (
       store.sessionFromState(target.sessionRef)?.status === "running" ||
-      store.isThreadPaused(target.sessionRef)
+      store.isThreadPaused(target.sessionRef) ||
+      store.hasRestoredCard(target.sessionRef)
     ) {
-      // Queued at once; nothing waits on the running turn, or on Resume.
+      // Queued at once; nothing waits on the running turn, on Resume, or on the card.
       await deliver(() => undefined);
     } else {
       // An idle recipient's prompt resolves only when its turn ends, so return once it starts,
@@ -1461,7 +1467,10 @@ function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChi
   void sendChildNotice(store, child.id, () => Promise.resolve(status)).catch(() => undefined);
 }
 
-async function reportInterruptedChildRuns(store: OrchestrationOwnerHost): Promise<void> {
+async function reportInterruptedChildRuns(
+  store: OrchestrationOwnerHost,
+  skip: ReadonlySet<string>,
+): Promise<void> {
   // Delivery to an idle parent returns only after its run ends, so each child goes on its own.
   await Promise.all(
     store
@@ -1469,6 +1478,7 @@ async function reportInterruptedChildRuns(store: OrchestrationOwnerHost): Promis
       .filter(
         (child) =>
           child.noticeDue &&
+          !skip.has(sessionKey(childSessionRef(child))) &&
           store.sessionFromState(childSessionRef(child))?.status !== "running" &&
           !store.isHeldByPause(childSessionRef(child)),
       )

@@ -1792,7 +1792,7 @@ function mcpStaleAfterMs(): number {
   return Number.isFinite(configured) && configured >= 0 ? configured : 30_000;
 }
 
-function runningThreadsQuitMessage(count: number): string {
+function workingThreadsQuitMessage(count: number): string {
   return count === 1 ? "1 thread is running" : `${count} threads are running`;
 }
 
@@ -1804,7 +1804,7 @@ async function askToPauseThreads(quittingStore: DesktopAppStore): Promise<void> 
   const window = mainWindow && canPublishToWindow(mainWindow) ? mainWindow : undefined;
   const options = {
     type: "question" as const,
-    message: runningThreadsQuitMessage(quittingStore.runningThreadCount()),
+    message: workingThreadsQuitMessage(quittingStore.workingThreadCount()),
     detail:
       "Running threads will finish their current step and be paused. You can resume them after restart.",
     buttons: ["Pause and quit", "Quit now", "Cancel"],
@@ -1908,7 +1908,7 @@ app.on("before-quit", (event) => {
     event.preventDefault();
     return;
   }
-  if (store && quitThreads === "idle" && store.runningThreadCount() > 0) {
+  if (store && quitThreads === "idle" && store.workingThreadCount() > 0) {
     event.preventDefault();
     quitThreads = "asking";
     askToPauseThreads(store).catch((error: unknown) => {
@@ -1961,6 +1961,8 @@ app.on("before-quit", (event) => {
   if (quitFlush === "flushing") return;
   quitFlush = "flushing";
   const quittingStore = store;
+  // The runtimes close their sessions at quit and write idle; these threads were mid-step.
+  const working = quittingStore.workingThreadRefs();
   // Renderers send their debounced drafts first so the store flush below includes them.
   const flush = composerDraftFlusher
     .flush(windowOwner.allWindows())
@@ -1968,7 +1970,9 @@ app.on("before-quit", (event) => {
       Promise.all([
         quittingStore.flushPersistence(),
         extensionViewOwner?.dispose(),
-        quittingStore.shutdownRuntimes(RUNTIME_QUIT_BUDGET_MS),
+        quittingStore
+          .shutdownRuntimes(RUNTIME_QUIT_BUDGET_MS)
+          .then(() => quittingStore.markCatalogRunning(working)),
       ]),
     )
     .catch((error: unknown) => {

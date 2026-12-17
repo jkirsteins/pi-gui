@@ -133,6 +133,9 @@ import {
   nowIso,
   persistedToolOutput,
   questionOutcome,
+  restorableQuestionIds,
+  askedQuestionOf,
+  restoredAnswerOption,
   previewFromSessionInfo,
   shouldPersistSnapshotForAgentEvent,
   shouldTailFromDisk,
@@ -384,6 +387,8 @@ interface ManagedSessionRecord {
   /** Aborts the pending queuedStartGate request of this session. */
   queuedStartWait?: AbortController | undefined;
   closed: boolean;
+  /** Cards shown again after pi-gui stopped that are still open; queued messages wait behind them. */
+  restoredRequestIds: Set<string>;
   listeners: Set<SessionEventListener>;
   eventQueue: Promise<void>;
   unsubscribeAgent: (() => void) | undefined;
@@ -937,6 +942,124 @@ export class SessionSupervisor {
 
     record.pendingHostUiRequests.delete(response.requestId);
     pending.resolve(response);
+  }
+
+  /**
+   * Shows again the marked questions of the thread that no user message follows, from their
+   * records, with no run. The other marks are cleared. Returns the ids shown again.
+   */
+  async restoreQuestions(
+    sessionRef: SessionRef,
+    requestIds: readonly string[],
+  ): Promise<readonly string[]> {
+    const record = await this.ensureRecord(sessionRef);
+    const branch = this.requireSession(record).sessionManager.getBranch();
+    const picked = restorableQuestionIds(branch, requestIds);
+    for (const requestId of requestIds) {
+      if (picked.includes(requestId)) continue;
+      void this.catalogs.sessions
+        .setQuestionOpen(record.ref, requestId, false)
+        .catch((error: unknown) => console.warn("[pi-sdk-driver] question mark failed:", error));
+    }
+    for (const requestId of picked) {
+      if (record.pendingHostUiRequests.has(requestId)) continue;
+      const question = askedQuestionOf(branch, requestId);
+      if (!question) continue;
+      const request: HostUiRequest =
+        question.kind === "select"
+          ? {
+              kind: "select",
+              requestId,
+              title: question.title,
+              options: question.options,
+              ...(question.askUser ? { askUser: true } : {}),
+              restored: true,
+            }
+          : {
+              kind: "confirm",
+              requestId,
+              title: question.title,
+              message: question.message,
+              ...(question.tabs ? { tabs: question.tabs } : {}),
+              restored: true,
+            };
+      record.restoredRequestIds.add(requestId);
+      record.pendingHostUiRequests.set(requestId, {
+        resolve: (response) => this.closeRestored(record, requestId, question, response),
+        reject: () => undefined,
+      });
+      this.emitHostUiRequest(record, request);
+    }
+    return picked;
+  }
+
+  /** Answers a card the user already answered when it was shown again; writes both halves of its record. */
+  private takeRestoredAnswer(
+    record: ManagedSessionRecord,
+    requestId: string,
+    question: QuestionRecordQuestion,
+  ): HostUiResponse | undefined {
+    try {
+      const manager = this.requireSession(record).sessionManager;
+      const option = restoredAnswerOption(manager.getBranch(), question);
+      if (option === undefined) return undefined;
+      const askedAt = nowIso();
+      const entryTime = this.recordQuestion(
+        record,
+        manager,
+        requestId,
+        question,
+        askedAt,
+        undefined,
+        {
+          markOpen: false,
+        },
+      );
+      this.recordQuestion(
+        record,
+        manager,
+        requestId,
+        question,
+        entryTime ?? askedAt,
+        {
+          type: "picked",
+          option,
+        },
+        { markOpen: false },
+      );
+      return question.kind === "select"
+        ? { requestId, value: option }
+        : { requestId, confirmed: option === "Confirm" };
+    } catch (error) {
+      console.warn("[pi-sdk-driver] restored answer failed:", error);
+      return undefined;
+    }
+  }
+
+  private closeRestored(
+    record: ManagedSessionRecord,
+    requestId: string,
+    question: QuestionRecordQuestion,
+    response: HostUiResponse,
+  ): void {
+    if (record.closed) return;
+    record.pendingHostUiRequests.delete(requestId);
+    record.restoredRequestIds.delete(requestId);
+    const outcome = questionOutcome(response);
+    try {
+      this.recordQuestion(
+        record,
+        this.requireSession(record).sessionManager,
+        requestId,
+        question,
+        nowIso(),
+        outcome,
+        { markOpen: true, restored: outcome.type === "picked" },
+      );
+    } catch (error) {
+      console.warn("[pi-sdk-driver] question record failed:", error);
+    }
+    if (outcome.type === "closed") this.startQueuedMessageWhenIdle(record);
   }
 
   async createSession(
@@ -1907,6 +2030,7 @@ export class SessionSupervisor {
    */
   private startQueuedMessageWhenIdle(record: ManagedSessionRecord): void {
     if (record.queuedMessages.length === 0 || record.closed) return;
+    if (record.restoredRequestIds.size > 0) return;
     if (record.queuedStartScheduled) {
       record.queuedStartRecheck = true;
       return;
@@ -2669,6 +2793,7 @@ export class SessionSupervisor {
       listeners: new Set<SessionEventListener>(),
       eventQueue: Promise.resolve(),
       unsubscribeAgent: undefined,
+      restoredRequestIds: new Set(),
       pendingHostUiRequests: new Map(),
       extensionUiState: createEmptyExtensionUiState(),
       undeliveredNotices: [],
@@ -3043,6 +3168,8 @@ export class SessionSupervisor {
       const requestId = crypto.randomUUID();
       const request = createRequest(requestId);
       const question = questionOf(request);
+      const replayed = question ? this.takeRestoredAnswer(record, requestId, question) : undefined;
+      if (replayed !== undefined) return Promise.resolve(parseResponse(replayed));
       const recorder = question ? this.questionRecorder(record, requestId, question) : undefined;
       return new Promise((resolve, reject) => {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -3397,13 +3524,19 @@ export class SessionSupervisor {
     question: QuestionRecordQuestion,
     askedAt: string,
     outcome: QuestionRecordOutcome | undefined,
-    options: { readonly subtask?: QuestionRecordSubtask; readonly markOpen: boolean },
+    options: {
+      readonly subtask?: QuestionRecordSubtask;
+      readonly markOpen: boolean;
+      readonly restored?: boolean;
+    },
   ): string | undefined {
     if (record.closed) return undefined;
     const { subtask, markOpen } = options;
     const entryId = manager.appendCustomEntry(
       QUESTION_RECORD_CUSTOM_TYPE,
-      outcome ? { requestId, outcome } : { requestId, question, ...(subtask ? { subtask } : {}) },
+      outcome
+        ? { requestId, outcome, ...(options.restored ? { restored: true } : {}) }
+        : { requestId, question, ...(subtask ? { subtask } : {}) },
     );
     if (markOpen) {
       void this.catalogs.sessions

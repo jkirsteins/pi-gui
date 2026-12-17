@@ -156,11 +156,11 @@ export class ThreadPauseOwner {
     return isRoot ? { state } : { state, root: tree.root };
   }
 
-  /** The top-level threads whose tree runs and is not paused. */
-  private pausableRoots(): ThreadRef[] {
+  /** The top-level threads whose tree runs and is not paused; with `threads`, only theirs. */
+  private pausableRoots(threads?: readonly ThreadRef[]): ThreadRef[] {
     const topology = this.host.topology();
     const roots = new Map<string, ThreadRef>();
-    for (const running of this.host.runningThreads()) {
+    for (const running of threads ?? this.host.runningThreads()) {
       const root = pauseRootOf(topology, running);
       if (!this.trees.has(sessionKey(root))) roots.set(sessionKey(root), root);
     }
@@ -232,11 +232,25 @@ export class ThreadPauseOwner {
     }
   }
 
-  /** Pauses every top-level tree that runs and is not paused; returns the trees it paused. */
-  async pauseAll(): Promise<ThreadRef[]> {
-    const roots = this.pausableRoots();
+  /**
+   * Pauses every top-level tree that runs and is not paused; returns the trees it paused. With
+   * `threads`, only the trees of those threads are paused.
+   */
+  async pauseAll(threads?: readonly ThreadRef[]): Promise<ThreadRef[]> {
+    const roots = this.pausableRoots(threads);
     await Promise.all(roots.map((root) => this.pause(root)));
     return roots;
+  }
+
+  /**
+   * The thread waits on a card, so Resume must not continue it with a note. Its tree stays
+   * paused; the answer to the card reaches it on Resume like any queued message.
+   */
+  forget(ref: ThreadRef): void {
+    const tree = this.treeOf(ref);
+    if (!tree || !tree.threads.delete(sessionKey(ref))) return;
+    this.saveTrees().catch(() => undefined);
+    this.host.changed();
   }
 
   /** A run started: one granted just before a pause is asked to pause at once. */

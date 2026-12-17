@@ -166,7 +166,16 @@ async function setUp(
     lifecycle(fakePi as never);
     await fire("session_start");
   };
-  return { fire, selects, sent, restore, ghCalls, emit, reopen, wt };
+  const message = async (details: unknown, customType = "pi-gui.thread-message") => {
+    for (const handler of handlers.get("message_end") ?? []) {
+      await handler(
+        { message: { role: "custom", customType, content: "x", display: true, details } },
+        ctx,
+      );
+    }
+    await tick();
+  };
+  return { fire, selects, sent, restore, ghCalls, emit, reopen, message, wt };
 }
 
 test("a ready monitor lead is offered the merge card without waiting for the answer", async () => {
@@ -361,5 +370,47 @@ test("a workflow lead's ready, green pull request is merged with no card, and a 
     assert.equal(plain.sent.length, 0);
   } finally {
     plain.restore();
+  }
+});
+
+test("a merge answer on a merge card shown again records the approval", async () => {
+  const restored = (title: string, option: string) => ({
+    id: "m1",
+    kind: "message",
+    appSender: { kind: "pi-gui" },
+    restoredAnswer: { title, option },
+  });
+  const t = await setUp();
+  try {
+    await t.message(restored(`${TITLE}\n\nPR body`, "Merge and archive"));
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
+    assert.equal(t.sent.length, 0);
+
+    await t.message(restored(TITLE, "Not yet"));
+    assert.equal(readState(t.wt)?.mergeApproval, undefined);
+
+    await t.message(restored("Which database?", "Merge, keep open"));
+    await t.message({ id: "m2", kind: "message", appSender: { kind: "pi-gui" } });
+    await t.message({
+      id: "m3",
+      kind: "message",
+      senderWorkspaceId: "w",
+      senderSessionId: "s",
+      project: "p",
+      restoredAnswer: { title: TITLE, option: "Merge, keep open" },
+    });
+    await t.message(restored(TITLE, "Merge, keep open"), "something-else");
+    assert.equal(readState(t.wt)?.mergeApproval, undefined);
+    assert.equal(t.sent.length, 0);
+  } finally {
+    t.restore();
+  }
+
+  const worker = await setUp({ role: "implementer" });
+  try {
+    await worker.message(restored(TITLE, "Merge, keep open"));
+    assert.equal(readState(worker.wt)?.mergeApproval, undefined);
+  } finally {
+    worker.restore();
   }
 });

@@ -1,6 +1,6 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import { shareEqualRuntimeParts } from "./runtime-sharing";
-import { cutOffQuestions, cutOffQuestionsNotice } from "../conversation/cut-off-questions";
+import { STOPPED_NOTE, restoredAnswerText } from "../conversation/restart-resume";
 import {
   section,
   tagMethodGroupsWhenProbed,
@@ -182,6 +182,7 @@ import type {
   NewMcpServerInput,
 } from "../../contracts/ipc";
 import {
+  isQuestionDialog,
   pendingQuestion,
   quickAnswerProgressText,
   splitDialogsOnLeave,
@@ -797,6 +798,7 @@ export class DesktopAppStore {
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       sessionFromState: (sessionRef) => this.sessionFromState(sessionRef),
       isThreadPaused: (sessionRef) => this.threadPauses.isPaused(sessionRef),
+      hasRestoredCard: (sessionRef) => this.hasRestoredCard(sessionRef),
       passTurnGate: (sessionRef, starter, onHeld) => {
         const key = sessionKey(sessionRef);
         this.turnRefs.set(key, sessionRef);
@@ -974,6 +976,7 @@ export class DesktopAppStore {
       appendThreadNote: (ref, text) => this.appendStopNote(ref, text),
       isHeldByPause: (ref) => this.threadPauses.isListed(ref),
       isThreadPaused: (ref) => this.threadPauses.isPaused(ref),
+      hasRestoredCard: (ref) => this.hasRestoredCard(ref),
       orchestrationChildren: () => this.state.orchestrationChildren,
       replaceOrchestrationChildren: (children) => {
         this.state = { ...this.state, ...this.orchestrationChildrenState([...children]) };
@@ -2511,27 +2514,39 @@ export class DesktopAppStore {
     return this.emit();
   }
 
-  /** Threads with a run active, for the quit prompt. */
-  runningThreadCount(): number {
-    return this.state.workspaces.reduce(
-      (count, workspace) =>
-        count + workspace.sessions.filter((session) => session.status === "running").length,
-      0,
+  private hasRestoredCard(sessionRef: SessionRef): boolean {
+    return (
+      this.sessionState.extensionUiBySession.get(sessionKey(sessionRef))?.pendingDialogs ?? []
+    ).some((dialog) => "restored" in dialog && dialog.restored === true);
+  }
+
+  /** Threads that are working: a run active and no question card open. */
+  workingThreadRefs(): SessionRef[] {
+    return this.state.workspaces.flatMap((workspace) =>
+      workspace.sessions
+        .filter((session) => session.status === "running")
+        .map((session) => ({ workspaceId: workspace.id, sessionId: session.id }))
+        .filter(
+          (ref) =>
+            !(
+              this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? []
+            ).some((dialog) => isQuestionDialog(dialog)),
+        ),
     );
   }
 
-  /** Pause and quit: pauses every tree with running work and shows the wait notice. */
+  /** Working threads, for the quit prompt. */
+  workingThreadCount(): number {
+    return this.workingThreadRefs().length;
+  }
+
+  /** Pause and quit: pauses every tree with working threads and shows the wait notice. */
   async pauseForQuit(): Promise<void> {
-    // Taken before any await: these are the threads running when the user chose. A tree that
+    // Taken before any await: these are the threads working when the user chose. A tree that
     // starts later is neither paused nor waited for.
-    this.quitWait = new Set(
-      this.state.workspaces.flatMap((workspace) =>
-        workspace.sessions
-          .filter((session) => session.status === "running")
-          .map((session) => sessionKey({ workspaceId: workspace.id, sessionId: session.id })),
-      ),
-    );
-    const pausing = this.threadPauses.pauseAll();
+    const working = this.workingThreadRefs();
+    this.quitWait = new Set(working.map(sessionKey));
+    const pausing = this.threadPauses.pauseAll(working);
     this.emit();
     try {
       await pausing;
@@ -3695,17 +3710,18 @@ export class DesktopAppStore {
       };
       // No runtime runs at launch, so a thread the catalog lists as running was interrupted.
       const { sessions: savedSessions } = await this.catalogStore.sessions.listSessions();
+      const cutOff = savedSessions
+        .filter((entry) => entry.status === "running" && !entry.archivedAt)
+        .map((entry) => entry.sessionRef);
       await this.markCatalogIdle(
         savedSessions
           .filter((entry) => entry.status === "running")
           .map((entry) => entry.sessionRef),
       );
-      const cutOff = await this.catalogStore.sessions
-        .takeOpenQuestions()
-        .catch((error: unknown) => {
-          console.error("[app-store] taking the open question marks failed", error);
-          return [];
-        });
+      const marks = await this.catalogStore.sessions.listOpenQuestions().catch((error: unknown) => {
+        console.error("[app-store] reading the open question marks failed", error);
+        return [];
+      });
 
       await this.refreshState({
         selectedWorkspaceId: persisted.selectedWorkspaceId,
@@ -3748,11 +3764,8 @@ export class DesktopAppStore {
       this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
       this.workflowTimer.unref?.();
       this.tickWorkflowsInBackground();
-      void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
-        console.error("[app-store] reporting interrupted child runs failed", error);
-      });
-      void this.reaskCutOffQuestions(cutOff).catch((error: unknown) => {
-        console.error("[app-store] asking cut-off questions again failed", error);
+      void this.restoreAndContinue(marks, cutOff).catch((error: unknown) => {
+        console.error("[app-store] restoring threads after launch failed", error);
       });
       this.publishStartupDiagnostics(startupDiagnostics);
     } catch (error) {
@@ -4263,46 +4276,54 @@ export class DesktopAppStore {
   }
 
   /**
-   * Catalog status `running` is written only by a live runtime: main resets it to idle when no
-   * runtime can be running the thread (at launch, and after its process was lost).
+   * After launch: shows again the cards that were open when pi-gui stopped, with no run, and
+   * continues the threads whose step was cut off, unless they wait on a card or are paused.
    */
-  /** The marks were cleared before this runs, so a kill loses a message instead of sending it twice. */
-  private async reaskCutOffQuestions(
+  private async restoreAndContinue(
     marks: readonly { sessionRef: SessionRef; requestIds: readonly string[] }[],
+    cutOff: readonly SessionRef[],
   ): Promise<void> {
+    const waiting = new Set<string>();
     await Promise.all(
       marks.map(async ({ sessionRef, requestIds }) => {
         try {
           await this.ensureSessionReady(sessionRef);
-          const picked = cutOffQuestions(
-            this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
-            requestIds,
-          );
-          if (picked.length === 0) return;
-          await this.conversationOwner.deliverBackgroundInstruction(
-            sessionRef,
-            cutOffQuestionsNotice(picked),
-            {
-              alwaysQueue: true,
-              threadMessage: {
-                id: randomUUID(),
-                kind: "message",
-                appSender: { kind: "pi-gui" },
-              },
-              stillWanted: () =>
-                cutOffQuestions(
-                  this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
-                  requestIds,
-                ).length > 0,
-            },
-          );
+          const restored = await this.driver.restoreQuestions(sessionRef, requestIds);
+          if (restored.length === 0) return;
+          waiting.add(sessionKey(sessionRef));
+          this.threadPauses.forget(sessionRef);
         } catch (error) {
-          console.error("[app-store] asking cut-off questions again failed", error);
+          console.error("[app-store] showing a card again failed", error);
         }
       }),
     );
+    const continuing = cutOff.filter(
+      (ref) => !waiting.has(sessionKey(ref)) && !this.threadPauses.isPaused(ref),
+    );
+    for (const ref of continuing) {
+      void this.continueCutOffRun(ref).catch((error: unknown) => {
+        console.error("[app-store] continuing a cut-off thread failed", error);
+      });
+    }
+    await this.orchestrationOwner.reportInterruptedChildRuns(
+      new Set([...waiting, ...continuing.map(sessionKey)]),
+    );
   }
 
+  private async continueCutOffRun(sessionRef: SessionRef): Promise<void> {
+    await this.ensureSessionReady(sessionRef);
+    const key = sessionKey(sessionRef);
+    this.turnRefs.set(key, sessionRef);
+    await this.turnGate.request(key, "agent").ready;
+    try {
+      await this.driver.resumeAfterPause(sessionRef, STOPPED_NOTE);
+    } catch (error) {
+      this.turnGate.release(key);
+      throw error;
+    }
+  }
+
+  /** Catalog status `running` is written only by a live runtime: main resets it to idle when no runtime can be running the thread. */
   private async markCatalogIdle(refs: readonly SessionRef[]): Promise<void> {
     if (refs.length === 0) return;
     const keys = new Set(refs.map(sessionKey));
@@ -4310,6 +4331,17 @@ export class DesktopAppStore {
     for (const entry of sessions) {
       if (entry.status !== "running" || !keys.has(sessionKey(entry.sessionRef))) continue;
       await this.catalogStore.sessions.upsertSession({ ...entry, status: "idle" });
+    }
+  }
+
+  /** After a graceful quit closed the sessions: the threads that were working stay marked running. */
+  async markCatalogRunning(refs: readonly SessionRef[]): Promise<void> {
+    if (refs.length === 0) return;
+    const keys = new Set(refs.map(sessionKey));
+    const { sessions } = await this.catalogStore.sessions.listSessions();
+    for (const entry of sessions) {
+      if (entry.status === "running" || !keys.has(sessionKey(entry.sessionRef))) continue;
+      await this.catalogStore.sessions.upsertSession({ ...entry, status: "running" });
     }
   }
 
@@ -4760,9 +4792,51 @@ export class DesktopAppStore {
 
   /** Answers an open card for the workflow owner. A rejected runtime call reaches the caller and the card stays open. */
   private async answerDialog(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
+    await this.respondToCard(sessionRef, response, "after");
+  }
+
+  /**
+   * Every card answer goes through here. The answer to a card shown again after pi-gui stopped
+   * also reaches its thread as one message from pi-gui; closing it sends nothing.
+   */
+  private async respondToCard(
+    sessionRef: SessionRef,
+    response: HostUiResponse,
+    removal: "before" | "after",
+  ): Promise<void> {
+    const dialog = this.sessionState.extensionUiBySession
+      .get(sessionKey(sessionRef))
+      ?.pendingDialogs.find((entry) => entry.requestId === response.requestId);
+    const remove = () => {
+      this.removePendingExtensionDialog(sessionRef, response.requestId);
+      this.clearExtensionDialogTimeout(sessionRef, response.requestId);
+    };
+    if (removal === "before") remove();
     await this.driver.respondToHostUiRequest(sessionRef, response);
-    this.clearExtensionDialogTimeout(sessionRef, response.requestId);
-    this.removePendingExtensionDialog(sessionRef, response.requestId);
+    if (removal === "after") remove();
+    if (!dialog || !("restored" in dialog) || dialog.restored !== true) return;
+    const option =
+      "value" in response
+        ? response.value
+        : "confirmed" in response
+          ? response.confirmed
+            ? "Confirm"
+            : "Cancel"
+          : undefined;
+    if (option === undefined) return;
+    await this.conversationOwner.deliverBackgroundInstruction(
+      sessionRef,
+      restoredAnswerText(dialog.title, option),
+      {
+        startedBy: "user",
+        threadMessage: {
+          id: randomUUID(),
+          kind: "message",
+          appSender: { kind: "pi-gui" },
+          restoredAnswer: { title: dialog.title, option },
+        },
+      },
+    );
   }
 
   /**
@@ -4845,9 +4919,7 @@ export class DesktopAppStore {
   }
 
   async sendHostUiResponse(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
-    this.removePendingExtensionDialog(sessionRef, response.requestId);
-    this.clearExtensionDialogTimeout(sessionRef, response.requestId);
-    await this.driver.respondToHostUiRequest(sessionRef, response);
+    await this.respondToCard(sessionRef, response, "before");
   }
 
   private async refreshSessionCommands(sessionRef: SessionRef): Promise<void> {

@@ -213,17 +213,12 @@ export class JsonCatalogStore implements SessionFileCatalogStorage {
         else state.openQuestions[key] = { sessionRef: { ...sessionRef }, requestIds: next };
       });
     },
-    takeOpenQuestions: async (): Promise<{ sessionRef: SessionRef; requestIds: string[] }[]> => {
-      let taken: { sessionRef: SessionRef; requestIds: string[] }[] = [];
-      await this.mutateState((state) => {
-        taken = Object.values(state.openQuestions).map((entry) => ({
-          sessionRef: { ...entry.sessionRef },
-          requestIds: [...entry.requestIds],
-        }));
-        if (taken.length === 0) return false;
-        state.openQuestions = {};
-      });
-      return taken;
+    listOpenQuestions: async (): Promise<{ sessionRef: SessionRef; requestIds: string[] }[]> => {
+      const state = await this.getState();
+      return Object.values(state.openQuestions).map((entry) => ({
+        sessionRef: { ...entry.sessionRef },
+        requestIds: [...entry.requestIds],
+      }));
     },
     deleteSession: async (sessionRef: SessionRef): Promise<void> => {
       await this.mutateState((state) => {

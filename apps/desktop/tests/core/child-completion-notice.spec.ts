@@ -16,8 +16,10 @@ import {
   runOrchestrationRuntimeTool,
   seedAgentDir,
   waitForTimelineLayout,
+  writeProjectExtension,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 import { blockingCommand } from "../helpers/stop-work-rig";
 import { startHangingOpenAiServer } from "../helpers/hanging-openai-server";
 import {
@@ -76,7 +78,28 @@ interface Rig {
   close(): Promise<void>;
 }
 
-async function startRig(modelServer: { readonly baseUrl: string }): Promise<Rig> {
+const PICK_DB_EXTENSION = String.raw`
+export default function pickDb(pi) {
+  pi.registerTool({
+    name: "pick_db",
+    label: "Pick database",
+    description: "Ask which database to use",
+    parameters: { type: "object", properties: {} },
+    async execute(_id, _params, signal, _onUpdate, ctx) {
+      const choice = await ctx.ui.select("Which database?", ["Postgres", "SQLite"], { signal });
+      return {
+        content: [{ type: "text", text: choice ? "picked " + choice : "The user closed the question." }],
+        details: {},
+      };
+    },
+  });
+}
+`;
+
+async function startRig(
+  modelServer: { readonly baseUrl: string },
+  options: { readonly pickDbTool?: boolean } = {},
+): Promise<Rig> {
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeWorkspace("child-completion-notice");
@@ -106,6 +129,8 @@ async function startRig(modelServer: { readonly baseUrl: string }): Promise<Rig>
       },
     }),
   );
+  if (options.pickDbTool)
+    await writeProjectExtension(workspacePath, "pick-db.ts", PICK_DB_EXTENSION);
   const launch = () =>
     launchDesktop(userDataDir, {
       agentDir,
@@ -692,16 +717,78 @@ test("a notice is not sent again after a restart", async () => {
   }
 });
 
-test("a worker run cut off by quitting is reported after restart", async () => {
-  test.setTimeout(120_000);
-  const server = await startHangingOpenAiServer();
-  const rig = await startRig(server);
+test("worker runs cut off by quitting are reported once, when they end after restart", async () => {
+  test.setTimeout(180_000);
+  const NOTE = "Resumed after pi-gui stopped: the current step was cut off before it finished.";
+  const cMayReply = deferred();
+  let cRequests = 0;
+  const seen: { brief: string; request: ScriptedChatRequest }[] = [];
+  const server = await startModelServer({
+    child: (request) => {
+      const brief = firstUser(request);
+      seen.push({ brief, request });
+      if (brief.includes("quit C 7X")) {
+        cRequests += 1;
+        if (cRequests === 1) return { hang: true };
+        return cMayReply.promise.then(() => ({ text: "Back 7X" }));
+      }
+      if (endsWithToolResult(request)) return { text: "D done 4Q" };
+      return { tool: "pick_db", args: {} };
+    },
+  });
+  const rig = await startRig(server, { pickDbTool: true });
+  const forBrief = (part: string) => seen.filter((entry) => entry.brief.includes(part));
   try {
-    await createChild(rig, `${CHILD} quit 7X`);
-    await expect.poll(() => server.pendingRequestCount()).toBeGreaterThan(0);
+    await createChild(rig, `${CHILD} quit C 7X`, "create-child-c");
+    await createChild(rig, `${CHILD} quit D 4Q`, "create-child-d");
+    await expect.poll(() => forBrief("quit C 7X").length).toBe(1);
+    await expect.poll(() => forBrief("quit D 4Q").length).toBe(1);
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).childThreadLinks.length)
+      .toBe(2);
+    const childOf = async (part: string) =>
+      (await getDesktopState(rig.window)).childThreadLinks.find((link) =>
+        link.title.includes(part),
+      );
     await rig.relaunch();
-    await expectOneNoticeWith(rig, "Status: interrupted");
+
+    await expect.poll(() => forBrief("quit C 7X").length).toBe(2);
+    const cNew = forBrief("quit C 7X")[1]!.request;
+    const cText = cNew.messages.map((message) => message.content).join("\n");
+    expect(cText.split(NOTE).length - 1).toBe(1);
+    await rig.window.waitForTimeout(3_000);
+    expect(forBrief("quit D 4Q")).toHaveLength(1);
+    expect(await notices(rig)).toHaveLength(0);
+    const d = await childOf("quit D 4Q");
+    await select(rig, childRef(d!));
+    await expect(rig.window.getByRole("region", { name: "Which database?" })).toBeVisible();
+
+    cMayReply.resolve();
+    await expect
+      .poll(() => notices(rig).then((found) => found.length), { timeout: 30_000 })
+      .toBe(1);
+    const [cNotice] = await notices(rig);
+    expect(cNotice).toContain("Status: completed");
+    expect(cNotice).toContain("Back 7X");
+
+    await select(rig, childRef(d!));
+    await answerCard(
+      rig.window,
+      "Postgres",
+      undefined,
+      rig.window.getByRole("region", { name: "Which database?" }),
+    );
+    await expect
+      .poll(() => notices(rig).then((found) => found.length), { timeout: 45_000 })
+      .toBe(2);
+    const found = await notices(rig);
+    const dNotice = found.find((text) => text.includes("D done 4Q"));
+    expect(dNotice).toBeDefined();
+    expect(dNotice).toContain("Status: completed");
+    await rig.window.waitForTimeout(2_000);
+    expect(await notices(rig)).toHaveLength(2);
   } finally {
+    cMayReply.resolve();
     await rig.close();
     await server.close();
   }

@@ -196,6 +196,10 @@ export class RuntimeDriver {
     return this.forSession(ref, "respondToHostUiRequest", ref, response);
   }
 
+  restoreQuestions(ref: SessionRef, requestIds: readonly string[]): Promise<readonly string[]> {
+    return this.forSession(ref, "restoreQuestions", ref, requestIds);
+  }
+
   closeSession(ref: SessionRef): Promise<void> {
     return this.forSession(ref, "closeSession", ref);
   }
