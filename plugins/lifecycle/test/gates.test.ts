@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
@@ -609,4 +609,52 @@ test("monitor refuses when an unchanged scenario's check now fails", async () =>
   assert.equal(gate.ok, false);
   assert.match(gate.failures.join("\n"), /still holds/);
   assert.match(gate.failures.join("\n"), /grep -q ok src\/a\.ts/);
+});
+
+/** A clean one-commit repository and one scenario whose check touches a marker outside it and fails. */
+function waiverRace() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "gates-waive-")));
+  gitIn(root, "init", "-q", "-b", "main");
+  writeFileSync(join(root, "a.txt"), "x\n");
+  gitIn(root, "add", "-A");
+  gitIn(root, "commit", "-q", "-m", "i");
+  keepOutOfGit(root);
+  const marker = join(realpathSync(mkdtempSync(join(tmpdir(), "gates-waive-mark-"))), "ran");
+  const scenarios = [
+    {
+      requirement: "R",
+      name: "S",
+      verifiedBy: `touch ${JSON.stringify(marker)}; exit 1`,
+      file: "spec.md",
+      line: 1,
+    },
+  ];
+  return { root, marker, scenarios };
+}
+
+test("a waiver recorded while the code state is read starts no check", async () => {
+  const t = waiverRace();
+  let waived = false;
+  const exec: Exec = (cmd, args, options) => {
+    if (cmd === "git" && args[0] === "status") waived = true;
+    return nodeExec(cmd, args, options);
+  };
+  const failures = await runChecks(t.root, t.scenarios, exec, { waived: () => waived });
+  assert.deepEqual(failures, []);
+  assert.equal(existsSync(t.marker), false);
+  assert.deepEqual(readLedger(t.root), []);
+});
+
+test("a waiver recorded after a check ends publishes no result", async () => {
+  const t = waiverRace();
+  let waived = false;
+  let statuses = 0;
+  const exec: Exec = (cmd, args, options) => {
+    if (cmd === "git" && args[0] === "status" && ++statuses === 2) waived = true;
+    return nodeExec(cmd, args, options);
+  };
+  const failures = await runChecks(t.root, t.scenarios, exec, { waived: () => waived });
+  assert.deepEqual(failures, []);
+  assert.equal(existsSync(t.marker), true);
+  assert.deepEqual(readLedger(t.root), []);
 });

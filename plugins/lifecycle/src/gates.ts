@@ -208,6 +208,7 @@ export async function runChecks(
       if (before && (await passedOnSameCode(root, s.verifiedBy, before.tree, exec))) {
         result = { code: 0, stdout: "", stderr: "" };
       } else {
+        if (run.waived?.()) return [];
         const waiver = new AbortController();
         const poll = run.waived
           ? setInterval(() => {
@@ -229,6 +230,7 @@ export async function runChecks(
           return failures;
         }
         const after = before ? await codeState(root, exec) : undefined;
+        if (run.waived?.()) return [];
         if (before && after && after.tree === before.tree)
           recordRun(root, {
             command: s.verifiedBy,
