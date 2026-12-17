@@ -4,7 +4,7 @@ title: Lifecycle runs each long check as few times as possible
 status: To Do
 assignee: []
 created_date: '2026-12-16T17:20:26Z'
-updated_date: '2026-12-17T11:13:37Z'
+updated_date: '2026-12-17T11:15:55Z'
 labels:
   - lifecycle
   - gates
@@ -55,6 +55,7 @@ Related tasks: TASK-305.1 (added the check ledger), TASK-206 (prove a check in C
 - [ ] #2 No role or gate runs a check after a change that touched only files under openspec/
 - [ ] #3 After a code change, a gate runs again only the checks whose inputs changed, and runs a check whenever its inputs cannot be determined
 - [ ] #4 A before-and-after measurement over the same task flow (build, base merge, one review fix round, merge) reports the number of check runs and total check time
+- [ ] #5 A design's scenario checks state their cost, and expensive checks run only with the user's explicit yes on the design approval card
 <!-- AC:END -->
 
 ## Implementation Notes
