@@ -136,3 +136,13 @@ The crate SHALL have a `README.md` that documents the protocol (pairing payload,
 - **THEN** the first `Accepted` has the name "Ana's iPhone" and the second has no name
 - **AND** both first messages equal, byte for byte, the first message that `initiate` made with the same inputs before this change (at `jk` commit `0f0f7a89`), recorded in the test as hex
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing the_phone_name_reaches_the_desktop_in_the_handshake`
+
+### Requirement: A thread summary may carry the model and the thinking level
+
+`ThreadSummary` SHALL have the optional fields `model` (the label `<provider>:<model id>`) and `thinking_level`. Both SHALL default to none when they are missing from the JSON and SHALL be left out of the JSON when they are none. The protocol version SHALL NOT change.
+
+#### Scenario: The fields are optional and round trip
+
+- **WHEN** a summary JSON without `model` and `thinking_level` is parsed, and summaries with and without both fields are written to JSON and read back
+- **THEN** the parse succeeds with both fields none, a summary without them writes no `model` or `thinking_level` key, and a summary with "claude-bridge:claude-opus-5-5" and "medium" reads back equal
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol summary thread_summary_model_and_thinking_level_are_optional`
