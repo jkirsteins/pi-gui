@@ -122,6 +122,7 @@ fn card_and_question_records_follow_the_desktop_and_sections_load_page_by_page()
     assert_eq!(
         view.card,
         Some(CardView {
+            id: "K".into(),
             subtask: Some("TASK-9 Lead".into()),
             heading: "Which database?".into(),
             options: vec!["Postgres".into(), "SQLite".into()],
@@ -284,6 +285,27 @@ fn card_change(seq: u32, base: u32, cards: Vec<Card>) -> Message {
     let mut c = change(seq, base);
     c.cards = Some(cards);
     Message::StateChange(c)
+}
+
+#[test]
+fn card_view_id_follows_the_card_when_the_heading_repeats() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    open(&mut shell, &mut desktop, "w");
+    let same = |id| card(id, "Approve the design", &["Confirm"], CardClose::Cancel);
+    shell.deliver(
+        &mut desktop,
+        &snapshot_with(
+            1,
+            vec![entry(0, EntryKind::User, "go", false)],
+            vec![same("c1")],
+        ),
+    );
+    assert_eq!(thread_view(&shell).card.unwrap().id, "c1");
+    shell.deliver(&mut desktop, &card_change(2, 1, vec![same("c2")]));
+    let view = thread_view(&shell).card.unwrap();
+    assert_eq!(view.id, "c2");
+    assert_eq!(view.heading, "Approve the design");
 }
 
 fn result(id: &str, ok: bool, error: Option<&str>) -> Message {

@@ -10,24 +10,44 @@ import { workflowProblems } from "./ios.mjs";
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "ios.mjs");
 
 const fakeXcrun = `#!/bin/sh
+echo "$@" >> "$FAKE_DIR/calls"
+devices="$FAKE_DIR/devices.json"
+[ -f "$devices" ] || echo '{"devices":{"fake-runtime":[]}}' > "$devices"
 case "$1 $2" in
   "simctl list")
     if [ "$3" = "runtimes" ]; then
       echo '{"runtimes":[{"isAvailable":true,"platform":"iOS","version":"26.3","identifier":"fake-runtime","supportedDeviceTypes":[{"productFamily":"iPhone","identifier":"fake-phone"}]}]}'
-    elif [ -f "$FAKE_DIR/deleted" ]; then
-      echo '{"devices":{}}'
     else
-      echo '{"devices":{"fake-runtime":[{"udid":"FAKE-UDID"}]}}'
+      cat "$devices"
     fi ;;
-  "simctl create") echo FAKE-UDID ;;
+  "simctl create")
+    node -e '
+      const fs = require("fs");
+      const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      d.devices["fake-runtime"].push({ name: process.argv[2], udid: "FAKE-UDID", state: "Shutdown", isAvailable: true });
+      fs.writeFileSync(process.argv[1], JSON.stringify(d));
+    ' "$devices" "$3"
+    echo FAKE-UDID ;;
+  "simctl boot")
+    node -e '
+      const fs = require("fs");
+      const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      for (const x of d.devices["fake-runtime"]) if (x.udid === process.argv[2]) x.state = "Booted";
+      fs.writeFileSync(process.argv[1], JSON.stringify(d));
+    ' "$devices" "$3" ;;
   "simctl delete")
-    if [ "\${FAKE_DELETE_STATUS:-0}" = "0" ]; then touch "$FAKE_DIR/deleted"; fi
-    exit "\${FAKE_DELETE_STATUS:-0}" ;;
+    node -e '
+      const fs = require("fs");
+      const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      d.devices["fake-runtime"] = d.devices["fake-runtime"].filter((x) => x.udid !== process.argv[2]);
+      fs.writeFileSync(process.argv[1], JSON.stringify(d));
+    ' "$devices" "$3" ;;
   *) exit 0 ;;
 esac
 `;
 
 const fakeXcodebuild = `#!/bin/sh
+echo "xcodebuild $@" >> "$FAKE_DIR/calls"
 echo "Test Suite 'Selected tests' passed"
 echo "Executed 1 test, with 0 failures"
 case "$FAKE_XCODEBUILD" in
@@ -43,43 +63,103 @@ case "$FAKE_XCODEBUILD" in
 esac
 `;
 
-function runIos(mode, { deleteStatus = "0" } = {}) {
+const testName = "PiUITests/DemoTests/testThreadListMirrorsTheSidebar";
+
+function withFakes(body) {
   const dir = fs.mkdtempSync(path.join(tmpdir(), "ios-test-"));
   try {
-    for (const [name, body] of [
+    for (const [name, content] of [
       ["xcrun", fakeXcrun],
       ["xcodebuild", fakeXcodebuild],
     ]) {
-      fs.writeFileSync(path.join(dir, name), body, { mode: 0o755 });
+      fs.writeFileSync(path.join(dir, name), content, { mode: 0o755 });
     }
-    return spawnSync(
-      "node",
-      [script, "test", "--no-build", "--only", "PiUITests/DemoTests/testThreadListMirrorsTheSidebar"],
-      {
-        encoding: "utf8",
-        timeout: 60_000,
-        env: {
-          ...process.env,
-          PATH: `${dir}${path.delimiter}${process.env.PATH ?? ""}`,
-          FAKE_DIR: dir,
-          FAKE_XCODEBUILD: mode,
-          FAKE_DELETE_STATUS: deleteStatus,
-          PI_IOS_FINISH_MS: "500",
-        },
-      },
-    );
+    return body(dir);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
-test("a passing run with a deleted simulator exits 0", () => {
-  assert.equal(runIos("pass").status, 0);
+function runScript(dir, args, mode = "pass") {
+  return spawnSync("node", [script, ...args], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      ...process.env,
+      PATH: `${dir}${path.delimiter}${process.env.PATH ?? ""}`,
+      FAKE_DIR: dir,
+      FAKE_XCODEBUILD: mode,
+      PI_IOS_FINISH_MS: "500",
+    },
+  });
+}
+
+function runIos(mode) {
+  return withFakes((dir) => runScript(dir, ["test", "--no-build", "--only", testName], mode));
+}
+
+const calls = (dir) =>
+  fs.existsSync(path.join(dir, "calls"))
+    ? fs.readFileSync(path.join(dir, "calls"), "utf8").split("\n").filter(Boolean)
+    : [];
+
+test("a second run reuses the worktree simulator and resets the app", () => {
+  withFakes((dir) => {
+    const root = path.resolve(path.dirname(script), "..", "..", "..");
+    for (let i = 0; i < 2; i += 1) {
+      const result = runScript(dir, ["test", "--no-build", "--only", testName]);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    }
+    const all = calls(dir);
+    const count = (prefix) => all.filter((line) => line.startsWith(prefix)).length;
+    assert.equal(count("simctl create"), 1);
+    assert.ok(all.some((line) => line.startsWith(`simctl create pi-ios-test ${root} `)));
+    assert.equal(count("simctl delete"), 0);
+    assert.equal(count("simctl shutdown"), 0);
+    assert.equal(count("simctl boot FAKE-UDID"), 1);
+    assert.equal(count("simctl bootstatus FAKE-UDID -b"), 1);
+    assert.equal(count("simctl uninstall FAKE-UDID me.kirsteins.pi"), 2);
+    assert.equal(count("simctl keychain FAKE-UDID reset"), 2);
+    const resets = all.flatMap((line, i) =>
+      line === "simctl keychain FAKE-UDID reset" ? [i] : [],
+    );
+    const builds = all.flatMap((line, i) => (line.startsWith("xcodebuild ") ? [i] : []));
+    assert.equal(builds.length, 2);
+    assert.ok(resets[0] < builds[0] && resets[1] < builds[1]);
+  });
 });
 
-test("a simulator that is not deleted fails the command", () => {
-  const result = runIos("pass", { deleteStatus: "1" });
-  assert.notEqual(result.status, 0, result.stdout + result.stderr);
+test("prune deletes only the simulators of removed worktrees", () => {
+  withFakes((dir) => {
+    const existing = fs.mkdtempSync(path.join(tmpdir(), "ios-prune-"));
+    try {
+      const device = (name, udid) => ({ name, udid, state: "Shutdown", isAvailable: true });
+      fs.writeFileSync(
+        path.join(dir, "devices.json"),
+        JSON.stringify({
+          devices: {
+            "fake-runtime": [
+              device(`pi-ios-test ${existing}`, "KEEP-UDID"),
+              device(`pi-ios-test ${path.join(existing, "missing")}`, "GONE-UDID"),
+              device("iPhone 17", "PHONE-UDID"),
+            ],
+          },
+        }),
+      );
+      const result = runScript(dir, ["prune-simulators"]);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.deepEqual(
+        calls(dir).filter((line) => line.startsWith("simctl delete")),
+        ["simctl delete GONE-UDID"],
+      );
+    } finally {
+      fs.rmSync(existing, { recursive: true, force: true });
+    }
+  });
+});
+
+test("a passing run exits 0", () => {
+  assert.equal(runIos("pass").status, 0);
 });
 
 test("a hung xcodebuild after a passing summary is stopped and passes", () => {

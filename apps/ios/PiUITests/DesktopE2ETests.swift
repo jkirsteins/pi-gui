@@ -24,7 +24,7 @@ final class DesktopE2ETests: XCTestCase {
 
     private func send(_ app: XCUIApplication, _ text: String) {
         XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 30), "Send shows")
-        let field = app.textFields["composer-field"]
+        let field = app.element("composer-field")
         field.tap()
         field.typeText(text)
         app.buttons["Send"].tap()
@@ -121,7 +121,7 @@ final class DesktopE2ETests: XCTestCase {
     }
 
     private func answerText(_ app: XCUIApplication, _ text: String) {
-        let field = app.textFields["composer-field"]
+        let field = app.element("composer-field")
         field.tap()
         field.typeText(text)
         app.buttons["Send"].tap()

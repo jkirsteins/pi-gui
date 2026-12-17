@@ -1,0 +1,77 @@
+## Context
+
+See proposal.md for why. The code this change touches, as it is today:
+
+- `apps/ios/scripts/ios.mjs`: `runOnSimulator` creates a simulator named `pi-ios-test-<pid>`, boots it, runs `xcodebuild test-without-building` on it, and deletes it in `finally`. `deleteSimulator`, `cleanupSimulators` and `installSimulatorHooks` delete it again on exit and on SIGINT or SIGTERM. `newestPhone()` picks the newest iOS runtime and its first iPhone device type. `apps/ios/scripts/ios.test.mjs` drives the command with a fake `xcrun` and a fake `xcodebuild` on `PATH`. Two of its tests check the deletion ("a passing run with a deleted simulator exits 0", "a simulator that is not deleted fails the command").
+- `crates/pi-remote-protocol/src/envelope.rs`: `ThreadSummary { id, project_id, title, status, stage?, backlog_task?, needs_you }`. The optional fields use `#[serde(default, skip_serializing_if = "Option::is_none")]`. The generated types in `generated/` are refreshed with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`.
+- `apps/desktop/electron/remote/phone-projection.ts`: `projectThreads` builds each summary from `entry.session`. `SessionRecord.config?: { provider?, modelId?, thinkingLevel? }` holds the session's model settings. The desktop's model chip label is `${provider}:${modelId}` (`model-selector.tsx`).
+- `crates/pi-remote-core`: `Model::stale()` is false only in the demo and when online with a fresh snapshot, so it is true when the desktop is offline, when reconnecting and while waiting for a snapshot. `Model::allowed()` gives send, steer, queue and stop, all false while stale. `view()` builds `ComposerView { can_send, can_steer, can_queue, can_stop, pending, error }` from `mirror.open_summary()`. `demo.rs` builds summaries with `summary(...)`.
+- iOS: `ThreadScreen` draws `CardBar` and then `ComposerBar` under the transcript. `ComposerBar` is a one-line `TextField` and bordered text buttons. `CardBar` draws the subtask, the heading, option buttons, a close button and a spinner while the answer is pending. `ReplyView` ignores the item's `streaming` flag. The banner (`BannerBar`) already shows the connection state above the thread screen, and the older-page spinner already shows at the top of the transcript.
+- `Theme.swift` gives the palette, spacing, radii and `minTouchTarget()` (44 by 44 points).
+
+## Goals / Non-Goals
+
+Goals: everything in proposal.md.
+
+Non-goals: model and thinking pickers (epic out of scope); attachments (TASK-360.34, the `+` stays disabled); the look of the card's option buttons and the transcript (TASK-360.33); queued-message lists like the desktop's; a simulator pool or locks; changes to the banner or the older-page spinner, which already show their activity.
+
+## Spikes
+
+Run on 2026-12-17 on this Mac, in `/tmp`, outside the worktree.
+
+| # | Spike | Result |
+| - | ----- | ------ |
+| 1 | `xcrun simctl create "pi-ios-test /Users/x/Library/Application Support/pi/worktrees/a b:c" <iPhone type> <iOS 27 runtime>`, then `simctl list devices -j`, then `simctl delete` | Created. The list shows the name exactly, with spaces, slashes and the colon. Deleted with exit 0. So the worktree path can be the simulator's name, and prune can read the path back from the name. |
+| 2 | `xcrun simctl help keychain` and `xcrun simctl help uninstall` | `simctl keychain <device> reset` and `simctl uninstall <device> <bundle id>` exist. |
+| 3 | Read the desktop composer (`composer-panel.tsx`) | One primary button: Stop when the thread runs and there is no input, else Send with an up arrow. The input counts a ticked card option. A spinner shows next to it while a send or stop is pending. The `+` attach button sits left of it. The model chip shows `provider:modelId`, the thinking chip the level. |
+| 4 | Read the desktop question card (`question-card.tsx`) | It shows its options at all times. The user's reference row with a chevron and an x is the extension dock row. So the phone's card row shows its options when the card appears, and the chevron only hides and shows them. Answering stays one tap. |
+| 5 | Read the demo host (`demo.rs`) | Steer adds the user message at once. Stop ends the stream, clears the streaming flag and sets the thread idle. The running thread "Add an offline banner" streams for a short time from launch, so its UI test does its running checks first. |
+
+## Decisions
+
+1. **Simulator name.** `pi-ios-test ${repoRoot}`. One per worktree, and prune can tell from the name whether its worktree still exists.
+2. **Find or create.** `ensureSimulator()` reads `xcrun simctl list devices -j`, and takes the first device in any runtime with `name === simulatorName` and `isAvailable !== false`. With none, it calls `newestPhone()` and `simctl create`. When the device's `state` is not `Booted`, it calls `simctl boot` and `simctl bootstatus <udid> -b`. It returns the udid.
+3. **Reset.** Before `xcodebuild`, `resetApp(udid)` runs `simctl terminate <udid> me.kirsteins.pi` and `simctl uninstall <udid> me.kirsteins.pi` and ignores their exit codes (the app may not be installed or running), then `simctl keychain <udid> reset`, which must exit 0. The keychain reset is needed because a simulator's keychain survives an uninstall, and the app stores its pairing credentials there.
+4. **No deletion.** Remove `simulators`, `deleteSimulator`, `cleanupSimulators` and the deletion part of `installSimulatorHooks`. Keep `killChildren` on exit, SIGINT and SIGTERM. Rename `runOnSimulator` to keep its xcodebuild and stuck-run logic and take a udid.
+5. **Prune.** `ios.mjs prune-simulators` lists devices. For each name that starts with `pi-ios-test /`, it takes the rest as a path. When `fs.existsSync(path)` is false, it runs `simctl shutdown` (exit code ignored) and `simctl delete`, and prints the name. A failed delete makes the command exit 1. Old `pi-ios-test-<pid>` devices are not touched. The usage line names the new command.
+6. **Protocol.** Add `model: Option<String>` and `thinking_level: Option<String>` to `ThreadSummary` with the same serde attributes as `stage`. Fill `None` at every Rust constructor, and regenerate `generated/`. The new test file is `crates/pi-remote-protocol/tests/summary.rs`.
+7. **Projection.** In `projectThreads`: `const config = entry.session.config;` then spread `...(config?.provider && config.modelId ? { model: \`${config.provider}:${config.modelId}\` } : {})` and `...(config?.thinkingLevel ? { thinking_level: config.thinkingLevel } : {})`. The desktop's fallback to the runtime's default model is left out: a session that runs has its config.
+8. **Core.** `ComposerView` gets `model: Option<String>`, `thinking_level: Option<String>`, `running: bool` and `stale: bool`. In `view()`: `model` and `thinking_level` are cloned from the open summary, `running` is `summary.status == ThreadStatus::Running && !stale`, and `stale` is `model.stale()`. One `stale` flag covers offline too, because `stale()` is true whenever the desktop is not reachable, so no separate offline flag is added. The demo's `summary(...)` sets the model "claude-bridge:claude-opus-5-5" and the thinking level "medium" on every demo thread.
+9. **Composer layout.** `ComposerBar(core:, composer:, card:)` replaces the two views in `ThreadScreen`. Inside a `VStack`:
+   - the error `Text` (as today, `composer-error`, `Theme.Palette.error`) above the box;
+   - the box: `VStack(alignment: .leading, spacing: Theme.Space.sm)` with padding `Theme.Space.sm`, background `Theme.Palette.surface`, a `RoundedRectangle(cornerRadius: Theme.Radius.xl)` clip and a 1-point `Theme.Palette.line` stroke, accessibility identifier `composer` with `.accessibilityElement(children: .contain)`, and `.opacity(composer.stale ? 0.6 : 1)`;
+   - in the box: `CardBar(core:, card:)` with `.id(card.heading)` when there is a card; the field `TextField("Ask pi to inspect the repo, run a fix, or continue the current thread...", text: $text, axis: .vertical).lineLimit(1...6)`, identifier `composer-field`, `.disabled(composer.stale)`; the bottom row.
+   - The box sits under the transcript with horizontal padding `Theme.Space.md` and bottom padding `Theme.Space.sm`, on `Theme.Palette.main`.
+10. **Bottom row.** `HStack(spacing: Theme.Space.sm)`: the model chip (`composer-model`) and the thinking chip (`composer-thinking`), each a `Text` in `Theme.Font.badge` colour `Theme.Palette.mutedStrong`, one line with middle truncation, padded `Theme.Space.sm` by `Theme.Space.xs`, on a `Capsule` filled with `Theme.Palette.surfaceMuted` and stroked with `Theme.Palette.line`; a `ProgressView()` with `.controlSize(.small)` and identifier `composer-running` when `composer.running`; a `Spacer`; the `+` button (`Image(systemName: "plus")`, label "Attach files", identifier `composer-attach`, `.disabled(true)`, `.minTouchTarget()`); the Queue button when shown (text "Queue", identifier `queue`, bordered, `.minTouchTarget()`); the primary button.
+11. **Primary button.** A pure function `primaryAction(composer:, hasInput:) -> PrimaryAction` with `enum PrimaryAction { case stop, steer(queue: Bool), send(enabled: Bool) }`, in `ComposerBar.swift`:
+    - `hasInput` is `!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || card?.ticked != nil`;
+    - no input and `canStop` -> `.stop`;
+    - input and `canSteer` -> `.steer(queue: canQueue)`;
+    - else `.send(enabled: canSend && hasInput)`.
+    The button is a 32-point square `RoundedRectangle(cornerRadius: Theme.Radius.md)` filled with `Theme.Palette.accent`, white icon `arrow.up` (send, steer) or `stop.fill` (stop), `.minTouchTarget()`. Identifier and accessibility label: `send` / "Send", `steer` / "Steer", `stop` / "Stop". While `composer.pending`, it shows a small `ProgressView` with identifier `composer-pending` in place of the icon and is disabled. A disabled button is filled with `Theme.Palette.lineStrong`. Actions: as today (`.send`, `.steer`, `.queue` with the text then clear; `.stop`).
+12. **Card row.** `CardBar` becomes the inset bar: `VStack(alignment: .leading, spacing: Theme.Space.xs)`, padding `Theme.Space.sm`, background `Theme.Palette.surfaceMuted` in a `RoundedRectangle(cornerRadius: Theme.Radius.lg)`. The top row: the subtask (`card-subtask`) and the heading (`card-heading`, `Theme.Font.bannerTitle`) on the left; on the right the chevron button (`chevron.up` when open, `chevron.down` when closed, identifier `card-toggle`, label "Hide options" or "Show options") and the x button (`xmark`, identifier `card-close`, `.accessibilityLabel(card.closeLabel)`, sends `.dismissCard`). Both use `.minTouchTarget()`. `@State private var open = true`. When open, the options row as today with identifiers `card-option-<n>`, each option with `.minTouchTarget()`, and a `ProgressView` with identifier `card-pending` while `card.pending`. `CardBar` takes `stale: Bool` from `ComposerBar`, and the whole row is `.disabled(card.pending || stale)`. The look of the option buttons beyond the touch size is left to TASK-360.33.
+13. **Streaming mark.** A new view `StreamingMark(index:)` in `apps/ios/Pi/Views/StreamingMark.swift`: a small `ProgressView` with `.controlSize(.small)`, leading aligned, identifier `reply-streaming-<index>`, accessibility label "Writing". In `ThreadScreen`, the `.reply` case binds `streaming` and draws `StreamingMark(index:)` after `ReplyView` when it is true. This and the composer line are the only `ThreadScreen` edits.
+14. **Test seam for stale and pending.** The demo is never stale and answers at once, so the drawing of those states needs a seam. In `ComposerBar.swift`, a `#if DEBUG` function `seamed(_ composer: ComposerView, _ card: CardView?) -> (ComposerView, CardView?)` reads `ProcessInfo.processInfo.environment["PI_TEST_COMPOSER"]`, like the existing `PI_TEST_SEAMS` and `PI_TEST_SCAN_RESULT` seams. It builds new values with the generated types' initializers. With `stale`, it returns the composer with `stale = true`, all four `can_*` false, `running = false` and `error = "Not confirmed: the connection was lost."`. With `pending`, it returns the composer with `pending = true` and the card with `pending = true`. Otherwise, and in release builds, it returns both unchanged. `ComposerBar.body` draws the seamed values, so `ThreadScreen` does not change for this. While stale, the card row is also disabled (decision 12). The UI test passes the variable with `app.launchEnvironment["PI_TEST_COMPOSER"]`; `launchDemo` gets an optional `environment: [String: String] = [:]` parameter. The test checks `isEnabled` on the field, `send`, `card-toggle`, `card-close` and `card-option-0`, checks that `composer-error`'s frame ends above `composer`'s frame, and checks that `composer-pending` and `card-pending` exist and `send` is disabled.
+15. **Boot path in the fake `xcrun`.** The fake creates a device with `state: "Shutdown"`, as the real `simctl create` does, and `simctl boot <udid>` sets it to `Booted`. So the reuse test proves both paths: the first run boots, the second does not.
+16. **UI tests.** Replace `app.textFields["composer-field"]` with `app.element("composer-field")` in every UI test, because a vertical-axis `TextField` may not report as a text field. Remove `testComposerSendsSteersQueuesAndStops`, which is skipped as flaky (TASK-360.36): the new running test replaces it without the 60-second queue wait. In `LayoutTests.tooSmall`, the `.thread` case also checks `app.element("composer").descendants(matching: .button)`.
+
+## Risks / Trade-offs
+
+- The running demo thread streams for a short time. The running UI test does its checks right after opening it, as the layout walk already does. A very slow simulator could end the stream first.
+- No locks: two test runs at the same time in one worktree share one simulator and can disturb each other. The user accepted this.
+- A simulator that stays booted per worktree uses memory until `prune-simulators` runs or the user shuts it down.
+- The model label is shown as the desktop shows it, `provider:modelId`. A long label is cut in the middle.
+
+## Review bar
+
+The scenario checks prove:
+- the test command's simulator logic, against a fake `xcrun`: one create, a boot only when the device is shut down, no delete, the reset before each run, and the prune rule;
+- the protocol fields' JSON form and back compatibility;
+- the projection of the model and the thinking level;
+- the core's composer flags for the model, the thinking level, running and stale;
+- on the demo in the simulator: that the field grows and stops at its cap; the presence, labels and enabled state of the field, the chips, the `+`, Send, Steer, Queue and Stop, the running spinner, the streaming mark, the card row's chevron and x; the disabled stale composer with its error above the box and the pending spinners, through a debug seam; that Steer and Stop work; no overlap or clipping; and the 44-point touch size of every composer and card row button.
+
+They leave out, as an accepted risk:
+- whether the composer looks like the desktop: colours, radii, borders, spacing and icons. The dimmed opacity of a stale box (decision 9) is an implementation detail, not a promise, because XCUITest cannot read opacity. The user checks this on the TestFlight build;
+- that the core's real `stale` and `pending` flags reach the screen: the UI check feeds them through the debug seam, and the core test checks the flags;
+- the real `simctl` behaviour beyond spikes 1 and 2.

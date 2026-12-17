@@ -84,6 +84,7 @@ export function projectThreads(
   let projects: Project[] = [];
   for (const entry of model.recencyOrder) {
     if (threads.length >= MAX_THREADS) break;
+    const config = entry.session.config;
     const split = splitStageTitle(entry.session.title);
     const summary: ThreadSummary = {
       id: sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.session.id }),
@@ -92,6 +93,10 @@ export function projectThreads(
       status: THREAD_STATUS[entry.session.status],
       ...(split.stage ? { stage: split.stage.toLowerCase() } : {}),
       ...(split.backlogTask ? { backlog_task: split.backlogTask } : {}),
+      ...(config?.provider && config.modelId
+        ? { model: `${config.provider}:${config.modelId}` }
+        : {}),
+      ...(config?.thinkingLevel ? { thinking_level: config.thinkingLevel } : {}),
       needs_you: threadIndicator(entry) === "waiting",
     };
     const nextThreads = [...threads, summary];

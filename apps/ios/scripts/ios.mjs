@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | generate | testflight | testflight-status. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | prune-simulators | generate | testflight | testflight-status. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -528,104 +528,120 @@ function parseTestArgs(argv) {
   return options;
 }
 
-const simulators = new Set();
+const simulatorName = `pi-ios-test ${repoRoot}`;
 let simulatorHooks = false;
-
-function deleteSimulator(simulator) {
-  if (simulator.deleted !== null) return simulator.deleted;
-  const { udid } = simulator;
-  spawnSync("xcrun", ["simctl", "shutdown", udid]);
-  spawnSync("xcrun", ["simctl", "delete", udid]);
-  const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], { encoding: "utf8" });
-  simulator.deleted = list.status === 0 && !list.stdout.includes(udid);
-  if (!simulator.deleted) process.stderr.write(`The simulator ${udid} was not deleted.\n`);
-  return simulator.deleted;
-}
-
-function cleanupSimulators() {
-  let all = true;
-  for (const simulator of simulators) if (!deleteSimulator(simulator)) all = false;
-  return all;
-}
 
 function installSimulatorHooks() {
   if (simulatorHooks) return;
   simulatorHooks = true;
   const onSignal = (signal) => {
     killChildren();
-    cleanupSimulators();
     process.exit(signal === "SIGINT" ? 130 : 143);
   };
   process.on("exit", killChildren);
-  process.on("exit", cleanupSimulators);
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
 }
 
-// Creates a simulator, boots it, runs the UI tests on it and deletes it. Resolves with the exit code.
-async function runOnSimulator({ runtime, deviceType, only, testEnv }) {
-  const name = `pi-ios-test-${process.pid}`;
-  const created = spawnSync("xcrun", ["simctl", "create", name, deviceType, runtime], {
-    encoding: "utf8",
-  });
-  const udid = created.stdout.trim();
-  if (created.status !== 0 || !udid) fail(`Could not create a simulator: ${created.stderr}`);
-  const simulator = { udid, deleted: null };
-  simulators.add(simulator);
-  installSimulatorHooks();
+function listDevices() {
+  const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], { encoding: "utf8" });
+  if (list.status !== 0) fail(`Could not list simulators: ${list.stderr}`);
+  return Object.values(JSON.parse(list.stdout).devices).flat();
+}
 
-  let code = 1;
-  try {
+// Finds this worktree's simulator by name, or creates it, and boots it when it is not booted.
+async function ensureSimulator() {
+  let device = listDevices().find((d) => d.name === simulatorName && d.isAvailable !== false);
+  let udid = device?.udid;
+  if (!udid) {
+    const { runtime, deviceType } = newestPhone();
+    const created = spawnSync("xcrun", ["simctl", "create", simulatorName, deviceType, runtime], {
+      encoding: "utf8",
+    });
+    udid = created.stdout.trim();
+    if (created.status !== 0 || !udid) fail(`Could not create a simulator: ${created.stderr}`);
+    device = { state: "Shutdown" };
+  }
+  if (device.state !== "Booted") {
     spawnSync("xcrun", ["simctl", "boot", udid], { stdio: "inherit" });
     await must("xcrun", ["simctl", "bootstatus", udid, "-b"], { quiet: true });
-    const result = await run(
-      "xcodebuild",
-      [
-        "test-without-building",
-        "-project",
-        path.join(iosDir, "Pi.xcodeproj"),
-        "-scheme",
-        "Pi",
-        "-destination",
-        `id=${udid}`,
-        "-derivedDataPath",
-        path.join(repoRoot, "target", "ios"),
-        only ? `-only-testing:${only}` : "-skip-testing:PiUITests/DesktopE2ETests",
-      ],
-      {
-        extraEnv: testEnv,
-        finish: {
-          pattern: /Test Suite 'Selected tests' (passed|failed)/,
-          ms: Number(process.env.PI_IOS_FINISH_MS) || 120_000,
-        },
+  }
+  return udid;
+}
+
+// Removes the app and its keychain items, so each run starts unpaired.
+async function resetApp(udid) {
+  await run("xcrun", ["simctl", "terminate", udid, bundleId], { quiet: true });
+  await run("xcrun", ["simctl", "uninstall", udid, bundleId], { quiet: true });
+  await must("xcrun", ["simctl", "keychain", udid, "reset"], { quiet: true });
+}
+
+// Runs the UI tests on the worktree's simulator, which stays for the next run. Resolves with the exit code.
+async function runOnSimulator({ only, testEnv }) {
+  installSimulatorHooks();
+  const udid = await ensureSimulator();
+  await resetApp(udid);
+  const result = await run(
+    "xcodebuild",
+    [
+      "test-without-building",
+      "-project",
+      path.join(iosDir, "Pi.xcodeproj"),
+      "-scheme",
+      "Pi",
+      "-destination",
+      `id=${udid}`,
+      "-derivedDataPath",
+      path.join(repoRoot, "target", "ios"),
+      only ? `-only-testing:${only}` : "-skip-testing:PiUITests/DesktopE2ETests",
+    ],
+    {
+      extraEnv: testEnv,
+      finish: {
+        pattern: /Test Suite 'Selected tests' (passed|failed)/,
+        ms: Number(process.env.PI_IOS_FINISH_MS) || 120_000,
       },
-    );
-    code = result.code;
-    if (result.stuck) {
-      process.stderr.write("xcodebuild did not exit after the test summary and was stopped.\n");
-      const passed = /Test Suite 'Selected tests' passed/.test(result.output);
-      const failed =
-        /\*\* TEST EXECUTE FAILED \*\*|Test Suite '[^']+' failed|Test Case '[^']+' failed/.test(
-          result.output,
-        );
-      code = passed && !failed ? 0 : 1;
-    }
-    if (code === 0 && !/Executed [1-9]\d* tests?/.test(result.output)) {
-      process.stderr.write("xcodebuild ran no test.\n");
-      code = 1;
-    }
-  } finally {
-    if (!deleteSimulator(simulator)) code = 1;
-    simulators.delete(simulator);
+    },
+  );
+  let code = result.code;
+  if (result.stuck) {
+    process.stderr.write("xcodebuild did not exit after the test summary and was stopped.\n");
+    const passed = /Test Suite 'Selected tests' passed/.test(result.output);
+    const failed =
+      /\*\* TEST EXECUTE FAILED \*\*|Test Suite '[^']+' failed|Test Case '[^']+' failed/.test(
+        result.output,
+      );
+    code = passed && !failed ? 0 : 1;
+  }
+  if (code === 0 && !/Executed [1-9]\d* tests?/.test(result.output)) {
+    process.stderr.write("xcodebuild ran no test.\n");
+    code = 1;
   }
   return code;
+}
+
+// Deletes the test simulators of worktrees that no longer exist.
+async function pruneSimulators() {
+  const prefix = "pi-ios-test /";
+  let failed = false;
+  for (const device of listDevices()) {
+    if (!device.name.startsWith(prefix)) continue;
+    if (fs.existsSync(device.name.slice("pi-ios-test ".length))) continue;
+    spawnSync("xcrun", ["simctl", "shutdown", device.udid]);
+    const deleted = spawnSync("xcrun", ["simctl", "delete", device.udid]);
+    if (deleted.status === 0) process.stdout.write(`deleted ${device.name}\n`);
+    else {
+      process.stderr.write(`Could not delete ${device.name}\n`);
+      failed = true;
+    }
+  }
+  if (failed) process.exit(1);
 }
 
 async function test(argv) {
   const { noBuild, only, testEnv } = parseTestArgs(argv);
   if (!noBuild) await build();
-  const { runtime, deviceType } = newestPhone();
-  process.exit(await runOnSimulator({ runtime, deviceType, only, testEnv }));
+  process.exit(await runOnSimulator({ only, testEnv }));
 }
 
 const ascAppId = "6848133447";
@@ -912,12 +928,13 @@ async function main() {
   else if (command === "guardrails") await guardrails();
   else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
+  else if (command === "prune-simulators") await pruneSimulators();
   else if (command === "generate") await generate();
   else if (command === "testflight") await testflight();
   else if (command === "testflight-status") await testflightStatus();
   else
     fail(
-      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]... | generate | testflight | testflight-status",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]... | prune-simulators | generate | testflight | testflight-status",
     );
 }
 

@@ -183,6 +183,14 @@ pub struct ComposerView {
     pub pending: bool,
     /// The error of the last command, when there is one.
     pub error: Option<String>,
+    /// The thread's model as `provider:model`, when it has one.
+    pub model: Option<String>,
+    /// The thread's thinking level, when it has one.
+    pub thinking_level: Option<String>,
+    /// Whether the thread is running and the view is current.
+    pub running: bool,
+    /// Whether the desktop's state is not current, so the composer is read-only.
+    pub stale: bool,
 }
 
 /// An open thread.
@@ -211,6 +219,8 @@ pub struct ThreadView {
 /// An open card the user can answer.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct CardView {
+    /// The card id.
+    pub id: String,
     /// The subtask the card belongs to, when there is one.
     pub subtask: Option<String>,
     /// The heading.
