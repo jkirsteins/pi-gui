@@ -36,14 +36,14 @@ final class DemoTests: XCTestCase {
         XCTAssertGreaterThan(last.frame.height, firstHeight, "the streaming reply grows taller")
 
         let transcript = app.scrollViews["transcript"]
-        let first = app.staticTexts["message-0"]
+        let first = app.staticTexts["Question 0"]
         var swipes = 0
         while !first.exists && swipes < 20 {
             transcript.swipeDown()
             swipes += 1
         }
         XCTAssertTrue(first.exists, "Question 0 shows after \(swipes) swipes")
-        XCTAssertEqual(first.label, "Question 0")
+        XCTAssertTrue(app.otherElements["message-0"].exists, "the message bubble carries its id")
     }
 
     func testStreamingReplyStaysInsideTheWindow() {
@@ -76,7 +76,7 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(element.exists, "\(element) shows after \(swipes) swipes")
     }
 
-    private func textContaining(_ app: XCUIApplication, _ part: String) -> XCUIElement {
+    func textContaining(_ app: XCUIApplication, _ part: String) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
     }
 

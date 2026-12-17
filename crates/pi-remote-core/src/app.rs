@@ -4,6 +4,7 @@ use crate::demo::DemoHost;
 use crate::effects::{
     Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput, TimerOperation,
 };
+use crate::images::Images;
 use crate::mirror::SectionAsk;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
 use crate::view::{
@@ -65,6 +66,9 @@ pub struct Model {
     pub(crate) store_next: Option<StoreOperation>,
     pub(crate) demo: Option<DemoHost>,
     pub(crate) demo_gen: u32,
+    pub(crate) images: Images,
+    /// Whether the shell draws in the dark theme.
+    pub(crate) dark: bool,
 }
 
 /// The Crux app of the phone.
@@ -72,7 +76,7 @@ pub struct Model {
 pub struct RemoteCore;
 
 impl Model {
-    fn stale(&self) -> bool {
+    pub(crate) fn stale(&self) -> bool {
         match self.state {
             ConnectionView::Demo => false,
             ConnectionView::Online => !self.mirror.fresh,
@@ -127,7 +131,8 @@ impl Model {
                 if !self.mirror.apply_snapshot(snapshot) {
                     return Command::done();
                 }
-                return self.auto_sections();
+                let restart = self.restart_image();
+                return restart.and(self.auto_sections());
             }
             Message::StateChange(change) => {
                 let resync = self.on_change(change);
@@ -140,6 +145,15 @@ impl Model {
             Message::SectionPage(page) => {
                 let next = self.mirror.apply_section_page(page);
                 return self.section_requests(next.into_iter().collect());
+            }
+            Message::ImagePage(page) => return self.on_image_page(&page),
+            Message::ImageMissing {
+                thread,
+                image,
+                offset,
+                attempt,
+            } => {
+                return self.on_image_missing(&thread, &image, offset, attempt);
             }
             Message::CommandResult { id, ok, error } => {
                 let Some(at) = self.commands.iter().position(|c| c.id == id) else {
@@ -428,6 +442,7 @@ impl Model {
             Event::HeartbeatDue(conn) => self.on_heartbeat(conn),
             Event::OpenThread { thread } => {
                 self.mirror.open_thread(Some(thread.clone()));
+                self.forget_images();
                 self.composer_error = None;
                 self.transmit(Message::Subscribe {
                     thread: Some(thread),
@@ -436,6 +451,7 @@ impl Model {
             }
             Event::CloseThread => {
                 self.mirror.open_thread(None);
+                self.forget_images();
                 self.composer_error = None;
                 self.transmit(Message::Subscribe { thread: None })
                     .unwrap_or_else(|_| Command::done())
@@ -454,6 +470,8 @@ impl Model {
             Event::TickOption { index } => self.tick_option(index),
             Event::DismissCard => self.dismiss_card(),
             Event::LoadSection { question, section } => self.load_section(&question, section),
+            Event::LoadImage { key } => self.load_image(&key),
+            Event::Appearance { dark } => self.set_appearance(dark),
             Event::Steer { text } => self.act(ThreadAction::Steer { text }),
             Event::Queue { text } => self.act(ThreadAction::Queue { text }),
             Event::Stop => self.act(ThreadAction::Stop),
@@ -472,7 +490,7 @@ impl App for RemoteCore {
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         let quiet = matches!(event, Event::HeartbeatDue(_) | Event::StoreDone);
         let command = model.handle(event);
-        model.mirror.refresh_replies();
+        model.mirror.refresh_blocks();
         if quiet {
             command
         } else {
@@ -510,6 +528,7 @@ impl App for RemoteCore {
                     notice: READ_ONLY_NOTICE.into(),
                     lead: lead.clone(),
                 }),
+                images: model.images.view(),
                 card: model.mirror.cards.first().map(|card| CardView {
                     id: card.id.clone(),
                     subtask: card.subtask.clone(),

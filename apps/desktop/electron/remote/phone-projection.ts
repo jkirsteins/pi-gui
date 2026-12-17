@@ -1,4 +1,4 @@
-import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
+import { sessionKey, type SessionRef, type SessionTranscriptMessage } from "@pi-gui/session-driver";
 import {
   EntryKind,
   type Card,
@@ -6,6 +6,7 @@ import {
   type Message,
   type Project,
   type StateChange,
+  type TaskThread,
   type ThreadSummary,
   type TranscriptEntry,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
@@ -13,7 +14,9 @@ import type { DesktopAppState, SessionRecord, SessionStatus } from "../../contra
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
 import { splitStageTitle } from "../../contracts/stage-title";
 import { buildThreadSidebarModel, threadIndicator } from "../../contracts/thread-groups";
-import type { TranscriptMessage } from "../../contracts/timeline-types";
+import type { TimelineTranscriptItem, TranscriptMessage } from "../../contracts/timeline-types";
+import { taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
+import { turnMarkerPositions } from "../../contracts/turn-markers";
 import { threadCards } from "../../contracts/workflow-cards";
 import {
   LABEL_MAX_CHARS,
@@ -36,6 +39,8 @@ export interface PhoneTranscript {
   readonly entries: readonly TranscriptEntry[];
   /** The sections of each listed question record, by request id. */
   readonly questions: ReadonlyMap<string, readonly QuestionSection[]>;
+  /** The base64 data of the image attachments of each listed entry, by entry index. */
+  readonly attachments: ReadonlyMap<number, readonly string[]>;
 }
 
 export interface PhoneProjection {
@@ -82,10 +87,20 @@ export function projectThreads(
   const model = buildThreadSidebarModel(state);
   const threads: ThreadSummary[] = [];
   let projects: Project[] = [];
+  const entryByKey = new Map(
+    model.recencyOrder.map((entry) => [
+      sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.session.id }),
+      entry,
+    ]),
+  );
   for (const entry of model.recencyOrder) {
     if (threads.length >= MAX_THREADS) break;
     const config = entry.session.config;
     const split = splitStageTitle(entry.session.title);
+    const ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id };
+    const lead = taskLeadOf(state, ref);
+    const isLead = lead?.workspaceId === ref.workspaceId && lead.sessionId === ref.sessionId;
+    const pills = isLead ? taskThreadsOf(state, ref) : undefined;
     const summary: ThreadSummary = {
       id: sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.session.id }),
       project_id: entry.folderId,
@@ -98,6 +113,23 @@ export function projectThreads(
         : {}),
       ...(config?.thinkingLevel ? { thinking_level: config.thinkingLevel } : {}),
       needs_you: threadIndicator(entry) === "waiting",
+      ...(lead && !isLead ? { task_lead: sessionKey(lead) } : {}),
+      ...(pills && pills.length > 0
+        ? {
+            task_threads: pills.map((pill): TaskThread => {
+              const key = sessionKey(pill);
+              const pillEntry = entryByKey.get(key);
+              return {
+                id: key,
+                label: cutTitle(pill.label),
+                status: pillEntry ? THREAD_STATUS[pillEntry.session.status] : ThreadStatus.Idle,
+                needs_you: pillEntry
+                  ? threadIndicator({ ...pillEntry, children: undefined }) === "waiting"
+                  : false,
+              };
+            }),
+          }
+        : {}),
     };
     const nextThreads = [...threads, summary];
     const used = new Set(nextThreads.map((thread) => thread.project_id));
@@ -127,31 +159,69 @@ type KeptEntry = {
   running: boolean;
   question?: NonNullable<TranscriptEntry["question"]>;
   sections?: readonly QuestionSection[];
+  images?: readonly string[];
+  imageData?: readonly string[];
+  tool?: NonNullable<TranscriptEntry["tool"]>;
+  workedMs?: number;
 };
 
+function imageAttachments(attachments: SessionTranscriptMessage["attachments"]): {
+  names: string[];
+  data: string[];
+} {
+  const names: string[] = [];
+  const data: string[] = [];
+  (attachments ?? []).forEach((attachment, position) => {
+    if (attachment.kind !== "image") return;
+    names.push(cutChars(attachment.name ?? `Attachment ${position + 1}`, LABEL_MAX_CHARS));
+    data.push(attachment.data);
+  });
+  return { names, data };
+}
+
 function keepTranscript(
-  transcript: readonly TranscriptMessage[],
+  full: readonly TranscriptMessage[],
   openIds: ReadonlySet<string>,
+  running: boolean,
 ): KeptEntry[] {
+  const transcript = full.filter((item): item is TimelineTranscriptItem => item.kind !== "pin");
+  const markers = turnMarkerPositions(transcript, running);
   const kept: KeptEntry[] = [];
-  for (const item of transcript) {
+  let pending: number | undefined;
+  const keep = (entry: KeptEntry) => {
+    if (pending !== undefined) {
+      entry.workedMs = pending;
+      pending = undefined;
+    }
+    kept.push(entry);
+  };
+  transcript.forEach((item, position) => {
+    const marker = markers.get(position);
+    if (marker) pending = marker.durationMs;
     if (item.kind === "message") {
-      if (item.role === "user")
-        kept.push({ kind: EntryKind.User, text: item.text, running: false });
-      else if (item.role === "assistant") {
-        kept.push({ kind: EntryKind.Assistant, text: item.text, running: false });
+      if (item.role === "user") {
+        const { names, data } = imageAttachments(item.attachments);
+        keep({
+          kind: EntryKind.User,
+          text: item.text,
+          running: false,
+          ...(names.length > 0 ? { images: names, imageData: data } : {}),
+        });
+      } else if (item.role === "assistant") {
+        keep({ kind: EntryKind.Assistant, text: item.text, running: false });
       }
     } else if (item.kind === "tool") {
-      kept.push({
+      keep({
         kind: EntryKind.Tool,
         text: item.label || item.toolName,
         running: item.status === "running",
+        tool: { name: item.toolName, failed: item.status === "error" },
       });
     } else if (item.kind === "question") {
       const open = openIds.has(item.requestId);
-      if (!open && !item.outcome) continue;
+      if (!open && !item.outcome) return;
       const content = questionContent(item);
-      kept.push({
+      keep({
         kind: EntryKind.Question,
         text: content.heading,
         running: false,
@@ -166,7 +236,7 @@ function keepTranscript(
         },
       });
     }
-  }
+  });
   return kept;
 }
 
@@ -175,7 +245,7 @@ export function projectTranscript(
   status: SessionStatus,
   openIds: ReadonlySet<string> = new Set(),
 ): TranscriptEntry[] {
-  const kept = keepTranscript(transcript, openIds);
+  const kept = keepTranscript(transcript, openIds, status === "running");
   return kept.map((entry, index) => ({
     index,
     kind: entry.kind,
@@ -185,6 +255,9 @@ export function projectTranscript(
         ? entry.running
         : entry.kind === EntryKind.Assistant && status === "running" && index === kept.length - 1,
     ...(entry.question ? { question: entry.question } : {}),
+    ...(entry.images ? { images: [...entry.images] } : {}),
+    ...(entry.tool ? { tool: entry.tool } : {}),
+    ...(entry.workedMs !== undefined ? { worked_ms: Math.round(entry.workedMs) } : {}),
   }));
 }
 
@@ -194,10 +267,22 @@ export function projectQuestionSections(
   openIds: ReadonlySet<string>,
 ): Map<string, readonly QuestionSection[]> {
   const sections = new Map<string, readonly QuestionSection[]>();
-  for (const entry of keepTranscript(transcript, openIds)) {
+  for (const entry of keepTranscript(transcript, openIds, false)) {
     if (entry.question && entry.sections) sections.set(entry.question.id, entry.sections);
   }
   return sections;
+}
+
+/** The base64 data of the image attachments of every listed entry that has some, by entry index. */
+export function projectAttachments(
+  transcript: readonly TranscriptMessage[],
+  openIds: ReadonlySet<string>,
+): Map<number, readonly string[]> {
+  const attachments = new Map<number, readonly string[]>();
+  keepTranscript(transcript, openIds, false).forEach((entry, index) => {
+    if (entry.imageData) attachments.set(index, entry.imageData);
+  });
+  return attachments;
 }
 
 function fitPage(

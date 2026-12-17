@@ -1,6 +1,6 @@
 ## 0. Start
 
-- [ ] 0.1 Wait until TASK-228's pull request (OpenSpec change `worker-pills`) is merged into `jk`. Then run `git fetch origin jk && git merge origin/jk`. Never rebase. Check that `apps/desktop/contracts/task-threads.ts` exists and exports `taskLeadOf` and `taskThreadsOf`, and that `ChildThreadLink` has `role`. If TASK-228 stalls or closes, stop and tell the lead; build no phone-only version.
+- [x] 0.1 Wait until TASK-228's pull request (OpenSpec change `worker-pills`) is merged into `jk`. Then run `git fetch origin jk && git merge origin/jk`. Never rebase. Check that `apps/desktop/contracts/task-threads.ts` exists and exports `taskLeadOf` and `taskThreadsOf`, and that `ChildThreadLink` has `role`. If TASK-228 stalls or closes, stop and tell the lead; build no phone-only version.
 - [x] 0.2 Read `design.md` first. It has the names, fields, texts and file paths. Use them as written.
 - [x] 0.3 Commit this change folder with the first scenario that passes. Open a draft pull request with `--base jk` at the first push. Commit and push after every scenario that passes.
 
@@ -11,8 +11,8 @@
 
 ## 2. Desktop projection (Decision 2)
 
-- [ ] 2.1 In `apps/desktop/tests/unit/phone-projection.spec.ts`, write `task members name their lead and the lead lists its pills` from its scenario in `specs/desktop-remote-api/spec.md`. Build the state directly: W with `kind: "worktree"` and `usesOpenSpec: true`, and `childThreadLinks` with `role` set for D, I and R. Mark R archived. See it fail.
-- [ ] 2.2 Implement Decision 2 in `projectThreads` in `apps/desktop/electron/remote/phone-projection.ts`. Run both `Verified by` commands of `specs/desktop-remote-api/spec.md` and the whole `apps/desktop/tests/unit/phone-projection.spec.ts` and `apps/desktop/tests/unit/phone-view.spec.ts`.
+- [x] 2.1 In `apps/desktop/tests/unit/phone-projection.spec.ts`, write `task members name their lead and the lead lists its pills` from its scenario in `specs/desktop-remote-api/spec.md`. Build the state directly: W with `kind: "worktree"` and `usesOpenSpec: true`, and `childThreadLinks` with `role` set for D, I and R. Mark R archived. See it fail.
+- [x] 2.2 Implement Decision 2 in `projectThreads` in `apps/desktop/electron/remote/phone-projection.ts`. Run both `Verified by` commands of `specs/desktop-remote-api/spec.md` and the whole `apps/desktop/tests/unit/phone-projection.spec.ts` and `apps/desktop/tests/unit/phone-view.spec.ts`.
 
 ## 3. Core (Decision 3)
 
@@ -31,5 +31,5 @@ Simulator rule (user decision, 2026-12-17): run only the one focused UI test bel
 
 ## 5. Finish
 
-- [ ] 5.1 Run `pnpm check:rust` and the baseline checks in `docs/ci-baseline.md`. Fix what this change broke.
-- [ ] 5.2 Review the diff for unused code and duplicate paths. Commit and push.
+- [x] 5.1 Run `pnpm check:rust` and the baseline checks in `docs/ci-baseline.md`. Fix what this change broke.
+- [x] 5.2 Review the diff for unused code and duplicate paths. Commit and push.

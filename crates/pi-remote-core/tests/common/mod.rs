@@ -43,6 +43,8 @@ pub struct Shell {
     pub log: Log,
     pub defer_writes: bool,
     pub writes: Vec<Request<StoreOperation>>,
+    /// The images and diagrams the core handed to the shell.
+    pub images: Vec<ImageOperation>,
 }
 
 impl Shell {
@@ -65,6 +67,7 @@ impl Shell {
             log: Log::default(),
             defer_writes: false,
             writes: Vec::new(),
+            images: Vec::new(),
         }
     }
 
@@ -213,6 +216,7 @@ impl Shell {
                     self.log.randoms.push((len, bytes.clone()));
                     queue.extend(self.core.resolve(&mut request, bytes).expect("resolves"));
                 }
+                Effect::Image(request) => self.images.push(request.operation.clone()),
                 Effect::Attest(request) => {
                     self.log.attests.push(request.operation.clone());
                     self.attest = Some(request);
@@ -381,6 +385,9 @@ pub fn entry(index: u32, kind: EntryKind, text: &str, streaming: bool) -> Transc
         text: text.into(),
         streaming,
         question: None,
+        images: Vec::new(),
+        tool: None,
+        worked_ms: None,
     }
 }
 

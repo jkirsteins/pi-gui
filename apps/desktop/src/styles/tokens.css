@@ -117,6 +117,7 @@
   /* green = live/running, red = failed, amber = attention, grey = idle,      */
   /* accent = selection/unseen. All derive from theme colors so they flip.    */
   --status-running: var(--success);
+  --status-running-muted: var(--muted);
   --status-success: var(--success);
   --status-error: var(--error);
   --status-warning: var(--warning);

@@ -210,6 +210,62 @@ pub struct TranscriptEntry {
     /// The question record, for an entry of kind `question`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<QuestionEntry>,
+    /// The names of the image attachments of a user entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
+    /// The tool call, for an entry of kind `tool`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<ToolCall>,
+    /// How long the turn that starts here worked, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked_ms: Option<u32>,
+}
+
+/// The tool call of a transcript entry of kind `tool`.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ToolCall {
+    /// The name of the tool.
+    pub name: String,
+    /// Whether the call failed.
+    pub failed: bool,
+}
+
+/// Where an image of a thread comes from.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", content = "content", rename_all = "snake_case")]
+pub enum ImageSource {
+    /// An image attachment of a user entry.
+    Attachment {
+        /// The index of the entry.
+        entry: u32,
+        /// The position among the image attachments of the entry.
+        index: u32,
+    },
+    /// A local file the transcript refers to.
+    File {
+        /// The path of the file on the desktop.
+        path: String,
+    },
+}
+
+/// A page of the bytes of an image.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ImagePage {
+    /// The thread of the image.
+    pub thread: String,
+    /// The image the page belongs to.
+    pub image: ImageSource,
+    /// The byte offset of this page.
+    pub offset: u32,
+    /// The size of the whole image in bytes.
+    pub total: u32,
+    /// The bytes of this page, as standard base64 with padding.
+    pub data: String,
+    /// The attempt of the request; the answer echoes it.
+    pub attempt: u32,
 }
 
 /// A run of transcript entries; `entries[i].index == start + i`.
@@ -375,5 +431,29 @@ pub enum Message {
     PushRegistration {
         /// The push token of the phone.
         token: String,
+    },
+    /// Asks for a page of an image. Needs protocol version 2.
+    ImageRequest {
+        /// The thread of the image.
+        thread: String,
+        /// The image to read.
+        image: ImageSource,
+        /// The byte offset to start at.
+        offset: u32,
+        /// The attempt of the request; the answer echoes it.
+        attempt: u32,
+    },
+    /// A page of an image.
+    ImagePage(ImagePage),
+    /// Says that an image cannot be read.
+    ImageMissing {
+        /// The thread of the image.
+        thread: String,
+        /// The image that cannot be read.
+        image: ImageSource,
+        /// The offset of the request this answers.
+        offset: u32,
+        /// The attempt of the request; the answer echoes it.
+        attempt: u32,
     },
 }

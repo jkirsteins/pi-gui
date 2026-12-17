@@ -664,3 +664,164 @@ test("the open thread's card and question records are projected as the window dr
   expect(qEntries.map((entry) => entry.question?.outcome)).toEqual([undefined, undefined]);
   expect(qEntries).toHaveLength(2);
 });
+
+test("entries carry attachment names, the tool call and the worked time", async () => {
+  const at = (time: string) => ({ createdAt: `2026-09-21T${time}.000Z` });
+  const toolRow = (label: string, toolName: string, status: string, time: string) =>
+    item("tool", { callId: label, toolName, label, status, ...at(time) });
+  const transcript = (secondStatus: string) => [
+    message("user", "look", {
+      ...at("10:00:00"),
+      attachments: [
+        { kind: "image", name: "a.png", mimeType: "image/png", data: "AAEC" },
+        { kind: "image", mimeType: "image/png", data: "AAEC" },
+        { kind: "file", name: "n.txt", mimeType: "text/plain", fsPath: "/tmp/n.txt" },
+      ],
+    }),
+    toolRow("Read a.ts", "read", "success", "10:00:20"),
+    toolRow("Ran tests", "bash", secondStatus, "10:00:40"),
+    message("assistant", "Done", at("10:02:05")),
+    message("user", "next", at("10:03:00")),
+    message("assistant", "ok", at("10:03:10")),
+  ];
+  const idle = projectTranscript(transcript("error"), "idle");
+  expect(idle.map((entry) => entry.images)).toEqual([
+    ["a.png", "Attachment 2"],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  expect(idle.map((entry) => entry.tool)).toEqual([
+    undefined,
+    { name: "read", failed: false },
+    { name: "bash", failed: true },
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  expect(idle.map((entry) => entry.worked_ms)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    125000,
+    undefined,
+    10000,
+  ]);
+  const running = projectTranscript(transcript("error"), "running");
+  expect(running.map((entry) => entry.worked_ms)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    125000,
+    undefined,
+    undefined,
+  ]);
+
+  const time = fakeClock();
+  const fake = fakeHost(stateOf([fakeSession("t", "T")]), time.at);
+  fake.transcripts.set("ws:t", transcript("running"));
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:t" } });
+  await new Promise((resolve) => setImmediate(resolve));
+  time.advanceTo(0);
+  const before = fake.sent.length;
+  fake.transcripts.set("ws:t", transcript("error"));
+  fake.setState(stateOf([fakeSession("t", "T")], { revision: 2 }));
+  await new Promise((resolve) => setImmediate(resolve));
+  time.advanceTo(1000);
+  const change = fake.sent.slice(before).map((entry) => entry.message)[0];
+  if (change?.type !== "state_change") throw new Error("expected a change");
+  expect(change.content.transcript?.entries[0]).toMatchObject({
+    index: 2,
+    tool: { name: "bash", failed: true },
+  });
+  view.dispose();
+});
+
+test("task members name their lead and the lead lists its pills", () => {
+  const link = (
+    id: string,
+    parent: string,
+    child: string,
+    workspaceId: string,
+    role?: ChildThreadLink["role"],
+  ): ChildThreadLink => ({
+    id,
+    parentWorkspaceId: workspaceId,
+    parentSessionId: parent,
+    childWorkspaceId: workspaceId,
+    childSessionId: child,
+    title: child,
+    status: "complete",
+    ...(role ? { role } : {}),
+  });
+  const root = workspace("root", "Root", [
+    session("P", "Plain parent", 5),
+    session("C", "Plain child", 6),
+  ]);
+  const task = workspace(
+    "task",
+    "task-wt",
+    [
+      session("L", "Lead task", 1),
+      session("D", "Designer thread", 2),
+      session("I", "Implementer thread", 3, { status: "running" }),
+      session("R", "Reviewer thread", 4, { archivedAt: iso(0) }),
+      session("H1", "Check docs", 2.5),
+      session("H2", "Spike parser", 1.5),
+    ],
+    { kind: "worktree", rootWorkspaceId: "root", usesOpenSpec: true, branchName: "task" },
+  );
+  const worktree: WorktreeRecord = {
+    id: "task-record",
+    rootWorkspaceId: "root",
+    linkedWorkspaceId: "task",
+    name: "task",
+    path: "/tmp/task-wt",
+    status: "ready",
+    branchName: "task",
+    updatedAt: iso(0),
+  };
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [root, task],
+    workspaceOrder: ["root"],
+    worktreesByWorkspace: { root: [worktree] },
+    childThreadLinks: [
+      link("h2", "D", "H2", "task"),
+      link("h1", "L", "H1", "task"),
+      link("r", "L", "R", "task", "reviewer"),
+      link("i", "L", "I", "task", "implementer"),
+      link("d", "L", "D", "task", "designer"),
+      link("c", "P", "C", "root"),
+    ],
+    sessionExtensionUiBySession: { "task:D": dialogs(select("d1")) },
+  } as DesktopAppState;
+
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  for (const id of ["task:D", "task:I", "task:H1", "task:H2"]) {
+    expect(byId.get(id)?.task_lead, id).toBe("task:L");
+  }
+  for (const id of ["task:L", "root:P", "root:C"]) {
+    expect(byId.get(id), id).toBeDefined();
+    expect(byId.get(id)).not.toHaveProperty("task_lead");
+  }
+  const lead = byId.get("task:L")!;
+  expect(lead.task_threads?.map((pill) => [pill.id, pill.label])).toEqual([
+    ["task:L", "Lead"],
+    ["task:D", "Designer"],
+    ["task:I", "Implementer"],
+    ["task:H1", "Check docs"],
+    ["task:H2", "Spike parser"],
+  ]);
+  const pill = (id: string) => lead.task_threads?.find((entry) => entry.id === id);
+  expect(pill("task:D")).toMatchObject({ needs_you: true });
+  expect(pill("task:I")).toMatchObject({ status: "running" });
+  expect(pill("task:L")).toMatchObject({ status: "idle", needs_you: false });
+  expect(lead.needs_you).toBe(true);
+  for (const id of ["task:D", "task:I", "task:H1", "task:H2", "root:P", "root:C"]) {
+    expect(byId.get(id), id).not.toHaveProperty("task_threads");
+  }
+});

@@ -1,10 +1,10 @@
 ---
 id: TASK-360.32
 title: iOS composer and activity indicators match the desktop app
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-16T23:32:40Z'
-updated_date: '2026-12-17T16:48:55Z'
+updated_date: '2026-12-17T17:33:39Z'
 labels:
   - ios
   - remote
@@ -49,3 +49,9 @@ Decided by the user on 2026-12-17, for every future task in this epic: no end-to
 
 2026-12-17: the user changed the iOS test rule (via the epic workflow): focused UI tests on a reused simulator are allowed, and the whole suite is never run. AC #3 was reworded to match. This task also makes `ios.mjs test` reuse one simulator per worktree, and adds `ios.mjs prune-simulators`.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #189: https://github.com/jkirsteins/pi-gui/pull/189
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -62,6 +62,102 @@ public struct Hello: Codable {
 	}
 }
 
+
+/// Generated type representing the anonymous struct variant `Attachment` of the `ImageSource` Rust enum
+public struct ImageSourceAttachmentInner: Codable {
+	/// The index of the entry.
+	public let entry: UInt32
+	/// The position among the image attachments of the entry.
+	public let index: UInt32
+
+	public init(entry: UInt32, index: UInt32) {
+		self.entry = entry
+		self.index = index
+	}
+}
+
+/// Generated type representing the anonymous struct variant `File` of the `ImageSource` Rust enum
+public struct ImageSourceFileInner: Codable {
+	/// The path of the file on the desktop.
+	public let path: String
+
+	public init(path: String) {
+		self.path = path
+	}
+}
+/// Where an image of a thread comes from.
+public enum ImageSource: Codable {
+	/// An image attachment of a user entry.
+	case attachment(ImageSourceAttachmentInner)
+	/// A local file the transcript refers to.
+	case file(ImageSourceFileInner)
+
+	enum CodingKeys: String, CodingKey, Codable {
+		case attachment,
+			file
+	}
+
+	private enum ContainerCodingKeys: String, CodingKey {
+		case type, content
+	}
+
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: ContainerCodingKeys.self)
+		if let type = try? container.decode(CodingKeys.self, forKey: .type) {
+			switch type {
+			case .attachment:
+				if let content = try? container.decode(ImageSourceAttachmentInner.self, forKey: .content) {
+					self = .attachment(content)
+					return
+				}
+			case .file:
+				if let content = try? container.decode(ImageSourceFileInner.self, forKey: .content) {
+					self = .file(content)
+					return
+				}
+			}
+		}
+		throw DecodingError.typeMismatch(ImageSource.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ImageSource"))
+	}
+
+	public func encode(to encoder: Encoder) throws {
+		var container = encoder.container(keyedBy: ContainerCodingKeys.self)
+		switch self {
+		case .attachment(let content):
+			try container.encode(CodingKeys.attachment, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .file(let content):
+			try container.encode(CodingKeys.file, forKey: .type)
+			try container.encode(content, forKey: .content)
+		}
+	}
+}
+
+/// A page of the bytes of an image.
+public struct ImagePage: Codable {
+	/// The thread of the image.
+	public let thread: String
+	/// The image the page belongs to.
+	public let image: ImageSource
+	/// The byte offset of this page.
+	public let offset: UInt32
+	/// The size of the whole image in bytes.
+	public let total: UInt32
+	/// The bytes of this page, as standard base64 with padding.
+	public let data: String
+	/// The attempt of the request; the answer echoes it.
+	public let attempt: UInt32
+
+	public init(thread: String, image: ImageSource, offset: UInt32, total: UInt32, data: String, attempt: UInt32) {
+		self.thread = thread
+		self.image = image
+		self.offset = offset
+		self.total = total
+		self.data = data
+		self.attempt = attempt
+	}
+}
+
 /// A project that groups threads.
 public struct Project: Codable {
 	/// The project id.
@@ -200,6 +296,19 @@ public enum EntryKind: String, Codable {
 	case question
 }
 
+/// The tool call of a transcript entry of kind `tool`.
+public struct ToolCall: Codable {
+	/// The name of the tool.
+	public let name: String
+	/// Whether the call failed.
+	public let failed: Bool
+
+	public init(name: String, failed: Bool) {
+		self.name = name
+		self.failed = failed
+	}
+}
+
 /// One numbered entry of a thread transcript.
 public struct TranscriptEntry: Codable {
 	/// The position of the entry in the transcript.
@@ -212,13 +321,22 @@ public struct TranscriptEntry: Codable {
 	public let streaming: Bool
 	/// The question record, for an entry of kind `question`.
 	public let question: QuestionEntry?
+	/// The names of the image attachments of a user entry.
+	public let images: [String]?
+	/// The tool call, for an entry of kind `tool`.
+	public let tool: ToolCall?
+	/// How long the turn that starts here worked, in milliseconds.
+	public let worked_ms: UInt32?
 
-	public init(index: UInt32, kind: EntryKind, text: String, streaming: Bool, question: QuestionEntry?) {
+	public init(index: UInt32, kind: EntryKind, text: String, streaming: Bool, question: QuestionEntry?, images: [String]?, tool: ToolCall?, worked_ms: UInt32?) {
 		self.index = index
 		self.kind = kind
 		self.text = text
 		self.streaming = streaming
 		self.question = question
+		self.images = images
+		self.tool = tool
+		self.worked_ms = worked_ms
 	}
 }
 
@@ -461,6 +579,44 @@ public struct MessagePushRegistrationInner: Codable {
 		self.token = token
 	}
 }
+
+/// Generated type representing the anonymous struct variant `ImageRequest` of the `Message` Rust enum
+public struct MessageImageRequestInner: Codable {
+	/// The thread of the image.
+	public let thread: String
+	/// The image to read.
+	public let image: ImageSource
+	/// The byte offset to start at.
+	public let offset: UInt32
+	/// The attempt of the request; the answer echoes it.
+	public let attempt: UInt32
+
+	public init(thread: String, image: ImageSource, offset: UInt32, attempt: UInt32) {
+		self.thread = thread
+		self.image = image
+		self.offset = offset
+		self.attempt = attempt
+	}
+}
+
+/// Generated type representing the anonymous struct variant `ImageMissing` of the `Message` Rust enum
+public struct MessageImageMissingInner: Codable {
+	/// The thread of the image.
+	public let thread: String
+	/// The image that cannot be read.
+	public let image: ImageSource
+	/// The offset of the request this answers.
+	public let offset: UInt32
+	/// The attempt of the request; the answer echoes it.
+	public let attempt: UInt32
+
+	public init(thread: String, image: ImageSource, offset: UInt32, attempt: UInt32) {
+		self.thread = thread
+		self.image = image
+		self.offset = offset
+		self.attempt = attempt
+	}
+}
 /// A message sent through an open session.
 public enum Message: Codable {
 	/// Tells whether the sender is online.
@@ -485,6 +641,12 @@ public enum Message: Codable {
 	case commandResult(MessageCommandResultInner)
 	/// Registers the phone for push notifications.
 	case pushRegistration(MessagePushRegistrationInner)
+	/// Asks for a page of an image. Needs protocol version 2.
+	case imageRequest(MessageImageRequestInner)
+	/// A page of an image.
+	case imagePage(ImagePage)
+	/// Says that an image cannot be read.
+	case imageMissing(MessageImageMissingInner)
 
 	enum CodingKeys: String, CodingKey, Codable {
 		case presence,
@@ -497,7 +659,10 @@ public enum Message: Codable {
 			sectionPage = "section_page",
 			command,
 			commandResult = "command_result",
-			pushRegistration = "push_registration"
+			pushRegistration = "push_registration",
+			imageRequest = "image_request",
+			imagePage = "image_page",
+			imageMissing = "image_missing"
 	}
 
 	private enum ContainerCodingKeys: String, CodingKey {
@@ -563,6 +728,21 @@ public enum Message: Codable {
 					self = .pushRegistration(content)
 					return
 				}
+			case .imageRequest:
+				if let content = try? container.decode(MessageImageRequestInner.self, forKey: .content) {
+					self = .imageRequest(content)
+					return
+				}
+			case .imagePage:
+				if let content = try? container.decode(ImagePage.self, forKey: .content) {
+					self = .imagePage(content)
+					return
+				}
+			case .imageMissing:
+				if let content = try? container.decode(MessageImageMissingInner.self, forKey: .content) {
+					self = .imageMissing(content)
+					return
+				}
 			}
 		}
 		throw DecodingError.typeMismatch(Message.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for Message"))
@@ -603,6 +783,15 @@ public enum Message: Codable {
 			try container.encode(content, forKey: .content)
 		case .pushRegistration(let content):
 			try container.encode(CodingKeys.pushRegistration, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .imageRequest(let content):
+			try container.encode(CodingKeys.imageRequest, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .imagePage(let content):
+			try container.encode(CodingKeys.imagePage, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .imageMissing(let content):
+			try container.encode(CodingKeys.imageMissing, forKey: .type)
 			try container.encode(content, forKey: .content)
 		}
 	}

@@ -14,13 +14,15 @@ struct ReplyView: View {
 
 struct BlocksView: View {
     let blocks: [BlockView]
+    var imageHeight: CGFloat = 360
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Space.sm) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                BlockRow(block: block)
+                BlockRow(block: block, imageHeight: imageHeight)
             }
         }
+        .foregroundStyle(Theme.Palette.text)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -47,6 +49,7 @@ private func attributed(_ spans: [SpanView]) -> AttributedString {
 
 private struct BlockRow: View {
     let block: BlockView
+    let imageHeight: CGFloat
 
     var body: some View {
         switch block {
@@ -66,10 +69,10 @@ private struct BlockRow: View {
             .padding(.leading, 16 * CGFloat(max(Int(depth) - 1, 0)))
         case .quote(let spans):
             Text(attributed(spans))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 10)
+                .foregroundStyle(Theme.Palette.muted)
+                .padding(.leading, Theme.Space.md)
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(Color.secondary).frame(width: 3)
+                    Rectangle().fill(Theme.Palette.line).frame(width: 3)
                 }
         case .code(_, let lines):
             CodeBlock(lines: lines)
@@ -79,6 +82,10 @@ private struct BlockRow: View {
             Text(AttributedString("[\(label)] ") + attributed(spans)).font(.footnote)
         case .rule:
             Divider()
+        case .image(let key, let alt, let source):
+            TranscriptImage(key: key, alt: alt, source: source, maxHeight: imageHeight)
+        case .diagram(let key, let source):
+            DiagramView(key: key, source: source)
         }
     }
 
@@ -92,7 +99,7 @@ private struct BlockRow: View {
     }
 }
 
-private struct CodeBlock: View {
+struct CodeBlock: View {
     let lines: [[RunView]]
 
     var body: some View {
@@ -107,7 +114,7 @@ private struct CodeBlock: View {
             }
             .padding(10)
         }
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.Palette.surfaceMuted))
     }
 
     private func line(_ runs: [RunView]) -> Text {
@@ -122,13 +129,13 @@ private struct CodeBlock: View {
 
     private func color(_ token: TokenView) -> Color {
         switch token {
-        case .plain: .primary
-        case .comment: .gray
-        case .keyword: .pink
-        case .string: .red
-        case .number: .blue
-        case .function: .purple
-        case .type: .teal
+        case .plain: Theme.Palette.text
+        case .comment: Theme.Palette.codeComment
+        case .keyword: Theme.Palette.codeKeyword
+        case .string: Theme.Palette.codeString
+        case .number: Theme.Palette.codeNumber
+        case .function: Theme.Palette.codeFunction
+        case .type: Theme.Palette.codeType
         }
     }
 }
