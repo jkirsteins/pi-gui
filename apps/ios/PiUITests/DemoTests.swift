@@ -296,6 +296,48 @@ extension DemoTests {
         return subtask
     }
 
+    private func checkOverflowingPillRow(_ app: XCUIApplication) {
+        app.tapBack()
+        XCTAssertTrue(app.element("thread-demo-9-title").waitForExistence(timeout: 10))
+        openThread(app, id: "demo-9")
+        let row = app.element("pill-row")
+        let lead = app.element("pill-demo-9")
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(lead.waitForExistence(timeout: 10))
+        XCTAssertEqual(row.value as? String, "fade-trailing")
+        XCTAssertTrue(lead.isSelected)
+        XCTAssertGreaterThanOrEqual(lead.frame.minX, window.minX)
+        XCTAssertLessThanOrEqual(lead.frame.maxX, window.maxX)
+        XCTAssertEqual(lead.frame.midY, app.element("pill-demo-10").frame.midY, accuracy: 1)
+        XCTAssertEqual(lead.frame.midY, app.element("pill-demo-11").frame.midY, accuracy: 1)
+        XCTAssertTrue(app.element("pill-row-waiting-trailing").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.element("pill-row-waiting-leading").exists)
+
+        let last = app.element("pill-demo-11")
+        var swipes = 0
+        while !last.isHittable && swipes < 5 {
+            row.swipeLeft()
+            swipes += 1
+        }
+        XCTAssertTrue(last.isHittable, "the last pill scrolls into reach after \(swipes) swipes")
+        last.tap()
+        XCTAssertTrue(app.buttons["Chat with Lead"].waitForExistence(timeout: 10))
+        XCTAssertTrue(last.isSelected)
+        XCTAssertGreaterThanOrEqual(last.frame.minX, window.minX)
+        XCTAssertLessThanOrEqual(last.frame.maxX, window.maxX)
+        XCTAssertEqual(row.value as? String, "fade-leading")
+        XCTAssertFalse(app.element("pill-row-waiting-trailing").exists)
+        XCTAssertFalse(app.element("pill-row-waiting-leading").exists)
+
+        app.buttons["Chat with Lead"].tap()
+        XCTAssertTrue(app.textFields["composer-field"].waitForExistence(timeout: 10))
+        XCTAssertTrue(lead.isSelected)
+        XCTAssertGreaterThanOrEqual(lead.frame.minX, window.minX)
+        XCTAssertLessThanOrEqual(lead.frame.maxX, window.maxX)
+        XCTAssertEqual(row.value as? String, "fade-trailing")
+        XCTAssertTrue(app.element("pill-row-waiting-trailing").waitForExistence(timeout: 10))
+    }
+
     func testTaskPillsAndReadOnlyWorker() {
         let app = launchDemo()
         openWorkflowAndCheckPills(app).tap()
@@ -335,5 +377,6 @@ extension DemoTests {
         XCTAssertTrue(lead.isSelected)
         XCTAssertFalse(implementer.isSelected)
         XCTAssertFalse(designer.isSelected)
+        checkOverflowingPillRow(app)
     }
 }

@@ -1,42 +1,128 @@
 import PiRemoteTypes
 import SwiftUI
 
+private struct FadeEdges: Equatable {
+    var leading = false
+    var trailing = false
+}
+
 struct TaskPillRow: View {
     @ObservedObject var core: CoreShell
     let pills: [PillView]
+    let selectedPill: UInt32?
+    let firstWaitingPill: UInt32?
+    let lastWaitingPill: UInt32?
+    @State private var visible: Set<Int> = []
+    @State private var fade = FadeEdges()
+
+    private var selectedId: String? {
+        selectedPill.flatMap { pills.indices.contains(Int($0)) ? pills[Int($0)].id : nil }
+    }
+
+    private var leadingDot: Bool {
+        guard let first = firstWaitingPill, let lowest = visible.min() else { return false }
+        return Int(first) < lowest
+    }
+
+    private var trailingDot: Bool {
+        guard let last = lastWaitingPill, let highest = visible.max() else { return false }
+        return Int(last) > highest
+    }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Space.sm) {
-                ForEach(pills, id: \.id) { pill in
-                    Button {
-                        core.send(.openThread(thread: pill.id))
-                    } label: {
-                        HStack(spacing: Theme.Space.xs) {
-                            mark(pill.indicator)
-                            Text(verbatim: pill.label)
-                                .font(Theme.Font.rowMeta)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, Theme.Space.md)
-                        .padding(.vertical, Theme.Space.xs)
-                        .foregroundStyle(pill.selected ? Theme.Palette.textStrong : Theme.Palette.muted)
-                        .background(pill.selected ? Theme.Palette.surfaceMuted : Color.clear, in: Capsule())
-                        .overlay(
-                            Capsule().stroke(
-                                pill.selected ? Theme.Palette.lineStrong : Theme.Palette.line, lineWidth: 1))
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Theme.Space.sm) {
+                    ForEach(Array(pills.enumerated()), id: \.element.id) { position, pill in
+                        pillButton(pill)
+                            .id(pill.id)
+                            .onScrollVisibilityChange(threshold: 0.5) { shown in
+                                if shown { visible.insert(position) } else { visible.remove(position) }
+                            }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: pill.label))
-                    .accessibilityValue(Self.value(pill.indicator))
-                    .accessibilityAddTraits(pill.selected ? .isSelected : [])
-                    .accessibilityIdentifier("pill-\(pill.id)")
                 }
+                .padding(.horizontal)
+                .padding(.vertical, Theme.Space.sm)
             }
-            .padding(.horizontal)
-            .padding(.vertical, Theme.Space.sm)
+            .onScrollGeometryChange(for: FadeEdges.self) { geometry in
+                FadeEdges(
+                    leading: geometry.visibleRect.minX > 1,
+                    trailing: geometry.visibleRect.maxX < geometry.contentSize.width - 1)
+            } action: { _, edges in
+                fade = edges
+            }
+            .mask(fadeMask)
+            .onAppear { scrollToSelected(proxy, animated: false) }
+            .onChange(of: selectedId) { scrollToSelected(proxy, animated: true) }
         }
         .background(Theme.Palette.main)
+        .overlay(alignment: .leading) { waitingDot(visible: leadingDot, id: "pill-row-waiting-leading") }
+        .overlay(alignment: .trailing) { waitingDot(visible: trailingDot, id: "pill-row-waiting-trailing") }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pill-row")
+        .accessibilityValue(fadeValue)
+    }
+
+    private var fadeValue: String {
+        [fade.leading ? "fade-leading" : nil, fade.trailing ? "fade-trailing" : nil]
+            .compactMap { $0 }.joined(separator: " ")
+    }
+
+    private var fadeMask: some View {
+        LinearGradient(
+            stops: [
+                .init(color: fade.leading ? .clear : .black, location: 0),
+                .init(color: .black, location: fade.leading ? edgeFraction : 0),
+                .init(color: .black, location: fade.trailing ? 1 - edgeFraction : 1),
+                .init(color: fade.trailing ? .clear : .black, location: 1),
+            ],
+            startPoint: .leading, endPoint: .trailing)
+    }
+
+    private var edgeFraction: CGFloat { 0.08 }
+
+    private func scrollToSelected(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard let id = selectedId else { return }
+        if animated {
+            withAnimation { proxy.scrollTo(id, anchor: .center) }
+        } else {
+            proxy.scrollTo(id, anchor: .center)
+        }
+    }
+
+    @ViewBuilder
+    private func waitingDot(visible: Bool, id: String) -> some View {
+        if visible {
+            Circle().fill(Theme.Palette.warning).frame(width: 8, height: 8)
+                .padding(.horizontal, Theme.Space.xs)
+                .allowsHitTesting(false)
+                .accessibilityLabel("Needs you")
+                .accessibilityIdentifier(id)
+        }
+    }
+
+    private func pillButton(_ pill: PillView) -> some View {
+        Button {
+            core.send(.openThread(thread: pill.id))
+        } label: {
+            HStack(spacing: Theme.Space.xs) {
+                mark(pill.indicator)
+                Text(verbatim: pill.label)
+                    .font(Theme.Font.rowMeta)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, Theme.Space.md)
+            .padding(.vertical, Theme.Space.xs)
+            .foregroundStyle(pill.selected ? Theme.Palette.textStrong : Theme.Palette.muted)
+            .background(pill.selected ? Theme.Palette.surfaceMuted : Color.clear, in: Capsule())
+            .overlay(
+                Capsule().stroke(pill.selected ? Theme.Palette.lineStrong : Theme.Palette.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: pill.label))
+        .accessibilityValue(Self.value(pill.indicator))
+        .accessibilityAddTraits(pill.selected ? .isSelected : [])
+        .accessibilityIdentifier("pill-\(pill.id)")
     }
 
     private static func value(_ indicator: ThreadIndicatorView) -> String {

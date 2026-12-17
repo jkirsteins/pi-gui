@@ -50,7 +50,9 @@ struct ThreadScreen: View {
             .accessibilityIdentifier("transcript")
             .defaultScrollAnchor(.bottom)
             if !thread.pills.isEmpty {
-                TaskPillRow(core: core, pills: thread.pills)
+                TaskPillRow(
+                    core: core, pills: thread.pills, selectedPill: thread.selectedPill,
+                    firstWaitingPill: thread.firstWaitingPill, lastWaitingPill: thread.lastWaitingPill)
             }
             if let readOnly = thread.readOnly {
                 ReadOnlyBox(
