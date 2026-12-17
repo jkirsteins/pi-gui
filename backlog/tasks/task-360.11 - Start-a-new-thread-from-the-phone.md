@@ -4,7 +4,7 @@ title: Start a new thread from the phone
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:41Z'
-updated_date: '2026-12-16T23:33:07Z'
+updated_date: '2026-12-17T12:45:53Z'
 labels:
   - remote
   - ios
@@ -35,5 +35,11 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 - [ ] #1 From the phone the user picks a project, chooses local or worktree and Spec or Plan, types the first message, and the thread starts on the desktop exactly as with the desktop New thread flow
 - [ ] #2 The phone opens the new thread once it has started
 - [ ] #3 A refused start shows the desktop's error on the phone and creates nothing
-- [ ] #4 Desktop validation tests and phone UI tests cover every criterion above
+- [ ] #4 Focused tests cover every criterion above: desktop unit tests for the start validation and cargo tests for the phone core. No end-to-end or simulator UI tests
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
+<!-- SECTION:NOTES:END -->
