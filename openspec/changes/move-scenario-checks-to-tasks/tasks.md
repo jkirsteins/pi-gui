@@ -186,3 +186,54 @@ Each line below is the exact new text, shown in a code block. Replace the whole 
 ## 8. Archive (only when the lead says so)
 
 - [ ] 8.1 Run `openspec archive move-scenario-checks-to-tasks -y`. It copies this change's MODIFIED blocks, with their `Verified by` lines, into `openspec/specs`, and deletes `openspec/specs/spec-checks/spec.md`. Run the command of task 7.1 again. Check that `! grep -rqE '^[[:space:]]*- \*\*Verified by:\*\*' openspec/specs` exits 0 and that `openspec/specs/spec-checks` does not exist. Commit the archive and the deletion together as one commit, and push. The monitor gate does not re-run this check, so this task is the only guard.
+
+## Review fix round 1
+
+All three findings are accepted. Paths are under `plugins/lifecycle/` unless they start with `openspec/`.
+
+- [x] R1.1 Finding 1 (BLOCKING rule 2): the fingerprint squashes whitespace in the `## Scenario checks` section, but indentation decides whether a line is a mapping. A whitespace-only edit can then change the command a scenario runs while the fingerprint stays the same. The designer's spike (`/tmp/spike-305-16-fix`) confirmed it: the fingerprint was equal, and the active command went from `npm test -- two` to `true`. The fix is to hash the parsed mappings instead of the section text.
+  - Test first, in `test/gates.test.ts`, extend "build fails when a mapped check command changed after the design was approved" (keep the name). After the existing assertions, build a second case with `root2 = worktree(spec, tasksA)`. Here `spec` is `splitChecks({ a: twoChecks }).specs.a`. `tasksA` is the section below, and `INDENT` stands for four spaces at the start of the line:
+
+    ```markdown
+    ## Scenario checks
+
+    ### a
+
+    #### A
+
+    - one: `npm test -- one`
+
+    - two: `npm test -- two`
+
+    INDENT- two: `true`
+    ```
+
+    `tasksB` is `tasksA` with the indentation swapped: `INDENT` moves from the `true` line to the `npm test -- two` line. Take `approved2 = specFingerprint(root2, "c1")`. Write `tasksB` to `openspec/changes/c1/tasks.md`. Assert `specFingerprint(root2, "c1") !== approved2`. Assert `buildToPr(root2, "c1", fake(pushed), approved2)` fails with a failure that matches `/specs changed after the design was approved/`. Before the fix, the fingerprints are equal.
+
+  - Fix in `src/gates.ts`, `folderFingerprint`: replace the `checksSection` block with:
+
+    ```text
+    const checks = scenarioChecks(dir);
+    if (checks.length > 0)
+      hash.update(`tasks.md#scenario-checks\n${checks.map((c) => JSON.stringify([c.capability, c.requirement, c.scenario, c.command])).join("\n")}\n`);
+    ```
+
+    Import `scenarioChecks` from `./spec.ts`, and remove `checksSection` from the imports of `gates.ts`. `design-changes.ts` keeps using `checksSection` for the approved copy. Change the doc comment of `folderFingerprint` to: "Identifies every delta spec file, the review bar and the parsed scenario checks of a change folder, so a later edit to any of them is noticed."
+
+  - The designer already edited `openspec/changes/move-scenario-checks-to-tasks/specs/build-gate/spec.md` (the requirement "The approved spec is pinned" and its scenario "A check is weakened after approval") and `design.md`. Commit those edits together with this fix.
+  - Run `node --test "test/**/*.test.ts"` in `plugins/lifecycle`. All tests pass, including "the spec fingerprint ignores tasks.md outside its scenario checks", "the spec fingerprint ignores whitespace and blank lines" and the review-bar fingerprint test.
+- [x] R1.2 Finding 2 (BLOCKING rule 3): the approval-summary assertions in `test/ask.test.ts`, "the approval request shows each scenario with the command tasks.md maps to it", only check that each command appears somewhere. This is a test-only fix. Replace the two `summary.includes("node --test hello")` and `summary.includes("node --test bye")` assertions with exact matches of the lines `designSummary` writes for each scenario:
+
+  ```text
+  assert.ok(summary.includes("- Hello  \n  `node --test hello`"));
+  assert.ok(summary.includes("- Bye  \n  `node --test bye`"));
+  ```
+
+  Keep the `node --test old` assertion. With the commands swapped between the scenarios, the test now fails.
+
+- [x] R1.3 Finding 3 (BLOCKING rule 3): the only archived monitor case runs when the ledger already lets it skip the command. So a monitor gate that reads no scenarios from an archived change still passes. This is a test-only fix. Add test "monitor runs the mapped check of an archived change when the code changed" to `test/gates.test.ts`, after "a check that passed on the same tree is not run again by the pr or monitor gate":
+  - `const t = gitTask()`. `t.write("openspec/changes/x/specs/a/spec.md", oneScenario("grep -q ok src/a.ts"))` (`t.write` also writes `tasks.md`). `t.commit("spec")`.
+  - Move the folder to `openspec/changes/archive/2026-01-01-x` with the same three steps as the neighbouring test: two `git mv` calls and a `mkdirSync`. Then `t.commit("archive")`.
+  - `t.write("src/a.ts", "ok again\n")`, `t.commit("code")`, `t.pr.draft = false`. Assert `monitorEntry(t.root, t.exec, { change: "x" })` deep-equals `{ ok: true, failures: [] }`. Assert `t.runs` deep-equals `["grep -q ok src/a.ts"]`.
+  - `t.write("src/a.ts", "broken\n")`, `t.commit("break")`. Assert `monitorEntry` gives `ok: false` with exactly one failure, and that it matches `/Scenario "still holds" fails/`.
+  - With the reviewer's mutation (`monitorEntry` passes no scenarios for an archived change), both the `t.runs` assertion and the last assertion fail.

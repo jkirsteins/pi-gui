@@ -541,8 +541,8 @@ The system SHALL greet.
     false,
   );
   const summary = designSummary(dir, "c");
-  assert.ok(summary.includes("node --test hello"));
-  assert.ok(summary.includes("node --test bye"));
+  assert.ok(summary.includes("- Hello  \n  `node --test hello`"));
+  assert.ok(summary.includes("- Bye  \n  `node --test bye`"));
   assert.ok(!summary.includes("node --test old"));
   const details = specOutline(dir).groups[0]!.items[0]!.details;
   assert.equal(details[0]!.markdown.split("\n").at(-1), "- **Check:** `node --test hello`");

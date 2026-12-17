@@ -3,14 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Exec, ExecResult } from "./exec.ts";
 import { codeState, passedOnSameCode, recordRun } from "./ledger.ts";
-import {
-  checksSection,
-  parseChange,
-  reviewBar,
-  scenarioChecks,
-  specFiles,
-  type Scenario,
-} from "./spec.ts";
+import { parseChange, reviewBar, scenarioChecks, specFiles, type Scenario } from "./spec.ts";
 import { TASK_FOLDER, planPath, taskDir } from "./state.ts";
 
 export interface GateResult {
@@ -26,7 +19,7 @@ export function changeDir(root: string, change: string): string {
   return join(root, "openspec", "changes", change);
 }
 
-/** Identifies every delta spec file, the review bar and the scenario checks of a change folder, so a later edit to any is noticed. */
+/** Identifies every delta spec file, the review bar and the parsed scenario checks of a change folder, so a later edit to any of them is noticed. */
 export function folderFingerprint(dir: string): string {
   const hash = createHash("sha256");
   for (const path of specFiles(join(dir, "specs")).sort()) {
@@ -35,9 +28,11 @@ export function folderFingerprint(dir: string): string {
   }
   const bar = reviewBar(dir);
   if (bar !== undefined) hash.update(`design.md#review-bar\n${bar.replace(/\s+/g, " ").trim()}\n`);
-  const checks = checksSection(dir);
-  if (checks !== undefined)
-    hash.update(`tasks.md#scenario-checks\n${checks.replace(/\s+/g, " ").trim()}\n`);
+  const checks = scenarioChecks(dir);
+  if (checks.length > 0)
+    hash.update(
+      `tasks.md#scenario-checks\n${checks.map((c) => JSON.stringify([c.capability, c.requirement, c.scenario, c.command])).join("\n")}\n`,
+    );
   return hash.digest("hex");
 }
 

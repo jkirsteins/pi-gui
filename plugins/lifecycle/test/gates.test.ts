@@ -284,6 +284,17 @@ test("build fails when a mapped check command changed after the design was appro
   const r = await buildToPr(root, "c1", fake(pushed), approved);
   assert.equal(r.ok, false);
   assert.match(r.failures.join("\n"), /specs changed after the design was approved/);
+
+  const head = "## Scenario checks\n\n### a\n\n#### A\n\n- one: `npm test -- one`\n\n";
+  const tasksA = `${head}- two: \`npm test -- two\`\n\n    - two: \`true\`\n`;
+  const tasksB = `${head}    - two: \`npm test -- two\`\n\n- two: \`true\`\n`;
+  const root2 = worktree(twoSpec, tasksA);
+  const approved2 = specFingerprint(root2, "c1");
+  writeFileSync(join(root2, "openspec/changes/c1/tasks.md"), tasksB);
+  assert.notEqual(specFingerprint(root2, "c1"), approved2);
+  const r2 = await buildToPr(root2, "c1", fake(pushed), approved2);
+  assert.equal(r2.ok, false);
+  assert.match(r2.failures.join("\n"), /specs changed after the design was approved/);
 });
 
 test("the spec fingerprint ignores tasks.md outside its scenario checks", () => {
@@ -597,6 +608,27 @@ test("a check that passed on the same tree is not run again by the pr or monitor
   t.commit("archive");
   assert.deepEqual(await monitorEntry(t.root, t.exec, { change: "x" }), { ok: true, failures: [] });
   assert.deepEqual(t.runs, ["grep -q ok src/a.ts"]);
+});
+
+test("monitor runs the mapped check of an archived change when the code changed", async () => {
+  const t = gitTask();
+  t.write("openspec/changes/x/specs/a/spec.md", oneScenario("grep -q ok src/a.ts"));
+  t.commit("spec");
+  gitIn(t.root, "mv", "openspec/changes/x", "openspec/changes/x-moved");
+  mkdirSync(join(t.root, "openspec/changes/archive"), { recursive: true });
+  gitIn(t.root, "mv", "openspec/changes/x-moved", "openspec/changes/archive/2026-01-01-x");
+  t.commit("archive");
+  t.write("src/a.ts", "ok again\n");
+  t.commit("code");
+  t.pr.draft = false;
+  assert.deepEqual(await monitorEntry(t.root, t.exec, { change: "x" }), { ok: true, failures: [] });
+  assert.deepEqual(t.runs, ["grep -q ok src/a.ts"]);
+  t.write("src/a.ts", "bad\n");
+  t.commit("break");
+  const broken = await monitorEntry(t.root, t.exec, { change: "x" });
+  assert.equal(broken.ok, false);
+  assert.equal(broken.failures.length, 1);
+  assert.match(broken.failures[0]!, /Scenario "still holds" fails/);
 });
 
 test("check runs are recorded with their tree only when the worktree is clean", async () => {

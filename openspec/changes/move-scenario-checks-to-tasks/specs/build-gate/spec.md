@@ -32,12 +32,13 @@ The system SHALL run the check command that the change's `tasks.md` maps to each
 
 ### Requirement: The approved spec is pinned
 
-The system SHALL record a fingerprint of the change's contract when the user approves the design, and SHALL refuse to leave the build stage when the contract no longer matches it. The contract is the delta specs, the review bar and the `## Scenario checks` section of `tasks.md`. The approved copy SHALL hold all three. Edits that only change whitespace, including blank lines and line breaks, SHALL NOT affect the fingerprint. Any change to the words of the contract SHALL change it.
+The system SHALL record a fingerprint of the change's contract on design approval, and SHALL refuse to leave the build stage when the contract no longer matches it. The contract is the delta specs, the review bar and the mappings in `tasks.md`. The approved copy SHALL hold all three. An edit that only changes whitespace SHALL NOT change the fingerprint, unless it changes which command a scenario maps to. Any other change to the contract SHALL change it.
 
 #### Scenario: A check is weakened after approval
 
 - **WHEN** after approval the command that `tasks.md` maps to a scenario is edited, and nothing else changes
-- **THEN** the fingerprint changes, and the build gate fails and says the specs changed after approval
+- **AND** in a second case `tasks.md` has a mapping of a scenario and, separated by blank lines, an indented mapping of the same scenario that the gates do not read, and after approval only their indentation is swapped
+- **THEN** in both cases the fingerprint changes, and the build gate fails and says the specs changed after approval
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/gates.test.ts "build fails when a mapped check command changed after the design was approved"`
 
 #### Scenario: Ticking off tasks does not break the approval

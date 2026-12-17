@@ -54,7 +54,7 @@ Why headings and not a table: commands often contain `|`, which breaks a markdow
 
 ### The contract
 
-- `folderFingerprint` hashes the section as `tasks.md#scenario-checks`, with whitespace squashed, after the review bar. Without the section, the hash is the same as before. So approvals made before this change keep their fingerprint.
+- `folderFingerprint` hashes the parsed mappings of the section (capability, requirement, scenario, command, in file order) as `tasks.md#scenario-checks`, after the review bar. It does not hash the section text with whitespace squashed: indentation decides whether a line is a mapping, so a whitespace-only edit can change which command runs (review fix round 1). Without mappings, the hash is the same as before. So approvals made before this change keep their fingerprint.
 - `readContractTexts` saves the section as `tasks.md` in the approved copy. `snapshotApprovedCopy` copies it, and `amendmentFiles` gives it to the amendment model as `approved/tasks.md`.
 - `specOutline` ends each scenario's detail with `- **Check:** <command>`. Everything that compares outlines then sees a changed command as a changed scenario: the amendment card's diff, and `amendmentChanges`, which runs the checks of added and changed scenarios. No second comparison is needed. The Specs tab shows the commands for free.
 - `designSummary` does not change. It lists `verifiedBy`, which now comes from the mapping.
