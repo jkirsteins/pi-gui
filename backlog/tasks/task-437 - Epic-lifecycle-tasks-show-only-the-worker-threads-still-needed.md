@@ -1,9 +1,10 @@
 ---
 id: TASK-437
 title: 'Epic: lifecycle tasks show only the worker threads still needed'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T10:18:21Z'
+updated_date: '2026-12-17T10:32:27Z'
 labels: []
 dependencies: []
 type: feature
@@ -26,3 +27,9 @@ Out of scope: child threads outside lifecycle tasks; the explicit-ask rule of th
 
 Related tasks: TASK-90 (one thread per role), TASK-430 (archived threads cannot receive messages), TASK-428 (agent unarchive tool).
 <!-- SECTION:DESCRIPTION:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: only-needed-workers-visible (all three subtasks in one change, per user 2026-12-17).
+<!-- SECTION:NOTES:END -->
