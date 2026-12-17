@@ -5,8 +5,11 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
+import { desktopIpc } from "../../contracts/ipc";
 import {
   getDesktopState,
+  installIpcInvokeControl,
+  readMainIpcCallArgs,
   makeGitWorkspace,
   startThreadFromSurface,
   waitForWorkspaceByPath,
@@ -513,6 +516,9 @@ test("a worker's question card is answerable from its pill", async () => {
       options: ["Keep", "Drop"],
     });
     await expect(tab(window, "Implementer")).toHaveAttribute("data-indicator", "waiting");
+    await installIpcInvokeControl(rig.harness, desktopIpc.respondToHostUiRequest, {
+      mode: "passthrough",
+    });
     await tab(window, "Implementer").click();
     const card = window.locator("[data-question-card]");
     await expect(card).toHaveCount(1);
@@ -522,6 +528,13 @@ test("a worker's question card is answerable from its pill", async () => {
     expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(readOnlyBox.y);
     await card.getByRole("checkbox", { name: "Drop", exact: true }).click();
     await expect(card).toHaveCount(0);
+    const calls = await readMainIpcCallArgs(rig.harness, desktopIpc.respondToHostUiRequest);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual([
+      implementer.workspaceId,
+      implementer.sessionId,
+      { requestId: "keep-or-drop", value: "Drop" },
+    ]);
     await expect(tab(window, "Implementer")).toHaveAttribute("data-indicator", "none");
     await expect(readOnly(window)).toBeVisible();
     await expect(window.getByTestId("composer")).toHaveCount(0);
