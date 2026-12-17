@@ -3,10 +3,10 @@ id: TASK-228
 title: >-
   One human entry point per piece of work: role tabs above the composer, every
   other thread read-only
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T15:28:24Z'
-updated_date: '2026-12-11T15:43:28Z'
+updated_date: '2026-12-17T16:02:28Z'
 labels:
   - lifecycle
   - desktop
@@ -77,3 +77,9 @@ A row of four tabs (Lead, Worker, Reviewer, PR Monitor) with Worker selected, ab
 - [ ] #7 Threads outside any task or workflow, task leads outside a workflow, and workflow threads keep an enabled composer
 - [ ] #8 The UI offers no way for the user to unlock a read-only thread and send to it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17: Split by the user's choice. First slice (this task's OpenSpec change): pill row above the composer (one pill per main role plus one per helper, archived threads have no pill, a new chat shows only Lead), worker/helper threads leave the sidebar, read-only notice with Chat with Lead for task workers. Workflow-lead read-only and main-process blocking moved to subtasks.
+<!-- SECTION:NOTES:END -->
