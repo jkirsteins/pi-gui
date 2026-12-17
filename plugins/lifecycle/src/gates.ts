@@ -82,7 +82,7 @@ export async function designToBuild(
   root: string,
   change: string,
   exec: Exec,
-  options: { reviewBar?: boolean } = {},
+  options: { reviewBar?: boolean; durations?: boolean } = {},
 ): Promise<GateResult> {
   const dir = changeDir(root, change);
   if (!existsSync(dir))
@@ -103,6 +103,10 @@ export async function designToBuild(
     if (!s.verifiedBy) {
       failures.push(
         `${s.file}:${s.line} scenario "${s.name}" has no check. Add a line: - **Verified by:** \`<command that fails when the behaviour is wrong>\``,
+      );
+    } else if (options.durations !== false && s.takesSeconds === undefined) {
+      failures.push(
+        `${s.file}:${s.line} scenario "${s.name}" does not say how long its check takes. Add a line: - **Takes:** about <number> s|min|h`,
       );
     }
   }

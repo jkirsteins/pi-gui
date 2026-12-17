@@ -1709,7 +1709,10 @@ function lifecycle(
       if (fingerprint === state.approvedSpec)
         return text("The specs and the review bar match the approved ones: nothing to amend.");
       const report: string[] = [];
-      const script = await designToBuild(snapshot, change, exec, { reviewBar: false });
+      const script = await designToBuild(snapshot, change, exec, {
+        reviewBar: false,
+        durations: false,
+      });
       report.push(gateText("Script gate", script));
       if (!script.ok) return text(`${report.join("\n")}\nNothing changed.`);
       const amendment = amendmentChanges(snapshot, change, shownDir);

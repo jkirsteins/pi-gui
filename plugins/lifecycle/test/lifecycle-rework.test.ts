@@ -25,6 +25,7 @@ The system SHALL greet.
 - **WHEN** Ann opens the app
 - **THEN** it says hello
 - **Verified by:** \`node --test greeting\`
+- **Takes:** about 1 s
 ${extra}`;
 
 const FAREWELL = `## ADDED Requirements
@@ -38,6 +39,7 @@ The system SHALL say goodbye.
 - **WHEN** Ann leaves
 - **THEN** it says bye
 - **Verified by:** \`node --test farewell\`
+- **Takes:** about 1 s
 `;
 
 const copy = (root: string, rel: string) =>
@@ -119,6 +121,7 @@ test("a re-approval asks with the reason and the changes before the usual tabs",
 - **WHEN** nobody opens the app
 - **THEN** it says nothing
 - **Verified by:** \`node --test unknown\`
+- **Takes:** about 1 s
 `),
   );
   await h.call("set_stage", { stage: "build" });

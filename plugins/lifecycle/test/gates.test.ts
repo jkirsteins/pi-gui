@@ -57,13 +57,18 @@ The system SHALL a.
 - **WHEN** x
 - **THEN** y
 - **Verified by:** \`npm test -- one\`
+- **Takes:** about 1 s
 
 #### Scenario: two
 - **WHEN** x
 - **THEN** z
 - **Verified by:** \`npm test -- two\`
+- **Takes:** about 1 s
 `;
-const missingCheck = twoChecks.replace("- **Verified by:** `npm test -- two`\n", "");
+const missingCheck = twoChecks.replace(
+  "- **Verified by:** `npm test -- two`\n- **Takes:** about 1 s\n",
+  "",
+);
 const pushed = {
   "git status": { stdout: "" },
   "git rev-parse --abbrev-ref": { stdout: "origin/pi/x\n" },
@@ -82,7 +87,7 @@ test("design fails with one line per scenario that has no check, naming file and
   const r = await designToBuild(worktree(missingCheck), "c1", fake({}));
   assert.equal(r.ok, false);
   assert.equal(r.failures.length, 1);
-  assert.match(r.failures[0], /specs\/a\/spec\.md:11/);
+  assert.match(r.failures[0], /specs\/a\/spec\.md:12/);
   assert.match(r.failures[0], /two/);
 });
 
@@ -387,7 +392,7 @@ function manyScenarios(n: number): string {
   const body = Array.from(
     { length: n },
     (_, i) =>
-      `#### Scenario: s${i}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`npm test -- s${i}\`\n`,
+      `#### Scenario: s${i}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`npm test -- s${i}\`\n- **Takes:** about 1 s\n`,
   ).join("\n");
   return `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${body}`;
 }
@@ -481,7 +486,7 @@ const oneScenario = (...checks: string[]) =>
   `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${checks
     .map(
       (check, i) =>
-        `#### Scenario: ${i === 0 ? "still holds" : `other ${i}`}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`${check}\`\n`,
+        `#### Scenario: ${i === 0 ? "still holds" : `other ${i}`}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`${check}\`\n- **Takes:** about 1 s\n`,
     )
     .join("\n")}`;
 
@@ -606,4 +611,29 @@ test("monitor refuses when an unchanged scenario's check now fails", async () =>
   assert.equal(gate.ok, false);
   assert.match(gate.failures.join("\n"), /still holds/);
   assert.match(gate.failures.join("\n"), /grep -q ok src\/a\.ts/);
+});
+
+test("design fails for each scenario without a valid Takes line, and the amend gate does not need it", async () => {
+  const scenario = (name: string, takes?: string) =>
+    `#### Scenario: ${name}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`npm test -- ${name}\`\n${takes ? `- **Takes:** ${takes}\n` : ""}\n`;
+  const spec = `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${scenario("fast", "about 3 s")}${scenario("slow", "about 2 min")}${scenario("vague", "quickly")}${scenario("blank")}`;
+  const root = worktree(spec);
+  const r = await designToBuild(root, "c1", fake({}));
+  assert.equal(r.ok, false);
+  assert.equal(r.failures.length, 2);
+  const lines = spec.split("\n");
+  const lineOf = (name: string) => lines.findIndex((l) => l.includes(`Scenario: ${name}`)) + 1;
+  for (const name of ["vague", "blank"]) {
+    const f = r.failures.find((x) => x.includes(`scenario "${name}"`));
+    assert.ok(f, name);
+    assert.ok(f.includes(`a/spec.md:${lineOf(name)}`) || f.includes(`spec.md:${lineOf(name)}`));
+    assert.ok(f.includes("- **Takes:** about <number> s|min|h"));
+  }
+  assert.deepEqual(
+    await designToBuild(root, "c1", fake({}), { reviewBar: false, durations: false }),
+    {
+      ok: true,
+      failures: [],
+    },
+  );
 });

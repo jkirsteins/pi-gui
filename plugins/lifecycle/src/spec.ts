@@ -6,6 +6,10 @@ export interface Scenario {
   name: string;
   /** The command that proves the scenario, taken from its "Verified by" line. */
   verifiedBy?: string;
+  /** Seconds the check takes, from its "Takes" line. */
+  takesSeconds?: number;
+  /** Why the check is expensive, from its "Expensive" line. */
+  expensive?: string;
   /** Path relative to the change folder. */
   file: string;
   line: number;
@@ -18,6 +22,10 @@ export interface Requirement {
 }
 
 const VERIFIED_BY = /^\s*-\s*\*\*Verified by:\*\*\s*`(.+)`\s*$/;
+
+const TAKES = /^\s*-\s*\*\*Takes:\*\*\s*about\s+(\d+(?:\.\d+)?)\s*(s|min|h)\s*$/;
+const EXPENSIVE = /^\s*-\s*\*\*Expensive:\*\*\s*(.+?)\s*$/;
+const UNIT_SECONDS = { s: 1, min: 60, h: 3600 } as const;
 
 export function specFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -99,6 +107,12 @@ export function parseChange(changeDir: string): { requirements: Requirement[] } 
         } else if (scenario) {
           const match = VERIFIED_BY.exec(text);
           if (match) scenario.verifiedBy = (match[1] ?? "").trim();
+          const takes = TAKES.exec(text);
+          if (takes)
+            scenario.takesSeconds =
+              Number(takes[1]) * UNIT_SECONDS[takes[2] as keyof typeof UNIT_SECONDS];
+          const expensive = EXPENSIVE.exec(text);
+          if (expensive) scenario.expensive = expensive[1];
         }
       });
   }

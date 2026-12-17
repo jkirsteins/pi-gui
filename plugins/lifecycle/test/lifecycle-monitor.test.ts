@@ -17,6 +17,7 @@ The system SHALL greet.
 - **WHEN** Ann opens the app
 - **THEN** it says hello
 - **Verified by:** \`true\`
+- **Takes:** about 1 s
 `;
 const PROPOSAL = "## Why\n\nGreeting.\n\n## What Changes\n\n- Greets.\n";
 const LEGACY = "## REMOVED Requirements\n\n### Requirement: Legacy\n**Reason**: old.\n";

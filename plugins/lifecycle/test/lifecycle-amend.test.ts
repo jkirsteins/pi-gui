@@ -13,7 +13,7 @@ import { goodPlan, harness, PASS, type Options } from "./support/harness.ts";
 
 const REPLACED = "Replaced";
 const scenario = (name: string, when: string, check: string) =>
-  `#### Scenario: ${name}\n\n- **WHEN** ${when}\n- **THEN** it works\n- **Verified by:** \`${check}\`\n`;
+  `#### Scenario: ${name}\n\n- **WHEN** ${when}\n- **THEN** it works\n- **Verified by:** \`${check}\`\n- **Takes:** about 1 s\n`;
 
 const spec = (...scenarios: string[]) =>
   `## ADDED Requirements\n\n### Requirement: Greet\n\nThe system SHALL greet.\n\n${scenarios.join("\n")}`;
