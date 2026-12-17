@@ -1,9 +1,12 @@
 ---
 id: TASK-360.35
-title: iOS test runs reuse one booted simulator and build once per commit
+title: >-
+  iOS scenario checks run the demo suite once per code version instead of once
+  per scenario
 status: To Do
 assignee: []
 created_date: '2026-12-17T10:37:11Z'
+updated_date: '2026-12-17T10:41:25Z'
 labels:
   - ios
   - tooling
@@ -45,9 +48,14 @@ Related tasks: TASK-360.8, TASK-360.20, TASK-360.31, TASK-360.32, TASK-360.33
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `ios.mjs test` reuses one booted simulator across runs instead of creating, cold-booting and deleting a new one, and resets the app's state between runs so each test starts clean
-- [ ] #2 Two iOS test runs from different worktrees at the same time do not share a booted device unsafely: each uses its own simulator or waits for a lock
-- [ ] #3 Running several `ios.mjs test --only ...` checks on the same commit builds the app once, and a changed source or commit triggers a rebuild
-- [ ] #4 Every existing iOS scenario check still passes, and still fails when its behaviour is broken, proven for at least two scenarios
-- [ ] #5 The time of a full run of all iOS scenario checks is measured before and after and recorded in the iOS README
+- [ ] #1 Every demo-host iOS scenario in the specs uses the same check line, `node apps/ios/scripts/ios.mjs test`, so a lifecycle gate runs the demo suite once per code version instead of once per scenario
+- [ ] #2 Real-desktop iOS end-to-end checks (DesktopE2ETests) stay separate and only on scenarios that need the real desktop
+- [ ] #3 A deliberately broken demo scenario makes the shared check fail, proven for at least two scenarios
+- [ ] #4 The iOS README states the rule for future subtasks, and the time of a full gate run of the iOS scenarios is measured before and after
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Changed by the user on 2026-12-17: no new machinery (no simulator pool, no locks, no build-skip logic). Just stop running unnecessary tests: every demo-host scenario shares one check line, so the gate's existing skip for identical commands runs it once.
+<!-- SECTION:NOTES:END -->
