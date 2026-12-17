@@ -932,3 +932,20 @@ test("the lead starts designers at medium and raises them to high only with a re
   ]);
   assert.doesNotMatch(lead, /Choose the effort from the difficulty of the design/);
 });
+
+test("the designer states each check's duration, prefers cheap checks and marks expensive ones", () => {
+  hasLines(read("designer.md"), [
+    '- In a Spec task, give every scenario a line right under its "Verified by" line that says roughly how long the check takes, exactly: `- **Takes:** about <number> s` (or `min`, or `h`). Estimate it from the kind of check: a named unit test takes seconds, a run that launches an app or a simulator takes minutes. The design gate refuses a scenario without it.',
+    '- Prefer one cheap check per behaviour: a unit test over an end-to-end run, and one representative case over a matrix. Checks that share a slow setup, for example a simulator or app launch, share one run: give their scenarios the same "Verified by" command.',
+    "- Mark a check expensive when it runs a device or appearance matrix, compares pixels or screenshots, or runs a full UI suite: add the line `- **Expensive:** <why>` under its Takes line. The project can list more expensive checks under `expensiveChecks` in `openspec/lifecycle.json`. The approval card lists every expensive check first, and confirming the design approves them.",
+  ]);
+});
+
+test("the cost code and the designer prompt name no project, platform or suite", () => {
+  const files = [
+    readFileSync(new URL("../src/check-cost.ts", import.meta.url), "utf8"),
+    read("designer.md"),
+  ];
+  for (const text of files)
+    assert.doesNotMatch(text, /\b(pi-gui|ios|iphone|xcode|xcodebuild|simctl|playwright|electron)\b/i);
+});

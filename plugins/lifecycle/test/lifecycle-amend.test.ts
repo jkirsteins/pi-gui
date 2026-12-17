@@ -13,6 +13,9 @@ import { goodPlan, harness, PASS, type Options } from "./support/harness.ts";
 
 const REPLACED = "Replaced";
 const scenario = (name: string, when: string, check: string) =>
+  `#### Scenario: ${name}\n\n- **WHEN** ${when}\n- **THEN** it works\n- **Verified by:** \`${check}\`\n- **Takes:** about 1 s\n`;
+
+const bare = (name: string, when: string, check: string) =>
   `#### Scenario: ${name}\n\n- **WHEN** ${when}\n- **THEN** it works\n- **Verified by:** \`${check}\`\n`;
 
 const spec = (...scenarios: string[]) =>
@@ -72,7 +75,7 @@ test("an amendment runs only the checks of added and changed scenarios and asks 
   const edited = spec(
     scenario("Hello on arrival", "a guest arrives", "test -f reworded"),
     scenario("Nod on entry", "a guest enters", "exit 1"),
-    scenario("Wave on return", "a guest returns", "test -f added"),
+    bare("Wave on return", "a guest returns", "test -f added"),
   );
   const checkSeen: number[] = [];
   let tamper = false;

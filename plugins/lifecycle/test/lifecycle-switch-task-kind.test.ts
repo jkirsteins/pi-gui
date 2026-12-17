@@ -4,7 +4,7 @@ import { cpSync, readFileSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { designTabs } from "../src/ask.ts";
+import { checksTab, designTabs } from "../src/ask.ts";
 import { planPath, taskDir, writeState, type TaskState } from "../src/state.ts";
 import { readWorkers } from "../src/workers.ts";
 import { goodPlan, harness } from "./support/harness.ts";
@@ -218,7 +218,7 @@ test("a design-stage Plan task with a plan written switches to Spec and reaches 
   assert.ok(state?.approvedSpec);
   const card = h.asked[asked];
   assert.equal(card?.title, "Approve design: Speed");
-  assert.deepEqual(card?.options.tabs, designTabs(dir));
+  assert.deepEqual(card?.options.tabs, [checksTab(dir, []), ...designTabs(dir)]);
   const plan = "Parallelise the slow files.";
   assert.ok(!(card?.message ?? "").includes(plan));
   assert.ok(h.prompts.every((prompt) => !prompt.includes(plan)));

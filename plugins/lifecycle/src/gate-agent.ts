@@ -17,6 +17,7 @@ const CHECKLISTS: Record<GateKind, string[]> = {
     'The proposal and design state no assumption as untested ("to verify", "TBD", "need to check") that an agent could have tested before design.',
     "No two scenarios prove the same behaviour. A scenario whose WHEN and THEN only repeat another scenario's behaviour with different input fails this item.",
     "Every requirement serves the why the proposal states. A requirement or scenario added for later, for a hypothetical need, or as an extension point fails this item.",
+    "Every check that runs a device or appearance matrix, compares pixels or screenshots, or runs a full UI suite has a `- **Expensive:** <why>` line in its scenario.",
   ],
   amendment: [
     'Every scenario marked "Added", and every scenario marked "Changed" (its lines that start with "+" or a space), has a "Verified by" command that could actually fail if the behaviour were wrong. A command such as `true`, or one that only builds or lints, does not prove a behaviour scenario.',

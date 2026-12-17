@@ -18,12 +18,14 @@ The system SHALL greet.
 - **WHEN** Ann opens the app
 - **THEN** it says hello
 - **Verified by:** \`${first}\`
+- **Takes:** about 1 s
 
 #### Scenario: Unknown user
 
 - **WHEN** Bob opens the app
 - **THEN** it says welcome
 - **Verified by:** \`${second}\`
+- **Takes:** about 1 s
 `;
 
 function task(first: string, second: string, stage: "design" | "build", extra = {}) {

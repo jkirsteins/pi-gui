@@ -12,6 +12,7 @@ import {
   answerText,
   ANSWER_REPLY_FIRST,
   askError,
+  checksTab,
   designSummary,
   designTabs,
   mayAskUser,
@@ -120,6 +121,7 @@ import {
   TASK_FOLDER,
   planPath,
   readBase,
+  readExpensiveChecks,
   readState,
   writeState,
   type Checkout,
@@ -1752,7 +1754,10 @@ function lifecycle(
       if (fingerprint === state.approvedSpec)
         return text("The specs and the review bar match the approved ones: nothing to amend.");
       const report: string[] = [];
-      const script = await designToBuild(snapshot, change, exec, { reviewBar: false });
+      const script = await designToBuild(snapshot, change, exec, {
+        reviewBar: false,
+        durations: false,
+      });
       report.push(gateText("Script gate", script));
       if (!script.ok) return text(`${report.join("\n")}\nNothing changed.`);
       const amendment = amendmentChanges(snapshot, change, shownDir);
@@ -2116,17 +2121,19 @@ function lifecycle(
           if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
           // The signal closes the card when the run is stopped. pi passes the options through to
           // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
-          const changes = designChanges(root, next.change, next.reworkReason, shownDir);
-          const tabs = designTabs(shownDir);
+          const projectList = readExpensiveChecks(root);
+          const summary = designSummary(shownDir, next.change, projectList);
+          const changes = designChanges(root, next.change, next.reworkReason, shownDir, summary);
+          const usual = [checksTab(shownDir, projectList), ...designTabs(shownDir)];
           const options: ExtensionUIDialogOptions & { tabs: unknown } = {
             signal,
-            tabs: changes ? [changes.tab, ...tabs] : tabs,
+            tabs: changes ? [changes.tab, ...usual] : usual,
           };
           const approved = await ctx.ui.confirm(
             changes
               ? `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName} (changed since approval)`
               : `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName}`,
-            changes ? changes.message : designSummary(shownDir, next.change),
+            changes ? changes.message : summary,
             options,
           );
           if (!approved)
