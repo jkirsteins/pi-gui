@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type {
   DesktopAppState,
   SessionExtensionDialogRecord,
+  TaskProgressView,
   SessionExtensionUiStateRecord,
 } from "../../../contracts/desktop-state";
 import {
@@ -31,6 +32,7 @@ import {
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
 import { workflowCounts, workflowNodeKind, type WorkflowNodeKind } from "../../../contracts/workflow-progress";
+import { TaskProgressLoop } from "../threads/task-progress-loop";
 import { MessageMarkdown } from "../conversation/message-markdown";
 
 interface LeadRef {
@@ -53,6 +55,8 @@ const leadUi = (ui: UiBySession, lead: LeadRef) =>
 interface NodeState {
   readonly kind: WorkflowNodeKind;
   readonly label: string;
+  readonly detail?: string;
+  readonly loop?: string;
 }
 
 export function nodeState(
@@ -60,12 +64,22 @@ export function nodeState(
   workflow: WorkflowView,
   ui: UiBySession,
   hidden: readonly string[],
+  progress?: TaskProgressView,
 ): NodeState {
   const kind = workflowNodeKind(node, workflow, ui);
   if (kind === "done") return { kind, label: "Done" };
   if (kind === "failed") return { kind, label: "Failed" };
-  if (kind === "needs-you") return { kind, label: "Needs you" };
-  if (kind === "running") return { kind, label: "Running" };
+  if (kind === "needs-you")
+    return { kind, label: "Needs you", ...(progress?.loop ? { loop: progress.loop } : {}) };
+  if (kind === "running")
+    return progress
+      ? {
+          kind,
+          label: progress.stageShort,
+          detail: progress.line,
+          ...(progress.loop ? { loop: progress.loop } : {}),
+        }
+      : { kind, label: "Running" };
   if (kind === "queued") return { kind, label: "Ready - queued" };
   const ended = blockingDependencies(node, workflow.nodes).filter(
     (id) => workflow.nodes.find((entry) => entry.taskId === id)?.status === "failed",
@@ -217,11 +231,13 @@ export function designApprovals(workflow: WorkflowView, ui: UiBySession): Design
 function WorkflowBoard({
   workflow,
   sessionExtensionUiBySession,
+  progressByLead,
   onOpenLead,
   onApproveDesigns,
 }: {
   readonly workflow: WorkflowView;
   readonly sessionExtensionUiBySession: UiBySession;
+  readonly progressByLead: Readonly<Record<string, TaskProgressView>>;
   readonly onOpenLead: (lead: LeadRef) => void;
   readonly onApproveDesigns: (approvals: readonly DesignApproval[]) => void;
 }) {
@@ -405,7 +421,15 @@ function WorkflowBoard({
                     </li>
                   ) : null}
                   {visibleNodes(step, number).map((node) => {
-                    const state = nodeState(node, workflow, sessionExtensionUiBySession, shared);
+                    const state = nodeState(
+                      node,
+                      workflow,
+                      sessionExtensionUiBySession,
+                      shared,
+                      node.lead
+                        ? progressByLead[`${node.lead.workspaceId}:${node.lead.sessionId}`]
+                        : undefined,
+                    );
                     return (
                       <li key={node.taskId}>
                         <button
@@ -425,7 +449,18 @@ function WorkflowBoard({
                           <StatusIcon kind={state.kind} />
                           <span className="workflow-board__id">{node.taskId}</span>
                           <span className="workflow-board__name">{node.title}</span>
-                          <span className="workflow-board__status" data-testid="workflow-status">
+                          {state.loop ? (
+                            <TaskProgressLoop text={state.loop} testId="workflow-loop" />
+                          ) : null}
+                          <span
+                            className={
+                              state.detail
+                                ? "workflow-board__status workflow-board__status--progress"
+                                : "workflow-board__status"
+                            }
+                            data-testid="workflow-status"
+                            title={state.detail}
+                          >
                             {state.label}
                           </span>
                         </button>
@@ -490,6 +525,13 @@ export function WorkflowPane({
       key={workflow.id}
       workflow={workflow}
       sessionExtensionUiBySession={snapshot.sessionExtensionUiBySession}
+      progressByLead={Object.fromEntries(
+        snapshot.workspaces.flatMap((workspace) =>
+          workspace.sessions.flatMap((session) =>
+            session.taskProgress ? [[`${workspace.id}:${session.id}`, session.taskProgress]] : [],
+          ),
+        ),
+      )}
       onOpenLead={onOpen}
       onApproveDesigns={(approvals) => {
         if (!api) return;

@@ -227,7 +227,10 @@ import {
   taskKindFlag,
   workflowLeadFlag,
 } from "../orchestration/child-parent-flag";
+import { splitStageTitle } from "../../contracts/stage-title";
 import { workflowLeadOf } from "../../contracts/workflow-cards";
+import { nodeExec } from "../../../../plugins/lifecycle/src/exec";
+import { PROGRESS_REFRESH_MS } from "../../../../plugins/lifecycle/src/progress";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import {
   createOrchestrationOwner,
@@ -248,6 +251,7 @@ import {
 import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
+import { TaskProgressOwner } from "../workflows/task-progress-owner";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { cpus, loadavg } from "node:os";
 import { LoadMonitor } from "../turn-gate/load-monitor";
@@ -465,6 +469,8 @@ export class DesktopAppStore {
   private readonly workflowsFilePath: string;
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
+  private progressTimer: NodeJS.Timeout | undefined;
+  private readonly taskProgress: TaskProgressOwner;
   private readonly attachmentStore: AttachmentStore;
   private readonly uiStatePersistence: UiStatePersistence;
   private readonly workspaceIcons: WorkspaceIconOwner;
@@ -537,6 +543,15 @@ export class DesktopAppStore {
   private projectedTurnWait = false;
 
   constructor(options: DesktopAppStoreOptions) {
+    this.taskProgress = new TaskProgressOwner({
+      now: () => Date.now(),
+      exec: nodeExec,
+      leads: () => this.taskProgressLeads(),
+      changed: () => {
+        this.emit();
+      },
+      warn: (message, error) => console.error(`[app-store] ${message}`, error),
+    });
     this.turnGate = new TurnGate(this.turnGateFacts(), () => {
       this.emit();
     });
@@ -2190,6 +2205,32 @@ export class DesktopAppStore {
     return this.workflowOwner.tick();
   }
 
+  tickTaskProgress(): Promise<void> {
+    return this.taskProgress.tick();
+  }
+
+  private tickTaskProgressInBackground(): void {
+    this.tickTaskProgress().catch((error: unknown) => {
+      console.error("[app-store] tickTaskProgress failed", error);
+    });
+  }
+
+  private taskProgressLeads(): { key: string; path: string }[] {
+    const leads = new Map<string, string>();
+    const ended: readonly string[] = ["Done", "Merged", "Closed"];
+    for (const workspace of this.state.workspaces)
+      for (const session of workspace.sessions) {
+        const { stage } = splitStageTitle(session.title);
+        if (stage && !ended.includes(stage))
+          leads.set(sessionKey({ workspaceId: workspace.id, sessionId: session.id }), workspace.path);
+      }
+    for (const record of this.workflowRecords)
+      for (const node of record.nodes)
+        if (node.status === "running" && node.lead)
+          leads.set(sessionKey(node.lead), node.lead.path);
+    return [...leads].map(([key, path]) => ({ key, path }));
+  }
+
   private tickWorkflowsInBackground(): void {
     this.tickWorkflows().catch((error: unknown) => {
       console.error("[app-store] tickWorkflows failed", error);
@@ -3748,6 +3789,9 @@ export class DesktopAppStore {
       this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
       this.workflowTimer.unref?.();
       this.tickWorkflowsInBackground();
+      this.progressTimer ??= setInterval(() => this.tickTaskProgressInBackground(), PROGRESS_REFRESH_MS);
+      this.progressTimer.unref?.();
+      this.tickTaskProgressInBackground();
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
         console.error("[app-store] reporting interrupted child runs failed", error);
       });
@@ -6049,10 +6093,12 @@ export class DesktopAppStore {
     // revision at the publish point instead of trusting the mutation sites.
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
     this.turnGate.update();
-    this.state = this.withThreadPause(
-      this.withTurnWait(
-        this.withPhoneAccess(
-          this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+    this.state = this.withTaskProgress(
+      this.withThreadPause(
+        this.withTurnWait(
+          this.withPhoneAccess(
+            this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+          ),
         ),
       ),
     );
@@ -6123,6 +6169,38 @@ export class DesktopAppStore {
       pauseAllAvailable: pausable.size > 0,
       ...(this.quitWait ? { quitWait: { threads: this.quitWaitRemaining() } } : {}),
     };
+  }
+
+  /** Projects each lead's task progress onto its record; rows that did not change keep their identity. */
+  private withTaskProgress(input: DesktopAppState): DesktopAppState {
+    let changed = false;
+    const workspaces = input.workspaces.map((workspace) => {
+      let sessionsChanged = false;
+      const sessions = workspace.sessions.map((session) => {
+        const view = this.taskProgress.progressFor(
+          sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+        );
+        const old = session.taskProgress;
+        if (
+          view === old ||
+          (view &&
+            old &&
+            view.line === old.line &&
+            view.short === old.short &&
+            view.stageShort === old.stageShort &&
+            view.loop === old.loop)
+        ) {
+          return session;
+        }
+        sessionsChanged = true;
+        const { taskProgress: _previous, ...rest } = session;
+        return view ? { ...rest, taskProgress: view } : rest;
+      });
+      if (!sessionsChanged) return workspace;
+      changed = true;
+      return { ...workspace, sessions };
+    });
+    return changed ? { ...input, workspaces } : input;
   }
 
   /** Projects the turn gate's waiting threads onto their records; other rows keep their identity. */
