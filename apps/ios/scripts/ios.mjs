@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options]. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test | layout [options]. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -477,7 +477,7 @@ async function lint(appFolder) {
   process.stdout.write("ok: SwiftLint and swift-format found nothing\n");
 }
 
-function newestPhone() {
+function newestRuntime() {
   const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" });
   const version = (r) => r.version.split(".").map(Number);
   const usable = JSON.parse(stdout).runtimes.filter((r) => r.isAvailable && r.platform === "iOS");
@@ -488,58 +488,83 @@ function newestPhone() {
     }
     return 0;
   });
-  const runtime = usable[0];
+  return usable[0];
+}
+
+function newestPhone() {
+  const runtime = newestRuntime();
   const phone = runtime?.supportedDeviceTypes.find((d) => d.productFamily === "iPhone");
   if (!runtime || !phone) fail("No iOS runtime with an iPhone device type is installed.");
   return { runtime: runtime.identifier, deviceType: phone.identifier };
 }
 
-async function test(argv) {
-  let noBuild = false;
-  let only = null;
-  const testEnv = {};
+function parseTestArgs(argv, { layout }) {
+  const options = { noBuild: false, only: null, testEnv: {} };
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === "--no-build") noBuild = true;
-    else if (argv[i] === "--only") only = argv[++i];
+    if (argv[i] === "--no-build") options.noBuild = true;
+    else if (argv[i] === "--only") options.only = argv[++i];
     else if (argv[i] === "--env") {
       const [name, ...rest] = (argv[++i] ?? "").split("=");
       if (!name) fail("--env needs NAME=VALUE");
-      testEnv[`TEST_RUNNER_${name}`] = rest.join("=");
+      options.testEnv[`TEST_RUNNER_${name}`] = rest.join("=");
     } else fail(`Unknown option ${argv[i]}`);
   }
-  if (!noBuild) await build();
+  if (layout && !options.only) options.only = "PiUITests/LayoutTests";
+  return options;
+}
 
-  const { runtime, deviceType } = newestPhone();
+const simulators = new Set();
+let simulatorHooks = false;
+
+function deleteSimulator(simulator) {
+  if (simulator.deleted !== null) return simulator.deleted;
+  const { udid } = simulator;
+  spawnSync("xcrun", ["simctl", "shutdown", udid]);
+  spawnSync("xcrun", ["simctl", "delete", udid]);
+  const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], { encoding: "utf8" });
+  simulator.deleted = list.status === 0 && !list.stdout.includes(udid);
+  if (!simulator.deleted) process.stderr.write(`The simulator ${udid} was not deleted.\n`);
+  return simulator.deleted;
+}
+
+function cleanupSimulators() {
+  let all = true;
+  for (const simulator of simulators) if (!deleteSimulator(simulator)) all = false;
+  return all;
+}
+
+function installSimulatorHooks() {
+  if (simulatorHooks) return;
+  simulatorHooks = true;
+  const onSignal = (signal) => {
+    killChildren();
+    cleanupSimulators();
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  process.on("exit", killChildren);
+  process.on("exit", cleanupSimulators);
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+}
+
+// Creates a simulator, boots it, runs the UI tests on it and deletes it. Resolves with the exit code.
+async function runOnSimulator({ runtime, deviceType, appearance = null, contentSize = null, only, testEnv }) {
   const name = `pi-ios-test-${process.pid}`;
   const created = spawnSync("xcrun", ["simctl", "create", name, deviceType, runtime], {
     encoding: "utf8",
   });
   const udid = created.stdout.trim();
   if (created.status !== 0 || !udid) fail(`Could not create a simulator: ${created.stderr}`);
-  let deleted = null;
-  const cleanup = () => {
-    if (deleted !== null) return deleted;
-    spawnSync("xcrun", ["simctl", "shutdown", udid]);
-    spawnSync("xcrun", ["simctl", "delete", udid]);
-    const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], { encoding: "utf8" });
-    deleted = list.status === 0 && !list.stdout.includes(udid);
-    if (!deleted) process.stderr.write(`The simulator ${udid} was not deleted.\n`);
-    return deleted;
-  };
-  const onSignal = (signal) => {
-    killChildren();
-    cleanup();
-    process.exit(signal === "SIGINT" ? 130 : 143);
-  };
-  process.on("exit", killChildren);
-  process.on("exit", cleanup);
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
+  const simulator = { udid, deleted: null };
+  simulators.add(simulator);
+  installSimulatorHooks();
 
   let code = 1;
   try {
     spawnSync("xcrun", ["simctl", "boot", udid], { stdio: "inherit" });
     await must("xcrun", ["simctl", "bootstatus", udid, "-b"], { quiet: true });
+    if (appearance) await must("xcrun", ["simctl", "ui", udid, "appearance", appearance], { quiet: true });
+    if (contentSize) await must("xcrun", ["simctl", "ui", udid, "content_size", contentSize], { quiet: true });
     const result = await run(
       "xcodebuild",
       [
@@ -577,9 +602,51 @@ async function test(argv) {
       code = 1;
     }
   } finally {
-    if (!cleanup()) code = 1;
+    if (!deleteSimulator(simulator)) code = 1;
+    simulators.delete(simulator);
   }
-  process.exit(code);
+  return code;
+}
+
+async function test(argv) {
+  const { noBuild, only, testEnv } = parseTestArgs(argv, { layout: false });
+  if (!noBuild) await build();
+  const { runtime, deviceType } = newestPhone();
+  process.exit(await runOnSimulator({ runtime, deviceType, only, testEnv }));
+}
+
+const typePrefix = "com.apple.CoreSimulator.SimDeviceType.";
+const layoutMatrix = [
+  { device: "iPhone-SE-3rd-generation", appearance: "light", contentSize: "large" },
+  { device: "iPhone-SE-3rd-generation", appearance: "dark", contentSize: "accessibility-extra-large" },
+  { device: "iPhone-17-Pro-Max", appearance: "light", contentSize: "accessibility-extra-large" },
+  { device: "iPhone-17-Pro-Max", appearance: "dark", contentSize: "large" },
+];
+
+async function layout(argv) {
+  const { noBuild, only, testEnv } = parseTestArgs(argv, { layout: true });
+  const runtime = newestRuntime();
+  if (!runtime) fail("No iOS runtime is installed.");
+  const types = new Set(runtime.supportedDeviceTypes.map((d) => d.identifier));
+  for (const { device } of layoutMatrix) {
+    if (!types.has(`${typePrefix}${device}`)) fail(`The runtime ${runtime.identifier} has no device type ${device}.`);
+  }
+  if (!noBuild) await build();
+  const failed = [];
+  for (const { device, appearance, contentSize } of layoutMatrix) {
+    process.stdout.write(`\n== layout: ${device}, ${appearance}, ${contentSize} ==\n`);
+    const code = await runOnSimulator({
+      runtime: runtime.identifier,
+      deviceType: `${typePrefix}${device}`,
+      appearance,
+      contentSize,
+      only,
+      testEnv: { ...testEnv, TEST_RUNNER_PI_LAYOUT_APPEARANCE: appearance },
+    });
+    if (code !== 0) failed.push(`${device}, ${appearance}, ${contentSize}`);
+  }
+  if (failed.length > 0) process.stderr.write(`layout failed in: ${failed.join("; ")}\n`);
+  process.exit(failed.length > 0 ? 1 : 0);
 }
 
 async function main() {
@@ -590,9 +657,10 @@ async function main() {
   else if (command === "guardrails") await guardrails();
   else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
+  else if (command === "layout") await layout(rest);
   else
     fail(
-      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test | layout [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...",
     );
 }
 

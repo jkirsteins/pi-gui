@@ -30,7 +30,7 @@ struct ThreadRowView: View {
     var body: some View {
         Button(action: open) {
             HStack(alignment: .top, spacing: Theme.Space.sm) {
-                mark
+                ZStack { mark }
                     .frame(width: Theme.Space.lg, height: Theme.Space.lg)
                     .padding(.top, Theme.Space.xxs)
                 if typeSize.isAccessibilitySize {
