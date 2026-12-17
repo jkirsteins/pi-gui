@@ -143,16 +143,22 @@ public struct ThreadSummary: Codable {
 	public let stage: String?
 	/// The backlog task the thread works on, when it has one.
 	public let backlog_task: String?
+	/// The session's model as `provider:model`, when it has one.
+	public let model: String?
+	/// The session's thinking level, when it has one.
+	public let thinking_level: String?
 	/// Whether the thread waits for the user.
 	public let needs_you: Bool
 
-	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, needs_you: Bool) {
+	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool) {
 		self.id = id
 		self.project_id = project_id
 		self.title = title
 		self.status = status
 		self.stage = stage
 		self.backlog_task = backlog_task
+		self.model = model
+		self.thinking_level = thinking_level
 		self.needs_you = needs_you
 	}
 }

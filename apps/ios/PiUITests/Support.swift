@@ -27,7 +27,7 @@ extension XCUIApplication {
         let back = navigationBars.buttons["BackButton"]
         XCTAssertTrue(back.waitForExistence(timeout: 10), "the Back button shows")
         back.tap()
-        XCTAssertTrue(textFields["composer-field"].waitForNonExistence(timeout: 10), "back to the thread list")
+        XCTAssertTrue(element("composer-field").waitForNonExistence(timeout: 10), "back to the thread list")
     }
 
     // The row's thread id, found by its title part, for threads whose id the test does not know.

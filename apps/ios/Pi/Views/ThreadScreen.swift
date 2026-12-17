@@ -29,8 +29,9 @@ struct ThreadScreen: View {
                         switch item {
                         case .message(let index, let text):
                             MessageView(index: index, text: text)
-                        case .reply(let index, _, let blocks):
+                        case .reply(let index, let streaming, let blocks):
                             ReplyView(index: index, blocks: blocks)
+                            if streaming { StreamingMark(index: index) }
                         case .question(let index, let id, let heading, let subtask, let outcome, let sections):
                             QuestionView(
                                 core: core, index: index, id: id, heading: heading, subtask: subtask,
@@ -45,12 +46,7 @@ struct ThreadScreen: View {
             .background(Theme.Palette.main)
             .accessibilityIdentifier("transcript")
             .defaultScrollAnchor(.bottom)
-            VStack(spacing: 0) {
-                if let card = thread.card {
-                    CardBar(core: core, card: card)
-                }
-                ComposerBar(core: core, composer: thread.composer)
-            }
+            ComposerBar(core: core, composer: thread.composer, card: thread.card)
         }
         .background(Theme.Palette.main)
         .navigationTitle(thread.title)
