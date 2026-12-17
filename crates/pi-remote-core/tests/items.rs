@@ -5,29 +5,76 @@ use common::*;
 use pi_remote_core::*;
 use pi_remote_protocol::*;
 
-fn tool(index: u32, label: &str, running: bool) -> ToolRowView {
+fn tool(
+    index: u32,
+    label: &str,
+    status: ToolStatusView,
+    glyph: ToolGlyphView,
+    meta: &str,
+) -> ToolRowView {
     ToolRowView {
         index,
         label: label.into(),
-        running,
+        status,
+        glyph,
+        meta: meta.into(),
     }
 }
 
+fn call(name: &str, failed: bool) -> ToolCall {
+    ToolCall {
+        name: name.into(),
+        failed,
+    }
+}
+
+fn plain(text: &str, bold: bool) -> SpanView {
+    SpanView {
+        text: text.into(),
+        bold,
+        italic: false,
+        strike: false,
+        code: false,
+        link: None,
+    }
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 #[test]
 fn consecutive_tool_entries_fold_into_one_group() {
+    use ToolGlyphView::{Diff, File, Spark, Terminal};
+    use ToolStatusView::{Done, Failed, Running};
     let mut desktop = FakeDesktop::new();
     let mut shell = paired_online(&mut desktop);
-    shell.send(Event::OpenThread { thread: "t".into() });
+    shell.send(Event::OpenThread { thread: "T".into() });
     desktop.read(&shell);
     let transcript = page(
-        "t",
+        "T",
         10,
         vec![
-            entry(10, EntryKind::User, "**not bold**", false),
-            entry(11, EntryKind::Tool, "Read a.ts", false),
-            entry(12, EntryKind::Tool, "Ran tests", true),
-            entry(13, EntryKind::Assistant, "# Done", false),
-            entry(14, EntryKind::Tool, "Edit a.ts", false),
+            TranscriptEntry {
+                images: vec!["a.png".into()],
+                ..entry(10, EntryKind::User, "**bold** see", false)
+            },
+            TranscriptEntry {
+                tool: Some(call("read", false)),
+                ..entry(11, EntryKind::Tool, "Read a.ts", false)
+            },
+            TranscriptEntry {
+                tool: Some(call("bash", false)),
+                ..entry(12, EntryKind::Tool, "Ran tests", true)
+            },
+            TranscriptEntry {
+                worked_ms: Some(125_000),
+                ..entry(13, EntryKind::Assistant, "# Done", false)
+            },
+            TranscriptEntry {
+                tool: Some(call("edit", true)),
+                ..entry(14, EntryKind::Tool, "Edit a.ts", false)
+            },
         ],
     );
     shell.deliver(
@@ -35,7 +82,7 @@ fn consecutive_tool_entries_fold_into_one_group() {
         &snapshot(
             1,
             vec![project("p", "P")],
-            vec![thread("t", "p", "T", ThreadStatus::Running)],
+            vec![thread("T", "p", "T", ThreadStatus::Running)],
             Some(transcript),
         ),
     );
@@ -45,50 +92,65 @@ fn consecutive_tool_entries_fold_into_one_group() {
         vec![
             ItemView::Message {
                 index: 10,
-                text: "**not bold**".into()
+                blocks: vec![BlockView::Paragraph {
+                    spans: vec![plain("bold", true), plain(" see", false)]
+                }],
+                attachments: vec![AttachmentView {
+                    key: "att:T:10:0".into(),
+                    name: "a.png".into()
+                }],
             },
             ItemView::Tools {
                 summary: "2 tool calls".into(),
                 running: true,
-                tools: vec![tool(11, "Read a.ts", false), tool(12, "Ran tests", true)]
+                tools: vec![
+                    tool(11, "Read a.ts", Done, File, "read \u{b7} done"),
+                    tool(12, "Ran tests", Running, Terminal, "bash \u{b7} running"),
+                ]
+            },
+            ItemView::Worked {
+                index: 13,
+                label: "Worked for 2m 5s".into()
             },
             ItemView::Reply {
                 index: 13,
                 streaming: false,
                 blocks: vec![BlockView::Heading {
                     level: 1,
-                    spans: vec![SpanView {
-                        text: "Done".into(),
-                        bold: false,
-                        italic: false,
-                        strike: false,
-                        code: false,
-                        link: None
-                    }]
+                    spans: vec![plain("Done", false)]
                 }]
             },
             ItemView::Tools {
                 summary: "Edit a.ts".into(),
                 running: false,
-                tools: vec![tool(14, "Edit a.ts", false)]
+                tools: vec![tool(14, "Edit a.ts", Failed, Diff, "edit \u{b7} failed")]
             },
         ]
     );
 
     let mut next = change(2, 1);
     next.transcript = Some(page(
-        "t",
+        "T",
         12,
         vec![
-            entry(12, EntryKind::Tool, "Ran tests", false),
-            entry(13, EntryKind::Assistant, "# Done", false),
-            entry(14, EntryKind::Tool, "Edit a.ts", false),
+            TranscriptEntry {
+                tool: Some(call("bash", false)),
+                ..entry(12, EntryKind::Tool, "Ran tests", false)
+            },
+            TranscriptEntry {
+                worked_ms: Some(125_000),
+                ..entry(13, EntryKind::Assistant, "# Done", false)
+            },
+            TranscriptEntry {
+                tool: Some(call("edit", true)),
+                ..entry(14, EntryKind::Tool, "Edit a.ts", false)
+            },
             entry(15, EntryKind::Tool, "Ran tests again", false),
         ],
     ));
     shell.deliver(&mut desktop, &Message::StateChange(next));
     let thread_view = shell.view().thread.unwrap();
-    match (&thread_view.items[1], &thread_view.items[3]) {
+    match (&thread_view.items[1], &thread_view.items[4]) {
         (
             ItemView::Tools { running: first, .. },
             ItemView::Tools {
@@ -103,8 +165,8 @@ fn consecutive_tool_entries_fold_into_one_group() {
             assert_eq!(
                 tools,
                 &vec![
-                    tool(14, "Edit a.ts", false),
-                    tool(15, "Ran tests again", false)
+                    tool(14, "Edit a.ts", Failed, Diff, "edit \u{b7} failed"),
+                    tool(15, "Ran tests again", Done, Spark, "done")
                 ]
             );
         }
@@ -112,6 +174,6 @@ fn consecutive_tool_entries_fold_into_one_group() {
     }
     let indexes: Vec<_> = thread_view.entries.iter().map(|e| e.index).collect();
     assert_eq!(indexes, (10..=15).collect::<Vec<_>>());
-    assert_eq!(thread_view.entries[0].text, "**not bold**");
+    assert_eq!(thread_view.entries[0].text, "**bold** see");
     assert_eq!(thread_view.entries[3].text, "# Done");
 }

@@ -664,3 +664,78 @@ test("the open thread's card and question records are projected as the window dr
   expect(qEntries.map((entry) => entry.question?.outcome)).toEqual([undefined, undefined]);
   expect(qEntries).toHaveLength(2);
 });
+
+test("entries carry attachment names, the tool call and the worked time", async () => {
+  const at = (time: string) => ({ createdAt: `2026-09-21T${time}.000Z` });
+  const toolRow = (label: string, toolName: string, status: string, time: string) =>
+    item("tool", { callId: label, toolName, label, status, ...at(time) });
+  const transcript = (secondStatus: string) => [
+    message("user", "look", {
+      ...at("10:00:00"),
+      attachments: [
+        { kind: "image", name: "a.png", mimeType: "image/png", data: "AAEC" },
+        { kind: "image", mimeType: "image/png", data: "AAEC" },
+        { kind: "file", name: "n.txt", mimeType: "text/plain", fsPath: "/tmp/n.txt" },
+      ],
+    }),
+    toolRow("Read a.ts", "read", "success", "10:00:20"),
+    toolRow("Ran tests", "bash", secondStatus, "10:00:40"),
+    message("assistant", "Done", at("10:02:05")),
+    message("user", "next", at("10:03:00")),
+    message("assistant", "ok", at("10:03:10")),
+  ];
+  const idle = projectTranscript(transcript("error"), "idle");
+  expect(idle.map((entry) => entry.images)).toEqual([
+    ["a.png", "Attachment 2"],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  expect(idle.map((entry) => entry.tool)).toEqual([
+    undefined,
+    { name: "read", failed: false },
+    { name: "bash", failed: true },
+    undefined,
+    undefined,
+    undefined,
+  ]);
+  expect(idle.map((entry) => entry.worked_ms)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    125000,
+    undefined,
+    10000,
+  ]);
+  const running = projectTranscript(transcript("error"), "running");
+  expect(running.map((entry) => entry.worked_ms)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    125000,
+    undefined,
+    undefined,
+  ]);
+
+  const time = fakeClock();
+  const fake = fakeHost(stateOf([fakeSession("t", "T")]), time.at);
+  fake.transcripts.set("ws:t", transcript("running"));
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:t" } });
+  await new Promise((resolve) => setImmediate(resolve));
+  time.advanceTo(0);
+  const before = fake.sent.length;
+  fake.transcripts.set("ws:t", transcript("error"));
+  fake.setState(stateOf([fakeSession("t", "T")], { revision: 2 }));
+  await new Promise((resolve) => setImmediate(resolve));
+  time.advanceTo(1000);
+  const change = fake.sent.slice(before).map((entry) => entry.message)[0];
+  if (change?.type !== "state_change") throw new Error("expected a change");
+  expect(change.content.transcript?.entries[0]).toMatchObject({
+    index: 2,
+    tool: { name: "bash", failed: true },
+  });
+  view.dispose();
+});

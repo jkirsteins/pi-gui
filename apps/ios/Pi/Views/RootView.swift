@@ -4,10 +4,14 @@ import SwiftUI
 struct RootView: View {
     @ObservedObject var core: CoreShell
     let network: NetworkReporter
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         content
+            .environmentObject(core)
             .tint(Theme.Palette.accent)
+            .onAppear { core.send(.appearance(dark: colorScheme == .dark)) }
+            .onChange(of: colorScheme) { _, scheme in core.send(.appearance(dark: scheme == .dark)) }
     }
 
     private var banner: some View {

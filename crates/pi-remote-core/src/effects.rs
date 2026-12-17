@@ -161,6 +161,19 @@ impl Operation for AttestOperation {
     type Output = AttestOutput;
 }
 
+/// Bytes of an image the shell holds from now on.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ImageOperation {
+    /// The key of the image.
+    pub key: String,
+    /// The bytes of the image file.
+    pub bytes: Vec<u8>,
+}
+
+impl Operation for ImageOperation {
+    type Output = ();
+}
+
 /// The events the shell sends to the core.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
 #[repr(C)]
@@ -219,6 +232,16 @@ pub enum Event {
         question: String,
         /// The section.
         section: u32,
+    },
+    /// The shell shows an image or diagram and needs its bytes.
+    LoadImage {
+        /// The key of the image.
+        key: String,
+    },
+    /// The shell's appearance changed.
+    Appearance {
+        /// Whether the dark theme is on.
+        dark: bool,
     },
     /// The secure store returned its value.
     #[serde(skip)]
