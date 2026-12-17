@@ -168,6 +168,7 @@ export function harness(options: Options = {}) {
   const selected: { title: string; options: string[]; opts: { askUser?: boolean } | undefined }[] =
     [];
   const prompts: string[] = [];
+  const statuses: (string | undefined)[] = [];
   const gateSignals: AbortSignal[] = [];
   const role = options.role ?? "lead";
   const ctx = {
@@ -206,7 +207,9 @@ export function harness(options: Options = {}) {
       },
     },
     ui: {
-      setStatus: () => {},
+      setStatus: (_key: string, text: string | undefined) => {
+        statuses.push(text);
+      },
       confirm: async (
         title: string,
         message: string,
@@ -246,6 +249,8 @@ export function harness(options: Options = {}) {
     asked,
     selected,
     prompts,
+    /** Every text the thread set on its status line, in order. */
+    statuses,
     gateSignals,
     messages,
     taskStates,
@@ -312,6 +317,11 @@ export function harness(options: Options = {}) {
           .execute("other", params, new AbortController().signal, undefined, otherCtx),
       );
       return reply.content.map((part) => part.text).join("\n");
+    },
+    /** Runs the session_shutdown handlers, as pi does before it replaces or closes a session. */
+    async shutdown() {
+      await start();
+      for (const handler of handlers.get("session_shutdown") ?? []) await handler({}, ctx);
     },
     hasTool: async (name: string) => {
       await start();
