@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-07T15:28:24Z'
-updated_date: '2026-12-17T21:17:59Z'
+updated_date: '2026-12-17T21:18:59Z'
 labels:
   - lifecycle
   - desktop
@@ -68,14 +68,14 @@ A row of four tabs (Lead, Worker, Reviewer, PR Monitor) with Worker selected, ab
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A lifecycle task shows a role tab row above its composer listing the lead and each existing worker thread
-- [ ] #2 Clicking a role tab shows that role's thread without using the sidebar
-- [ ] #3 When a worker of a task outside a workflow is shown, the composer cannot send; it shows the read-only notice and a Chat with Lead button that switches to the lead
+- [x] #1 A lifecycle task shows a role tab row above its composer listing the lead and each existing worker thread
+- [x] #2 Clicking a role tab shows that role's thread without using the sidebar
+- [x] #3 When a worker of a task outside a workflow is shown, the composer cannot send; it shows the read-only notice and a Chat with Lead button that switches to the lead
 - [ ] #4 When a lead started by an epic workflow, or one of its workers, is shown, the composer cannot send; it shows a read-only notice and a Chat with Workflow button that opens the workflow thread
 - [ ] #5 The main process refuses a user message to a read-only thread through every IPC path, while agent and workflow-runner messages to it are still delivered
-- [ ] #6 Worker threads are no longer shown as nested rows under the task in the sidebar
-- [ ] #7 Threads outside any task or workflow, task leads outside a workflow, and workflow threads keep an enabled composer
-- [ ] #8 The UI offers no way for the user to unlock a read-only thread and send to it
+- [x] #6 Worker threads are no longer shown as nested rows under the task in the sidebar
+- [x] #7 Threads outside any task or workflow, task leads outside a workflow, and workflow threads keep an enabled composer
+- [x] #8 The UI offers no way for the user to unlock a read-only thread and send to it
 <!-- AC:END -->
 
 ## Implementation Notes
