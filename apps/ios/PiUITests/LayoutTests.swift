@@ -31,11 +31,11 @@ extension XCTestCase {
         // The demo's running thread streams only for a short time, so it comes first.
         for (id, name) in [("demo-1", "thread-running"), ("demo-2", "thread-card")] {
             app.element("thread-\(id)-title").tap()
-            XCTAssertTrue(app.textFields["composer-field"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.element("composer-field").waitForExistence(timeout: 10))
             if id == "demo-2" {
                 XCTAssertTrue(app.staticTexts["card-heading"].waitForExistence(timeout: 10))
             } else {
-                XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.buttons["stop"].waitForExistence(timeout: 10))
             }
             let detail = app.staticTexts["banner-detail"]
             visit(app, name, .thread, detail.exists ? detail : app.staticTexts["banner-title"])
@@ -74,7 +74,10 @@ final class LayoutTests: XCTestCase {
             let rows = NSPredicate(format: "identifier MATCHES %@", "thread-[^-]+-[^-]+")
             queries.append(app.descendants(matching: .any).matching(rows))
         case .thread:
-            queries = [app.navigationBars.descendants(matching: .button)]
+            queries = [
+                app.navigationBars.descendants(matching: .button),
+                app.element("composer").descendants(matching: .button),
+            ]
         }
         var small: [String] = []
         for query in queries {

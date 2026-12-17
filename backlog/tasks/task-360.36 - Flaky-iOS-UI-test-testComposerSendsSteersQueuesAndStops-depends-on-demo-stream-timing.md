@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T11:42:37Z'
-updated_date: '2026-12-17T11:46:59Z'
+updated_date: '2026-12-17T16:49:37Z'
 labels:
   - ios
   - tests
@@ -37,4 +37,6 @@ Related tasks: TASK-360.31, TASK-360.32
 
 <!-- SECTION:NOTES:BEGIN -->
 Disabled in TASK-360.31 (PR #176) with `throw XCTSkip("Flaky: ... TASK-360.36")` at the top of the test, at the user's request. Fixing it includes removing that skip.
+
+2026-12-17: TASK-360.32 removes the skipped `testComposerSendsSteersQueuesAndStops` and replaces it with a running-thread test that has no 60-second queue wait. Close this task as a duplicate of TASK-360.32 once TASK-360.32 merges.
 <!-- SECTION:NOTES:END -->

@@ -216,6 +216,36 @@ test("the projection lists projects and threads with the mvp fields", () => {
   expect(byId.get("p1:lead")?.needs_you).toBe(false);
 });
 
+test("a thread summary carries the session's model and thinking level", () => {
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("p1", "P1", [
+        session("both", "Both", 1, {
+          config: { provider: "claude-bridge", modelId: "claude-opus-5-5", thinkingLevel: "high" },
+        }),
+        session("model-only", "Model only", 2, {
+          config: { provider: "openai", modelId: "gpt-5" },
+        }),
+        session("no-model", "No model", 3, { config: { thinkingLevel: "low" } }),
+        session("none", "None", 4),
+      ]),
+    ],
+    workspaceOrder: ["p1"],
+  } as DesktopAppState;
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  expect(byId.get("p1:both")).toMatchObject({
+    model: "claude-bridge:claude-opus-5-5",
+    thinking_level: "high",
+  });
+  expect(byId.get("p1:model-only")).toMatchObject({ model: "openai:gpt-5" });
+  expect(byId.get("p1:model-only")).not.toHaveProperty("thinking_level");
+  expect(byId.get("p1:no-model")).toMatchObject({ thinking_level: "low" });
+  expect(byId.get("p1:no-model")).not.toHaveProperty("model");
+  expect(byId.get("p1:none")).not.toHaveProperty("model");
+  expect(byId.get("p1:none")).not.toHaveProperty("thinking_level");
+});
+
 const item = (kind: string, extra: Record<string, unknown> = {}) =>
   ({
     kind,

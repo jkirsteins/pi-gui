@@ -495,8 +495,13 @@ impl App for RemoteCore {
                     can_stop,
                     pending: model.commands.iter().any(|c| c.open == *open),
                     error: model.composer_error.clone(),
+                    model: summary.model.clone(),
+                    thinking_level: summary.thinking_level.clone(),
+                    running: summary.status == ThreadStatus::Running && !stale,
+                    stale,
                 },
                 card: model.mirror.cards.first().map(|card| CardView {
+                    id: card.id.clone(),
                     subtask: card.subtask.clone(),
                     heading: card.heading.clone(),
                     options: card.options.clone(),

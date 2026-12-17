@@ -6,8 +6,9 @@ final class DemoTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launchDemo() -> XCUIApplication {
+    func launchDemo(environment: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchEnvironment.merge(environment) { _, new in new }
         app.launch()
         let demo = app.buttons["Try demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 20))
@@ -16,11 +17,11 @@ final class DemoTests: XCTestCase {
         return app
     }
 
-    private func openThread(_ app: XCUIApplication, id: String) {
+    func openThread(_ app: XCUIApplication, id: String) {
         let row = app.element("thread-\(id)-title")
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        XCTAssertTrue(app.textFields["composer-field"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.element("composer-field").waitForExistence(timeout: 10))
     }
 
     func testOpenThreadStreamsAndLoadsOlder() {
@@ -29,8 +30,6 @@ final class DemoTests: XCTestCase {
         let last = app.otherElements["message-44"]
         XCTAssertTrue(last.waitForExistence(timeout: 10))
         let firstHeight = last.frame.height
-        XCTAssertTrue(app.buttons["Steer"].exists)
-        XCTAssertTrue(app.buttons["Queue"].exists)
         XCTAssertTrue(app.buttons["Stop"].exists)
         XCTAssertFalse(app.buttons["Send"].exists)
         XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 60), "the reply finishes")
@@ -134,44 +133,10 @@ final class DemoTests: XCTestCase {
         }
     }
 
-    func testComposerSendsSteersQueuesAndStops() throws {
-        try XCTSkipIf(true, "Flaky: depends on demo stream timing, TASK-360.36")
-        let app = launchDemo()
-        openThread(app, id: "demo-2")
-        let field = app.textFields["composer-field"]
-
-        field.tap()
-        field.typeText("Hi")
-        app.buttons["Send"].tap()
-        XCTAssertTrue(app.staticTexts["Hi"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Steer"].exists)
-        XCTAssertTrue(app.buttons["Queue"].exists)
-        XCTAssertFalse(app.buttons["Send"].exists)
-
-        field.tap()
-        field.typeText("Use X")
-        app.buttons["Steer"].tap()
-        XCTAssertTrue(app.staticTexts["Use X"].waitForExistence(timeout: 3), "a steer shows at once")
-
-        field.tap()
-        field.typeText("Then Y")
-        app.buttons["Queue"].tap()
-        XCTAssertFalse(
-            app.staticTexts["Then Y"].waitForExistence(timeout: 2), "a queued message waits for the reply to end")
-        XCTAssertTrue(
-            app.staticTexts["Then Y"].waitForExistence(timeout: 60), "the queued message shows after the reply")
-        XCTAssertTrue(app.buttons["Stop"].exists, "a new reply runs")
-
-        app.buttons["Stop"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Stop"].waitForNonExistence(timeout: 5))
-    }
-
     private let proposal = "Switch the app to a dark theme when the system is dark."
 
     private func answerText(_ app: XCUIApplication, _ text: String) {
-        let field = app.textFields["composer-field"]
+        let field = app.element("composer-field")
         field.tap()
         field.typeText(text)
         app.buttons["Send"].tap()
@@ -296,7 +261,7 @@ extension DemoTests {
         XCTAssertLessThan(frames[2].maxY, frames[3].minY + 1, "form above dependencies")
 
         app.element("thread-demo-3").tap()
-        XCTAssertTrue(app.textFields["composer-field"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.element("composer-field").waitForExistence(timeout: 10))
         XCTAssertTrue(app.navigationBars["Fix the contact form"].exists)
     }
 

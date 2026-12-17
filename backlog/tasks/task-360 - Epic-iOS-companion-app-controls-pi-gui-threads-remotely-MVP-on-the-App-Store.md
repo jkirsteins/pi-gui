@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:16Z'
-updated_date: '2026-12-17T12:49:08Z'
+updated_date: '2026-12-17T16:41:40Z'
 labels:
   - ios
   - remote
@@ -77,4 +77,6 @@ Decided by the user on 2026-12-14: agents deploy the relay through the Cloudflar
 Decided by the user on 2026-12-15 (TASK-360.6): phone handover is keyed to the pairing secret. The new phone's relay id is derived from the one-time pairing secret. While the QR code is open (at most 5 minutes), the desktop tells the relay to admit exactly that id, and the admitted phone replaces the connected one; nobody else can kick the current phone. On Revoke, the desktop tells the relay to drop the phone at once. TASK-360.6 changes the relay, the phone core and the protocol crate as needed, and redeploys the relay through the Cloudflare MCP tools.
 
 Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
+
+Updated by the user on 2026-12-17, replacing the 'no simulator UI tests' part of the earlier no-e2e rule: "you can use the simulator. Just don't run the entire e2e suite, and reuse simulators, instead of spawning new ones all the time". iOS screen work may be checked by one focused UI test per scenario (`ios.mjs test --only <Target/Class/test>`). Never run the whole PiUITests or DesktopE2ETests suite, as a check or by hand. `ios.mjs test` reuses one named simulator per worktree (TASK-360.32 makes this change). Logic is still checked with cargo, desktop unit and Workers-runtime tests. Where a later subtask's criteria say 'no simulator UI tests', this rule applies instead.
 <!-- SECTION:NOTES:END -->

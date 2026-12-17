@@ -4,7 +4,7 @@ title: Investigate the feasibility of rewriting pi-gui in Rust
 status: To Do
 assignee: []
 created_date: '2026-12-07T12:47:27Z'
-updated_date: '2026-12-07T13:14:02Z'
+updated_date: '2026-12-17T16:33:24Z'
 labels:
   - rust
   - architecture
@@ -87,3 +87,15 @@ Questions for the report:
 - Whether the abstraction can be built first in the current TypeScript stack (lower risk, proves the contracts) before or independently of a Rust rewrite.
 - Prior art to compare with: VS Code contribution points, Backstage plugins, Terraform providers, configurable Jira workflows, protocol-based contracts such as LSP and MCP.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-17T16:33:24Z
+
+---
+
+Duplicate of TASK-442.1 (re-filed under the desktop Rust epic TASK-442 at the user's request on 2026-12-17).
+
+---
+<!-- COMMENTS:END -->

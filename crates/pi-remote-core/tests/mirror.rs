@@ -614,6 +614,62 @@ fn composer_sends_steers_queues_and_stops() {
 }
 
 #[test]
+fn composer_view_follows_the_summary_the_run_state_and_the_connection() {
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    let with_model = |status| ThreadSummary {
+        model: Some("claude-bridge:claude-opus-5-5".into()),
+        thinking_level: Some("high".into()),
+        ..thread("t", "p", "T", status)
+    };
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            1,
+            vec![project("p", "P")],
+            vec![with_model(ThreadStatus::Running)],
+            Some(page("t", 0, entries(0..5))),
+        ),
+    );
+    let c = shell.view().thread.unwrap().composer;
+    assert_eq!(c.model.as_deref(), Some("claude-bridge:claude-opus-5-5"));
+    assert_eq!(c.thinking_level.as_deref(), Some("high"));
+    assert!(c.running);
+    assert!(!c.stale);
+
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            2,
+            vec![project("p", "P")],
+            vec![with_model(ThreadStatus::Idle)],
+            Some(page("t", 0, entries(0..5))),
+        ),
+    );
+    let c = shell.view().thread.unwrap().composer;
+    assert!(!c.running);
+    assert!(!c.stale);
+
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            3,
+            vec![project("p", "P")],
+            vec![with_model(ThreadStatus::Running)],
+            Some(page("t", 0, entries(0..5))),
+        ),
+    );
+    assert!(shell.view().thread.unwrap().composer.running);
+    shell.presence(false);
+    let c = shell.view().thread.unwrap().composer;
+    assert!(c.stale);
+    assert!(!c.running);
+    assert_eq!(c.model.as_deref(), Some("claude-bridge:claude-opus-5-5"));
+    assert_eq!(c.thinking_level.as_deref(), Some("high"));
+}
+
+#[test]
 fn unreachable_desktop_keeps_a_stale_read_only_view() {
     for offline in [true, false] {
         let (mut shell, mut desktop) = online_with_thread();
