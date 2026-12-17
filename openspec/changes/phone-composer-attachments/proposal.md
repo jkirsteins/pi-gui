@@ -30,5 +30,5 @@ None.
 
 - `crates/pi-remote-protocol`: `envelope.rs`, `lib.rs`, the generated TypeScript and Swift types, `README.md`, tests.
 - `apps/desktop`: new `electron/remote/phone-uploads.ts`; `phone-view.ts`, `phone-commands.ts`, `electron/ipc/request-validation.ts`, `electron/ipc/composer-attachment-pixels.ts` (one new export), `electron/application/app-store.ts` (`submitPhoneMessage`), `electron/main.ts` (wiring), unit tests.
-- `crates/pi-remote-core`: new `src/uploads.rs`; `app.rs`, `connection.rs`, `images.rs`, `effects.rs`, `view.rs`, tests, the generated Swift types.
-- `apps/ios`: `Pi/Views/ComposerBar.swift` (attach menu, test seam values), new `Pi/Views/ComposerAttachments.swift` and `Pi/Shell/AttachmentReader.swift`, `project.yml` (camera usage text, the reader compiled into the UI test target too), `Pi/Info.plist`, new `PiUITests/AttachmentReaderTests.swift`, `PiUITests/DemoTests+Composer.swift`.
+- `crates/pi-remote-core`: new `src/uploads.rs`; `app.rs`, `connection.rs`, `demo.rs`, `effects.rs`, `images.rs`, `lib.rs`, `view.rs`, tests. The core's Swift bindings are generated at build time and are not checked in.
+- `apps/ios`: `Pi/Views/ComposerBar.swift` (attach menu, test seam values), `Pi/Theme/Theme.swift` (new tokens), new `Pi/Views/ComposerAttachments.swift` and `Pi/Shell/AttachmentReader.swift`, `project.yml` (camera usage text, the reader compiled into the UI test target too), `Pi/Info.plist`, new `PiUITests/AttachmentReaderTests.swift`, `PiUITests/DemoTests+Composer.swift`.
