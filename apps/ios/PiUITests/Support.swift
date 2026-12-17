@@ -18,7 +18,7 @@ extension XCTestCase {
 
 extension XCUIApplication {
     func element(_ identifier: String) -> XCUIElement {
-        descendants(matching: .any).matching(identifier: identifier).firstMatch
+        descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", identifier)).firstMatch
     }
 }
 
@@ -32,8 +32,10 @@ extension XCUIApplication {
 
     // The row's thread id, found by its title part, for threads whose id the test does not know.
     func threadId(titled title: String) -> String? {
-        let part = staticTexts.matching(NSPredicate(format: "identifier ENDSWITH '-title' AND label == %@", title))
-            .firstMatch
+        let part = descendants(matching: .any).matching(
+            NSPredicate(format: "identifier ENDSWITH '-title' AND label == %@", title)
+        )
+        .firstMatch
         guard part.exists else { return nil }
         return String(part.identifier.dropFirst("thread-".count).dropLast("-title".count))
     }

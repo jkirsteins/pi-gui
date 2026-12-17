@@ -7,7 +7,10 @@ final class DesktopE2ETests: XCTestCase {
     }
 
     private func alphaRow(_ app: XCUIApplication) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "identifier ENDSWITH '-title' AND label == 'Alpha'")).firstMatch
+        app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier ENDSWITH '-title' AND label == 'Alpha'")
+        )
+        .firstMatch
     }
 
     private func alphaId(_ app: XCUIApplication, timeout: TimeInterval) -> String? {
