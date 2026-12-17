@@ -9,6 +9,7 @@ import { designChanges, approvedCopyDir } from "../src/design-changes.ts";
 import { folderFingerprint, specFingerprint } from "../src/gates.ts";
 import { readLedger } from "../src/ledger.ts";
 import { checksPath, writeState, type TaskState } from "../src/state.ts";
+import { splitChecks } from "./support/scenario-checks.ts";
 import { goodPlan, harness, PASS, type Options } from "./support/harness.ts";
 
 const REPLACED = "Replaced";
@@ -20,6 +21,15 @@ const spec = (...scenarios: string[]) =>
 
 const PROPOSAL = "## Why\n\nGreet people.\n\n## What Changes\n\n- Greeting\n";
 const SPEC_PATH = "openspec/changes/greeting/specs/greeting/spec.md";
+const TASKS_PATH = "openspec/changes/greeting/tasks.md";
+
+const specFiles = (text: string): Record<string, string> => {
+  const split = splitChecks({ greeting: text });
+  return { [SPEC_PATH]: split.specs.greeting!, [TASKS_PATH]: split.tasks };
+};
+const writeSpec = (h: { write: (rel: string, text: string) => void }, text: string) => {
+  for (const [rel, content] of Object.entries(specFiles(text))) h.write(rel, content);
+};
 
 const FAIL_AMENDMENT = JSON.stringify({
   pass: false,
@@ -41,7 +51,7 @@ async function approved(
     state: { stage: "design", taskName: "Greeting", change: "greeting" },
     files: {
       "openspec/changes/greeting/proposal.md": PROPOSAL,
-      [SPEC_PATH]: spec(...scenarios),
+      ...specFiles(spec(...scenarios)),
     },
     confirm: (title, message) => {
       const next = answers.shift() ?? true;
@@ -97,7 +107,7 @@ test("an amendment runs only the checks of added and changed scenarios and asks 
   const reason = "The greeting changed after review";
   const before = h.state()!;
   const copyBefore = copyFp(h.root);
-  h.write(SPEC_PATH, edited);
+  writeSpec(h, edited);
   const expected = designChanges(h.root, "greeting", reason)!.tab;
   const askedBefore = h.asked.length;
   const validatedFirst = calls(h.openspecCalls()).length;
@@ -134,8 +144,8 @@ test("an amendment runs only the checks of added and changed scenarios and asks 
     assert.deepEqual((card.options as { tabs: unknown }).tabs, [expected]);
     assert.equal(card.message, expected.markdown);
     assert.ok(card.message.startsWith(`**Why it changes**\n\n${reason}`));
-    assert.match(card.message, /^\s*-- \*\*Verified by:\*\* `true`/m);
-    assert.match(card.message, /^\s*\+- \*\*Verified by:\*\* `test -f reworded`/m);
+    assert.match(card.message, /^\s*-- \*\*Check:\*\* `true`/m);
+    assert.match(card.message, /^\s*\+- \*\*Check:\*\* `test -f reworded`/m);
     assert.match(card.message, /Added scenario: Wave on return/);
     assert.match(card.message, /Removed scenario: Goodbye on leaving/);
     assert.doesNotMatch(card.message, /Nod on entry/);
@@ -169,8 +179,8 @@ test("a spec edited while the amendment card is open is not approved", async () 
   });
   const before = h.state()!;
   const copyBefore = copyFp(h.root);
-  h.write(
-    SPEC_PATH,
+  writeSpec(
+    h,
     spec(scenario("Hello on arrival", "a guest arrives", "true")).replace(
       "a guest arrives",
       "a guest comes",
@@ -189,8 +199,8 @@ test("a failed amendment check shows no card and gives the lead its findings", a
     amendment: FAIL_AMENDMENT,
   });
   const before = h.state()!;
-  h.write(
-    SPEC_PATH,
+  writeSpec(
+    h,
     spec(
       scenario("Hello on arrival", "a guest arrives", "true"),
       scenario("Wave on return", "a guest returns", "touch ran.txt"),
@@ -208,6 +218,8 @@ test("a failed amendment check shows no card and gives the lead its findings", a
   const prompt = h.prompts.at(-1)!;
   assert.ok(prompt.includes("Greet people."));
   assert.ok(prompt.includes("Hello on arrival"));
+  assert.ok(prompt.includes("approved/tasks.md"));
+  assert.ok(prompt.includes("- Hello on arrival: `true`"));
   assert.ok(prompt.includes("Wave on return"));
   assert.ok(prompt.includes("serves something proposal.md says will change"));
   assert.ok(prompt.includes("with a weaker check"));
@@ -226,7 +238,7 @@ test("an amendment is refused for another role, another stage, or a missing or e
   assert.equal(designer.prompts.length, 0);
 
   const h = await approved(scenarios);
-  h.write(SPEC_PATH, spec(...scenarios, scenario("Wave on return", "a guest returns", "true")));
+  writeSpec(h, spec(...scenarios, scenario("Wave on return", "a guest returns", "true")));
   const asked = h.asked.length;
   const prompts = h.prompts.length;
   const expectUnchanged = (state: TaskState | undefined) => {

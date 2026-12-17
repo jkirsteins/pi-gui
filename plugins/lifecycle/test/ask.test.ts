@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { splitChecks } from "./support/scenario-checks.ts";
 import {
   ANSWER_FIRST_RULE,
   answerText,
@@ -15,8 +16,19 @@ import {
   specOutline,
 } from "../src/ask.ts";
 
-function change(files: Record<string, string>): string {
+function change(files: Record<string, string>, split = true): string {
   const dir = mkdtempSync(join(tmpdir(), "lifecycle-ask-"));
+  if (split) {
+    const caps = Object.fromEntries(
+      Object.entries(files)
+        .filter(([rel]) => /^specs\/.+\/spec\.md$/.test(rel))
+        .map(([rel, text]) => [rel.slice(6, -8), text]),
+    );
+    const moved = splitChecks(caps);
+    files = { ...files };
+    for (const [cap, text] of Object.entries(moved.specs)) files[`specs/${cap}/spec.md`] = text;
+    if (moved.tasks) files["tasks.md"] = moved.tasks;
+  }
   for (const [rel, text] of Object.entries(files)) {
     mkdirSync(join(dir, rel, ".."), { recursive: true });
     writeFileSync(join(dir, rel), text);
@@ -224,7 +236,7 @@ test("the approval tabs are the proposal, the specs under their capability and t
   assert.equal(tabs[2]?.markdown, design);
   assert.equal(
     tabs[1]?.markdown,
-    `# farewell\n\n${farewell.trimEnd()}\n\n# greeting\n\n${greeting.trimEnd()}`,
+    `# farewell\n\n${splitChecks({ f: farewell }).specs.f!.trimEnd()}\n\n# greeting\n\n${splitChecks({ g: greeting }).specs.g!.trimEnd()}`,
   );
 });
 
@@ -336,10 +348,13 @@ test("the Specs tab outlines each capability's requirements and scenarios withou
     "- TO: `### Requirement: New greeting`",
     "",
   ].join("\n");
-  const dir = change({
-    "specs/farewell/spec.md": farewellSpec,
-    "specs/greeting/spec.md": greetingSpec,
-  });
+  const dir = change(
+    {
+      "specs/farewell/spec.md": farewellSpec,
+      "specs/greeting/spec.md": greetingSpec,
+    },
+    false,
+  );
   const specs = designTabs(dir).find((tab) => tab.label.startsWith("Specs"));
   assert.ok(specs?.outline);
   assert.equal(
@@ -501,4 +516,35 @@ test("a CRLF spec keeps headings inside fences and has no carriage returns in th
 
 test("a helper thread may not ask the user", () => {
   assert.equal(mayAskUser(true, { kind: "helper" }), false);
+});
+
+test("the approval request shows each scenario with the command tasks.md maps to it", () => {
+  const dir = change(
+    {
+      "specs/greeting/spec.md": `## ADDED Requirements
+
+### Requirement: Greet
+The system SHALL greet.
+
+#### Scenario: Hello
+- **WHEN** Ann opens the app
+- **THEN** it says hello
+- **Verified by:** \`node --test old\`
+
+#### Scenario: Bye
+- **WHEN** Ann leaves
+- **THEN** it says bye
+`,
+      "tasks.md":
+        "## Scenario checks\n\n### greeting\n\n#### Greet\n\n- Hello: `node --test hello`\n- Bye: `node --test bye`\n",
+    },
+    false,
+  );
+  const summary = designSummary(dir, "c");
+  assert.ok(summary.includes("node --test hello"));
+  assert.ok(summary.includes("node --test bye"));
+  assert.ok(!summary.includes("node --test old"));
+  const details = specOutline(dir).groups[0]!.items[0]!.details;
+  assert.equal(details[0]!.markdown.split("\n").at(-1), "- **Check:** `node --test hello`");
+  assert.equal(details[1]!.markdown.split("\n").at(-1), "- **Check:** `node --test bye`");
 });

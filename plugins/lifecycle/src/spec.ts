@@ -1,10 +1,11 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 
 export interface Scenario {
+  capability: string;
   requirement: string;
   name: string;
-  /** The command that proves the scenario, taken from its "Verified by" line. */
+  /** The command that proves the scenario, the change's tasks.md maps to the scenario. */
   verifiedBy?: string;
   /** Path relative to the change folder. */
   file: string;
@@ -16,8 +17,6 @@ export interface Requirement {
   line: number;
   scenarios: Scenario[];
 }
-
-const VERIFIED_BY = /^\s*-\s*\*\*Verified by:\*\*\s*`(.+)`\s*$/;
 
 export function specFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -31,49 +30,122 @@ export function specFiles(dir: string): string[] {
 const HEADING_2 = /^ {0,3}##(?:[ \t]+(.*?))?[ \t]*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
+interface SectionLine {
+  text: string;
+  line: number;
+  code: boolean;
+}
+
 /**
- * The text under design.md's `## Review bar` heading up to the next level-2 heading, without its
- * leading and trailing blank lines. Lines inside code fences or indented code are never headings.
- * Undefined when the file, the heading or any text under it is missing.
+ * The lines under the first `## <heading>` of a file up to the next level-2 heading, with their
+ * 1-based line numbers. Lines inside code fences or indented code are never headings.
+ * Undefined when the file or the heading is missing.
  */
-export function reviewBar(changeDir: string): string | undefined {
-  const path = join(changeDir, "design.md");
+function sectionLines(path: string, heading: string): SectionLine[] | undefined {
   if (!existsSync(path)) return undefined;
   let fence: string | undefined;
-  let body: string[] | undefined;
-  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
-    const marker = FENCE.exec(line);
-    const heading = fence === undefined && !marker ? HEADING_2.exec(line) : null;
-    if (fence === undefined) {
-      if (marker) fence = marker[1];
-    } else if (
-      marker &&
-      marker[1]![0] === fence[0] &&
-      marker[1]!.length >= fence.length &&
-      !marker[2]!.trim()
-    ) {
-      fence = undefined;
-    }
-    if (heading) {
-      if (body) break;
-      if ((heading[1] ?? "").trim().toLowerCase() === "review bar") {
-        body = [];
-        continue;
+  let body: SectionLine[] | undefined;
+  readFileSync(path, "utf8")
+    .split(/\r?\n/)
+    .some((text, index) => {
+      const marker = FENCE.exec(text);
+      const found = fence === undefined && !marker ? HEADING_2.exec(text) : null;
+      const code = fence !== undefined || !!marker;
+      if (fence === undefined) {
+        if (marker) fence = marker[1];
+      } else if (
+        marker &&
+        marker[1]![0] === fence[0] &&
+        marker[1]!.length >= fence.length &&
+        !marker[2]!.trim()
+      ) {
+        fence = undefined;
       }
+      if (found) {
+        if (body) return true;
+        if ((found[1] ?? "").trim().toLowerCase() === heading) {
+          body = [];
+          return false;
+        }
+      }
+      body?.push({ text, line: index + 1, code });
+      return false;
+    });
+  return body;
+}
+
+function trimmedText(lines: SectionLine[] | undefined): string | undefined {
+  if (!lines) return undefined;
+  const texts = lines.map((l) => l.text);
+  while (texts.length > 0 && !texts[0]!.trim()) texts.shift();
+  while (texts.length > 0 && !texts[texts.length - 1]!.trim()) texts.pop();
+  return texts.length > 0 ? texts.join("\n") : undefined;
+}
+
+/**
+ * The text under design.md's `## Review bar` heading up to the next level-2 heading, without its
+ * leading and trailing blank lines. Undefined when the file, the heading or any text is missing.
+ */
+export function reviewBar(changeDir: string): string | undefined {
+  return trimmedText(sectionLines(join(changeDir, "design.md"), "review bar"));
+}
+
+/** The text under tasks.md's `## Scenario checks` heading, trimmed like the review bar. */
+export function checksSection(changeDir: string): string | undefined {
+  return trimmedText(sectionLines(join(changeDir, "tasks.md"), "scenario checks"));
+}
+
+export interface ScenarioCheck {
+  capability: string;
+  requirement: string;
+  scenario: string;
+  command: string;
+  line: number;
+}
+
+const CHECK_CAPABILITY = /^ {0,3}###[ \t]+(.+?)[ \t]*$/;
+const CHECK_REQUIREMENT = /^ {0,3}####[ \t]+(.+?)[ \t]*$/;
+const CHECK_ITEM = /^[-*][ \t]+(.+?):[ \t]+`(.+)`[ \t]*$/;
+
+/** Every mapping in the `## Scenario checks` section of the change's tasks.md, in file order. */
+export function scenarioChecks(changeDir: string): ScenarioCheck[] {
+  const entries: ScenarioCheck[] = [];
+  let capability = "";
+  let requirement = "";
+  for (const { text, line, code } of sectionLines(join(changeDir, "tasks.md"), "scenario checks") ??
+    []) {
+    if (code) continue;
+    const cap = CHECK_CAPABILITY.exec(text);
+    if (cap) {
+      capability = cap[1]!;
+      requirement = "";
+      continue;
     }
-    body?.push(line);
+    const req = CHECK_REQUIREMENT.exec(text);
+    if (req) {
+      requirement = req[1]!;
+      continue;
+    }
+    const item = CHECK_ITEM.exec(text);
+    if (item)
+      entries.push({
+        capability,
+        requirement,
+        scenario: item[1]!.trim(),
+        command: item[2]!.trim(),
+        line,
+      });
   }
-  if (!body) return undefined;
-  while (body.length > 0 && !body[0]!.trim()) body.shift();
-  while (body.length > 0 && !body[body.length - 1]!.trim()) body.pop();
-  return body.length > 0 ? body.join("\n") : undefined;
+  return entries;
 }
 
 /** Reads every requirement and scenario of an OpenSpec change's delta specs. */
 export function parseChange(changeDir: string): { requirements: Requirement[] } {
   const requirements: Requirement[] = [];
+  const checks = scenarioChecks(changeDir);
   for (const path of specFiles(join(changeDir, "specs")).sort()) {
     const file = relative(changeDir, path);
+    const capability = relative(join(changeDir, "specs"), dirname(path)).split(sep).join("/");
     let section = "";
     let requirement: Requirement | undefined;
     let scenario: Scenario | undefined;
@@ -94,11 +166,22 @@ export function parseChange(changeDir: string): { requirements: Requirement[] } 
           requirements.push(requirement);
           scenario = undefined;
         } else if (text.startsWith("#### Scenario:") && requirement) {
-          scenario = { requirement: requirement.name, name: text.slice(14).trim(), file, line };
+          const name = text.slice(14).trim();
+          const check = checks.find(
+            (c) =>
+              c.capability === capability &&
+              c.requirement === requirement!.name &&
+              c.scenario === name,
+          );
+          scenario = {
+            capability,
+            requirement: requirement.name,
+            name,
+            verifiedBy: check?.command,
+            file,
+            line,
+          };
           requirement.scenarios.push(scenario);
-        } else if (scenario) {
-          const match = VERIFIED_BY.exec(text);
-          if (match) scenario.verifiedBy = (match[1] ?? "").trim();
         }
       });
   }

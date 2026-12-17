@@ -21,7 +21,6 @@ export function amendmentChanges(
 ): { groups: Groups; checked: Scenario[]; gateText: string } {
   const groups = specChanges(approvedCopyDir(root, change), current);
   const parsed = parseChange(current).requirements.flatMap((r) => r.scenarios);
-  const capability = (s: Scenario) => relative("specs", dirname(s.file));
   const checked: Scenario[] = [];
   const lines: string[] = [];
   for (const group of groups) {
@@ -35,9 +34,7 @@ export function amendmentChanges(
         lines.push(`  - ${detail.badge} scenario: ${detail.title}`, detail.markdown);
         const found = parsed.find(
           (s) =>
-            capability(s) === group.title &&
-            s.requirement === item.title &&
-            s.name === detail.title,
+            s.capability === group.title && s.requirement === item.title && s.name === detail.title,
         );
         if (found && (detail.badge === "Added" || detail.badge === "Changed")) checked.push(found);
       }
@@ -55,6 +52,7 @@ export function amendmentFiles(
 ): GateFile[] {
   const proposal = join(current, "proposal.md");
   const approved = approvedCopyDir(root, change);
+  const approvedTasks = join(approved, "tasks.md");
   return [
     {
       path: "proposal.md",
@@ -66,6 +64,9 @@ export function amendmentFiles(
         path: join("approved", relative(join(approved, "specs"), path)),
         content: readFileSync(path, "utf8"),
       })),
+    ...(existsSync(approvedTasks)
+      ? [{ path: "approved/tasks.md", content: readFileSync(approvedTasks, "utf8") }]
+      : []),
     { path: "changes.md", content: gateText },
   ];
 }
@@ -80,9 +81,11 @@ export function snapshotApprovedCopy(root: string, change: string, snapshot: str
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, readFileSync(path, "utf8"));
   }
-  const bar = join(approvedCopyDir(root, change), "design.md");
-  if (existsSync(bar))
-    writeFileSync(join(approvedCopyDir(snapshot, change), "design.md"), readFileSync(bar, "utf8"));
+  for (const name of ["design.md", "tasks.md"]) {
+    const file = join(approvedCopyDir(root, change), name);
+    if (existsSync(file))
+      writeFileSync(join(approvedCopyDir(snapshot, change), name), readFileSync(file, "utf8"));
+  }
 }
 
 export function approvedPlanPath(root: string): string {

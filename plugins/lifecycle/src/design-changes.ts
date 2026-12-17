@@ -18,7 +18,7 @@ import {
   type DesignTab,
 } from "./ask.ts";
 import { changeDir } from "./gates.ts";
-import { reviewBar, specFiles } from "./spec.ts";
+import { checksSection, reviewBar, specFiles } from "./spec.ts";
 import { taskDir } from "./state.ts";
 
 type Kind = "Added" | "Removed" | "Changed";
@@ -47,7 +47,7 @@ export function approvedCopyDir(root: string, change: string): string {
   return join(taskDir(root), "approved", change);
 }
 
-/** The contract files of the change by path under the change folder: each spec, and the review bar as design.md. */
+/** The contract files of the change by path under the change folder: each spec, the review bar as design.md and the scenario checks as tasks.md. */
 export function readContractTexts(root: string, change: string): Map<string, string> {
   const dir = changeDir(root, change);
   const specsDir = join(dir, "specs");
@@ -58,6 +58,8 @@ export function readContractTexts(root: string, change: string): Map<string, str
   );
   const bar = reviewBar(dir);
   if (bar !== undefined) texts.set("design.md", `## Review bar\n\n${bar}\n`);
+  const checks = checksSection(dir);
+  if (checks !== undefined) texts.set("tasks.md", `## Scenario checks\n\n${checks}\n`);
   return texts;
 }
 
