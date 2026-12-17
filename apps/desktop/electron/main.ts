@@ -286,6 +286,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
         throw new Error(state.actionError);
       }
     },
+    archiveChild: async (ctx, input) => {
+      await store.initialize();
+      return store.archiveChildOnRequest(sessionRefFromExtensionContext(ctx), input);
+    },
     standDownTask: async (ctx) => {
       await store.initialize();
       await store.standDownTask(sessionRefFromExtensionContext(ctx));

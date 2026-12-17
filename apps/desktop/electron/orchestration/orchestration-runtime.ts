@@ -141,6 +141,18 @@ export interface SendMessageToThreadToolDetails {
 /** Event on pi's extension event bus: an extension asks for the thread it runs in to be archived. */
 export const archiveTaskEvent = "pi-gui:archive-task";
 
+/**
+ * Event on pi's extension event bus: an extension asks for one direct child of the thread it
+ * runs in to be archived, at once when idle (`now`) or as soon as it has reported (`reported`).
+ * `reply` receives the result.
+ */
+export const archiveChildEvent = "pi-gui:archive-child";
+export type ArchiveChildWhen = "now" | "reported";
+export interface ArchiveChildResult {
+  readonly archived: boolean;
+  readonly reason?: string;
+}
+
 /** Event on the bus: an extension says the thread it runs in must send no notifications. */
 export const notificationsMutedEvent = "pi-gui:notifications-muted";
 
@@ -159,6 +171,11 @@ export interface OrchestrationRuntimeBridge {
   readonly muteNotifications: (ctx: ExtensionContext) => void;
   /** Archives the thread `ctx` belongs to, with the threads it started, like the sidebar's Archive. */
   readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
+  /** Archives one direct child of the thread `ctx` belongs to, now or once it has reported. */
+  readonly archiveChild: (
+    ctx: ExtensionContext,
+    input: { readonly childThreadId: string; readonly when: ArchiveChildWhen },
+  ) => Promise<ArchiveChildResult>;
   /**
    * The lead `ctx` belongs to entered done: stops every thread it started, directly or further
    * down, and completes the scheduled tasks created by or targeting it or them.
@@ -571,6 +588,23 @@ export function createOrchestrationRuntimeExtension(
       bridge.archiveTask(ctx).catch((error: unknown) => {
         console.error("[orchestration] archive request failed:", error);
       });
+    });
+    pi.events.on(archiveChildEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx || !isRecord(data)) return;
+      const { childThreadId, when, reply } = data;
+      if (typeof childThreadId !== "string" || !childThreadId) return;
+      if (when !== "now" && when !== "reported") return;
+      const answer =
+        typeof reply === "function" ? (reply as (r: ArchiveChildResult) => void) : undefined;
+      bridge.archiveChild(ctx, { childThreadId, when }).then(
+        (result) => answer?.(result),
+        (error: unknown) =>
+          answer?.({
+            archived: false,
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+      );
     });
     pi.events.on(notificationsMutedEvent, (data) => {
       const ctx = ownContext(data);

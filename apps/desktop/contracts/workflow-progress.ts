@@ -1,9 +1,5 @@
 import type { SessionExtensionUiStateRecord } from "./desktop-state";
-import {
-  blockingDependencies,
-  type WorkflowNodeView,
-  type WorkflowView,
-} from "./workflows";
+import { blockingDependencies, type WorkflowNodeView, type WorkflowView } from "./workflows";
 import { leadCardsForUser } from "./workflow-cards";
 import { isQueued } from "./workflow-order";
 
