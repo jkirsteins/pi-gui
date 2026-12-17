@@ -10,6 +10,7 @@ import { PushScheduler, type PushSchedulerOptions } from "../windows/push-schedu
 import { openQuestionIds } from "./phone-questions";
 import { imageMessage } from "./phone-images";
 import { handlePhoneCommand, type PhoneCommandHost } from "./phone-commands";
+import { PhoneUploads, type ImageSize } from "./phone-uploads";
 import {
   changeMessage,
   findSessionByKey,
@@ -33,7 +34,11 @@ export interface PhoneViewHost {
   subscribeToExtensionUi(listener: (update: SessionExtensionUiUpdate) => void): () => void;
   getThreadTranscript(sessionRef: SessionRef): Promise<readonly TranscriptMessage[] | undefined>;
   send(message: Message): void;
-  readonly commands: PhoneCommandHost;
+  readonly uploads: {
+    readonly root: string;
+    readonly measure: (bytes: Buffer) => ImageSize | undefined;
+  };
+  readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
 }
 
 const sameJson = (left: unknown, right: unknown): boolean =>
@@ -113,6 +118,7 @@ export class PhoneView {
   private open: SessionRef | undefined;
   private lastProjection: PhoneProjection | undefined;
   private refreshId = 0;
+  private readonly uploads: PhoneUploads;
   private disposed = false;
 
   constructor(
@@ -128,6 +134,14 @@ export class PhoneView {
             ? snapshotMessage(push.seq, push.state)
             : changeMessage(push.seq, push.baseSeq, push.delta, push.state),
         ),
+    });
+    this.uploads = new PhoneUploads({
+      root: host.uploads.root,
+      snapshot: () => host.snapshot(),
+      measure: host.uploads.measure,
+      send: (message) => {
+        if (!this.disposed) host.send(message);
+      },
     });
     this.unsubscribers = [
       host.subscribe(() => this.refresh()),
@@ -170,8 +184,17 @@ export class PhoneView {
           .catch((error: unknown) => console.error("[phone] image failed", error));
         return;
       }
+      case "upload_start":
+        this.uploads.start(message.content);
+        return;
+      case "upload_chunk":
+        this.uploads.chunk(message.content);
+        return;
       case "command": {
-        const result = handlePhoneCommand(message.content, this.host.commands);
+        const result = handlePhoneCommand(message.content, {
+          ...this.host.commands,
+          takeAttachments: (command, thread, ids) => this.uploads.take(command, thread, ids),
+        });
         if (result instanceof Promise) {
           result
             .then((answer) => {
@@ -192,6 +215,9 @@ export class PhoneView {
     this.disposed = true;
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.scheduler.dispose();
+    this.uploads
+      .dispose()
+      .catch((error: unknown) => console.error("[phone] uploads dispose failed", error));
   }
 
   private push(projection: PhoneProjection): void {

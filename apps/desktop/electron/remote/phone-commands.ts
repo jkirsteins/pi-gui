@@ -1,9 +1,10 @@
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import type { DesktopAppState } from "../../contracts/desktop-state";
+import type { ComposerAttachment, DesktopAppState } from "../../contracts/desktop-state";
 import { expectPhoneCommand } from "../ipc/request-validation";
 import { findSessionByKey } from "./phone-projection";
 import { cutChars } from "./phone-questions";
+import type { TakeResult } from "./phone-uploads";
 
 export interface PhoneCommandHost {
   snapshot(): DesktopAppState;
@@ -12,7 +13,9 @@ export interface PhoneCommandHost {
     sessionRef: SessionRef,
     text: string,
     deliverAs: "steer" | "followUp" | undefined,
+    attachments: readonly ComposerAttachment[],
   ): Promise<unknown>;
+  takeAttachments(command: string, thread: string, ids: readonly string[]): Promise<TakeResult>;
   stop(sessionRef: SessionRef): Promise<unknown>;
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
 }
@@ -22,6 +25,16 @@ export type PhoneCardAnswer =
   | { readonly requestId: string; readonly dismiss: true };
 export type CardAnswerResult =
   { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+/** The options a message from the phone gives the composer path. */
+export function phoneSubmitOptions(deliverAs: "steer" | "followUp" | undefined) {
+  return {
+    ...(deliverAs ? { deliverAs } : {}),
+    userSubmit: true,
+    allowCommands: false,
+    sentFrom: "phone",
+  } as const;
+}
 
 export const MAX_COMMAND_ID_CHARS = 128;
 export const ERROR_MAX_CHARS = 1000;
@@ -87,12 +100,26 @@ export function handlePhoneCommand(
     );
   }
   const text = action.content.text;
-  if (text.trim() === "") return result(id, "The message is empty");
+  const ids = action.content.attachments ?? [];
+  if (text.trim() === "" && ids.length === 0) return result(id, "The message is empty");
   if (/^[/!]/.test(text.trimStart())) return result(id, "Commands cannot be sent from the phone");
   const blocked = host.sendBlock(found.ref);
   if (blocked) return result(id, blocked);
   const deliverAs =
     action.type === "steer" ? "steer" : action.type === "queue" ? "followUp" : undefined;
-  run(() => host.submit(found.ref, text, deliverAs));
-  return result(id);
+  if (ids.length === 0) {
+    run(() => host.submit(found.ref, text, deliverAs, []));
+    return result(id);
+  }
+  return host.takeAttachments(id, command.thread, ids).then(
+    (taken) => {
+      if ("error" in taken) return result(id, taken.error);
+      run(() => host.submit(found.ref, text, deliverAs, taken.attachments));
+      return result(id);
+    },
+    (error: unknown) => {
+      console.error("[phone] attachments failed", error);
+      return result(id, "An attachment could not be saved.");
+    },
+  );
 }

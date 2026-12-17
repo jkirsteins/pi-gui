@@ -1,10 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type {
-  Message,
-  UploadKind,
-} from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import {
   SUPPORTED_COMPOSER_IMAGE_TYPES,
   acceptComposerAttachments,
@@ -48,14 +45,13 @@ export interface PhoneUploadsOptions {
 }
 
 export type TakeResult =
-  | { readonly attachments: readonly ComposerAttachment[] }
-  | { readonly error: string };
+  { readonly attachments: readonly ComposerAttachment[] } | { readonly error: string };
 
 interface Receiving {
   readonly upload: string;
   readonly command: string;
   readonly thread: string;
-  readonly kind: UploadKind;
+  readonly kind: "image" | "file";
   readonly name: string;
   readonly size: number;
   readonly chunks: Buffer[];
@@ -76,8 +72,11 @@ interface Held {
 
 export function safeUploadName(name: string): string {
   let result = name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1);
-  // eslint-disable-next-line no-control-regex
-  result = result.replace(/[\u0000-\u001f\u007f]/g, "").replace(/:/g, "_").trim();
+  result = Array.from(result)
+    .filter((char) => char.charCodeAt(0) >= 0x20 && char.charCodeAt(0) !== 0x7f)
+    .join("")
+    .replace(/:/g, "_")
+    .trim();
   result = result.replace(/^[.\s]+/, "").trim();
   const points = Array.from(result);
   if (points.length > MAX_NAME_CODE_POINTS) {
@@ -91,10 +90,10 @@ export function safeUploadName(name: string): string {
 }
 
 export function threadFolderName(thread: string): string {
-  return thread
-    .replace(/[^A-Za-z0-9._-]/g, "_")
-    .replace(/^\.+/, (dots) => "_".repeat(dots.length));
+  return thread.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, (dots) => "_".repeat(dots.length));
 }
+
+const ignore = (): void => undefined;
 
 async function removeQuietly(file: string): Promise<void> {
   await fs.unlink(file).catch(() => undefined);
@@ -159,7 +158,7 @@ export class PhoneUploads {
       completing: false,
     };
     this.receiving = receiving;
-    if (size === 0) void this.complete(receiving);
+    if (size === 0) this.complete(receiving).catch(ignore);
   }
 
   chunk(raw: unknown): void {
@@ -184,7 +183,7 @@ export class PhoneUploads {
     receiving.received += bytes.length;
     receiving.chunkCount += 1;
     if (receiving.received === receiving.size) {
-      void this.complete(receiving);
+      this.complete(receiving).catch(ignore);
     } else if (receiving.chunkCount % UPLOAD_ACK_EVERY === 0) {
       this.options.send({
         type: "upload_ack",
@@ -274,7 +273,7 @@ export class PhoneUploads {
   private dropHeld(command?: string): void {
     const dropped = this.held.filter((entry) => command === undefined || entry.command === command);
     this.held = this.held.filter((entry) => !dropped.includes(entry));
-    void Promise.all(dropped.map((entry) => this.discard(entry)));
+    Promise.all(dropped.map((entry) => this.discard(entry))).catch(ignore);
   }
 
   private async discard(entry: Held): Promise<void> {

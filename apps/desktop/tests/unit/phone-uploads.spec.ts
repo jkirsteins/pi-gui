@@ -22,8 +22,12 @@ async function rig() {
   const uploads = new PhoneUploads({
     root,
     snapshot: () =>
-      stateOf([session("idle", "Idle"), session("gone", "Gone", { archivedAt: "2026-09-21T13:00:00.000Z" })]),
-    measure: (bytes) => (bytes[20] === 0xee ? { width: 8193, height: 10 } : { width: 100, height: 100 }),
+      stateOf([
+        session("idle", "Idle"),
+        session("gone", "Gone", { archivedAt: "2026-09-21T13:00:00.000Z" }),
+      ]),
+    measure: (bytes) =>
+      bytes[20] === 0xee ? { width: 8193, height: 10 } : { width: 100, height: 100 },
     send: (message) => sent.push(message),
   });
   const results = () =>
@@ -83,22 +87,53 @@ test("uploads are put back together and checked like the composer, and an invali
   await send("u-c2-4", "c2", idle, "image", "m4.png", png(12));
   await send("u-marked", "c3", idle, "image", "marked.png", png(100, true));
   await send("u-file", "c3", idle, "file", "huge.bin", Buffer.alloc(0), 26214401);
-  uploads.start({ upload: "u-off", command: "c3", thread: idle, kind: "file", name: "off.bin", size: 100 });
+  uploads.start({
+    upload: "u-off",
+    command: "c3",
+    thread: idle,
+    kind: "file",
+    name: "off.bin",
+    size: 100,
+  });
   uploads.chunk({ upload: "u-off", offset: 5, data: Buffer.alloc(10).toString("base64") });
-  uploads.start({ upload: "u-b64", command: "c3", thread: idle, kind: "file", name: "b64.bin", size: 10 });
+  uploads.start({
+    upload: "u-b64",
+    command: "c3",
+    thread: idle,
+    kind: "file",
+    name: "b64.bin",
+    size: 10,
+  });
   uploads.chunk({ upload: "u-b64", offset: 0, data: "!!!!" });
-  uploads.start({ upload: "u-over", command: "c3", thread: idle, kind: "file", name: "over.bin", size: 10 });
+  uploads.start({
+    upload: "u-over",
+    command: "c3",
+    thread: idle,
+    kind: "file",
+    name: "over.bin",
+    size: 10,
+  });
   uploads.chunk({ upload: "u-over", offset: 0, data: Buffer.alloc(20).toString("base64") });
   await send("u-nothread", "c3", "ws:nope", "file", "x.bin", Buffer.alloc(0), 5);
   await send("u-gone", "c3", "ws:gone", "file", "y.bin", Buffer.alloc(0), 5);
   const before = sent.length;
-  uploads.start({ upload: "a/b", command: "c3", thread: idle, kind: "file", name: "z.bin", size: 5 });
+  uploads.start({
+    upload: "a/b",
+    command: "c3",
+    thread: idle,
+    kind: "file",
+    name: "z.bin",
+    size: 5,
+  });
   expect(sent.length).toBe(before);
 
   const byId = new Map(results().map((result) => [result.upload, result]));
-  for (const id of ["u-c2-1", "u-c2-2", "u-c2-3"]) expect(byId.get(id)).toEqual({ upload: id, ok: true });
+  for (const id of ["u-c2-1", "u-c2-2", "u-c2-3"])
+    expect(byId.get(id)).toEqual({ upload: id, ok: true });
   const error = (id: string) => byId.get(id)?.error;
-  expect(error("u-heic")).toBe("heic.png: Image type is not supported. Use PNG, JPEG, GIF or WebP.");
+  expect(error("u-heic")).toBe(
+    "heic.png: Image type is not supported. Use PNG, JPEG, GIF or WebP.",
+  );
   expect(error("u-big")).toBe("big.png: Image is larger than 10 MB.");
   expect(error("u-c2-4")).toBe("m4.png: Images together are larger than 30 MB.");
   expect(error("u-marked")).toBe("marked.png: Image is larger than 8192 pixels.");
@@ -120,7 +155,15 @@ test("phone files land in the thread's folder with safe, unique names only when 
   const { dir, root, uploads, send, files } = await rig();
   const idle = "ws:idle";
   const longName = `${"x".repeat(300)}.md`;
-  const names = ["../../evil.txt", "notes.txt", "notes.txt", "a/b\\c:d.txt", "..", ".hidden", longName];
+  const names = [
+    "../../evil.txt",
+    "notes.txt",
+    "notes.txt",
+    "a/b\\c:d.txt",
+    "..",
+    ".hidden",
+    longName,
+  ];
   const ids = names.map((_, index) => `c1-${index}`);
   const contents = names.map((_, index) => Buffer.from(`content ${index}`));
   for (const [index, name] of names.entries()) {
@@ -133,7 +176,15 @@ test("phone files land in the thread's folder with safe, unique names only when 
   if (!("attachments" in taken)) throw new Error(taken.error);
   const expectedLong = `${"x".repeat(97)}.md`;
   expect(await files("ws_idle")).toEqual(
-    ["evil.txt", "notes.txt", "notes (2).txt", "c_d.txt", "attachment", "hidden", expectedLong].sort(),
+    [
+      "evil.txt",
+      "notes.txt",
+      "notes (2).txt",
+      "c_d.txt",
+      "attachment",
+      "hidden",
+      expectedLong,
+    ].sort(),
   );
   expect(taken.attachments.map((attachment) => attachment.name)).toEqual([
     "evil.txt",
@@ -159,7 +210,14 @@ test("phone files land in the thread's folder with safe, unique names only when 
 
   await send("c2-0", "c2", idle, "file", "two.txt", Buffer.from("two"));
   expect(await files(".incoming")).toHaveLength(1);
-  uploads.start({ upload: "c3-0", command: "c3", thread: idle, kind: "file", name: "three.txt", size: 5 });
+  uploads.start({
+    upload: "c3-0",
+    command: "c3",
+    thread: idle,
+    kind: "file",
+    name: "three.txt",
+    size: 5,
+  });
   expect(await files(".incoming")).toEqual([]);
 
   uploads.chunk({ upload: "c3-0", offset: 0, data: Buffer.from("three").toString("base64") });

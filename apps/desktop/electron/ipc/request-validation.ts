@@ -676,6 +676,20 @@ export function expectExtensionActionRequest(raw: unknown): ExtensionActionReque
 
 export type PhoneCommandInput = Extract<Message, { type: "command" }>["content"];
 
+function expectPhoneAttachmentIds(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new TypeError("attachments must be a list");
+  const ids = new Set<string>();
+  for (const id of value as unknown[]) {
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
+      throw new TypeError("attachments must hold upload ids");
+    }
+    if (ids.has(id)) throw new TypeError("An attachment is listed twice");
+    ids.add(id);
+  }
+  return [...ids];
+}
+
 export function expectPhoneCommand(value: unknown): PhoneCommandInput {
   const record = expectRecord(value, "command");
   const action = expectRecord(record.action, "command.action");
@@ -690,9 +704,14 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
     case "steer":
     case "queue": {
       const content = expectRecord(action.content, "command.action.content");
+      const text = expectString(content.text, "text");
+      const attachments = expectPhoneAttachmentIds(content.attachments);
       return {
         ...base,
-        action: { type: action.type, content: { text: expectString(content.text, "text") } },
+        action: {
+          type: action.type,
+          content: { text, ...(attachments.length > 0 ? { attachments } : {}) },
+        },
       };
     }
     case "stop":

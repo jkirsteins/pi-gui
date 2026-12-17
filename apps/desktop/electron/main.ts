@@ -47,6 +47,7 @@ import { BacklogOwner } from "./platform/backlog/backlog-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
+import { imageBufferSize } from "./ipc/composer-attachment-pixels";
 import { PhoneView } from "./remote/phone-view";
 import { RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
@@ -1418,11 +1419,15 @@ app
             subscribeToExtensionUi: (listener) => store.subscribeToExtensionUi(listener),
             getThreadTranscript: (sessionRef) => store.getThreadTranscript(sessionRef),
             send: (message) => bridgeOwner.sendToPhone(message),
+            uploads: {
+              root: path.join(configuredUserDataDir, "remote-uploads"),
+              measure: imageBufferSize,
+            },
             commands: {
               snapshot: () => store.snapshot(),
               sendBlock: (sessionRef) => store.phoneSendBlock(sessionRef),
-              submit: (sessionRef, text, deliverAs) =>
-                store.submitPhoneMessage(sessionRef, text, deliverAs),
+              submit: (sessionRef, text, deliverAs, attachments) =>
+                store.submitPhoneMessage(sessionRef, text, deliverAs, attachments),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
             },
