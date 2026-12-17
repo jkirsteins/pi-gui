@@ -12,6 +12,7 @@ import {
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
 import { OPENAI_LOGO_PATH } from "../../src/features/threads/model-mark-logos";
+import { askWithRecord } from "../helpers/question-cards";
 import type { ScriptedChatRequest } from "../helpers/scripted-openai-server";
 import {
   blockingCommand,
@@ -158,10 +159,10 @@ test("the pills follow the task's live threads", async () => {
     expect(surface.y - (pills.y + pills.height)).toBeLessThanOrEqual(16);
     expect(Math.abs(pills.x - surface.x)).toBeLessThanOrEqual(1);
 
-    await child(rig, lead, "Role: babysitter | Effort: low | Task: Ship it");
-    await child(rig, lead, "Role: reviewer | Effort: low | Task: Ship it");
+    const babysitter = await child(rig, lead, "Role: babysitter | Effort: low | Task: Ship it");
+    const reviewer = await child(rig, lead, "Role: reviewer | Effort: low | Task: Ship it");
     const leadHelper = await child(rig, lead, "Read the parser docs and report back.");
-    await child(rig, lead, "Role: implementer | Effort: low | Task: Ship it");
+    const implementer = await child(rig, lead, "Role: implementer | Effort: low | Task: Ship it");
     const designer = await child(rig, lead, "Role: designer | Effort: low | Task: Ship it");
     const designerHelper = await child(rig, designer, "Check the spec wording and report back.");
 
@@ -179,9 +180,15 @@ test("the pills follow the task's live threads", async () => {
     const ids = await tablist(window)
       .getByRole("tab")
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-session-id")));
-    expect(ids[0]).toBe(lead.sessionId);
-    expect(ids[1]).toBe(designer.sessionId);
-    expect(ids.slice(-2)).toEqual([leadHelper.sessionId, designerHelper.sessionId]);
+    expect(ids).toEqual([
+      lead.sessionId,
+      designer.sessionId,
+      implementer.sessionId,
+      reviewer.sessionId,
+      babysitter.sessionId,
+      leadHelper.sessionId,
+      designerHelper.sessionId,
+    ]);
     await expect(tablist(window).locator('[aria-selected="true"]')).toHaveCount(1);
     await expect(tab(window, "Lead")).toHaveAttribute("aria-selected", "true");
 
@@ -309,6 +316,7 @@ test("a worker and a helper are read-only, and chat with lead returns", async ()
       await expect(window.getByTestId("composer")).toHaveCount(0);
       await expect(window.getByTestId("send")).toHaveCount(0);
       await expect(window.locator("footer.composer textarea")).toHaveCount(0);
+      await expect(window.locator("footer.composer input")).toHaveCount(0);
       await expect(window.locator('footer.composer [contenteditable="true"]')).toHaveCount(0);
       for (const name of ["Attach files", "Send message", "Stop run"]) {
         await expect(window.getByRole("button", { name, exact: true })).toHaveCount(0);
@@ -421,6 +429,8 @@ test("only the lead's row shows", async () => {
       await expect(window.locator(".pinned-thread-group .session-row")).toHaveCount(0);
       await expect(window.getByRole("button", { name: /^Expand children of/ })).toHaveCount(0);
     };
+    await window.evaluate(() => globalThis.window.piApp!.setThreadGrouping("workspace"));
+    await expect(window.locator(".session-row").first()).toBeVisible();
     await check();
     await window.evaluate(() => globalThis.window.piApp!.setThreadGrouping("time"));
     await expect(window.locator(".session-row").first()).toBeVisible();
@@ -457,6 +467,64 @@ test("pills show each thread's vendor mark", async () => {
     await expect(helperTab.locator('[role="img"]')).toHaveCount(1);
     await expect(helperTab.locator('[role="img"]')).toHaveAttribute("aria-label", "Model");
     await expect(marks("Lead")).toHaveCount(0);
+  } finally {
+    await rig.close();
+  }
+});
+
+test("thread actions offer no rename for a worker", async () => {
+  test.setTimeout(240_000);
+  const rig = await startRig(await makeProject("task-pills-rename", true));
+  const { window } = rig;
+  try {
+    const lead = await startTaskThread(window);
+    await child(rig, lead, "Role: implementer | Effort: low | Task: Ship it");
+    const rename = window.getByRole("button", { name: "Rename thread" });
+    const open = async () => {
+      await window.getByRole("button", { name: "Thread actions" }).click();
+      await expect(window.getByRole("button", { name: "Pin thread" })).toBeVisible();
+    };
+    await tab(window, "Implementer").click();
+    await expect(readOnly(window)).toBeVisible();
+    await open();
+    await expect(rename).toHaveCount(0);
+    await window.keyboard.press("Escape");
+    await expect(window.getByRole("button", { name: "Pin thread" })).toHaveCount(0);
+    await tab(window, "Lead").click();
+    await expect(window.getByTestId("composer")).toBeVisible();
+    await open();
+    await expect(rename).toHaveCount(1);
+  } finally {
+    await rig.close();
+  }
+});
+
+test("a worker's question card is answerable from its pill", async () => {
+  test.setTimeout(240_000);
+  const rig = await startRig(await makeProject("task-pills-question", true));
+  const { window } = rig;
+  try {
+    const lead = await startTaskThread(window);
+    const implementer = await child(rig, lead, "Role: implementer | Effort: low | Task: Ship it");
+    await askWithRecord(rig.harness, implementer, {
+      kind: "select",
+      requestId: "keep-or-drop",
+      title: "Keep or drop?",
+      options: ["Keep", "Drop"],
+    });
+    await expect(tab(window, "Implementer")).toHaveAttribute("data-indicator", "waiting");
+    await tab(window, "Implementer").click();
+    const card = window.locator("[data-question-card]");
+    await expect(card).toHaveCount(1);
+    await expect(card).toBeVisible();
+    const cardBox = await box(card);
+    const readOnlyBox = await box(readOnly(window));
+    expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(readOnlyBox.y);
+    await card.getByRole("checkbox", { name: "Drop", exact: true }).click();
+    await expect(card).toHaveCount(0);
+    await expect(tab(window, "Implementer")).toHaveAttribute("data-indicator", "none");
+    await expect(readOnly(window)).toBeVisible();
+    await expect(window.getByTestId("composer")).toHaveCount(0);
   } finally {
     await rig.close();
   }

@@ -1,5 +1,7 @@
 import {
   type ClipboardEvent,
+  type ComponentProps,
+  isValidElement,
   type Dispatch,
   type DragEvent,
   type KeyboardEvent,
@@ -54,6 +56,7 @@ import { ModelSelector } from "./model-selector";
 import { TaskPills, type TaskPillsProps } from "./task-pills";
 import type { TaskThread } from "../../../contracts/task-threads";
 import { ExtensionNotices } from "../extensions/extension-notices";
+import { PendingQuestionCardAnswerOnPick } from "../extensions/question-card";
 import { McpComposerBlockedNotice } from "./mcp-card";
 import { ExtensionFlagsBadge } from "../threads/extension-flags-selector";
 import type { ExtensionDockModel } from "../extensions/extension-session-ui";
@@ -287,6 +290,13 @@ export function ComposerPanel({
           />
         ) : null}
         <ExtensionNotices notices={extensionNotices} />
+        {readOnly && questionAnswer && isValidElement(questionCard) ? (
+          <div className="composer__surface composer__surface--question">
+            <PendingQuestionCardAnswerOnPick
+              {...(questionCard.props as ComponentProps<typeof PendingQuestionCardAnswerOnPick>)}
+            />
+          </div>
+        ) : null}
         {readOnly ? (
           <div className="composer__read-only" data-testid="composer-read-only">
             <p className="composer__read-only-notice">

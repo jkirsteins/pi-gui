@@ -58,7 +58,7 @@ export function taskLeadOf(input: TaskThreadsInput, ref: SessionRef): SessionRef
   }
 }
 
-/** The pill list: the lead, then unarchived workers in WORKER_ROLES order, then unarchived helpers oldest first (childThreadLinks lists the newest child first). Undefined outside a task. */
+/** The pill list: the lead, then unarchived workers in WORKER_ROLES order, then unarchived helpers oldest first (childThreadLinks lists the newest child first). Undefined outside a task, empty when the lead's session is missing. */
 export function taskThreadsOf(
   input: TaskThreadsInput,
   ref: SessionRef,
@@ -118,6 +118,7 @@ export function taskThreadsOf(
         sessionOf(link.childWorkspaceId, link.childSessionId)?.title ?? link.title,
       ),
     );
+  if (!sessionOf(lead.workspaceId, lead.sessionId)) return [];
   return [
     { workspaceId: lead.workspaceId, sessionId: lead.sessionId, role: "lead", label: "Lead" },
     ...workers,

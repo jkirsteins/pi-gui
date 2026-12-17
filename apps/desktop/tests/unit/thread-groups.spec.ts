@@ -935,6 +935,11 @@ test("a task lead rolls up its hidden workers", () => {
       helper: {},
       expected: "none",
     },
+    {
+      implementer: { status: "running", pinnedAt: isoDaysAgo(0) },
+      helper: {},
+      expected: "running",
+    },
     { implementer: {}, helper: {}, expected: "none" },
   ];
   for (const { implementer, helper, asks, expected } of cases) {
@@ -1114,4 +1119,17 @@ test("a workflow's subtask lead nests under the workflow and has its own pills",
   expect(pills("task", "I")).toEqual(expected);
   const workflowPills = pills("main", "W");
   expect(JSON.stringify(workflowPills ?? [])).not.toMatch(/"(L|I)"/);
+});
+
+test("a task with no lead session has no pills", () => {
+  const input = state(
+    [
+      workspace("task", "Task", [session("I", "Implementer", { updatedAt: isoDaysAgo(0) })], {
+        kind: "worktree",
+        usesOpenSpec: true,
+      }),
+    ],
+    { childThreadLinks: [{ ...link("a", "L", "I", "task", "task"), role: "implementer" }] },
+  );
+  expect(taskThreadsOf(input, { workspaceId: "task", sessionId: "I" })).toEqual([]);
 });

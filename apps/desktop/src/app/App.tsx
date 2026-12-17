@@ -400,7 +400,7 @@ export default function App() {
   const threadOnScreenKeyRef = useRef(threadOnScreenKey);
   threadOnScreenKeyRef.current = threadOnScreenKey;
   const task = useTaskThreads(snapshot, selectedWorkspace, selectedSession, threadSidebarModel);
-  const { selectThreadRef } = task;
+  const { selectThreadRef, taskMember } = task;
   const openable = useOpenableThreads(snapshot, selectThreadRef);
   useEffect(() => {
     // Opening a thread is use; sending always happens in the thread on screen.
@@ -751,10 +751,7 @@ export default function App() {
       : undefined;
   const selectedThreadActions =
     selectedThreadTarget && selectedSession
-      ? threadMenu.actionsFor({
-          workspaceId: selectedThreadTarget.workspaceId,
-          session: selectedSession,
-        })
+      ? threadMenu.actionsFor({ ...selectedThreadTarget, session: selectedSession, taskMember })
       : undefined;
   const selectedRootWorkspaceId = selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id;
   const commands = useDesktopCommands({

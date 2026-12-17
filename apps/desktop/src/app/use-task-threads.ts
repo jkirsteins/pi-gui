@@ -27,16 +27,14 @@ export function useTaskThreads(
 ) {
   /** Set by the app to its select action; the pills and the thread switcher call it. */
   const selectThreadRef = useRef<(target: SessionTarget) => void>(() => {});
-  const taskThreads = useMemo(
-    () =>
-      snapshot && selectedWorkspace && selectedSession
-        ? taskThreadsOf(snapshot, {
-            workspaceId: selectedWorkspace.id,
-            sessionId: selectedSession.id,
-          })
-        : undefined,
-    [snapshot, selectedWorkspace, selectedSession],
-  );
+  const taskThreads = useMemo(() => {
+    if (!snapshot || !selectedWorkspace || !selectedSession) return undefined;
+    const threads = taskThreadsOf(snapshot, {
+      workspaceId: selectedWorkspace.id,
+      sessionId: selectedSession.id,
+    });
+    return threads?.length ? threads : undefined;
+  }, [snapshot, selectedWorkspace, selectedSession]);
   const sidebarSelected = useMemo(() => {
     const lead = taskThreads?.[0];
     if (!snapshot || !lead || lead.sessionId === selectedSession?.id) return undefined;
@@ -73,8 +71,12 @@ export function useTaskThreads(
     }
     return marks;
   }, [snapshot, taskThreads]);
+  const taskMember =
+    taskThreads !== undefined &&
+    taskThreads.find((thread) => thread.sessionId === selectedSession?.id)?.role !== "lead";
   return {
     selectThreadRef,
+    taskMember,
     composer: {
       taskThreads,
       taskIndicators,
