@@ -117,6 +117,51 @@ test("plans that are refused or declined store nothing", async () => {
   expect(saved).toHaveLength(1);
 });
 
+test("only a stored plan marks its tool result as approved", async () => {
+  const saved: SessionRef[] = [];
+  let confirmed = true;
+  const tool = createProposeEpicPlanTool({
+    callerOf: (ctx) => (ctx as unknown as { ref: SessionRef }).ref,
+    loadBacklog: async () => backlog,
+    workflowOf: (caller) =>
+      saved.some((entry) => entry.sessionId === caller.sessionId)
+        ? ({ nodes: [] } as unknown as WorkflowView)
+        : null,
+    changeWorkflow: async () => ({ saved: false, reason: "not expected" }),
+    answerQuestion: async () => ({ answered: false, reason: "not expected" }),
+    approve: async (caller) => {
+      saved.push(caller);
+      return true;
+    },
+  });
+  const run = async (sessionId: string, params: unknown) => {
+    const ctx = {
+      ref: { workspaceId: "ws", sessionId },
+      ui: { confirm: async () => confirmed },
+    };
+    const result = await tool.execute("id", params, undefined, undefined, ctx as never);
+    return (result.details ?? {}) as { workflowApproved?: unknown };
+  };
+  const valid = {
+    parent_task: "TASK-1",
+    edges: [{ task: "TASK-1.3", waits_on: "TASK-1.2" }],
+    milestones: ["Base", "Next"],
+  };
+  const details = [
+    await run("a", valid),
+    await run("a", valid),
+    await run("b", { ...valid, edges: [{ task: "TASK-1.3", waits_on: "TASK-9" }] }),
+  ];
+  confirmed = false;
+  details.push(await run("b", valid));
+  expect(details[0]?.workflowApproved).toBe(true);
+  expect(details.slice(1).map((entry) => entry.workflowApproved)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+  ]);
+});
+
 test("milestone names that do not fit the steps are refused", async () => {
   const saved: unknown[] = [];
   const cards: string[] = [];
