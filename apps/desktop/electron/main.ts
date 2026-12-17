@@ -1143,6 +1143,9 @@ app
           options: PickWorkspaceIconOptions,
         ) => Promise<string | null | undefined>)
       | undefined;
+    let summarizeThreadActivityOverride:
+      | ((input: { title: string; excerpt: string }) => Promise<string | null | undefined>)
+      | undefined;
     const workspaceIconScans: string[] = [];
     let deferredThreadTitle:
       | {
@@ -1317,6 +1320,7 @@ app
         generateThreadTitleOverride?.(workspace, options),
       pickWorkspaceIconOverride: async (workspace, options) =>
         pickWorkspaceIconOverride?.(workspace, options),
+      summarizeThreadActivityOverride: async (input) => summarizeThreadActivityOverride?.(input),
       ...(appTestMode
         ? { onWorkspaceIconScan: (projectPath: string) => workspaceIconScans.push(projectPath) }
         : {}),
@@ -1559,6 +1563,10 @@ app
                 deferredThreadTitle = { resolve, reject };
               });
           },
+          setThreadActivitySummary: (answer: string | null) => {
+            summarizeThreadActivityOverride = async () => answer;
+          },
+          tickThreadActivity: () => store.tickThreadActivity(),
           setWorkspaceIconPick: (answer: string | null) => {
             pickWorkspaceIconOverride = async () => answer;
           },

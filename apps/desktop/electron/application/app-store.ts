@@ -31,6 +31,7 @@ import {
   generateThreadTitle,
   pickWorkspaceIcon,
   refinePrompt,
+  summarizeThreadActivity,
   SessionLeasedError,
   type SharedMcpServer,
   type SharedMcpServerRequest,
@@ -220,6 +221,7 @@ import {
   type ConversationOwner,
 } from "../conversation/app-store-composer";
 import { CardClaims } from "../conversation/card-claims";
+import { ThreadActivityOwner } from "../conversation/thread-activity-owner";
 import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands";
 import {
   flagsForOpening,
@@ -297,6 +299,11 @@ export interface DesktopAppStoreOptions {
   readonly runtime: DesktopRuntimeOptions;
   /** Milliseconds between machine load readings; undefined takes none (tests feed them). */
   readonly turnLoadSampleMs?: number;
+  /** Tests answer the thread activity summary here instead of asking a model; undefined falls through. */
+  readonly summarizeThreadActivityOverride?: (input: {
+    title: string;
+    excerpt: string;
+  }) => Promise<string | null | undefined>;
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
     options: GenerateThreadTitleOptions,
@@ -535,6 +542,9 @@ export class DesktopAppStore {
   private readonly turnRefs = new Map<string, SessionRef>();
   private viewedThreads: () => ReadonlySet<string> = () => new Set();
   private projectedTurnWait = false;
+  private projectedActivity = false;
+  private readonly threadActivity: ThreadActivityOwner;
+  private readonly activityRefs = new Map<string, SessionRef>();
 
   constructor(options: DesktopAppStoreOptions) {
     this.turnGate = new TurnGate(this.turnGateFacts(), () => {
@@ -1148,6 +1158,35 @@ export class DesktopAppStore {
               : {}),
           },
         }),
+    });
+
+    this.threadActivity = new ThreadActivityOwner({
+      now: () => Date.now(),
+      setInterval: (callback, ms) => {
+        const handle = setInterval(callback, ms);
+        handle.unref();
+        return handle;
+      },
+      clearInterval: (handle) => clearInterval(handle as NodeJS.Timeout),
+      isRunning: (key) => {
+        const ref = this.activityRefs.get(key);
+        return ref ? this.sessionFromState(ref)?.status === "running" : false;
+      },
+      transcriptFor: (key) => this.sessionState.transcriptCache.get(key) ?? [],
+      titleFor: (key) => {
+        const ref = this.activityRefs.get(key);
+        return (ref ? this.sessionFromState(ref)?.title : undefined) ?? "";
+      },
+      summarize: async (input) => {
+        const override = await options.summarizeThreadActivityOverride?.(input);
+        return override !== undefined
+          ? override
+          : summarizeThreadActivity(input, { agentDir: dirname(resolveGlobalSettingsPath()) });
+      },
+      changed: () => {
+        this.emit();
+      },
+      warn: (message, error) => console.warn(message, error ?? ""),
     });
 
     this.threadPauses = new ThreadPauseOwner(
@@ -5281,6 +5320,8 @@ export class DesktopAppStore {
         case "sessionOpened":
         case "runCompleted":
           if (event.type === "runCompleted") {
+            this.activityRefs.set(key, event.sessionRef);
+            this.threadActivity.runEnded(key);
             this.threadPauses.runEnded(event.sessionRef, {
               endedByPause: event.endedByPause === true,
             });
@@ -5296,6 +5337,8 @@ export class DesktopAppStore {
         case "sessionUpdated":
           if (event.snapshot.status === "running" && knownSession?.status !== "running") {
             this.threadPauses.runStarted(event.sessionRef);
+            this.activityRefs.set(key, event.sessionRef);
+            this.threadActivity.runStarted(key);
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
@@ -5308,6 +5351,8 @@ export class DesktopAppStore {
           }
           break;
         case "runFailed":
+          this.activityRefs.set(key, event.sessionRef);
+          this.threadActivity.runEnded(key);
           this.threadPauses.runEnded(event.sessionRef, { endedByPause: false });
           this.state = {
             ...this.state,
@@ -5322,6 +5367,8 @@ export class DesktopAppStore {
           this.clearExtensionDialogTimeoutsForSession(event.sessionRef);
           this.sessionState.extensionUiBySession.delete(key);
           this.mcpCards.forget(key);
+          this.threadActivity.forget(key);
+          this.activityRefs.delete(key);
           this.sessionState.sessionCommandsBySession.delete(key);
           this.sessionState.sessionUsageBySession.delete(key);
           this.sessionState.queuedComposerMessagesBySession.delete(key);
@@ -6049,10 +6096,12 @@ export class DesktopAppStore {
     // revision at the publish point instead of trusting the mutation sites.
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
     this.turnGate.update();
-    this.state = this.withThreadPause(
-      this.withTurnWait(
-        this.withPhoneAccess(
-          this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+    this.state = this.withThreadActivity(
+      this.withThreadPause(
+        this.withTurnWait(
+          this.withPhoneAccess(
+            this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+          ),
         ),
       ),
     );
@@ -6123,6 +6172,43 @@ export class DesktopAppStore {
       pauseAllAvailable: pausable.size > 0,
       ...(this.quitWait ? { quitWait: { threads: this.quitWaitRemaining() } } : {}),
     };
+  }
+
+  /** Runs one 15-second activity refresh now; tests call it instead of waiting. */
+  tickThreadActivity(): void {
+    this.threadActivity.tick();
+  }
+
+  /** Projects the activity lines onto the thread records; rows that did not change keep their identity. */
+  private withThreadActivity(input: DesktopAppState): DesktopAppState {
+    if (this.activityRefs.size === 0 && !this.projectedActivity) {
+      return input;
+    }
+    this.projectedActivity = this.activityRefs.size > 0;
+    let changed = false;
+    const workspaces = input.workspaces.map((workspace) => {
+      let sessionsChanged = false;
+      const sessions = workspace.sessions.map((session) => {
+        const activity = this.threadActivity.activityFor(
+          sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+        );
+        if (
+          activity?.text === session.activity?.text &&
+          activity?.source === session.activity?.source
+        ) {
+          return session;
+        }
+        sessionsChanged = true;
+        const { activity: _previous, ...rest } = session;
+        return activity ? { ...rest, activity } : rest;
+      });
+      if (!sessionsChanged) {
+        return workspace;
+      }
+      changed = true;
+      return { ...workspace, sessions };
+    });
+    return changed ? { ...input, workspaces } : input;
   }
 
   /** Projects the turn gate's waiting threads onto their records; other rows keep their identity. */
