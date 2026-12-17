@@ -2067,7 +2067,12 @@ function lifecycle(
       endingReason = reason;
     } else {
       const skip = transitionError(current.stage, target);
-      if (skip) return text(skip);
+      const mergedEarly =
+        skip !== undefined &&
+        target === "done" &&
+        (current.stage === "review" || current.stage === "pr") &&
+        (await merged(root, exec)).ok;
+      if (skip && !mergedEarly) return text(skip);
       delete next.outcome;
       delete next.reason;
     }
