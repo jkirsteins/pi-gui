@@ -4,6 +4,7 @@ title: Lifecycle tasks archive finished workers automatically
 status: In Progress
 assignee: []
 created_date: '2026-12-17T09:55:30Z'
+updated_date: '2026-12-17T10:24:16Z'
 labels: []
 dependencies: []
 type: enhancement
@@ -34,3 +35,15 @@ Related tasks: TASK-430 (archived threads cannot receive messages), TASK-428 (ag
 - [ ] #3 Entering Merge archives the designer and reviewer; implementer and babysitter stay visible
 - [ ] #4 Child threads outside lifecycle tasks are not archived automatically
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-17T10:24:16Z
+
+---
+
+Duplicate of TASK-437 (split into TASK-437.1 and TASK-437.2)
+
+---
+<!-- COMMENTS:END -->
