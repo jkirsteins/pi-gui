@@ -276,14 +276,34 @@ fn markdown_footnotes_number_and_match_labels() {
 }
 
 #[test]
-fn markdown_images_and_html_show_source() {
+fn markdown_images_become_blocks_or_fallback_and_html_shows_source() {
+    let image = |key: &str, alt: &str, source: &str| BlockView::Image {
+        key: key.into(),
+        alt: alt.into(),
+        source: source.into(),
+    };
+    let text = "Before ![A shot](/tmp/a%20b.png) after\n\n![Logo](https://x.example/l.png)\n\n![](C:\\img\\c.png)\n\n- item ![F](file:///tmp/f.png)\n\n| T |\n|---|\n| ![T](/tmp/t.png) |\n\ntext <b> more\n\n<div>block</div>\n";
     assert_eq!(
-        render(
-            "![alt](img.png)\n\ntext <b> more\n\n<div>block</div>\n",
-            false
-        ),
+        render(text, false),
         vec![
-            paragraph("![alt](img.png)"),
+            paragraph("Before "),
+            image("file:/tmp/a%20b.png", "A shot", "/tmp/a b.png"),
+            paragraph(" after"),
+            BlockView::Paragraph {
+                spans: vec![span("Logo "), code("https://x.example/l.png")]
+            },
+            image("file:C:\\img\\c.png", "", "C:\\img\\c.png"),
+            item(1, "-", None, "item "),
+            image("file:file:///tmp/f.png", "F", "file:///tmp/f.png"),
+            BlockView::Table {
+                alignments: vec![AlignView::Auto],
+                head: vec![CellView {
+                    spans: vec![span("T")]
+                }],
+                rows: vec![vec![CellView {
+                    spans: vec![span("T "), code("/tmp/t.png")]
+                }]],
+            },
             paragraph("text <b> more"),
             paragraph("<div>block</div>"),
         ]
@@ -489,7 +509,7 @@ fn finished_reply_highlights_once_and_is_cached() {
         &mut shell,
         3,
         1,
-        vec![entry(1, EntryKind::User, "thanks", false)],
+        vec![entry(1, EntryKind::Tool, "Ran tests", false)],
     );
     let (streaming, again) = reply_of(&shell, 0);
     assert!(!streaming);

@@ -27,15 +27,15 @@ fn overlapping_ranges_agree_on_the_highest_common_version() {
     assert_eq!(phone_session.version(), 3);
     assert_eq!(accepted.session.version(), 3);
 
-    assert_eq!(SUPPORTED_VERSIONS, range(1, 1));
+    assert_eq!(SUPPORTED_VERSIONS, range(1, 2));
     let (phone_session, desktop_session) = pair(
         &keypair(4),
         &desktop,
         &mut DeviceRegistry::new(),
         &secret(5),
     );
-    assert_eq!(phone_session.version(), 1);
-    assert_eq!(desktop_session.version(), 1);
+    assert_eq!(phone_session.version(), 2);
+    assert_eq!(desktop_session.version(), 2);
 }
 
 #[test]

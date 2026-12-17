@@ -6,7 +6,8 @@
 )]
 
 use crate::effects::{
-    AttestOperation, RandomOperation, SocketOperation, StoreOperation, TimerOperation,
+    AttestOperation, ImageOperation, RandomOperation, SocketOperation, StoreOperation,
+    TimerOperation,
 };
 use crux_core::{macros::effect, render::RenderOperation};
 
@@ -26,4 +27,6 @@ pub enum Effect {
     Timer(TimerOperation),
     /// Attest a key or assert with it.
     Attest(AttestOperation),
+    /// Hand the bytes of an image to the shell.
+    Image(ImageOperation),
 }

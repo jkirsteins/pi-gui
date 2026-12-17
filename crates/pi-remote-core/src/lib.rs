@@ -11,10 +11,13 @@ mod app;
 mod connection;
 mod credentials;
 mod demo;
+/// Mermaid diagrams drawn to PNG.
+pub mod diagram;
 mod effect;
 mod effects;
 /// The `BoltFFI` entry points the iOS shell calls.
 pub mod ffi;
+mod images;
 mod items;
 /// Markdown parsing and code highlighting for assistant replies.
 pub mod markdown;

@@ -22,9 +22,10 @@ struct QuestionView: View {
                 }
             }
         }
-        .padding(10)
+        .padding(Theme.Space.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.xl).fill(Theme.Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.xl).stroke(Theme.Palette.line, lineWidth: 1))
     }
 
     private var header: some View {
@@ -32,24 +33,26 @@ struct QuestionView: View {
             if let subtask {
                 Text(verbatim: subtask)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.Palette.muted)
                     .accessibilityIdentifier("question-subtask-\(index)")
             }
             Text(verbatim: heading)
                 .font(.headline)
+                .foregroundStyle(Theme.Palette.textStrong)
                 .accessibilityIdentifier("question-heading-\(index)")
             if let outcome {
                 Text(verbatim: outcome)
                     .font(.subheadline)
+                    .foregroundStyle(Theme.Palette.mutedSoft)
                     .accessibilityIdentifier("question-outcome-\(index)")
             } else {
                 Text("Waiting for your answer")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.Palette.warning)
                     .accessibilityIdentifier("question-waiting-\(index)")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: Theme.Touch.target, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture {
             guard outcome != nil else { return }
@@ -73,9 +76,10 @@ struct QuestionView: View {
                 }
             }
             .buttonStyle(.plain)
+            .minTouchTarget()
             .accessibilityIdentifier("section-\(index)-\(position)")
             if let blocks = section.blocks {
-                BlocksView(blocks: blocks)
+                BlocksView(blocks: blocks, imageHeight: 160)
             }
         }
     }

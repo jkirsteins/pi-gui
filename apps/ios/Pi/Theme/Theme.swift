@@ -48,6 +48,12 @@ enum Theme {
         static let bannerGood = Color(light: 0xe2f2e5, dark: 0x223529)
         static let bannerWarning = Color(light: 0xfaecdc, dark: 0x372a19)
         static let bannerError = Color(light: 0xf9eef0, dark: 0x312324)
+        static let codeComment = Color(light: 0x6e7781, dark: 0x8b949e)
+        static let codeKeyword = Color(light: 0xcf222e, dark: 0xff7b72)
+        static let codeString = Color(light: 0x0a3069, dark: 0xa5d6ff)
+        static let codeNumber = Color(light: 0x0550ae, dark: 0x79c0ff)
+        static let codeFunction = Color(light: 0x8250df, dark: 0xd2a8ff)
+        static let codeType = Color(light: 0x953800, dark: 0xffa657)
     }
 
     enum Space {
@@ -74,6 +80,8 @@ enum Theme {
         static let bannerTitle = SwiftUI.Font.subheadline.weight(.semibold)
         static let bannerDetail = SwiftUI.Font.footnote
         static let body = SwiftUI.Font.body
+        static let toolLabel = SwiftUI.Font.footnote
+        static let meta = SwiftUI.Font.caption
     }
 
     enum Touch {
@@ -84,5 +92,9 @@ enum Theme {
         static let folder = "folder"
         static let ready = "checkmark"
         static let scan = "qrcode.viewfinder"
+        static let diff = "plus.forwardslash.minus"
+        static let terminal = "terminal"
+        static let file = "doc.text"
+        static let spark = "sparkle"
     }
 }

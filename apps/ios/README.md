@@ -113,6 +113,28 @@ cp target/aarch64-apple-ios/release/libpi_remote_core.dylib /tmp/core.dylib && s
 cargo run --release --locked -p pi-remote-core --example markdown_cost
 ```
 
+## Mermaid cost
+
+Finished Mermaid fences in replies are drawn to PNG in the Rust core (`merman` with the Dagre layout and the bundled Inter font), with the repository's release profile: no LTO and no size profile. The cost:
+
+| Measure                  | Value    |
+| ------------------------ | -------- |
+| Stripped iOS core before | 3.34 MB  |
+| Stripped iOS core after  | 24.52 MB |
+| Added                    | 21.18 MB |
+| Added, `gzip -9`         | 9.26 MB  |
+
+Measured on 2026-12-17, MacBook Pro (Apple M1 Max), with the commands below, before being the base branch `jk` and after being this change. MB means 10^6 bytes. Size tuning (LTO, a smaller optimisation level for dependencies) is TASK-360.14.
+
+```sh
+# size: build from base branch `jk` and from this branch, then strip a copy
+IPHONEOS_DEPLOYMENT_TARGET=18.0 cargo build --release --locked -p pi-remote-core --target aarch64-apple-ios
+cp target/aarch64-apple-ios/release/libpi_remote_core.dylib /tmp/core.dylib && strip -x /tmp/core.dylib && stat -f %z /tmp/core.dylib
+
+# download size: the added bytes compress to
+gzip -9 -c /tmp/core.dylib | wc -c
+```
+
 ## TestFlight release
 
 TestFlight builds come from Xcode Cloud, never from a local upload: Xcode Cloud owns the build numbers, and a local upload with its own number would block them. Three commands:
