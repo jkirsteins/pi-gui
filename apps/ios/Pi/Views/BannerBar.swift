@@ -5,28 +5,30 @@ struct BannerBar: View {
     let banner: BannerView
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
             Text(verbatim: banner.title)
-                .font(.headline)
+                .font(Theme.Font.bannerTitle)
+                .foregroundStyle(Theme.Palette.textStrong)
                 .accessibilityIdentifier("banner-title")
             if let detail = banner.detail {
                 Text(verbatim: detail)
-                    .font(.footnote)
+                    .font(Theme.Font.bannerDetail)
+                    .foregroundStyle(Theme.Palette.muted)
                     .accessibilityIdentifier("banner-detail")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal)
-        .padding(.vertical, 8)
+        .padding(.horizontal, Theme.Space.lg)
+        .padding(.vertical, Theme.Space.sm)
         .background(background)
     }
 
     private var background: Color {
         switch banner.tone {
-        case .neutral: Color.gray.opacity(0.15)
-        case .good: Color.green.opacity(0.2)
-        case .warning: Color.orange.opacity(0.25)
-        case .error: Color.red.opacity(0.25)
+        case .neutral: Theme.Palette.surfaceMuted
+        case .good: Theme.Palette.bannerGood
+        case .warning: Theme.Palette.bannerWarning
+        case .error: Theme.Palette.bannerError
         }
     }
 }

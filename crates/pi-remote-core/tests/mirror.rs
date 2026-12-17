@@ -47,6 +47,60 @@ fn row<'a>(view: &'a ViewModel, id: &str) -> &'a ThreadRow {
         .find(|t| t.id == id)
         .unwrap()
 }
+#[test]
+fn thread_rows_carry_the_sidebar_mark_and_stage_badge() {
+    use StageToneView::{Closed, Done, Merged, Neutral};
+    use ThreadIndicatorView as I;
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    let t = |id: &str, status, stage, needs_you| {
+        full_thread(id, "p1", id, status, stage, None, needs_you)
+    };
+    let threads = vec![
+        t("A", ThreadStatus::Running, None, true),
+        t("B", ThreadStatus::Running, Some("ready"), false),
+        t("C", ThreadStatus::Idle, Some("ready"), false),
+        t("D", ThreadStatus::Failed, Some("build"), false),
+        t("E", ThreadStatus::Failed, Some("done"), true),
+        t("F", ThreadStatus::Idle, Some("pr"), false),
+        t("G", ThreadStatus::Idle, Some("Merged"), false),
+        t("H", ThreadStatus::Idle, Some("closed"), false),
+        t("I", ThreadStatus::Idle, Some("custom"), false),
+        t("J", ThreadStatus::Idle, None, false),
+    ];
+    shell.deliver(
+        &mut desktop,
+        &snapshot(1, vec![project("p1", "One")], threads, None),
+    );
+    let view = shell.view();
+    let mark = |id: &str| row(&view, id).indicator;
+    let badge = |id: &str| row(&view, id).stage.clone();
+    let b = |label: &str, tone| {
+        Some(StageBadgeView {
+            label: label.into(),
+            tone,
+        })
+    };
+    assert_eq!(mark("A"), I::Waiting);
+    assert_eq!(mark("B"), I::Running);
+    assert_eq!(mark("C"), I::Ready);
+    assert_eq!(mark("D"), I::Failed);
+    assert_eq!(mark("E"), I::Waiting);
+    for id in ["F", "G", "H", "I", "J"] {
+        assert_eq!(mark(id), I::None, "{id}");
+    }
+    assert_eq!(badge("A"), None);
+    assert_eq!(badge("B"), b("Ready", Neutral));
+    assert_eq!(badge("C"), b("Ready", Neutral));
+    assert_eq!(badge("D"), b("Build", Neutral));
+    assert_eq!(badge("E"), b("Done", Done));
+    assert_eq!(badge("F"), b("PR", Neutral));
+    assert_eq!(badge("G"), b("Merged", Merged));
+    assert_eq!(badge("H"), b("Closed", Closed));
+    assert_eq!(badge("I"), b("Custom", Neutral));
+    assert_eq!(badge("J"), None);
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one end-to-end scenario, read top to bottom"
@@ -91,14 +145,14 @@ fn thread_list_follows_snapshot_and_changes_and_recovers_from_a_gap() {
         (
             a.title.as_str(),
             a.status,
-            a.stage.as_deref(),
+            a.stage.as_ref().map(|s| s.label.as_str()),
             a.backlog_task.as_deref(),
             a.needs_you
         ),
         (
             "Alpha",
             ThreadStatusView::Idle,
-            Some("build"),
+            Some("Build"),
             Some("TASK-1"),
             true
         )

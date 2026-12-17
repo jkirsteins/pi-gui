@@ -70,6 +70,45 @@ pub enum ThreadStatusView {
     Failed,
 }
 
+/// The sidebar's one status mark of a thread.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum ThreadIndicatorView {
+    /// No mark.
+    None,
+    /// The thread needs the user.
+    Waiting,
+    /// The thread is running.
+    Running,
+    /// The thread is ready.
+    Ready,
+    /// The last run failed.
+    Failed,
+}
+
+/// The colour family of a stage badge.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum StageToneView {
+    /// The default tone.
+    Neutral,
+    /// The stage is done.
+    Done,
+    /// The stage is merged.
+    Merged,
+    /// The stage is closed.
+    Closed,
+}
+
+/// The sidebar's stage badge of a thread.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct StageBadgeView {
+    /// The label to show.
+    pub label: String,
+    /// The tone to draw it in.
+    pub tone: StageToneView,
+}
+
 /// Who wrote a transcript entry.
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
@@ -91,8 +130,10 @@ pub struct ThreadRow {
     pub title: String,
     /// The relay status.
     pub status: ThreadStatusView,
-    /// The stage, when there is one.
-    pub stage: Option<String>,
+    /// The stage badge, when the thread has a stage.
+    pub stage: Option<StageBadgeView>,
+    /// The sidebar's status mark.
+    pub indicator: ThreadIndicatorView,
     /// The backlog task, when there is one.
     pub backlog_task: Option<String>,
     /// Whether needs you.

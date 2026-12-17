@@ -19,33 +19,32 @@ struct ThreadScreen: View {
     @State private var unfolded: Set<UInt32> = []
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                if thread.hasOlder {
-                    olderRow
-                }
-                ForEach(thread.items, id: \.key) { item in
-                    switch item {
-                    case .message(let index, let text):
-                        MessageView(index: index, text: text)
-                    case .reply(let index, _, let blocks):
-                        ReplyView(index: index, blocks: blocks)
-                    case .question(let index, let id, let heading, let subtask, let outcome, let sections):
-                        QuestionView(
-                            core: core, index: index, id: id, heading: heading, subtask: subtask,
-                            outcome: outcome, sections: sections, unfolded: $unfolded)
-                    case .tools(let summary, _, let tools):
-                        ToolGroupView(summary: summary, tools: tools, expanded: $expanded)
+        VStack(spacing: 0) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
+                    if thread.hasOlder {
+                        olderRow
+                    }
+                    ForEach(thread.items, id: \.key) { item in
+                        switch item {
+                        case .message(let index, let text):
+                            MessageView(index: index, text: text)
+                        case .reply(let index, _, let blocks):
+                            ReplyView(index: index, blocks: blocks)
+                        case .question(let index, let id, let heading, let subtask, let outcome, let sections):
+                            QuestionView(
+                                core: core, index: index, id: id, heading: heading, subtask: subtask,
+                                outcome: outcome, sections: sections, unfolded: $unfolded)
+                        case .tools(let summary, _, let tools):
+                            ToolGroupView(summary: summary, tools: tools, expanded: $expanded)
+                        }
                     }
                 }
+                .padding()
             }
-            .padding()
-        }
-        .accessibilityIdentifier("transcript")
-        .defaultScrollAnchor(.bottom)
-        .navigationTitle(thread.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+            .background(Theme.Palette.main)
+            .accessibilityIdentifier("transcript")
+            .defaultScrollAnchor(.bottom)
             VStack(spacing: 0) {
                 if let card = thread.card {
                     CardBar(core: core, card: card)
@@ -53,6 +52,9 @@ struct ThreadScreen: View {
                 ComposerBar(core: core, composer: thread.composer)
             }
         }
+        .background(Theme.Palette.main)
+        .navigationTitle(thread.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var olderRow: some View {

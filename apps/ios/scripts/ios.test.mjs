@@ -54,7 +54,7 @@ function runIos(mode, { deleteStatus = "0" } = {}) {
     }
     return spawnSync(
       "node",
-      [script, "test", "--no-build", "--only", "PiUITests/DemoTests/testThreadListGroupsByProject"],
+      [script, "test", "--no-build", "--only", "PiUITests/DemoTests/testThreadListMirrorsTheSidebar"],
       {
         encoding: "utf8",
         timeout: 60_000,
