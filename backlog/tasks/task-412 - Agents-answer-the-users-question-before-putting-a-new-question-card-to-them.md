@@ -1,10 +1,10 @@
 ---
 id: TASK-412
 title: Agents answer the user's question before putting a new question card to them
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T09:40:53Z'
-updated_date: '2026-12-16T09:57:53Z'
+updated_date: '2026-12-17T04:17:48Z'
 labels:
   - lifecycle
 dependencies: []
@@ -34,11 +34,11 @@ Related tasks: TASK-61 (question cards and the ask_user tool), TASK-342 (cards a
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every reply to a card (ticked option, text on the card, or text typed after closing it) is handled the same way; dismissing with no text is not a reply
-- [ ] #2 After a reply, ask_user in the same run is refused unless it carries the agent's answer to that reply; answering in plain text and ending the turn stays allowed
-- [ ] #3 The answer is shown as the first section of the new card's content, ahead of the context
-- [ ] #4 ask.md and the text the agent gets back after a reply tell it to answer what the user said before asking the next decision
-- [ ] #5 Worker thread, extension and epic workflow messages do not count as a user reply
+- [x] #1 Every reply to a card (ticked option, text on the card, or text typed after closing it) is handled the same way; dismissing with no text is not a reply
+- [x] #2 After a reply, ask_user in the same run is refused unless it carries the agent's answer to that reply; answering in plain text and ending the turn stays allowed
+- [x] #3 The answer is shown as the first section of the new card's content, ahead of the context
+- [x] #4 ask.md and the text the agent gets back after a reply tell it to answer what the user said before asking the next decision
+- [x] #5 Worker thread, extension and epic workflow messages do not count as a user reply
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -48,3 +48,15 @@ OpenSpec change: answer-before-reasking (lead thread: Answer before re-asking).
 
 Design changed by the user: no hard block. Every card reply goes through one path; back-to-back cards are allowed when the next card carries the answer to the user's reply, shown first. Related: TASK-417 (card content inline in the transcript).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #174 (merge commit 23c26d07). OpenSpec change answer-before-reasking archived into openspec/specs/user-questions.
+
+What changed: every reply to a question card goes through one path: a ticked option, text typed on the card, or text typed after closing it. After a reply, ask_user refuses a new card unless it carries answer_to_reply. That answer is shown first on the card, under "Answer to your reply". The agent can still answer in plain text and end its turn instead. Worker thread, extension and epic workflow messages are not replies, and workflow lead threads skip the rule. ask.md and the answerText reply forms tell the agent to answer first. No renderer change, and card replies are sent as before.
+
+Verification: all 6 scenario checks pass. The 447 lifecycle plugin tests pass on the code after merging jk. Review round 1 found 5 checks that missed mutations; they were made stronger, and each now fails on its mutation.
+
+Accepted risks: no end-to-end Electron test (the harness replays the event order read from the code), and the pending state lives in memory only, so it is lost on a runtime restart.
+<!-- SECTION:FINAL_SUMMARY:END -->
