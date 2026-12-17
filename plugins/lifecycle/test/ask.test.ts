@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  ANSWER_FIRST_RULE,
   answerText,
   askError,
   codeSpan,
@@ -49,8 +50,23 @@ test("the question is one line and the context follows it", () => {
 test("a chosen option is reported back in the user's name", () => {
   assert.equal(
     answerText("Which way?", "Lazy picker"),
-    'The user answered "Which way?" with: Lazy picker',
+    `The user answered "Which way?" with: Lazy picker. ${ANSWER_FIRST_RULE}`,
   );
+});
+
+test("the text after a reply tells the agent to answer it before asking again", () => {
+  assert.ok(answerText("Which way?", "Lazy picker").includes(ANSWER_FIRST_RULE));
+  assert.ok(answerText("Which way?", undefined).includes(ANSWER_FIRST_RULE));
+  for (const form of [answerText("Which way?", "Lazy picker"), answerText("Which way?", undefined)])
+    for (const part of [
+      /Answer what they said first/,
+      /plain text/,
+      /answer_to_reply/,
+      /before you put the next decision/,
+    ])
+      assert.match(form, part);
+  assert.ok(!answerText("Which way?", "x", "workflow").includes("answer_to_reply"));
+  assert.ok(!answerText("Which way?", undefined, "workflow").includes("answer_to_reply"));
 });
 
 test("a closed question tells the agent to act on the user's own reply or wait", () => {

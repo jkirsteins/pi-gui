@@ -24,9 +24,21 @@ export function askError(
 }
 
 /** Pi shows a dialog by its title's first line; the app draws the rest as the card's context. */
-export function questionTitle(question: string, context: string): string {
-  return `${oneLine(question)}\n\n${context.trim()}`;
+export function questionTitle(
+  question: string,
+  context: string,
+  answerToReply?: string,
+): string {
+  const answer = answerToReply?.trim();
+  if (!answer) return `${oneLine(question)}\n\n${context.trim()}`;
+  return `${oneLine(question)}\n\n### Answer to your reply\n\n${answer}\n\n---\n\n${context.trim()}`;
 }
+
+export const ANSWER_FIRST_RULE =
+  "Answer what they said first, in plain text or in answer_to_reply, before you put the next decision to them.";
+
+export const ANSWER_REPLY_FIRST =
+  "The user replied to your last question. Answer what they said before you ask again: put your answer in answer_to_reply, or answer in plain text in your reply and end your turn.";
 
 export function oneLine(text: string): string {
   return text.trim().replace(/\s+/g, " ");
@@ -47,10 +59,12 @@ export function answerText(
       "Do not ask the same question again unless it asks you to.",
     ].join(" ");
   }
-  if (answer !== undefined) return `The user answered "${question}" with: ${answer}`;
+  if (answer !== undefined)
+    return `The user answered "${question}" with: ${answer}. ${ANSWER_FIRST_RULE}`;
   return [
     `The user closed the question "${question}" without picking an option.`,
     "If a reply from them follows as a message, act on that reply.",
+    ANSWER_FIRST_RULE,
     "If none follows, end your turn and wait for them.",
     "Do not ask the same question again unless they ask you to.",
   ].join(" ");

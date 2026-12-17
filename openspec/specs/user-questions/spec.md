@@ -540,6 +540,46 @@ The system SHALL keep the unchanged rows that are at most three rows away from a
 - **AND** the changed row's parts are "Run step 15" unchanged, "once." removed and "twice." added
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/text-change.spec.ts -g "a long text folds unchanged rows and changes a code block and a table as whole rows"`
 
+### Requirement: An agent answers the user's reply before it asks again
+
+After the user replies to an `ask_user` card, the agent SHALL answer what they said before it puts a new card to them. It answers in plain text and ends its turn, or in the `answer_to_reply` parameter of its next `ask_user` call. Every reply to a card SHALL count the same, however it was sent. The new card SHALL show the answer first.
+
+#### Scenario: The guidance says to answer first
+
+- **WHEN** an agent reads how to ask the user
+- **THEN** it is told to answer what the user said in a reply first, in plain text or in `answer_to_reply`, before it puts the next decision to them
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the ask guidance says to answer the user's reply before asking again"`
+
+#### Scenario: The text after a reply says to answer first
+
+- **WHEN** the user picks an option, or closes a card without picking one
+- **THEN** the text the agent gets back tells it to answer what the user said first, in plain text or in `answer_to_reply`, before it puts the next decision to them
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "the text after a reply tells the agent to answer it before asking again"`
+
+#### Scenario: Every reply requires an answer before the next card
+
+- **WHEN** the user replies to a card in any of these ways: ticks an option; ticks an option and adds text; types text on the card with no option; or types a message after the card closed, in the same run or in a later one. Then the agent calls `ask_user` in the run that received the reply without `answer_to_reply`, or with it blank
+- **THEN** in every case the tool shows no card and returns the same refusal, which tells the agent to answer in `answer_to_reply`, or in plain text and end its turn
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "every kind of reply to a card requires an answer before the next card"`
+
+#### Scenario: The answer is shown first on the next card
+
+- **WHEN** the user replied to a card, and the agent calls `ask_user` with `answer_to_reply`
+- **THEN** the card shows the question, then the answer under the heading "Answer to your reply", then the context
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "the answer to the reply is shown first on the next card"`
+
+#### Scenario: When a reply counts as answered
+
+- **WHEN** a card with `answer_to_reply` was shown and the user dismissed it with no text; or the agent answered in plain text, the run ended, and the user's next message started a new run
+- **THEN** the next `ask_user` call without `answer_to_reply` shows its card
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "a reply counts as answered after a card with the answer or at the end of its run"`
+
+#### Scenario: What is not a reply
+
+- **WHEN** the user dismisses a card with no text and no message follows in the run; or the next run is started by another thread's message; or an extension sends a message after a closed card; or the epic workflow answers or closes a workflow lead's card
+- **THEN** the next `ask_user` call without `answer_to_reply` shows its card
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "a dismissed card, a thread message, an extension message and a workflow answer are not replies"`
+
 ### Requirement: A card and the message box share one border and one input
 
 A question card SHALL be drawn at the top of the thread's message box, inside its one border, and the message box SHALL keep all its parts. The card SHALL have no text field and no Send button. The message box's text field and send button SHALL answer the card. Tab SHALL reach the options, Dismiss or Cancel, then the text field, where Enter sends. Without a card, the message box SHALL work as before.
