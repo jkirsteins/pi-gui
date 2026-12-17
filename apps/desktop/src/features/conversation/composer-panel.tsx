@@ -130,6 +130,7 @@ interface ComposerPanelProps {
   /** Set in a task thread: the pill row, with the lead first. */
   readonly taskThreads?: readonly TaskThread[];
   readonly taskIndicators?: TaskPillsProps["indicators"];
+  readonly taskMarks?: TaskPillsProps["marks"];
   readonly onSelectThread?: TaskPillsProps["onSelect"];
 }
 
@@ -197,6 +198,7 @@ export function ComposerPanel({
   annotations,
   taskThreads,
   taskIndicators,
+  taskMarks,
   onSelectThread,
 }: ComposerPanelProps) {
   useRenderSection("render:composer");
@@ -280,6 +282,7 @@ export function ComposerPanel({
             threads={taskThreads}
             selected={{ workspaceId, sessionId: selectedSession.id }}
             indicators={taskIndicators ?? new Map()}
+            marks={taskMarks ?? new Map()}
             onSelect={onSelectThread}
           />
         ) : null}

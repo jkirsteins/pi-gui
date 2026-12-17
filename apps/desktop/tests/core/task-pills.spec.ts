@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -11,6 +11,7 @@ import {
   startThreadFromSurface,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
+import { OPENAI_LOGO_PATH } from "../../src/features/threads/model-mark-logos";
 import type { ScriptedChatRequest } from "../helpers/scripted-openai-server";
 import {
   blockingCommand,
@@ -53,14 +54,30 @@ function replyByFirstMessage(extra?: (first: string, request: ScriptedChatReques
   };
 }
 
+/** Adds provider `openai` with model `gpt-5` at the scripted server, next to `scripted-test`. */
+async function addOpenAiModel(agentDir: string): Promise<void> {
+  const modelsPath = join(agentDir, "models.json");
+  const models = JSON.parse(await readFile(modelsPath, "utf8")) as {
+    providers: Record<string, { baseUrl: string; api: string; apiKey: string; models: unknown[] }>;
+  };
+  models.providers.openai = { ...models.providers["scripted-test"]!, models: [{ id: "gpt-5" }] };
+  await writeFile(modelsPath, JSON.stringify(models));
+  const settingsPath = join(agentDir, "settings.json");
+  const settings = JSON.parse(await readFile(settingsPath, "utf8")) as { enabledModels: string[] };
+  settings.enabledModels = [...settings.enabledModels, "openai/gpt-5"];
+  await writeFile(settingsPath, JSON.stringify(settings));
+}
+
 async function startRig(
   project: string,
   reply = replyByFirstMessage(),
   extraWorkspaces?: readonly string[],
+  withOpenAi = false,
 ): Promise<StopWorkRig> {
   const rig = await startStopWorkRig({
     workspacePath: project,
     reply,
+    ...(withOpenAi ? { seed: addOpenAiModel } : {}),
     ...(extraWorkspaces ? { extraWorkspaces } : {}),
   });
   await waitForWorkspaceByPath(rig.window, project);
@@ -210,6 +227,16 @@ test("a running worker's pill shows the spinner", async () => {
     await expect(tab(window, "Implementer")).toHaveAttribute("data-indicator", "running");
     await expect(tab(window, "Implementer").locator(".task-pill__status--running")).toHaveCount(1);
     await expect(tab(window, "Lead")).toHaveAttribute("data-indicator", "none");
+    const spinner = tab(window, "Implementer").locator(".task-pill__status--running");
+    const running = await window.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--status-running)";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    expect(await spinner.evaluate((el) => getComputedStyle(el).borderTopColor)).toBe(running);
 
     await writeFile(join(gate, "release"), "");
     await expect(tab(window, "Implementer")).toHaveAttribute("data-indicator", "none", {
@@ -398,6 +425,38 @@ test("only the lead's row shows", async () => {
     await window.evaluate(() => globalThis.window.piApp!.setThreadGrouping("time"));
     await expect(window.locator(".session-row").first()).toBeVisible();
     await check();
+  } finally {
+    await rig.close();
+  }
+});
+
+test("pills show each thread's vendor mark", async () => {
+  test.setTimeout(240_000);
+  const rig = await startRig(
+    await makeProject("task-pills-marks", true),
+    replyByFirstMessage(),
+    undefined,
+    true,
+  );
+  const { window } = rig;
+  try {
+    const lead = await startTaskThread(window);
+    const implementer = await child(rig, lead, "Role: implementer | Effort: low | Task: Ship it");
+    const helper = await child(rig, lead, "Read the parser docs and report back.");
+    await window.evaluate(
+      ([workspaceId, sessionId]) =>
+        globalThis.window.piApp!.setSessionModel(workspaceId!, sessionId!, "openai", "gpt-5"),
+      [implementer.workspaceId, implementer.sessionId],
+    );
+    const marks = (name: string) => tab(window, name).locator('[role="img"]');
+    await expect(marks("Implementer")).toHaveCount(1);
+    await expect(marks("Implementer")).toHaveAttribute("aria-label", "OpenAI model");
+    await expect(marks("Implementer").locator("path")).toHaveCount(1);
+    await expect(marks("Implementer").locator("path")).toHaveAttribute("d", OPENAI_LOGO_PATH);
+    const helperTab = tablist(window).locator(`[data-session-id="${helper.sessionId}"]`);
+    await expect(helperTab.locator('[role="img"]')).toHaveCount(1);
+    await expect(helperTab.locator('[role="img"]')).toHaveAttribute("aria-label", "Model");
+    await expect(marks("Lead")).toHaveCount(0);
   } finally {
     await rig.close();
   }

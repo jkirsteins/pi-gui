@@ -4,6 +4,7 @@ import type {
   SessionRecord,
   WorkspaceRecord,
 } from "../../contracts/desktop-state";
+import { modelMark, type ModelMark } from "../features/threads/model-mark";
 import { taskThreadsOf } from "../../contracts/task-threads";
 import {
   sessionThreadKey,
@@ -58,11 +59,26 @@ export function useTaskThreads(
     }
     return indicators;
   }, [taskThreads, threadSidebarModel]);
+  const taskMarks = useMemo(() => {
+    const marks = new Map<string, ModelMark>();
+    for (const thread of taskThreads ?? []) {
+      const session = snapshot?.workspaces
+        .find((entry) => entry.id === thread.workspaceId)
+        ?.sessions.find((entry) => entry.id === thread.sessionId);
+      if (session)
+        marks.set(
+          `${thread.workspaceId}:${thread.sessionId}`,
+          modelMark(session.config?.provider ?? session.modelProvider),
+        );
+    }
+    return marks;
+  }, [snapshot, taskThreads]);
   return {
     selectThreadRef,
     composer: {
       taskThreads,
       taskIndicators,
+      taskMarks,
       onSelectThread: (target: SessionTarget) => selectThreadRef.current(target),
     },
     sidebar: {

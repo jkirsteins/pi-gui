@@ -95,6 +95,12 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   return "none";
 }
 
+/** Where a row's running mark comes from: its own thread, or only threads under it. */
+export function runningSource(thread: ThreadListEntry): "own" | "rolled-up" | undefined {
+  if (threadIndicator(thread) !== "running") return undefined;
+  return thread.session.status === "running" ? "own" : "rolled-up";
+}
+
 export interface ScriptRunListEntry {
   readonly kind: "run";
   readonly folderId: string;
