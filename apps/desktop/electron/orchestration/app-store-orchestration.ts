@@ -830,7 +830,10 @@ function archiveBlocker(
   child: OrchestrationChildThread,
 ): string | undefined {
   const busy = busyChildReason(store, child);
-  if (busy) return busy;
+  // A run that ended without any reply (stopped, failed) still counts as a run that happened.
+  const endedWithoutReply =
+    busy === NOT_STARTED_REASON && store.lastRunOutcome(childSessionRef(child)) !== undefined;
+  if (busy && !endedWithoutReply) return busy;
   if (child.noticeDue) return "The child still owes its parent a notice";
   if ((noticesOnTheirWay.get(child.id) ?? 0) > 0)
     return "The child's report is still on its way to its parent";
@@ -998,6 +1001,8 @@ function assertArchivableChild(store: OrchestrationOwnerHost, ref: SessionRef): 
   if (openDescendant) throw new Error("This child has its own unarchived child threads.");
 }
 
+const NOT_STARTED_REASON = "Child thread has not started its work";
+
 /** Busy means running, with queued messages, or not yet started; any last run outcome is idle. */
 function busyChildReason(
   store: OrchestrationOwnerHost,
@@ -1009,7 +1014,7 @@ function busyChildReason(
   const status = toOrchestrationStatus(session.status, ref, store, child.evidence);
   if (status === "running" || status === "waiting")
     return "Child thread is running or has queued messages";
-  if (status === "queued") return "Child thread has not started its work";
+  if (status === "queued") return NOT_STARTED_REASON;
   return undefined;
 }
 
