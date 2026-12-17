@@ -16,6 +16,13 @@ extension Color {
     }
 }
 
+extension View {
+    func minTouchTarget() -> some View {
+        frame(minWidth: Theme.Touch.target, minHeight: Theme.Touch.target)
+            .contentShape(Rectangle())
+    }
+}
+
 /// The desktop's Default theme. `scripts/theme.test.mjs` checks every value against the desktop.
 enum Theme {
     enum Palette {
@@ -67,6 +74,10 @@ enum Theme {
         static let bannerTitle = SwiftUI.Font.subheadline.weight(.semibold)
         static let bannerDetail = SwiftUI.Font.footnote
         static let body = SwiftUI.Font.body
+    }
+
+    enum Touch {
+        static let target: CGFloat = 44
     }
 
     enum Icon {

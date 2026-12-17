@@ -44,7 +44,7 @@ struct ThreadRowView: View {
                     badge
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: Theme.Touch.target, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

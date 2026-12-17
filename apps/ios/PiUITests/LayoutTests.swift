@@ -79,6 +79,37 @@ final class LayoutTests: XCTestCase {
         }
     }
 
+    func testControlsAreBigEnoughToTap() {
+        walkScreens { app, name, screen, _ in
+            let small = tooSmall(app, screen)
+            XCTAssertTrue(small.isEmpty, "\(name): controls under 44 x 44 points: \(small.joined(separator: "; "))")
+        }
+    }
+
+    private func tooSmall(_ app: XCUIApplication, _ screen: Screen) -> [String] {
+        var queries: [XCUIElementQuery] = []
+        switch screen {
+        case .pairing, .pairingError, .scanner:
+            queries = [.button, .textField, .link, .switch].map { app.descendants(matching: $0) }
+        case .threadList:
+            queries = [.button, .link, .switch].map { app.descendants(matching: $0) }
+            let rows = NSPredicate(format: "identifier MATCHES %@", "thread-[^-]+-[^-]+")
+            queries.append(app.descendants(matching: .any).matching(rows))
+        case .thread:
+            queries = [app.navigationBars.descendants(matching: .button)]
+        }
+        var small: [String] = []
+        for query in queries {
+            for element in query.allElementsBoundByIndex where element.exists && element.isHittable {
+                let size = element.frame.size
+                if size.width < 43.5 || size.height < 43.5 {
+                    small.append("\"\(element.label)\" id \(element.identifier) \(size.width) x \(size.height)")
+                }
+            }
+        }
+        return small
+    }
+
     private func pixel(column: CGFloat, row: CGFloat, windowWidth: CGFloat) -> [Int]? {
         guard let image = XCUIScreen.main.screenshot().image.cgImage else { return nil }
         let scale = CGFloat(image.width) / windowWidth

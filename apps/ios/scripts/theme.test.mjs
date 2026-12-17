@@ -80,6 +80,10 @@ test("the iOS theme matches the desktop Default theme and the screens use it", a
     }
   }
 
+  if (!/enum Touch \{[^}]*static let target: CGFloat = 44\b/.test(swift)) {
+    problems.push("Theme.Touch.target must be `static let target: CGFloat = 44`");
+  }
+
   for (const screen of screens) {
     const file = path.join(views, `${screen}.swift`);
     if (!fs.existsSync(file)) {

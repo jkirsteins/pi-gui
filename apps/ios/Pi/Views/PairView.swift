@@ -10,11 +10,8 @@ struct PairView: View {
     var body: some View {
         Form {
             Section {
-                TextField("Pairing code", text: $code)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .font(Theme.Font.body)
-                    .foregroundStyle(Theme.Palette.text)
+                ThemeTextField(placeholder: "Pairing code", text: $code)
+                    .frame(minHeight: Theme.Touch.target)
                     .accessibilityIdentifier("pairing-code")
                 Button("Pair") { core.send(.pair(code: code, name: nil)) }
                     .disabled(busy)

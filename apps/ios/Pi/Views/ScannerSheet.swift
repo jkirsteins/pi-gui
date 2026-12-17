@@ -13,7 +13,13 @@ struct ScannerSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+                        Button {
+                            dismiss()
+                        } label: {
+                            Text("Cancel").minTouchTarget()
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.Palette.accent)
                     }
                 }
         }
