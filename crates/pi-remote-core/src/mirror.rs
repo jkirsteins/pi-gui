@@ -1,5 +1,8 @@
 use crate::markdown;
-use crate::view::{BlockView, EntryKindView, EntryView, ProjectView, ThreadRow, ThreadStatusView};
+use crate::view::{
+    BlockView, EntryKindView, EntryView, ProjectView, StageBadgeView, StageToneView,
+    ThreadIndicatorView, ThreadRow, ThreadStatusView,
+};
 use pi_remote_protocol::{
     Card, EntryKind, Project, SectionPage, StateChange, StateSnapshot, ThreadStatus, ThreadSummary,
     TranscriptEntry, TranscriptPage,
@@ -297,7 +300,8 @@ impl Mirror {
                         id: t.id.clone(),
                         title: t.title.clone(),
                         status: status_view(t.status),
-                        stage: t.stage.clone(),
+                        stage: t.stage.as_deref().map(stage_badge),
+                        indicator: indicator(t),
                         backlog_task: t.backlog_task.clone(),
                         needs_you: t.needs_you,
                     })
@@ -344,4 +348,42 @@ pub(crate) fn status_view(status: ThreadStatus) -> ThreadStatusView {
         ThreadStatus::Running => ThreadStatusView::Running,
         ThreadStatus::Failed => ThreadStatusView::Failed,
     }
+}
+
+fn indicator(t: &ThreadSummary) -> ThreadIndicatorView {
+    let ready = t
+        .stage
+        .as_deref()
+        .is_some_and(|s| s.eq_ignore_ascii_case("ready"));
+    if t.needs_you {
+        ThreadIndicatorView::Waiting
+    } else if t.status == ThreadStatus::Running {
+        ThreadIndicatorView::Running
+    } else if ready {
+        ThreadIndicatorView::Ready
+    } else if t.status == ThreadStatus::Failed {
+        ThreadIndicatorView::Failed
+    } else {
+        ThreadIndicatorView::None
+    }
+}
+
+fn stage_badge(stage: &str) -> StageBadgeView {
+    let lower = stage.to_ascii_lowercase();
+    let label = if lower == "pr" {
+        "PR".to_owned()
+    } else {
+        let mut chars = lower.chars();
+        chars
+            .next()
+            .map(|c| c.to_uppercase().chain(chars).collect())
+            .unwrap_or_default()
+    };
+    let tone = match lower.as_str() {
+        "done" => StageToneView::Done,
+        "merged" => StageToneView::Merged,
+        "closed" => StageToneView::Closed,
+        _ => StageToneView::Neutral,
+    };
+    StageBadgeView { label, tone }
 }
