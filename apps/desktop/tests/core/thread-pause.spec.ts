@@ -16,8 +16,10 @@ import {
   pasteTinyPng,
   runOrchestrationRuntimeTool,
   runScheduledTaskRuntimeTool,
+  writeProjectExtension,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 import { installRuntimeFixtureExtension } from "../helpers/runtime-process-fixture";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import {
@@ -989,7 +991,11 @@ test("pause and quit waits for the step, and the tree comes back paused with its
         if (last === C4_BRIEF) return heldTool(holds.c.promise);
         return { text: "C ok" };
       }
-      if (first === "unrelated 6") return heldTool(holds.e.promise);
+      if (first === "unrelated 6") {
+        // E is cut off by the quit and continues after launch, so its step ends after one tool.
+        if (request.messages.at(-1)?.role === "tool") return { text: "E ok" };
+        return heldTool(holds.e.promise);
+      }
       return undefined;
     },
   });
@@ -1100,6 +1106,8 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     expect(userMessages(firstC).slice(-2)).toEqual([RESUMED, "agent note 7"]);
     await expectThreadMessageRow(rig, c, "agent note 7");
 
+    // E was cut off by the quit and continues after launch; let its step end too.
+    holds.e.resolve();
     // Every run the queued messages and notices start has ended.
     await expect
       .poll(async () => {
@@ -1107,7 +1115,7 @@ test("pause and quit waits for the step, and the tree comes back paused with its
         await rig.window.waitForTimeout(1_500);
         const quiet =
           rig.server.requests.length === before && rig.server.pendingRequestCount() === 0;
-        const idle = (await Promise.all([a, c].map((ref) => sessionOf(rig, ref)))).every(
+        const idle = (await Promise.all([a, c, e].map((ref) => sessionOf(rig, ref)))).every(
           (session) => session?.status === "idle",
         );
         const queued = (await getDesktopState(rig.window)).queuedComposerMessages.length;
@@ -1136,6 +1144,133 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     holds.c.resolve();
     holds.e.resolve();
     await releasePauseWrite(rig, "tree").catch(() => undefined);
+    await rig.close();
+  }
+});
+
+const CARD_TOOLS_EXTENSION = String.raw`
+export default function cardTools(pi) {
+  pi.registerTool({
+    name: "pick_db",
+    label: "Pick database",
+    description: "Ask which database to use",
+    parameters: { type: "object", properties: {} },
+    async execute(_id, _params, signal, _onUpdate, ctx) {
+      const choice = await ctx.ui.select("Which database?", ["Postgres", "SQLite"], { signal });
+      return { content: [{ type: "text", text: choice ? "picked " + choice : "closed" }], details: {} };
+    },
+  });
+  pi.registerTool({
+    name: "approve_design",
+    label: "Approve design",
+    description: "Ask the user to approve the design",
+    parameters: { type: "object", properties: {} },
+    async execute(_id, _params, signal, _onUpdate, ctx) {
+      const approved = await ctx.ui.confirm("Approve design: Kept", "Summary", { signal });
+      return { content: [{ type: "text", text: approved ? "approved" : "not approved" }], details: {} };
+    },
+  });
+}
+`;
+
+test("pause and quit does not wait for a thread waiting on a card", async () => {
+  test.setTimeout(240_000);
+  const PICK_BRIEF = "CHILD: C pick work";
+  const hold = deferred();
+  const workspacePath = await makeWorkspace("thread-pause-cards");
+  await writeProjectExtension(workspacePath, "card-tools.ts", CARD_TOOLS_EXTENSION);
+  const rig = await startRig({
+    workspacePath,
+    reply: (request) => {
+      const first = firstUser(request);
+      const last = lastUser(request);
+      if (first === "Ask A") {
+        if (last === RESUMED) return { text: "A back" };
+        if (last.startsWith("[Worker run ended]")) return { text: "Noted." };
+        if (last === "Ask A" && toolResults(request) === 0) {
+          return { tool: "create_child_thread", args: { prompt: PICK_BRIEF } };
+        }
+        if (last === "Ask A") return heldTool(hold.promise);
+        return { text: "A ok" };
+      }
+      if (first === PICK_BRIEF) {
+        if (toolResults(request) > 0) return { text: "C ok" };
+        return { tool: "pick_db", args: {} };
+      }
+      if (first === "Ask B") {
+        if (toolResults(request) > 0) return { text: "B ok" };
+        return { tool: "approve_design", args: {} };
+      }
+      return undefined;
+    },
+  });
+  const counts = () =>
+    requestsOf(rig, "Ask A").length +
+    requestsOf(rig, PICK_BRIEF).length +
+    requestsOf(rig, "Ask B").length;
+  try {
+    const a = await newThread(rig, "Thread A");
+    const b = await newThread(rig, "Thread B");
+    await userSend(rig, b, "Ask B");
+    await expect(rig.window.getByRole("region", { name: "Approve design: Kept" })).toBeVisible();
+    await userSend(rig, a, "Ask A");
+    await expect
+      .poll(
+        () =>
+          requestsOf(rig, "Ask A").some((r) => toolResults(r) === 1) &&
+          requestsOf(rig, PICK_BRIEF).length > 0,
+      )
+      .toBe(true);
+    const c = await childOf(rig, a, PICK_BRIEF);
+    await select(rig, c);
+    await expect(rig.window.getByRole("region", { name: "Which database?" })).toBeVisible();
+
+    await mockQuitPrompt(rig, [0]);
+    const exited = exitCodeOf(rig);
+    await askToQuit(rig);
+    await expect.poll(async () => (await quitPrompts(rig)).length).toBe(1);
+    const [prompt] = await quitPrompts(rig);
+    expect(prompt).toMatchObject({ message: "1 thread is running" });
+    hold.resolve();
+    expect(await exited).toBe(0);
+
+    await rig.reopen();
+    await expandAll(rig);
+    for (const ref of [a, c]) {
+      await expect(row(rig, ref)).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    }
+    await expect(row(rig, b)).not.toHaveAttribute("data-sidebar-indicator", /paused|pausing/);
+    await expect(rig.window.getByTestId("paused-threads")).toContainText("1 paused thread");
+    await select(rig, c);
+    await expect(rig.window.getByRole("region", { name: "Which database?" })).toBeVisible();
+    await select(rig, b);
+    await expect(rig.window.getByRole("region", { name: "Approve design: Kept" })).toBeVisible();
+    await stillFor(rig, 3_000, counts);
+
+    await select(rig, c);
+    await answerCard(rig.window, "Postgres");
+    await stillFor(rig, 3_000, counts);
+
+    await select(rig, a);
+    await rig.window.getByTestId("thread-resume").click();
+    await expect
+      .poll(() => requestsOf(rig, "Ask A").some((r) => countOf(r, RESUMED) === 1))
+      .toBe(true);
+    await expect
+      .poll(() =>
+        requestsOf(rig, PICK_BRIEF).some(
+          (r) =>
+            userMessages(r).filter(
+              (message) => message.includes("Which database?") && message.includes("Postgres"),
+            ).length === 1,
+        ),
+      )
+      .toBe(true);
+    for (const request of requestsOf(rig, PICK_BRIEF)) {
+      expect(countOf(request, CUT)).toBe(0);
+    }
+  } finally {
+    hold.resolve();
     await rig.close();
   }
 });

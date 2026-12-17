@@ -237,3 +237,66 @@ test("a lead question still pending after its outcome is not recorded again", as
     ["wf-1", "second", "asked"],
   ]);
 });
+
+test("a lead's card shown again after a launch is not sent or recorded again", async () => {
+  const workflows = [workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1")])];
+  const dialogs: SessionExtensionDialogRecord[] = [
+    { ...ask("q1"), restored: true },
+    {
+      kind: "confirm",
+      requestId: "d1",
+      title: "Approve design: A",
+      message: "Design A",
+      restored: true,
+    },
+  ];
+  const delivered: string[] = [];
+  const writes: [string, string, string][] = [];
+  const responded: { ref: SessionRef; response: HostUiResponse }[] = [];
+  const host: WorkflowOwnerHost = {
+    workflows: () => workflows,
+    saveWorkflows: async () => undefined,
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
+    threadTitle: () => "Epic thread",
+    startLead: async () => {
+      throw new Error("not expected");
+    },
+    deliver: async (_to, text) => {
+      delivered.push(text);
+    },
+    pendingDialogs: () => dialogs,
+    appendQuestionRecord: async (to, write) => {
+      writes.push([
+        to.sessionId,
+        write.requestId,
+        "outcome" in write
+          ? write.outcome.type === "picked"
+            ? write.outcome.option
+            : "closed"
+          : "asked",
+      ]);
+    },
+    respond: async (of, response) => {
+      responded.push({ ref: of, response });
+    },
+  };
+  const owner = createWorkflowOwner(host);
+
+  await owner.relayQuestions();
+  await owner.relayQuestions();
+  await owner.mirrorLeadQuestions();
+  await owner.mirrorLeadQuestions();
+  expect(delivered).toEqual([]);
+  expect(writes).toEqual([]);
+
+  const answered = await owner.answerQuestion(ref("wf-1"), "q1", "Postgres");
+  expect(answered.answered).toBe(true);
+  expect(responded).toEqual([{ ref: ref("L1"), response: { requestId: "q1", value: "Postgres" } }]);
+
+  await owner.mirrorLeadOutcome("d1", { type: "picked", option: "Confirm" });
+  expect(writes).toEqual([["wf-1", "d1", "Confirm"]]);
+});
