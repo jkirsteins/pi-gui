@@ -1,10 +1,10 @@
 ---
 id: TASK-431.1
 title: Check runs by workers count for the gates
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T07:55:02Z'
-updated_date: '2026-12-17T11:14:44Z'
+updated_date: '2026-12-17T11:49:30Z'
 labels:
   - lifecycle
   - gates
@@ -41,4 +41,6 @@ Parent TASK-431 holds the full measurements and causes.
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-17: in TASK-360.31 an iOS run by the implementer hung for 60 minutes until the bash timeout. apps/ios/scripts/ios.mjs notes that xcodebuild sometimes hangs after the test summary. Gates already have CHECK_TIMEOUT_MS (src/gates.ts); runs by workers have no time limit. The user approved adding the time-limit criterion.
+
+2026-12-17: picked up as OpenSpec change record-worker-check-runs. Flaky-test quarantine moved to TASK-431.2; no run durations in this task (user decision).
 <!-- SECTION:NOTES:END -->
