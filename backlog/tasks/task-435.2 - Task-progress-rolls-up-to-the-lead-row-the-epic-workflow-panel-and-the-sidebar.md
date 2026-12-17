@@ -6,10 +6,12 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T10:00:42Z'
+updated_date: '2026-12-17T10:04:06Z'
 labels:
   - lifecycle
   - progress
-dependencies: []
+dependencies:
+  - TASK-435.1
 parent_task_id: TASK-435
 priority: medium
 type: feature
