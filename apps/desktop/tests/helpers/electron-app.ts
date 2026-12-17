@@ -1650,6 +1650,34 @@ export async function setDeferredThreadTitleMode(harness: DesktopHarness): Promi
   });
 }
 
+export async function setThreadActivitySummary(
+  harness: DesktopHarness,
+  answer: string | null,
+): Promise<void> {
+  await harness.electronApp.evaluate(async (_electron, value) => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: { setThreadActivitySummary?: (answer: string | null) => void };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.setThreadActivitySummary) {
+      throw new Error("Thread activity summary hook is unavailable");
+    }
+    hooks.setThreadActivitySummary(value);
+  }, answer);
+}
+
+export async function tickThreadActivity(harness: DesktopHarness): Promise<void> {
+  await harness.electronApp.evaluate(async () => {
+    const hooks = (globalThis as { __PI_APP_TEST_HOOKS?: { tickThreadActivity?: () => void } })
+      .__PI_APP_TEST_HOOKS;
+    if (!hooks?.tickThreadActivity) {
+      throw new Error("Thread activity tick hook is unavailable");
+    }
+    hooks.tickThreadActivity();
+  });
+}
+
 export async function waitForDeferredThreadTitleRequest(
   harness: DesktopHarness,
   timeout = 15_000,

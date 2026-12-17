@@ -73,3 +73,4 @@ export type {
 } from "./process/runtime-view-host.js";
 export type { PromptRefineQuestion, PromptRefineResult } from "./prompt-refiner.js";
 export { refinePrompt } from "./prompt-refiner.js";
+export { summarizeThreadActivity } from "./thread-activity-summarizer.js";

@@ -941,6 +941,21 @@
   white-space: nowrap;
 }
 
+.session-row > .session-row__activity {
+  grid-row: 4;
+  grid-column: 2 / -1;
+  margin-left: calc(
+    var(--thread-disclosure-gap) + var(--thread-status-width) + var(--thread-status-gap)
+  );
+  min-width: 0;
+  font-size: 11px;
+  font-style: italic;
+  color: var(--muted-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .session-row__backlog-task {
   font-size: 11px;
   color: var(--muted-soft);

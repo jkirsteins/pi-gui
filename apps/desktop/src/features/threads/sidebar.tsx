@@ -2190,6 +2190,16 @@ const ThreadSessionRow = memo(
               {thread.workflowProgress}
             </span>
           ) : null}
+          {thread.session.activity && !overlay ? (
+            <span
+              className="session-row__activity"
+              data-testid="thread-activity"
+              data-activity-source={thread.session.activity.source}
+              title={thread.session.activity.text}
+            >
+              {thread.session.activity.text}
+            </span>
+          ) : null}
           {stageTitle.backlogTask && backlogLinked ? (
             <button
               className="session-row__backlog-task session-row__backlog-task--button"
