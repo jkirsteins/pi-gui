@@ -16,9 +16,9 @@
 
 ## 3. Core (Decision 3)
 
-- [ ] 3.1 Create `crates/pi-remote-core/tests/task_threads.rs` on the helpers of `crates/pi-remote-core/tests/common/mod.rs` and the style of `tests/mirror.rs`. Write the three tests of `specs/remote-client-core/spec.md`: `only_leads_and_other_threads_are_listed`, `lead_and_worker_show_the_same_pills` and `worker_is_read_only_and_chat_with_lead_opens_the_lead`. See them fail.
-- [ ] 3.2 Add `PillView`, `ReadOnlyView` and the `pills` and `read_only` fields of `ThreadView` in `crates/pi-remote-core/src/view.rs`. Implement the list rule and the lead row's running mark in `Mirror::projects_view` (`src/mirror.rs`), the pills and `read_only` in `RemoteCore::view` (`src/app.rs`), and `[false; 4]` in `Model::allowed` for a member. Run the three `Verified by` commands, then `pnpm check:rust`.
-- [ ] 3.3 Run `node scripts/check-cargo-test.mjs pi-remote-core typegen shell_types_generate_swift` and fix the generated Swift if it lists the view types.
+- [x] 3.1 Create `crates/pi-remote-core/tests/task_threads.rs` on the helpers of `crates/pi-remote-core/tests/common/mod.rs` and the style of `tests/mirror.rs`. Write the three tests of `specs/remote-client-core/spec.md`: `only_leads_and_other_threads_are_listed`, `lead_and_worker_show_the_same_pills` and `worker_is_read_only_and_chat_with_lead_opens_the_lead`. See them fail.
+- [x] 3.2 Add `PillView`, `ReadOnlyView` and the `pills` and `read_only` fields of `ThreadView` in `crates/pi-remote-core/src/view.rs`. Implement the list rule and the lead row's running mark in `Mirror::projects_view` (`src/mirror.rs`), the pills and `read_only` in `RemoteCore::view` (`src/app.rs`), and `[false; 4]` in `Model::allowed` for a member. Run the three `Verified by` commands, then `pnpm check:rust`.
+- [x] 3.3 Run `node scripts/check-cargo-test.mjs pi-remote-core typegen shell_types_generate_swift` and fix the generated Swift if it lists the view types.
 
 ## 4. iOS (Decisions 4 and 4a)
 

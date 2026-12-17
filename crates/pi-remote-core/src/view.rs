@@ -206,6 +206,32 @@ pub struct ThreadView {
     pub composer: ComposerView,
     /// The first open card, when there is one.
     pub card: Option<CardView>,
+    /// The pill row; empty when the thread is not part of a task.
+    pub pills: Vec<PillView>,
+    /// Set when the thread is a worker or helper.
+    pub read_only: Option<ReadOnlyView>,
+}
+
+/// One pill of the open task thread.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PillView {
+    /// The thread id; open it with `Event::OpenThread`.
+    pub id: String,
+    /// The label to show.
+    pub label: String,
+    /// Whether this pill is the open thread.
+    pub selected: bool,
+    /// The status mark.
+    pub indicator: ThreadIndicatorView,
+}
+
+/// What a read-only worker or helper shows in place of the composer.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ReadOnlyView {
+    /// The notice to show.
+    pub notice: String,
+    /// The lead's thread id; "Chat with Lead" opens it with `Event::OpenThread`.
+    pub lead: String,
 }
 
 /// An open card the user can answer.

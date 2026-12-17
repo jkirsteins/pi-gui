@@ -7,13 +7,17 @@ use crate::effects::{
 use crate::mirror::SectionAsk;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
 use crate::view::{
-    CardView, ComposerView, ConnectionView, PairingError, ScreenView, ThreadView, ViewModel, banner,
+    CardView, ComposerView, ConnectionView, PairingError, ReadOnlyView, ScreenView, ThreadView,
+    ViewModel, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
     CardClose, FrameError, Initiator, Message, PairingPayload, Session, StateChange, ThreadAction,
     ThreadStatus,
 };
+
+const READ_ONLY_NOTICE: &str =
+    "Subagents are read-only. The Lead Agent coordinates with them as necessary.";
 
 pub(crate) type Cmd = Command<Effect, Event>;
 
@@ -95,6 +99,7 @@ impl Model {
     /// Which of send, steer, queue and stop the open thread allows now.
     fn allowed(&self) -> [bool; 4] {
         match self.mirror.open_summary() {
+            Some(thread) if thread.task_lead.is_some() => [false; 4],
             Some(thread) if !self.stale() => match thread.status {
                 ThreadStatus::Running if self.mirror.cards.is_empty() => [false, true, true, true],
                 ThreadStatus::Running => [!self.shown_card_pending(), false, false, true],
@@ -496,6 +501,11 @@ impl App for RemoteCore {
                     pending: model.commands.iter().any(|c| c.open == *open),
                     error: model.composer_error.clone(),
                 },
+                pills: model.mirror.pills_view(),
+                read_only: summary.task_lead.as_ref().map(|lead| ReadOnlyView {
+                    notice: READ_ONLY_NOTICE.into(),
+                    lead: lead.clone(),
+                }),
                 card: model.mirror.cards.first().map(|card| CardView {
                     subtask: card.subtask.clone(),
                     heading: card.heading.clone(),
