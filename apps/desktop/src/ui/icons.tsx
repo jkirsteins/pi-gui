@@ -802,7 +802,12 @@ export function WarningIcon() {
         strokeLinejoin="round"
         strokeWidth="1.5"
       />
-      <path d="M10 8v3.6M10 13.6v.1" stroke="currentColor" strokeLinecap="round" strokeWidth="1.6" />
+      <path
+        d="M10 8v3.6M10 13.6v.1"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="1.6"
+      />
     </Icon>
   );
 }

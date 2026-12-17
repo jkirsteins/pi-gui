@@ -31,7 +31,11 @@ import {
   useActiveActionKeys,
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
-import { workflowCounts, workflowNodeKind, type WorkflowNodeKind } from "../../../contracts/workflow-progress";
+import {
+  workflowCounts,
+  workflowNodeKind,
+  type WorkflowNodeKind,
+} from "../../../contracts/workflow-progress";
 import { TaskProgressLoop } from "../threads/task-progress-loop";
 import { MessageMarkdown } from "../conversation/message-markdown";
 

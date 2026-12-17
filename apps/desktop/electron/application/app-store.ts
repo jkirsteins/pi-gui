@@ -2222,7 +2222,10 @@ export class DesktopAppStore {
       for (const session of workspace.sessions) {
         const { stage } = splitStageTitle(session.title);
         if (stage && !ended.includes(stage))
-          leads.set(sessionKey({ workspaceId: workspace.id, sessionId: session.id }), workspace.path);
+          leads.set(
+            sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+            workspace.path,
+          );
       }
     for (const record of this.workflowRecords)
       for (const node of record.nodes)
@@ -3789,7 +3792,10 @@ export class DesktopAppStore {
       this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
       this.workflowTimer.unref?.();
       this.tickWorkflowsInBackground();
-      this.progressTimer ??= setInterval(() => this.tickTaskProgressInBackground(), PROGRESS_REFRESH_MS);
+      this.progressTimer ??= setInterval(
+        () => this.tickTaskProgressInBackground(),
+        PROGRESS_REFRESH_MS,
+      );
       this.progressTimer.unref?.();
       this.tickTaskProgressInBackground();
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {

@@ -142,7 +142,8 @@ export function progressShort(
   const age = (at: number) => formatDuration(now - at);
   const parts: string[] = [];
   const inStage = facts.stageEnteredAt !== undefined ? age(facts.stageEnteredAt) : undefined;
-  if (withStage) parts.push(inStage ? `${stageLabel(state.stage)} ${inStage}` : stageLabel(state.stage));
+  if (withStage)
+    parts.push(inStage ? `${stageLabel(state.stage)} ${inStage}` : stageLabel(state.stage));
   else if (inStage) parts.push(inStage);
   const s = facts.scenarios;
   if (s && state.kind !== "plan" && STAGES.indexOf(state.stage) >= STAGES.indexOf("build"))

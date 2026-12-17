@@ -18,7 +18,10 @@ export interface TaskProgressDeps {
 }
 
 const sameView = (a: TaskProgressView | undefined, b: TaskProgressView | undefined) =>
-  a?.line === b?.line && a?.short === b?.short && a?.stageShort === b?.stageShort && a?.loop === b?.loop;
+  a?.line === b?.line &&
+  a?.short === b?.short &&
+  a?.stageShort === b?.stageShort &&
+  a?.loop === b?.loop;
 
 /** Computes each lead thread's progress from its task facts. It never runs a check. */
 export class TaskProgressOwner {

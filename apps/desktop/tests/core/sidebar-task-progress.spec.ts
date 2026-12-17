@@ -160,7 +160,10 @@ test("a lead row shows its short progress, and other rows do not", async () => {
     expect(await computed(progress, "font-style")).toBe("normal");
     await expect(progress.getByTestId("task-progress-loop")).toHaveCount(0);
 
-    for (const title of [WORKER_TITLE.replace("Implementer: TASK-9: ", "Implementer: "), PLAIN_TITLE])
+    for (const title of [
+      WORKER_TITLE.replace("Implementer: TASK-9: ", "Implementer: "),
+      PLAIN_TITLE,
+    ])
       await expect(
         window.locator(".session-row", { hasText: title }).getByTestId("task-progress"),
       ).toHaveCount(0);
@@ -211,7 +214,12 @@ test("the loop mark shows while a check keeps failing and goes after a pass", as
     expect(await computed(mark, "color")).toBe(await warningColor(window));
     await expect(mark).toHaveAttribute("title", expected);
     await expect(mark).toHaveAccessibleName(expected);
-    expect(await row.getByTestId("task-progress").locator(".session-row__task-progress-text").textContent()).not.toContain("Failed");
+    expect(
+      await row
+        .getByTestId("task-progress")
+        .locator(".session-row__task-progress-text")
+        .textContent(),
+    ).not.toContain("Failed");
 
     await writeLedger(lead, [
       { command: "check-A", exitCode: 0, tree, at: now - 12 * MIN },
