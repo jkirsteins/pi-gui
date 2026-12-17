@@ -1568,6 +1568,28 @@ function lifecycle(
   });
 
   pi.registerTool({
+    name: "waive_checks",
+    label: "Waive scenario checks",
+    description:
+      "Ask the user to stop running tests locally for this task, on a confirm card. Only the user's confirm records the waiver; it lasts for the rest of the task. Then no scenario check runs in any gate, in check_gate or in amend_contract, and the other gate parts still run. GitHub CI still runs. Use it only when the user asks to wrap up or to stop running tests locally. Only the task lead may call it.",
+    parameters: {
+      type: "object",
+      properties: {
+        reason: {
+          type: "string",
+          description: "Why the checks are waived, in the user's words. Shown to the user.",
+        },
+      },
+      required: ["reason"],
+    } as never,
+    execute(_id, params, signal, _onUpdate, ctx) {
+      const run = setStageQueue.then(() => waiveChecks(params, signal, ctx));
+      setStageQueue = run.catch(() => undefined);
+      return run;
+    },
+  });
+
+  pi.registerTool({
     name: "switch_worker_model",
     label: "Switch worker model",
     description:
@@ -1894,6 +1916,48 @@ function lifecycle(
       toPlan
         ? `The user confirmed: the task is now a Plan. The plan file is ${planPath(root)}. ${reuse} The designer writes the plan and deletes the draft change folder. Then call set_stage with stage build.`
         : `The user confirmed: the task is now a Spec. Call set_stage at the current stage (${latest.stage}) with a \`change\` name. ${reuse} The designer writes the OpenSpec change from the plan, using the plan only as input; the plan file stays on disk and no gate uses it.`,
+    );
+  }
+
+  async function waiveChecks(
+    params: unknown,
+    signal: AbortSignal | undefined,
+    ctx: ExtensionContext,
+  ) {
+    place ??= await locate(ctx);
+    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (assignment.kind !== "role" || assignment.role !== "lead")
+      return text(
+        "Only the task lead waives the checks. Report to your parent thread instead. The task state is unchanged.",
+      );
+    const reason =
+      typeof (params as { reason?: unknown }).reason === "string"
+        ? (params as { reason: string }).reason.trim()
+        : "";
+    if (!reason) return text('A waiver needs a "reason". The task state is unchanged.');
+    if (!ctx.hasUI)
+      return text(
+        "Waiving the checks needs the user's confirmation in the app, and this thread has no UI. The task state is unchanged.",
+      );
+    const root = place.checkout.root;
+    const task = stateOf(place).taskName ?? assignment.task ?? "this task";
+    const approved = await ctx.ui.confirm(
+      `Stop running tests locally for ${task}?`,
+      `${reason}\n\nNo scenario check will run on this machine for the rest of the task: not in the gates, not in check_gate, not in amend_contract. A check that is running now is stopped. GitHub CI still runs the tests and still has to pass before the merge.`,
+      { signal },
+    );
+    if (!approved || signal?.aborted)
+      return text(
+        "The user did not waive the checks. They keep running. Do not ask again unless the user asks you to.",
+      );
+    // The card can stay open for a while, so the state is read again.
+    const latest = stateOf(place);
+    writeState(root, {
+      ...latest,
+      checksWaived: { by: "user", stage: latest.stage, at: Date.now() },
+    });
+    return text(
+      "The user confirmed: the scenario checks are waived for the rest of the task. No gate, check_gate or amend_contract runs them. Tell every running worker with send_message_to_thread: run no tests locally. Then go on with the normal steps.",
     );
   }
 
