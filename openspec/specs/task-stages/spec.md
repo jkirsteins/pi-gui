@@ -14,13 +14,11 @@ The system SHALL move a task through the stages discuss, design, build, pr, revi
 
 - **WHEN** a task in discuss is moved to build
 - **THEN** the move is refused and the reply names design as the next stage
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/stages.test.ts "a task moves forward one stage at a time"`
 
 #### Scenario: Going back is allowed
 
 - **WHEN** a task in build is moved to design
 - **THEN** the move is accepted
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/stages.test.ts "a task can always go back to an earlier stage"`
 
 ### Requirement: Thread names show role and stage
 
@@ -30,19 +28,16 @@ The system SHALL name a worker thread by its role and task, and the lead thread 
 
 - **WHEN** a reviewer works on the task "bump pi"
 - **THEN** its thread is named "Reviewer: bump pi"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "worker threads are named by role and task"`
 
 #### Scenario: Lead thread name
 
 - **WHEN** the task "bump pi" is in the design stage
 - **THEN** the lead thread is named "[Design] bump pi"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the lead thread is named by stage and task"`
 
 #### Scenario: Lead name at done says how the task ended
 
 - **WHEN** the lead name is built for the task "bump pi" at stage done with no outcome, with outcome completed, with outcome closed, and with no outcome and backlog task "TASK-9"
 - **THEN** the names are "[Merged] bump pi", "[Done] bump pi", "[Closed] bump pi" and "[Merged] TASK-9: bump pi"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "the lead at done is named by how the task ended"`
 
 ### Requirement: A merge-ready lead is named Ready
 
@@ -53,7 +48,6 @@ While a task is in the monitor stage and its pull request is ready to merge, the
 - **WHEN** the task "bump pi" is in the monitor stage, first with a ready pull request, then with one that is not ready
 - **THEN** the lead thread is named "[Ready] bump pi", then "[Merge] bump pi"
 - **AND** a task in the review stage is named "[Review] bump pi" whatever the readiness value
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/roles.test.ts "a merge-ready lead is named Ready"`
 
 ### Requirement: Merge readiness rule
 
@@ -64,7 +58,6 @@ A pull request SHALL count as ready to merge when it is open, not a draft, its `
 - **WHEN** the readiness rule is given pull request JSON from `gh pr view --json state,isDraft,mergeable,statusCheckRollup`
 - **THEN** it is ready for: open, not draft, mergeable, no checks; and open, not draft, mergeable, with one successful, one neutral and one skipped check
 - **AND** it is not ready for each of: a draft; state CLOSED; state MERGED; mergeable CONFLICTING; mergeable UNKNOWN; one failing check; one check still in progress; one commit status in state PENDING; JSON that does not parse
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/merge-ready.test.ts "pull request readiness"`
 
 ### Requirement: Merge readiness is re-checked in monitor
 
@@ -74,14 +67,12 @@ The system SHALL re-check readiness with `gh pr view` each time a lead turn sett
 
 - **WHEN** the refresh is run with a fake command runner, once in the monitor stage with a ready pull request, once in the monitor stage with `gh` exiting non-zero, and once in the review stage
 - **THEN** the first stores ready in the task state and returns the name "[Ready] <task>"; the second stores not ready and returns "[Merge] <task>"; the third never calls `gh` and returns "[Review] <task>"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/merge-ready.test.ts "merge readiness is refreshed only in monitor"`
 
 #### Scenario: The extension renames the lead when its turn settles
 
 - **WHEN** the lifecycle extension is loaded with a fake `pi` in a temporary git task worktree whose task state is in the monitor stage with task name "ship it", the session holds the lead role, and a fake `gh` script placed first on `PATH` prints a ready pull request; then `session_start` and `agent_settled` are fired; then the fake `gh` is switched to print a draft pull request and `agent_settled` is fired again
 - **THEN** after the first `agent_settled` the session name is "[Ready] ship it"
 - **AND** after the second it is "[Merge] ship it"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-ready.test.ts "a lead turn settling in monitor renames the lead by readiness"`
 
 ### Requirement: Entering done stands the task down
 
@@ -91,19 +82,16 @@ When a lead's task enters done, the system SHALL, without any agent tool call, s
 
 - **WHEN** a lead has started an idle implementer and a PR Babysitter that is mid-run with an active 10-minute wake-up, the lead has a scheduled task of its own with a new-thread target, the babysitter runs `git push` after the pull request is merged, and the lead then moves the task to done
 - **THEN** the babysitter's push is refused, the babysitter is stopped and idle, the implementer and the babysitter are both archived, the babysitter's wake-up no longer exists, the lead's own scheduled task is completed with no next run time, the lead is not archived and is still the selected thread, and the lead's `set_stage` call reports the stage as done
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/task-done-stand-down.spec.ts -g "entering done stops and archives the task's workers and deletes their schedules"`
 
 #### Scenario: Other threads are left alone
 
 - **WHEN** a lead's task enters done while a thread the lead did not start is running and has an active scheduled task
 - **THEN** that thread keeps running, is not archived, and its scheduled task stays active
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/task-done-stand-down.spec.ts -g "entering done leaves threads, schedules and archive state outside the task alone"`
 
 #### Scenario: Only the lead signals done
 
 - **WHEN** a lead's `set_stage` moves its task to done, and when a worker thread or a stage change to any other stage happens
 - **THEN** the plugin sends the task-done signal with the lead's session id exactly once for the lead's move to done, and never otherwise
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/task-done.test.ts "only a lead entering done signals the app to stand the task down"`
 
 ### Requirement: At most one merge card, closed by a new run
 
@@ -113,7 +101,6 @@ The system SHALL keep at most one merge card open per thread, SHALL close it una
 
 - **WHEN** the merge card is open and `agent_settled` is fired again, then `agent_start` is fired, then `agent_settled` is fired again
 - **THEN** the second `agent_settled` opens no second card, `agent_start` aborts the open card's signal, and the third `agent_settled` opens a new card
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "one merge card at a time, and a new run closes it"`
 
 ### Requirement: Ending without merging is refused where it does not apply
 
@@ -124,7 +111,6 @@ The system SHALL refuse `set_stage` with an outcome and leave the task unchanged
 - **WHEN** `set_stage` is called with `stage: "done"` and, for each of the outcomes completed and closed, starting from the build stage each time: the fake `gh` reports an OPEN pull request; it reports a MERGED pull request; it exits non-zero with an authentication error; the reason is missing; the reason is only spaces; the stage is review instead of done; and once more with `outcome: "abandoned"` and a reason
 - **THEN** each call is refused, no `confirm` call is made, no task-done signal is emitted, and the saved task state still has stage build and no outcome
 - **AND** the reply for the open pull request says it must be closed first, the reply for the merged pull request says to use done without an outcome, and the reply for "abandoned" names both "completed" and "closed"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "ending without merging is refused when it does not apply"`
 
 ### Requirement: The lead can switch a finished task between endings
 
@@ -140,7 +126,6 @@ While a task is at done, the lead SHALL be able to change how it ended with `set
 - **AND** after the sixth call the saved summary is "New recap."
 - **AND** `select` was called exactly three times: by the first call with the options "Done and archive" and "Done, keep open", and by the second and fourth calls with a title whose first line is "Change how drop it ended?" and the options exactly `["Change ending"]`
 - **AND** across all six calls the task-done signal was emitted exactly once, by the first call
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "the lead can switch a finished task between endings"`
 
 ### Requirement: An ending outcome lasts until the task moves
 
@@ -150,13 +135,11 @@ The system SHALL keep the completed or closed outcome in the task state across r
 
 - **WHEN** a task "drop it" completed as in "Completing a task moves it to Done without a card" is moved back with `set_stage` to the design stage, and in a fresh worktree a task closed the same way is moved back to the design stage
 - **THEN** in both the saved task state has stage design and no outcome, and the session name is "[Design] drop it"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "moving a finished task back clears the outcome"`
 
 #### Scenario: The outcome survives a restart
 
 - **WHEN** a task state with stage done and outcome completed is written and read back, the same with outcome closed, and a state file with an unknown outcome value "abandoned" is read
 - **THEN** the first reads back with outcome completed, the second with outcome closed, and the third with stage done and no outcome
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "the completed and closed outcomes are saved and read back"`
 
 ### Requirement: The monitor stage is labelled Merge
 
@@ -168,7 +151,6 @@ The system SHALL show the stage with the id `monitor` to the user as "Merge": in
 - **THEN** the stage list is exactly discuss, design, build, pr, review, monitor, done
 - **AND** `isStage("monitor")` is true and `isStage("merge")` is false
 - **AND** `stageLabel("monitor")` is "Merge"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/stages.test.ts "the monitor stage is labelled Merge and keeps its id"`
 
 ### Requirement: Leaving discuss needs an understanding and a UI
 
@@ -178,7 +160,6 @@ In Spec and Plan tasks, a `set_stage` call that moves a task from discuss to des
 
 - **WHEN** the lead of a task in discuss calls `set_stage` with `stage: "design"` and no `understanding`, and in a second task in discuss, in a thread with no UI, calls it with `stage: "design"` and an `understanding`
 - **THEN** the first reply contains `"understanding"`, the second reply says the thread has no UI, neither call shows a card, and both task state files are unchanged
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/understanding.test.ts "leaving discuss without an understanding or without a UI is refused without a card"`
 
 ### Requirement: The user confirms the understanding on a card
 
@@ -188,13 +169,11 @@ When a move from discuss to design has an `understanding`, `set_stage` SHALL ask
 
 - **WHEN** the lead of a Spec task in discuss whose state holds an older `understanding`, and the lead of a Plan task in discuss, each call `set_stage` with `stage: "design"` and an `understanding` that contains a Mermaid block, and the user picks "Yes, that's right"
 - **THEN** each call shows one card whose title's first line is "Does this capture what you want?", whose title after that line is exactly the `understanding` text, whose options are exactly "Yes, that's right" and "No, needs changes", and whose options object has no `askUser` mark; each reply says "Stage is now design"; and each task state holds stage design and the new `understanding` text
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/understanding.test.ts "a confirmed understanding moves a Spec or Plan task to design and is stored"`
 
 #### Scenario: Anything but a yes keeps discuss
 
 - **WHEN** the lead of a task in discuss calls `set_stage` with `stage: "design"` and an `understanding`, once with the user picking "No, needs changes" and once with the card closed without an answer, as a typed reply closes it
 - **THEN** each reply says the stage stays discuss, tells the lead to act on a reply that follows, and tells it to call `set_stage` again with a revised `understanding`; and the task state file is unchanged after each call
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/understanding.test.ts "an understanding that is not confirmed keeps the task in discuss"`
 
 ### Requirement: Done needs the user's approval
 
@@ -205,7 +184,6 @@ A lead's `set_stage` with `stage: "done"` SHALL be only a proposal. After the ga
 - **WHEN** a lead at stage monitor whose fake `gh` reports pull request #21 as MERGED calls `set_stage` with `stage: "done"` and a summary, and the fake `select` closes the Done card without an option
 - **AND** in a fresh worktree a lead at stage build whose fake `gh` reports no pull request calls `set_stage` with `stage: "done"`, `outcome: "completed"`, a reason and a summary, and the card is closed the same way
 - **THEN** in both, the saved task state is the same as before the call, the session name is unchanged, no task-done signal was emitted, and the reply contains "did not approve"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-done-approval.test.ts "a closed Done card approves nothing"`
 
 ### Requirement: The Done card names the ending and carries the archive choice
 
@@ -218,7 +196,6 @@ The Done card's first title line SHALL be "PR #<number> merged. Mark <task> done
 - **THEN** in both, `select` was called exactly once, during `set_stage`, with a title whose first line is "PR #21 merged. Mark ship it done?" and whose rest, trimmed, is exactly `[#21](https://github.com/o/r/pull/21)`, a blank line and `Ships it.`, and with the options "Done and archive" and "Done, keep open"; and the saved stage is done
 - **AND** in the first, `pi-gui:archive-task` was emitted exactly once, with session id "s", after the first `agent_settled` and not during `set_stage`
 - **AND** in the second, `pi-gui:archive-task` was never emitted
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-done-approval.test.ts "a merged pull request without a recorded approval shows the Done card"`
 
 ### Requirement: A Merge choice or the workflow's merge approves Done for its pull request
 
@@ -230,7 +207,6 @@ A merged ending SHALL apply with no card when the task state records a merge app
 - **AND** in a fresh worktree the merge card for #21 is answered "Merge, keep open", and then the fake `gh` reports the branch's merged pull request as #22 and `set_stage` is called with `stage: "done"` and a summary
 - **THEN** in the first, the first `set_stage` call is refused by the merged gate, the stage stays monitor and the state still records the approval for #21 with archive; the second call moves the task to done with no `select` call during it, and the saved state has no recorded approval; and `pi-gui:archive-task` was emitted exactly once, after `agent_settled`
 - **AND** in the second, `set_stage` called `select` once with a title whose first line is "PR #22 merged. Mark <task> done?" for the worktree's task name
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-done-approval.test.ts "a merge choice on the merge card approves Done only for its pull request"`
 
 #### Scenario: An epic workflow lead's automatic merge approves Done, and its other endings ask for Mark done
 
@@ -239,7 +215,6 @@ A merged ending SHALL apply with no card when the task state records a merge app
 - **THEN** the first moves the task to done with no `select` call
 - **AND** in the second, `select` was called once with the options exactly `["Mark done"]`, and the saved state has stage done and outcome completed
 - **AND** in neither was `pi-gui:archive-task` emitted
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-done-approval.test.ts "a workflow lead's automatic merge approves Done and its other endings ask for Mark done"`
 
 ### Requirement: A ready pull request is offered for merging, with the archive choice
 
@@ -249,13 +224,11 @@ When a lead's turn settles in monitor with a UI and a ready pull request, the pl
 
 - **WHEN** the lifecycle extension is loaded with a fake `pi` in a temporary git task worktree in the monitor stage, the session holds the lead role, the context has a UI, a fake `gh` first on `PATH` prints a ready pull request numbered 21, and `agent_settled` is fired while the fake `select` never answers
 - **THEN** the `agent_settled` handler returns, and `select` was called once with a title whose first line is "PR #21 is ready. Merge it?", the options "Merge and archive", "Merge, keep open" and "Not yet", and an `onNote` function
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "a ready monitor lead is offered the merge card without waiting for the answer"`
 
 #### Scenario: No merge card when it does not apply
 
 - **WHEN** `agent_settled` is fired for a lead in the monitor stage whose fake `gh` prints a draft pull request, for a lead in the review stage with a ready pull request, for a session holding the implementer role in the monitor stage with a ready pull request, and for a lead in the monitor stage with a ready pull request but no UI
 - **THEN** `select` is never called
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "no merge card when the pull request is not ready, outside monitor, for a worker, or without a UI"`
 
 #### Scenario: The merge options record the approval, Not yet removes it, and a note reaches the lead
 
@@ -263,7 +236,6 @@ When a lead's turn settles in monitor with a UI and a ready pull request, the pl
 - **THEN** after "Merge and archive" exactly one message was sent, with custom type `merge-approved`, shown in the thread, content naming "PR #21", and set to start a turn, and the task state records a merge approval for 21 with archive
 - **AND** after "Merge, keep open" a second `merge-approved` message was sent whose content ends with "The user added: bump the version", and the task state records a merge approval for 21 without archive
 - **AND** the first "Not yet" sent nothing and left no recorded merge approval; the second "Not yet" sent one displayed message, set to start a turn, whose content contains "Not yet" and "wait for QA"; and closing sent nothing more
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "the merge options record the approval, not yet removes it, and a note reaches the lead"`
 
 #### Scenario: The merge card in the app
 
@@ -271,7 +243,6 @@ When a lead's turn settles in monitor with a UI and a ready pull request, the pl
 - **THEN** a card "PR #21 is ready. Merge it?" with the options "Merge and archive", "Merge, keep open" and "Not yet" is shown in the message box above its text field, the thread's row shows the waiting mark, and the send button reads "Send message"
 - **AND** ticking "Merge, keep open", typing "bump the version" in the message box and clicking the send button shows one `merge-approved` message in the thread, and the model receives it as the next user message, ending with "The user added: bump the version"
 - **AND** in a second run, typing "wait for QA" in the message box with no option ticked and clicking the send button closes the card, the model's next input is the user message "wait for QA", no second `merge-approved` message is shown, and after that reply exactly one merge card is open
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/merge-card.spec.ts`
 
 ### Requirement: A task can end without merging, after the user approves
 
@@ -282,17 +253,14 @@ The lead SHALL be able to end a task from any stage without a merged pull reques
 - **WHEN** the lifecycle extension is loaded with a fake `pi` in a temporary git task worktree whose task state is in the build stage with task name "look into it", the session holds the lead role, a fake `gh` first on `PATH` reports that the branch has no pull request, the fake UI records every `select` call and answers the Done card with "Done, keep open", and `set_stage` is called with `stage: "done"`, `outcome: "completed"`, `reason: "root cause found"` and `summary: "Found it."`
 - **THEN** `select` was called once, with a title whose first line is "End look into it as completed?" and whose rest, trimmed, is exactly `root cause found`, a blank line and `Found it.`, and with the options "Done and archive" and "Done, keep open"
 - **AND** the saved task state has stage done, outcome completed and reason "root cause found", the session name is "[Done] look into it", the reply contains "root cause found", and the task-done signal was emitted exactly once with the lead's session id
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "completing a task moves it to done after the user approves the card"`
 
 #### Scenario: Closing a task moves it to Done after the user approves
 
 - **WHEN** the same setup is used with task name "drop it" and `set_stage` is called with `stage: "done"`, `outcome: "closed"`, `reason: "fixed elsewhere"` and a summary
 - **THEN** the Done card's title has the first line "Close drop it?" and its rest contains "fixed elsewhere"
 - **AND** the saved outcome is closed and the session name is "[Closed] drop it"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "closing a task moves it to done after the user approves the card"`
 
 #### Scenario: A closed pull request may be left behind
 
 - **WHEN** the same setup is used but the fake `gh` reports the branch's pull request in state CLOSED, once with `outcome: "completed"` and once, in a fresh worktree, with `outcome: "closed"`
 - **THEN** the saved task state has stage done and outcome completed in the first, and stage done and outcome closed in the second
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "a task whose pull request is closed can be completed or closed"`

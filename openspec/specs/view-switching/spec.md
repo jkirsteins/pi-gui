@@ -19,7 +19,6 @@ When the user opens Settings, Skills, Extensions, Scheduled, Backlog or the New 
 - **AND** while the handler is held, main's view is still `threads`
 - **AND** after the rename event, the sidebar shows "Renamed while switching" while the Scheduled view is still shown
 - **AND** after release, main's view handler has been called exactly 7 times, main's view is `new-thread`, and the window still shows the New thread screen
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-view-switching.spec.ts -g "views open at once and stay while main is held"`
 
 ### Requirement: The newest view switch wins
 
@@ -32,14 +31,12 @@ A switch made while an earlier one waits for main SHALL show its view at once an
 - **AND** main received exactly three view requests: `settings`, `skills` and `scheduled`
 - **AND** the shown view is `scheduled` after the push and after each answer
 - **AND** after the last answer no view change is pending, main's state as the window holds it has the view `scheduled`, and no view switch has failed
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/view-switch.spec.ts -g "rapid view switches end on the newest view"`
 
 #### Scenario: A newer view from main wins once the switch settles
 
 - **WHEN** the window shows `threads` at revision 1, the user switches to `scheduled`, then main pushes a state with revision 3 and view `new-thread`, and then main answers the switch with revision 2 and view `scheduled`
 - **THEN** the shown view is `scheduled` after the push
 - **AND** the shown view is `new-thread` after the answer
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/view-switch.spec.ts -g "a newer view from main wins once the switch settles"`
 
 ### Requirement: A failed view switch goes back and reports the error
 
@@ -51,7 +48,6 @@ When main rejects the newest view switch, or marks its answer with an error, the
 - **THEN** after the `settings` rejection the shown view is `skills` and no view switch has failed
 - **AND** after the `skills` rejection the shown view is `threads` and the view switch has failed with the message "no view"
 - **AND** after the switch to `scheduled` the view switch is pending and has no error
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/view-switch.spec.ts -g "only the newest view switch reports its failure"`
 
 #### Scenario: A failed view switch goes back and shows the error
 
@@ -60,7 +56,6 @@ When main rejects the newest view switch, or marks its answer with an error, the
 - **AND** after release the Scheduled view is gone, the thread's composer is shown, and main's view is `threads`
 - **AND** an alert containing "forced view failure" is shown, and it does not contain "Error invoking remote method"
 - **AND** clicking the alert's Dismiss button removes the alert
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-view-switching.spec.ts -g "a failed view switch goes back and shows the error"`
 
 ### Requirement: Each window keeps its own view across switches and restarts
 
@@ -71,10 +66,8 @@ A view switch in one window SHALL change neither the screen nor main's view of a
 - **WHEN** two windows show the same thread, main's view handler is held, and the user clicks "Settings" in the first window's sidebar, and then the handler is released
 - **THEN** while held the first window shows the Settings page and the second window shows the thread's composer and no Settings page
 - **AND** after release main's view is `settings` for the first window and `threads` for the second window, and the second window still shows the thread's composer
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/multi-window.spec.ts -g "a view switch in one window leaves the other window's view"`
 
 #### Scenario: The last view survives a restart
 
 - **WHEN** a thread is open, main's view handler is held, the user clicks "Scheduled" in the sidebar, the handler is released, main's view becomes `scheduled`, and the app quits and starts again with the same user data
 - **THEN** after the restart the window shows the Scheduled view and main's view is `scheduled`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-view-switching.spec.ts -g "the last view survives a restart"`

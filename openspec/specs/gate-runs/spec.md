@@ -18,7 +18,6 @@ TBD - created by archiving change gate-progress-and-cancel. Update Purpose after
 - **THEN** the update texts of the `set_stage` build call are `Independent design check`
 - **AND** the update texts of the `check_gate` call are `Check 1 of 2: <first command>` and `Check 2 of 2: <second command>`, in that order
 - **AND** the update texts of the `set_stage` pr call are `Check 1 of 2: <first command>`, `Check 2 of 2: <second command>` and `Independent scope check`, in that order
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-gate-runs.test.ts "set_stage and check_gate report each gate step as it starts"`
 
 ### Requirement: Stop ends a gate run
 
@@ -34,7 +33,6 @@ When the call's signal aborts, `set_stage` and `check_gate` SHALL kill the runni
 - **AND** the task state is the same as before each call
 - **AND** no process started by the check commands is still running
 - **AND** the model calls of the design check and of the scope check each received an aborted signal
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-gate-runs.test.ts "stop ends a gate run, keeps the stage and leaves no process"`
 
 ### Requirement: A check command is killed with its whole process group
 
@@ -46,13 +44,11 @@ When the call's signal aborts, `set_stage` and `check_gate` SHALL kill the runni
 - **AND** this runs once with a timeout of 500 ms, and once with no timeout and a signal that aborts after 500 ms
 - **THEN** each call resolves within 5 seconds with a non-zero code, stdout `started`, and `killed` set to `timeout` and `abort` in turn
 - **AND** no process started by the command is still running
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/exec.test.ts "a timeout or a stop kills the whole process group of the command"`
 
 #### Scenario: A check killed by its timeout fails and says it timed out
 
 - **WHEN** the gate into pr runs a scenario's check command and the command is killed by its timeout
 - **THEN** the gate fails, names the scenario, and says the command timed out after 30 minutes
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/gates.test.ts "a check killed by its timeout fails and says it timed out"`
 
 ### Requirement: The independent checks have a time limit and honour Stop
 
@@ -64,4 +60,3 @@ When the call's signal aborts, `set_stage` and `check_gate` SHALL kill the runni
 - **THEN** each call returns within 1 second with a verdict that does not pass
 - **AND** the first verdict's reason says the check timed out and the second says it was stopped
 - **AND** the signal the model call received is aborted
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/gate-agent.test.ts "an independent check that times out or is stopped fails"`

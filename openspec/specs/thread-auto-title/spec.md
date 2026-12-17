@@ -16,13 +16,11 @@ The title generator SHALL send the title request to the thread's selected model 
 - **THEN** the title request goes to the selected model
 - **AND** no request goes to any fallback model
 - **AND** the generated title is returned
-- **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-title-generator.test.mts "a usable selected model is used without fallback"`
 
 #### Scenario: A selected model whose credentials come from the environment is used
 
 - **WHEN** a title is generated for a thread whose selected model's provider has credentials that pi accepts but that are not an API key in `auth.json` (for example `amazon-bedrock` with `AWS_PROFILE` set), and a fallback model also has credentials
 - **THEN** the selected model is treated as usable and no request goes to any fallback model
-- **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-title-generator.test.mts "a selected model with environment credentials is used without fallback"`
 
 ### Requirement: A fallback model writes the title when the thread's model is not usable
 
@@ -33,21 +31,18 @@ When the thread's selected model is unknown to the title generator (for example 
 - **WHEN** a title is generated for a thread whose selected model is `claude-bridge/claude-opus-5-5`, which the title generator does not know, and `anthropic/claude-haiku-5-5` has credentials
 - **THEN** the title request goes to `anthropic/claude-haiku-5-5`
 - **AND** the generated title is returned
-- **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-title-generator.test.mts "an unknown selected model falls back to the first fallback model with credentials"`
 
 #### Scenario: Fallback models without credentials are skipped
 
 - **WHEN** a title is generated for a thread whose selected model is unknown, and of the fallback models only `openai/gpt-5.4-mini` has credentials
 - **THEN** the title request goes to `openai/gpt-5.4-mini`
 - **AND** the generated title is returned
-- **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-title-generator.test.mts "fallback skips models without credentials"`
 
 #### Scenario: A known selected model without credentials falls back
 
 - **WHEN** a title is generated for a thread whose selected model is known to the title generator but its provider has no credentials, and `anthropic/claude-haiku-5-5` has credentials
 - **THEN** the title request goes to `anthropic/claude-haiku-5-5`
 - **AND** the generated title is returned
-- **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-title-generator.test.mts "a selected model without credentials falls back"`
 
 ### Requirement: No usable model leaves the placeholder and logs the reason
 
@@ -59,7 +54,6 @@ When neither the selected model nor any fallback model is usable, the title gene
 - **THEN** the generator resolves to no title and does not throw
 - **AND** no model request is sent
 - **AND** exactly one warning is logged that contains "no usable title model" and the selected model as `<provider>/<modelId>`
-- **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-title-generator.test.mts "no usable model returns null and logs the reason"`
 
 ### Requirement: Title guidance lives in one versioned prompt file
 
@@ -70,7 +64,6 @@ The system prompt and the per-request instruction used for title generation SHAL
 - **WHEN** a title is generated for a first prompt
 - **THEN** the system prompt of the title request equals the system prompt exported by `thread-title-prompt`
 - **AND** the user message of the title request contains the instruction text exported by `thread-title-prompt` and the first prompt
-- **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/thread-title-generator.test.mts "the title request uses the guidance from thread-title-prompt"`
 
 ### Requirement: The desktop app titles extension-provider threads
 
@@ -81,7 +74,6 @@ In the desktop app, a new thread started with a prompt on a model from an extens
 - **WHEN** in the desktop app a new thread is started with a prompt on a model from an extension-registered provider, and a fallback model has credentials
 - **THEN** the thread header and the sidebar row show the title written by the fallback model
 - **AND** no sidebar row for that thread shows "New thread"
-- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/auto-title-fallback.spec.ts -g "an extension-provider thread gets a title from a fallback model"`
 
 #### Scenario: Without a usable title model the app keeps the placeholder
 
@@ -89,7 +81,6 @@ In the desktop app, a new thread started with a prompt on a model from an extens
 - **THEN** the thread's first message still gets its reply
 - **AND** the thread header still shows "New thread"
 - **AND** no error banner is shown
-- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/auto-title-fallback.spec.ts -g "without a usable title model the thread keeps the placeholder"`
 
 ### Requirement: A thread started during a running refresh keeps its generated title
 
@@ -102,4 +93,3 @@ When the desktop app prunes per-session state after a state refresh, it SHALL ke
 - **AND** the startup refresh is then released and the title generator returns "Stale prune title"
 - **THEN** the thread header shows "Stale prune title"
 - **AND** no sidebar row shows "New thread"
-- **Verified by:** `pnpm --dir apps/desktop build && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/stale-prune-auto-title.spec.ts -g "a thread started during the held startup refresh gets its generated title"`

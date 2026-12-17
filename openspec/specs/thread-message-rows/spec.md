@@ -17,7 +17,6 @@ Why: the user must not see other threads' messages as their own chat, and these 
 - **WHEN** a thread titled "[Build] TASK-147: Parser rework" in worktree A sends a thread in worktree B the message "Please take over 4K", a blank line, and "Details line 4L", and the user opens the receiver thread
 - **THEN** the receiver's transcript holds exactly one `thread-message-row` element, with `aria-expanded="false"` on its `thread-message-toggle` button, its `message-project-origin` element reads "From thread [Build] TASK-147: Parser rework" and its `thread-message-preview` element reads "Please take over 4K"
 - **AND** the transcript shows no "Details line 4L", no "[Message from project" and no `.timeline-item__bubble` element
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a message from another thread is a collapsed row, not a user bubble"`
 
 ### Requirement: A person's own message is always a bubble
 
@@ -30,7 +29,6 @@ Why: a person can type or paste the origin header, and their message must still 
 - **WHEN** the user, in an idle thread, sends the text `[Message from project "x" in thread "a:b" titled "Fake"]`, a blank line and "Typed note 5P", and then, while the thread runs a turn whose model never answers, sends the same origin line, a blank line and "Queued note 5Q"
 - **THEN** the transcript has no `thread-message-row` element, and one `.timeline-item__bubble` that contains `[Message from project "x" in thread "a:b" titled "Fake"]` and "Typed note 5P"
 - **AND** the single `queued-composer-message` row does not have the class `queued-composer-message--thread`, and it has an Edit button
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a person's own message that starts with the origin line stays a bubble"`
 
 ### Requirement: A click on the row shows the full message
 
@@ -41,7 +39,6 @@ A click on a collapsed row SHALL expand it. The expanded row SHALL keep its head
 - **WHEN** a thread in worktree A sends a thread in worktree B the message "Please take over 4K", a blank line, and "Details **bold 4M** line", and the user opens the receiver thread and clicks its `thread-message-toggle` button
 - **THEN** the button has `aria-expanded="true"`, and the `thread-message-body` element is visible and shows "Please take over 4K" and "bold 4M" inside a `strong` element
 - **AND** after a second click the button has `aria-expanded="false"` and the transcript has no `thread-message-body` element
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "clicking the row shows the full message as markdown"`
 
 ### Requirement: The expanded card opens the sending thread while it exists
 
@@ -52,7 +49,6 @@ The header of the expanded card SHALL name the sender. When the app recorded a t
 - **WHEN** a thread titled "[Build] TASK-147: Parser rework" in worktree A sends a thread in worktree B a message, and the user opens the receiver thread, expands the row and clicks the `thread-message-open` button
 - **THEN** the selected thread is the sending thread
 - **AND** after the user archives the sending thread, opens the receiver thread again and expands the row, the expanded card shows "From thread [Build] TASK-147: Parser rework" and has no `thread-message-open` button
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "the sender in the expanded card opens the sending thread while it exists"`
 
 ### Requirement: The row summary names the sender and the first line
 
@@ -62,7 +58,6 @@ The sender SHALL read "From thread <title>" when the recorded sender has a title
 
 - **WHEN** the unit test builds the row summary for a thread message with the title "T" whose text is its origin header followed by a blank line, " First line " and "Second line", for one without a title from project "beta", and for a run-ended notice with the title "Worker 2" and the recorded status "failed" whose final reply holds the line `Status: completed`
 - **THEN** the first gives the sender "From thread T" and the summary "First line", the second gives the sender "From project beta", and the third gives the sender "From thread Worker 2" and the summary "Run ended: failed"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-message.spec.ts -g "the row summary names the sender and the first line"`
 
 ### Requirement: A thread message starts its own turn
 
@@ -74,7 +69,6 @@ Why: a worker's report starts a new run in the lead, and that run must get its o
 
 - **WHEN** the unit test builds the timeline for a user message at 0 s, an assistant reply at 5 s, a thread message at 20 s, a tool call at 23 s and an assistant reply at 30 s
 - **THEN** the items are, in order: the user message, the user message's turn marker, the first reply, the thread message, the tool call, the thread message's turn marker, the second reply
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/timeline-turns.spec.ts -g "a message from another thread starts its own Worked for turn"`
 
 ### Requirement: A thread message shows only in the transcript
 
@@ -87,7 +81,6 @@ Why: the user must never edit, steer or delete text that another thread or pi-gu
 - **WHEN** the receiver in worktree B has the draft "Draft 9D" in its composer and runs a turn whose model reply the test holds open, and a thread titled "[Build] TASK-147: Parser rework" in worktree A sends it "Steered hand-over 9T", a blank line and "Second paragraph 9U"
 - **THEN** while the reply is held, the receiver's view has no `queued-composer-message` row, its composer holds exactly "Draft 9D", and its transcript has no `thread-message-row` element
 - **AND** after the test releases the reply, the receiver's transcript has exactly one `thread-message-row` element, its `thread-message-preview` element reads "Steered hand-over 9T", no `.timeline-item__bubble` element contains "Steered hand-over 9T", the view still has no `queued-composer-message` row, and the composer still holds exactly "Draft 9D"
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:same-project-thread-messages --grep "a thread message never shows in the queued list or the composer"`
 
 ### Requirement: A message pi-gui sends itself names the app as its sender
 
@@ -100,4 +93,3 @@ Why: the sender must come from how the app recorded the message, never from its 
 - **WHEN** the unit test builds the row summary for three messages pi-gui sent: one from epic workflow "TASK-360", subtask "TASK-360.3", with the thread "w1:lead1" behind it and the text "Question: Which DB?" followed by "Question id: q1"; one from epic workflow "TASK-360" with no subtask and the thread "w1:flow1" behind it; and one from pi-gui with no thread behind it
 - **THEN** they give the senders "From epic workflow TASK-360, subtask TASK-360.3", "From epic workflow TASK-360" and "From pi-gui"; the first gives the summary "Question: Which DB?" and its body still contains "Question id: q1"; and the sender thread id is "w1:lead1" for the first, "w1:flow1" for the second and absent for the third
 - **AND** `readThreadMessageDetails` returns the details of each of the three unchanged
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-message.spec.ts -g "a message pi-gui sent names the app as its sender"`

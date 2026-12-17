@@ -23,7 +23,6 @@ An error the window sets on the thread composer itself (an image that is too lar
 - **THEN** the banner still shows "Image is larger than 10 MB."
 - **WHEN** the user drops a small PNG image on the composer, and it shows as an attachment
 - **THEN** the banner is not shown
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-window-errors.spec.ts -g "a window error stays through state pushes and typing until an attachment is accepted"`
 
 ### Requirement: A window composer error stays with its thread
 
@@ -38,4 +37,3 @@ A window composer error SHALL belong to the thread that was open when it was set
 - **THEN** the header shows "Other" and the banner is not shown
 - **WHEN** the user selects "Main" again
 - **THEN** the header shows "Main" and the banner is not shown
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-window-errors.spec.ts -g "sending or selecting another thread clears a window error, and it does not follow the user"`

@@ -14,7 +14,6 @@ When the user picks "Done and archive" on a Done card, or "Merge and archive" on
 
 - **WHEN** the desktop app opens a task worktree at stage monitor with the real lifecycle plugin, a scripted model and a fake `gh` first on `PATH` that reports the branch's pull request #21 as MERGED; the lead has started a worker thread; the scripted model calls `set_stage` with `stage: "done"` and a summary; and the user ticks "Done and archive" on the card "PR #21 merged. Mark <task> done?" and clicks Send
 - **THEN** the lead and the worker are both archived, the window's active view is the New thread screen, neither thread is running, and no thread has an open question
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/archive-finished-task.spec.ts -g "done and archive archives the lead and its workers and shows New thread"`
 
 ### Requirement: A plugin can archive only its own thread
 
@@ -24,4 +23,3 @@ The app SHALL let an extension running in a thread ask for that thread to be arc
 
 - **WHEN** the event is emitted in a thread once with that thread's own session id, once with another thread's session id, and once without a session id
 - **THEN** only the first request archives a thread, and the thread archived is the one the extension runs in
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/archive-task-request.spec.ts -g "an archive request archives only the thread that sent it"`

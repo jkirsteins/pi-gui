@@ -14,19 +14,16 @@ The system SHALL treat a linked git worktree as a task worktree and the reposito
 
 - **WHEN** the folder is the repository's primary checkout
 - **THEN** it is not a task worktree
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "the primary checkout is not a task worktree"`
 
 #### Scenario: Linked worktree
 
 - **WHEN** the folder was created with `git worktree add`
 - **THEN** it is a task worktree and its primary checkout is the original repository folder
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "a git worktree is a task worktree and knows its primary checkout"`
 
 #### Scenario: Not a repository
 
 - **WHEN** the folder is not inside a git repository
 - **THEN** there is no checkout and the lifecycle stays inactive
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "a folder that is not in a git repository has no checkout"`
 
 ### Requirement: Task state is local and survives restarts
 
@@ -36,25 +33,21 @@ The lifecycle SHALL keep a task's state (its stage, name and change) and its oth
 
 - **WHEN** state is written and read back
 - **THEN** stage, task name and change are the same
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "task state round-trips and is absent before it is written"`
 
 #### Scenario: State is not committed
 
 - **WHEN** state is written twice in a repository that has no `.gitignore`
 - **THEN** the state is in the lifecycle's own folder, nothing is written under pi's `.pi/` folder, `git status` shows nothing, the ignore rule appears once, and the repository still has no `.gitignore`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "task state is written to .pi-gui/bundled-plugins/lifecycle/state.json and kept out of git without a .gitignore"`
 
 #### Scenario: State in a worktree is not committed
 
 - **WHEN** state is written in a linked worktree
 - **THEN** `git status` in that worktree shows nothing
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "task state written in a worktree is ignored through the shared git folder"`
 
 #### Scenario: Corrupt state
 
 - **WHEN** the state file is not valid JSON
 - **THEN** the state counts as absent
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "unreadable task state counts as absent"`
 
 ### Requirement: An approved task is tied to its change
 
@@ -64,13 +57,11 @@ The system SHALL refuse to switch a task to a different OpenSpec change from the
 
 - **WHEN** a task in build or later is given a different change name
 - **THEN** the request is refused and says to go back to design
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/assign.test.ts "the change cannot be swapped once the design is approved"`
 
 #### Scenario: Fingerprint in state
 
 - **WHEN** state is written with the approved spec's fingerprint
 - **THEN** it is read back
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "a state file can carry the fingerprint of the approved spec"`
 
 ### Requirement: Pull request base
 
@@ -80,13 +71,11 @@ The system SHALL take the branch pull requests target from `openspec/lifecycle.j
 
 - **WHEN** `openspec/lifecycle.json` names the base "jk" and the primary checkout is on "main"
 - **THEN** the base is "jk", and without the file it is "main"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "the pull request base comes from the repository's lifecycle file when it has one"`
 
 #### Scenario: Detached primary checkout
 
 - **WHEN** the primary checkout's branch reads "HEAD" or is empty
 - **THEN** there is no base
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "a detached primary checkout gives no base instead of the word HEAD"`
 
 ### Requirement: A task started under the old location keeps its state
 
@@ -97,7 +86,6 @@ When a checkout still has lifecycle state in the old location inside pi's `.pi/`
 - **WHEN** a repository whose ignore rules cover only the old location has a task's state, worker record, review log and an approved spec copy in the old location, and the task state is read
 - **THEN** the old state is read back, all four files are in the lifecycle's own folder, the old location is gone, and `git status --untracked-files=all` shows nothing
 - **AND** in a repository whose old location holds a file but no task state, reading the state finds none and moves nothing
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/state.test.ts "task files in the old .pi/task folder are moved to .pi-gui/bundled-plugins/lifecycle and kept out of git"`
 
 ### Requirement: Task state goes as a message and the system prompt stays the same
 
@@ -108,7 +96,6 @@ The lifecycle plugin SHALL NOT put the Task state block in a task thread's syste
 - **WHEN** a lead in a task at stage discuss with no workers runs `before_agent_start`; then the stage changes to design and the lead runs again; then a designer worker with session id `designer-session` is recorded and the lead runs a third time
 - **THEN** the three system prompts are identical byte for byte, contain no `# Task state` heading, and contain "Task state reaches this thread as messages" and "The newest Task state message is in force"
 - **AND** each run sends one `lifecycle-task-state` message with `display` false and `deliverAs: "nextTurn"`: the first contains `- Stage: discuss`, the second contains `- Stage: design`, and the third differs from the second
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-task-state-message.test.ts "a stage change or a new worker keeps the system prompt and sends the new Task state"`
 
 ### Requirement: Task state is sent only when the conversation does not hold the current one
 
@@ -120,13 +107,11 @@ Before a run, the lifecycle plugin SHALL read the conversation from the session 
 - **THEN** the first two runs each send a `lifecycle-task-state` message and the third run sends none
 - **AND WHEN** the plugin is loaded again on the same conversation (a restart) and runs, it sends no `lifecycle-task-state` message
 - **AND WHEN** the conversation is then replaced by only a compaction summary (the Task state message was compacted away) and the lead runs, it sends a `lifecycle-task-state` message equal to the first one
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-task-state-message.test.ts "Task state is sent again only when the conversation does not hold the current one"`
 
 #### Scenario: An overflow retry gets the current Task state again
 
 - **WHEN** the `pi` CLI with the lifecycle plugin and a local fake provider runs a lead in a temporary task worktree at stage discuss, then runs it again with no change, and the fake provider answers the second run's first request with a context overflow error, so pi compacts away the first run's Task state message and retries, and a user steer is queued while pi compacts
 - **THEN** pi reports the compaction with `willRetry` true, the provider gets exactly 3 requests, and the third (the retry) contains both the queued steer and `# Task state` with `- Stage: discuss`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-task-state-overflow.test.ts "an overflow retry gets the current Task state again"`
 
 ### Requirement: A real claude-bridge thread keeps its cache across a stage change
 
@@ -136,4 +121,3 @@ In a real claude-bridge thread that runs the lifecycle plugin, the first turn of
 
 - **WHEN** the live script starts a lead thread in a temporary task worktree at stage discuss with the `pi` CLI, the claude-bridge and the lifecycle plugin on `claude-bridge/claude-haiku-5-5`, sends the source of `plugins/lifecycle/extensions/lifecycle.ts` and asks for "OK", then sets the stage to design and asks on the same session for the stage in the newest Task state
 - **THEN** the second run has exactly one assistant turn, a `lifecycle-task-state` message with `- Stage: design` comes between the second user message and that turn, the turn has no error, its text contains "design", and its `cacheRead / (input + cacheRead + cacheWrite)` is at least 0.8
-- **Verified by:** `node plugins/lifecycle/test/live/task-state-cache.live.mjs`

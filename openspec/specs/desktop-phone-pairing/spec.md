@@ -21,7 +21,6 @@ While phone access is on and the bridge runs, Settings SHALL show a "Pair a phon
 - **THEN** it prints `PHONE_FAIL relay closed 4447 not paired`, and Settings shows "No phone paired"
 - **WHEN** the user clicks "Pair a phone" again, the test reads the QR code, and 16 seconds pass
 - **THEN** the panel shows "This code expired." and no "Pairing code" image, and a test phone that pairs with the code read before the expiry prints `PHONE_FAIL relay closed 4446 not admitted`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a pairing code shows its payload and expiry and works once"`
 
 ### Requirement: A new phone gets access only after the user allows it
 
@@ -37,7 +36,6 @@ When a phone awaits confirmation, every window SHALL show the dialog "Allow this
 - **THEN** it prints `PHONE_OK` with a `state_snapshot`, and Settings shows N with "Paired " followed by today's date as the window formats it
 - **WHEN** the app quits and starts again with the same profile
 - **THEN** Settings shows N, no dialog shows, and the phone connects without the secret and prints `PHONE_OK`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a new phone gets access only after the user allows it, also across a restart"`
 
 ### Requirement: Settings shows the paired phone, and Revoke cuts it off for good
 
@@ -53,7 +51,6 @@ While the bridge runs, Settings SHALL show the paired phone with its name, "Pair
 - **THEN** Settings shows "No phone paired", the phone decrypts no message after the click, and within 10 seconds of the click it prints `PHONE_FAIL relay closed 4410 dropped`
 - **WHEN** the app quits and starts again with the same profile, and the phone connects without the secret
 - **THEN** Settings shows "No phone paired", and the phone prints `PHONE_FAIL relay closed 4447 not paired`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "settings shows the paired phone and revoke cuts it off for good"`
 
 ### Requirement: The relay URL can be changed, and an unreachable relay is shown
 
@@ -73,7 +70,6 @@ Settings SHALL show a "Relay URL" field and a save button, also while phone acce
 - **THEN** the status reads "Connected to relay" within 15 seconds, and a phone socket in the desktop's room gets `desktop online`
 - **WHEN** the app quits and starts again with the same profile
 - **THEN** the field holds exactly the local relay's URL, with no space and no `?`, and the status reads "Connected to relay"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "the relay url can be changed and an unreachable relay is shown"`
 
 #### Scenario: The relay stays unreachable until a connection reaches ready, also across a wake
 
@@ -81,7 +77,6 @@ Settings SHALL show a "Relay URL" field and a save button, also while phone acce
 - **THEN** it reports Connecting first and no other status until the second close, also on the first wake, and Unreachable on the second close
 - **AND** from then until `ready` it reports no other status, also on the second wake and on the third close
 - **AND** it reports Connected on `ready` and Reconnecting after the loss
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge the_relay_stays_unreachable_until_ready`
 
 ### Requirement: Saved phones survive a restart, and a file that cannot be read is never overwritten
 
@@ -101,7 +96,6 @@ Main SHALL keep the bridge's saved phones in `remote-phones.json` as `{"version"
 - **THEN** the status reads "Connected to relay", Settings shows "No phone paired", and P connects without the secret and prints `PHONE_FAIL handshake: Refused`
 - **WHEN** the app quits, `remote-phones.json` is still missing, the test writes the cut-off text into `remote-phones.json.bak`, the app starts again, and test phone "Phone Q" pairs
 - **THEN** the dialog "Allow this phone?" shows "Phone Q", and `remote-phones.json` holds Phone Q as the awaiting phone
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a saved phones file that cannot be read is never overwritten"`
 
 ### Requirement: A newly paired phone takes over the room, and Revoke drops the phone at once
 
@@ -117,7 +111,6 @@ While a pairing code is valid and unused, the phone whose relay id is derived fr
 - **THEN** Phone B decrypts a `state_snapshot`, and Settings shows "Phone B" with "Connected"
 - **WHEN** the user clicks Revoke
 - **THEN** within 5 seconds of the click Phone B prints `PHONE_FAIL relay closed 4410 dropped`, and Settings shows "No phone paired"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a newly paired phone takes over the room and a revoked phone is dropped at once"`
 
 ### Requirement: A relay without handover support shows as out of date
 
@@ -129,7 +122,6 @@ When the relay's `ready` has no `version`, the phone access status SHALL read "R
 - **THEN** within 15 seconds the status reads "Relay out of date. A new phone can pair only while no other phone is connected.", and the "Pair a phone" button shows
 - **WHEN** a test phone whose relay id is derived from the secret pairs with the test hook's payload while no other phone is in the room, the user allows it, and the phone connects again without the secret
 - **THEN** it prints `PHONE_OK` with a `state_snapshot`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a relay without handover support shows out of date and still pairs when the room is free"`
 
 ### Requirement: A pairing code works only while its panel is on screen in this app run
 
@@ -153,14 +145,12 @@ A pairing code SHALL stop working when its panel goes away: on Close, when a new
 - **WHEN** the test hook makes code R, the app quits, `remote-phones.json` still holds R's secret, and the app starts again with the same profile
 - **THEN** the status reads "Connected to relay", and `remote-phones.json` loses R's secret
 - **AND** a test phone whose relay id is derived from R and that pairs with R prints `PHONE_FAIL handshake: Refused`, and Phone W connects without the secret and prints `PHONE_OK`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a pairing code works only while its panel is on screen"`
 
 #### Scenario: A window that reloads while a code is being made cancels that code
 
 - **WHEN** phone access is connected to a local relay, the bridge process is paused with SIGSTOP, the user clicks "Pair a phone", the window reloads, and the bridge process resumes with SIGCONT
 - **AND** the test hook then makes code R
 - **THEN** Settings shows no "Pairing code" image, and within 10 seconds `remote-phones.json` holds R's secret as its only pending secret
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "a window that reloads while a code is being made cancels that code"`
 
 ### Requirement: Allowing or declining a new phone ends the paired phone's access
 
@@ -176,4 +166,3 @@ When a phone awaits confirmation while another phone is paired, the dialog SHALL
 - **THEN** Phone C prints `PHONE_OK`, and no dialog text names a replaced phone
 - **WHEN** test phone "Phone D" pairs with a new payload, the dialog shows `It replaces "Phone C". "Phone C" loses access even if you decline, and must pair again.`, the user clicks Allow, and Phone D connects again without the secret
 - **THEN** Phone D prints `PHONE_OK`, Settings shows "Phone D" and not "Phone C", and Phone C connects without the secret and prints `PHONE_FAIL relay closed 4447 not paired`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-pairing.spec.ts -g "allowing a new phone replaces the paired phone, and declining removes both"`

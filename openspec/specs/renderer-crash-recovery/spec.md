@@ -15,7 +15,6 @@ When a window's renderer process ends for any reason other than a clean exit, ma
 - **WHEN** a window shows the thread "Thread A", the test collects what main writes to stderr, and the test crashes the window's renderer with `webContents.forcefullyCrashRenderer()`
 - **THEN** with no other step, the window's header shows "Thread A" again within 30 seconds, as main reads it with `webContents.executeJavaScript`
 - **AND** main's stderr holds a line that matches the regular expression `\[window\] renderer gone: reason=[a-z-]+ exitCode=-?\d+`
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/renderer-crash-recovery.spec.ts -g "a crashed window reloads by itself"`
 
 ### Requirement: Repeated crashes end on an error page
 
@@ -32,4 +31,3 @@ Main SHALL reload a crashed window by itself at most 3 times within 60 seconds. 
 - **WHEN** the test clicks "Reload" with `webContents.executeJavaScript`
 - **THEN** the window's header shows "Thread A" again
 - **AND** the recorded loads after the first crash are 3 loads of the app page, 2 loads of a `data:` page and 1 load of the app page, in this order
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/renderer-crash-recovery.spec.ts -g "a fourth crash within a minute shows the error page, and reload brings the app back"`
