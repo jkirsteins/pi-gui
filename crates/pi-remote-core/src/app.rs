@@ -501,6 +501,7 @@ impl App for RemoteCore {
                     stale,
                 },
                 card: model.mirror.cards.first().map(|card| CardView {
+                    id: card.id.clone(),
                     subtask: card.subtask.clone(),
                     heading: card.heading.clone(),
                     options: card.options.clone(),

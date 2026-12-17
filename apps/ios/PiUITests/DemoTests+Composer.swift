@@ -88,4 +88,20 @@ extension DemoTests {
         XCTAssertTrue(app.element("card-pending").exists)
         XCTAssertFalse(app.element("send").isEnabled)
     }
+
+    func testCardOptionsScrollSideways() {
+        let app = launchDemo(environment: ["PI_TEST_COMPOSER": "many-options"])
+        openThread(app, id: "demo-2")
+        XCTAssertTrue(app.element("card-option-0").waitForExistence(timeout: 10))
+        let last = app.element("card-option-9")
+        var swipes = 0
+        while !last.isHittable && swipes < 5 {
+            app.element("card-options").swipeLeft()
+            swipes += 1
+        }
+        XCTAssertTrue(last.isHittable, "the last option can be reached")
+        XCTAssertGreaterThanOrEqual(last.frame.width, 43.5)
+        XCTAssertGreaterThanOrEqual(last.frame.height, 43.5)
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(last.frame), "the last option is inside the window")
+    }
 }

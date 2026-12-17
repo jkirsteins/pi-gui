@@ -30,6 +30,8 @@ func primaryAction(composer: ComposerView, hasInput: Bool) -> PrimaryAction {
         case "pending":
             composer.pending = true
             card?.pending = true
+        case "many-options":
+            card?.options = (1...10).map { "Option \($0)" }
         default:
             break
         }
@@ -64,7 +66,7 @@ struct ComposerBar: View {
             VStack(alignment: .leading, spacing: Theme.Space.sm) {
                 if let card {
                     CardBar(core: core, card: card, stale: composer.stale)
-                        .id(card.heading)
+                        .id(card.id)
                 }
                 TextField(
                     "Ask pi to inspect the repo, run a fix, or continue the current thread...",

@@ -39,27 +39,30 @@ struct CardBar: View {
                 .accessibilityIdentifier("card-close")
             }
             if open {
-                HStack {
-                    ForEach(Array(card.options.enumerated()), id: \.offset) { position, option in
-                        let ticked = card.ticked == UInt32(position)
-                        Button {
-                            core.send(.tickOption(index: UInt32(position)))
-                        } label: {
-                            HStack(spacing: 4) {
-                                if ticked { Image(systemName: "checkmark").accessibilityHidden(true) }
-                                Text(verbatim: option)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(Array(card.options.enumerated()), id: \.offset) { position, option in
+                            let ticked = card.ticked == UInt32(position)
+                            Button {
+                                core.send(.tickOption(index: UInt32(position)))
+                            } label: {
+                                HStack(spacing: 4) {
+                                    if ticked { Image(systemName: "checkmark").accessibilityHidden(true) }
+                                    Text(verbatim: option)
+                                }
+                                .minTouchTarget()
                             }
-                            .minTouchTarget()
+                            .buttonStyle(.borderedProminent)
+                            .tint(ticked ? .accentColor : .gray)
+                            .accessibilityAddTraits(ticked ? .isSelected : [])
+                            .accessibilityIdentifier("card-option-\(position)")
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(ticked ? .accentColor : .gray)
-                        .accessibilityAddTraits(ticked ? .isSelected : [])
-                        .accessibilityIdentifier("card-option-\(position)")
-                    }
-                    if card.pending {
-                        ProgressView().accessibilityIdentifier("card-pending")
+                        if card.pending {
+                            ProgressView().accessibilityIdentifier("card-pending")
+                        }
                     }
                 }
+                .accessibilityIdentifier("card-options")
             } else if card.pending {
                 ProgressView().accessibilityIdentifier("card-pending")
             }

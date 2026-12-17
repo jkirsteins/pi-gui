@@ -219,6 +219,8 @@ pub struct ThreadView {
 /// An open card the user can answer.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct CardView {
+    /// The card id.
+    pub id: String,
     /// The subtask the card belongs to, when there is one.
     pub subtask: Option<String>,
     /// The heading.
