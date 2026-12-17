@@ -4,6 +4,7 @@ title: Attach images and files from the phone's composer, like the desktop compo
 status: To Do
 assignee: []
 created_date: '2026-12-16T23:38:05Z'
+updated_date: '2026-12-17T12:48:45Z'
 labels:
   - ios
   - remote
@@ -42,5 +43,11 @@ Related tasks: TASK-360.5, TASK-360.11, TASK-360.32, TASK-360.33
 - [ ] #2 Attachments reach the desktop over the encrypted channel in chunks within the message limit, and the message lands in the thread with the same attachments as if added in the desktop composer, marked as sent from the phone
 - [ ] #3 The desktop validates phone attachments with the same types and size and pixel limits as its own composer, and an invalid attachment returns a clear error on the phone with no side effects
 - [ ] #4 Upload progress and failures show in the phone composer
-- [ ] #5 Cargo tests, desktop tests with a fake phone, and iOS UI tests against the demo host cover every criterion above
+- [ ] #5 Focused tests cover every criterion above: cargo tests for the core's transfer, and desktop unit tests for chunk handling and validation. No end-to-end or simulator UI tests
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
+<!-- SECTION:NOTES:END -->
