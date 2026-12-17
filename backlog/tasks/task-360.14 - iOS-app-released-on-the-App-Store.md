@@ -4,7 +4,7 @@ title: iOS app released on the App Store
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:50Z'
-updated_date: '2026-12-17T12:49:23Z'
+updated_date: '2026-12-17T17:37:58Z'
 labels:
   - remote
   - ios
@@ -44,4 +44,6 @@ Decided by the user on 2026-12-14: the iOS app's bundle id is `me.kirsteins.pi` 
 Decided by the user on 2026-12-16: the app declares ITSAppUsesNonExemptEncryption = false, like the user's other shipped apps. Encryption declaration 76f822d9-7101-4c1a-a5a8-ca120617619a is unused. Do not reopen the encryption or French-store question with the user; acceptance criterion #4 (export-compliance answers documented and set in the build) is met by documenting this setting.
 
 Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
+
+From TASK-360.33 (2026-12-17): merman, the Rust Mermaid renderer in the phone core, adds about 21 MB to the core library on iPhone (3.3 -> 24.5 MB; about +9 MB compressed) with the repository's current release settings. Adding LTO and opt-level for size on dependencies brought it to about +17 MB (+7 MB compressed), at the cost of slower release builds of the core and the desktop addon, which share the workspace profile. Before release, decide on size tuning: LTO, a size profile for the iOS target only, or trimming merman features or diagram types.
 <!-- SECTION:NOTES:END -->
