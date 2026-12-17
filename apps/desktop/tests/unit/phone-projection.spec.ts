@@ -825,3 +825,119 @@ test("task members name their lead and the lead lists its pills", () => {
     expect(byId.get(id), id).not.toHaveProperty("task_threads");
   }
 });
+
+test("a workflow lists its subtask leads as pills and rows flag rolled-up running", () => {
+  const link = (
+    id: string,
+    parent: [string, string],
+    child: [string, string],
+    role?: ChildThreadLink["role"],
+  ): ChildThreadLink => ({
+    id,
+    parentWorkspaceId: parent[0],
+    parentSessionId: parent[1],
+    childWorkspaceId: child[0],
+    childSessionId: child[1],
+    title: child[1],
+    status: "complete",
+    ...(role ? { role } : {}),
+  });
+  const main = workspace("main", "Main", [
+    session("F", "Run epic TASK-9", 1),
+    session("C", "Plain child", 2),
+    session("R", "Runs itself", 3, { status: "running" }),
+  ]);
+  const taskOpts = { kind: "worktree", rootWorkspaceId: "main", usesOpenSpec: true } as const;
+  const wt1 = workspace(
+    "wt1",
+    "wt1",
+    [
+      session("S1", "Subtask one", 4),
+      session("I1", "Implementer one", 5, { status: "running" }),
+      session("S4", "Subtask four", 6, { archivedAt: iso(0) }),
+    ],
+    taskOpts,
+  );
+  const wt2 = workspace(
+    "wt2",
+    "wt2",
+    [session("S2", "Subtask two", 7), session("D2", "Designer two", 8)],
+    taskOpts,
+  );
+  const node = (
+    taskId: string,
+    ordinal: number,
+    lead?: { workspaceId: string; sessionId: string },
+  ) => ({
+    taskId,
+    title: taskId,
+    ordinal,
+    waitsOn: [],
+    status: lead ? ("running" as const) : ("waiting" as const),
+    ...(lead ? { lead } : {}),
+  });
+  const workflow: WorkflowView = {
+    id: "w",
+    workspaceId: "main",
+    sessionId: "F",
+    parentTask: "TASK-9",
+    parentTitle: "Epic",
+    concurrency: 3,
+    nodes: [
+      node("TASK-9.2", 2, { workspaceId: "wt2", sessionId: "S2" }),
+      node("TASK-9.1", 1, { workspaceId: "wt1", sessionId: "S1" }),
+      node("TASK-9.3", 3),
+      node("TASK-9.4", 4, { workspaceId: "wt1", sessionId: "S4" }),
+    ],
+  };
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [main, wt1, wt2],
+    workspaceOrder: ["main"],
+    worktreesByWorkspace: {
+      main: ["wt1", "wt2"].map((id): WorktreeRecord => ({
+        id: `${id}-record`,
+        rootWorkspaceId: "main",
+        linkedWorkspaceId: id,
+        name: id,
+        path: `/tmp/${id}`,
+        status: "ready",
+        branchName: id,
+        updatedAt: iso(0),
+      })),
+    },
+    childThreadLinks: [
+      link("c", ["main", "F"], ["main", "C"]),
+      link("i1", ["wt1", "S1"], ["wt1", "I1"], "implementer"),
+      link("d2", ["wt2", "S2"], ["wt2", "D2"], "designer"),
+    ],
+    workflows: [workflow],
+    sessionExtensionUiBySession: { "wt2:D2": dialogs(select("d2")) },
+  } as DesktopAppState;
+
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  const get = (id: string) => byId.get(id)!;
+  for (const id of ["wt1:S1", "wt2:S2"]) expect(get(id).workflow_thread, id).toBe("main:F");
+  for (const id of ["main:F", "main:C", "wt1:I1", "wt2:D2", "main:R"]) {
+    expect(get(id), id).not.toHaveProperty("workflow_thread");
+  }
+  const flow = get("main:F");
+  expect(flow.workflow_threads?.map((pill) => [pill.id, pill.label])).toEqual([
+    ["main:F", "Workflow"],
+    ["wt1:S1", "TASK-9.1"],
+    ["wt2:S2", "TASK-9.2"],
+  ]);
+  const pill = (id: string) => flow.workflow_threads?.find((entry) => entry.id === id)!;
+  expect(pill("wt1:S1")).toMatchObject({ status: "idle", rolled_up_running: true });
+  expect(pill("wt2:S2").needs_you).toBe(true);
+  expect(pill("main:F").rolled_up_running ?? false).toBe(false);
+  expect(pill("main:F").needs_you).toBe(false);
+  expect(get("wt1:S1").rolled_up_running).toBe(true);
+  for (const id of ["main:R", "wt1:I1", "wt2:S2", "wt2:D2", "main:C"]) {
+    expect(get(id).rolled_up_running ?? false, id).toBe(false);
+  }
+  expect(flow.needs_you).toBe(true);
+  expect(flow.rolled_up_running ?? false).toBe(false);
+  expect(get("wt1:S1").task_threads?.map((entry) => entry.id)).toContain("wt1:I1");
+  expect(get("wt1:I1").task_lead).toBe("wt1:S1");
+});

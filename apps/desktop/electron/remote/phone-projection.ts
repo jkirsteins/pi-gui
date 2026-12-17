@@ -13,8 +13,14 @@ import {
 import type { DesktopAppState, SessionRecord, SessionStatus } from "../../contracts/desktop-state";
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
 import { splitStageTitle } from "../../contracts/stage-title";
-import { buildThreadSidebarModel, threadIndicator } from "../../contracts/thread-groups";
+import {
+  buildThreadSidebarModel,
+  runningSource,
+  threadIndicator,
+  type ThreadListEntry,
+} from "../../contracts/thread-groups";
 import type { TimelineTranscriptItem, TranscriptMessage } from "../../contracts/timeline-types";
+import { compareWorkflowNodes } from "../../contracts/workflow-order";
 import { taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
 import { turnMarkerPositions } from "../../contracts/turn-markers";
 import { threadCards } from "../../contracts/workflow-cards";
@@ -81,6 +87,70 @@ export function trimEntryText(text: string): string {
   return bytes.subarray(0, end).toString("utf8") + TRIMMED_SUFFIX;
 }
 
+function ownPill(entry: ThreadListEntry | undefined, id: string, label: string): TaskThread {
+  return {
+    id,
+    label: cutTitle(label),
+    status: entry ? THREAD_STATUS[entry.session.status] : ThreadStatus.Idle,
+    needs_you: entry ? threadIndicator({ ...entry, children: undefined }) === "waiting" : false,
+  };
+}
+
+const keyOfEntry = (entry: ThreadListEntry) =>
+  sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.session.id });
+
+function workflowFields(
+  state: DesktopAppState,
+  entry: ThreadListEntry,
+  entryByKey: ReadonlyMap<string, ThreadListEntry>,
+): Pick<ThreadSummary, "workflow_thread" | "workflow_threads"> {
+  const key = keyOfEntry(entry);
+  const leadOf = (workflow: DesktopAppState["workflows"][number]) =>
+    new Map(
+      workflow.nodes.flatMap((node) =>
+        node.lead
+          ? [
+              [
+                sessionKey({ workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId }),
+                node,
+              ] as const,
+            ]
+          : [],
+      ),
+    );
+  const parent = entry.parentKey ? entryByKey.get(entry.parentKey) : undefined;
+  if (parent?.isWorkflow) {
+    const workflow = state.workflows.find(
+      (candidate) =>
+        sessionKey({ workspaceId: candidate.workspaceId, sessionId: candidate.sessionId }) ===
+        keyOfEntry(parent),
+    );
+    if (workflow && leadOf(workflow).has(key)) return { workflow_thread: keyOfEntry(parent) };
+  }
+  if (!entry.isWorkflow) return {};
+  const workflow = state.workflows.find(
+    (candidate) =>
+      sessionKey({ workspaceId: candidate.workspaceId, sessionId: candidate.sessionId }) === key,
+  );
+  if (!workflow) return {};
+  const nodes = leadOf(workflow);
+  const pills = (entry.children ?? [])
+    .flatMap((child) => {
+      const node = nodes.get(keyOfEntry(child));
+      return node ? [{ child, node }] : [];
+    })
+    .sort((a, b) => compareWorkflowNodes(a.node, b.node))
+    .map(({ child, node }): TaskThread => ({
+      id: keyOfEntry(child),
+      label: cutTitle(node.taskId),
+      status: THREAD_STATUS[child.session.status],
+      needs_you: threadIndicator(child) === "waiting",
+      ...(runningSource(child) === "rolled-up" ? { rolled_up_running: true } : {}),
+    }));
+  if (pills.length === 0) return {};
+  return { workflow_threads: [ownPill(entry, key, "Workflow"), ...pills] };
+}
+
 export function projectThreads(
   state: DesktopAppState,
 ): Pick<PhoneProjection, "projects" | "threads"> {
@@ -113,23 +183,17 @@ export function projectThreads(
         : {}),
       ...(config?.thinkingLevel ? { thinking_level: config.thinkingLevel } : {}),
       needs_you: threadIndicator(entry) === "waiting",
+      ...(runningSource(entry) === "rolled-up" ? { rolled_up_running: true } : {}),
       ...(lead && !isLead ? { task_lead: sessionKey(lead) } : {}),
       ...(pills && pills.length > 0
         ? {
-            task_threads: pills.map((pill): TaskThread => {
+            task_threads: pills.map((pill) => {
               const key = sessionKey(pill);
-              const pillEntry = entryByKey.get(key);
-              return {
-                id: key,
-                label: cutTitle(pill.label),
-                status: pillEntry ? THREAD_STATUS[pillEntry.session.status] : ThreadStatus.Idle,
-                needs_you: pillEntry
-                  ? threadIndicator({ ...pillEntry, children: undefined }) === "waiting"
-                  : false,
-              };
+              return ownPill(entryByKey.get(key), key, pill.label);
             }),
           }
         : {}),
+      ...workflowFields(state, entry, entryByKey),
     };
     const nextThreads = [...threads, summary];
     const used = new Set(nextThreads.map((thread) => thread.project_id));
