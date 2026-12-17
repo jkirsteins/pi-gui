@@ -80,6 +80,7 @@ function raceHost(status: "idle" | "running") {
     passTurnGate: () => Promise.resolve(),
     waitForStartingPrompt: () => Promise.resolve(),
     isThreadPaused: () => false,
+    hasRestoredCard: () => false,
     releaseTurn: () => undefined,
     consumeInterruptedRun: () => false,
     noteQueuedTurn: () => undefined,
