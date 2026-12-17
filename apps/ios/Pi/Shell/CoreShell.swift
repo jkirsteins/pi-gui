@@ -3,11 +3,19 @@ import PiRemoteCore
 import PiRemoteTypes
 import Security
 import SwiftUI
+import UIKit
 
 @MainActor
 final class CoreShell: ObservableObject {
     @Published private(set) var view: ViewModel
+    @Published private(set) var imageVersion = 0
     private let core = CoreFfi()
+    private let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 64 * 1024 * 1024
+        return cache
+    }()
+    private var broken: Set<String> = []
     private lazy var sockets = Sockets { [weak self] request, event in
         guard let bytes = try? event.bincodeSerialize() else { return }
         self?.resolve(request, bytes)
@@ -23,6 +31,14 @@ final class CoreShell: ObservableObject {
     func send(_ event: Event) {
         guard let bytes = try? event.bincodeSerialize() else { return }
         handle(core.update(data: Data(bytes)))
+    }
+
+    func image(_ key: String) -> UIImage? {
+        images.object(forKey: key as NSString)
+    }
+
+    func isBroken(_ key: String) -> Bool {
+        broken.contains(key)
     }
 
     private func resolve(_ id: UInt32, _ bytes: [UInt8]) {
@@ -48,24 +64,40 @@ final class CoreShell: ObservableObject {
                 resolve(id, [])
             }
         case .random(let operation):
-            var bytes = [UInt8](repeating: 0, count: Int(operation.len))
-            guard SecureRandom.fill(&bytes) == errSecSuccess else {
-                resolve(id, [UInt8](repeating: 0, count: 8))
-                return
-            }
-            var length = UInt64(bytes.count).littleEndian
-            let prefix = withUnsafeBytes(of: &length) { [UInt8]($0) }
-            resolve(id, prefix + bytes)
+            resolveRandom(operation, id: id)
         case .store(let operation):
             if let bytes = try? storeOutput(for: operation).bincodeSerialize() { resolve(id, bytes) }
         case .socket(let operation):
             sockets.perform(operation, request: id)
+        case .image(let operation):
+            store(operation)
         case .attest(let operation):
             Task {
                 let output = await AppAttest.perform(operation)
                 if let bytes = try? output.bincodeSerialize() { resolve(id, bytes) }
             }
         }
+    }
+
+    private func resolveRandom(_ operation: RandomOperation, id: UInt32) {
+        var bytes = [UInt8](repeating: 0, count: Int(operation.len))
+        guard SecureRandom.fill(&bytes) == errSecSuccess else {
+            resolve(id, [UInt8](repeating: 0, count: 8))
+            return
+        }
+        var length = UInt64(bytes.count).littleEndian
+        let prefix = withUnsafeBytes(of: &length) { [UInt8]($0) }
+        resolve(id, prefix + bytes)
+    }
+
+    private func store(_ operation: ImageOperation) {
+        if let image = UIImage(data: Data(operation.bytes)) {
+            images.setObject(image, forKey: operation.key as NSString, cost: operation.bytes.count)
+            broken.remove(operation.key)
+        } else {
+            broken.insert(operation.key)
+        }
+        imageVersion += 1
     }
 
     private func storeOutput(for operation: StoreOperation) -> StoreOutput {

@@ -40,25 +40,9 @@ struct CardBar: View {
                 .accessibilityIdentifier("card-close")
             }
             if open {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(Array(card.options.enumerated()), id: \.offset) { position, option in
-                            let ticked = card.ticked == UInt32(position)
-                            Button {
-                                core.send(.tickOption(index: UInt32(position)))
-                            } label: {
-                                HStack(spacing: 4) {
-                                    if ticked { Image(systemName: "checkmark").accessibilityHidden(true) }
-                                    Text(verbatim: option)
-                                }
-                                .minTouchTarget()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(ticked ? .accentColor : .gray)
-                            .accessibilityAddTraits(ticked ? .isSelected : [])
-                            .accessibilityIdentifier("card-option-\(position)")
-                        }
-                    }
+                ViewThatFits(in: .vertical) {
+                    options
+                    ScrollView { options }.frame(maxHeight: 240)
                 }
                 .accessibilityIdentifier("card-options")
             }
@@ -67,5 +51,47 @@ struct CardBar: View {
         .padding(Theme.Space.sm)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.lg).fill(Theme.Palette.surfaceMuted))
         .disabled(card.pending || stale)
+    }
+
+    private var options: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            ForEach(Array(card.options.enumerated()), id: \.offset) { position, option in
+                let ticked = card.ticked == UInt32(position)
+                Button {
+                    core.send(.tickOption(index: UInt32(position)))
+                } label: {
+                    HStack(spacing: 10) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .stroke(Theme.Palette.muted, lineWidth: 1.5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4).fill(ticked ? Theme.Palette.textStrong : Color.clear)
+                            )
+                            .overlay {
+                                if ticked {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(Color.white)
+                                }
+                            }
+                            .frame(width: 16, height: 16)
+                        Text(verbatim: option)
+                            .foregroundStyle(Theme.Palette.text)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(Theme.Space.sm)
+                    .overlay {
+                        if ticked {
+                            RoundedRectangle(cornerRadius: Theme.Radius.md).stroke(Theme.Palette.line, lineWidth: 1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: Theme.Touch.target, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(ticked ? "checked" : "unchecked")
+                .accessibilityAddTraits(ticked ? .isSelected : [])
+                .accessibilityIdentifier("card-option-\(position)")
+            }
+        }
     }
 }

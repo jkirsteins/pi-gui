@@ -79,6 +79,10 @@ final class LayoutTests: XCTestCase {
                 app.element("composer").descendants(matching: .button),
             ]
         }
+        return smallElements(queries)
+    }
+
+    private func smallElements(_ queries: [XCUIElementQuery]) -> [String] {
         var small: [String] = []
         for query in queries {
             for element in query.allElementsBoundByIndex where element.exists && element.isHittable {
@@ -89,5 +93,34 @@ final class LayoutTests: XCTestCase {
             }
         }
         return small
+    }
+
+    func testTranscriptControlsAreBigEnoughToTap() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["Try demo"].tap()
+        waitForLabel(app.staticTexts["banner-title"], equals: "Demo", timeout: 20)
+        for id in ["demo-2", "demo-3", "demo-4"] {
+            let row = app.element("thread-\(id)-title")
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "\(id) is listed")
+            row.tap()
+            XCTAssertTrue(app.element("composer-field").waitForExistence(timeout: 10))
+            let transcript = app.element("transcript")
+            XCTAssertTrue(transcript.waitForExistence(timeout: 10))
+            for _ in 0..<8 { transcript.swipeDown() }
+            var last = ""
+            var unchanged = 0
+            for step in 0..<16 where unchanged < 2 {
+                let small = smallElements([transcript.descendants(matching: .button)])
+                XCTAssertTrue(
+                    small.isEmpty, "\(id) step \(step): buttons under 44 x 44 points: \(small.joined(separator: "; "))")
+                transcript.swipeUp()
+                let seen = transcript.descendants(matching: .staticText).allElementsBoundByIndex
+                    .filter { $0.exists }.map(\.label).joined(separator: "|")
+                unchanged = seen == last ? unchanged + 1 : 0
+                last = seen
+            }
+            app.tapBack()
+        }
     }
 }
