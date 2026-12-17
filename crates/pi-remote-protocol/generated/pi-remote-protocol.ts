@@ -67,6 +67,8 @@ export interface ImagePage {
 	total: number;
 	/** The bytes of this page, as standard base64 with padding. */
 	data: string;
+	/** The attempt of the request; the answer echoes it. */
+	attempt: number;
 }
 
 /** A project that groups threads. */
@@ -305,6 +307,8 @@ export type Message =
 	image: ImageSource;
 	/** The byte offset to start at. */
 	offset: number;
+	/** The attempt of the request; the answer echoes it. */
+	attempt: number;
 }}
 	/** A page of an image. */
 	| { type: "image_page", content: ImagePage }
@@ -316,6 +320,8 @@ export type Message =
 	image: ImageSource;
 	/** The offset of the request this answers. */
 	offset: number;
+	/** The attempt of the request; the answer echoes it. */
+	attempt: number;
 }};
 
 /** What the phone asks a thread to do. */

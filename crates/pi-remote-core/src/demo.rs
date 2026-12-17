@@ -62,7 +62,7 @@ pub(crate) struct DemoHost {
     threads: Vec<DemoThread>,
     open: Option<String>,
     card_open: bool,
-    slow_ticks: Option<u32>,
+    slow: Option<(u32, u32)>,
 }
 
 fn summary(
@@ -277,7 +277,7 @@ impl DemoHost {
             ],
             open: None,
             card_open: true,
-            slow_ticks: None,
+            slow: None,
         }
     }
 
@@ -317,12 +317,19 @@ impl DemoHost {
                 thread,
                 image,
                 offset,
-            } => self.image(&thread, image, offset),
+                attempt,
+            } => self.image(&thread, image, offset, attempt),
             _ => Vec::new(),
         }
     }
 
-    fn image(&mut self, thread: &str, image: ImageSource, offset: u32) -> Vec<Message> {
+    fn image(
+        &mut self,
+        thread: &str,
+        image: ImageSource,
+        offset: u32,
+        attempt: u32,
+    ) -> Vec<Message> {
         let known = match (thread, &image) {
             (IMAGE_THREAD, ImageSource::Attachment { entry: 0, index: 0 }) => true,
             (IMAGE_THREAD, ImageSource::File { path }) => path == "/demo/install-log.png",
@@ -334,16 +341,17 @@ impl DemoHost {
                 thread: thread.into(),
                 image,
                 offset,
+                attempt,
             }];
         }
         if thread == SLOW_THREAD && offset == 0 {
-            self.slow_ticks = Some(SLOW_TICKS);
+            self.slow = Some((SLOW_TICKS, attempt));
             return Vec::new();
         }
-        Self::image_page(thread, image, offset)
+        Self::image_page(thread, image, offset, attempt)
     }
 
-    fn image_page(thread: &str, image: ImageSource, offset: u32) -> Vec<Message> {
+    fn image_page(thread: &str, image: ImageSource, offset: u32, attempt: u32) -> Vec<Message> {
         let png = pie_png();
         let start = offset as usize;
         if start >= png.len() {
@@ -351,6 +359,7 @@ impl DemoHost {
                 thread: thread.into(),
                 image,
                 offset,
+                attempt,
             }];
         }
         let end = (start + IMAGE_PAGE).min(png.len());
@@ -362,6 +371,7 @@ impl DemoHost {
             offset,
             total,
             data: data_encoding::BASE64.encode(&png[start..end]),
+            attempt,
         })]
     }
 
@@ -372,21 +382,21 @@ impl DemoHost {
     }
 
     fn slow_image_tick(&mut self) -> Vec<Message> {
-        let Some(ticks) = self.slow_ticks else {
+        let Some((ticks, attempt)) = self.slow else {
             return Vec::new();
         };
         if ticks > 1 {
-            self.slow_ticks = Some(ticks - 1);
+            self.slow = Some((ticks - 1, attempt));
             return Vec::new();
         }
-        self.slow_ticks = None;
+        self.slow = None;
         if self.open.as_deref() != Some(SLOW_THREAD) {
             return Vec::new();
         }
         let image = ImageSource::File {
             path: SLOW_IMAGE.into(),
         };
-        Self::image_page(SLOW_THREAD, image, 0)
+        Self::image_page(SLOW_THREAD, image, 0, attempt)
     }
 
     fn stream_tick(&mut self) -> Vec<Message> {

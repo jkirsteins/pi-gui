@@ -244,6 +244,8 @@ pub struct ImagePage {
     pub total: u32,
     /// The bytes of this page, as standard base64 with padding.
     pub data: String,
+    /// The attempt of the request; the answer echoes it.
+    pub attempt: u32,
 }
 
 /// A run of transcript entries; `entries[i].index == start + i`.
@@ -418,6 +420,8 @@ pub enum Message {
         image: ImageSource,
         /// The byte offset to start at.
         offset: u32,
+        /// The attempt of the request; the answer echoes it.
+        attempt: u32,
     },
     /// A page of an image.
     ImagePage(ImagePage),
@@ -429,5 +433,7 @@ pub enum Message {
         image: ImageSource,
         /// The offset of the request this answers.
         offset: u32,
+        /// The attempt of the request; the answer echoes it.
+        attempt: u32,
     },
 }

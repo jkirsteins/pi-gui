@@ -47,15 +47,15 @@ Non-goals: the composer and the card row frame (TASK-360.32); attachments from t
    #[serde(tag = "type", content = "content", rename_all = "snake_case")]
    pub enum ImageSource { Attachment { entry: u32, index: u32 }, File { path: String } }
 
-   pub struct ImagePage { pub thread: String, pub image: ImageSource, pub offset: u32, pub total: u32, pub data: String }
+   pub struct ImagePage { pub thread: String, pub image: ImageSource, pub offset: u32, pub total: u32, pub data: String, pub attempt: u32 }
 
    // Message gains, at the end:
-   ImageRequest { thread: String, image: ImageSource, offset: u32 },
+   ImageRequest { thread: String, image: ImageSource, offset: u32, attempt: u32 },
    ImagePage(ImagePage),
-   ImageMissing { thread: String, image: ImageSource, offset: u32 },   // the offset of the request it answers
+   ImageMissing { thread: String, image: ImageSource, offset: u32, attempt: u32 },   // the offset and attempt of the request it answers
    ```
 
-   `data` is standard base64 with padding. `index` of an attachment counts only image attachments. The exact JSON the generated-types test writes:
+   `data` is standard base64 with padding. `attempt` is set by the phone for each transfer attempt and echoed by the desktop in every answer (review fix R2.1); the JSON below is as of review fix round 1, and tasks.md R2.1 gives the final strings with `attempt`. `index` of an attachment counts only image attachments. The exact JSON the generated-types test writes:
 
    - entry: `{"index":4,"kind":"user","text":"look","streaming":false,"images":["a.png"],"tool":{"name":"bash","failed":true},"worked_ms":125000}`
    - `{"type":"image_request","content":{"thread":"t","image":{"type":"attachment","content":{"entry":0,"index":0}},"offset":0}}`
@@ -75,7 +75,7 @@ Non-goals: the composer and the card row frame (TASK-360.32); attachments from t
 
 4. **Image answers** (new `apps/desktop/electron/remote/phone-images.ts`).
    - `export async function imageMessage(projection: PhoneProjection | undefined, thread: string, image: ImageSource, offset: number): Promise<Message | undefined>`. `phone-view.ts` handles `case "image_request"` like `command`: it calls `imageMessage(this.lastProjection, ...)` and sends the result when there is one and the view is not disposed; a rejection is logged as `[phone] image failed`.
-   - Undefined (no answer) when there is no transcript or `transcript.thread !== thread`. Every other failure is `{ type: "image_missing", content: { thread, image, offset } }`, echoing the request's offset.
+   - Undefined (no answer) when there is no transcript or `transcript.thread !== thread`. Every other failure is `{ type: "image_missing", content: { thread, image, offset } }`, echoing the request's offset and attempt; every `image_page` echoes the attempt too (review fix R2.1).
    - `offset` must be an integer `>= 0`. Attachment: `entry` and `index` integers, `data = transcript.attachments.get(entry)?.[index]`, `bytes = Buffer.from(data, "base64")`. File: `path` a string; `localImagePath(path)` not null; extension in `IMAGE_EXTENSIONS`; referenced, that is `path` occurs as a substring of the text of a projected entry of kind user or assistant (never a tool label or a question heading), or of any section `markdown` in `transcript.questions`; then one `FileHandle` opened with `O_RDONLY | O_NONBLOCK`, `stat().isFile()`, `size <= MAX_IMAGE_BYTES`, and the page read by `readImagePage` (review fix R1.2): at offset 0 the page is read once and its own first 12 bytes are sniffed, so page 0 is always the bytes that were checked; at a later offset the 12-byte head is sniffed and then the page is read; the handle is closed in `finally`.
    - Both kinds: size `<= MAX_IMAGE_BYTES` (4194304, a constant in this file), `sniffImageType(first 12 bytes)` not null, `offset < size`.
    - Page size: `overhead = messageBytes(page with data "")`, `room = Math.floor((MAX_PLAINTEXT_BYTES - overhead) / 4) * 3`; missing when `room <= 0`; `end = Math.min(size, offset + room)`; `data = bytes.subarray(offset, end).toString("base64")`, `total = size`.
@@ -119,6 +119,7 @@ Non-goals: the composer and the card row frame (TASK-360.32); attachments from t
    - `LoadImage` for an attachment or file: Ready becomes Loading and is queued; Loading and Failed do nothing; unknown becomes Loading and is queued. When the session version (`self.session.as_ref().map(Session::version)`; the demo counts as version 2) is below `IMAGES_SINCE_VERSION`, the image is `Failed(String::new())` at once and nothing is queued.
    - `fn pump(&mut self) -> Cmd`: when there is no `current`, the queue is not empty and the core is not stale, pop the next key, set `current` and send `image_request` at offset 0. Called after `LoadImage`, after a transfer ends, and after a snapshot.
    - `ImagePage`: ignored unless the thread is open, `image == current.source` and `offset == current.bytes.len()`. Fails the image when `total > MAX_IMAGE_BYTES`, `total` differs from the first page's, `data` is not base64 (`data_encoding::BASE64`), `bytes + new > total`, or the decoded page is empty while `bytes < total`. When `bytes == total`: Ready, `notify_shell(ImageOperation { key, bytes })` with the bytes moved out, `current = None`, `pump()`. Else send the next request at `bytes.len()`.
+   - Every transfer start and every restart takes a new attempt number from a counter that forgetting images keeps; each request carries it, and a page or `image_missing` whose attempt is not the current one is ignored (review fix R2.1).
    - `ImageMissing` for `current` whose `offset` equals the bytes held: Failed with an empty message, `pump()`. A late answer to a request a restart abandoned has another offset and is ignored.
    - When the session's version is below 2, `pump()` and the snapshot restart send nothing: they fail `current` and every queued image (review fix R1.3).
    - A snapshot that applies: when `current` is set, clear its bytes and total and send its request at offset 0; else `pump()`.
@@ -164,7 +165,7 @@ Non-goals: the composer and the card row frame (TASK-360.32); attachments from t
 
     `DemoHost::handle` answers `ImageRequest` for `demo-4`: attachment 0 of entry 0 and the file `/demo/install-log.png` get the bytes of `diagram::render_png("pie title Packages\n  \"Updated\" : 12\n  \"Blocked\" : 2", false)`, built once, in pages of 4096 bytes; everything else gets `ImageMissing`. The demo stays at version 2 (decision 9).
 
-    A slow image, so the UI test can see the placeholder: in `demo-3` ("Fix the contact form") entry 1's text becomes `The form posts to an old endpoint, so the server answers 404.\n\n![Requests per day](/demo/slow-chart.png)`. It is the only image in that thread, so it blocks no other image. `DemoHost` gets `slow_ticks: Option<u32>`: an `ImageRequest` for `/demo/slow-chart.png` in `demo-3` at offset 0 sets `slow_ticks` to 20 (8 seconds at 400 ms) instead of being answered. `tick()` counts it down and at 0 answers the offset-0 page, from the same pie PNG, only while `demo-3` is still open (else it drops it). Requests at later offsets are answered at once. A new request at offset 0 sets the count to 20 again.
+    A slow image, so the UI test can see the placeholder: in `demo-3` ("Fix the contact form") entry 1's text becomes `The form posts to an old endpoint, so the server answers 404.\n\n![Requests per day](/demo/slow-chart.png)`. It is the only image in that thread, so it blocks no other image. `DemoHost` gets `slow_ticks: Option<u32>`: an `ImageRequest` for `/demo/slow-chart.png` in `demo-3` at offset 0 sets `slow_ticks` to 20 (8 seconds at 400 ms) instead of being answered. `tick()` counts it down and at 0 answers the offset-0 page, from the same pie PNG, only while `demo-3` is still open (else it drops it). Requests at later offsets are answered at once. A new request at offset 0 sets the count to 20 again and keeps that request's attempt, which the held page echoes; every demo answer echoes its request's attempt (review fix R2.1).
 
 12. **iOS shell.** `CoreShell` gets `@Published private(set) var imageVersion = 0`, a private `NSCache<NSString, UIImage>` with `totalCostLimit` 64 MB (cost: byte count), and a private `broken: Set<String>`. `case .image(let operation)`: `UIImage(data:)` succeeds -> cache it, remove the key from `broken`; fails -> insert into `broken`; then `imageVersion += 1`. `func image(_ key: String) -> UIImage?` and `func isBroken(_ key: String) -> Bool` read them. `RootView` adds `.environmentObject(core)` to `content`, reads `@Environment(\.colorScheme)`, and sends `.appearance(dark: scheme == .dark)` in `.onAppear` and `.onChange(of: colorScheme)`.
 

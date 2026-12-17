@@ -146,8 +146,9 @@ impl Model {
                 thread,
                 image,
                 offset,
+                attempt,
             } => {
-                return self.on_image_missing(&thread, &image, offset);
+                return self.on_image_missing(&thread, &image, offset, attempt);
             }
             Message::CommandResult { id, ok, error } => {
                 let Some(at) = self.commands.iter().position(|c| c.id == id) else {

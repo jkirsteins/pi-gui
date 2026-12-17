@@ -162,8 +162,8 @@ export class PhoneView {
         return;
       }
       case "image_request": {
-        const { thread, image, offset } = message.content;
-        imageMessage(this.lastProjection, thread, image, offset)
+        const { thread, image, offset, attempt } = message.content;
+        imageMessage(this.lastProjection, thread, image, offset, attempt)
           .then((answer) => {
             if (answer && !this.disposed) this.host.send(answer);
           })

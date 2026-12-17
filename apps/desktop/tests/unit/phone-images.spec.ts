@@ -85,9 +85,16 @@ test("image requests get pages of the open thread's images and image_missing for
     const view = new PhoneView(fake.host, time.clock);
     view.receive({ type: "subscribe", content: { thread: "ws:t" } });
     await flush();
+    let attempts = 0;
+    let lastAttempt = 0;
     const ask = async (image: ImageSource, offset: number, thread = "ws:t") => {
       const before = fake.sent.length;
-      view.receive({ type: "image_request", content: { thread, image, offset } });
+      attempts += 1;
+      lastAttempt = attempts;
+      view.receive({
+        type: "image_request",
+        content: { thread, image, offset, attempt: attempts },
+      });
       for (let wait = 0; wait < 200 && fake.sent.length === before; wait += 1) {
         await new Promise((resolve) => setTimeout(resolve, thread === "ws:t" ? 10 : 1));
       }
@@ -104,6 +111,7 @@ test("image requests get pages of the open thread's images and image_missing for
         expect(Buffer.byteLength(JSON.stringify(page), "utf8")).toBeLessThanOrEqual(LIMIT);
         expect(page.content.total).toBe(expected.length);
         expect(page.content.offset).toBe(offset);
+        expect(page.content.attempt).toBe(lastAttempt);
         const bytes = Buffer.from(page.content.data, "base64");
         expect(bytes.length).toBeGreaterThan(0);
         parts.push(bytes);
@@ -128,12 +136,18 @@ test("image requests get pages of the open thread's images and image_missing for
     ];
     for (const image of missing) {
       expect(await ask(image, 0)).toEqual([
-        { type: "image_missing", content: { thread: "ws:t", image, offset: 0 } },
+        {
+          type: "image_missing",
+          content: { thread: "ws:t", image, offset: 0, attempt: lastAttempt },
+        },
       ]);
     }
     const shotImage: ImageSource = { type: "file", content: { path: file("shot.png") } };
     expect(await ask(shotImage, 100_000)).toEqual([
-      { type: "image_missing", content: { thread: "ws:t", image: shotImage, offset: 100_000 } },
+      {
+        type: "image_missing",
+        content: { thread: "ws:t", image: shotImage, offset: 100_000, attempt: lastAttempt },
+      },
     ]);
     expect(await ask(shotImage, 0, "ws:other")).toEqual([]);
     view.dispose();

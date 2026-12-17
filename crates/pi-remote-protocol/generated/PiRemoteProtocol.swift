@@ -145,13 +145,16 @@ public struct ImagePage: Codable {
 	public let total: UInt32
 	/// The bytes of this page, as standard base64 with padding.
 	public let data: String
+	/// The attempt of the request; the answer echoes it.
+	public let attempt: UInt32
 
-	public init(thread: String, image: ImageSource, offset: UInt32, total: UInt32, data: String) {
+	public init(thread: String, image: ImageSource, offset: UInt32, total: UInt32, data: String, attempt: UInt32) {
 		self.thread = thread
 		self.image = image
 		self.offset = offset
 		self.total = total
 		self.data = data
+		self.attempt = attempt
 	}
 }
 
@@ -560,11 +563,14 @@ public struct MessageImageRequestInner: Codable {
 	public let image: ImageSource
 	/// The byte offset to start at.
 	public let offset: UInt32
+	/// The attempt of the request; the answer echoes it.
+	public let attempt: UInt32
 
-	public init(thread: String, image: ImageSource, offset: UInt32) {
+	public init(thread: String, image: ImageSource, offset: UInt32, attempt: UInt32) {
 		self.thread = thread
 		self.image = image
 		self.offset = offset
+		self.attempt = attempt
 	}
 }
 
@@ -576,11 +582,14 @@ public struct MessageImageMissingInner: Codable {
 	public let image: ImageSource
 	/// The offset of the request this answers.
 	public let offset: UInt32
+	/// The attempt of the request; the answer echoes it.
+	public let attempt: UInt32
 
-	public init(thread: String, image: ImageSource, offset: UInt32) {
+	public init(thread: String, image: ImageSource, offset: UInt32, attempt: UInt32) {
 		self.thread = thread
 		self.image = image
 		self.offset = offset
+		self.attempt = attempt
 	}
 }
 /// A message sent through an open session.

@@ -19,6 +19,7 @@ pub(crate) enum ImageState {
 pub(crate) struct Transfer {
     key: String,
     source: ImageSource,
+    attempt: u32,
     total: Option<u32>,
     bytes: Vec<u8>,
 }
@@ -28,6 +29,7 @@ pub(crate) struct Images {
     states: BTreeMap<String, ImageState>,
     queue: VecDeque<String>,
     current: Option<Transfer>,
+    attempts: u32,
 }
 
 impl Images {
@@ -72,6 +74,11 @@ impl Model {
         let thread = parts.next()?;
         (self.mirror.open.as_deref() == Some(thread))
             .then_some(ImageSource::Attachment { entry, index })
+    }
+
+    fn next_attempt(&mut self) -> u32 {
+        self.images.attempts = self.images.attempts.wrapping_add(1);
+        self.images.attempts
     }
 
     fn images_unsupported(&self) -> bool {
@@ -137,9 +144,11 @@ impl Model {
                     .insert(key, ImageState::Failed(String::new()));
                 continue;
             };
+            let attempt = self.next_attempt();
             self.images.current = Some(Transfer {
                 key,
                 source,
+                attempt,
                 total: None,
                 bytes: Vec::new(),
             });
@@ -155,10 +164,12 @@ impl Model {
             return Command::done();
         };
         let image = current.source.clone();
+        let attempt = current.attempt;
         self.transmit(Message::ImageRequest {
             thread,
             image,
             offset,
+            attempt,
         })
         .unwrap_or_else(|_| Command::done())
     }
@@ -187,7 +198,10 @@ impl Model {
         let Some(current) = self.images.current.as_mut() else {
             return Command::done();
         };
-        if current.source != page.image || page.offset as usize != current.bytes.len() {
+        if current.source != page.image
+            || page.attempt != current.attempt
+            || page.offset as usize != current.bytes.len()
+        {
             return Command::done();
         }
         let data = data_encoding::BASE64.decode(page.data.as_bytes());
@@ -224,10 +238,13 @@ impl Model {
         thread: &str,
         image: &ImageSource,
         offset: u32,
+        attempt: u32,
     ) -> Cmd {
         let is_current = self.mirror.open.as_deref() == Some(thread)
             && self.images.current.as_ref().is_some_and(|current| {
-                current.source == *image && offset as usize == current.bytes.len()
+                current.source == *image
+                    && attempt == current.attempt
+                    && offset as usize == current.bytes.len()
             });
         if !is_current {
             return Command::done();
@@ -242,9 +259,13 @@ impl Model {
             return Command::done();
         }
         match self.images.current.as_mut() {
-            Some(current) => {
-                current.total = None;
-                current.bytes.clear();
+            Some(_) => {
+                let attempt = self.next_attempt();
+                if let Some(current) = self.images.current.as_mut() {
+                    current.total = None;
+                    current.bytes.clear();
+                    current.attempt = attempt;
+                }
                 self.request_image(0)
             }
             None => self.pump_images(),
@@ -252,7 +273,10 @@ impl Model {
     }
 
     pub(crate) fn forget_images(&mut self) {
-        self.images = Images::default();
+        self.images = Images {
+            attempts: self.images.attempts,
+            ..Images::default()
+        };
     }
 
     fn diagram_source(&self, key: &str) -> Option<String> {

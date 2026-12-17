@@ -62,3 +62,43 @@ Notes, not changed:
 
 - The protocol check-coverage note: it meets no blocking rule (no failing check named for a failure inside the review bar), and R1.4 adds the `image_missing` JSON with its offset to the existing generated-types test.
 - Symlinks and dot segments in a named path: decision 4 copies the window's own `localImagePath` rule, which also follows them on POSIX on purpose (`local-images.ts`: folding `..` before the file system could pick another file). The path must still be named in the transcript and pass every file check. No blocking rule applies.
+
+## Review fix round 2
+
+Findings from the second review pass at `0dc9e427`. One BLOCKING finding stays open, plus a NOTE about a spec edit. I accepted both. No scenario text changes, and no `Verified by` command changes. Design decisions 2, 4, 9 and 11 get the changes below. Write each test step first and see it fail before the fix.
+
+- [x] R2.1 (finding 4 again, rule 2: an answer to an abandoned request can still fail the restarted transfer when both requests have the same offset) R1.4's offset guard tells offsets apart, not attempts. Example: an old read at offset 0 of an invalid file answers `image_missing` after a snapshot restarted the transfer at offset 0 and the file became valid. The core then fails the new transfer and drops its good page. The same happens at a later offset once the restarted transfer reaches it. Fix: every request carries an attempt number, and the desktop echoes it.
+  - Protocol (`envelope.rs`): `Message::ImageRequest`, `ImagePage` and `Message::ImageMissing` each gain a last field, `attempt: u32` ("the attempt of the request; the answer echoes it"). It is required, which is safe because version 2 has no released peer. Regenerate the TypeScript and Swift. In `generated_types_match_the_rust_envelope`, the four image JSON strings become:
+    - `{"type":"image_request","content":{"thread":"t","image":{"type":"attachment","content":{"entry":0,"index":0}},"offset":0,"attempt":1}}`
+    - `{"type":"image_request","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}},"offset":48000,"attempt":2}}`
+    - `{"type":"image_page","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}},"offset":0,"total":3,"data":"AAEC","attempt":1}}`
+    - `{"type":"image_missing","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}},"offset":0,"attempt":1}}`
+  - README `### Projection`: one sentence. A request carries an attempt number. Every `image_page` and `image_missing` echoes it. The phone ignores an answer whose attempt is not its current one.
+  - Core (`src/images.rs`):
+    - `Images` gains `attempts: u32`, and `Transfer` gains `attempt: u32`.
+    - A new `fn next_attempt(&mut self) -> u32` returns `self.images.attempts` after `wrapping_add(1)`.
+    - `pump_images` sets `attempt: self.next_attempt()` when it starts a transfer. `restart_image` sets `current.attempt = self.next_attempt()` before it requests offset 0.
+    - `request_image` sends `attempt: current.attempt`.
+    - `on_image_page` ignores a page unless `page.attempt == current.attempt`, on top of the checks it has.
+    - `on_image_missing(thread, image, offset, attempt)` fails the transfer only when `attempt == current.attempt`, on top of the thread, source and offset match.
+    - `forget_images` keeps the counter, `self.images = Images { attempts: self.images.attempts, ..Images::default() }`, so a reopened thread never reuses an attempt number of an answer still on its way.
+  - Desktop:
+    - `imageMessage(projection, thread, image, offset, attempt)` puts `attempt` into every `image_page` and `image_missing`, and into the message it measures for the page room.
+    - `missing(thread, image, offset, attempt)` likewise.
+    - `phone-view.ts` passes `attempt` from the request.
+  - Demo (`demo.rs`):
+    - Every `ImagePage` and `ImageMissing` echoes the request's `attempt`.
+    - `slow_ticks` becomes `slow: Option<(u32, u32)>`, holding the ticks left and the attempt. A new offset-0 request for the slow image stores its own attempt. The held page answers with the stored attempt.
+  - Tests:
+    - `tests/images.rs`: `requests()` returns `(ImageSource, u32 offset, u32 attempt)`, and `page_of` and the `ImageMissing` literals take an attempt. Update every assertion.
+    - New steps in `images_load_in_order_page_by_page_and_fail_cleanly`, right after "a new snapshot arrives" and its request at offset 0 (attempt 2 of the attachment, after attempt 1):
+      1. Deliver `ImageMissing` for the attachment with offset 0 and attempt 1. Expect the image still loading and no new request.
+      2. Deliver a page for attempt 1 at offset 0. Expect no new request.
+      3. Then the attempt-2 pages from offsets 0 and 48000 finish the image as today.
+         Before the fix, step 1 fails the transfer.
+    - The R1.4 step with offset 48000 stays, with attempt 1.
+    - `phone-images.spec.ts`: send each request with its own attempt number (1, 2, 3, ...) and expect every `image_page` and `image_missing` to carry the attempt of its request.
+
+- [x] R2.2 (NOTE, the accidental spec edit) The round 1 commit changed the inline-styles scenario in `specs/remote-client-core/spec.md`: the span `` ` and ` `` lost its spaces. I restored the approved text, and `git diff 55564545 -- openspec/changes/ios-transcript-cards-like-desktop/specs` is empty again. Commit that restore with R2.1, and change nothing else under `specs/`. The behaviour and `markdown_inline_styles` stay as they are.
+
+- [x] R2.3 Commit the `openspec/` edits of this round (tasks.md, design.md and the restored spec line) with the fixes, and push. Local scenario checks stay waived; CI runs them.

@@ -154,8 +154,9 @@ fn image_messages_and_entry_fields_have_the_documented_json() {
         thread: "t".into(),
         image: attachment,
         offset: 0,
+        attempt: 1,
     };
-    let json = r#"{"type":"image_request","content":{"thread":"t","image":{"type":"attachment","content":{"entry":0,"index":0}},"offset":0}}"#;
+    let json = r#"{"type":"image_request","content":{"thread":"t","image":{"type":"attachment","content":{"entry":0,"index":0}},"offset":0,"attempt":1}}"#;
     assert_eq!(serde_json::to_string(&request).unwrap(), json);
     round_trip::<Message>(json);
 
@@ -163,8 +164,9 @@ fn image_messages_and_entry_fields_have_the_documented_json() {
         thread: "t".into(),
         image: file(),
         offset: 48_000,
+        attempt: 2,
     };
-    let json = r#"{"type":"image_request","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}},"offset":48000}}"#;
+    let json = r#"{"type":"image_request","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}},"offset":48000,"attempt":2}}"#;
     assert_eq!(serde_json::to_string(&request).unwrap(), json);
     round_trip::<Message>(json);
 
@@ -174,8 +176,9 @@ fn image_messages_and_entry_fields_have_the_documented_json() {
         offset: 0,
         total: 3,
         data: "AAEC".into(),
+        attempt: 1,
     });
-    let json = r#"{"type":"image_page","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}},"offset":0,"total":3,"data":"AAEC"}}"#;
+    let json = r#"{"type":"image_page","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}},"offset":0,"total":3,"data":"AAEC","attempt":1}}"#;
     assert_eq!(serde_json::to_string(&page).unwrap(), json);
     round_trip::<Message>(json);
 
@@ -183,8 +186,9 @@ fn image_messages_and_entry_fields_have_the_documented_json() {
         thread: "t".into(),
         image: file(),
         offset: 0,
+        attempt: 1,
     };
-    let json = r#"{"type":"image_missing","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}},"offset":0}}"#;
+    let json = r#"{"type":"image_missing","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}},"offset":0,"attempt":1}}"#;
     assert_eq!(serde_json::to_string(&missing).unwrap(), json);
     round_trip::<Message>(json);
 }

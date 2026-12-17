@@ -16,9 +16,9 @@ import {
 
 export const MAX_IMAGE_BYTES = 4_194_304;
 
-const missing = (thread: string, image: ImageSource, offset: number): Message => ({
+const missing = (thread: string, image: ImageSource, offset: number, attempt: number): Message => ({
   type: "image_missing",
-  content: { thread, image, offset },
+  content: { thread, image, offset, attempt },
 });
 
 function isReferenced(transcript: PhoneTranscript, filePath: string): boolean {
@@ -67,44 +67,45 @@ export async function imageMessage(
   thread: string,
   image: ImageSource,
   offset: number,
+  attempt: number,
 ): Promise<Message | undefined> {
   const transcript = projection?.transcript;
   if (!transcript || transcript.thread !== thread) return undefined;
-  if (!Number.isInteger(offset) || offset < 0) return missing(thread, image, 0);
+  if (!Number.isInteger(offset) || offset < 0) return missing(thread, image, 0, attempt);
   const overhead = messageBytes({
     type: "image_page",
-    content: { thread, image, offset, total: MAX_IMAGE_BYTES, data: "" },
+    content: { thread, image, offset, total: MAX_IMAGE_BYTES, data: "", attempt },
   });
   const room = Math.floor((MAX_PLAINTEXT_BYTES - overhead) / 4) * 3;
-  if (room <= 0) return missing(thread, image, offset);
+  if (room <= 0) return missing(thread, image, offset, attempt);
 
   let found: { total: number; bytes: Buffer } | undefined;
   try {
     if (image.type === "attachment") {
       const { entry, index } = image.content;
       if (!Number.isInteger(entry) || !Number.isInteger(index))
-        return missing(thread, image, offset);
+        return missing(thread, image, offset, attempt);
       const data = transcript.attachments.get(entry)?.[index];
-      if (data === undefined) return missing(thread, image, offset);
+      if (data === undefined) return missing(thread, image, offset, attempt);
       const bytes = Buffer.from(data, "base64");
       if (
         bytes.length > MAX_IMAGE_BYTES ||
         !sniffImageType(bytes.subarray(0, 12)) ||
         offset >= bytes.length
       ) {
-        return missing(thread, image, offset);
+        return missing(thread, image, offset, attempt);
       }
       found = { total: bytes.length, bytes: bytes.subarray(offset, offset + room) };
     } else {
       const requested = image.content.path;
-      if (typeof requested !== "string") return missing(thread, image, offset);
+      if (typeof requested !== "string") return missing(thread, image, offset, attempt);
       const filePath = localImagePath(requested);
       if (
         !filePath ||
         !IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase()) ||
         !isReferenced(transcript, requested)
       ) {
-        return missing(thread, image, offset);
+        return missing(thread, image, offset, attempt);
       }
       const handle = await fs.open(filePath, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
       try {
@@ -114,11 +115,18 @@ export async function imageMessage(
       }
     }
   } catch {
-    return missing(thread, image, offset);
+    return missing(thread, image, offset, attempt);
   }
-  if (!found) return missing(thread, image, offset);
+  if (!found) return missing(thread, image, offset, attempt);
   return {
     type: "image_page",
-    content: { thread, image, offset, total: found.total, data: found.bytes.toString("base64") },
+    content: {
+      thread,
+      image,
+      offset,
+      total: found.total,
+      data: found.bytes.toString("base64"),
+      attempt,
+    },
   };
 }

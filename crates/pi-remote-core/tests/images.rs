@@ -15,7 +15,7 @@ fn file(path: &str) -> ImageSource {
     ImageSource::File { path: path.into() }
 }
 
-fn requests(desktop: &mut FakeDesktop, shell: &Shell) -> Vec<(ImageSource, u32)> {
+fn requests(desktop: &mut FakeDesktop, shell: &Shell) -> Vec<(ImageSource, u32, u32)> {
     desktop
         .read(shell)
         .into_iter()
@@ -24,9 +24,10 @@ fn requests(desktop: &mut FakeDesktop, shell: &Shell) -> Vec<(ImageSource, u32)>
                 thread,
                 image,
                 offset,
+                attempt,
             } => {
                 assert_eq!(thread, "T");
-                Some((image, offset))
+                Some((image, offset, attempt))
             }
             _ => None,
         })
@@ -62,13 +63,14 @@ fn open(desktop: &mut FakeDesktop, shell: &mut Shell, seq: u32) {
     );
 }
 
-fn page_of(image: ImageSource, offset: u32, total: u32, bytes: &[u8]) -> Message {
+fn page_of(image: ImageSource, offset: u32, total: u32, bytes: &[u8], attempt: u32) -> Message {
     Message::ImagePage(ImagePage {
         thread: "T".into(),
         image,
         offset,
         total,
         data: data_encoding::BASE64.encode(bytes),
+        attempt,
     })
 }
 
@@ -92,7 +94,7 @@ fn images_load_in_order_page_by_page_and_fail_cleanly() {
     ] {
         shell.send(Event::LoadImage { key: key.into() });
     }
-    assert_eq!(requests(&mut desktop, &shell), vec![(attachment(), 0)]);
+    assert_eq!(requests(&mut desktop, &shell), vec![(attachment(), 0, 1)]);
     for key in ["att:T:0:0", "file:/tmp/s.png", "file:/tmp/m.png"] {
         assert_eq!(state(&shell, key), Some(ImageStateView::Loading), "{key}");
     }
@@ -100,12 +102,15 @@ fn images_load_in_order_page_by_page_and_fail_cleanly() {
     let bytes: Vec<u8> = (0..70_000u32).map(|i| (i % 251) as u8).collect();
     shell.deliver(
         &mut desktop,
-        &page_of(attachment(), 0, 70_000, &bytes[..48_000]),
+        &page_of(attachment(), 0, 70_000, &bytes[..48_000], 1),
     );
-    assert_eq!(requests(&mut desktop, &shell), vec![(attachment(), 48_000)]);
+    assert_eq!(
+        requests(&mut desktop, &shell),
+        vec![(attachment(), 48_000, 1)]
+    );
 
     open(&mut desktop, &mut shell, 2);
-    assert_eq!(requests(&mut desktop, &shell), vec![(attachment(), 0)]);
+    assert_eq!(requests(&mut desktop, &shell), vec![(attachment(), 0, 2)]);
     assert_eq!(state(&shell, "att:T:0:0"), Some(ImageStateView::Loading));
     shell.deliver(
         &mut desktop,
@@ -113,19 +118,38 @@ fn images_load_in_order_page_by_page_and_fail_cleanly() {
             thread: "T".into(),
             image: attachment(),
             offset: 48_000,
+            attempt: 1,
         },
     );
     assert_eq!(state(&shell, "att:T:0:0"), Some(ImageStateView::Loading));
     assert!(requests(&mut desktop, &shell).is_empty());
+    shell.deliver(
+        &mut desktop,
+        &Message::ImageMissing {
+            thread: "T".into(),
+            image: attachment(),
+            offset: 0,
+            attempt: 1,
+        },
+    );
+    assert_eq!(state(&shell, "att:T:0:0"), Some(ImageStateView::Loading));
+    shell.deliver(
+        &mut desktop,
+        &page_of(attachment(), 0, 70_000, &bytes[..48_000], 1),
+    );
+    assert!(requests(&mut desktop, &shell).is_empty());
 
     shell.deliver(
         &mut desktop,
-        &page_of(attachment(), 0, 70_000, &bytes[..48_000]),
+        &page_of(attachment(), 0, 70_000, &bytes[..48_000], 2),
     );
-    assert_eq!(requests(&mut desktop, &shell), vec![(attachment(), 48_000)]);
+    assert_eq!(
+        requests(&mut desktop, &shell),
+        vec![(attachment(), 48_000, 2)]
+    );
     shell.deliver(
         &mut desktop,
-        &page_of(attachment(), 48_000, 70_000, &bytes[48_000..]),
+        &page_of(attachment(), 48_000, 70_000, &bytes[48_000..], 2),
     );
     assert_eq!(state(&shell, "att:T:0:0"), Some(ImageStateView::Ready));
     assert_eq!(shell.images.len(), 1);
@@ -133,7 +157,7 @@ fn images_load_in_order_page_by_page_and_fail_cleanly() {
     assert_eq!(shell.images[0].bytes, bytes);
     assert_eq!(
         requests(&mut desktop, &shell),
-        vec![(file("/tmp/s.png"), 0)]
+        vec![(file("/tmp/s.png"), 0, 3)]
     );
 
     shell.deliver(
@@ -142,15 +166,16 @@ fn images_load_in_order_page_by_page_and_fail_cleanly() {
             thread: "T".into(),
             image: file("/tmp/s.png"),
             offset: 0,
+            attempt: 3,
         },
     );
     assert_eq!(
         requests(&mut desktop, &shell),
-        vec![(file("/tmp/m.png"), 0)]
+        vec![(file("/tmp/m.png"), 0, 4)]
     );
     shell.deliver(
         &mut desktop,
-        &page_of(file("/tmp/m.png"), 0, 5_000_000, &[1, 2, 3]),
+        &page_of(file("/tmp/m.png"), 0, 5_000_000, &[1, 2, 3], 4),
     );
     for key in ["file:/tmp/s.png", "file:/tmp/m.png"] {
         assert!(matches!(
@@ -164,7 +189,7 @@ fn images_load_in_order_page_by_page_and_fail_cleanly() {
         key: "att:T:0:0".into(),
     });
     assert_eq!(state(&shell, "att:T:0:0"), Some(ImageStateView::Loading));
-    assert_eq!(requests(&mut desktop, &shell), vec![(attachment(), 0)]);
+    assert_eq!(requests(&mut desktop, &shell), vec![(attachment(), 0, 5)]);
 
     shell.send(Event::OpenThread { thread: "U".into() });
     desktop.read(&shell);
@@ -209,7 +234,7 @@ fn images_load_in_order_page_by_page_and_fail_cleanly() {
     }
     assert_eq!(
         requests(&mut desktop, &shell),
-        vec![(file("/tmp/s.png"), 0)]
+        vec![(file("/tmp/s.png"), 0, 1)]
     );
     shell.closed(1006);
     shell.advance(500);
