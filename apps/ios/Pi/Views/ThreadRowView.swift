@@ -131,7 +131,7 @@ private struct StageTone {
     }
 }
 
-private struct RunningSpinner: View {
+struct RunningSpinner: View {
     @State private var turning = false
 
     var body: some View {

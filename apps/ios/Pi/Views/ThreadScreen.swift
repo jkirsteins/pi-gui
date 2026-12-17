@@ -49,7 +49,14 @@ struct ThreadScreen: View {
                 if let card = thread.card {
                     CardBar(core: core, card: card)
                 }
-                ComposerBar(core: core, composer: thread.composer)
+                if !thread.pills.isEmpty {
+                    TaskPillRow(core: core, pills: thread.pills)
+                }
+                if let readOnly = thread.readOnly {
+                    ReadOnlyBox(core: core, readOnly: readOnly)
+                } else {
+                    ComposerBar(core: core, composer: thread.composer)
+                }
             }
         }
         .background(Theme.Palette.main)

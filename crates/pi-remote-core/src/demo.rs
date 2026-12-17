@@ -1,6 +1,7 @@
 use pi_remote_protocol::{
     Card, CardClose, EntryKind, Message, Project, QuestionEntry, SectionPage, StateChange,
-    StateSnapshot, ThreadAction, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
+    StateSnapshot, TaskThread, ThreadAction, ThreadStatus, ThreadSummary, TranscriptEntry,
+    TranscriptPage,
 };
 
 const PAGE: u32 = 20;
@@ -77,6 +78,27 @@ fn entry(index: u32, kind: EntryKind, text: &str) -> TranscriptEntry {
         text: text.into(),
         streaming: false,
         question: None,
+    }
+}
+
+fn task_summary(id: &str, title: &str) -> ThreadSummary {
+    summary(
+        id,
+        "demo-website",
+        title,
+        ThreadStatus::Idle,
+        Some("build"),
+        Some("TASK-20"),
+        false,
+    )
+}
+
+fn task_thread(id: &str, label: &str) -> TaskThread {
+    TaskThread {
+        id: id.into(),
+        label: label.into(),
+        status: ThreadStatus::Idle,
+        needs_you: false,
     }
 }
 
@@ -216,6 +238,34 @@ impl DemoHost {
                         None,
                         false,
                     ),
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_threads: vec![
+                            task_thread("demo-5", "Lead"),
+                            task_thread("demo-6", "Designer"),
+                            task_thread("demo-7", "Implementer"),
+                        ],
+                        ..task_summary("demo-5", "Add a pricing page")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-5".into()),
+                        ..task_summary("demo-6", "Designer: Add a pricing page")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-5".into()),
+                        ..task_summary("demo-7", "Implementer: Add a pricing page")
+                    },
                     history(4),
                     None,
                 ),

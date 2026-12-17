@@ -308,4 +308,47 @@ extension DemoTests {
             XCTAssertTrue(app.element("thread-\(id)").waitForExistence(timeout: 10), "the list shows \(id)")
         }
     }
+
+    func testTaskPillsAndReadOnlyWorker() {
+        let app = launchDemo()
+        XCTAssertTrue(app.element("thread-demo-5-title").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.element("thread-demo-6").exists, "no row for the designer")
+        XCTAssertFalse(app.element("thread-demo-7").exists, "no row for the implementer")
+        openThread(app, id: "demo-5")
+
+        let lead = app.element("pill-demo-5")
+        let designer = app.element("pill-demo-6")
+        let implementer = app.element("pill-demo-7")
+        for pill in [lead, designer, implementer] {
+            XCTAssertTrue(pill.waitForExistence(timeout: 10))
+        }
+        XCTAssertEqual(lead.label, "Lead")
+        XCTAssertEqual(designer.label, "Designer")
+        XCTAssertEqual(implementer.label, "Implementer")
+        XCTAssertLessThan(lead.frame.minX, designer.frame.minX)
+        XCTAssertLessThan(designer.frame.minX, implementer.frame.minX)
+        let field = app.textFields["composer-field"]
+        XCTAssertLessThanOrEqual(lead.frame.maxY, field.frame.minY, "the pills sit above the composer field")
+        XCTAssertTrue(lead.isSelected)
+        XCTAssertFalse(designer.isSelected)
+        XCTAssertFalse(implementer.isSelected)
+
+        implementer.tap()
+        let notice = app.element("read-only-notice")
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertEqual(
+            notice.label, "Subagents are read-only. The Lead Agent coordinates with them as necessary.")
+        XCTAssertTrue(app.buttons["Chat with Lead"].exists)
+        XCTAssertFalse(app.textFields["composer-field"].exists)
+        XCTAssertTrue(implementer.isSelected)
+        XCTAssertFalse(lead.isSelected)
+        XCTAssertFalse(designer.isSelected)
+
+        app.buttons["Chat with Lead"].tap()
+        XCTAssertTrue(app.textFields["composer-field"].waitForExistence(timeout: 10))
+        XCTAssertFalse(notice.exists)
+        XCTAssertTrue(lead.isSelected)
+        XCTAssertFalse(implementer.isSelected)
+        XCTAssertFalse(designer.isSelected)
+    }
 }
