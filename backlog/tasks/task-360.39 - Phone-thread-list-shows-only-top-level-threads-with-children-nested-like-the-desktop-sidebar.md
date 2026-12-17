@@ -3,10 +3,10 @@ id: TASK-360.39
 title: >-
   Phone thread list shows only top-level threads, with children nested like the
   desktop sidebar
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T15:57:24Z'
-updated_date: '2026-12-17T16:04:01Z'
+updated_date: '2026-12-17T16:05:30Z'
 labels:
   - ios
   - remote
@@ -53,4 +53,6 @@ Related tasks: TASK-360.5, TASK-360.31, TASK-360.11, TASK-360.28
 
 <!-- SECTION:NOTES:BEGIN -->
 Decided by the user on 2026-12-17: wait for TASK-228 (desktop role pills: only task leads in the sidebar, a pill row per role above the composer, workers read-only with a Chat with Lead button) to merge, then mirror it on the phone, using the role and parent data TASK-228 adds to the desktop. Do not add role data of our own. The lead holds this task until TASK-228 is merged into jk.
+
+OpenSpec change: phone-thread-list-worker-pills. Waits for TASK-228 (desktop worker pills) to merge into jk; the phone mirrors it (user decision 2026-12-17).
 <!-- SECTION:NOTES:END -->
