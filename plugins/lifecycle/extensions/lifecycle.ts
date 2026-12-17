@@ -660,7 +660,16 @@ function lifecycle(
         );
       }
     } else if (ctx.hasUI && !mergeCard) {
-      offerMerge(ctx, number, cardBody(pushedPrs, (latest ?? state).summary, number));
+      offerMerge(
+        ctx,
+        number,
+        cardBody(
+          pushedPrs,
+          (latest ?? state).summary,
+          number,
+          (latest ?? state).checksWaived?.stage,
+        ),
+      );
     }
   });
 
@@ -923,6 +932,11 @@ function lifecycle(
       `- Stage: ${state.stage}`,
       `- Task: ${task ?? "(not named yet)"}`,
       `- Kind: ${kindLabel(state)}`,
+      ...(state.checksWaived
+        ? [
+            `- Scenario checks: waived by the user in stage ${state.checksWaived.stage}. Run no tests locally. GitHub CI still runs them.`,
+          ]
+        : []),
       state.kind === "plan"
         ? `- Plan file: ${planPath(p.checkout.root)}`
         : `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
@@ -2281,7 +2295,7 @@ function lifecycle(
           before !== undefined
             ? [`From ${before} to ${ending}.`, endingReason].filter(Boolean).join("\n\n")
             : ending === "merged"
-              ? cardBody(pushedPrs, next.summary, mergedNumber)
+              ? cardBody(pushedPrs, next.summary, mergedNumber, stateOf(place).checksWaived?.stage)
               : [endingReason, next.summary].filter(Boolean).join("\n\n");
         const choices =
           before !== undefined

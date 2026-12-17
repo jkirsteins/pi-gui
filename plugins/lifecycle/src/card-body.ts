@@ -32,6 +32,7 @@ export function cardBody(
   pullRequests: readonly PullRequestLink[],
   summary: string | undefined,
   number?: number,
+  waivedStage?: string,
 ): string {
   const pr =
     number === undefined
@@ -40,7 +41,11 @@ export function cardBody(
           undefined,
         )
       : pullRequests.find((item) => item.number === number);
-  return [pr ? `[#${pr.number}](${pr.url})` : "", summary?.trim() ?? ""]
+  return [
+    pr ? `[#${pr.number}](${pr.url})` : "",
+    summary?.trim() ?? "",
+    waivedStage ? `Local scenario checks were waived by the user in stage ${waivedStage}.` : "",
+  ]
     .filter(Boolean)
     .join("\n\n");
 }

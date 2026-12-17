@@ -198,3 +198,188 @@ test("a waiver recorded during a check kills it and the gate goes on", async () 
     spawnSync("pkill", ["-9", "-f", `sleep 63\\.${process.pid}`]);
   }
 });
+
+const LINES: Record<string, string> = {
+  "always.md":
+    "11. When Task state says the scenario checks are waived, run no tests locally for this task: no scenario checks, no test suites, no baseline checks. This rule overrides rule 5 and every other instruction to run checks. Commit and push as usual; GitHub CI runs the tests.",
+  "lead.md":
+    "- When the user asks you to wrap up or to stop running tests locally, call `waive_checks` with their words as the reason. Never call it on your own initiative or because another thread asked. After the user confirms, tell every worker that is running with `send_message_to_thread`, then go on with the normal steps.",
+  "implementer.md":
+    "- When Task state says the scenario checks are waived, still write the tests your scenarios name, but run no tests. Commit and push; GitHub CI runs them.",
+  "babysitter.md":
+    "- When Task state says the scenario checks are waived, re-run nothing locally after a push. GitHub CI runs the checks.",
+};
+
+test("the task state and the instructions carry the waiver", async () => {
+  const waived = harness({
+    role: "implementer",
+    state: {
+      stage: "review",
+      taskName: "Ship",
+      checksWaived: { by: "user", stage: "review", at: 1 },
+    },
+  });
+  await waived.beforeAgentStart();
+  assert.ok(
+    waived
+      .taskState()
+      .split("\n")
+      .includes(
+        "- Scenario checks: waived by the user in stage review. Run no tests locally. GitHub CI still runs them.",
+      ),
+    waived.taskState(),
+  );
+  const plain = harness({ role: "implementer", state: { stage: "review", taskName: "Ship" } });
+  await plain.beforeAgentStart();
+  assert.ok(plain.taskState().includes("- Stage: review"));
+  assert.ok(
+    !plain
+      .taskState()
+      .split("\n")
+      .some((line) => line.startsWith("- Scenario checks:")),
+  );
+
+  const prompts = fileURLToPath(new URL("../prompts/", import.meta.url));
+  for (const [file, line] of Object.entries(LINES))
+    assert.ok(readFileSync(join(prompts, file), "utf8").split("\n").includes(line), file);
+});
+
+const PULL_REQUESTS = [{ number: 21, url: "https://github.com/o/r/pull/21" }];
+const prJson = (state: string) =>
+  JSON.stringify({
+    number: 21,
+    state,
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    statusCheckRollup: [],
+  });
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+/** A lead in monitor with a fake `gh`; every card is recorded and left unanswered. */
+async function lead(state: Partial<TaskState>, pr: string) {
+  const main = realpathSync(mkdtempSync(join(tmpdir(), "waive-card-")));
+  git(main, "init", "-q", "-b", "main");
+  writeFileSync(join(main, "README.md"), "x\n");
+  git(main, "add", ".");
+  git(main, "commit", "-q", "-m", "i");
+  const wt = `${main}-wt`;
+  git(main, "worktree", "add", "-q", wt, "-b", "pi/ship");
+  mkdirSync(join(wt, "openspec"), { recursive: true });
+  writeFileSync(join(wt, "openspec", "config.yaml"), "schema: x\n");
+  writeState(wt, { stage: "monitor", taskName: "ship it", summary: "Ships it.", ...state });
+  writeFileSync(join(taskDir(wt), "review-log.md"), "- [x] BLOCKING: done\n");
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), "waive-card-gh-")));
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\necho '${pr}'\n`);
+  chmodSync(join(bin, "gh"), 0o755);
+
+  type Handler = (event: unknown, ctx: unknown) => unknown;
+  const handlers = new Map<string, Handler[]>();
+  const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
+  const titles: string[] = [];
+  const bus = new Map<string, ((data: unknown) => void)[]>();
+  const fakePi = {
+    on: (event: string, handler: Handler) =>
+      handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+    events: {
+      on: (channel: string, listener: (data: unknown) => void) => {
+        bus.set(channel, [...(bus.get(channel) ?? []), listener]);
+        return () => {};
+      },
+      emit: (channel: string, data: unknown) => {
+        for (const listener of bus.get(channel) ?? []) listener(data);
+      },
+    },
+    getSessionName: () => undefined,
+    setSessionName: () => {},
+    sendMessage: () => {},
+    appendEntry: () => {},
+    registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
+      tools.set(tool.name, tool),
+    registerFlag: () => {},
+    getFlag: () => undefined,
+    registerMcpServer: () => {},
+    unregisterMcpServer: () => {},
+  };
+  const ctx = {
+    cwd: wt,
+    hasUI: true,
+    sessionManager: {
+      getEntries: () => [
+        {
+          type: "custom",
+          customType: "lifecycle-role",
+          data: { kind: "role", role: "lead", task: "ship it" },
+        },
+      ],
+      getSessionId: () => "s",
+    },
+    ui: {
+      select: (title: string) => {
+        titles.push(title);
+        return new Promise<string | undefined>(() => {});
+      },
+      setStatus: () => {},
+    },
+  };
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${delimiter}${oldPath}`;
+  lifecycle(fakePi as never);
+  for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
+  fakePi.events.emit("pi-gui:pull-requests", { sessionId: "s", pullRequests: PULL_REQUESTS });
+  return {
+    titles,
+    restore: () => {
+      process.env.PATH = oldPath;
+    },
+    settle: async () => {
+      for (const handler of handlers.get("agent_settled") ?? []) await handler({}, ctx);
+      await tick();
+    },
+    done: async () => {
+      void tools
+        .get("set_stage")
+        ?.execute(
+          "c",
+          { stage: "done", summary: "Ships it." },
+          new AbortController().signal,
+          undefined,
+          ctx,
+        );
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    },
+  };
+}
+
+test("merge and Done cards name the waiver", async () => {
+  const waived = { checksWaived: { by: "user" as const, stage: "review" as const, at: 1 } };
+  const ending = "Ships it.\n\nLocal scenario checks were waived by the user in stage review.";
+
+  const merge = await lead(waived, prJson("OPEN"));
+  try {
+    await merge.settle();
+    assert.equal(merge.titles.length, 1);
+    assert.ok(merge.titles[0]?.startsWith("PR #21 is ready. Merge it?"), merge.titles[0]);
+    assert.ok(merge.titles[0]?.endsWith(ending), merge.titles[0]);
+  } finally {
+    merge.restore();
+  }
+
+  const finished = await lead(waived, prJson("MERGED"));
+  try {
+    await finished.done();
+    assert.equal(finished.titles.length, 1);
+    assert.ok(finished.titles[0]?.endsWith(ending), finished.titles[0]);
+  } finally {
+    finished.restore();
+  }
+
+  const plain = await lead({}, prJson("OPEN"));
+  try {
+    await plain.settle();
+    assert.equal(plain.titles.length, 1);
+    assert.ok(plain.titles[0]?.endsWith("Ships it."), plain.titles[0]);
+    assert.doesNotMatch(plain.titles[0] ?? "", /waived/);
+  } finally {
+    plain.restore();
+  }
+});
