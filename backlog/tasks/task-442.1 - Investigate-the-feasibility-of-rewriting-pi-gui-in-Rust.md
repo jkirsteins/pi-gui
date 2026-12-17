@@ -4,6 +4,7 @@ title: Investigate the feasibility of rewriting pi-gui in Rust
 status: To Do
 assignee: []
 created_date: '2026-12-17T16:33:09Z'
+updated_date: '2026-12-17T16:33:43Z'
 labels:
   - rust
   - architecture
@@ -86,3 +87,9 @@ Questions for the report:
 - [ ] #9 The report ends with a clear go / no-go / partial recommendation and, if go, a migration path and the first concrete step
 - [ ] #10 The report assesses whether the SDLC lifecycle can become a moddable core: it names each candidate contract (task tracker, change contract format, stages and gates, roles, code host and CI, orchestration), says which should be swappable and which fixed, sketches how a plugin implements one, and says whether this should be built before, with or without the Rust rewrite
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closed as duplicates: TASK-216
+<!-- SECTION:NOTES:END -->
