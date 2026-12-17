@@ -1,0 +1,36 @@
+---
+id: TASK-431.1
+title: Check runs by workers count for the gates
+status: To Do
+assignee: []
+created_date: '2026-12-17T07:55:02Z'
+labels:
+  - lifecycle
+  - gates
+dependencies: []
+parent_task_id: TASK-431
+priority: high
+type: enhancement
+ordinal: 550000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: only gates write to the check ledger. recordRun (plugins/lifecycle/src/ledger.ts) is called only from runChecks (src/gates.ts). So the pr gate runs again every scenario check that the implementer passed on the same commit a minute earlier. In TASK-360.9 this happened twice: 86 s and 80 s of pure repeats. Whole-repo suites (in pi-gui: pnpm check, the desktop unit suite, core e2e) are not tracked at all, so workers run them again and again.
+
+The user decided on 2026-12-16 that whole-repo suites keep running locally, because CI does not run on pull requests into jk yet (TASK-35). They run once per code version, not repeatedly.
+
+The design decides how a worker's run gets recorded, for example a lifecycle tool that runs a check through the ledger, or the plugin recording matching bash runs. Constraint: the plugin stays generic. The project names its own whole-repo suites, for example in openspec/lifecycle.json. The plugin hard-codes nothing pi-gui-specific (see TASK-206).
+
+Parent TASK-431 holds the full measurements and causes.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A scenario check that an implementer or babysitter passed on clean, committed code is recorded, and a gate on the same code (ignoring openspec/) does not run it again
+- [ ] #2 A run on code with uncommitted changes, or with a command that differs from the scenario's Verified by command, is not recorded and never lets a gate skip
+- [ ] #3 A failing run never lets a later run or gate skip the check
+- [ ] #4 The project can name whole-repo suites, recorded the same way, and a worker asking to run one that already passed on the same code gets the recorded pass without a new run
+- [ ] #5 The plugin contains nothing specific to pi-gui's suites, paths or CI
+<!-- AC:END -->
