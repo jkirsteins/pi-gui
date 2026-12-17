@@ -61,6 +61,7 @@ import {
   WorktreeIcon,
 } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
+import { TaskProgressLoop } from "./task-progress-loop";
 import {
   claudeCodeNeedsAttention,
   useClaudeCodeStatus,
@@ -2073,7 +2074,14 @@ const ThreadSessionRow = memo(
           ) : null}
           <button
             aria-describedby={
-              thread.workflowProgress ? `workflow-progress-${thread.session.id}` : undefined
+              [
+                thread.workflowProgress ? `workflow-progress-${thread.session.id}` : undefined,
+                thread.session.taskProgress && !overlay
+                  ? `task-progress-${thread.session.id}`
+                  : undefined,
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
             }
             className="session-row__select"
             onClick={(event) => {
@@ -2189,6 +2197,28 @@ const ThreadSessionRow = memo(
             >
               {thread.workflowProgress}
             </span>
+          ) : null}
+          {thread.session.taskProgress && !overlay ? (
+            <>
+              <span
+                className="session-row__task-progress"
+                data-testid="task-progress"
+                title={thread.session.taskProgress.line}
+              >
+                {thread.session.taskProgress.loop ? (
+                  <TaskProgressLoop
+                    text={thread.session.taskProgress.loop}
+                    testId="task-progress-loop"
+                  />
+                ) : null}
+                <span className="session-row__task-progress-text">
+                  {thread.session.taskProgress.short}
+                </span>
+              </span>
+              <span id={`task-progress-${thread.session.id}`} hidden>
+                {thread.session.taskProgress.line}
+              </span>
+            </>
           ) : null}
           {stageTitle.backlogTask && backlogLinked ? (
             <button

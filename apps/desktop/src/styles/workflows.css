@@ -272,6 +272,19 @@
   font-size: var(--text-sm);
 }
 
+.workflow-board__status--progress {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflow-board__row .task-progress-loop {
+  margin-right: 4px;
+}
+
 .workflow-board__row[data-status="done"] .workflow-board__id,
 .workflow-board__row[data-status="done"] .workflow-board__name {
   color: var(--muted);
