@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T10:37:11Z'
-updated_date: '2026-12-17T10:41:25Z'
+updated_date: '2026-12-17T10:42:52Z'
 labels:
   - ios
   - tooling
@@ -58,4 +58,6 @@ Related tasks: TASK-360.8, TASK-360.20, TASK-360.31, TASK-360.32, TASK-360.33
 
 <!-- SECTION:NOTES:BEGIN -->
 Changed by the user on 2026-12-17: no new machinery (no simulator pool, no locks, no build-skip logic). Just stop running unnecessary tests: every demo-host scenario shares one check line, so the gate's existing skip for identical commands runs it once.
+
+Closed without code changes on 2026-12-17. The user decided this is not an implementation task: the fix is better orchestration of iOS checks by the epic workflow (for example, demo-host iOS scenarios share one identical check line, `node apps/ios/scripts/ios.mjs test`, so a gate runs the demo suite once per code version; real-desktop end-to-end checks only where truly needed). No simulator pool, locks or build-skip logic.
 <!-- SECTION:NOTES:END -->
