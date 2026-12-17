@@ -6,7 +6,14 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { nodeExec } from "../src/exec.ts";
 import { recordRun } from "../src/ledger.ts";
-import { formatDuration, progressLine, readProgressFacts } from "../src/progress.ts";
+import {
+  formatDuration,
+  loopText,
+  progressLine,
+  progressShort,
+  readProgressFacts,
+  type ProgressFacts,
+} from "../src/progress.ts";
 import type { TaskState } from "../src/state.ts";
 
 const MIN = 60000;
@@ -124,4 +131,62 @@ test("a check that failed on three code versions is named, one that passed since
   run("A", 0, 3);
   const after = await line(r.root, state);
   assert.ok(!after.split(" | ").some((part) => part.startsWith("Failed on")), after);
+});
+
+test("the short forms and the loop text agree with the full line", () => {
+  const facts: ProgressFacts = {
+    stageEnteredAt: NOW - (2 * 60 + 5) * MIN,
+    gateTries: [NOW - 50 * MIN, NOW - 30 * MIN],
+    lastCommitAt: NOW - 40 * MIN,
+    scenarios: { passing: 2, total: 4, unchecked: 1, newestAt: NOW - 12 * MIN, known: true },
+    repeatFailures: [],
+    newestRunAt: NOW - 12 * MIN,
+  };
+  const state: TaskState = { stage: "build", taskName: "t", change: "c" };
+  assert.equal(
+    progressLine(state, facts, NOW),
+    "Stage: Build 2h 05m | Scenarios 2/4 pass, 1 not checked (12m ago) | Last commit 40m ago | Gate tries 2 | Quiet 12m",
+  );
+  assert.equal(
+    progressShort(state, facts, NOW, false),
+    "2h 05m - 2/4 pass - commit 40m ago - quiet 12m",
+  );
+  assert.equal(
+    progressShort(state, facts, NOW, true),
+    "Build 2h 05m - 2/4 pass - commit 40m ago - quiet 12m",
+  );
+  assert.equal(loopText(facts), undefined);
+
+  const unknown = { ...facts, scenarios: { ...facts.scenarios!, known: false } };
+  assert.ok(progressShort(state, unknown, NOW, true).includes(" - not checked yet - "));
+
+  const design: ProgressFacts = {
+    stageEnteredAt: NOW - 3 * MIN,
+    gateTries: [],
+    lastCommitAt: NOW - 40 * MIN,
+    repeatFailures: [],
+  };
+  assert.equal(
+    progressShort({ ...state, stage: "design" }, design, NOW, true),
+    "Design 3m - commit 40m ago - quiet 3m",
+  );
+
+  const noEntered = { ...facts, stageEnteredAt: undefined };
+  delete noEntered.stageEnteredAt;
+  assert.ok(progressShort(state, noEntered, NOW, true).startsWith("Build - "));
+  assert.ok(progressShort(state, noEntered, NOW, false).startsWith("2/4 pass - "));
+
+  const loop: ProgressFacts = {
+    ...facts,
+    repeatFailures: [
+      { name: "One", trees: 3 },
+      { name: "Two", trees: 3 },
+    ],
+  };
+  const last = progressLine(state, loop, NOW).split(" | ").at(-1);
+  assert.equal(loopText(loop), last);
+  assert.ok(last!.startsWith("Failed on 3 code versions, no pass since: "));
+  assert.ok(last!.endsWith(" (+1 more)"));
+  assert.ok(!progressShort(state, loop, NOW, true).includes("Failed"));
+  assert.ok(!progressShort(state, loop, NOW, false).includes("Failed"));
 });
