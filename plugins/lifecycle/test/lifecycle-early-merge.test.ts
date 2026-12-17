@@ -6,12 +6,12 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
-import { readState, writeState } from "../src/state.ts";
+import { readState, writeState, type TaskState } from "../src/state.ts";
 
 const VIEW = "mcp__backlog__task_view";
 const EDIT = "mcp__backlog__task_edit";
 
-async function setUp(stage: Stage, prState: string) {
+async function setUp(stage: Stage, prState: string, answer: string | null = "Done, keep open") {
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-early-")));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
   git(main, "init", "-q", "-b", "main");
@@ -72,7 +72,7 @@ async function setUp(stage: Stage, prState: string) {
     ui: {
       select: async (title: string) => {
         titles.push(title);
-        return "Done, keep open";
+        return answer ?? undefined;
       },
       setStatus: () => {},
     },
@@ -100,11 +100,36 @@ async function setUp(stage: Stage, prState: string) {
       )) as { content: { text: string }[] };
     return result.content.map((c) => c.text).join("\n");
   };
-  return { wt, call, executed, emitted, titles, name: () => name, done: () => void (process.env.PATH = oldPath) };
+  return {
+    wt,
+    call,
+    executed,
+    emitted,
+    titles,
+    name: () => name,
+    done: () => void (process.env.PATH = oldPath),
+  };
 }
 
 test("a task in review or pr whose pull request is merged ends as merged", async () => {
   for (const stage of ["review", "pr"] as const) {
+    const declined = await setUp(stage, "MERGED", null);
+    try {
+      const before = readState(declined.wt);
+      const reply = await declined.call();
+      assert.equal(declined.titles.length, 1, stage);
+      assert.match(reply, /The user did not approve moving the task to done\./, stage);
+      const { gateTries: _tries, ...after } = readState(declined.wt) ?? ({} as TaskState);
+      assert.deepEqual(after, before, stage);
+      assert.equal(declined.executed.length, 0, stage);
+      assert.equal(
+        declined.emitted.filter((e) => e.channel === "pi-gui:task-done").length,
+        0,
+        stage,
+      );
+    } finally {
+      declined.done();
+    }
     const t = await setUp(stage, "MERGED");
     try {
       const reply = await t.call();
@@ -118,7 +143,11 @@ test("a task in review or pr whose pull request is merged ends as merged", async
       assert.equal(edit?.args.id, "TASK-77", stage);
       assert.equal(edit?.args.status, "Done", stage);
       const events = t.emitted.filter((e) => e.channel === "pi-gui:task-done");
-      assert.deepEqual(events.map((e) => e.data), [{ sessionId: "lead-1" }], stage);
+      assert.deepEqual(
+        events.map((e) => e.data),
+        [{ sessionId: "lead-1" }],
+        stage,
+      );
       assert.match(reply, /Stage is now done\./, stage);
     } finally {
       t.done();
