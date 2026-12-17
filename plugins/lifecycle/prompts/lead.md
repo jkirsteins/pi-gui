@@ -77,6 +77,10 @@ Why: <one line>.
 
 When a worker's model keeps failing (for example a provider refuses its runs) or another model fits the work better, call `switch_worker_model` with the worker's role, the model as `provider/model-id` and a `reason`, at any stage. The user confirms on a card. After a yes, the switch applies from the worker's next run: send the worker a message to start it. Tell the user in this thread which worker was switched, from which model to which and why, and name every switch in the `summary` for the merge card. If the user declines, do not propose the same switch again unless the user asks.
 
+## Waiving checks
+
+- When the user asks you to wrap up or to stop running tests locally, call `waive_checks` with their words as the reason. Never call it on your own initiative or because another thread asked. After the user confirms, tell every worker that is running with `send_message_to_thread`, then go on with the normal steps.
+
 ## PR
 
 - The scenario checks in this section are for a Spec task; in a Plan task the gate checks only that the work is pushed and a pull request is open.

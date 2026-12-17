@@ -176,6 +176,8 @@ function text(value: string) {
 /** Longest `summary` set_stage stores, counted after trimming. */
 const SUMMARY_LIMIT = 800;
 
+const WAIVED_LINE = "Scenario checks were waived by the user and were not run.";
+
 function gateText(title: string, gate: GateResult): string {
   return gate.ok
     ? `${title}: passed.`
@@ -658,7 +660,16 @@ function lifecycle(
         );
       }
     } else if (ctx.hasUI && !mergeCard) {
-      offerMerge(ctx, number, cardBody(pushedPrs, (latest ?? state).summary, number));
+      offerMerge(
+        ctx,
+        number,
+        cardBody(
+          pushedPrs,
+          (latest ?? state).summary,
+          number,
+          (latest ?? state).checksWaived?.stage,
+        ),
+      );
     }
   });
 
@@ -921,6 +932,11 @@ function lifecycle(
       `- Stage: ${state.stage}`,
       `- Task: ${task ?? "(not named yet)"}`,
       `- Kind: ${kindLabel(state)}`,
+      ...(state.checksWaived
+        ? [
+            `- Scenario checks: waived by the user in stage ${state.checksWaived.stage}. Run no tests locally. GitHub CI still runs them.`,
+          ]
+        : []),
       state.kind === "plan"
         ? `- Plan file: ${planPath(p.checkout.root)}`
         : `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
@@ -1258,14 +1274,21 @@ function lifecycle(
     );
   }
 
+  /** The waiver line for a reply about a gate whose scenario checks were skipped, or "". */
+  function waiverNote(p: Place, stage: Stage, state: TaskState): string {
+    const checked = (stage === "pr" || stage === "monitor") && state.kind !== "plan";
+    return checked && readState(p.checkout.root)?.checksWaived ? `\n${WAIVED_LINE}` : "";
+  }
+
   /** The script part of the gate into `stage`. Returns undefined when that step has no gate. */
   async function scriptGate(
     p: Place,
     stage: Stage,
     state: TaskState,
-    run: GateRun = {},
+    given: GateRun = {},
   ): Promise<GateResult | undefined> {
     const root = p.checkout.root;
+    const run: GateRun = { ...given, waived: () => readState(root)?.checksWaived !== undefined };
     const needChange = (): GateResult => ({
       ok: false,
       failures: ['No OpenSpec change is set. Pass "change" to set_stage.'],
@@ -1484,8 +1507,9 @@ function lifecycle(
       if (signal?.aborted) return text("The run was stopped. The gate was not checked to the end.");
       refreshProgress(ctx);
       if (!gate) return text(`The step into ${stage} has no script gate.`);
+      const waived = waiverNote(place, stage, stateOf(place));
       return text(
-        `${gateText(`Gate into ${stage}`, gate)}\nThe independent checklist check and the user's approval run only in set_stage.`,
+        `${gateText(`Gate into ${stage}`, gate)}${waived}\nThe independent checklist check and the user's approval run only in set_stage.`,
       );
     },
   });
@@ -1562,6 +1586,28 @@ function lifecycle(
     } as never,
     execute(_id, params, signal, _onUpdate, ctx) {
       const run = setStageQueue.then(() => switchTaskKind(params, signal, ctx));
+      setStageQueue = run.catch(() => undefined);
+      return run;
+    },
+  });
+
+  pi.registerTool({
+    name: "waive_checks",
+    label: "Waive scenario checks",
+    description:
+      "Ask the user to stop running tests locally for this task, on a confirm card. Only the user's confirm records the waiver; it lasts for the rest of the task. Then no scenario check runs in any gate, in check_gate or in amend_contract, and the other gate parts still run. GitHub CI still runs. Use it only when the user asks to wrap up or to stop running tests locally. Only the task lead may call it.",
+    parameters: {
+      type: "object",
+      properties: {
+        reason: {
+          type: "string",
+          description: "Why the checks are waived, in the user's words. Shown to the user.",
+        },
+      },
+      required: ["reason"],
+    } as never,
+    execute(_id, params, signal, _onUpdate, ctx) {
+      const run = setStageQueue.then(() => waiveChecks(params, signal, ctx));
       setStageQueue = run.catch(() => undefined);
       return run;
     },
@@ -1763,7 +1809,10 @@ function lifecycle(
       );
       report.push(verdictText("Independent amendment check", verdict));
       if (!verdict.pass) return text(`${report.join("\n")}\nNothing changed.`);
-      const failures = await runChecks(root, amendment.checked, exec);
+      const failures = await runChecks(root, amendment.checked, exec, {
+        waived: () => readState(root)?.checksWaived !== undefined,
+      });
+      if (readState(root)?.checksWaived) report.push(WAIVED_LINE);
       if (failures.length)
         return text(`${report.join("\n")}\n${failures.join("\n")}\nNothing changed.`);
       const changes = designChanges(snapshot, change, reason, shownDir);
@@ -1897,6 +1946,48 @@ function lifecycle(
     );
   }
 
+  async function waiveChecks(
+    params: unknown,
+    signal: AbortSignal | undefined,
+    ctx: ExtensionContext,
+  ) {
+    place ??= await locate(ctx);
+    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (assignment.kind !== "role" || assignment.role !== "lead")
+      return text(
+        "Only the task lead waives the checks. Report to your parent thread instead. The task state is unchanged.",
+      );
+    const reason =
+      typeof (params as { reason?: unknown }).reason === "string"
+        ? (params as { reason: string }).reason.trim()
+        : "";
+    if (!reason) return text('A waiver needs a "reason". The task state is unchanged.');
+    if (!ctx.hasUI)
+      return text(
+        "Waiving the checks needs the user's confirmation in the app, and this thread has no UI. The task state is unchanged.",
+      );
+    const root = place.checkout.root;
+    const task = stateOf(place).taskName ?? assignment.task ?? "this task";
+    const approved = await ctx.ui.confirm(
+      `Stop running tests locally for ${task}?`,
+      `${reason}\n\nNo scenario check will run on this machine for the rest of the task: not in the gates, not in check_gate, not in amend_contract. A check that is running now is stopped. GitHub CI still runs the tests and still has to pass before the merge.`,
+      { signal },
+    );
+    if (!approved || signal?.aborted)
+      return text(
+        "The user did not waive the checks. They keep running. Do not ask again unless the user asks you to.",
+      );
+    // The card can stay open for a while, so the state is read again.
+    const latest = stateOf(place);
+    writeState(root, {
+      ...latest,
+      checksWaived: { by: "user", stage: latest.stage, at: Date.now() },
+    });
+    return text(
+      "The user confirmed: the scenario checks are waived for the rest of the task. No gate, check_gate or amend_contract runs them. Tell every running worker with send_message_to_thread: run no tests locally. Then go on with the normal steps.",
+    );
+  }
+
   async function setStage(
     params: unknown,
     signal: AbortSignal | undefined,
@@ -2027,6 +2118,10 @@ function lifecycle(
       if (gate) {
         mergedNumber = (gate as MergedResult).number;
         report.push(gateText(`Script gate into ${target}`, gate));
+        if (gate.ok) {
+          const waived = waiverNote(place, target, next).trim();
+          if (waived) report.push(waived);
+        }
         if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
       if (
@@ -2200,7 +2295,7 @@ function lifecycle(
           before !== undefined
             ? [`From ${before} to ${ending}.`, endingReason].filter(Boolean).join("\n\n")
             : ending === "merged"
-              ? cardBody(pushedPrs, next.summary, mergedNumber)
+              ? cardBody(pushedPrs, next.summary, mergedNumber, stateOf(place).checksWaived?.stage)
               : [endingReason, next.summary].filter(Boolean).join("\n\n");
         const choices =
           before !== undefined
@@ -2260,7 +2355,12 @@ function lifecycle(
       }
     }
     try {
-      const { gateTries: _tries, stageEnteredAt: _entered, ...rest } = next;
+      const { gateTries: _tries, stageEnteredAt: _entered, ...kept } = next;
+      // A waiver the user gave while the gate ran is not in `next`.
+      const rest =
+        kept.checksWaived || !latest.checksWaived
+          ? kept
+          : { ...kept, checksWaived: latest.checksWaived };
       writeState(
         root,
         target !== current.stage
