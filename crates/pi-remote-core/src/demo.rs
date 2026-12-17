@@ -347,6 +347,49 @@ impl DemoHost {
                     history(4),
                     None,
                 ),
+                thread(
+                    ThreadSummary {
+                        needs_you: true,
+                        task_threads: vec![
+                            task_thread("demo-9", "Lead", ThreadStatus::Idle, false),
+                            task_thread(
+                                "demo-10",
+                                "Check every link in the release notes draft",
+                                ThreadStatus::Idle,
+                                false,
+                            ),
+                            TaskThread {
+                                needs_you: true,
+                                ..task_thread(
+                                    "demo-11",
+                                    "Spell check the release notes before they ship",
+                                    ThreadStatus::Idle,
+                                    false,
+                                )
+                            },
+                        ],
+                        ..task_summary("demo-9", "Write the release notes")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-9".into()),
+                        ..task_summary("demo-10", "Check every link in the release notes draft")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        needs_you: true,
+                        task_lead: Some("demo-9".into()),
+                        ..task_summary("demo-11", "Spell check the release notes before they ship")
+                    },
+                    history(4),
+                    None,
+                ),
             ],
             open: None,
             card_open: true,

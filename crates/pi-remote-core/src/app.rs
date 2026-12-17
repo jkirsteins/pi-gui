@@ -8,8 +8,8 @@ use crate::images::Images;
 use crate::mirror::SectionAsk;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
 use crate::view::{
-    CardView, ComposerView, ConnectionView, PairingError, ReadOnlyView, ScreenView, ThreadView,
-    ViewModel, banner,
+    CardView, ComposerView, ConnectionView, PairingError, PillView, ReadOnlyView, ScreenView,
+    ThreadIndicatorView, ThreadView, ViewModel, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
@@ -503,7 +503,14 @@ impl App for RemoteCore {
         let [can_send, can_steer, can_queue, can_stop] = model.allowed();
         let thread = model.mirror.open_summary().map(|summary| {
             let open = &summary.id;
+            let pills = model.mirror.pills_view();
+            let index = |position: Option<usize>| position.and_then(|i| u32::try_from(i).ok());
+            let waiting = |p: &PillView| p.indicator == ThreadIndicatorView::Waiting;
             ThreadView {
+                selected_pill: index(pills.iter().position(|p| p.selected)),
+                first_waiting_pill: index(pills.iter().position(waiting)),
+                last_waiting_pill: index(pills.iter().rposition(waiting)),
+                pills,
                 id: open.clone(),
                 title: summary.title.clone(),
                 status: status_view(summary.status),
@@ -523,7 +530,6 @@ impl App for RemoteCore {
                     running: summary.status == ThreadStatus::Running && !stale,
                     stale,
                 },
-                pills: model.mirror.pills_view(),
                 read_only: summary.task_lead.as_ref().map(|lead| ReadOnlyView {
                     notice: READ_ONLY_NOTICE.into(),
                     lead: lead.clone(),

@@ -183,7 +183,7 @@ The `summary` helper of the demo leaves every new field empty or false. The new 
 
 Other demo tests: `testThreadListMirrorsTheSidebar` checks the four old rows and their relative order only (and is skipped, TASK-360.37). `LayoutTests` and the cargo demo tests open `demo-1` to `demo-3` only. So the new rows break no existing check.
 
-### 7. A pill row wider than the screen (pending approval: the user decided on 2026-12-17; the specs follow when design reopens)
+### 7. A pill row wider than the screen (user decision, 2026-12-17)
 
 The row is one line that scrolls sideways and never wraps, unlike the desktop, which wraps. The current `TaskPillRow` is already a horizontal `ScrollView` with an `HStack`, so it never wraps.
 
@@ -250,7 +250,7 @@ The scenario checks prove:
 - In the core: the list hides members and subtask leads; the green, grey and needs-you list marks; the task pill row of the lead and of a member (order, labels, selected pill, marks), its update after a change, no pills outside a task; the workflow pill row and a subtask lead opening with its own task pills; the read-only view and its notice text, the composer allowing nothing for a member, no command frame for send, steer, queue or stop on a member, and that opening the lead with `OpenThread` gives back the lead's composer; workflow threads and subtask leads keep their composer.
 - In the iOS app, on the demo workflow and task: the workflow row's grey mark (its label "Running in subthreads"), the subtask pill's `running-rolled-up` value against the implementer pill's own `running` value, no list row for the subtask lead or the workers, the workflow's pills, a tap on the subtask pill opening the lead with its task pills, the pills and their order above the composer field, the selected pill, a tap on a worker pill showing the read-only notice and "Chat with Lead" with no composer field, and "Chat with Lead" bringing back the lead and its composer field.
 
-- Decision 7 (pending approval): in the core, `selected_pill`, `first_waiting_pill` and `last_waiting_pill` as the selection and the needs-you marks change. In the iOS app, on the overflowing demo task: one line, the `pill-row` fade value at each edge, the selected pill inside the window when the thread opens and after Chat with Lead, and the trailing needs-you dot showing and hiding.
+- Decision 7: in the core, `selected_pill`, `first_waiting_pill` and `last_waiting_pill` as the selection and the needs-you marks change. In the iOS app, on the overflowing demo task: one line, the `pill-row` fade value at each edge, the selected pill inside the window when the thread opens and after Chat with Lead, and the trailing needs-you dot showing and hiding.
 
 They leave out:
 

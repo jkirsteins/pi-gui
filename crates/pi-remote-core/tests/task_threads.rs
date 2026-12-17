@@ -358,3 +358,44 @@ fn workflow_pills_open_a_subtask_lead_with_its_own_pills() {
     assert!(shell.view().thread.unwrap().read_only.is_none());
     assert!(allows_send(&shell));
 }
+
+#[test]
+fn pill_row_gives_the_selected_and_needs_you_pill_indexes() {
+    let pills = |d_waits: bool, h2_waits: bool| {
+        vec![
+            pill("L", "Lead", ThreadStatus::Idle, false),
+            pill("D", "Designer", ThreadStatus::Idle, d_waits),
+            pill("I", "Implementer", ThreadStatus::Running, false),
+            pill("H1", "Check links", ThreadStatus::Idle, false),
+            pill("H2", "Spell check", ThreadStatus::Idle, h2_waits),
+        ]
+    };
+    let (mut shell, mut desktop) = online(vec![
+        lead("L", ThreadStatus::Idle, pills(true, true)),
+        member("D", "L"),
+        member("I", "L"),
+        member("H1", "L"),
+        member("H2", "L"),
+        thread("P", "p", "Plain", ThreadStatus::Idle),
+    ]);
+    let indexes = |shell: &Shell| {
+        let view = shell.view().thread.unwrap();
+        (
+            view.selected_pill,
+            view.first_waiting_pill,
+            view.last_waiting_pill,
+        )
+    };
+    shell.send(Event::OpenThread { thread: "L".into() });
+    assert_eq!(indexes(&shell), (Some(0), Some(1), Some(4)));
+    shell.send(Event::OpenThread {
+        thread: "H2".into(),
+    });
+    assert_eq!(indexes(&shell), (Some(4), Some(1), Some(4)));
+    let mut change = change(1, 0);
+    change.threads = vec![lead("L", ThreadStatus::Idle, pills(false, false))];
+    shell.deliver(&mut desktop, &Message::StateChange(change));
+    assert_eq!(indexes(&shell), (Some(4), None, None));
+    shell.send(Event::OpenThread { thread: "P".into() });
+    assert_eq!(indexes(&shell), (None, None, None));
+}

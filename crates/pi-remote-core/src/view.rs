@@ -218,6 +218,12 @@ pub struct ThreadView {
     pub card: Option<CardView>,
     /// The pill row; empty when the thread is not part of a task.
     pub pills: Vec<PillView>,
+    /// The index in `pills` of the selected pill.
+    pub selected_pill: Option<u32>,
+    /// The lowest index in `pills` of a pill with the `Waiting` mark.
+    pub first_waiting_pill: Option<u32>,
+    /// The highest index in `pills` of a pill with the `Waiting` mark.
+    pub last_waiting_pill: Option<u32>,
     /// Set when the thread is a worker or helper.
     pub read_only: Option<ReadOnlyView>,
     /// The state of every image the shell asked for, sorted by key.
