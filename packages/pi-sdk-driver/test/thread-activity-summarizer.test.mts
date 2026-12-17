@@ -213,7 +213,6 @@ async function withTitleEnvironment(
   }
 }
 
-
 await test("the summary goes to a fallback model with the recent output", async () => {
   const input = { title: "Fix sidebar", excerpt: "Tool: Ran pnpm test" };
   await withTitleEnvironment(
@@ -239,8 +238,12 @@ await test("the summary goes to a fallback model with the recent output", async 
       assert.equal(text, null);
     },
   );
-  await withTitleEnvironment(["openai"], () => 500, async (context) => {
-    const text = await summarizeThreadActivity(input, { agentDir: context.agentDir });
-    assert.equal(text, null);
-  });
+  await withTitleEnvironment(
+    ["openai"],
+    () => 500,
+    async (context) => {
+      const text = await summarizeThreadActivity(input, { agentDir: context.agentDir });
+      assert.equal(text, null);
+    },
+  );
 });

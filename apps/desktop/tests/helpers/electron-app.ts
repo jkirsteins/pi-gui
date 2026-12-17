@@ -1669,9 +1669,8 @@ export async function setThreadActivitySummary(
 
 export async function tickThreadActivity(harness: DesktopHarness): Promise<void> {
   await harness.electronApp.evaluate(async () => {
-    const hooks = (
-      globalThis as { __PI_APP_TEST_HOOKS?: { tickThreadActivity?: () => void } }
-    ).__PI_APP_TEST_HOOKS;
+    const hooks = (globalThis as { __PI_APP_TEST_HOOKS?: { tickThreadActivity?: () => void } })
+      .__PI_APP_TEST_HOOKS;
     if (!hooks?.tickThreadActivity) {
       throw new Error("Thread activity tick hook is unavailable");
     }
