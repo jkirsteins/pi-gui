@@ -4,7 +4,7 @@ title: iOS transcript and cards look like the desktop app
 status: To Do
 assignee: []
 created_date: '2026-12-16T23:32:45Z'
-updated_date: '2026-12-16T23:35:54Z'
+updated_date: '2026-12-17T06:24:48Z'
 labels:
   - ios
   - remote
@@ -38,6 +38,8 @@ Related tasks: TASK-360.19, TASK-360.26, TASK-360.31, TASK-360.32, TASK-360.11, 
 - [ ] #3 UI tests against the demo host cover both criteria above, and simulator screenshots of the transcript and each card kind are shown next to the matching desktop screens for the user's approval
 - [ ] #4 Images render in the phone transcript as they do on the desktop: markdown images in assistant text and image attachments in user messages, loaded with a placeholder while loading and a clear fallback when an image cannot be shown
 - [ ] #5 Mermaid diagrams render as diagrams in the phone transcript, as the desktop does, with a readable fallback to the source when a diagram cannot be rendered
+- [ ] #6 The card above the composer looks the same as the desktop's card row inside the composer box (rounded inset bar with its title, open chevron and dismiss x), and its answer controls match the desktop
+- [ ] #7 Every tappable control in the transcript and cards (tool-call folds, card options, chevrons, dismiss) has a phone-sized touch target of at least 44 by 44 points, checked by a UI test
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -49,4 +51,6 @@ Open design points for the designer to settle with the user:
 - **Image bytes:** images on the desktop's disk, and pasted attachments, are not reachable from the phone. The desktop must send them over the encrypted channel, which has a 64 KB message limit, so they come in pages like transcript and card sections. Remote http(s) images could be fetched by the phone directly, which reveals the phone's IP address to that host. Decide whether to proxy them through the desktop.
 - **Mermaid on iOS:** there is no native Mermaid renderer. Options: a sandboxed offline WKWebView with a bundled mermaid.js per diagram (an exception to the 'no web view' rule, for diagrams only); the desktop renders the diagram to SVG or PNG and sends the image; or a Rust renderer, if one is mature enough. Spike before choosing.
 - **Size:** this may push the task past one reviewable pull request. If so, split images and Mermaid into their own subtask, and tell the workflow thread before building.
+
+Added by the user on 2026-12-17: 'I want the text entry/card form to be the same looking as in the electron app, AND I want the touch targets to be appropriately sized for phone'. The user's reference (desktop composer, dark): one rounded framed box with a light border. Inside it, at the top, the card row as a rounded inset bar (e.g. 'Stage: Build' with a chevron to open and an x to dismiss). Below it the multi-line text field with the placeholder 'Ask pi to inspect the repo, run a fix, or continue the current thread...'. At the bottom, a row of rounded chips (model 'claude-bridge:claude-opus-5-5', effort 'medium'), a small spinner while running, and on the right a '+' button and a square rounded Send button with an up arrow. The composer box itself is TASK-360.32; this task owns the card row and its answer controls inside it.
 <!-- SECTION:NOTES:END -->
