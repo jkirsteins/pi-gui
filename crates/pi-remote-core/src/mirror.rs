@@ -10,7 +10,7 @@ use pi_remote_protocol::{
 
 use std::collections::HashMap;
 
-/// The parsed blocks of an assistant entry, with the text and flag they came from.
+/// The parsed blocks of a user or assistant entry, with the text and flag they came from.
 pub(crate) struct CachedReply {
     text: String,
     streaming: bool,
@@ -148,10 +148,10 @@ impl Mirror {
         self.start = self.entries.first().map_or(page.start, |e| e.index);
     }
 
-    /// Parses each assistant entry whose text or streaming flag changed, and forgets replies of gone entries.
-    pub fn refresh_replies(&mut self) {
+    /// Parses each user or assistant entry whose text or streaming flag changed, and forgets the blocks of gone entries.
+    pub fn refresh_blocks(&mut self) {
         for entry in &self.entries {
-            if entry.kind != EntryKind::Assistant {
+            if !matches!(entry.kind, EntryKind::Assistant | EntryKind::User) {
                 continue;
             }
             let fresh = self
@@ -171,9 +171,9 @@ impl Mirror {
         }
         let entries = &self.entries;
         self.replies.retain(|index, _| {
-            entries
-                .iter()
-                .any(|e| e.index == *index && e.kind == EntryKind::Assistant)
+            entries.iter().any(|e| {
+                e.index == *index && matches!(e.kind, EntryKind::Assistant | EntryKind::User)
+            })
         });
     }
 

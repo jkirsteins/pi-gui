@@ -1,7 +1,23 @@
 use pi_remote_protocol::{
-    Card, CardClose, EntryKind, Message, Project, QuestionEntry, SectionPage, StateChange,
-    StateSnapshot, ThreadAction, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
+    Card, CardClose, EntryKind, ImagePage, ImageSource, Message, Project, QuestionEntry,
+    SectionPage, StateChange, StateSnapshot, ThreadAction, ThreadStatus, ThreadSummary, ToolCall,
+    TranscriptEntry, TranscriptPage,
 };
+use std::sync::OnceLock;
+
+const IMAGE_PAGE: usize = 4096;
+const IMAGE_THREAD: &str = "demo-4";
+const SLOW_THREAD: &str = "demo-3";
+const SLOW_IMAGE: &str = "/demo/slow-chart.png";
+const SLOW_TICKS: u32 = 20;
+const PIE: &str = "pie title Packages\n  \"Updated\" : 12\n  \"Blocked\" : 2";
+
+const INSTALL_REPLY: &str = "The install fails because two packages need different versions of `react`.\n\n![The install log](/demo/install-log.png)\n\n![The old lockfile](/demo/missing.png)\n\n![Build status](https://example.com/badge.png)\n\n```mermaid\nflowchart TD\n  A[Update packages] --> B{Install works?}\n  B -->|yes| C[Run tests]\n  B -->|no| D[Pin react]\n```\n\n```mermaid\nflowchart TD\n  A -->\n```";
+
+fn pie_png() -> &'static [u8] {
+    static PNG: OnceLock<Vec<u8>> = OnceLock::new();
+    PNG.get_or_init(|| crate::diagram::render_png(PIE, false).unwrap_or_default())
+}
 
 const PAGE: u32 = 20;
 const SECTION_PAGE: usize = 1024;
@@ -46,6 +62,7 @@ pub(crate) struct DemoHost {
     threads: Vec<DemoThread>,
     open: Option<String>,
     card_open: bool,
+    slow_ticks: Option<u32>,
 }
 
 fn summary(
@@ -103,6 +120,32 @@ fn history(count: u32) -> Vec<TranscriptEntry> {
             }
         })
         .collect()
+}
+
+fn install_history() -> Vec<TranscriptEntry> {
+    let tool = |index, text: &str, name: &str, failed| TranscriptEntry {
+        tool: Some(ToolCall {
+            name: name.into(),
+            failed,
+        }),
+        ..entry(index, EntryKind::Tool, text)
+    };
+    vec![
+        TranscriptEntry {
+            images: vec!["install-error.png".into()],
+            ..entry(
+                0,
+                EntryKind::User,
+                "The dependency update fails. Here is what I see.",
+            )
+        },
+        tool(1, "Read package.json", "read", false),
+        tool(2, "Ran pnpm install", "bash", true),
+        TranscriptEntry {
+            worked_ms: Some(125_000),
+            ..entry(3, EntryKind::Assistant, INSTALL_REPLY)
+        },
+    ]
 }
 
 fn words() -> Vec<String> {
@@ -209,7 +252,7 @@ impl DemoHost {
                         entry(
                             1,
                             EntryKind::Assistant,
-                            "The form posts to an old endpoint, so the server answers 404.",
+                            "The form posts to an old endpoint, so the server answers 404.\n\n![Requests per day](/demo/slow-chart.png)",
                         ),
                         entry(2, EntryKind::Tool, "Read src/form.ts"),
                         entry(3, EntryKind::Tool, "Ran pnpm test"),
@@ -228,12 +271,13 @@ impl DemoHost {
                         None,
                         false,
                     ),
-                    history(4),
+                    install_history(),
                     None,
                 ),
             ],
             open: None,
             card_open: true,
+            slow_ticks: None,
         }
     }
 
@@ -269,11 +313,81 @@ impl DemoHost {
                 offset,
             } => Self::section_page(&thread, &question, section, offset),
             Message::Command { id, thread, action } => self.command(id, &thread, action),
+            Message::ImageRequest {
+                thread,
+                image,
+                offset,
+            } => self.image(&thread, image, offset),
             _ => Vec::new(),
         }
     }
 
+    fn image(&mut self, thread: &str, image: ImageSource, offset: u32) -> Vec<Message> {
+        let known = match (thread, &image) {
+            (IMAGE_THREAD, ImageSource::Attachment { entry: 0, index: 0 }) => true,
+            (IMAGE_THREAD, ImageSource::File { path }) => path == "/demo/install-log.png",
+            (SLOW_THREAD, ImageSource::File { path }) => path == SLOW_IMAGE,
+            _ => false,
+        };
+        if !known {
+            return vec![Message::ImageMissing {
+                thread: thread.into(),
+                image,
+            }];
+        }
+        if thread == SLOW_THREAD && offset == 0 {
+            self.slow_ticks = Some(SLOW_TICKS);
+            return Vec::new();
+        }
+        Self::image_page(thread, image, offset)
+    }
+
+    fn image_page(thread: &str, image: ImageSource, offset: u32) -> Vec<Message> {
+        let png = pie_png();
+        let start = offset as usize;
+        if start >= png.len() {
+            return vec![Message::ImageMissing {
+                thread: thread.into(),
+                image,
+            }];
+        }
+        let end = (start + IMAGE_PAGE).min(png.len());
+        #[allow(clippy::cast_possible_truncation, reason = "the demo PNG is a few KB")]
+        let total = png.len() as u32;
+        vec![Message::ImagePage(ImagePage {
+            thread: thread.into(),
+            image,
+            offset,
+            total,
+            data: data_encoding::BASE64.encode(&png[start..end]),
+        })]
+    }
+
     pub fn tick(&mut self) -> Vec<Message> {
+        let mut messages = self.slow_image_tick();
+        messages.extend(self.stream_tick());
+        messages
+    }
+
+    fn slow_image_tick(&mut self) -> Vec<Message> {
+        let Some(ticks) = self.slow_ticks else {
+            return Vec::new();
+        };
+        if ticks > 1 {
+            self.slow_ticks = Some(ticks - 1);
+            return Vec::new();
+        }
+        self.slow_ticks = None;
+        if self.open.as_deref() != Some(SLOW_THREAD) {
+            return Vec::new();
+        }
+        let image = ImageSource::File {
+            path: SLOW_IMAGE.into(),
+        };
+        Self::image_page(SLOW_THREAD, image, 0)
+    }
+
+    fn stream_tick(&mut self) -> Vec<Message> {
         let mut changed = Vec::new();
         let mut first_changed = None;
         for thread in &mut self.threads {

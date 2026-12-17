@@ -214,6 +214,32 @@ pub struct ThreadView {
     pub composer: ComposerView,
     /// The first open card, when there is one.
     pub card: Option<CardView>,
+    /// The state of every image the shell asked for, sorted by key.
+    pub images: Vec<ImageStatusView>,
+}
+
+/// Where loading an image stands.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum ImageStateView {
+    /// The image is loading.
+    Loading,
+    /// The shell holds the image.
+    Ready,
+    /// The image failed.
+    Failed {
+        /// Why it failed; empty when there is nothing to say.
+        message: String,
+    },
+}
+
+/// The state of one image.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ImageStatusView {
+    /// The key of the image.
+    pub key: String,
+    /// Its state.
+    pub state: ImageStateView,
 }
 
 /// An open card the user can answer.
@@ -305,6 +331,32 @@ pub struct BannerView {
     pub tone: BannerTone,
 }
 
+/// The glyph of a tool call.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum ToolGlyphView {
+    /// A file change.
+    Diff,
+    /// A command.
+    Terminal,
+    /// A file read or search.
+    File,
+    /// Anything else.
+    Spark,
+}
+
+/// How a tool call ended.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum ToolStatusView {
+    /// The call runs.
+    Running,
+    /// The call finished.
+    Done,
+    /// The call failed.
+    Failed,
+}
+
 /// One tool call of a tool group.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ToolRowView {
@@ -312,20 +364,42 @@ pub struct ToolRowView {
     pub index: u32,
     /// The label of the tool call.
     pub label: String,
-    /// Whether running.
-    pub running: bool,
+    /// How the call stands.
+    pub status: ToolStatusView,
+    /// The glyph of the call.
+    pub glyph: ToolGlyphView,
+    /// The tool name, a middle dot and the status word.
+    pub meta: String,
+}
+
+/// An image attachment of a user message.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct AttachmentView {
+    /// The key to load the image with.
+    pub key: String,
+    /// The name of the attachment.
+    pub name: String,
 }
 
 /// One item of the transcript: a message, a reply or a group of tool calls.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum ItemView {
-    /// A user message, with its raw text.
+    /// A user message, as markdown blocks.
     Message {
         /// The index.
         index: u32,
-        /// The text.
-        text: String,
+        /// The blocks.
+        blocks: Vec<BlockView>,
+        /// The image attachments.
+        attachments: Vec<AttachmentView>,
+    },
+    /// The "Worked for" line above a reply.
+    Worked {
+        /// The index of the entry the line sits above.
+        index: u32,
+        /// The text of the line.
+        label: String,
     },
     /// An assistant reply, as markdown blocks.
     Reply {
@@ -490,6 +564,22 @@ pub enum BlockView {
     },
     /// A thematic break.
     Rule,
+    /// A local image.
+    Image {
+        /// The key to load the image with.
+        key: String,
+        /// The alt text.
+        alt: String,
+        /// The source to show when the image fails.
+        source: String,
+    },
+    /// A Mermaid diagram.
+    Diagram {
+        /// The key to load the diagram with.
+        key: String,
+        /// The Mermaid source.
+        source: String,
+    },
 }
 
 const READ_ONLY: &str = "Showing the last view. It is read-only.";
