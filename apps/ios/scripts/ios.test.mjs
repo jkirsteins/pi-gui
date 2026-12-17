@@ -61,7 +61,13 @@ function runIos(mode, { deleteStatus = "0", args = null, failRun = "", calls = n
     }
     const result = spawnSync(
       "node",
-      args ?? [script, "test", "--no-build", "--only", "PiUITests/DemoTests/testThreadListMirrorsTheSidebar"],
+      args ?? [
+        script,
+        "test",
+        "--no-build",
+        "--only",
+        "PiUITests/DemoTests/testThreadListMirrorsTheSidebar",
+      ],
       {
         encoding: "utf8",
         timeout: 60_000,
@@ -77,7 +83,10 @@ function runIos(mode, { deleteStatus = "0", args = null, failRun = "", calls = n
       },
     );
     const log = path.join(dir, "calls.log");
-    if (calls) calls.push(...(fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : []));
+    if (calls)
+      calls.push(
+        ...(fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : []),
+      );
     return result;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -115,7 +124,13 @@ test("an xcodebuild that aborts before the watchdog fires fails", () => {
 test("layout runs four configurations, sets appearance and size, passes the appearance and deletes every simulator", () => {
   const calls = [];
   const result = runIos("pass", {
-    args: [script, "layout", "--no-build", "--only", "PiUITests/LayoutTests/testScreensPaintTheTheme"],
+    args: [
+      script,
+      "layout",
+      "--no-build",
+      "--only",
+      "PiUITests/LayoutTests/testScreensPaintTheTheme",
+    ],
     calls,
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -123,7 +138,9 @@ test("layout runs four configurations, sets appearance and size, passes the appe
   const max = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max";
   const creates = calls.filter((c) => c.startsWith("simctl create")).map((c) => c.split(" ")[3]);
   assert.deepEqual(creates, [se, se, max, max]);
-  const settings = calls.filter((c) => c.startsWith("simctl ui")).map((c) => c.split(" ").slice(3).join(" "));
+  const settings = calls
+    .filter((c) => c.startsWith("simctl ui"))
+    .map((c) => c.split(" ").slice(3).join(" "));
   assert.deepEqual(settings, [
     "appearance light",
     "content_size large",

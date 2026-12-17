@@ -96,12 +96,12 @@ Only in debug builds: `PI_TEST_SCAN_RESULT` replaces the camera's result, and `P
 
 Assistant replies are parsed and highlighted in the Rust core (`pulldown-cmark`, `syntect`, `two-face`). The cost:
 
-| Measure | Value |
-| --- | --- |
-| Stripped iOS core before | 1.22 MB |
-| Stripped iOS core after | 3.12 MB |
-| Added | 1.90 MB |
-| First render, 480-line TypeScript block | 70 ms |
+| Measure                                 | Value   |
+| --------------------------------------- | ------- |
+| Stripped iOS core before                | 1.22 MB |
+| Stripped iOS core after                 | 3.12 MB |
+| Added                                   | 1.90 MB |
+| First render, 480-line TypeScript block | 70 ms   |
 
 Measured on 2026-12-16, MacBook Pro (Apple M1 Max), with the commands below. MB means 10^6 bytes.
 

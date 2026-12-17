@@ -548,7 +548,14 @@ function installSimulatorHooks() {
 }
 
 // Creates a simulator, boots it, runs the UI tests on it and deletes it. Resolves with the exit code.
-async function runOnSimulator({ runtime, deviceType, appearance = null, contentSize = null, only, testEnv }) {
+async function runOnSimulator({
+  runtime,
+  deviceType,
+  appearance = null,
+  contentSize = null,
+  only,
+  testEnv,
+}) {
   const name = `pi-ios-test-${process.pid}`;
   const created = spawnSync("xcrun", ["simctl", "create", name, deviceType, runtime], {
     encoding: "utf8",
@@ -563,8 +570,10 @@ async function runOnSimulator({ runtime, deviceType, appearance = null, contentS
   try {
     spawnSync("xcrun", ["simctl", "boot", udid], { stdio: "inherit" });
     await must("xcrun", ["simctl", "bootstatus", udid, "-b"], { quiet: true });
-    if (appearance) await must("xcrun", ["simctl", "ui", udid, "appearance", appearance], { quiet: true });
-    if (contentSize) await must("xcrun", ["simctl", "ui", udid, "content_size", contentSize], { quiet: true });
+    if (appearance)
+      await must("xcrun", ["simctl", "ui", udid, "appearance", appearance], { quiet: true });
+    if (contentSize)
+      await must("xcrun", ["simctl", "ui", udid, "content_size", contentSize], { quiet: true });
     const result = await run(
       "xcodebuild",
       [
@@ -618,7 +627,11 @@ async function test(argv) {
 const typePrefix = "com.apple.CoreSimulator.SimDeviceType.";
 const layoutMatrix = [
   { device: "iPhone-SE-3rd-generation", appearance: "light", contentSize: "large" },
-  { device: "iPhone-SE-3rd-generation", appearance: "dark", contentSize: "accessibility-extra-large" },
+  {
+    device: "iPhone-SE-3rd-generation",
+    appearance: "dark",
+    contentSize: "accessibility-extra-large",
+  },
   { device: "iPhone-17-Pro-Max", appearance: "light", contentSize: "accessibility-extra-large" },
   { device: "iPhone-17-Pro-Max", appearance: "dark", contentSize: "large" },
 ];
@@ -629,7 +642,8 @@ async function layout(argv) {
   if (!runtime) fail("No iOS runtime is installed.");
   const types = new Set(runtime.supportedDeviceTypes.map((d) => d.identifier));
   for (const { device } of layoutMatrix) {
-    if (!types.has(`${typePrefix}${device}`)) fail(`The runtime ${runtime.identifier} has no device type ${device}.`);
+    if (!types.has(`${typePrefix}${device}`))
+      fail(`The runtime ${runtime.identifier} has no device type ${device}.`);
   }
   if (!noBuild) await build();
   const failed = [];
