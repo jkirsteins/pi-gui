@@ -649,7 +649,7 @@ impl DemoHost {
             {
                 return refuse("The thread is not running.");
             }
-            ThreadAction::Send { text } => {
+            ThreadAction::Send { text, .. } => {
                 let index = first_new + 1;
                 thread.entries.push(TranscriptEntry {
                     index: first_new,
@@ -679,7 +679,7 @@ impl DemoHost {
                 thread.summary.status = ThreadStatus::Running;
                 thread.summary.needs_you = false;
             }
-            ThreadAction::Steer { text } => {
+            ThreadAction::Steer { text, .. } => {
                 thread.entries.push(TranscriptEntry {
                     index: first_new,
                     kind: EntryKind::User,
@@ -691,7 +691,7 @@ impl DemoHost {
                     worked_ms: None,
                 });
             }
-            ThreadAction::Queue { text } => thread.queued.push(text),
+            ThreadAction::Queue { text, .. } => thread.queued.push(text),
             ThreadAction::Stop => {
                 thread.queued.clear();
                 if let Some(stream) = thread.stream.take() {

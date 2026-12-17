@@ -79,6 +79,12 @@ fn generated_types_match_the_rust_envelope() {
         "\"image_request\"",
         "\"image_page\"",
         "\"image_missing\"",
+        "export enum UploadKind",
+        "\"upload_start\"",
+        "\"upload_chunk\"",
+        "\"upload_ack\"",
+        "\"upload_result\"",
+        "attachments?: string[]",
     ] {
         assert!(typescript.contains(needle), "TypeScript lacks {needle}");
     }

@@ -309,9 +309,9 @@ impl Model {
     fn act(&mut self, action: ThreadAction) -> Cmd {
         let [send, steer, queue, stop] = self.allowed();
         let (allowed, text) = match &action {
-            ThreadAction::Send { text } => (send, Some(text)),
-            ThreadAction::Steer { text } => (steer, Some(text)),
-            ThreadAction::Queue { text } => (queue, Some(text)),
+            ThreadAction::Send { text, .. } => (send, Some(text)),
+            ThreadAction::Steer { text, .. } => (steer, Some(text)),
+            ThreadAction::Queue { text, .. } => (queue, Some(text)),
             ThreadAction::Stop => (stop, None),
             ThreadAction::Answer { .. } | ThreadAction::Dismiss { .. } => (false, None),
         };
@@ -461,14 +461,23 @@ impl Model {
                 }
             }
             Event::Send { text } if self.shown_card().is_some() => self.answer(&text),
-            Event::Send { text } => self.act(ThreadAction::Send { text }),
+            Event::Send { text } => self.act(ThreadAction::Send {
+                text,
+                attachments: Vec::new(),
+            }),
             Event::TickOption { index } => self.tick_option(index),
             Event::DismissCard => self.dismiss_card(),
             Event::LoadSection { question, section } => self.load_section(&question, section),
             Event::LoadImage { key } => self.load_image(&key),
             Event::Appearance { dark } => self.set_appearance(dark),
-            Event::Steer { text } => self.act(ThreadAction::Steer { text }),
-            Event::Queue { text } => self.act(ThreadAction::Queue { text }),
+            Event::Steer { text } => self.act(ThreadAction::Steer {
+                text,
+                attachments: Vec::new(),
+            }),
+            Event::Queue { text } => self.act(ThreadAction::Queue {
+                text,
+                attachments: Vec::new(),
+            }),
             Event::Stop => self.act(ThreadAction::Stop),
             Event::StoreDone => self.on_store_done(),
             _ => Command::done(),

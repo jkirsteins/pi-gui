@@ -306,6 +306,17 @@ pub struct StateChange {
     pub cards: Option<Vec<Card>>,
 }
 
+/// The kind of an uploaded attachment.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UploadKind {
+    /// An image the desktop checks like its composer's images.
+    Image,
+    /// Any other file.
+    File,
+}
+
 /// What the phone asks a thread to do.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -315,16 +326,25 @@ pub enum ThreadAction {
     Send {
         /// The text to send.
         text: String,
+        /// The upload ids of the attachments, in order. Needs protocol version 3.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<String>,
     },
     /// Steer the running thread.
     Steer {
         /// The text to steer the running thread with.
         text: String,
+        /// The upload ids of the attachments, in order. Needs protocol version 3.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<String>,
     },
     /// Queue text for the next turn.
     Queue {
         /// The text to queue for the next turn.
         text: String,
+        /// The upload ids of the attachments, in order. Needs protocol version 3.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<String>,
     },
     /// Stop the running thread.
     Stop,
@@ -435,5 +455,46 @@ pub enum Message {
         offset: u32,
         /// The attempt of the request; the answer echoes it.
         attempt: u32,
+    },
+    /// Starts the upload of one attachment. Needs protocol version 3.
+    UploadStart {
+        /// The id of the upload.
+        upload: String,
+        /// The id of the command the attachment belongs to.
+        command: String,
+        /// The thread the attachment is for.
+        thread: String,
+        /// The kind of the attachment.
+        kind: UploadKind,
+        /// The name of the attachment.
+        name: String,
+        /// The size of the attachment in bytes.
+        size: u32,
+    },
+    /// A chunk of an upload.
+    UploadChunk {
+        /// The id of the upload.
+        upload: String,
+        /// The byte offset of the chunk.
+        offset: u32,
+        /// The bytes of the chunk, as standard base64 with padding.
+        data: String,
+    },
+    /// Tells the phone how many bytes of an upload the desktop has.
+    UploadAck {
+        /// The id of the upload.
+        upload: String,
+        /// The bytes received so far.
+        received: u32,
+    },
+    /// The desktop's answer to a finished or refused upload.
+    UploadResult {
+        /// The id of the upload.
+        upload: String,
+        /// Whether the upload was accepted.
+        ok: bool,
+        /// Why the upload was refused.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
 }
