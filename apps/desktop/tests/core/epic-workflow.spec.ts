@@ -1820,3 +1820,99 @@ test("first open keeps the Workflow tab after a thread switch during restore", a
     await s.server.close();
   }
 });
+
+const tickTaskProgress = (harness: DesktopHarness) =>
+  harness.electronApp.evaluate(async () => {
+    const hooks = (
+      globalThis as { __PI_APP_TEST_HOOKS?: { tickTaskProgress?: () => Promise<void> } }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.tickTaskProgress) throw new Error("tickTaskProgress hook is unavailable");
+    await hooks.tickTaskProgress();
+  });
+
+test("a running subtask shows its lead's progress and loop mark", async () => {
+  test.setTimeout(180_000);
+  const s = await setup();
+  const w = s.window;
+  try {
+    await approveWorkflow(w);
+    await expect.poll(async () => leadOf(await getDesktopState(w), "TASK-1.2")).toBeTruthy();
+    await expect(row(w, "TASK-1.2")).toContainText("Running");
+    const state = await getDesktopState(w);
+    const root = leadPath(state, "TASK-1.2");
+    const taskDir = join(root, ".pi-gui", "bundled-plugins", "lifecycle");
+    const now = Date.now();
+    await mkdir(join(root, "openspec", "changes", "roll-up", "specs", "x"), { recursive: true });
+    await writeFile(
+      join(root, "openspec", "changes", "roll-up", "specs", "x", "spec.md"),
+      "## ADDED Requirements\n\n### Requirement: R\n\n#### Scenario: Third scenario\n\n- **WHEN** a\n- **THEN** b\n- **Verified by:** `check-C`\n",
+    );
+    await mkdir(taskDir, { recursive: true });
+    await writeFile(
+      join(taskDir, "state.json"),
+      JSON.stringify({ stage: "build", change: "roll-up", stageEnteredAt: now - 125 * 60_000 }),
+    );
+    await writeFile(
+      join(taskDir, "checks.json"),
+      JSON.stringify({
+        runs: [1, 2, 3].map((n) => ({
+          command: "check-C",
+          exitCode: 1,
+          tree: `tree-${n}`,
+          at: now - (40 - n * 10) * 60_000,
+        })),
+      }),
+    );
+    await tickTaskProgress(s.harness);
+
+    const loop = "Failed on 3 code versions, no pass since: Third scenario";
+    const status = rowStatus(w, "TASK-1.2");
+    await expect(row(w, "TASK-1.2")).toHaveAttribute("data-status", "running");
+    await expect(status).toHaveText(
+      /^Build 2h 0\dm - not checked yet - commit \d+m ago - quiet \d+m$/,
+    );
+    const title = await status.getAttribute("title");
+    expect(title).toMatch(/^Stage: Build 2h 0/);
+    expect(title!.endsWith(loop)).toBe(true);
+    const metrics = await status.evaluate((el) => ({
+      height: el.getBoundingClientRect().height,
+      fontSize: parseFloat(getComputedStyle(el).fontSize),
+    }));
+    expect(metrics.height).toBeLessThan(2 * metrics.fontSize);
+
+    const mark = row(w, "TASK-1.2").getByTestId("workflow-loop");
+    await expect(mark).toHaveCount(1);
+    await expect(mark).toHaveAttribute("title", loop);
+    const warning = await w.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--warning)";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    expect(await mark.evaluate((el) => getComputedStyle(el).color)).toBe(warning);
+    await expect(row(w, "TASK-1.3")).toContainText("Waiting on TASK-1.2");
+    await expect(row(w, "TASK-1.3").getByTestId("workflow-loop")).toHaveCount(0);
+
+    const lead = leadOf(state, "TASK-1.2")!;
+    await emitTestSessionEvent(s.harness, {
+      type: "hostUiRequest",
+      sessionRef: lead,
+      timestamp: new Date().toISOString(),
+      request: { kind: "input", requestId: "q1", title: "Which one?" },
+    });
+    await expect(status).toHaveText("Needs you");
+    await expect(row(w, "TASK-1.2").getByTestId("workflow-loop")).toHaveCount(1);
+    await expect(epicRow(w).getByTestId("workflow-progress")).toHaveText(
+      "1 of 3 merged - 1 needs you",
+    );
+    const dialog = w.getByRole("dialog", { name: "Which one?" });
+    await dialog.getByRole("textbox").fill("The first");
+    await dialog.getByTestId("extension-dialog-submit").click();
+    await expect(status).not.toHaveText("Needs you");
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
