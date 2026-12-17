@@ -4,7 +4,7 @@ title: Start a new thread from the phone
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:41Z'
-updated_date: '2026-12-17T12:45:53Z'
+updated_date: '2026-12-17T15:58:15Z'
 labels:
   - remote
   - ios
@@ -14,6 +14,7 @@ dependencies:
   - TASK-360.31
   - TASK-360.32
   - TASK-360.33
+  - TASK-360.39
 parent_task_id: TASK-360
 priority: medium
 type: feature

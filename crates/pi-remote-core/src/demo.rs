@@ -65,6 +65,8 @@ fn summary(
         status,
         stage: stage.map(str::to_owned),
         backlog_task: backlog.map(str::to_owned),
+        model: Some("claude-bridge:claude-opus-5-5".into()),
+        thinking_level: Some("medium".into()),
         needs_you,
         task_lead: None,
         task_threads: Vec::new(),

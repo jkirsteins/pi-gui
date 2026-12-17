@@ -500,6 +500,10 @@ impl App for RemoteCore {
                     can_stop,
                     pending: model.commands.iter().any(|c| c.open == *open),
                     error: model.composer_error.clone(),
+                    model: summary.model.clone(),
+                    thinking_level: summary.thinking_level.clone(),
+                    running: summary.status == ThreadStatus::Running && !stale,
+                    stale,
                 },
                 pills: model.mirror.pills_view(),
                 read_only: summary.task_lead.as_ref().map(|lead| ReadOnlyView {
@@ -507,6 +511,7 @@ impl App for RemoteCore {
                     lead: lead.clone(),
                 }),
                 card: model.mirror.cards.first().map(|card| CardView {
+                    id: card.id.clone(),
                     subtask: card.subtask.clone(),
                     heading: card.heading.clone(),
                     options: card.options.clone(),

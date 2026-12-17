@@ -124,6 +124,8 @@ fn thread_summaries_carry_task_fields_and_read_without_them() {
         stage: None,
         backlog_task: None,
         needs_you: false,
+        model: None,
+        thinking_level: None,
         task_lead: None,
         task_threads: Vec::new(),
     };

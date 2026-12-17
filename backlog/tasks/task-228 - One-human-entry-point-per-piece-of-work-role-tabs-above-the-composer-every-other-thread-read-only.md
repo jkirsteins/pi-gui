@@ -3,10 +3,10 @@ id: TASK-228
 title: >-
   One human entry point per piece of work: role tabs above the composer, every
   other thread read-only
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-07T15:28:24Z'
-updated_date: '2026-12-11T15:43:28Z'
+updated_date: '2026-12-17T16:05:42Z'
 labels:
   - lifecycle
   - desktop
@@ -77,3 +77,11 @@ A row of four tabs (Lead, Worker, Reviewer, PR Monitor) with Worker selected, ab
 - [ ] #7 Threads outside any task or workflow, task leads outside a workflow, and workflow threads keep an enabled composer
 - [ ] #8 The UI offers no way for the user to unlock a read-only thread and send to it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17: Split by the user's choice. First slice (this task's OpenSpec change): pill row above the composer (one pill per main role plus one per helper, archived threads have no pill, a new chat shows only Lead), worker/helper threads leave the sidebar, read-only notice with Chat with Lead for task workers. Workflow-lead read-only and main-process blocking moved to subtasks.
+
+2026-12-17: TASK-360.39 (iOS phone thread list and worker pills, lead thread 01a284ba-0a5c-70e6-a713-f13bc416d3d1) mirrors this change and reuses its role/parent data; it waits for this PR to merge into jk. Its lead asked for a send_message_to_thread note (1) when the design is approved, with the change name, and (2) when the PR merges or is closed.
+<!-- SECTION:NOTES:END -->

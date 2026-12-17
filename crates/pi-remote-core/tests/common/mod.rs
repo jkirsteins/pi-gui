@@ -366,6 +366,8 @@ pub fn thread(id: &str, project: &str, title: &str, status: ThreadStatus) -> Thr
         status,
         stage: None,
         backlog_task: None,
+        model: None,
+        thinking_level: None,
         needs_you: false,
         task_lead: None,
         task_threads: Vec::new(),

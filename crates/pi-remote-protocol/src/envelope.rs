@@ -85,6 +85,12 @@ pub struct ThreadSummary {
     /// The backlog task the thread works on, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backlog_task: Option<String>,
+    /// The session's model as `provider:model`, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The session's thinking level, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<String>,
     /// Whether the thread waits for the user.
     pub needs_you: bool,
     /// The id of the task's lead, when this thread is a worker or helper of a task.

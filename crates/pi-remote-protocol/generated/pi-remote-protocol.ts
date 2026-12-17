@@ -112,6 +112,10 @@ export interface ThreadSummary {
 	stage?: string;
 	/** The backlog task the thread works on, when it has one. */
 	backlog_task?: string;
+	/** The session's model as `provider:model`, when it has one. */
+	model?: string;
+	/** The session's thinking level, when it has one. */
+	thinking_level?: string;
 	/** Whether the thread waits for the user. */
 	needs_you: boolean;
 	/** The id of the task's lead, when this thread is a worker or helper of a task. */
