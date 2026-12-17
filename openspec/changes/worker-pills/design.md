@@ -71,7 +71,7 @@ Rules:
 
 - `taskLeadOf` returns undefined when the thread's workspace is not a task workspace. Otherwise it walks up `childThreadLinks` by child key and stops at a thread with no parent link. A cycle stops the walk at the last thread before the repeat.
 - `taskThreadsOf` collects every thread under the lead at any depth (a helper of the designer is a grandchild). A thread's role is its link's `role` when set, else "helper". It leaves out archived threads, except the thread `ref` names, so the selected thread always has a pill and exactly one pill is selected. The lead is always first, archived or not. `childThreadLinks` is newest first, because main puts each new child at the front of `orchestrationChildren` (spike 3). `taskThreadsOf` reverses that order, so workers with the same role and helpers come out oldest first.
-- A thread whose session is missing from `workspaces` gets no entry.
+- A thread whose session is missing from `workspaces` gets no entry. When the lead's own session is missing, `taskThreadsOf` returns an empty list (not checked; see the Review bar).
 
 ### 3. `ChildThreadLink.role` comes from main
 
@@ -124,9 +124,23 @@ No pill row, no read-only box, and today's sidebar nesting. This covers projects
 - The user decided on 2026-12-17: a row whose running mark comes only from threads under it draws the spinner muted; a row that runs itself keeps the normal colour. Marks and priority do not change. The rule holds for every row with nested or hidden threads: plain parents, task leads and workflow threads.
 - `apps/desktop/contracts/thread-groups.ts` exports `runningSource(thread: ThreadListEntry): "own" | "rolled-up" | undefined`. It returns undefined unless `threadIndicator(thread) === "running"`. Then it returns "own" when `thread.session.status === "running"`, else "rolled-up".
 - The sidebar row sets `data-running-source` to that value (no attribute when undefined). A "rolled-up" spinner gets the extra class `session-row__status--rolled-up`.
-- `apps/desktop/src/styles/tokens.css` adds `--status-running-muted`, next to `--status-running`, in every theme preset and appearance that sets `--status-running` or `--success`. Start from `color-mix(in srgb, var(--status-running) 55%, var(--muted-soft))` and adjust per preset until the contrast check passes (3:1 against the row background).
+- `apps/desktop/src/styles/tokens.css` adds `--status-running-muted`, next to `--status-running`, in every theme preset and appearance that sets `--status-running` or `--success`. Its value is `var(--muted)`, the theme's neutral grey, chosen in build (commit `773e6fe1`). The contrast check (3:1 against the row background, every preset in Light and Dark) must pass with it.
 - `apps/desktop/src/styles/sidebar.css`: `.session-row__status--rolled-up` sets `border-top-color` and `border-right-color` to `var(--status-running-muted)`. Size, border width and animation stay the same, so the existing scenario "Lead and worker spinners look the same" now compares those, not the colour.
 - Pills keep `--status-running`: a pill shows only its own thread's activity.
+
+### 10. A worker's question card shows above its read-only box
+
+- Review of PR #188 found that a worker's open question card had no place to show: the read-only box replaced the message box that holds the card.
+- When the selected worker or helper has an open question, `ComposerPanel` draws its question card above the read-only box (`[data-question-card]`). Picking an option answers it at once. The read-only box has no send button, so an option row is the only way to answer.
+- Answering a card is not a chat message, so the read-only rule still holds: no text field and no send path appear.
+- The pill shows "waiting" from the same `threadIndicator` rule while the card is open, and "none" after the answer.
+- Considered and left out: routing a worker's cards to the lead thread, so the user answers them there. It is a bigger change that touches card ownership and the card routing in main.
+
+### 11. No rename for a worker
+
+- Review of PR #188 found that "Rename thread" in the Thread actions menu did nothing for a worker, because the rename edits the sidebar row and a worker has none.
+- `buildThreadActions` (`apps/desktop/src/features/threads/thread-actions.tsx`) leaves out "Rename thread" while the selected thread is a task thread other than the lead. The lead keeps it.
+- The lifecycle plugin names workers; the user does not.
 
 ## Spikes and assumptions
 
@@ -148,26 +162,28 @@ No pill row, no read-only box, and today's sidebar nesting. This covers projects
 
 ## Size
 
-The change has 13 new or changed scenarios, one over the line:
+The change has 15 new or changed scenarios, three over the line:
 
-- 6 in `task-thread-pills`, 2 in `sidebar-thread-hierarchy`, 3 new and 1 reworded in `sidebar-child-activity`, and 1 changed in `task-summary`. The `sidebar-model-mark` delta changes only requirement text; its two scenarios are copied unchanged.
+- 8 in `task-thread-pills` (2 added in review), 2 in `sidebar-thread-hierarchy`, 3 new and 1 reworded in `sidebar-child-activity`, and 1 changed in `task-summary`. The `sidebar-model-mark` delta changes only requirement text; its two scenarios are copied unchanged.
 
-Keep it as one change. The user asked for the vendor mark and the muted spinner to land with the pills. The pills, hidden workers and read-only box are already built and pushed. Each added scenario checks one behaviour the user asked for. The larger rework (one rule for every thread) is already split off as TASK-228.3.
+Keep it as one change. The user asked for the vendor mark and the muted spinner to land with the pills. The pills, hidden workers and read-only box are already built and pushed. Each added scenario checks one behaviour the user asked for. The 2 review scenarios fix defects in this change's own pills (a rename that does nothing, a worker question with no place to show), so they cannot ship separately. The larger rework (one rule for every thread) is already split off as TASK-228.3.
 
 ## Review bar
 
 The scenario checks prove:
 
-- Pill membership and order in the real app: a new task chat has only "Lead"; all four worker labels in role order, although they are created in another order; helpers of the lead and of a worker, by title and oldest first; an archived helper loses its pill; each pill's session id; one selected pill; no other text in the row, so no stage; the row's place right above the message box.
+- Pill membership and order in the real app: a new task chat has only "Lead"; all four worker labels in role order, although they are created in another order; helpers of the lead and of a worker, by title and oldest first; an archived helper loses its pill; each pill's `data-session-id` equal to its thread's session id; one selected pill; no other text in the row, so no stage; the row's place right above the message box.
 - The running spinner on a worker's pill in `--status-running`, its end, and the lead pill's "none" mark.
 - The vendor mark on worker and helper pills, following each thread's provider (OpenAI and generic), with the vendored logo path, and no mark on "Lead".
 - The rolled-up spinner: `runningSource` in the status logic; on the real sidebar, the attribute, the class, the muted colour against the normal colour, and at least 3:1 contrast in every theme preset in Light and Dark; the unchanged size and motion of lead and worker spinners.
 - A workflow's subtask lead in the model and the contract: nested under the workflow thread, its worker hidden, and its own pill list (Lead, Implementer), separate from the workflow thread's.
 - Switching with a pill: the selected thread, the transcript, the topbar title, the read-only box, the selected pill and the lead's row as the active sidebar row.
-- The read-only box for a worker and a helper: the exact notice, disabled model and effort chips, the context meter and "Chat with Lead"; no text field, no editable element, no send, stop or attach button, and no enabled button other than "Chat with Lead" and the context meter. "Chat with Lead" returns to the lead's editable message box, which also covers TASK-228 criterion #7 for a task lead.
+- The read-only box for a worker and a helper: the exact notice, disabled model and effort chips, the context meter and "Chat with Lead"; no editable text input of any kind in the message area (no `textarea`, no `input`, no `[contenteditable="true"]`), no send, stop or attach button, and no enabled button other than "Chat with Lead" and the context meter. "Chat with Lead" returns to the lead's editable message box, which also covers TASK-228 criterion #7 for a task lead.
 - Threads outside a task, in a project without OpenSpec and as a Local thread in an OpenSpec project: no pill row, no read-only box, an editable message box, a message that gets a reply, and a child nested in the sidebar.
-- The sidebar, in workspace and in time grouping: no row for a live, pinned or archived task member, an empty or absent Pinned section, and no expand control on the lead.
-- The lead's roll-up from hidden members in the sidebar model: run, question, turn-slot wait, and no roll-up from an archived member.
+- The sidebar, checked first in Workspace grouping (set explicitly) and then in time grouping: no row for a live, pinned or archived task member, an empty or absent Pinned section, and no expand control on the lead.
+- The lead's roll-up from hidden members in the sidebar model: run, question, turn-slot wait, a pinned member's run, and no roll-up from an archived member.
+- No "Rename thread" in the Thread actions menu for a worker; the lead keeps it.
+- A worker's question card: the pill's "waiting" mark, the card above the read-only box, answering by an option, the card and mark gone after, and the box still read-only.
 - The task summary card of a worker selected by its pill.
 - Leads nested under a workflow thread keep their nesting: the existing `epic-workflow` scenario "leads start in their own worktrees and nest under the workflow" checks this, and it still runs.
 
@@ -175,7 +191,7 @@ They leave out:
 
 - The look: pill shape, outline, colours, spacing, the spinner and dot styles, the helper title cut and its `title` tooltip, light and dark themes, and the read-only box layout.
 - Pill marks other than "running" and "none" ("waiting", "failed", "slot" and the rest) in the real app. They come from the same `threadIndicator` the sidebar uses.
-- The contract's edge cases (Decision 2): link cycles, a session missing from `workspaces`, a selected archived member keeping its pill, two unarchived workers with the same role, and an archived lead.
+- The contract's edge cases (Decision 2): link cycles, a session missing from `workspaces`, a missing lead session giving an empty list, a selected archived member keeping its pill, two unarchived workers with the same role, and an archived lead.
 - Role edge cases (Decision 3): a bad brief or a "lead" brief giving a helper pill, and children saved before this change.
 - A workflow subtask lead's pill row drawn in the real app (the model and contract are checked; the component is the one scenario 1 checks).
 - The Claude mark on pills (the mapping and the logos are checked by `sidebar-model-mark`).
@@ -184,5 +200,7 @@ They leave out:
 - That the MCP and action-error notices are absent from the read-only box.
 - Re-render scope and performance of the pill row.
 - Any path other than the message box that sends a user message to a worker (TASK-228.2).
+- The rename keyboard shortcut and other rename entry points for a worker. Only the Thread actions menu is checked.
+- A worker's text or editor questions (only a select question is checked), and a helper's question card.
 
 These are accepted risks.

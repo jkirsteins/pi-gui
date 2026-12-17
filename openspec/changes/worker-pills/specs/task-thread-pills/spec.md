@@ -60,10 +60,33 @@ When the selected thread is a task thread other than the lead, the app SHALL rep
 
 - **WHEN** in a task thread that has replied, the lead starts child threads with the prompts "Role: implementer | Effort: low | Task: Ship it" and "Read the parser docs and report back.", each replies, and the user clicks the "Implementer" tab, then the helper's tab, then "Chat with Lead"
 - **THEN** while the implementer is shown, and again while the helper is shown, `[data-testid="composer-read-only"]` contains the exact text "Subagents are read-only. The Lead Agent coordinates with them as necessary.", at least one `.model-selector__badge` with every `.model-selector__badge` disabled, a `.context-meter` element and a button named "Chat with Lead"
-- **AND** in those two states the page has no `[data-testid="composer"]` and no `[data-testid="send"]`, the `footer.composer` element has no `textarea` and no `[contenteditable="true"]`, and the page has no button named "Attach files", "Send message" or "Stop run"
+- **AND** in those two states the page has no `[data-testid="composer"]` and no `[data-testid="send"]`, the `footer.composer` element has no editable text input of any kind (no `textarea`, no `input`, no `[contenteditable="true"]`), and the page has no button named "Attach files", "Send message" or "Stop run"
 - **AND** in those two states every enabled `button` inside `[data-testid="composer-read-only"]` is either the "Chat with Lead" button or a `.context-meter__ring`
 - **AND** after the click on "Chat with Lead", `window.piApp.getState().selectedSessionId` is the lead's session id, the "Lead" tab has `aria-selected="true"`, `[data-testid="composer-read-only"]` is gone, and `[data-testid="composer"]` is visible and editable
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:task-pills --grep "a worker and a helper are read-only, and chat with lead returns"`
+
+### Requirement: A worker's title cannot be renamed by the user
+
+While a worker or helper is selected, the Thread actions menu SHALL offer no "Rename thread" item. While the lead is selected, the menu SHALL still offer it.
+
+#### Scenario: Thread actions offer no rename for a worker
+
+- **WHEN** in a task thread that has replied, the lead starts a child thread with the prompt "Role: implementer | Effort: low | Task: Ship it" which replies, the user clicks the "Implementer" tab and opens the menu of the topbar button named "Thread actions", closes it with Escape, clicks the "Lead" tab and opens the same menu again
+- **THEN** with the implementer selected, the open menu has no item named "Rename thread"
+- **AND** with the lead selected, the open menu has an item named "Rename thread"
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:task-pills --grep "thread actions offer no rename for a worker"`
+
+### Requirement: A worker's open question shows as a card above its read-only box
+
+When a worker or helper has an open question card, the read-only box SHALL show that card above it, and the user SHALL be able to answer it there by picking an option. Answering a card is not a chat message, so the thread stays read-only.
+
+#### Scenario: A worker's question card is answerable from its pill
+
+- **WHEN** in a task thread that has replied, the lead starts a child thread with the prompt "Role: implementer | Effort: low | Task: Ship it" which replies, the implementer's session then opens a select question with the options "Keep" and "Drop", the test checks the pill, the user clicks the "Implementer" tab and then clicks the option "Drop" in the card
+- **THEN** before the click on the tab, the "Implementer" tab has `data-indicator="waiting"`
+- **AND** after the click on the tab, one `[data-question-card]` element is visible, and its bottom edge is at or above the top edge of `[data-testid="composer-read-only"]`
+- **AND** after the click on "Drop", the question is answered with "Drop", the `[data-question-card]` element is gone, the "Implementer" tab has `data-indicator="none"`, and `[data-testid="composer-read-only"]` is still shown with no `[data-testid="composer"]`
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:task-pills --grep "a worker's question card is answerable from its pill"`
 
 ### Requirement: A thread outside a task works as before
 

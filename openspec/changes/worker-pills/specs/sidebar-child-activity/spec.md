@@ -2,12 +2,12 @@
 
 ### Requirement: A task lead's row rolls up its hidden workers and helpers
 
-A task's workers and helpers have no sidebar row, but the lead's row SHALL roll up their questions, runs and turn-gate waits as if they were nested under it, by the priority in "Status marks follow a fixed priority". Archived workers and helpers SHALL NOT roll up.
+A task's workers and helpers have no sidebar row, but the lead's row SHALL roll up their questions, runs and turn-gate waits as if they were nested under it, by the priority in "Status marks follow a fixed priority". A pinned worker or helper is still hidden and still rolls up into its lead. Archived workers and helpers SHALL NOT roll up.
 
 #### Scenario: A task lead rolls up its hidden workers
 
-- **WHEN** the sidebar model is built for an idle lead in a workspace with `kind: "worktree"` and `usesOpenSpec: true`, with two child links in the same workspace, an implementer (link `role: "implementer"`) and a helper (no `role`), in five cases: the implementer runs; the helper has an open question; the helper waits for a turn slot (`turnWait: "slot"`); the implementer runs and is archived; nothing runs, asks or waits
-- **THEN** the lead's indicator is, in order: "running", "waiting", "slot", "none", "none"
+- **WHEN** the sidebar model is built for an idle lead in a workspace with `kind: "worktree"` and `usesOpenSpec: true`, with two child links in the same workspace, an implementer (link `role: "implementer"`) and a helper (no `role`), in six cases: the implementer runs; the helper has an open question; the helper waits for a turn slot (`turnWait: "slot"`); the implementer runs and is archived; the implementer runs and is pinned; nothing runs, asks or waits
+- **THEN** the lead's indicator is, in order: "running", "waiting", "slot", "none", "running", "none"
 - **AND** in every case, `flattenThreadTrees` over the model's folder rows, with the lead's key in the expanded set, lists only the lead
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "a task lead rolls up its hidden workers"`
 
@@ -34,7 +34,7 @@ When a row shows the running mark, `runningSource` in `apps/desktop/contracts/th
 
 ### Requirement: A row's running spinner rolls up from nested threads
 
-When a thread or any thread nested under its row (at any depth) is running, and no higher-priority mark applies (see "Status marks follow a fixed priority"), the sidebar SHALL show the normal running spinner on that row (`data-sidebar-indicator="running"`), expanded or collapsed. Lead and worker spinners SHALL have the same size and motion; their colour follows "A rolled-up spinner is muted". Archived or pinned children SHALL NOT roll up.
+When a thread or any thread nested under its row (any depth) runs and no higher-priority mark applies, the sidebar SHALL show the running spinner on that row (`data-sidebar-indicator="running"`), expanded or collapsed. Spinners SHALL have the same size and motion; colour follows "A rolled-up spinner is muted". Archived children SHALL NOT roll up. Pinned children with their own row SHALL NOT roll up; a pinned task member has none and rolls up.
 
 #### Scenario: Idle parent with a running child, in the status logic
 
