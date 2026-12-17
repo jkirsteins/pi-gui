@@ -25,3 +25,9 @@
 - [x] R1.5 (finding 5, rule 3: the scenario count check does not prove that the newest counting run decides, shown by a mutation) In `test/progress.test.ts`, in "runs on other code do not count", replace the second half with this order: record `check-A` exit 1 on `t2` with `at: NOW - 60000`; commit `openspec/notes.md` and read the new tree as `t3`; record `check-A` exit 0 on `t3` with `at: NOW`; write the uncommitted `src/a.ts`; assert the scenarios part starts with `Scenarios 1/2 pass`. Both runs count for the current code (`t2` differs from `t3` only under `openspec/`), the failure is older, so the pass must win. With `.at(0)` instead of `.at(-1)` in `readProgressFacts` the part reads `Scenarios 0/2 pass` and the test fails.
 
 No finding is refuted. No scenario text or `Verified by` command changes: R1.1 to R1.3 add regression tests, and R1.4 and R1.5 tighten existing tests.
+
+## Review fix round 2
+
+- [x] R2.1 (finding: the round-1 fixture no longer proves that a run on a tree that differs only under `openspec/` counts; rule 3, shown by making `sameCode` return `a === b` while the test still passes) In `plugins/lifecycle/test/progress.test.ts`, in "runs on other code do not count", add one line right after `recordRun(r.root, { command: "check-A", exitCode: 0, tree: t3, at: NOW });`: `r.commit("openspec/more.md");`. HEAD then has a new tree that differs from both `t2` and `t3` only under `openspec/`, so both stored runs count only through the `openspec/` rule. Keep the uncommitted `src/a.ts` write and the assertion `Scenarios 1/2 pass`. With `sameCode` reduced to `a === b`, the part reads `Scenarios not known yet` and the test fails. With `.at(0)` instead of `.at(-1)`, it reads `Scenarios 0/2 pass` and the test fails. Run the test with its `Verified by` command and both mutations in a scratch copy to confirm each one fails. Then commit and push.
+
+The finding is accepted. No scenario text or `Verified by` command changes.
