@@ -111,3 +111,61 @@ fn messages_serialized_before_cards_read_and_write_unchanged() {
         r#"{"seq":2,"base":1,"threads":[{"id":"t1","project_id":"p1","title":"Add a banner","status":"idle","needs_you":true}],"removed_threads":["t2"],"thread_order":["t1"]}"#,
     );
 }
+
+#[test]
+fn thread_summaries_carry_task_fields_and_read_without_them() {
+    use pi_remote_protocol::{TaskThread, ThreadStatus, ThreadSummary};
+
+    let base = |id: &str| ThreadSummary {
+        id: id.into(),
+        project_id: "p1".into(),
+        title: "Add a banner".into(),
+        status: ThreadStatus::Idle,
+        stage: None,
+        backlog_task: None,
+        needs_you: false,
+        task_lead: None,
+        task_threads: Vec::new(),
+    };
+
+    let member = ThreadSummary {
+        task_lead: Some("w:lead".into()),
+        ..base("t1")
+    };
+    let json = serde_json::to_string(&member).unwrap();
+    assert!(json.contains(r#""task_lead":"w:lead""#));
+    assert!(!json.contains("task_threads"));
+    assert_eq!(
+        serde_json::from_str::<ThreadSummary>(&json).unwrap(),
+        member
+    );
+
+    let lead = ThreadSummary {
+        task_threads: vec![
+            TaskThread {
+                id: "w:lead".into(),
+                label: "Lead".into(),
+                status: ThreadStatus::Idle,
+                needs_you: false,
+            },
+            TaskThread {
+                id: "w:d".into(),
+                label: "Designer".into(),
+                status: ThreadStatus::Running,
+                needs_you: true,
+            },
+        ],
+        ..base("w:lead")
+    };
+    let json = serde_json::to_string(&lead).unwrap();
+    assert!(json.contains(r#""task_threads":["#));
+    assert!(!json.contains("task_lead"));
+    assert_eq!(serde_json::from_str::<ThreadSummary>(&json).unwrap(), lead);
+
+    let old =
+        r#"{"id":"t1","project_id":"p1","title":"Add a banner","status":"idle","needs_you":false}"#;
+    let plain: ThreadSummary = serde_json::from_str(old).unwrap();
+    assert_eq!(plain.task_lead, None);
+    assert!(plain.task_threads.is_empty());
+    assert_eq!(serde_json::to_string(&plain).unwrap(), old);
+}

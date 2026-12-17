@@ -65,6 +65,8 @@ fn summary(
         stage: stage.map(str::to_owned),
         backlog_task: backlog.map(str::to_owned),
         needs_you,
+        task_lead: None,
+        task_threads: Vec::new(),
     }
 }
 

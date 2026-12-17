@@ -87,6 +87,26 @@ pub struct ThreadSummary {
     pub backlog_task: Option<String>,
     /// Whether the thread waits for the user.
     pub needs_you: bool,
+    /// The id of the task's lead, when this thread is a worker or helper of a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_lead: Option<String>,
+    /// The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub task_threads: Vec<TaskThread>,
+}
+
+/// One thread of a task, as the desktop's pill row shows it.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct TaskThread {
+    /// The thread id.
+    pub id: String,
+    /// "Lead", the worker's role label, or the helper's thread title.
+    pub label: String,
+    /// The run state of the thread itself.
+    pub status: ThreadStatus,
+    /// Whether the thread itself waits for the user.
+    pub needs_you: bool,
 }
 
 /// Who wrote a transcript entry.

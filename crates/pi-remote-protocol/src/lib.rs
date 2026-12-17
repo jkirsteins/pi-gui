@@ -10,8 +10,8 @@ mod session;
 
 pub use envelope::{
     Card, CardClose, EntryKind, Hello, HelloReply, Message, Project, QuestionEntry, SectionPage,
-    StateChange, StateSnapshot, ThreadAction, ThreadStatus, ThreadSummary, TranscriptEntry,
-    TranscriptPage, VersionRange,
+    StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadStatus, ThreadSummary,
+    TranscriptEntry, TranscriptPage, VersionRange,
 };
 pub use handshake::{
     Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate,

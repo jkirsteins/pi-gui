@@ -86,6 +86,18 @@ export enum ThreadStatus {
 	Failed = "failed",
 }
 
+/** One thread of a task, as the desktop's pill row shows it. */
+export interface TaskThread {
+	/** The thread id. */
+	id: string;
+	/** "Lead", the worker's role label, or the helper's thread title. */
+	label: string;
+	/** The run state of the thread itself. */
+	status: ThreadStatus;
+	/** Whether the thread itself waits for the user. */
+	needs_you: boolean;
+}
+
 /** One row of the thread list. */
 export interface ThreadSummary {
 	/** The thread id. */
@@ -102,6 +114,10 @@ export interface ThreadSummary {
 	backlog_task?: string;
 	/** Whether the thread waits for the user. */
 	needs_you: boolean;
+	/** The id of the task's lead, when this thread is a worker or helper of a task. */
+	task_lead?: string;
+	/** The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order. */
+	task_threads?: TaskThread[];
 }
 
 /** Who wrote a transcript entry. */

@@ -129,6 +129,25 @@ public enum ThreadStatus: String, Codable {
 	case failed
 }
 
+/// One thread of a task, as the desktop's pill row shows it.
+public struct TaskThread: Codable {
+	/// The thread id.
+	public let id: String
+	/// "Lead", the worker's role label, or the helper's thread title.
+	public let label: String
+	/// The run state of the thread itself.
+	public let status: ThreadStatus
+	/// Whether the thread itself waits for the user.
+	public let needs_you: Bool
+
+	public init(id: String, label: String, status: ThreadStatus, needs_you: Bool) {
+		self.id = id
+		self.label = label
+		self.status = status
+		self.needs_you = needs_you
+	}
+}
+
 /// One row of the thread list.
 public struct ThreadSummary: Codable {
 	/// The thread id.
@@ -145,8 +164,12 @@ public struct ThreadSummary: Codable {
 	public let backlog_task: String?
 	/// Whether the thread waits for the user.
 	public let needs_you: Bool
+	/// The id of the task's lead, when this thread is a worker or helper of a task.
+	public let task_lead: String?
+	/// The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order.
+	public let task_threads: [TaskThread]?
 
-	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, needs_you: Bool) {
+	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, needs_you: Bool, task_lead: String?, task_threads: [TaskThread]?) {
 		self.id = id
 		self.project_id = project_id
 		self.title = title
@@ -154,6 +177,8 @@ public struct ThreadSummary: Codable {
 		self.stage = stage
 		self.backlog_task = backlog_task
 		self.needs_you = needs_you
+		self.task_lead = task_lead
+		self.task_threads = task_threads
 	}
 }
 
