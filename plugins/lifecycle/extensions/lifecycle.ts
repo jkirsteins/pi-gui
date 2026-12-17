@@ -715,6 +715,7 @@ function lifecycle(
       if (!readState(p.checkout.root))
         writeState(p.checkout.root, {
           stage: "discuss",
+          stageEnteredAt: Date.now(),
           ...(pi.getFlag(TASK_KIND_FLAG) === "plan" ? { kind: "plan" as const } : {}),
         });
       await applyLeadModel(ctx);
@@ -1973,6 +1974,12 @@ function lifecycle(
     if (forward) {
       const gate = await scriptGate(place, target, next, { signal, onProgress });
       if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+      try {
+        const tried = stateOf(place);
+        writeState(root, { ...tried, gateTries: [...(tried.gateTries ?? []), Date.now()] });
+      } catch {
+        // A gate try that cannot be counted must not fail the call.
+      }
       if (gate) {
         mergedNumber = (gate as MergedResult).number;
         report.push(gateText(`Script gate into ${target}`, gate));
@@ -2209,7 +2216,20 @@ function lifecycle(
       }
     }
     try {
-      writeState(root, { ...next, stage: target });
+      const { gateTries: _tries, stageEnteredAt: _entered, ...rest } = next;
+      writeState(
+        root,
+        target !== current.stage
+          ? { ...rest, stage: target, stageEnteredAt: Date.now() }
+          : {
+              ...rest,
+              stage: target,
+              ...(latest.stageEnteredAt !== undefined
+                ? { stageEnteredAt: latest.stageEnteredAt }
+                : {}),
+              ...(latest.gateTries ? { gateTries: latest.gateTries } : {}),
+            },
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       let restored = "";

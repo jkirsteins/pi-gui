@@ -45,6 +45,13 @@ export interface Options {
   onSelect?: (title: string, options: string[]) => Promise<void> | void;
 }
 
+/** The task state without the time fields, which differ on every run. */
+export function withoutTimes(state: TaskState | undefined): TaskState | undefined {
+  if (!state) return state;
+  const { stageEnteredAt: _entered, gateTries: _tries, ...rest } = state;
+  return rest;
+}
+
 export const PASS = '{"pass":true,"failures":[]}';
 
 export function goodPlan(): string {
@@ -252,7 +259,7 @@ export function harness(options: Options = {}) {
     },
     write,
     openspecCalls: () => (existsSync(openspecLog) ? readFileSync(openspecLog, "utf8") : ""),
-    state: () => readState(root),
+    state: () => withoutTimes(readState(root)),
     /** Runs the tool and returns its reply text. */
     async call(
       name: string,

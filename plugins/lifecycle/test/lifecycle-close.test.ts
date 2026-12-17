@@ -14,7 +14,10 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
-import { readState, writeState, type TaskState } from "../src/state.ts";
+import { readState as readFullState, writeState, type TaskState } from "../src/state.ts";
+import { withoutTimes } from "./support/harness.ts";
+
+const readState = (root: string) => withoutTimes(readFullState(root));
 
 type GhReply = { state: "OPEN" | "MERGED" | "CLOSED" } | "none" | "auth";
 

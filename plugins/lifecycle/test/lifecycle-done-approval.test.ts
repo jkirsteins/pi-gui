@@ -15,6 +15,11 @@ import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
 import { readState, writeState, type TaskState } from "../src/state.ts";
 
+const withoutTries = (state: TaskState | undefined) => {
+  const { gateTries: _tries, ...rest } = state ?? ({} as TaskState);
+  return rest;
+};
+
 type Handler = (event: unknown, ctx: unknown) => unknown;
 type SelectOptions = { signal?: AbortSignal; quickAnswer?: boolean; onNote?: (n: string) => void };
 
@@ -270,7 +275,7 @@ test("a closed Done card approves nothing", async () => {
       const nameBefore = t.name();
       const reply = await t.call(c.params);
       assert.equal(t.selects.length, 1, reply);
-      assert.deepEqual(readState(t.wt), before);
+      assert.deepEqual(withoutTries(readState(t.wt)), before);
       assert.equal(t.name(), nameBefore);
       assert.equal(t.taskDone().length, 0);
       assert.match(reply, /did not approve/);
