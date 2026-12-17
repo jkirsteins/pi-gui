@@ -20,9 +20,9 @@ Local scenario checks are waived for this task. Do not run tests locally. GitHub
 
 ## 4. iOS composer
 
-- [ ] 4.1 In `apps/ios/PiUITests`, replace every `app.textFields["composer-field"]` with `app.element("composer-field")` and remove `testComposerSendsSteersQueuesAndStops` (design decision 16).
-- [ ] 4.2 Add `testComposerLooksLikeTheDesktop` and `testComposerSteersQueuesAndStopsWhileRunning` to `DemoTests.swift` as the two composer scenarios say. Read the placeholder with `placeholderValue`, and the field's height with `app.element("composer-field").frame.height` (type newlines with `typeText("\n")`), the enabled state with `isEnabled`, and the chips with `app.element(...).label`. In the running test, do the running checks first, with short waits.
-- [ ] 4.2a Add `testComposerShowsStaleAndPending` to `DemoTests.swift` as its scenario and design decision 14 say.
-- [ ] 4.3 In `LayoutTests.tooSmall`, add `app.element("composer").descendants(matching: .button)` to the `.thread` queries.
-- [ ] 4.4 Rewrite `ComposerBar.swift` and `CardBar.swift`, add `StreamingMark.swift`, and make the two small `ThreadScreen.swift` edits (design decisions 9 to 14). Run `pnpm check:ios` and `node apps/ios/scripts/ios.mjs build`; fix every warning. Commit and push.
-- [ ] 4.5 Merge `jk` into the branch if TASK-360.33 has landed, and resolve `ThreadScreen.swift` and `CardBar.swift` by keeping this change's composer and card row frame and the sibling's transcript and option styling.
+- [x] 4.1 In `apps/ios/PiUITests`, replace every `app.textFields["composer-field"]` with `app.element("composer-field")` and remove `testComposerSendsSteersQueuesAndStops` (design decision 16).
+- [x] 4.2 Add `testComposerLooksLikeTheDesktop` and `testComposerSteersQueuesAndStopsWhileRunning` to `DemoTests.swift` as the two composer scenarios say. Read the placeholder with `placeholderValue`, and the field's height with `app.element("composer-field").frame.height` (type newlines with `typeText("\n")`), the enabled state with `isEnabled`, and the chips with `app.element(...).label`. In the running test, do the running checks first, with short waits.
+- [x] 4.2a Add `testComposerShowsStaleAndPending` to `DemoTests.swift` as its scenario and design decision 14 say.
+- [x] 4.3 In `LayoutTests.tooSmall`, add `app.element("composer").descendants(matching: .button)` to the `.thread` queries.
+- [x] 4.4 Rewrite `ComposerBar.swift` and `CardBar.swift`, add `StreamingMark.swift`, and make the two small `ThreadScreen.swift` edits (design decisions 9 to 14). Run `pnpm check:ios` and `node apps/ios/scripts/ios.mjs build`; fix every warning. Commit and push.
+- [x] 4.5 Merge `jk` into the branch if TASK-360.33 has landed, and resolve `ThreadScreen.swift` and `CardBar.swift` by keeping this change's composer and card row frame and the sibling's transcript and option styling.
