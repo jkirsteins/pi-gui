@@ -159,6 +159,28 @@ export function readBase(root: string, primaryBranch: string): string | undefine
   return baseFromLifecycle(raw, primaryBranch);
 }
 
+/** The texts under `expensiveChecks` in `openspec/lifecycle.json`. */
+export function readExpensiveChecks(root: string): string[] {
+  try {
+    return expensiveFromLifecycle(readFileSync(join(root, "openspec", "lifecycle.json"), "utf8"));
+  } catch {
+    return [];
+  }
+}
+
+/** The pure part of {@link readExpensiveChecks}: the non-empty strings of `expensiveChecks`. */
+export function expensiveFromLifecycle(raw: string | undefined): string[] {
+  if (raw === undefined) return [];
+  try {
+    const list = (JSON.parse(raw) as { expensiveChecks?: unknown } | null)?.expensiveChecks;
+    return Array.isArray(list)
+      ? list.filter((x): x is string => typeof x === "string" && x !== "")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The pure part of {@link readBase}: `raw` is the text of `openspec/lifecycle.json`, if any. */
 export function baseFromLifecycle(
   raw: string | undefined,

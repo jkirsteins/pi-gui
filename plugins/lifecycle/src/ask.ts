@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { Assignment } from "./assign.ts";
+import { checkCost, formatDuration } from "./check-cost.ts";
 import { parseChange, reviewBar, specFiles } from "./spec.ts";
 
 const PROPOSAL_LIMIT = 900;
@@ -258,7 +259,11 @@ export function designTabs(changeDir: string): DesignTab[] {
  * What the user is shown when asked to approve a design: what changes, and every scenario with
  * the command that proves it. Markdown.
  */
-export function designSummary(changeDir: string, change: string): string {
+export function designSummary(
+  changeDir: string,
+  change: string,
+  projectList: string[] = [],
+): string {
   const proposalPath = join(changeDir, "proposal.md");
   let changes = existsSync(proposalPath)
     ? section(readFileSync(proposalPath, "utf8"), "what changes")
@@ -268,6 +273,28 @@ export function designSummary(changeDir: string, change: string): string {
   const { requirements } = parseChange(changeDir);
   const count = requirements.reduce((sum, requirement) => sum + requirement.scenarios.length, 0);
   const parts: string[] = [];
+  const cost = checkCost(
+    requirements.flatMap((requirement) => requirement.scenarios),
+    projectList,
+  );
+  if (cost.expensive.length > 0) {
+    const items = cost.expensive.map(
+      (check) =>
+        `- ${check.scenario}: ${formatDuration(check.seconds)}. ${check.why}  \n  ${codeSpan(check.command)}`,
+    );
+    parts.push(
+      [
+        "**Expensive checks**",
+        "",
+        ...items,
+        "",
+        "Confirming also approves these expensive checks. To reject only them, type what should change instead of confirming.",
+      ].join("\n"),
+    );
+  }
+  parts.push(
+    `**Checks:** ${cost.count} ${cost.count === 1 ? "check" : "checks"}, ${formatDuration(cost.totalSeconds)} for one pass${cost.expensive.length > 0 ? `, ${cost.expensive.length} of them expensive` : ""}.`,
+  );
   if (changes) parts.push(`**What changes**\n\n${changes}`);
   const bar = reviewBar(changeDir);
   if (bar) parts.push(`**Review bar**\n\n${bar}`);

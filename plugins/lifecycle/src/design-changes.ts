@@ -19,7 +19,7 @@ import {
 } from "./ask.ts";
 import { changeDir } from "./gates.ts";
 import { reviewBar, specFiles } from "./spec.ts";
-import { taskDir } from "./state.ts";
+import { readExpensiveChecks, taskDir } from "./state.ts";
 
 type Kind = "Added" | "Removed" | "Changed";
 
@@ -392,7 +392,7 @@ export function designChanges(
       : []),
   ];
   return {
-    message: `${head}\n\n${designSummary(current, change)}`,
+    message: `${head}\n\n${designSummary(current, change, readExpensiveChecks(root))}`,
     tab: {
       label: "Changes",
       markdown: head,

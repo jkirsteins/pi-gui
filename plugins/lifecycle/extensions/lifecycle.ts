@@ -119,6 +119,7 @@ import {
   TASK_FOLDER,
   planPath,
   readBase,
+  readExpensiveChecks,
   readState,
   writeState,
   type Checkout,
@@ -2078,7 +2079,7 @@ function lifecycle(
             changes
               ? `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName} (changed since approval)`
               : `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName}`,
-            changes ? changes.message : designSummary(shownDir, next.change),
+            changes ? changes.message : designSummary(shownDir, next.change, readExpensiveChecks(root)),
             options,
           );
           if (!approved)

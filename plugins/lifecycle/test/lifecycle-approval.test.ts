@@ -11,7 +11,7 @@ import { readState, writeState } from "../src/state.ts";
 
 const fixtureChange = fileURLToPath(new URL("./fixtures/approval-change", import.meta.url));
 
-test("set_stage asks to approve the design with the change as tabs", async () => {
+async function approve(options: { spec?: string; lifecycleJson?: string } = {}) {
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-approval-")));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
   git(main, "init", "-q", "-b", "main");
@@ -24,6 +24,10 @@ test("set_stage asks to approve the design with the change as tabs", async () =>
   writeFileSync(join(wt, "openspec", "config.yaml"), "schema: spec-driven\n");
   const dir = join(wt, "openspec", "changes", "greeting");
   cpSync(fixtureChange, dir, { recursive: true });
+  if (options.spec !== undefined)
+    writeFileSync(join(dir, "specs", "greeting", "spec.md"), options.spec);
+  if (options.lifecycleJson !== undefined)
+    writeFileSync(join(wt, "openspec", "lifecycle.json"), options.lifecycleJson);
   writeState(wt, { stage: "design", taskName: "Greeting", change: "greeting" });
 
   // openspec validate passes; the gate's model call is answered below.
@@ -81,10 +85,51 @@ test("set_stage asks to approve the design with the change as tabs", async () =>
     process.env.PATH = oldPath;
   }
 
+  return { asked, wt, dir };
+}
+
+test("set_stage asks to approve the design with the change as tabs", async () => {
+  const { asked, wt, dir } = await approve();
   assert.equal(asked.length, 1);
   assert.equal(asked[0]?.title, "Approve design: Greeting");
   assert.equal(asked[0]?.message, designSummary(dir, "greeting"));
   assert.deepEqual(asked[0]?.options.tabs, designTabs(dir));
   assert.ok(asked[0]?.options.signal instanceof AbortSignal);
   assert.equal(readState(wt)?.stage, "build");
+});
+
+test("the approval card lists the project's and the designer's expensive checks first", async () => {
+  const scenario = (name: string, command: string, takes: string, extra = "") =>
+    `#### Scenario: ${name}\n\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`${command}\`\n- **Takes:** ${takes}\n${extra}\n`;
+  const spec = `## ADDED Requirements\n\n### Requirement: Greeting\n\nThe system SHALL greet.\n\n${scenario("Full UI", "pnpm run-ui-suite", "about 8 min")}${scenario("Pixels", "node c.mjs", "about 5 s", "- **Expensive:** compares screenshots pixel by pixel\n")}${scenario("Cheap", "node d.mjs", "about 2 s")}`;
+  const { asked } = await approve({
+    spec,
+    lifecycleJson: '{"base": "main", "expensiveChecks": ["run-ui-suite"]}',
+  });
+  assert.equal(asked.length, 1);
+  const message = asked[0]!.message;
+  assert.ok(message.startsWith("**Expensive checks**"));
+  const end = message.indexOf("Confirming also approves these expensive checks.");
+  assert.ok(end > 0);
+  const section = message.slice(0, end);
+  assert.match(
+    section,
+    /Full UI: about 8 minutes\. The project lists checks that contain `run-ui-suite` as expensive\.\s+`pnpm run-ui-suite`/,
+  );
+  assert.match(
+    section,
+    /Pixels: under a minute\. compares screenshots pixel by pixel\s+`node c\.mjs`/,
+  );
+  assert.ok(!section.includes("Cheap"));
+  assert.ok(
+    message
+      .slice(end)
+      .startsWith(
+        "Confirming also approves these expensive checks. To reject only them, type what should change instead of confirming.",
+      ),
+  );
+  const checks = message.indexOf(
+    "**Checks:** 3 checks, about 8 minutes for one pass, 2 of them expensive.",
+  );
+  assert.ok(checks > end && checks < message.indexOf("**Acceptance criteria**"));
 });
