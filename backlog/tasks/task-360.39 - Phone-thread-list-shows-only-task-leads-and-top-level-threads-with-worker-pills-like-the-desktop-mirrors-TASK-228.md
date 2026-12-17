@@ -1,12 +1,12 @@
 ---
 id: TASK-360.39
 title: >-
-  Phone thread list shows only top-level threads, with children nested like the
-  desktop sidebar
+  Phone thread list shows only task leads and top-level threads, with worker
+  pills like the desktop (mirrors TASK-228)
 status: In Progress
 assignee: []
 created_date: '2026-12-17T15:57:24Z'
-updated_date: '2026-12-17T16:05:30Z'
+updated_date: '2026-12-17T16:35:52Z'
 labels:
   - ios
   - remote
@@ -43,10 +43,11 @@ Related tasks: TASK-360.5, TASK-360.31, TASK-360.11, TASK-360.28
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The thread summary sent to the phone carries each thread's parent thread id, filled from the same data the desktop sidebar nests by, and older phones that ignore it still work
-- [ ] #2 The phone's thread list shows only top-level threads per project; a parent with children can expand to show them and starts collapsed, like the desktop
-- [ ] #3 Children keep their status, stage and needs-you mark, and a collapsed parent shows when a child needs the user or is running
-- [ ] #4 Focused cargo and desktop unit tests cover every criterion above; no simulator UI or end-to-end runs
+- [ ] #1 The thread summary sent to the phone names each task member's lead and gives each lead its pill list, filled from TASK-228's desktop task-thread data; older phones that ignore the new fields still work
+- [ ] #2 The phone's thread list shows only task leads and other top-level threads per project; a lead shows when one of its workers is running
+- [ ] #3 Opening a lead or a worker shows the same pill row as the desktop (order, labels, no pill for archived threads, running and needs-you marks), and tapping a pill opens that thread
+- [ ] #4 A worker or helper thread on the phone is read-only: its composer is replaced by the desktop's notice and a Chat with Lead button that opens the lead
+- [ ] #5 Focused cargo and desktop unit tests cover every criterion above; no simulator UI or end-to-end runs
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -55,4 +56,6 @@ Related tasks: TASK-360.5, TASK-360.31, TASK-360.11, TASK-360.28
 Decided by the user on 2026-12-17: wait for TASK-228 (desktop role pills: only task leads in the sidebar, a pill row per role above the composer, workers read-only with a Chat with Lead button) to merge, then mirror it on the phone, using the role and parent data TASK-228 adds to the desktop. Do not add role data of our own. The lead holds this task until TASK-228 is merged into jk.
 
 OpenSpec change: phone-thread-list-worker-pills. Waits for TASK-228 (desktop worker pills) to merge into jk; the phone mirrors it (user decision 2026-12-17).
+
+2026-12-17: scope replaced by user decision. The phone mirrors TASK-228 (worker pills) instead of collapsible nesting. Build waits for TASK-228 to merge into jk.
 <!-- SECTION:NOTES:END -->
