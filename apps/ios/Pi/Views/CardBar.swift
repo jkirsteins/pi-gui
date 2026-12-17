@@ -23,6 +23,7 @@ struct CardBar: View {
                         .accessibilityIdentifier("card-heading")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                if card.pending { ProgressView().accessibilityIdentifier("card-pending") }
                 Button {
                     open.toggle()
                 } label: {
@@ -57,14 +58,9 @@ struct CardBar: View {
                             .accessibilityAddTraits(ticked ? .isSelected : [])
                             .accessibilityIdentifier("card-option-\(position)")
                         }
-                        if card.pending {
-                            ProgressView().accessibilityIdentifier("card-pending")
-                        }
                     }
                 }
                 .accessibilityIdentifier("card-options")
-            } else if card.pending {
-                ProgressView().accessibilityIdentifier("card-pending")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

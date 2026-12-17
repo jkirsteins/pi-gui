@@ -39,3 +39,13 @@ Local scenario checks are waived for this task. Do not run tests locally. GitHub
 - [x] R1.3 Commit with the regenerated types, and push.
 
 No finding is refuted. The contract does not change: no scenario text or `Verified by` command changes. R1.1 and R1.2 add regression tests and one more value for the debug seam.
+
+## Review fix round 2
+
+- [x] R2.1 (finding 1, rule 2: on a card with more options than fit, the user ticks the first option and taps Send while the desktop's answer is still pending. `card-pending` is drawn after the last option, inside the sideways `ScrollView`, so it is off the screen. That breaks "A pending command or answer SHALL show a spinner" for the card row. The round 1 plan put the spinner there; this replaces it.) Draw the card's pending spinner in the fixed top row.
+  - **Fix:** in `apps/ios/Pi/Views/CardBar.swift`, remove both `ProgressView().accessibilityIdentifier("card-pending")` views: the one inside the options `HStack` and the `else if card.pending` branch. Then `if open { ScrollView ... }` has no `else`. In the top `HStack`, between the heading `VStack` (the one with `.frame(maxWidth: .infinity, alignment: .leading)`) and the chevron `Button`, add `if card.pending { ProgressView().accessibilityIdentifier("card-pending") }`. The spinner then shows whether the options are open or hidden, and never scrolls.
+  - **Seam:** in `seamed` in `ComposerBar.swift`, switch over each comma-separated value instead of the whole string. Use `for value in (ProcessInfo.processInfo.environment["PI_TEST_COMPOSER"] ?? "").split(separator: ",") { switch value { ... } }` and keep the existing cases. A test can then ask for `many-options,pending`.
+  - **Test:** add `testCardPendingSpinnerStaysInView` to `apps/ios/PiUITests/DemoTests+Composer.swift`. Launch the demo with `PI_TEST_COMPOSER` set to `many-options,pending` and open `demo-2`. Wait for `app.element("card-pending")` to exist. Assert that its frame lies inside `app.windows.firstMatch.frame` and inside `app.element("composer").frame`. Before the fix it fails: the spinner comes after 10 options in the scroll content, so its frame starts beyond the window's right edge. CI runs it with `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testCardPendingSpinnerStaysInView`. `testComposerShowsStaleAndPending` and `testCardOptionsScrollSideways` must still pass unchanged.
+- [x] R2.2 Commit and push.
+
+No finding is refuted. The contract does not change: no scenario text or `Verified by` command changes. R2.1 moves the spinner, adds a regression test and lets the debug seam take more than one value.

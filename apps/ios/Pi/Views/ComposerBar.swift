@@ -18,22 +18,24 @@ func primaryAction(composer: ComposerView, hasInput: Bool) -> PrimaryAction {
     private func seamed(_ composer: ComposerView, _ card: CardView?) -> (ComposerView, CardView?) {
         var composer = composer
         var card = card
-        switch ProcessInfo.processInfo.environment["PI_TEST_COMPOSER"] {
-        case "stale":
-            composer.stale = true
-            composer.canSend = false
-            composer.canSteer = false
-            composer.canQueue = false
-            composer.canStop = false
-            composer.running = false
-            composer.error = "Not confirmed: the connection was lost."
-        case "pending":
-            composer.pending = true
-            card?.pending = true
-        case "many-options":
-            card?.options = (1...10).map { "Option \($0)" }
-        default:
-            break
+        for value in (ProcessInfo.processInfo.environment["PI_TEST_COMPOSER"] ?? "").split(separator: ",") {
+            switch value {
+            case "stale":
+                composer.stale = true
+                composer.canSend = false
+                composer.canSteer = false
+                composer.canQueue = false
+                composer.canStop = false
+                composer.running = false
+                composer.error = "Not confirmed: the connection was lost."
+            case "pending":
+                composer.pending = true
+                card?.pending = true
+            case "many-options":
+                card?.options = (1...10).map { "Option \($0)" }
+            default:
+                break
+            }
         }
         return (composer, card)
     }

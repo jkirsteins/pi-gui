@@ -104,4 +104,13 @@ extension DemoTests {
         XCTAssertGreaterThanOrEqual(last.frame.height, 43.5)
         XCTAssertTrue(app.windows.firstMatch.frame.contains(last.frame), "the last option is inside the window")
     }
+
+    func testCardPendingSpinnerStaysInView() {
+        let app = launchDemo(environment: ["PI_TEST_COMPOSER": "many-options,pending"])
+        openThread(app, id: "demo-2")
+        let spinner = app.element("card-pending")
+        XCTAssertTrue(spinner.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(spinner.frame), "the spinner is inside the window")
+        XCTAssertTrue(app.element("composer").frame.contains(spinner.frame), "the spinner is inside the composer")
+    }
 }
