@@ -20,4 +20,3 @@ Choosing "Remove worktree" on an orphan worktree's folder row and confirming SHA
 - **AND** the worktree's folder row is gone and the app state has no workspace for the worktree's path
 - **AND** the project's folder still exists on disk and is still a git repository
 - **AND** the app state's selected workspace is neither the removed worktree's nor the removed project's
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/worktrees.spec.ts -g "removing a worktree from an orphan worktree row removes it from disk and the app"`

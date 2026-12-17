@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
@@ -10,6 +10,7 @@ import { readLedger } from "../src/ledger.ts";
 import { parseChange } from "../src/spec.ts";
 import { approvedCopyDir, saveApprovedCopy } from "../src/design-changes.ts";
 import { keepOutOfGit, planPath } from "../src/state.ts";
+import { splitChecks } from "./support/scenario-checks.ts";
 import {
   buildToPr,
   changeDir,
@@ -38,10 +39,16 @@ function fake(answers: Record<string, Partial<ExecResult>>, calls: string[] = []
   };
 }
 
-function worktree(spec?: string): string {
+function worktree(spec?: string, tasks?: string): string {
   const root = mkdtempSync(join(tmpdir(), "lifecycle-gate-"));
   if (spec !== undefined) {
     mkdirSync(join(root, "openspec/changes/c1/specs/a"), { recursive: true });
+    if (tasks === undefined) {
+      const split = splitChecks({ a: spec });
+      spec = split.specs.a!;
+      tasks = split.tasks;
+    }
+    if (tasks) writeFileSync(join(root, "openspec/changes/c1/tasks.md"), tasks);
     writeFileSync(join(root, "openspec/changes/c1/specs/a/spec.md"), spec);
     writeFileSync(join(root, "openspec/changes/c1/design.md"), "## Review bar\n\nLogic only.\n");
   }
@@ -63,7 +70,7 @@ The system SHALL a.
 - **THEN** z
 - **Verified by:** \`npm test -- two\`
 `;
-const missingCheck = twoChecks.replace("- **Verified by:** `npm test -- two`\n", "");
+const twoSpec = splitChecks({ a: twoChecks }).specs.a!;
 const pushed = {
   "git status": { stdout: "" },
   "git rev-parse --abbrev-ref": { stdout: "origin/pi/x\n" },
@@ -71,19 +78,51 @@ const pushed = {
   "gh pr view": { stdout: '{"number":7,"state":"OPEN","isDraft":true}' },
 };
 
-test("design passes when the spec validates and every scenario has a check", async () => {
+test("design passes when the spec validates and tasks.md maps every scenario once", async () => {
   assert.deepEqual(await designToBuild(worktree(twoChecks), "c1", fake({})), {
     ok: true,
     failures: [],
   });
 });
 
-test("design fails with one line per scenario that has no check, naming file and line", async () => {
-  const r = await designToBuild(worktree(missingCheck), "c1", fake({}));
+test("design fails on a missing, a duplicate and an orphan scenario check, naming file and line", async () => {
+  const spec = `## ADDED Requirements
+
+### Requirement: A
+The system SHALL a.
+
+#### Scenario: one
+- **WHEN** x
+- **THEN** y
+- **Verified by:** \`npm test -- one\`
+
+#### Scenario: two
+- **WHEN** x
+- **THEN** z
+
+#### Scenario: three
+- **WHEN** x
+- **THEN** z
+`;
+  const tasks = [
+    "## Scenario checks",
+    "",
+    "### a",
+    "",
+    "#### A",
+    "",
+    "- two: `npm test -- two`",
+    "- two: `npm test -- two b`",
+    "- three: `npm test -- three`",
+    "- gone: `npm test -- gone`",
+    "",
+  ].join("\n");
+  const r = await designToBuild(worktree(spec, tasks), "c1", fake({}));
   assert.equal(r.ok, false);
-  assert.equal(r.failures.length, 1);
-  assert.match(r.failures[0], /specs\/a\/spec\.md:11/);
-  assert.match(r.failures[0], /two/);
+  assert.equal(r.failures.length, 3);
+  assert.ok(r.failures.some((f) => /specs\/a\/spec\.md:6\b/.test(f) && f.includes('"one"')));
+  assert.ok(r.failures.some((f) => /tasks\.md:8\b/.test(f) && f.includes('"two"')));
+  assert.ok(r.failures.some((f) => /tasks\.md:10\b/.test(f) && f.includes('"gone"')));
 });
 
 test("design fails when openspec validation fails, and says why", async () => {
@@ -235,34 +274,41 @@ test("build fails when the change folder is missing or has no scenarios", async 
   assert.match(empty.failures.join("\n"), /no scenarios/);
 });
 
-test("build fails when the spec changed after the design was approved", async () => {
+test("build fails when a mapped check command changed after the design was approved", async () => {
   const root = worktree(twoChecks);
   const approved = specFingerprint(root, "c1");
   assert.equal((await buildToPr(root, "c1", fake(pushed), approved)).ok, true);
-  writeFileSync(
-    join(root, "openspec/changes/c1/specs/a/spec.md"),
-    twoChecks.replace("npm test -- two", "true"),
-  );
+  const tasks = join(root, "openspec/changes/c1/tasks.md");
+  writeFileSync(tasks, readFileSync(tasks, "utf8").replace("npm test -- two", "true"));
+  assert.notEqual(specFingerprint(root, "c1"), approved);
   const r = await buildToPr(root, "c1", fake(pushed), approved);
   assert.equal(r.ok, false);
-  assert.match(r.failures.join("\n"), /changed after .*approved/i);
+  assert.match(r.failures.join("\n"), /specs changed after the design was approved/);
 });
 
-test("the spec fingerprint ignores files outside the delta specs", () => {
-  const root = worktree(twoChecks);
+test("the spec fingerprint ignores tasks.md outside its scenario checks", () => {
+  const checks =
+    "## Scenario checks\n\n### a\n\n#### A\n\n- one: `npm test -- one`\n- two: `npm test -- two`\n";
+  const root = worktree(twoSpec, `## 1. Build\n\n- [ ] 1.1 Do it\n\n${checks}`);
   const before = specFingerprint(root, "c1");
-  writeFileSync(join(root, "openspec/changes/c1/tasks.md"), "- [x] done\n");
+  const tasks = join(root, "openspec/changes/c1/tasks.md");
+  writeFileSync(
+    tasks,
+    `## 1. Build\n\n- [x] 1.1 Do it\n- [ ] 1.2 More\n\n${checks}\n## Review fix round 1\n\n- [ ] 1.1 Fix it\n\n- one: \`true\`\n`,
+  );
   assert.equal(specFingerprint(root, "c1"), before);
+  writeFileSync(tasks, readFileSync(tasks, "utf8").replace("npm test -- one", "true"));
+  assert.notEqual(specFingerprint(root, "c1"), before);
 });
 
 test("the spec fingerprint ignores whitespace and blank lines", async () => {
   const root = worktree(twoChecks);
   const approved = specFingerprint(root, "c1");
-  const formatted = twoChecks
+  const formatted = twoSpec
     .replace(/^(#+ .*)$/gm, "$1\n")
     .replace("- **WHEN** x", "- **WHEN**   x   ")
     .replace("The system SHALL a.", "The system\nSHALL a.");
-  assert.notEqual(formatted, twoChecks);
+  assert.notEqual(formatted, twoSpec);
   writeFileSync(join(root, "openspec/changes/c1/specs/a/spec.md"), formatted);
   assert.equal(specFingerprint(root, "c1"), approved);
   assert.equal((await buildToPr(root, "c1", fake(pushed), approved)).ok, true);
@@ -273,7 +319,7 @@ test("the spec fingerprint changes when a scenario's wording changes", async () 
   const approved = specFingerprint(root, "c1");
   writeFileSync(
     join(root, "openspec/changes/c1/specs/a/spec.md"),
-    twoChecks.replace("- **THEN** z", "- **THEN** w"),
+    twoSpec.replace("- **THEN** z", "- **THEN** w"),
   );
   assert.notEqual(specFingerprint(root, "c1"), approved);
   const r = await buildToPr(root, "c1", fake(pushed), approved);
@@ -436,6 +482,7 @@ test("design fails without a review bar and passes with one", async () => {
 
 test("the fingerprint covers the review bar and nothing else in design.md", async () => {
   const root = worktree(twoChecks);
+  rmSync(join(root, "openspec/changes/c1/tasks.md"));
   const d = join(root, "openspec/changes/c1/design.md");
   writeFileSync(
     d,
@@ -453,7 +500,7 @@ test("the fingerprint covers the review bar and nothing else in design.md", asyn
   assert.equal(r.ok, false);
   assert.match(r.failures.join("\n"), /specs changed after the design was approved/);
   const expected = createHash("sha256")
-    .update(`specs/a/spec.md\n${twoChecks.replace(/\s+/g, " ").trim()}\n`)
+    .update(`specs/a/spec.md\n${twoSpec.replace(/\s+/g, " ").trim()}\n`)
     .digest("hex");
   rmSync(d);
   assert.equal(specFingerprint(root, "c1"), expected);
@@ -516,6 +563,15 @@ function gitTask() {
     return nodeExec(cmd, args, options);
   };
   const write = (rel: string, text: string) => {
+    const spec = /^(openspec\/changes\/[^/]+)\/specs\/([^/]+)\/spec\.md$/.exec(rel);
+    if (spec) {
+      const split = splitChecks({ [spec[2]!]: text });
+      text = split.specs[spec[2]!]!;
+      if (split.tasks) {
+        mkdirSync(join(root, spec[1]!), { recursive: true });
+        writeFileSync(join(root, spec[1]!, "tasks.md"), split.tasks);
+      }
+    }
     mkdirSync(join(root, rel, ".."), { recursive: true });
     writeFileSync(join(root, rel), text);
   };

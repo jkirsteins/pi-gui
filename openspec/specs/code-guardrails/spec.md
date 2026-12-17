@@ -16,7 +16,6 @@ The repository SHALL pin SwiftLint 0.65.1 and swift-format 604.0.0 (design.md De
 - **WHEN** `pnpm check:ios` runs at the repository root
 - **THEN** it exits 0, prints the versions it used (SwiftLint 0.65.1 and swift-format 604.0.0), and neither fake tool was called
 - **AND** every file under `apps/ios` has the same content as before the run
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/ios/scripts/ios-lint.test.mjs "check:ios passes on the app with the pinned tools and changes no file"`
 
 #### Scenario: check:ios rejects a planted SwiftLint finding and a planted swift-format finding
 
@@ -26,7 +25,6 @@ The repository SHALL pin SwiftLint 0.65.1 and swift-format 604.0.0 (design.md De
 - **WHEN** it runs on the copy with only `Pi/FormatProbe.swift` that is indented by 2 spaces instead
 - **THEN** it exits non-zero, and its output names `FormatProbe.swift` and `Indentation`
 - **AND** on the copy without a probe it exits 0
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/ios/scripts/ios-lint.test.mjs "check:ios fails on a planted SwiftLint finding and on a planted swift-format finding"`
 
 #### Scenario: Code formatted by swift-format passes SwiftLint
 
@@ -34,7 +32,6 @@ The repository SHALL pin SwiftLint 0.65.1 and swift-format 604.0.0 (design.md De
 - **WHEN** the pinned swift-format formats it with `apps/ios/.swift-format`, and the pinned SwiftLint lints the result in strict mode
 - **THEN** SwiftLint reports no finding with `apps/ios/.swiftlint.yml`
 - **AND** with an empty SwiftLint config it reports `opening_brace`, `trailing_comma` and `closure_parameter_position`, so the probe does reach the three conflicts
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/ios/scripts/ios-lint.test.mjs "swift-format output passes SwiftLint on the layout probe"`
 
 #### Scenario: Two first-time swift-format builds with different pins each publish their own pin
 
@@ -42,7 +39,6 @@ The repository SHALL pin SwiftLint 0.65.1 and swift-format 604.0.0 (design.md De
 - **WHEN** both copies install swift-format at the same time
 - **THEN** both succeed and return different paths
 - **AND** the binary at each path names the SHA-256 of its own copy's `Package.resolved`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/ios/scripts/ios-lint.test.mjs "first-time swift-format builds with different pins each get their own pin"`
 
 ### Requirement: The Rust toolchain is pinned
 
@@ -53,7 +49,6 @@ The repository root SHALL have a `rust-toolchain.toml` that pins channel `1.95.0
 - **WHEN** the test runs `rustc --version` and `rustup show active-toolchain` at the repository root, and reads `rust-toolchain.toml` and the root `Cargo.toml`
 - **THEN** rustc is 1.95.0, the active toolchain is `1.95.0-<host>` set by `rust-toolchain.toml`, the file lists exactly the components and targets above, the installed components and targets include them, and `rust-version` equals the channel
 - **AND** `node apps/desktop/scripts/build-remote-addon.mjs` builds the addon for `x86_64` and `arm64`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/rust-guardrails.test.mjs "the Rust toolchain is pinned to the workspace rust-version" && node apps/desktop/scripts/build-remote-addon.mjs && test "$(lipo -archs apps/desktop/out/native/pi_remote_node.node)" = "x86_64 arm64"`
 
 ### Requirement: Every Rust crate shares one set of strict lints
 
@@ -67,7 +62,6 @@ The root `Cargo.toml` SHALL define `[workspace.lints]` that deny `unsafe_code`, 
 - **AND** the only `pub` item of `effect.rs` is `pub enum Effect`, and `crates/pi-remote-core/src/effects.rs` re-exports from it only `Effect` and `EffectFfi`, by name
 - **AND** `scripts/check-rust.mjs`, run in a temporary workspace whose only clippy finding is a `needless_return` in code that only a non-default feature compiles, exits non-zero and names `needless_return`
 - **AND** `pnpm check:rust` exits 0
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/rust-guardrails.test.mjs "every workspace crate inherits the shared lints" && pnpm check:rust`
 
 #### Scenario: The workspace lints reject planted violations
 
@@ -77,7 +71,6 @@ The root `Cargo.toml` SHALL define `[workspace.lints]` that deny `unsafe_code`, 
 - **AND** an undocumented `pub fn` fails with `missing_docs` in each of `pi-remote-core`, `pi-remote-node` and `pi-remote-protocol`
 - **AND** `cargo fmt --all --check` fails on a badly formatted function
 - **AND** the copy without a probe passes clippy for `pi-remote-protocol`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/rust-guardrails.test.mjs "the workspace lints reject planted violations"`
 
 ### Requirement: pnpm install installs git hooks that work in every worktree
 
@@ -92,7 +85,6 @@ The root `postinstall` script SHALL run `node scripts/install-git-hooks.mjs`, wh
 - **AND** when the shim holds older pi-gui shim text, a run replaces it with a new file (a new inode) that holds the current text, and never rewrites it in place
 - **AND** in a checkout of a commit without `scripts/git-hooks.mjs`, a commit succeeds
 - **AND** the root `package.json` `postinstall` script runs `node scripts/install-git-hooks.mjs`, and the installer exits 0 in a folder that is not a git repository
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/git-hooks.test.mjs "install writes path-free hooks into the shared hooks folder"`
 
 ### Requirement: Pre-commit formats staged Swift and Rust files and blocks only on lint findings
 
@@ -103,7 +95,6 @@ Pre-commit SHALL format the staged content of staged iOS Swift and `.rs` files w
 - **GIVEN** a throwaway repository with the hooks installed, an empty tools cache (`PI_GUI_TOOLS_DIR`), and fake `cargo`, `rustup`, `rustfmt`, `swift`, `swiftlint`, `swift-format`, `xcrun` and `curl` first on `PATH` that record their call and exit 1
 - **WHEN** a commit stages only a `.ts` file, while a `.ts` and a `.rs` file have unstaged edits
 - **THEN** the commit succeeds within 1 second, no fake tool was called, and the unstaged edits are still in the working tree
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/git-hooks.test.mjs "a commit without Swift or Rust files runs no tool"`
 
 #### Scenario: Pre-commit formats the staged part of partly staged files and leaves the rest out
 
@@ -115,7 +106,6 @@ Pre-commit SHALL format the staged content of staged iOS Swift and `.rs` files w
 - **THEN** the commit succeeds and holds the formatter's output of the staged edit, the working tree copy is still a symlink, and the untracked file's bytes are unchanged
 - **WHEN** a badly indented edit of the Rust file is staged, its folder `crates/probe/src` is then moved to an untracked folder and replaced by a symlink to it, and `git commit` runs
 - **THEN** the commit succeeds and holds the formatter's output of the staged edit, `crates/probe/src` is still a symlink, and the file in the untracked folder still holds the staged bytes
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/git-hooks.test.mjs "pre-commit formats and re-stages only the staged part of Swift and Rust files"`
 
 #### Scenario: Pre-commit blocks a commit on a SwiftLint or clippy finding
 
@@ -126,7 +116,6 @@ Pre-commit SHALL format the staged content of staged iOS Swift and `.rs` files w
 - **THEN** the commit fails, `HEAD` does not move, and the output names `cast_possible_truncation`
 - **WHEN** instead a badly indented `.rs` edit is staged, the index is locked (the file that `git rev-parse --git-path index.lock` names exists), and `git hook run pre-commit` runs
 - **THEN** it exits non-zero, its output does not contain `formatted`, and the staged content and the working tree file are unchanged
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/git-hooks.test.mjs "pre-commit blocks a commit on a SwiftLint or clippy finding"`
 
 ### Requirement: Pre-push runs the iOS and Rust checks only for the languages the pushed commits touch
 
@@ -147,7 +136,6 @@ Pre-push SHALL list the files of every pushed commit the remote does not have ye
 - **THEN** only the Rust check ran
 - **WHEN** a commit changing a `.rs` file is pushed while the Rust stub exits 1
 - **THEN** the push fails, and the remote branch still points at the commit it had before
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/git-hooks.test.mjs "pre-push runs only the checks for the languages the pushed commits touch"`
 
 ### Requirement: The iOS README documents every guardrail
 
@@ -157,4 +145,3 @@ Pre-push SHALL list the files of every pushed commit the remote does not have ye
 
 - **WHEN** the test reads `apps/ios/README.md`, the SwiftLint and swift-format versions exported by `apps/ios/scripts/swift-tools.mjs`, and the channel in `rust-toolchain.toml`
 - **THEN** the `## Guardrails` section contains those three versions and the strings `SWIFT_TREAT_WARNINGS_AS_ERRORS`, `.swiftlint.yml`, `.swift-format`, `pnpm check:ios`, `pnpm check:rust`, `rust-toolchain.toml`, `rust-version`, `[workspace.lints]`, `unsafe_code`, `missing_docs`, `pedantic`, `pre-commit`, `pre-push`, `pnpm install` and `PI_GUI_TOOLS_DIR`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/ios/scripts/ios-lint.test.mjs "the iOS README lists every guardrail and the pinned versions"`

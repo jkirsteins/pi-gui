@@ -12,6 +12,7 @@ import {
 import { join } from "node:path";
 import { test } from "node:test";
 import { designSummary, designTabs } from "../src/ask.ts";
+import { splitChecks } from "./support/scenario-checks.ts";
 import { harness, PASS, type Options } from "./support/harness.ts";
 
 const GREETING = (extra = "") => `## ADDED Requirements
@@ -39,6 +40,8 @@ The system SHALL say goodbye.
 - **THEN** it says bye
 - **Verified by:** \`node --test farewell\`
 `;
+
+const noChecks = (text: string) => splitChecks({ x: text }).specs.x!;
 
 const copy = (root: string, rel: string) =>
   join(root, ".pi-gui", "bundled-plugins", "lifecycle", "approved", "greeting", "specs", rel);
@@ -92,6 +95,7 @@ test("each approval saves a copy of the approved specs and replaces the last one
 
   await h.call("set_stage", { stage: "design", reason: "Drop farewell" });
   rmSync(join(h.root, "openspec/changes/greeting/specs/farewell"), { recursive: true });
+  h.write("openspec/changes/greeting/tasks.md", "");
   h.write(
     "openspec/changes/greeting/specs/greeting/spec.md",
     GREETING().replace("greet.", "greet warmly."),
@@ -237,7 +241,7 @@ test("a failed save of the approved copy keeps the task in design with its previ
     assert.match(reply, /The approved copy of the specs could not be saved/);
     assert.equal(h.state()?.stage, "design");
     assert.equal(h.state()?.reworkReason, "Review found a missing case");
-    assert.equal(readFileSync(copy(h.root, "greeting/spec.md"), "utf8"), GREETING());
+    assert.equal(readFileSync(copy(h.root, "greeting/spec.md"), "utf8"), noChecks(GREETING()));
   } finally {
     chmodSync(locked, 0o700);
   }
@@ -265,8 +269,8 @@ test("a failed save of the approved copy keeps the task in design with its previ
     assert.match(reply, /The approved copy of the specs could not be saved/);
     assert.equal(two.state()?.stage, "design");
     assert.equal(two.state()?.reworkReason, "Reword greeting");
-    assert.equal(readFileSync(copy(two.root, "greeting/spec.md"), "utf8"), GREETING());
-    assert.equal(readFileSync(copy(two.root, "farewell/spec.md"), "utf8"), FAREWELL);
+    assert.equal(readFileSync(copy(two.root, "greeting/spec.md"), "utf8"), noChecks(GREETING()));
+    assert.equal(readFileSync(copy(two.root, "farewell/spec.md"), "utf8"), noChecks(FAREWELL));
   } finally {
     chmodSync(stale, 0o700);
   }
@@ -294,7 +298,7 @@ test("a failed save of the approved copy keeps the task in design with its previ
   assert.match(reply, /The earlier approved copy was put back\./);
   assert.equal(three.state()?.stage, "design");
   assert.equal(three.state()?.reworkReason, "Reword greeting");
-  assert.equal(readFileSync(copy(three.root, "greeting/spec.md"), "utf8"), GREETING());
+  assert.equal(readFileSync(copy(three.root, "greeting/spec.md"), "utf8"), noChecks(GREETING()));
 });
 
 test("a locked file in the previous copy does not block the next approval", async () => {

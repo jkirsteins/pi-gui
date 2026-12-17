@@ -16,14 +16,12 @@ The `pi-remote-protocol` crate SHALL let a phone open an encrypted session with 
 - **THEN** both sides get an open session, and the desktop's result says this handshake paired a device and names the phone's public key
 - **AND** the registry now knows the phone's key, and a message encrypted by either side is decrypted unchanged by the other
 - **AND** running the same pairing again with the same seeds, keys and time gives byte-identical handshake frames
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing first_pairing_opens_a_session_and_reports_the_new_device`
 
 #### Scenario: A paired phone reconnects without the secret
 
 - **WHEN** a phone that paired earlier starts a new handshake with its stored key pair and no pairing secret
 - **THEN** both sides get an open session, and the desktop's result says this was a known device, not a new pairing, and names the phone's key
 - **AND** messages pass both ways in the new session
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing paired_phone_reconnects_without_the_secret`
 
 ### Requirement: The desktop refuses used or expired secrets and unknown or revoked devices
 
@@ -35,7 +33,6 @@ The desktop SHALL refuse a pairing secret that is unknown, used or expired, a de
 - **AND** separately, a phone presents a different secret at or after that secret's expiry time
 - **THEN** the desktop refuses both handshakes with an invalid-pairing-secret result, the phone gets a refused result each time, and no session opens
 - **AND** neither phone's key is added to the registry
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing pairing_secret_is_refused_after_one_use_or_expiry`
 
 #### Scenario: An unknown or revoked device key is refused
 
@@ -43,7 +40,6 @@ The desktop SHALL refuse a pairing secret that is unknown, used or expired, a de
 - **AND** a paired phone whose key the desktop has revoked connects, once without a secret and once with a new valid secret
 - **THEN** the desktop refuses the first with an unknown-device result and both others with a revoked-device result, the phone gets a refused result each time, and no session opens
 - **AND** the valid secret presented by the revoked phone is not used up
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing unknown_or_revoked_device_is_refused`
 
 ### Requirement: Frames that are tampered, replayed, reordered or wrongly keyed are refused
 
@@ -54,14 +50,12 @@ A session SHALL refuse every frame that fails Noise authentication: a changed by
 - **WHEN** one byte of a valid frame is changed before the receiving session decrypts it
 - **THEN** decrypting returns a refused-frame error and no message
 - **AND** the original, unchanged frame is then refused too, because the session is closed
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol frames tampered_frame_is_refused_and_closes_the_session`
 
 #### Scenario: Replayed and reordered frames are refused
 
 - **WHEN** a receiving session decrypts frame 1 and then gets frame 1 again
 - **AND** in a second session the receiver gets frame 2 before frame 1
 - **THEN** the repeated frame 1 and the early frame 2 are refused and no message is returned for them
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol frames replayed_and_reordered_frames_are_refused`
 
 #### Scenario: Frames and replies made with the wrong keys are refused
 
@@ -69,7 +63,6 @@ A session SHALL refuse every frame that fails Noise authentication: a changed by
 - **AND** a phone that expects one desktop key gets a handshake reply from a responder with another key
 - **AND** a desktop gets a first handshake message that a phone made for another desktop key
 - **THEN** the frame is refused with no message, the phone's handshake fails with no session, and the desktop's result is a handshake failure with no reply and no change to its registry
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol frames wrongly_keyed_frames_and_replies_are_refused`
 
 ### Requirement: Peers agree on a protocol version in the handshake
 
@@ -81,14 +74,12 @@ The phone SHALL send its supported version range in the first handshake message.
 - **AND** separately, a phone and a desktop that both use the crate's own supported range connect
 - **THEN** both sessions of the first pair report version 3
 - **AND** the crate's own supported range is 1 to 1, and both sessions of the second pair report version 1
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol versions overlapping_ranges_agree_on_the_highest_common_version`
 
 #### Scenario: Disjoint ranges give an incompatible-version result naming both ranges
 
 - **WHEN** a phone supporting versions 1 to 1 presents a valid pairing secret to a desktop supporting versions 2 to 3
 - **THEN** the desktop's result is incompatible-version with its own range 2 to 3 and the phone's range 1 to 1, and the phone's result is incompatible-version with its own range 1 to 1 and the desktop's range 2 to 3
 - **AND** no session opens, and the pairing secret can still be used afterwards
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol versions disjoint_ranges_give_incompatible_version_naming_both_ranges`
 
 ### Requirement: The pairing payload has a stable text form that fits in a QR code
 
@@ -99,7 +90,6 @@ A pairing payload SHALL hold the relay URL (1 to 200 bytes), the room id (1 to 6
 - **WHEN** a payload with the relay URL `wss://pi-relay.kirsteins.me` and a 43-character room id is encoded, and a payload with a 200-byte relay URL and a 64-character room id is encoded
 - **THEN** decoding each text gives back an equal payload
 - **AND** encoded as a QR code at error correction level M, the first fits in version 8 or lower and the second in version 14 or lower
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol payload pairing_payload_round_trips_and_fits_in_a_qr_code`
 
 ### Requirement: The message envelope is defined once in Rust and its TypeScript and Swift types are generated
 
@@ -111,7 +101,6 @@ The crate SHALL define the handshake messages, the message envelope and the proj
 - **THEN** the output equals the committed TypeScript file and the committed Swift file byte for byte
 - **AND** the TypeScript output names every envelope variant, both handshake message types and the projection types `Project`, `ThreadSummary`, `ThreadStatus`, `TranscriptEntry`, `EntryKind`, `TranscriptPage`, `StateSnapshot`, `StateChange`, `ThreadAction`, `Card`, `CardClose`, `QuestionEntry` and `SectionPage`
 - **AND** a `TranscriptEntry`, a `StateSnapshot` and a `StateChange` serialized before this change deserialize unchanged, and serialize back to the same JSON
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol generated generated_types_match_the_rust_envelope`
 
 ### Requirement: The crate README documents the protocol and the threat model
 
@@ -123,7 +112,6 @@ The crate SHALL have a `README.md` that documents the protocol (pairing payload,
 - **THEN** it has the headings `## Protocol`, `### Projection`, `## Threat model`, `### What the relay can see` and `### What the relay cannot see`, and each has text under it
 - **AND** the text under `### Projection` names `subscribe`, `state_snapshot`, `state_change`, `page_request`, `transcript_page`, `command` and `command_result`, and the fields `seq` and `base`
 - **AND** a README whose `### Projection` section lacks one of these names, or has no such section, fails the check
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol readme readme_documents_the_protocol_and_threat_model`
 
 ### Requirement: The phone may send its name in the handshake
 
@@ -135,4 +123,3 @@ The crate SHALL have a `README.md` that documents the protocol (pairing payload,
 - **AND** `initiate` and `initiate_with_name` with no name run with the phone key `[3; 32]`, the desktop key `[2; 32]`, the secret `[5; 16]`, the versions 1 to 1 and the seed `[9; 32]`
 - **THEN** the first `Accepted` has the name "Ana's iPhone" and the second has no name
 - **AND** both first messages equal, byte for byte, the first message that `initiate` made with the same inputs before this change (at `jk` commit `0f0f7a89`), recorded in the test as hex
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing the_phone_name_reaches_the_desktop_in_the_handshake`

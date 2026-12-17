@@ -20,7 +20,6 @@ Main SHALL send no full child thread records (`orchestrationChildren`) to a wind
 - **AND** no recorded state holds a child record: not a reply, not the state of a full push, and not the `set` of a change
 - **AND** each recorded reply and push is under 1 MB as `v8.serialize` measures it
 - **AND** in the state that `getState()` returned in the page, every workspace's runtime has the same `models` array
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/window-state-payload.spec.ts -g "a window's replies and pushes carry no child records and one copy of the model list"`
 
 ### Requirement: Main shares equal runtime parts
 
@@ -33,4 +32,3 @@ When main builds `runtimeByWorkspace`, each model, provider, skill and extension
 - **AND** every runtime's `models`, `providers` and `extensions` list is the same object as the first runtime's list
 - **AND** each of the 15 equal skills is the same object in every runtime, and each runtime keeps its own 5 workspace skills
 - **AND** the input is over 40 MB and the result is under 2 MB, both as `v8.serialize` measures them
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/runtime-sharing.spec.ts -g "equal runtime parts are shared at the user's scale"`

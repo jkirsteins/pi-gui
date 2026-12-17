@@ -14,7 +14,6 @@ Every file that `pnpm format:check` inspects SHALL already match Prettier's outp
 
 - **WHEN** `pnpm format:check` runs at the root of the repository
 - **THEN** Prettier reports no files with style issues and the command exits 0
-- **Verified by:** `pnpm format:check`
 
 ### Requirement: Desktop tests load Electron helpers through one entrypoint
 
@@ -24,7 +23,6 @@ Desktop test files SHALL import Electron test helpers only through `apps/desktop
 
 - **WHEN** the guard test "desktop tests use one public Electron helper entrypoint" scans `apps/desktop/tests`
 - **THEN** it finds no file other than `helpers/electron-app.ts` that references `helpers/native-input` or `helpers/packaged-app`, and the test passes
-- **Verified by:** `node --test --test-name-pattern="desktop tests use one public Electron helper entrypoint" scripts/test-entrypoints.test.mjs`
 
 ### Requirement: The full repository check passes
 
@@ -34,7 +32,6 @@ Desktop test files SHALL import Electron test helpers only through `apps/desktop
 
 - **WHEN** `pnpm check` runs at the root of the repository with dependencies installed
 - **THEN** every step passes and the command exits 0
-- **Verified by:** `pnpm check`
 
 ### Requirement: Generated release output is ignored only where it is created
 
@@ -45,7 +42,6 @@ The repository SHALL ignore the generated release launch folders under `apps/des
 - **GIVEN** the repository's `.gitignore`
 - **WHEN** git checks `openspec/changes/release-runtime-view-declarations/proposal.md`, `apps/desktop/release-candidate/x` and `apps/desktop/release-notification-onboarding/x`
 - **THEN** the change file is not ignored, and both desktop release paths are ignored
-- **Verified by:** `! git check-ignore -q --no-index openspec/changes/release-runtime-view-declarations/proposal.md && git check-ignore -q --no-index apps/desktop/release-candidate/x && git check-ignore -q --no-index apps/desktop/release-notification-onboarding/x`
 
 ### Requirement: The repository tracks no task files or accidental files
 
@@ -55,4 +51,3 @@ This repository SHALL track no lifecycle task files, and none of these files add
 
 - **WHEN** the tracked files under these paths and the lifecycle's old and new task folders are listed
 - **THEN** the list is empty
-- **Verified by:** `files=$(git ls-files -- .pi/task .pi-gui f1 plans docs/pr-63 video/public/captures/debug-fresh-app.png video/public/captures/debug-pre-slash.png) && test -z "$files"`

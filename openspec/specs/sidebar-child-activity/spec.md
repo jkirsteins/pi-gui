@@ -14,7 +14,6 @@ When any thread nested under a row (at any depth) has a question open for the us
 
 - **WHEN** the desktop app shows an idle parent thread with a nested child, and the child opens a question card
 - **THEN** both the child row and the parent row have `data-sidebar-indicator="waiting"`, the parent keeps it after its children are collapsed, and the parent loses it once the question is answered
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-child-activity --grep "a waiting child marks its parent as waiting"`
 
 ### Requirement: Status marks follow a fixed priority
 
@@ -24,26 +23,22 @@ A row SHALL show exactly one status mark, first match wins: own or nested questi
 
 - **WHEN** the status logic is given each of these parent/child pairs: running parent with running child; running parent with waiting child; failed parent with running child; unseen parent with running child; idle parent with failed child; idle parent with unseen child
 - **THEN** the parent's indicator is, in order: "running", "waiting", "running", "running", "none", "none"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "status mark priority with nested threads"`
 
 #### Scenario: Rows without nested threads behave as before
 
 - **WHEN** the existing sidebar model with a waiting, a running and an unseen top-level thread is built
 - **THEN** their indicators are still "waiting", "running" and "unseen"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "a thread with an open question is marked as waiting, ahead of running"`
 
 #### Scenario: A finished task's row is never marked waiting
 
 - **WHEN** the status logic is given: an idle "[Done] Ship it" thread with its own open question; an idle "[Closed] Drop it" thread with its own open question; an unseen "[Closed] Drop it too" thread with its own open question; an idle "[Done] Parent" thread whose child has an open question; an idle "[Merged] Land it" thread with its own open question; an idle "[Merged] Parent" thread whose child has an open question; and an idle "[Monitor] Watch it" thread with its own open question
 - **THEN** their indicators are, in order: "none", "none", "unseen", "none", "none", "none", "waiting"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "a finished task's row is never marked waiting"`
 
 #### Scenario: A collapsed busy parent shows one mark on the real sidebar
 
 - **WHEN** the desktop app shows an idle parent thread with a nested child, the parent's children are collapsed, and the child is running
 - **THEN** the parent row contains exactly one `.session-row__status` element in total
 - **AND** the parent row contains no `.session-row__workers` element
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-child-activity --grep "a collapsed busy parent shows one mark"`
 
 ### Requirement: A row's running spinner rolls up from nested threads
 
@@ -53,38 +48,32 @@ When a thread or any thread nested under its row (at any depth) is running, and 
 
 - **WHEN** the sidebar model holds an idle parent with one idle child and one running child
 - **THEN** the parent's indicator is "running", the running child's indicator is "running", and the idle child's indicator is "none"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "idle parent shows running while a child runs"`
 
 #### Scenario: A running grandchild rolls up to every ancestor
 
 - **WHEN** the sidebar model holds an idle parent, its idle child, and that child's running child
 - **THEN** both the parent and the middle child have the indicator "running"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "running grandchild rolls up to every ancestor"`
 
 #### Scenario: Archived or pinned children do not roll up
 
 - **WHEN** the sidebar model holds an idle parent linked to a running archived child and a running pinned child, and no other children
 - **THEN** the parent's indicator is "none"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "archived or pinned children do not roll up"`
 
 #### Scenario: The spinner appears, survives collapsing, and clears on the real sidebar
 
 - **WHEN** the desktop app shows an idle parent thread with a nested child, the child starts a run, the parent's children are collapsed, and then the child's run completes
 - **THEN** while the child runs the parent row has `data-sidebar-indicator="running"` and exactly one `.session-row__status--running` element, inside its `.session-row__leading` slot, both before and after collapsing
 - **AND** once the child's run completes the parent row has `data-sidebar-indicator="none"` and no `.session-row__status--running` element
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-child-activity --grep "parent shows the running spinner while a child runs"`
 
 #### Scenario: Lead and worker spinners look the same
 
 - **WHEN** the desktop app shows an expanded idle parent whose child is running
 - **THEN** the parent's and the child's `.session-row__status--running` elements have the same computed `border-top-color`
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-child-activity --grep "lead and worker spinners look the same"`
 
 #### Scenario: No separate children-working mark remains
 
 - **WHEN** the desktop source is searched for the old indicator value
 - **THEN** the string `children-running` appears nowhere under `apps/desktop/src`
-- **Verified by:** `sh -c '! grep -rn "children-running" apps/desktop/src'`
 
 ### Requirement: A merge-ready lead shows a ready mark
 
@@ -95,14 +84,12 @@ When a thread's title carries the "[Ready]" stage tag, the sidebar SHALL show a 
 - **WHEN** the desktop app shows an idle thread titled "[Ready] Ship it" with a nested child, and then the child starts a run
 - **THEN** before and during the child's run the lead row has `data-sidebar-indicator="ready"` and exactly one `.session-row__status--ready` element, inside its `.session-row__leading` slot
 - **AND** that element contains an `svg` and its computed `animation-name` is `none`
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-child-activity --grep "a merge-ready lead shows the ready mark"`
 
 #### Scenario: Ready mark priority
 
 - **WHEN** the status logic is given each of these "[Ready]" parents: idle with no children; idle with a running child; running itself; idle with a waiting child; failed; with an unseen update
 - **THEN** the parent's indicator is, in order: "ready", "ready", "running", "waiting", "ready", "ready"
 - **AND** an idle "[Monitor]" parent with no children has the indicator "none"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "ready mark priority"`
 
 ### Requirement: A nested turn-gate wait rolls up to the parent row
 
@@ -112,7 +99,6 @@ When any thread nested under a row (at any depth) waits at the turn gate, and no
 
 - **WHEN** the status logic is given each of these cases: an idle parent with a child waiting for a slot; an idle parent with a child paused for load; an idle parent with one child waiting for a slot and one paused for load; an idle parent whose idle child has a child waiting for a slot; a running parent with a child waiting for a slot; an idle parent with one child waiting for a slot and one running child; an idle parent with one child waiting for a slot and one child with an open question; a parent that itself waits for a slot with a child paused for load; an idle "[Ready] Parent" with a child waiting for a slot; a failed parent with a child waiting for a slot; a parent with an unseen update and a child waiting for a slot
 - **THEN** the parent's indicator is, in order: "slot", "paused", "paused", "slot" (and the middle child's is "slot" too), "running", "running", "waiting", "slot", "ready", "slot", "slot"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "nested turn-gate waits mark the parent"`
 
 ### Requirement: A nested wait mark says that a child waits
 
@@ -124,11 +110,9 @@ When a row shows the slot or paused mark and the row itself does not wait at the
 - **THEN** the A row has `data-sidebar-indicator="slot"`, exactly one element titled "A child thread is waiting for a free slot" and no element titled "Waiting for a free slot", and its `.session-row__status--slot` mark is titled "A child thread is waiting for a free slot" and is the element `document.elementFromPoint()` returns at the mark's center, both before and after its children are expanded
 - **AND** the child row has `data-sidebar-indicator="slot"`, and its `.session-row__status--slot` mark is titled "Waiting for a free slot" and is the element `document.elementFromPoint()` returns at the mark's center
 - **AND** after C's reply is released and the child gets its reply, the A row no longer has `data-sidebar-indicator="slot"`
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/turn-gate.spec.ts -g "a parent shows its queued child's mark"`
 
 #### Scenario: A parent shows its child's high-load pause on the real sidebar
 
 - **WHEN** load pause is on, the test feeds a high machine load reading, thread C's reply is held open so one turn runs and the load floor of 1 starts nothing, thread A's own turn has ended, and A's child created with `create_child_thread` with a "Role: reviewer" brief waits for load
 - **THEN** the A row has `data-sidebar-indicator="paused"`, exactly one element titled "A child thread is paused - high load" and no element titled "Paused - high load", and its `.session-row__status--paused` mark is titled "A child thread is paused - high load" and is the element `document.elementFromPoint()` returns at the mark's center
 - **AND** after the test feeds low load readings and the child gets its reply, the A row no longer has `data-sidebar-indicator="paused"`
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/turn-gate.spec.ts -g "a parent shows its child's high-load pause"`

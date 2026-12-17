@@ -20,7 +20,6 @@ Main SHALL serve one phone view per phone connection. Every `subscribe` SHALL be
 - **AND** at 400 ms one `state_snapshot` with `seq` 5 is sent that holds thread B's newest title and not thread C
 - **WHEN** the phone sends `subscribe` at 410 ms and `subscribe` with thread A's id at 420 ms
 - **THEN** nothing is sent between 401 ms and 449 ms, and at 450 ms exactly one `state_snapshot` with `seq` 6 is sent, whose `transcript` is for thread A
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "every subscribe gets a snapshot and changes are numbered and batched"`
 
 #### Scenario: A paired phone gets the thread list and live numbered changes
 
@@ -30,7 +29,6 @@ Main SHALL serve one phone view per phone connection. Every `subscribe` SHALL be
 - **THEN** the phone decrypts a `state_change` whose `base` is the `seq` of the last push it decrypted and whose `threads` holds Beta with the title "Beta renamed"
 - **WHEN** the phone sends `subscribe` again
 - **THEN** it decrypts a `state_snapshot` with a higher `seq` than every push before it, holding Beta with the title "Beta renamed"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a paired phone gets the thread list and live numbered changes"`
 
 ### Requirement: The snapshot lists projects and threads with the MVP fields
 
@@ -44,7 +42,6 @@ The projection SHALL come from the sidebar's model, `buildThreadSidebarModel(sta
 - **AND** the threads are in the sidebar's recency order, the archived thread is not listed, and "[Review] TASK-360.5: Remote API" has title "Remote API", stage "review" and backlog task "TASK-360.5", "Plain" has neither stage nor backlog task, and the statuses are "running", "failed" and "idle" as in the state
 - **AND** for every listed thread `needs_you` equals `threadIndicator(row) === "waiting"` for that thread's row, nested or not, in `buildThreadSidebarModel(state)`
 - **AND** `needs_you` is true for the thread with the card, for the parent of the child with the card and for the workflow thread, and false for the Done thread and for the lead thread
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "the projection lists projects and threads with the mvp fields"`
 
 ### Requirement: The phone opens a thread and pages its transcript without changing any window
 
@@ -59,7 +56,6 @@ A `subscribe` with a listed `thread` SHALL open it on the phone: the snapshot ho
 - **AND** no entry of the idle thread is streaming, and the running tool row's entry is streaming
 - **AND** the snapshot's `transcript` has `start` 80 and the entries 80 to 129
 - **AND** `before` 80 gets `start` 30 with entries 30 to 79, `before` 30 gets `start` 0 with entries 0 to 29, and `before` 0 and the other thread get no answer
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a thread's transcript is projected, streams and pages newest first"`
 
 #### Scenario: Slow, failed and returning transcript reads never leave the phone with a wrong transcript
 
@@ -69,7 +65,6 @@ A `subscribe` with a listed `thread` SHALL open it on the phone: the snapshot ho
 - **THEN** the push that lists B again is a `state_snapshot` whose `transcript` holds B's changed entries
 - **WHEN** the phone subscribes to thread A while every read of A's transcript fails, and A's transcript then reads again and a state is emitted
 - **THEN** the phone first gets a `state_snapshot` that lists the threads and has no `transcript`, and then a `state_snapshot` whose `transcript` is for A
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "slow, failed and returning transcript reads never leave the phone with a wrong transcript"`
 
 #### Scenario: A phone opens a thread, pages back and follows streaming without changing the window
 
@@ -80,7 +75,6 @@ A `subscribe` with a listed `thread` SHALL open it on the phone: the snapshot ho
 - **WHEN** the phone sends a `send` command with "stream please" to Long, and the scripted model streams "part one", pauses, and then sends " part two"
 - **THEN** the phone decrypts `state_change` messages whose `transcript` is for Long, one of which holds an assistant entry "part one" that is streaming, and a later one in which that entry reads "part one part two" and is not streaming
 - **AND** after each step the window's header shows "Alpha", main's view for the window has Alpha selected, and Long's sidebar row is not selected
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a phone opens a thread, pages back and follows streaming without changing the window"`
 
 ### Requirement: Every message to the phone fits the plaintext limit
 
@@ -97,7 +91,6 @@ Every message main hands to the bridge for the phone SHALL be at most 65519 byte
 - **AND** the message sent for the replaced entries is a `state_snapshot`
 - **AND** the third view's card has a heading of 500 characters, options of 200 characters that are the first options in order, and JSON of at most 16384 bytes, and every outcome, subtask label and section label of its entries has 200 characters
 - **AND** every message each view hands to the sender is at most 65519 bytes as UTF-8 JSON
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "every message fits the plaintext limit"`
 
 ### Requirement: Phone commands are checked like window requests
 
@@ -110,7 +103,6 @@ A frame that does not decode as a protocol `Message` closes the session in the b
 - **THEN** each of the first four gets `ok` true with its id, and the fake records, in order, a submit of "hi" with no delivery mode, of "s" with `steer`, of "q" with `followUp`, and a stop, each for the right thread
 - **AND** each invalid command whose id has at most 128 characters gets `ok` false with a non-empty error, and its answer is at most 65519 bytes as UTF-8 JSON
 - **AND** the command with no id and the one with the 129-character id get no answer, and the fake records nothing more
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "phone commands are checked and an invalid one changes nothing"`
 
 #### Scenario: Phone commands drive a thread, and invalid ones change nothing
 
@@ -127,7 +119,6 @@ A frame that does not decode as a protocol `Message` closes the session in the b
 - **THEN** `stop` gets `ok` true and the window shows Alpha not running
 - **WHEN** the phone sends `send` for the thread id "nope:nope" and `send` for the archived thread "Gamma"
 - **THEN** both get `ok` false with an error, the model gets no new request, and the window's transcript of Alpha does not change
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "phone commands drive a thread and invalid ones change nothing"`
 
 ### Requirement: Messages from the phone are marked in the desktop transcript
 
@@ -139,7 +130,6 @@ A user message sent from the phone SHALL show "Sent from phone" above its row in
 - **THEN** `getTranscript` returns `sentFrom` "phone" on the two phone messages and on no other item
 - **AND** a new driver that opens the same session file returns the same marks
 - **AND** no request to the model holds a message for a mark
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a phone message keeps its mark after the session file is reopened" packages/pi-sdk-driver/test/sent-from-phone.test.mts`
 
 #### Scenario: A message from the phone is marked in the desktop transcript after a restart
 
@@ -147,7 +137,6 @@ A user message sent from the phone SHALL show "Sent from phone" above its row in
 - **THEN** the window shows "Sent from phone" on the "from my phone" row and not on the "from my desk" row
 - **WHEN** the app quits and starts again with the same profile and the window shows Alpha
 - **THEN** the "from my phone" row still shows "Sent from phone" and the "from my desk" row does not
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a message from the phone is marked in the desktop transcript after a restart"`
 
 ### Requirement: Phone payload types come from the protocol crate
 
@@ -160,7 +149,6 @@ The desktop SHALL type every message to and from the phone only with the types g
 - **AND** no file under `apps/desktop/` declares an interface or object type whose property names equal those of an object type in the generated file that has 3 or more properties or a property name with `_`
 - **AND** `phone-projection.ts`, `phone-view.ts` and `phone-commands.ts` import their protocol types from the generated file
 - **AND** the generated file matches the Rust envelope
-- **Verified by:** `node --test scripts/remote-protocol-types.test.mjs && node scripts/check-cargo-test.mjs pi-remote-protocol generated generated_types_match_the_rust_envelope`
 
 ### Requirement: The phone gets the open thread's card and question records
 
@@ -175,7 +163,6 @@ For the open thread, main SHALL send the card the window draws (its first questi
 - **AND** W's card has L's id as thread and the subtask "TASK-9 Lead task", and W's open record carries the same subtask
 - **AND** L and M have no card, L's own open record is left out, and M has no question entry
 - **AND** Q has one card, for the older choice, and both of Q's records are open
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "the open thread's card and question records are projected as the window draws them"`
 
 #### Scenario: A phone reads an approval in full and answers it, and the needs-you mark follows
 
@@ -186,7 +173,6 @@ For the open thread, main SHALL send the card the window draws (its first questi
 - **WHEN** the phone sends `answer` for the card with option 0 and the text "ship it"
 - **THEN** it decrypts a `command_result` with `ok` true, the tool's log holds exactly one entry, approved, and the model's next request holds the tool result followed by the user message "ship it"
 - **AND** the phone decrypts a `state_change` with `cards` as an empty list, the question entry with the outcome "Confirm", and Alpha with `needs_you` false, and the window shows no question card
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-cards.spec.ts -g "a phone reads an approval in full and answers it, and the needs-you mark follows"`
 
 ### Requirement: The phone reads a question's sections in pages
 
@@ -201,7 +187,6 @@ A question entry SHALL name its sections: a confirmation's tabs, or else one unn
 - **AND** a `section_request` for an unknown question, a section past the last, an offset past `total`, an offset inside a character, and another thread gets no answer
 - **WHEN** the card closes and the record gets the outcome "Confirm"
 - **THEN** the next `state_change` holds `cards` as an empty list, the entry with the outcome "Confirm", and T with `needs_you` false
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a card opens, its sections page in full and it closes, in numbered changes"`
 
 ### Requirement: The phone answers a card through the window's path
 
@@ -214,4 +199,3 @@ An `answer` (an option index, a text, or both) and a `dismiss` SHALL go to the c
 - **AND** then the phone handler gets `answer` with no option and the text "   ", option 2, option -1, option 1.5, option "1", a number as text, an empty card id, a card of an unknown thread, a card of an archived thread, and a card that is already closed
 - **THEN** each of the first six gets `ok` true, and the two hosts record the same driver calls in the same order
 - **AND** each command of the last list gets `ok` false with a non-empty error, the closed card's error is "This card is already closed.", and the first host records no further driver call
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a card answer from the phone takes the window's path"`

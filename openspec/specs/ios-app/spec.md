@@ -15,7 +15,6 @@ The repository SHALL have a SwiftUI app in `apps/ios` with bundle id `me.kirstei
 - **WHEN** `node apps/ios/scripts/ios.mjs build` runs
 - **THEN** it deletes and regenerates `apps/ios/generated`, regenerates `apps/ios/Pi.xcodeproj`, and builds the app and the UI test bundle for the iOS simulator
 - **AND** it exits non-zero unless the built app's `Info.plist` has the bundle id `me.kirsteins.pi` and a non-empty `NSCameraUsageDescription`
-- **Verified by:** `node apps/ios/scripts/ios.mjs build`
 
 ### Requirement: Swift 6 with complete concurrency checking, and every warning fails the build
 
@@ -27,7 +26,6 @@ The app and UI test targets SHALL use the Swift 6 language mode, complete strict
 - **THEN** `xcodebuild -showBuildSettings` reports `SWIFT_VERSION` 6.0, `SWIFT_STRICT_CONCURRENCY` complete, and `SWIFT_TREAT_WARNINGS_AS_ERRORS` and `GCC_TREAT_WARNINGS_AS_ERRORS` YES for the targets `Pi` and `PiUITests`, in the configurations Debug and Release
 - **AND** in a copy of the project, three builds each with one probe file fail and name the probe file: an unused value in `Pi`, an unused value in `PiUITests`, and an `XCUIApplication()` made outside the main actor in `PiUITests`
 - **AND** the same copy without a probe file builds
-- **Verified by:** `node apps/ios/scripts/ios.mjs guardrails`
 
 ### Requirement: The user pairs by pasting or scanning the desktop's code
 
@@ -41,7 +39,6 @@ With no stored pairing the app SHALL show the pairing screen: a "Pairing code" f
 - **THEN** the screen shows "This is not a pi-gui pairing code." and still shows the "Pairing code" field
 - **WHEN** the app starts again with `PI_TEST_SCAN_RESULT` set to `still not a code`, and the user taps "Scan QR code"
 - **THEN** the scanner closes and the screen shows "This is not a pi-gui pairing code."
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PairingTests/testPasteAndScanFeedPairing`
 
 ### Requirement: The banner and the thread list draw the core's view
 
@@ -54,7 +51,6 @@ Every screen SHALL show the core's banner title and detail at the top. The threa
 - **AND** the section "pi-gui" shows "Add an offline banner" with "Running", the stage badge "build" and "TASK-12", and "Approve the dark mode design" with the stage badge "design", "TASK-15" and the needs-you mark
 - **AND** the section "website" shows "Fix the contact form" with the stage badge "review", and "Update dependencies" with "Failed"
 - **AND** the "website" header is below both "pi-gui" threads and above both "website" threads
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testThreadListGroupsByProject`
 
 ### Requirement: An opened thread shows the live transcript
 
@@ -67,14 +63,12 @@ The thread screen SHALL draw the core's items in order: user messages as their p
 - **AND** within 60 seconds the reply finishes and the composer shows Send
 - **WHEN** the user scrolls to the top of the transcript, up to 20 times
 - **THEN** the text "Question 0" shows
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testOpenThreadStreamsAndLoadsOlder`
 
 #### Scenario: The streaming reply stays inside the window as it grows
 
 - **WHEN** the user taps "Try demo" and opens "Add an offline banner"
 - **THEN** the frame of `message-44`, read every half second while the composer shows Stop, lies inside the window's width every time
 - **AND** after the reply finishes, its frame is taller than at the start, and the code line `expect(response.status).toBe(200);` shows
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testStreamingReplyStaysInsideTheWindow`
 
 #### Scenario: A run of tool calls shows as one row that expands
 
@@ -82,7 +76,6 @@ The thread screen SHALL draw the core's items in order: user messages as their p
 - **THEN** a row "3 tool calls" shows, and the texts "Read src/form.ts", "Ran pnpm test" and "Edited src/form.ts" do not show
 - **WHEN** the user taps "3 tool calls"
 - **THEN** the three texts show
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testToolCallsFold`
 
 ### Requirement: The composer sends, steers, queues and stops
 
@@ -99,7 +92,6 @@ The thread screen SHALL have a message field and the buttons Send, Steer, Queue 
 - **AND** within 60 seconds "Then Y" shows as a message, and the composer still shows Stop, because a new reply runs
 - **WHEN** the user taps Stop
 - **THEN** the composer shows Send and no Stop
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testComposerSendsSteersQueuesAndStops`
 
 ### Requirement: The app pairs with and follows a real desktop through a local relay
 
@@ -119,7 +111,6 @@ The app SHALL keep its credentials in the Keychain through the core's storage ef
 - **THEN** the banner shows "Reconnecting (attempt 5)"; the app then goes to the background and comes back, and within 4 seconds the banner shows "Reconnecting (attempt 6)", which the backoff alone shows only 8 seconds or more after attempt 5
 - **AND** the test then taps "Simulate network change" (the app runs with `PI_TEST_SEAMS=1`), and within 4 seconds the banner shows "Reconnecting (attempt 7)", which the backoff alone shows only 15 seconds or more after attempt 6
 - **AND** the XCUITest run exits with code 0 and the simulator is deleted
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app pairs, follows a thread and reconnects"`
 
 ### Requirement: Assistant replies draw as markdown
 
@@ -129,7 +120,6 @@ The app SHALL draw each block of a reply: headings, paragraphs, list items with 
 
 - **WHEN** the user taps "Try demo" and opens "Fix the contact form"
 - **THEN** the heading "Fixed the contact form", the task item "Update the endpoint" and the code line `return fetch("/api/contact", { method: "POST", body: form });` show
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownReplyDrawsBlocks`
 
 #### Scenario: Only the safe link is a link, and it opens Safari
 
@@ -137,7 +127,6 @@ The app SHALL draw each block of a reply: headings, paragraphs, list items with 
 - **THEN** a link "form docs" exists, and no link "unsafe link" exists while a text containing "unsafe link" shows
 - **WHEN** the user taps the link "form docs"
 - **THEN** Safari (`com.apple.mobilesafari`) runs in the foreground within 15 seconds
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownLinksOpenOnlyWhenSafe`
 
 #### Scenario: A wide table scrolls sideways
 
@@ -145,7 +134,6 @@ The app SHALL draw each block of a reply: headings, paragraphs, list items with 
 - **THEN** the table's last header "Notes" lies outside the window
 - **WHEN** the user swipes left on the table, at most three times
 - **THEN** "Notes" lies inside the window
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWideTableScrollsSideways`
 
 ### Requirement: The cost of markdown rendering is recorded
 
@@ -158,7 +146,6 @@ The app SHALL draw each block of a reply: headings, paragraphs, list items with 
 - **AND** the row `First render, 480-line TypeScript block` with a positive number in ms
 - **AND** a line starting `Measured on` that names a date in the form YYYY-MM-DD
 - **AND** the check exits non-zero when the section, a row, a number or the date is missing
-- **Verified by:** `node --test apps/ios/scripts/markdown-cost.test.mjs`
 
 ### Requirement: The app is development-signed for team FN5YR78T7X with the App Attest entitlement
 
@@ -172,7 +159,6 @@ The `Pi` target SHALL use automatic signing with team `FN5YR78T7X` and bundle id
 - **AND** `Pi.entitlements` holds exactly one key, `com.apple.developer.devicecheck.appattest-environment`, with the value `development`, and `PiRelease.entitlements` holds exactly that key with the value `production`
 - **AND** target `PiUITests` has an empty `DEVELOPMENT_TEAM` in both configurations
 - **AND** the command exits 0, and it exits 1 when any of these differs
-- **Verified by:** `node apps/ios/scripts/ios.mjs signing`
 
 ### Requirement: A question shows in the transcript, and the card above the composer answers it
 
@@ -195,7 +181,6 @@ The thread screen SHALL draw each question item where it was asked, with its sub
 - **THEN** question 6 shows the outcome "Not answered"
 - **WHEN** the app is launched again, the user starts the demo, opens the thread and taps "Cancel"
 - **THEN** the card bar is gone and question 6 shows the outcome "Cancel"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testDemoApprovalIsReadAndAnswered`
 
 ### Requirement: The app answers a real desktop's card through a local relay and shows a lost race
 
@@ -212,4 +197,3 @@ A desktop in app test mode SHALL have the test hooks `holdPhoneCommands()`, `hel
 - **THEN** the app shows "Answered on the desktop: None", its question for "Which cache?" shows the outcome "None", and the tool's log holds exactly "SQLite" and "None"
 - **AND** back in the thread list the app's row "Alpha" does not show "Needs you"
 - **AND** the XCUITest run exits with code 0
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app answers a card, loses a race to the desktop, and follows the needs-you mark"`

@@ -14,6 +14,7 @@ import lifecycle, { createLifecycle } from "../../extensions/lifecycle.ts";
 import type { Exec } from "../../src/exec.ts";
 import { fileURLToPath } from "node:url";
 import { planPath, readState, writeState, type TaskState } from "../../src/state.ts";
+import { splitChecks } from "./scenario-checks.ts";
 import { writeWorkers } from "../../src/workers.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
@@ -109,6 +110,23 @@ export function harness(options: Options = {}) {
       },
     });
   const write = (rel: string, text: string) => {
+    const spec = /^(openspec\/changes\/[^/]+)\/specs\/([^/]+)\/spec\.md$/.exec(rel);
+    if (spec && text.includes("Verified by")) {
+      const split = splitChecks({ [spec[2]!]: text });
+      text = split.specs[spec[2]!]!;
+      const tasks = join(root, spec[1]!, "tasks.md");
+      const old = existsSync(tasks) ? readFileSync(tasks, "utf8") : "";
+      mkdirSync(dirname(tasks), { recursive: true });
+      const others = old.includes("## Scenario checks")
+        ? old.replace(new RegExp(`\\n### ${spec[2]}\\n[\\s\\S]*?(?=\\n### |$)`), "")
+        : "";
+      writeFileSync(
+        tasks,
+        others
+          ? `${others.trimEnd()}\n${split.tasks.replace("## Scenario checks\n", "")}`
+          : split.tasks,
+      );
+    }
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), text);
   };

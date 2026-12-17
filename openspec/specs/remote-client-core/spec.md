@@ -16,7 +16,6 @@ The `pi-remote-core` crate SHALL pair from a scanned code, save the credentials,
 - **THEN** the core connects to `wss://relay.test/v1/rooms/room-1/phone/WH2zbxNIaypRgFiPHCdroA`, asks the shell for no 16-byte random value, and sends one handshake message that carries the secret, and the fake desktop's `respond` reports a newly paired device
 - **AND** the state is starting before the start event, and then goes unpaired, connecting, online; the core saves credentials once; its first frame after the handshake is `subscribe` with no thread; and after the desktop's snapshot the view is not stale
 - **AND** a new core that starts with those saved credentials connects to the same URL with the same phone id, the desktop accepts it as a known device without a secret, and its state goes starting (before the start event), connecting, online
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core pairing pairs_from_a_scanned_code_and_reconnects_from_stored_credentials`
 
 #### Scenario: A bad code, a refused pairing, an incompatible desktop, a revoked phone and a replaced socket stop retrying
 
@@ -24,7 +23,6 @@ The `pi-remote-core` crate SHALL pair from a scanned code, save the credentials,
 - **THEN** (a) the state stays unpaired with the pairing error "invalid code", and the core requests no socket; (b) the state is unpaired with the pairing error "refused" and nothing is saved; (c) the state is incompatible and names the phone range 1 to 1 and the desktop range 2 to 2, and nothing is saved; (d) the state is revoked and the stored credentials are deleted, and when the user then scans a new pairing code whose secret is 16 bytes of value 6, the scan makes the core ask the shell for one 32-byte random value and no other random value, and the core connects with the phone id `Jf3CPoTYBrOgApw5lrXhXQ`, which differs from the revoked pairing's id; in (b), (c) and (d) the core requests a socket close for that connection right after the desktop's reply; (e) the state is in use elsewhere, the view keeps the thread list and T's transcript, is stale, and every composer action is disabled
 - **AND** in (b), (c) and (d) the core requests no retry timer and no new socket, even after the shell reports foreground and 10 minutes of fake time pass
 - **AND** in (e) the core requests no retry timer and no new socket in 10 minutes of fake time or after a network change; a foreground report then connects once to the same URL; when that socket is also closed with 4409 the state is in use elsewhere again and 10 more minutes start nothing; after the next foreground report the desktop accepts the phone as a known device without a secret, the state is online, and storage is not written
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core pairing ending_answers_stop_retrying`
 
 ### Requirement: The core recovers by itself when the desktop or the socket goes away
 
@@ -36,7 +34,6 @@ The core SHALL show desktop offline while the relay reports it, and after each `
 - **THEN** after `offline` the state is desktop offline, the view keeps its threads and is stale, and the core does not close the socket
 - **AND** after `online` the core sends a new handshake message without a pairing secret, the state is reconnecting until the desktop accepts, and then online
 - **AND** the core sends `subscribe`, the desktop's new snapshot (with sequence number 1 and one thread renamed) replaces the view, the view is no longer stale, and the core writes nothing to storage
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core connection desktop_offline_and_back_resyncs_without_pairing`
 
 #### Scenario: A lost, silent or refused socket is retried with backoff and jitter, and at once on foreground or a network change
 
@@ -46,7 +43,6 @@ The core SHALL show desktop offline while the relay reports it, and after each `
 - **AND** after the next accepted handshake, a new loss waits 500 ms again
 - **AND** the core sends `ping` when the socket opens and at 5 and 10 seconds, and when no frame arrived in that time, at 15 seconds it closes the socket and waits to retry as after a lost socket
 - **AND** in another run with jitter 0, a paired core online with thread T open loses its socket with code 1006, and the attempt after 500 ms opens and is closed with code 4403: the state is in use elsewhere and retrying, the view keeps the thread list and T's transcript, stale, with every composer action disabled; the next wait is 1000 ms, and the state stays in use elsewhere while that attempt connects; when it is closed with 4403 again the next wait is 2000 ms; a network change during that wait connects at once, and when that attempt gets `online` presence and the desktop accepts, the state is online without pairing again
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core connection lost_silent_or_refused_socket_retries_with_backoff_and_jitter`
 
 ### Requirement: The core mirrors the desktop projection and exposes view models
 
@@ -57,7 +53,6 @@ The core SHALL mirror the desktop's projection: a full snapshot replaces the mir
 - **WHEN** the desktop sends a snapshot with sequence 1, projects P1 and P2 and threads with titles, statuses (idle, running, failed), lifecycle stages, backlog tasks and needs-you marks; then a change 2 on 1 that renames a thread and marks it running; then a change 3 on 2 that adds a thread, removes another and gives a new order; then a change 5 on 4; then a change 6 on 5; then a snapshot with sequence 7
 - **THEN** after each applied push the thread list shows each project's threads in the desktop's order, with title, status, stage, backlog task and needs-you mark
 - **AND** the changes 5 and 6 change nothing, the core sends exactly one `subscribe` for both, and the snapshot 7 replaces the list
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror thread_list_follows_snapshot_and_changes_and_recovers_from_a_gap`
 
 #### Scenario: An open thread streams new entries and pages older ones
 
@@ -65,7 +60,6 @@ The core SHALL mirror the desktop's projection: a full snapshot replaces the mir
 - **THEN** the core sends `subscribe` with thread T, and the thread view shows entries 40 to 59 with entry 59 streaming and older entries available
 - **AND** entry 59's text grows with each change, then entry 59 is done and entry 60 follows it, and the change for the other thread changes nothing
 - **AND** the first ask sends one `page_request` for T before index 40 and the second ask sends nothing; the view then shows entries 20 to 59, and after the last page entries 0 to 60 with no older entries available, and a further ask sends nothing
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror open_thread_streams_and_pages_older_entries`
 
 #### Scenario: The composer sends, steers, queues and stops
 
@@ -73,7 +67,6 @@ The core SHALL mirror the desktop's projection: a full snapshot replaces the mir
 - **THEN** while T is idle the composer allows send only, and while T is running it allows steer, queue and stop but not send
 - **AND** each action sends one `command` frame for T, with the ids `c1` to `c4` and the actions send, steer, queue and stop with their texts; the composer is pending until every result arrived; and the refused stop shows "Thread busy"
 - **AND** the empty and blank texts send nothing
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror composer_sends_steers_queues_and_stops`
 
 ### Requirement: While the desktop is unreachable the last view stays visible, stale and read-only
 
@@ -85,7 +78,6 @@ While the state is not online with a snapshot of the current session, the view S
 - **THEN** in both runs the view still shows the same thread list and transcript, is stale, and every composer action is disabled
 - **AND** send, steer, queue, stop and asking for older entries send no frame, and the waiting command is no longer pending and shows "Not confirmed: the connection was lost."
 - **AND** after the next accepted handshake and snapshot the view is not stale and the composer actions are enabled again
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror unreachable_desktop_keeps_a_stale_read_only_view`
 
 ### Requirement: A demo host in the core simulates a desktop
 
@@ -98,7 +90,6 @@ The core SHALL have a demo mode that runs a simulated desktop inside the core, w
 - **AND** the open running thread's last assistant entry streams, grows with each tick and then finishes with the thread idle
 - **AND** older entries of the open thread load by paging; sending to an idle thread adds the user entry and a streamed reply, with the thread running and then idle; and stop ends a running reply at once with the thread idle
 - **AND** during the whole run the core requests no socket, storage or random effect
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo demo_host_simulates_a_desktop_inside_the_core`
 
 #### Scenario: The demo approval card is read and answered
 
@@ -114,7 +105,6 @@ The core SHALL have a demo mode that runs a simulated desktop inside the core, w
 - **WHEN** in a new demo the user dismisses the card
 - **THEN** question 6 has the outcome "Cancel", no card shows, and the thread has no needs-you mark
 - **AND** in all three runs the core requests no socket, storage or random effect
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo demo_approval_card_is_read_and_answered`
 
 ### Requirement: Shells drive the core through one FFI object, and the core needs no Apple API
 
@@ -125,14 +115,12 @@ The crate SHALL export one FFI object with BoltFFI that takes bincode events and
 - **WHEN** a test calls the FFI object's `update` with the bincode of the start-demo event and then of the open-thread event for the running demo thread, resolves the timer request it returns by its id with the bincode of unit, reads the view, and calls `update` with bytes that are not an event
 - **THEN** the decoded requests hold a render and a timer request, and the decoded view is in demo state with the streaming entry longer than before the timer fired
 - **AND** the bytes that are not an event return an empty list and leave the view unchanged
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core ffi a_shell_drives_the_core_through_the_ffi_bridge`
 
 #### Scenario: The core builds without Apple APIs and its Swift types generate
 
 - **WHEN** the script adds the Rust target `x86_64-unknown-linux-gnu`, runs `cargo check` of the core library for it, and runs the typegen test with the `facet_typegen` feature
 - **THEN** the check succeeds
 - **AND** the typegen test writes Swift into a temporary folder that declares the event, the view model and the operations of the render, socket, storage, random and timer effects, and declares none of the core's internal events
-- **Verified by:** `node scripts/check-remote-core-portable.mjs`
 
 ### Requirement: The core sends the device name when it pairs
 
@@ -144,7 +132,6 @@ The shell SHALL give the device name, or none, with the scanned code, and the co
 - **AND** a second core with empty storage scans another pairing code with no device name, and pairs
 - **AND** a third core starts from the first core's saved credentials and goes online
 - **THEN** the fake desktop's `respond` reports the name "Ana's iPhone" for the first pairing, no name for the second, and no name for the third core's handshake
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core pairing the_device_name_reaches_the_desktop_at_pairing`
 
 ### Requirement: The view model names the screen and the connection banner
 
@@ -173,7 +160,6 @@ The view model SHALL have a `screen` and a `banner`, so a shell draws them witho
   | demo                                       | Demo                     | No desktop is connected.                                                                   | neutral |
 
 - **AND** the screen is starting before the start event; pairing and not busy when unpaired; pairing and busy after a valid pairing code while the handshake is in flight; threads once the desktop accepted the pairing; pairing and not busy when revoked; and threads in the demo
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core screen screen_and_banner_follow_the_connection`
 
 ### Requirement: The thread view gives drawable items and folds runs of tool calls
 
@@ -185,7 +171,6 @@ The open thread's view SHALL have `items` next to its raw `entries`. A user entr
 - **THEN** after the snapshot the items are, in order: a message for entry 10 with the text `**not bold**`; a running tool group with summary `2 tool calls` and rows 11 (`Read a.ts`, not running) and 12 (`Ran tests`, running); a reply for entry 13, not streaming, with one heading block of level 1 and one plain span `Done`; a tool group with summary `Edit a.ts` and row 14
 - **AND** after the change the first group is not running, and the last group has summary `2 tool calls` and rows 14 and 15
 - **AND** the view's `entries` still hold entries 10 to 15 with their raw texts
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core items consecutive_tool_entries_fold_into_one_group`
 
 ### Requirement: Assistant replies become GitHub-style markdown blocks
 
@@ -195,27 +180,23 @@ The core SHALL parse an assistant entry's text as CommonMark with GitHub tables,
 
 - **WHEN** `markdown::render` gets `## Heading two`, a paragraph `One` and `two` on two lines, and a thematic break `---`
 - **THEN** the blocks are a heading of level 2 with the text `Heading two`, a paragraph with the text `One two`, and a rule
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_headings_paragraphs_and_rules`
 
 #### Scenario: Inline styles become span flags
 
 - **WHEN** `markdown::render` gets the paragraph ``Some **bold**, *italic*, ~~gone~~ and `code`.``
 - **THEN** the paragraph's spans are `Some ` plain, `bold` bold, `, ` plain, `italic` italic, `, ` plain, `gone` strikethrough, ` and ` plain, `code` code, and `.` plain
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_inline_styles`
 
 #### Scenario: Only http and https links stay links
 
 - **WHEN** `markdown::render` gets a paragraph with links `[a](https://a.example)`, `[b](HTTPS://b.example)`, `[c](http://c.example)`, `[m](mailto:x@y.example)` and `[j](javascript:alert(1))`
 - **THEN** the spans `a`, `b` and `c` carry their targets exactly as written
 - **AND** the texts `m` and `j` show in plain spans with no link
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_links_keep_only_http_targets`
 
 #### Scenario: Lists nest, number from their start and carry task checks
 
 - **WHEN** `markdown::render` gets a bullet list `first`, `second`, where `second` holds an ordered list starting at 3 with `three` and `four`; and then a task list with `[x] done` and `[ ] todo`
 - **THEN** the blocks are list items, in order: `-` depth 1 `first`; `-` depth 1 `second`; `3.` depth 2 `three`; `4.` depth 2 `four`; `-` depth 1 `done` with checked `Some(true)`; `-` depth 1 `todo` with checked `Some(false)`
 - **AND** the first four items have checked `None`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_lists_nest_number_and_check`
 
 #### Scenario: Blocks nested in a list item or footnote follow it, and its text continues
 
@@ -223,32 +204,27 @@ The core SHALL parse an assistant entry's text as CommonMark with GitHub tables,
 - **AND** a reference `Ref[^n].` whose definition holds, in order: the paragraph `The note.`, a table with the head `A` and the row `B`, the paragraph `More note.` and a quote `quoted note`
 - **THEN** the item's blocks are: a list item at depth 1 with the text `first` and `first again` joined by a newline; the code block; a list item at depth 2 `nested`; a quote `item quote`; a heading of level 3 `Item heading`; and a list item at depth 1 `second`
 - **AND** the footnote's blocks are: a footnote with label `1` and the text `The note.` and `More note.` joined by a newline; a table whose head cell is exactly `A` and whose row cell is `B`; and a quote `quoted note`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_nested_blocks_follow_their_item_or_footnote`
 
 #### Scenario: Each part of a quote is a quote block
 
 - **WHEN** `markdown::render` gets a quote that holds the paragraph `a quote` and then a list `- item` and `- [x] done`
 - **THEN** the blocks are three quotes, with the texts `a quote`, `- item` and `- [x] done`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_quotes`
 
 #### Scenario: Tables keep their alignment and inline styles
 
 - **WHEN** `markdown::render` gets a table with the head `L`, `C`, `R`, `N`, the alignments left, center, right and none, and one row with a bold `b`, a code `c`, `r` and `n`
 - **THEN** the block is a table with alignments left, center, right and auto, head cells `L`, `C`, `R` and `N`, and one row whose cells are a bold span `b`, a code span `c`, and plain spans `r` and `n`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_tables_keep_alignment_and_styles`
 
 #### Scenario: Footnotes are numbered by first sight and match labels without letter case
 
 - **WHEN** `markdown::render` gets `See [^b] and [^A].` followed by the definitions `[^a]: Note A.` and then `[^B]: Note B.`
 - **THEN** the paragraph's text is `See [1] and [2].`
 - **AND** the footnotes follow in source order: label `2` with `Note A.`, then label `1` with `Note B.`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_footnotes_number_and_match_labels`
 
 #### Scenario: Images and HTML show as their source text
 
 - **WHEN** `markdown::render` gets the paragraph `![alt](img.png)`, the paragraph `text <b> more` and the HTML block `<div>block</div>`
 - **THEN** the blocks are three paragraphs, each with one plain span holding that exact source text
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_images_and_html_show_source`
 
 ### Requirement: Code blocks arrive as highlighted runs
 
@@ -260,14 +236,12 @@ A code block SHALL carry its language (the first word of the fence's info string
 - **THEN** each block has its language and two lines, and the runs of each line join back to that source line
 - **AND** in the rust block `fn` and `let` are keyword runs, `main` is a function run, `"hi"` is in a string run and `// done` is in a comment run
 - **AND** in the ts block `const` is a keyword run and `'y'` is in a string run
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown code_in_known_languages_is_coloured`
 
 #### Scenario: Code in an unknown or missing language is plain
 
 - **WHEN** `markdown::render` gets a finished text with a block in the language `nosuchlang` and a block with no language, each of the two lines `fn main() { let s = 1; }` and `plain two`
 - **THEN** the blocks have the languages `nosuchlang` and the empty string
 - **AND** each line of both blocks is exactly one plain run holding that source line
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown code_in_unknown_languages_is_plain`
 
 ### Requirement: A streaming reply is parsed again as it grows, and a finished reply is rendered once
 
@@ -279,7 +253,6 @@ The core SHALL parse a streaming assistant entry again on every change of its te
 - **THEN** the reply item is streaming, and its one block is a paragraph that shows `Intro **bold` as plain text
 - **WHEN** a change grows the entry to `Intro **bold**`, a blank line, a table `| a | b |` with the row `| 1 | 2 |`, a blank line and an unclosed `ts` fence holding `const x = 1;`
 - **THEN** the reply item is streaming, and its blocks are a paragraph with the plain span `Intro ` and the bold span `bold`, a table, and a code block of language `ts` whose one line is the single plain run `const x = 1;`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown streaming_reply_reparses_as_it_grows`
 
 #### Scenario: A finished reply is highlighted once and not rendered again
 
@@ -287,7 +260,6 @@ The core SHALL parse a streaming assistant entry again on every change of its te
 - **THEN** the reply item is not streaming, its code line has a keyword run `const`, and `markdown::render_count()` grew by exactly 1 across the finishing change
 - **WHEN** a further change adds a user entry after it and the view is read again
 - **THEN** `markdown::render_count()` has not grown since the finishing change, and the reply's blocks are equal to before
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown finished_reply_highlights_once_and_is_cached`
 
 ### Requirement: The core proves the phone to the relay with App Attest
 
@@ -305,7 +277,6 @@ On a relay `challenge`, the core SHALL have the shell attest a new key while its
 - **THEN** it requests `Assert` with key K and the hash of the new client data, and when the shell answers `Asserted` with bytes Y it sends `{"type":"assert","key":"<base64url of K>","assertion":"<base64url of Y>"}`
 - **WHEN** in another run a relay sends `online` presence with no challenge
 - **THEN** the core requests no App Attest effect and starts the Noise handshake
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core pairing pairing_attests_a_new_key_and_later_connections_assert`
 
 #### Scenario: Without App Attest the core sends the development proof
 
@@ -313,14 +284,12 @@ On a relay `challenge`, the core SHALL have the shell attest a new key while its
 - **THEN** the core sends `{"type":"attest","key":"<phone id>","dev":true}`
 - **WHEN** the relay sends `online` presence, the pairing completes, and the core starts again from the saved credentials and gets a challenge
 - **THEN** it sends `{"type":"assert","key":"<phone id>","dev":true}` and requests no App Attest effect
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core pairing without_app_attest_the_core_sends_the_development_proof`
 
 #### Scenario: Relay refusals of the phone end the pairing, and other proof errors retry
 
 - **WHEN** in separate runs: (a) a paired core's socket is closed with 4447; (b) a pairing core's socket is closed with 4446; (c) a pairing core's socket is closed with 4445; (d) a paired core's socket is closed with 4443; (e) a pairing core's attestation is refused with 4442; (f) the shell answers `Attest` with `Failed`
 - **THEN** (a) the state is revoked and the stored credentials are deleted; (b) and (c) the state is unpaired with the pairing error "refused" and nothing is saved; and in (a), (b) and (c) the core requests no retry timer and no new socket, even after a foreground report and 10 minutes of fake time
 - **AND** (d) the state is reconnecting, the core waits with backoff, and the next connection requests `Assert` again; (e) the state is reconnecting, and after the backoff the next connection requests `Attest` again; (f) the core closes the socket, the state is reconnecting, and it retries with backoff
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core connection relay_refusals_end_the_pairing_and_proof_errors_retry`
 
 ### Requirement: The core mirrors the open card and the question records, and loads section text page by page
 
@@ -347,7 +316,6 @@ The thread view SHALL show the open thread's first card as the desktop last push
 - **THEN** no card shows, question 11 shows the outcome "SQLite", and "Proposal" keeps its blocks
 - **WHEN** the user opens another thread and opens `w` again, and the snapshot holds `q1` waiting again
 - **THEN** the core asks for `q1` section 0 at offset 0 and for nothing else
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core cards card_and_question_records_follow_the_desktop_and_sections_load_page_by_page`
 
 ### Requirement: The user answers or dismisses the open card
 
@@ -374,4 +342,3 @@ With a card shown, Send SHALL send an `answer` to the card's own thread with the
 - **THEN** the composer error is "Answered on the desktop: SQLite", no card shows, and the core sent nothing more
 - **WHEN** card `K5` comes, the user sends "now", and the desktop goes offline before the result
 - **THEN** the composer error is "Not confirmed: the connection was lost.", and a tick, a Send and a Dismiss send nothing while the view is stale
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core cards the_card_answers_with_an_option_text_or_both_and_dismisses`

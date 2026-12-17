@@ -15,7 +15,7 @@ First pass, one full review of the diff (`gh pr diff`):
   5. A rule from the repository's instructions that the change breaks. Name the rule.
 - Everything else is a NOTE, including a mutation outside the review bar.
 - Each BLOCKING finding names the rule it meets and gives its evidence: for rule 1 or 3, the command you ran and its result; for rule 2, the trigger, the invariant it breaks and the consequence.
-- Judge each scenario's "Verified by" check against the review bar in the change's `design.md`. The bar says what the checks prove and what they leave out. What they leave out is an accepted risk. A check gap is BLOCKING only under rule 3: you ran the check against a failure the bar covers, and it still passed.
+- Judge each scenario's check, mapped in the `## Scenario checks` section of the change's `tasks.md`, against the review bar in the change's `design.md`. The bar says what the checks prove and what they leave out. What they leave out is an accepted risk. A check gap is BLOCKING only under rule 3: you ran the check against a failure the bar covers, and it still passed.
 - In a Plan task, review the diff against the plan: does it do what the plan says, and nothing else. A finding that the work should have been a Spec is not a finding.
 - The PR gate already ran the change's checks on this head. Do not re-run them. Run a test only to reproduce a finding.
 - Do not report what the repository's linters, type checks or tests already check.

@@ -14,13 +14,11 @@ The system SHALL show, for each enabled MCP server of the selected folder (the g
 
 - **WHEN** Settings > MCP servers is opened with one server that accepts the connection, one OAuth server with no stored sign-in, and one server whose URL does not answer
 - **THEN** the first row says it is connected and shows its tool count, the second says it needs sign-in and offers Sign in, and the third says it failed and shows pi's error text
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "settings shows connected, needs sign-in and failed servers"`
 
 #### Scenario: Check again reads the state again
 
 - **WHEN** Settings shows a server as failed because nothing answers at its URL, a server then starts answering at that URL, and Check again is clicked
 - **THEN** the row shows the server as connected with its tool count, without the window losing or gaining focus
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "check again shows a server that came up as connected"`
 
 ### Requirement: The sidebar shows when MCP servers need attention
 
@@ -30,19 +28,16 @@ The system SHALL show a badge at the bottom of the sidebar while any enabled MCP
 
 - **WHEN** the app starts with one OAuth server that has no stored sign-in and one server whose URL does not answer
 - **THEN** the sidebar shows a badge saying 2 MCP servers need attention, and clicking it opens Settings > MCP servers
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "sidebar badge counts servers that need attention and opens MCP settings"`
 
 #### Scenario: No badge when every server is connected
 
 - **WHEN** the app starts with only servers that accept the connection
 - **THEN** no MCP badge is shown in the sidebar
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "sidebar badge is hidden when every server is connected"`
 
 #### Scenario: A sign-in done outside the app shows up on focus
 
 - **WHEN** the badge shows a server that needs sign-in, the server is then signed in with `pi mcp login` outside the app, and the app window gains focus
 - **THEN** the badge disappears and Settings shows the server as connected
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "a sign-in done outside the app shows up when the window gains focus"`
 
 ### Requirement: Signing in to an MCP server from the app
 
@@ -52,19 +47,16 @@ The system SHALL let the person sign in to an OAuth MCP server that needs sign-i
 
 - **WHEN** Sign in is clicked on a server that needs sign-in and the browser approves access
 - **THEN** the row shows the server as connected with its tool count, the sidebar badge no longer counts it, and `mcp-auth.json` in the agent directory holds credentials for that server
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "signing in from settings connects the server and stores the credentials"`
 
 #### Scenario: Cancel a sign-in
 
 - **WHEN** Sign in is clicked, the browser never completes the sign-in, and Cancel is clicked while the row shows it is waiting with the authorization link
 - **THEN** the row stops waiting and shows the server as needing sign-in again
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "cancelling a sign-in leaves the server needing sign-in"`
 
 #### Scenario: Denied sign-in
 
 - **WHEN** Sign in is clicked and the authorization server denies access
 - **THEN** the row shows the server as needing sign-in and shows pi's error message
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "a denied sign-in shows the error on the server row"`
 
 ### Requirement: One sign-in serves every thread
 
@@ -74,7 +66,6 @@ A sign-in made in the app SHALL be used by every thread, including threads that 
 
 - **WHEN** a thread is open while a server with `deferred` exposure needs sign-in, the server is then signed in from Settings, and a new message is sent in that thread whose model searches for the server's tool with `tool_search` and then calls it
 - **THEN** the tool call reaches the server and the thread shows its result
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "a thread opened before sign-in calls the server tool on its next turn"`
 
 ### Requirement: Signing out of an MCP server from the app
 
@@ -84,7 +75,6 @@ The system SHALL let the person sign out of a connected OAuth MCP server from it
 
 - **WHEN** Sign out is clicked on a signed-in server
 - **THEN** `mcp-auth.json` no longer holds tokens for that server and the row shows it as needing sign-in
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-sign-in -g "signing out removes the credentials and the server needs sign-in again"`
 
 ### Requirement: The packaged app uses its bundled pi
 
@@ -94,7 +84,6 @@ The packaged app SHALL read MCP server state through the pi it ships with, witho
 
 - **WHEN** the packaged app starts with a PATH that has no `pi` command and an `mcp.json` holding one OAuth server with no stored sign-in
 - **THEN** the sidebar badge says 1 MCP server needs attention and Settings shows that server as needing sign-in
-- **Verified by:** `pnpm --dir apps/desktop run test:prod:packaged-mcp-status`
 
 ### Requirement: pi's MCP warning becomes a card in the thread
 
@@ -104,13 +93,11 @@ When pi reports in a thread that MCP servers need attention, the system SHALL sh
 
 - **WHEN** a thread starts in a folder whose `mcp.json` has one OAuth server with no stored sign-in and one server whose URL does not answer
 - **THEN** the thread's transcript shows an MCP card with a row for each server, the first offering Sign in and Skip, the second showing pi's error with Check again and Skip, and no "MCP servers need attention" toast is shown
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "warning shows as a card in the transcript and not as a toast"`
 
 #### Scenario: No card when every server is connected
 
 - **WHEN** a thread starts in a folder whose `mcp.json` has only servers that accept the connection
 - **THEN** no MCP card is shown in the transcript and the composer sends normally
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "no card when every server is connected"`
 
 ### Requirement: Config problems are shown on the card
 
@@ -120,7 +107,6 @@ Lines pi reports about the MCP config SHALL be shown on the MCP card as text, wi
 
 - **WHEN** a thread starts in a folder whose `mcp.json` has an invalid server entry and one server whose URL does not answer
 - **THEN** the MCP card shows pi's config error line as text with no actions, and a row for the failed server
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "config errors are listed on the card as text"`
 
 ### Requirement: The card keeps its place when the transcript is reloaded
 
@@ -130,7 +116,6 @@ When the thread's transcript is read again from pi's session file, the MCP card 
 
 - **WHEN** a thread shows an open MCP card, its session file is then changed outside the app, and the window gains focus so the transcript is read again from the session file
 - **THEN** the MCP card is still shown, as the last item of the transcript, with the same rows and states
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "card keeps its place after the transcript is reloaded"`
 
 ### Requirement: An open MCP card blocks the composer
 
@@ -140,7 +125,6 @@ While the MCP card in a thread has a row that is neither connected nor skipped, 
 
 - **WHEN** a thread shows an MCP card with a server that needs sign-in, and a message is typed in the composer and Enter is pressed and the send button is clicked
 - **THEN** no user message is added to the transcript, the model receives no request, the composer keeps the typed text, the composer's notice says the server must be signed in or skipped, and a send that reaches main directly is refused with a message that names MCP servers and does not say "above"
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "composer cannot send while the card has an open row"`
 
 ### Requirement: Signing in from the card
 
@@ -150,19 +134,16 @@ The system SHALL sign in to a server from its card row the same way Settings doe
 
 - **WHEN** Sign in is clicked on the card row of a server that needs sign-in, the browser approves access, and a message asking for the server's tool is then sent
 - **THEN** the row shows the server as connected, the card shows it is resolved, the message is sent, and the model's call to the server's tool reaches the server and its result appears in the transcript
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "signing in from the card unblocks the thread and the next turn uses the server"`
 
 #### Scenario: A denied sign-in keeps the thread blocked
 
 - **WHEN** Sign in is clicked on a card row and the server's authorization page denies access
 - **THEN** the row shows pi's sign-in error, still offers Sign in and Skip, and the composer still cannot send
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "a denied sign-in from the card keeps the thread blocked"`
 
 #### Scenario: Cancel a sign-in from the card
 
 - **WHEN** Sign in is clicked on a card row, the browser never completes the sign-in, and Cancel is clicked while the row shows it is waiting with the sign-in link
 - **THEN** the row stops waiting, offers Sign in and Skip again, shows no error, and the composer still cannot send
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "cancelling a sign-in from the card keeps the thread blocked"`
 
 ### Requirement: Check again reconnects a failed server in the thread
 
@@ -172,13 +153,11 @@ Check again on a failed server's row SHALL make the thread's own pi session conn
 
 - **WHEN** a card row shows a server as failed because nothing answered at its URL, the server then starts answering at that URL, Check again is clicked, and a message asking for the server's tool is then sent
 - **THEN** the row shows the server as connected, the message is sent, and the model's call to the server's tool reaches the server and its result appears in the transcript
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "check again reconnects a server that came up and the next turn uses it"`
 
 #### Scenario: Check again while the server is still down
 
 - **WHEN** a card row shows a server as failed and Check again is clicked while nothing answers at its URL
 - **THEN** the row still shows the server as failed with pi's error, and the composer still cannot send
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "check again on a server that is still down keeps the row failed"`
 
 ### Requirement: Resolving a server in one thread resolves it in every thread
 
@@ -188,19 +167,16 @@ When a server on a card is signed in or reconnected from any thread, the system 
 
 - **WHEN** two threads in the same folder each show an MCP card listing the same server that needs sign-in, and Sign in is clicked on the first thread's card and the browser approves access
 - **THEN** the second thread's card shows that server as connected without any action in the second thread, and a message sent from the second thread's composer is sent and its turn can use the server's tool
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "sign in from one thread resolves the same server in another thread"`
 
 #### Scenario: Check again in one thread reconnects the other thread
 
 - **WHEN** two threads in the same folder each show an MCP card listing the same failed server, the server then starts answering, and Check again is clicked on the first thread's card
 - **THEN** the second thread's card shows that server as connected without any action in the second thread, and a message sent from the second thread's composer is sent and its turn can use the server's tool
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "check again in one thread reconnects the same server in another thread"`
 
 #### Scenario: Skip applies to one thread only
 
 - **WHEN** two threads in the same folder each show an MCP card listing the same server that needs sign-in, and Skip is clicked on the first thread's card
 - **THEN** the first thread's card shows the server as skipped and its composer sends, while the second thread's card still offers Sign in and Skip for the server and its composer still cannot send
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "skip resolves the server only in the thread where it was clicked"`
 
 ### Requirement: An open MCP card follows the last transcript item
 
@@ -210,19 +186,16 @@ While the MCP card in a thread has a row that is neither connected nor skipped, 
 
 - **WHEN** a thread's card is created while the transcript has items m1 and m2, items m3 and m4 are then added, the card's last open row is then skipped, and item m5 is then added
 - **THEN** the card is placed after m2 at first, after m4 once m3 and m4 are added, and still after m4 once m5 is added
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/mcp-thread-cards.spec.ts -g "an open card follows the last item and a resolved card stays where it was resolved"`
 
 #### Scenario: An open card stays at the bottom of the thread
 
 - **WHEN** a thread with earlier messages shows an MCP card with a server that needs sign-in, and a new message is then added to the thread's session file and the window gains focus
 - **THEN** the transcript lists the earlier messages, then the new message, then the MCP card, and the card is inside the visible part of the transcript
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "an open card stays after the last transcript item"`
 
 #### Scenario: A resolved card stops moving
 
 - **WHEN** a thread shows an open MCP card after its last message, Skip is clicked on the card's only row, and a new message is then added to the thread's session file and the window gains focus
 - **THEN** the transcript lists the MCP card, showing the server as skipped, before the new message
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "a resolved card stays where it was resolved"`
 
 ### Requirement: The composer explains an MCP block
 
@@ -232,22 +205,18 @@ While the composer is blocked by an open MCP card, the system SHALL show a warni
 
 - **WHEN** a thread shows an MCP card with server "oauth" that needs sign-in and server "down" that failed to connect
 - **THEN** the composer's notice names "oauth" as needing sign-in and "down" as failed to connect, offers a Show card button, and does not say "above"; once both rows are skipped the notice is gone
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "the blocked notice names each open server and what it needs"`
 
 #### Scenario: Show card brings the card into view
 
 - **WHEN** a thread with enough messages that its open MCP card is out of view when the transcript is scrolled to the top is scrolled to the top, and Show card is clicked on the composer's notice
 - **THEN** the MCP card is inside the visible part of the transcript
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "show card scrolls the card into view"`
 
 #### Scenario: The disabled send button says why
 
 - **WHEN** a thread shows an MCP card with server "oauth" that needs sign-in and text is typed in the composer
 - **THEN** the send button is disabled and its tooltip names "oauth" and says it must be signed in or skipped before sending
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "the disabled send button explains why in its tooltip"`
 
 #### Scenario: Enter while blocked brings the card into view
 
 - **WHEN** a thread with enough messages that its open MCP card is out of view when the transcript is scrolled to the top is scrolled to the top, text is typed in the composer, and Enter is pressed
 - **THEN** the MCP card is inside the visible part of the transcript, no user message is added, and the composer keeps the typed text
-- **Verified by:** `pnpm --dir apps/desktop run test:core:mcp-thread-card -g "enter while blocked scrolls the card into view"`

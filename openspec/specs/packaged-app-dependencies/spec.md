@@ -15,7 +15,6 @@ The system SHALL put every production dependency of the desktop app into the pac
 - **WHEN** the macOS app is packaged from this repository with `package:dir`
 - **THEN** electron-builder logs no "dependency not found on disk" warning
 - **AND** `verify:packaged-runtime-deps` finds no version mismatch and exits 0
-- **Verified by:** `pnpm --filter @pi-gui/desktop run package:dir > /tmp/pi-gui-package-dir.log 2>&1 && ! grep -q "dependency not found on disk" /tmp/pi-gui-package-dir.log && PI_APP_TEST_RELEASE_DIR=release PI_APP_PACKAGE_PLATFORM=darwin pnpm --filter @pi-gui/desktop run verify:packaged-runtime-deps`
 
 ### Requirement: Packaging keeps the fixes of the removed app-builder-lib patch
 
@@ -27,21 +26,18 @@ The `app-builder-lib` that electron-builder loads SHALL carry the two fixes of t
 - **THEN** `security create-keychain` and `security set-key-partition-list` are each called once, and each passes its password flag (`-p`, `-k`) exactly once, followed by a non-empty value that is not a flag
 - **AND** the `-k` value equals the `-p` value, and `set-key-partition-list` targets the keychain file that `create-keychain` made
 - **AND** the test runner reports the test as passed, not skipped and not todo
-- **Verified by:** `out=$(node --test --test-reporter=tap apps/desktop/scripts/electron-builder-keychain-fix.test.mjs) && printf '%s\n' "$out" | grep -Ex "ok [0-9]+ - electron-builder sets the key partition list with the signing keychain password" > /dev/null`
 
 #### Scenario: The NSIS per-user install keeps the known folder path
 
 - **WHEN** the test reads `templates/nsis/multiUser.nsh` in the `app-builder-lib` that electron-builder loads, and keeps only its active instructions, the way makensis 3.04 reads them: lines end at CR, LF, CR LF or LF CR, a line that ends with a backslash continues on the next line (also inside a comment), and `;`, `#` and `/* */` comments are removed
 - **THEN** the active instructions of the per-user install block equal those of app-builder-lib 26.18.1: they copy the known folder path into `$0` with `KERNEL32::lstrcpynW(w .r0, p r2, i ${NSIS_MAX_STRLEN})`, free the shell's string with `OLE32::CoTaskMemFree(p r2)`, and use no `System::Store` and no fixed-size `&w${NSIS_MAX_STRLEN}` read
 - **AND** the test runner reports the test as passed, not skipped and not todo
-- **Verified by:** `out=$(node --test --test-reporter=tap apps/desktop/scripts/electron-builder-nsis-fix.test.mjs) && printf '%s\n' "$out" | grep -Ex "ok [0-9]+ - the nsis per-user install keeps the known folder path" > /dev/null`
 
 #### Scenario: The release helper tests run both patch-fix tests
 
 - **WHEN** `pnpm test:release-helpers` runs at the root of the repository with TAP output
 - **THEN** the output reports "electron-builder sets the key partition list with the signing keychain password" and "the nsis per-user install keeps the known folder path" as passed, not skipped and not todo
 - **AND** no test in the output fails, and the command exits 0
-- **Verified by:** `out=$(NODE_OPTIONS=--test-reporter=tap pnpm test:release-helpers) && printf '%s\n' "$out" | grep -Ex "ok [0-9]+ - electron-builder sets the key partition list with the signing keychain password" > /dev/null && printf '%s\n' "$out" | grep -Ex "ok [0-9]+ - the nsis per-user install keeps the known folder path" > /dev/null && ! printf '%s\n' "$out" | grep -E "^ *not ok " > /dev/null`
 
 ### Requirement: The packaged app still starts after the packaging change
 
@@ -52,4 +48,3 @@ The packaged macOS app SHALL start, open a thread through the real UI, and load 
 - **WHEN** the macOS app is packaged with `package:dir` and the packaged smoke test and the packaged Claude bridge test run against it
 - **THEN** the app starts a thread through the real UI
 - **AND** the app carries the pinned Claude bridge and lists `claude-bridge` models
-- **Verified by:** `pnpm --filter @pi-gui/desktop run package:dir && PI_APP_TEST_RELEASE_DIR=release PI_APP_TEST_MODE=background pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/production/packaged-smoke.spec.ts apps/desktop/tests/production/packaged-claude-bridge.spec.ts`
