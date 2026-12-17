@@ -17,6 +17,7 @@ struct ThreadScreen: View {
     let thread: ThreadView
     @State private var expanded: Set<UInt32> = []
     @State private var unfolded: Set<UInt32> = []
+    @State private var position = ScrollPosition(edge: .bottom)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,6 +46,10 @@ struct ThreadScreen: View {
             .background(Theme.Palette.main)
             .accessibilityIdentifier("transcript")
             .defaultScrollAnchor(.bottom)
+            .scrollPosition($position)
+            .onChange(of: thread.items.suffix(2).map(\.key), initial: true) {
+                position.scrollTo(edge: .bottom)
+            }
             VStack(spacing: 0) {
                 if let card = thread.card {
                     CardBar(core: core, card: card)
