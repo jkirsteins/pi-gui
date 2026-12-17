@@ -1,0 +1,53 @@
+---
+id: TASK-360.35
+title: iOS test runs reuse one booted simulator and build once per commit
+status: To Do
+assignee: []
+created_date: '2026-12-17T10:37:11Z'
+labels:
+  - ios
+  - tooling
+  - tests
+dependencies:
+  - TASK-360.26
+parent_task_id: TASK-360
+priority: high
+type: chore
+ordinal: 565000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+The epic's iOS subtasks spend most of their time on simulator setup, not tests. On 2026-12-17 the developer's Mac had a load average of 512 on 10 CPUs, mostly iOS simulator first-boot work (STExtractionService, installd, Spotlight, widgets, PosterBoard).
+
+Cause, in `apps/ios/scripts/ios.mjs` (`test`, around line 529): every run
+- creates a new simulator named `pi-ios-test-<pid>`,
+- cold-boots it (`simctl boot` and `bootstatus -b`),
+- runs the tests, then shuts it down and deletes it.
+
+A first boot costs minutes of heavy CPU. Every run also rebuilds the app (`build()`) unless `--no-build` is passed. Each iOS scenario's `Verified by` is its own `ios.mjs test --only ...` run (see openspec/specs/ios-app/spec.md), so one lifecycle gate with about 10 iOS scenarios does about 10 builds and 10 cold boots.
+
+The user chose on 2026-12-17 to fix the per-run cost rather than run fewer checks:
+- **Reuse one simulator.** Use one dedicated, named simulator per checkout or worktree (or one shared simulator with a lock). Boot it once and keep it booted. Reset only what a test needs (uninstall or reinstall the app, clear its data and keychain) instead of creating and deleting a device. The user's ragetetris project does this with a dedicated "GS iPhone 17" device; see ~/Projects/ragetetris/tools/ios. Several worktrees may run iOS tests at once, so either give each its own simulator or serialize runs on a shared one with a lock. Never share a booted device between two concurrent xcodebuild runs.
+- **Build once per commit.** Skip the build when the built products already match the current commit and working tree, so several scenario checks on the same code share one build.
+- **Cheap test choice:** the real-desktop end-to-end iOS tests (DesktopE2ETests) should run only for scenarios that need the real desktop. Demo-host tests cover the rest.
+- **Proof:** record the time of a full iOS gate run before and after.
+
+Keep every scenario check meaningful: a check must still fail when its behaviour is broken. Do not drop or weaken scenario checks to save time.
+
+Nothing waits on this task, so it delays no other subtask. Later iOS subtasks (TASK-360.32, .33, .34, .11, .28) get faster once it merges. TASK-360.31 is running at the same time and may also touch `ios.mjs` or the UI test support, so merge `jk` in carefully.
+
+Part of TASK-360 (read its "Confirmed decisions" before starting).
+
+Related tasks: TASK-360.8, TASK-360.20, TASK-360.31, TASK-360.32, TASK-360.33
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 `ios.mjs test` reuses one booted simulator across runs instead of creating, cold-booting and deleting a new one, and resets the app's state between runs so each test starts clean
+- [ ] #2 Two iOS test runs from different worktrees at the same time do not share a booted device unsafely: each uses its own simulator or waits for a lock
+- [ ] #3 Running several `ios.mjs test --only ...` checks on the same commit builds the app once, and a changed source or commit triggers a rebuild
+- [ ] #4 Every existing iOS scenario check still passes, and still fails when its behaviour is broken, proven for at least two scenarios
+- [ ] #5 The time of a full run of all iOS scenario checks is measured before and after and recorded in the iOS README
+<!-- AC:END -->
