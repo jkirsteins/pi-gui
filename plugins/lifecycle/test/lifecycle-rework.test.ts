@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { designSummary, designTabs } from "../src/ask.ts";
+import { checksTab, designSummary, designTabs } from "../src/ask.ts";
 import { harness, PASS, type Options } from "./support/harness.ts";
 
 const GREETING = (extra = "") => `## ADDED Requirements
@@ -152,7 +152,7 @@ test("a re-approval asks with the reason and the changes before the usual tabs",
     changed?.items[0]!.details.map((d) => [d.title, d.badge, d.badgeTone]),
     [["Unknown user", "Added", "added"]],
   );
-  assert.deepEqual(tabs.slice(1), designTabs(dir));
+  assert.deepEqual(tabs.slice(1), [checksTab(dir, []), ...designTabs(dir)]);
   assert.equal(h.state()?.stage, "build");
   assert.equal(h.state()?.reworkReason, undefined);
 });
@@ -327,4 +327,51 @@ test("a locked file in the previous copy does not block the next approval", asyn
   } finally {
     for (const path of [lockedNow, lockedLater]) if (existsSync(path)) chmodSync(path, 0o700);
   }
+});
+
+test("the Checks tab comes first, and right after Changes on a re-approval", async () => {
+  const UI = `${GREETING()}
+#### Scenario: Full UI
+
+- **WHEN** the suite runs
+- **THEN** it passes
+- **Verified by:** \`pnpm run-ui-suite\`
+- **Takes:** about 8 min
+`;
+  const h = setup({
+    "openspec/lifecycle.json": '{"base": "main", "expensiveChecks": ["run-ui-suite"]}',
+    "openspec/changes/greeting/specs/greeting/spec.md": UI,
+  });
+  type Tabs = { label: string; markdown: string }[];
+  await h.call("set_stage", { stage: "build" });
+  const first = h.asked[0]!;
+  const firstTabs = (first.options as { tabs: Tabs }).tabs;
+  assert.equal(firstTabs[0]!.label, "Checks (1 expensive)");
+  assert.equal(
+    firstTabs[0]!.markdown,
+    first.message.slice(0, first.message.indexOf("**What changes**")).trim(),
+  );
+
+  await h.call("set_stage", { stage: "design", reason: "Review found a missing case" });
+  h.write(
+    "openspec/changes/greeting/specs/greeting/spec.md",
+    `${UI}
+#### Scenario: Unknown user
+
+- **WHEN** nobody opens the app
+- **THEN** it says nothing
+- **Verified by:** \`node --test unknown\`
+- **Takes:** about 1 s
+`,
+  );
+  await h.call("set_stage", { stage: "build" });
+  const second = h.asked[1]!;
+  const secondTabs = (second.options as { tabs: Tabs }).tabs;
+  assert.deepEqual(
+    secondTabs.slice(0, 2).map((t) => t.label),
+    ["Changes", "Checks (1 expensive)"],
+  );
+  assert.ok(
+    second.message.includes("The project lists checks that contain `run-ui-suite` as expensive."),
+  );
 });

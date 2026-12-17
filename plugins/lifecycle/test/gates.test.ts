@@ -616,14 +616,16 @@ test("monitor refuses when an unchanged scenario's check now fails", async () =>
 test("design fails for each scenario without a valid Takes line, and the amend gate does not need it", async () => {
   const scenario = (name: string, takes?: string) =>
     `#### Scenario: ${name}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`npm test -- ${name}\`\n${takes ? `- **Takes:** ${takes}\n` : ""}\n`;
-  const spec = `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${scenario("fast", "about 3 s")}${scenario("slow", "about 2 min")}${scenario("vague", "quickly")}${scenario("blank")}`;
+  const fenced =
+    "#### Scenario: fenced\n- **WHEN** x\n- **THEN** y\n```\n- **Takes:** about 4 s\n```\n- **Verified by:** `npm test -- fenced`\n";
+  const spec = `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${scenario("fast", "about 3 s")}${scenario("slow", "about 2 min")}${scenario("vague", "quickly")}${scenario("blank")}${fenced}`;
   const root = worktree(spec);
   const r = await designToBuild(root, "c1", fake({}));
   assert.equal(r.ok, false);
-  assert.equal(r.failures.length, 2);
+  assert.equal(r.failures.length, 3);
   const lines = spec.split("\n");
   const lineOf = (name: string) => lines.findIndex((l) => l.includes(`Scenario: ${name}`)) + 1;
-  for (const name of ["vague", "blank"]) {
+  for (const name of ["vague", "blank", "fenced"]) {
     const f = r.failures.find((x) => x.includes(`scenario "${name}"`));
     assert.ok(f, name);
     assert.ok(f.includes(`a/spec.md:${lineOf(name)}`) || f.includes(`spec.md:${lineOf(name)}`));

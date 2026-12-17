@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import lifecycle from "../extensions/lifecycle.ts";
-import { designSummary, designTabs } from "../src/ask.ts";
+import { checksTab, designSummary, designTabs } from "../src/ask.ts";
 import { readState, writeState } from "../src/state.ts";
 
 const fixtureChange = fileURLToPath(new URL("./fixtures/approval-change", import.meta.url));
@@ -93,7 +93,7 @@ test("set_stage asks to approve the design with the change as tabs", async () =>
   assert.equal(asked.length, 1);
   assert.equal(asked[0]?.title, "Approve design: Greeting");
   assert.equal(asked[0]?.message, designSummary(dir, "greeting"));
-  assert.deepEqual(asked[0]?.options.tabs, designTabs(dir));
+  assert.deepEqual(asked[0]?.options.tabs, [checksTab(dir, []), ...designTabs(dir)]);
   assert.ok(asked[0]?.options.signal instanceof AbortSignal);
   assert.equal(readState(wt)?.stage, "build");
 });

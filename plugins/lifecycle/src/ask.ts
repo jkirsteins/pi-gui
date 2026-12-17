@@ -255,28 +255,17 @@ export function designTabs(changeDir: string): DesignTab[] {
   return tabs;
 }
 
-/**
- * What the user is shown when asked to approve a design: what changes, and every scenario with
- * the command that proves it. Markdown.
- */
-export function designSummary(
+/** The expensive checks, when there are some, and the total of checks and time. */
+export function checksSection(
   changeDir: string,
-  change: string,
-  projectList: string[] = [],
-): string {
-  const proposalPath = join(changeDir, "proposal.md");
-  let changes = existsSync(proposalPath)
-    ? section(readFileSync(proposalPath, "utf8"), "what changes")
-    : "";
-  if (changes.length > PROPOSAL_LIMIT) changes = cut(changes);
-
+  projectList: string[],
+): { markdown: string; expensive: number } {
   const { requirements } = parseChange(changeDir);
-  const count = requirements.reduce((sum, requirement) => sum + requirement.scenarios.length, 0);
-  const parts: string[] = [];
   const cost = checkCost(
     requirements.flatMap((requirement) => requirement.scenarios),
     projectList,
   );
+  const parts: string[] = [];
   if (cost.expensive.length > 0) {
     const items = cost.expensive.map(
       (check) =>
@@ -295,6 +284,33 @@ export function designSummary(
   parts.push(
     `**Checks:** ${cost.count} ${cost.count === 1 ? "check" : "checks"}, ${formatDuration(cost.totalSeconds)} for one pass${cost.expensive.length > 0 ? `, ${cost.expensive.length} of them expensive` : ""}.`,
   );
+  return { markdown: parts.join("\n\n"), expensive: cost.expensive.length };
+}
+
+export function checksTab(changeDir: string, projectList: string[]): DesignTab {
+  const { markdown, expensive } = checksSection(changeDir, projectList);
+  return { label: expensive > 0 ? `Checks (${expensive} expensive)` : "Checks", markdown };
+}
+
+/**
+ * What the user is shown when asked to approve a design: what changes, and every scenario with
+ * the command that proves it. Markdown.
+ */
+export function designSummary(
+  changeDir: string,
+  change: string,
+  projectList: string[] = [],
+): string {
+  const proposalPath = join(changeDir, "proposal.md");
+  let changes = existsSync(proposalPath)
+    ? section(readFileSync(proposalPath, "utf8"), "what changes")
+    : "";
+  if (changes.length > PROPOSAL_LIMIT) changes = cut(changes);
+
+  const { requirements } = parseChange(changeDir);
+  const count = requirements.reduce((sum, requirement) => sum + requirement.scenarios.length, 0);
+  const parts: string[] = [];
+  parts.push(checksSection(changeDir, projectList).markdown);
   if (changes) parts.push(`**What changes**\n\n${changes}`);
   const bar = reviewBar(changeDir);
   if (bar) parts.push(`**Review bar**\n\n${bar}`);

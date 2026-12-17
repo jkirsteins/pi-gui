@@ -179,7 +179,13 @@ test("a reopened spec without requirement or scenario changes says so", () => {
     "old design\n",
   );
 
-  const result = designChanges(root, "greeting", "Only the design changed");
+  const result = designChanges(
+    root,
+    "greeting",
+    "Only the design changed",
+    change,
+    designSummary(change, "greeting"),
+  );
   assert.ok(result);
   const sentence = "No requirement or scenario changed since you approved it.";
   assert.equal(result.tab.label, "Changes");

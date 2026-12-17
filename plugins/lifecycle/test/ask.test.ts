@@ -506,7 +506,7 @@ test("a helper thread may not ask the user", () => {
 test("the approval summary shows the checks total and no expensive section when no check is expensive", () => {
   const scenario = (name: string, command: string, takes: string) =>
     `#### Scenario: ${name}\n- **WHEN** x\n- **THEN** y\n- **Verified by:** \`${command}\`\n- **Takes:** ${takes}\n`;
-  const spec = `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${scenario("one", "node a.mjs", "about 30 s")}\n${scenario("two", "node a.mjs", "about 40 s")}\n${scenario("three", "xcodebuild test -scheme App", "about 2 min")}`;
+  const spec = `## ADDED Requirements\n\n### Requirement: A\nThe system SHALL a.\n\n${scenario("one", "node a.mjs", "about 20 s")}\n${scenario("two", "node a.mjs", "about 80 s")}\n${scenario("three", "xcodebuild test -scheme App", "about 2 min")}`;
   const summary = designSummary(change({ "specs/a/spec.md": spec }), "c1");
   assert.ok(summary.includes("**Checks:** 2 checks, about 3 minutes for one pass."));
   assert.ok(!summary.includes("Expensive checks"));

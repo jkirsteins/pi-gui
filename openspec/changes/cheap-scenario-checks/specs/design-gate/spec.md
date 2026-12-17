@@ -26,8 +26,8 @@ The system SHALL refuse to start building while any scenario lacks a valid line 
 
 #### Scenario: A scenario without a duration blocks the gate
 
-- **WHEN** a valid change has four scenarios, each with a check: one with `- **Takes:** about 3 s`, one with `- **Takes:** about 2 min`, one with `- **Takes:** quickly`, and one with no Takes line
-- **THEN** the gate fails with exactly two failures, one for the scenario with "quickly" and one for the scenario with no Takes line
+- **WHEN** a valid change has five scenarios, each with a check: one with `- **Takes:** about 3 s`, one with `- **Takes:** about 2 min`, one with `- **Takes:** quickly`, one with no Takes line, and one whose only Takes line `- **Takes:** about 4 s` sits inside a fenced code block
+- **THEN** the gate fails with exactly three failures, one each for the scenario with "quickly", the scenario with no Takes line and the scenario with the fenced Takes line
 - **AND** each failure names that scenario's file and line and the format `- **Takes:** about <number> s|min|h`
 - **AND** the script gate in the form that `amend_contract` runs passes for the same change
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/gates.test.ts "design fails for each scenario without a valid Takes line, and the amend gate does not need it"`
@@ -39,7 +39,7 @@ A distinct check is one distinct "Verified by" command. Its duration is the larg
 
 #### Scenario: Every card shows the total, and cheap checks get no expensive section
 
-- **WHEN** a change has three scenarios: two share the command `node a.mjs` with `- **Takes:** about 30 s` and `- **Takes:** about 40 s`, and one has the command `xcodebuild test -scheme App` with `- **Takes:** about 2 min`, none has an Expensive line, and the project lists no expensive checks
+- **WHEN** a change has three scenarios: two share the command `node a.mjs` with `- **Takes:** about 20 s` and `- **Takes:** about 80 s`, and one has the command `xcodebuild test -scheme App` with `- **Takes:** about 2 min`, none has an Expensive line, and the project lists no expensive checks
 - **THEN** the approval summary contains "**Checks:** 2 checks, about 3 minutes for one pass."
 - **AND** the summary does not contain "Expensive checks"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "the approval summary shows the checks total and no expensive section when no check is expensive"`
@@ -58,6 +58,20 @@ A check is expensive when a scenario marks it with `- **Expensive:** <why>`, or 
 - **AND** that section does not list "Cheap", and it ends with "Confirming also approves these expensive checks. To reject only them, type what should change instead of confirming."
 - **AND** the message then contains "**Checks:** 3 checks, about 8 minutes for one pass, 2 of them expensive." before "**Acceptance criteria**"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-approval.test.ts "the approval card lists the project's and the designer's expensive checks first"`
+- **Takes:** about 2 s
+
+### Requirement: The approval card carries the checks as a tab
+
+The desktop card shows only the tabs, so the request to approve a design SHALL also carry a "Checks" tab. Its markdown SHALL be the expensive checks section, when there is one, and the Checks line, exactly as in the message. Its label SHALL be "Checks", or "Checks (<k> expensive)" when <k> checks are expensive. It SHALL be the first tab on a first approval, and the tab right after "Changes" on a re-approval.
+
+#### Scenario: The Checks tab on a first approval and on a re-approval
+
+- **WHEN** the repository's `openspec/lifecycle.json` lists `run-ui-suite` under `expensiveChecks`, a change has a scenario with the command `pnpm run-ui-suite` and `- **Takes:** about 8 min` and no Expensive line, and the lead moves the task from design to build
+- **THEN** the card's first tab is "Checks (1 expensive)", and its markdown is the text of the message before "**What changes**", trimmed
+- **AND** after the user approves, the lead goes back to design with a reason, the designer adds a scenario, and the lead moves the task to build again
+- **THEN** the second card's tabs are "Changes", then "Checks (1 expensive)", then the change's other tabs
+- **AND** the second card's message contains "The project lists checks that contain `run-ui-suite` as expensive."
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-rework.test.ts "the Checks tab comes first, and right after Changes on a re-approval"`
 - **Takes:** about 2 s
 
 ### Requirement: The checklist asks that expensive checks are marked
