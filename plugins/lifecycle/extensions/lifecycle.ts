@@ -39,7 +39,8 @@ import {
   saveApprovedCopy,
   snapshotChange,
 } from "../src/design-changes.ts";
-import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
+import { PROGRESS_REFRESH_MS, progressLine, readProgressFacts } from "../src/progress.ts";
+import { DOCK_STATUS_KEY, dockStage, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, withTools, type Exec, type Tools } from "../src/exec.ts";
 import { notificationDecision } from "../src/notifications.ts";
 import { refreshMergeReady } from "../src/merge-ready.ts";
@@ -209,10 +210,6 @@ function showStatus(ctx: ExtensionContext, status: string | undefined): void {
   ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
 }
 
-function showStage(ctx: ExtensionContext, stage: Stage): void {
-  showStatus(ctx, `Stage: ${stageLabel(stage)}`);
-}
-
 const kindLabel = (state: TaskState) => (state.kind === "plan" ? "Plan" : "Spec");
 
 const hasOpenSpec = (dir: string) => existsSync(join(dir, "openspec", "config.yaml"));
@@ -358,6 +355,49 @@ function lifecycle(
   function stateOf(p: Place): TaskState {
     return readState(p.checkout.root) ?? { stage: "discuss" };
   }
+
+  let progressTimer: ReturnType<typeof setInterval> | undefined;
+  let progressStopped = false;
+  let progressGeneration = 0;
+
+  /** Replaces the stage text with the facts-based progress line. Never fails a run. */
+  function refreshProgress(ctx: ExtensionContext): void {
+    void (async () => {
+      const generation = ++progressGeneration;
+      try {
+        const live = () =>
+          !progressStopped &&
+          ctx.hasUI &&
+          place?.active &&
+          !setupFailure &&
+          dockStage(ctx.sessionManager.getSessionId())?.startsWith("Stage:");
+        if (!live()) return;
+        const root = place!.checkout.root;
+        const state = stateOf(place!);
+        const facts = await readProgressFacts(root, state, exec);
+        if (live() && generation === progressGeneration)
+          showStatus(ctx, progressLine(state, facts, Date.now()));
+      } catch {
+        // The progress line is a nicety; a failed refresh changes nothing.
+      }
+    })();
+  }
+
+  function showStage(ctx: ExtensionContext, stage: Stage): void {
+    showStatus(ctx, `Stage: ${stageLabel(stage)}`);
+    progressStopped = false;
+    if (ctx.hasUI && !progressTimer) {
+      progressTimer = setInterval(() => refreshProgress(ctx), PROGRESS_REFRESH_MS);
+      progressTimer.unref?.();
+    }
+    refreshProgress(ctx);
+  }
+
+  pi.on("session_shutdown", () => {
+    progressStopped = true;
+    if (progressTimer) clearInterval(progressTimer);
+    progressTimer = undefined;
+  });
 
   /** Whether the backlog server is registered by an address an app gave, which it can lose. */
   let backlogViaApp = false;
@@ -578,6 +618,7 @@ function lifecycle(
     muteIfWorker(ctx);
     if (place.noOpenSpec) showStatus(ctx, OFF_STATUS);
     await registerBacklog(place);
+    if (place.active) showStage(ctx, stateOf(place).stage);
   });
 
   pi.on("agent_settled" as never, async (_event: unknown, ctx: ExtensionContext) => {
@@ -715,6 +756,7 @@ function lifecycle(
       if (!readState(p.checkout.root))
         writeState(p.checkout.root, {
           stage: "discuss",
+          stageEnteredAt: Date.now(),
           ...(pi.getFlag(TASK_KIND_FLAG) === "plan" ? { kind: "plan" as const } : {}),
         });
       await applyLeadModel(ctx);
@@ -1440,6 +1482,7 @@ function lifecycle(
         onProgress: progressTo(onUpdate),
       });
       if (signal?.aborted) return text("The run was stopped. The gate was not checked to the end.");
+      refreshProgress(ctx);
       if (!gate) return text(`The step into ${stage} has no script gate.`);
       return text(
         `${gateText(`Gate into ${stage}`, gate)}\nThe independent checklist check and the user's approval run only in set_stage.`,
@@ -1973,6 +2016,14 @@ function lifecycle(
     if (forward) {
       const gate = await scriptGate(place, target, next, { signal, onProgress });
       if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+      try {
+        const tried = stateOf(place);
+        if (tried.stage === current.stage && tried.stageEnteredAt === current.stageEnteredAt)
+          writeState(root, { ...tried, gateTries: [...(tried.gateTries ?? []), Date.now()] });
+      } catch {
+        // A gate try that cannot be counted must not fail the call.
+      }
+      refreshProgress(ctx);
       if (gate) {
         mergedNumber = (gate as MergedResult).number;
         report.push(gateText(`Script gate into ${target}`, gate));
@@ -2209,7 +2260,20 @@ function lifecycle(
       }
     }
     try {
-      writeState(root, { ...next, stage: target });
+      const { gateTries: _tries, stageEnteredAt: _entered, ...rest } = next;
+      writeState(
+        root,
+        target !== current.stage
+          ? { ...rest, stage: target, stageEnteredAt: Date.now() }
+          : {
+              ...rest,
+              stage: target,
+              ...(latest.stageEnteredAt !== undefined
+                ? { stageEnteredAt: latest.stageEnteredAt }
+                : {}),
+              ...(latest.gateTries ? { gateTries: latest.gateTries } : {}),
+            },
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       let restored = "";
