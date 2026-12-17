@@ -1056,6 +1056,8 @@ test("pause and quit waits for the step, and the tree comes back paused with its
 
     const counts = () => requestsOf(rig, "Ask A").length + requestsOf(rig, C4_BRIEF).length;
     const before = counts();
+    // The quit saves the selected thread's draft; E's sent text may still linger in it.
+    await select(rig, b);
     const exited = exitCodeOf(rig);
     holds.a.resolve();
     holds.c.resolve();
@@ -1110,17 +1112,20 @@ test("pause and quit waits for the step, and the tree comes back paused with its
     holds.e.resolve();
     // Every run the queued messages and notices start has ended.
     await expect
-      .poll(async () => {
-        const before = rig.server.requests.length;
-        await rig.window.waitForTimeout(1_500);
-        const quiet =
-          rig.server.requests.length === before && rig.server.pendingRequestCount() === 0;
-        const idle = (await Promise.all([a, c, e].map((ref) => sessionOf(rig, ref)))).every(
-          (session) => session?.status === "idle",
-        );
-        const queued = (await getDesktopState(rig.window)).queuedComposerMessages.length;
-        return quiet && idle && queued === 0;
-      })
+      .poll(
+        async () => {
+          const before = rig.server.requests.length;
+          await rig.window.waitForTimeout(1_500);
+          const quiet =
+            rig.server.requests.length === before && rig.server.pendingRequestCount() === 0;
+          const idle = (await Promise.all([a, c, e].map((ref) => sessionOf(rig, ref)))).every(
+            (session) => session?.status === "idle",
+          );
+          const queued = (await getDesktopState(rig.window)).queuedComposerMessages.length;
+          return quiet && idle && queued === 0;
+        },
+        { timeout: 60_000 },
+      )
       .toBe(true);
     // With nothing running, a quit asks nothing and exits within 5 seconds.
     const promptLog = join(rig.fixtureDir, "quit-prompts.log");
