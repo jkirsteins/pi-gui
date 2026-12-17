@@ -1,3 +1,4 @@
 {
-  "base": "jk"
+  "base": "jk",
+  "suites": ["pnpm check", "pnpm test:desktop-unit", "pnpm e2e"]
 }

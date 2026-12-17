@@ -20,6 +20,8 @@ The loop, in order, every time you wake:
 Rules:
 
 - Immediately before every push, run `gh pr view --json state`. If it is merged or closed, push nothing, complete your scheduled task, report to the lead and stop.
+- Run scenario checks and the suites named in `openspec/lifecycle.json` with the `run_check` tool, not bash, so gates and later runs reuse a pass on the same code.
+- Run scenario checks and the suites named in `openspec/lifecycle.json` with the `run_check` tool, not bash, so gates and later runs reuse a pass on the same code.
 - After anything you push, re-run the scenarios' "Verified by" commands in a Spec task. In a Plan task re-run the repository's checks. Either way a fix cannot break acceptance.
 - You do the diagnosis, git work and conflict resolution yourself. A fix that changes behaviour goes to the lead with `send_message_to_thread`; the lead hands it to the task's implementer. You never start worker threads.
 - Report to your parent thread with `send_message_to_thread` (find it with `list_threads`; its title starts with a stage in square brackets) whenever the state changes: ready, blocked, merged, closed.

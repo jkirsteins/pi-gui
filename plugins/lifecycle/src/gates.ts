@@ -176,6 +176,81 @@ export interface GateRun {
   onProgress?: (text: string) => void;
 }
 
+export interface CheckOutcome {
+  result: ExecResult;
+  /** A recorded pass on the same code was returned and nothing ran. */
+  reused: boolean;
+  /** The run was written to the ledger. */
+  recorded: boolean;
+  /** Why a run was not recorded. */
+  unrecordedReason?: "uncommitted" | "changed";
+}
+
+/**
+ * Runs one check command through the ledger: a recorded pass on the same clean code is reused,
+ * otherwise the command runs with the time limit and is recorded when the code was clean before
+ * and the tree is the same after.
+ */
+export async function runRecordedCheck(
+  root: string,
+  command: string,
+  exec: Exec,
+  run: GateRun = {},
+): Promise<CheckOutcome> {
+  const before = await codeState(root, exec);
+  if (before && (await passedOnSameCode(root, command, before.tree, exec)))
+    return { result: { code: 0, stdout: "", stderr: "" }, reused: true, recorded: false };
+  const result = await exec("bash", ["-lc", command], {
+    cwd: root,
+    timeoutMs: CHECK_TIMEOUT_MS,
+    signal: run.signal,
+  });
+  if (result.killed === "abort" || run.signal?.aborted)
+    return { result, reused: false, recorded: false };
+  if (!before) return { result, reused: false, recorded: false, unrecordedReason: "uncommitted" };
+  const after = await codeState(root, exec);
+  if (!after || after.tree !== before.tree)
+    return { result, reused: false, recorded: false, unrecordedReason: "changed" };
+  recordRun(root, { command, exitCode: result.code, tree: before.tree });
+  return { result, reused: false, recorded: true };
+}
+
+/** The commands `run_check` accepts: the change's scenario checks and the suites. */
+export function acceptedChecks(
+  root: string,
+  change: string | undefined,
+  suites: string[],
+): string[] {
+  const dir = change ? findChangeDir(root, change) : undefined;
+  const checks = dir
+    ? parseChange(dir)
+        .requirements.flatMap((r) => r.scenarios)
+        .flatMap((s) => (s.verifiedBy ? [s.verifiedBy] : []))
+    : [];
+  return [...new Set([...checks, ...suites])];
+}
+
+/** What `run_check` tells the worker about one run. */
+export function checkReply(command: string, outcome: CheckOutcome): string {
+  const { result } = outcome;
+  if (outcome.reused)
+    return `\`${command}\` passed on this code before (recorded in the gate ledger), so it did not run.`;
+  if (result.killed === "abort") return `\`${command}\` was stopped. Nothing was recorded.`;
+  const verdict =
+    result.killed === "timeout"
+      ? `failed: it timed out after ${CHECK_TIMEOUT_MS / 60000} minutes and was killed`
+      : result.code === 0
+        ? "passed"
+        : `failed: it exited ${result.code}`;
+  const note = outcome.recorded
+    ? "The run was recorded, so gates and later runs on the same code can reuse it."
+    : outcome.unrecordedReason === "uncommitted"
+      ? "The run was not recorded: the worktree has uncommitted changes. Commit first to get a reusable run."
+      : "The run was not recorded: the code changed during the run.";
+  const output = tail(result);
+  return `\`${command}\` ${verdict}.\n${note}${output ? `\n${output}` : ""}`;
+}
+
 /**
  * Runs each distinct check command once and returns one failure per failing scenario. A command
  * that passed on the same code is skipped, and a run on clean code is recorded in the ledger.
@@ -198,22 +273,11 @@ export async function runChecks(
     let result = seen.get(s.verifiedBy);
     if (!result) {
       run.onProgress?.(`Check ${seen.size + 1} of ${commands.size}: ${s.verifiedBy}`);
-      const before = await codeState(root, exec);
-      if (before && (await passedOnSameCode(root, s.verifiedBy, before.tree, exec))) {
-        result = { code: 0, stdout: "", stderr: "" };
-      } else {
-        result = await exec("bash", ["-lc", s.verifiedBy], {
-          cwd: root,
-          timeoutMs: CHECK_TIMEOUT_MS,
-          signal: run.signal,
-        });
-        if (result.killed === "abort" || run.signal?.aborted) {
-          failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
-          return failures;
-        }
-        const after = before ? await codeState(root, exec) : undefined;
-        if (before && after && after.tree === before.tree)
-          recordRun(root, { command: s.verifiedBy, exitCode: result.code, tree: before.tree });
+      const outcome = await runRecordedCheck(root, s.verifiedBy, exec, run);
+      result = outcome.result;
+      if (result.killed === "abort" || run.signal?.aborted) {
+        failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
+        return failures;
       }
       seen.set(s.verifiedBy, result);
     }

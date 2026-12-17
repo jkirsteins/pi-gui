@@ -57,6 +57,9 @@ import {
   reviewClear,
   reviewEntry,
   runChecks,
+  runRecordedCheck,
+  acceptedChecks,
+  checkReply,
   type GateRun,
   specFingerprint,
   type GateResult,
@@ -119,6 +122,7 @@ import {
   TASK_FOLDER,
   planPath,
   readBase,
+  readSuites,
   readState,
   writeState,
   type Checkout,
@@ -1444,6 +1448,35 @@ function lifecycle(
       return text(
         `${gateText(`Gate into ${stage}`, gate)}\nThe independent checklist check and the user's approval run only in set_stage.`,
       );
+    },
+  });
+
+  pi.registerTool({
+    name: "run_check",
+    label: "Run check",
+    description:
+      "Run one scenario check command of this task's change, or one suite named in openspec/lifecycle.json, exactly as written. A pass on clean committed code is recorded, so gates and later runs on the same code reuse it. Any other command is refused: use bash for it.",
+    parameters: {
+      type: "object",
+      properties: { command: { type: "string", description: "The exact check or suite command." } },
+      required: ["command"],
+    } as never,
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      place ??= await locate(ctx);
+      if (!place?.active) return text("The task lifecycle is not active in this folder.");
+      const command = (params as { command?: unknown }).command;
+      const root = place.checkout.root;
+      const state = stateOf(place);
+      const accepted = acceptedChecks(
+        root,
+        state.kind === "plan" ? undefined : state.change,
+        readSuites(root),
+      );
+      if (typeof command !== "string" || !accepted.includes(command))
+        return text(
+          `Refused: that command is not a scenario check of this task or a suite named in openspec/lifecycle.json. Nothing ran. Accepted commands:\n${accepted.map((c) => `- ${c}`).join("\n") || "(none)"}\nUse bash for any other command.`,
+        );
+      return text(checkReply(command, await runRecordedCheck(root, command, exec, { signal })));
     },
   });
 

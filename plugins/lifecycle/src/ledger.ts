@@ -44,26 +44,26 @@ export async function codeState(root: string, exec: Exec): Promise<{ tree: strin
   return tree.code === 0 && sha !== "" ? { tree: sha } : undefined;
 }
 
-/** A command passed on the same code when a recorded pass has this tree, or differs only under openspec/. */
+/** The newest recorded run on this code (or one differing only under openspec/) decides. */
 export async function passedOnSameCode(
   root: string,
   command: string,
   tree: string,
   exec: Exec,
 ): Promise<boolean> {
-  const trees = new Set(
-    readLedger(root)
-      .filter((r) => r.command === command && r.exitCode === 0)
-      .map((r) => r.tree),
-  );
-  if (trees.has(tree)) return true;
-  for (const recorded of trees) {
-    const diff = await exec(
-      "git",
-      ["diff", "--quiet", recorded, tree, "--", ".", ":(exclude)openspec"],
-      { cwd: root },
-    );
-    if (diff.code === 0) return true;
+  const runs = readLedger(root)
+    .filter((r) => r.command === command)
+    .reverse();
+  for (const run of runs) {
+    if (run.tree !== tree) {
+      const diff = await exec(
+        "git",
+        ["diff", "--quiet", run.tree, tree, "--", ".", ":(exclude)openspec"],
+        { cwd: root },
+      );
+      if (diff.code !== 0) continue;
+    }
+    return run.exitCode === 0;
   }
   return false;
 }

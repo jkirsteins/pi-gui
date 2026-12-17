@@ -176,6 +176,26 @@ export function baseFromLifecycle(
   return branch && branch !== "HEAD" ? branch : undefined;
 }
 
+/** The commands `openspec/lifecycle.json` names as suites. Entries are kept as written. */
+export function suitesFromLifecycle(raw: string | undefined): string[] {
+  if (raw === undefined) return [];
+  try {
+    const suites = (JSON.parse(raw) as { suites?: unknown } | null)?.suites;
+    if (!Array.isArray(suites)) return [];
+    return suites.filter((s): s is string => typeof s === "string" && s.trim() !== "");
+  } catch {
+    return [];
+  }
+}
+
+export function readSuites(root: string): string[] {
+  try {
+    return suitesFromLifecycle(readFileSync(join(root, "openspec", "lifecycle.json"), "utf8"));
+  } catch {
+    return [];
+  }
+}
+
 /** A linked worktree's `.git` is a file pointing into the primary checkout's `.git/worktrees`. */
 function sharedGitDir(root: string): string | undefined {
   const dotGit = join(root, ".git");
