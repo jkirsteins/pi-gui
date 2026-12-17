@@ -6,12 +6,14 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T15:57:24Z'
+updated_date: '2026-12-17T16:04:01Z'
 labels:
   - ios
   - remote
   - desktop
 dependencies:
   - TASK-360.31
+  - TASK-228
 parent_task_id: TASK-360
 priority: high
 type: enhancement
@@ -46,3 +48,9 @@ Related tasks: TASK-360.5, TASK-360.31, TASK-360.11, TASK-360.28
 - [ ] #3 Children keep their status, stage and needs-you mark, and a collapsed parent shows when a child needs the user or is running
 - [ ] #4 Focused cargo and desktop unit tests cover every criterion above; no simulator UI or end-to-end runs
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decided by the user on 2026-12-17: wait for TASK-228 (desktop role pills: only task leads in the sidebar, a pill row per role above the composer, workers read-only with a Chat with Lead button) to merge, then mirror it on the phone, using the role and parent data TASK-228 adds to the desktop. Do not add role data of our own. The lead holds this task until TASK-228 is merged into jk.
+<!-- SECTION:NOTES:END -->
