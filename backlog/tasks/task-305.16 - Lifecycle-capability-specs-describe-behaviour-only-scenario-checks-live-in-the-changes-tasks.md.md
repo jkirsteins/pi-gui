@@ -3,9 +3,10 @@ id: TASK-305.16
 title: >-
   Lifecycle capability specs describe behaviour only; scenario checks live in
   the change's tasks.md
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T18:31:47Z'
+updated_date: '2026-12-17T11:09:08Z'
 labels:
   - lifecycle
 dependencies:
@@ -43,3 +44,9 @@ Related tasks: TASK-305 (parent epic), TASK-38 (archived: CI never ran check-spe
 - [ ] #4 Editing a mapped command after approval is detected like editing an approved spec; checking off tasks is not
 - [ ] #5 check-specs.mjs and the spec-checks capability are removed
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: move-scenario-checks-to-tasks. Scope widened by the user (2026-12-17): also delete every existing Verified by line in openspec/specs.
+<!-- SECTION:NOTES:END -->

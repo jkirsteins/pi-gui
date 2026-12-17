@@ -4,6 +4,7 @@ title: Role instructions stop asking for repeat check runs
 status: To Do
 assignee: []
 created_date: '2026-12-17T07:55:16Z'
+updated_date: '2026-12-17T11:15:28Z'
 labels:
   - lifecycle
 dependencies:
@@ -35,4 +36,11 @@ This waits on TASK-431.1, because the instructions should tell workers to run ch
 - [ ] #3 The implementer's instructions run whole-repo suites once before handing over for the pr gate, not after each scenario, and again only if the code changed since
 - [ ] #4 The babysitter's instructions re-run only checks whose result is not already recorded for the pushed code, not every scenario check
 - [ ] #5 Prompt tests in plugins/lifecycle/test/prompts.test.ts assert the new lines and the absence of the removed ones
+- [ ] #6 A test that fails outside the task's own scenarios is run at most twice to tell flaky from broken, then reported to the lead, which files a backlog task for it; no role re-runs it in a loop
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17: in TASK-360.31 the implementer looped DemoTests/testComposerSendsSteersQueuesAndStops (composer, which is TASK-360.32's scope). It passed 2 of 4 runs, then 1 of 3, and each loop was followed by a full iOS UI suite run (6 to 8 minutes). The user approved adding the flaky-test criterion.
+<!-- SECTION:NOTES:END -->

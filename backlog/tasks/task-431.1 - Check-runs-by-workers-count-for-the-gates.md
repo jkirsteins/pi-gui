@@ -4,6 +4,7 @@ title: Check runs by workers count for the gates
 status: To Do
 assignee: []
 created_date: '2026-12-17T07:55:02Z'
+updated_date: '2026-12-17T11:14:44Z'
 labels:
   - lifecycle
   - gates
@@ -33,4 +34,11 @@ Parent TASK-431 holds the full measurements and causes.
 - [ ] #3 A failing run never lets a later run or gate skip the check
 - [ ] #4 The project can name whole-repo suites, recorded the same way, and a worker asking to run one that already passed on the same code gets the recorded pass without a new run
 - [ ] #5 The plugin contains nothing specific to pi-gui's suites, paths or CI
+- [ ] #6 A check run through the recording mechanism has the same time limit as a gate's check, and a run that hits it counts as failed and names the limit
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17: in TASK-360.31 an iOS run by the implementer hung for 60 minutes until the bash timeout. apps/ios/scripts/ios.mjs notes that xcodebuild sometimes hangs after the test summary. Gates already have CHECK_TIMEOUT_MS (src/gates.ts); runs by workers have no time limit. The user approved adding the time-limit criterion.
+<!-- SECTION:NOTES:END -->

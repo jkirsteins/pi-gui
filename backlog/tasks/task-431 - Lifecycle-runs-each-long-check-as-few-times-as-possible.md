@@ -4,7 +4,7 @@ title: Lifecycle runs each long check as few times as possible
 status: To Do
 assignee: []
 created_date: '2026-12-16T17:20:26Z'
-updated_date: '2026-12-17T07:54:32Z'
+updated_date: '2026-12-17T11:15:55Z'
 labels:
   - lifecycle
   - gates
@@ -55,4 +55,17 @@ Related tasks: TASK-305.1 (added the check ledger), TASK-206 (prove a check in C
 - [ ] #2 No role or gate runs a check after a change that touched only files under openspec/
 - [ ] #3 After a code change, a gate runs again only the checks whose inputs changed, and runs a check whenever its inputs cannot be determined
 - [ ] #4 A before-and-after measurement over the same task flow (build, base merge, one review fix round, merge) reports the number of check runs and total check time
+- [ ] #5 A design's scenario checks state their cost, and expensive checks run only with the user's explicit yes on the design approval card
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17, second measured case: TASK-360.31 (iOS theme, layout and sidebar; PR #176; worktree task-360-31-ios-ap-6467b3). From the session logs; no gate had run yet, because the task was still in design.
+- The implementer spent about 5.8 hours on 51 iOS simulator runs between 04:17 and 11:00: 24 `ios.mjs build`, 23 `ios.mjs test`, 18 `ios.mjs layout`. Desktop core e2e and other checks took another 40 minutes. The designer's spikes took 11 minutes.
+- One full iOS UI suite run (15 or 16 tests) takes 6 to 8 minutes, plus a build. The implementer ran the full suite again and again.
+- Chasing a flaky test outside the task's scenarios: `DemoTests/testComposerSendsSteersQueuesAndStops` (composer, which is TASK-360.32's scope) failed at random. The implementer looped it (`for i in 1 2 3 4`, then `for i in 1 2 3`) several times; it passed in 2 of 4 runs, then 1 of 3.
+- One command hung for 60 minutes (3590 s) until the bash timeout. apps/ios/scripts/ios.mjs already notes that xcodebuild sometimes hangs after the test summary. Worker runs have no time limit; gates do (CHECK_TIMEOUT_MS).
+- The design itself picked expensive checks: a 4-configuration layout matrix (small and large iPhone, light and dark, large text), value-by-value theme and type-scale checks, and colour pixel checks. The user had to step in ('you have been testing for a straight year'). The lead reworked the design to 4 scenarios: checks 1 to 3 share one simulator run on the default device, plus one existing Rust test.
+- iOS checks are not in CI (TASK-367), so every iOS run is local.
+<!-- SECTION:NOTES:END -->
