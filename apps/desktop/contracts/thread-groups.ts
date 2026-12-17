@@ -18,6 +18,7 @@ import { scriptRunActivityAt, type ScriptRunRecord } from "./project-runs";
 import { threadCards } from "./workflow-cards";
 import { splitStageTitle } from "./stage-title";
 import { workflowCounts, workflowProgressText } from "./workflow-progress";
+import { taskLeadOf } from "./task-threads";
 
 export interface ThreadEnvironmentMeta {
   readonly kind: "local" | "worktree";
@@ -40,6 +41,8 @@ export interface ThreadListEntry {
   readonly awaitingAnswer?: boolean;
   /** Set when the thread's one open question can be answered from its sidebar row. */
   readonly quickAnswer?: QuickAnswerDialog;
+  /** Set on a worker or helper of a task: it has no sidebar row, and its lead's row rolls it up. */
+  readonly taskMember?: true;
   /** Set when the thread is the workflow thread of an epic. */
   readonly isWorkflow?: boolean;
   /** One-line progress of the epic, set on a workflow thread's row. */
@@ -90,6 +93,12 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   if (thread.session.status === "failed") return "failed";
   if (thread.session.hasUnseenUpdate) return "unseen";
   return "none";
+}
+
+/** Where a row's running mark comes from: its own thread, or only threads under it. */
+export function runningSource(thread: ThreadListEntry): "own" | "rolled-up" | undefined {
+  if (threadIndicator(thread) !== "running") return undefined;
+  return thread.session.status === "running" ? "own" : "rolled-up";
 }
 
 export interface ScriptRunListEntry {
@@ -220,8 +229,14 @@ export function buildThreadSidebarModel(
       const quickAnswer = cards.every((card) => card.owner.sessionId === entry.session.id)
         ? quickAnswerDialog(cards.map((card) => card.dialog))
         : undefined;
+      const lead = taskLeadOf(state, {
+        workspaceId: entry.workspaceId,
+        sessionId: entry.session.id,
+      });
+      const taskMember = lead !== undefined && `${lead.workspaceId}:${lead.sessionId}` !== key;
       return {
         ...entry,
+        ...(taskMember ? { taskMember: true as const } : {}),
         ...(awaiting ? { awaitingAnswer: true } : {}),
         ...(quickAnswer ? { quickAnswer } : {}),
         ...(workflowKeys.has(key)
@@ -239,13 +254,21 @@ export function buildThreadSidebarModel(
       : undefined,
   );
   const pinnedThreads = entries
-    .filter((entry) => !entry.session.archivedAt && Boolean(entry.session.pinnedAt))
+    .filter(
+      (entry) => !entry.taskMember && !entry.session.archivedAt && Boolean(entry.session.pinnedAt),
+    )
     .sort((left, right) => comparePinnedThreads(left, right, state.pinnedSessionOrder));
   const historyThreads = entries
-    .filter((entry) => !entry.session.archivedAt && !entry.session.pinnedAt && !entry.parentKey)
+    .filter(
+      (entry) =>
+        !entry.session.archivedAt &&
+        !entry.session.pinnedAt &&
+        !entry.parentKey &&
+        !entry.taskMember,
+    )
     .sort((left, right) => compareByRecency(left.session, right.session));
   const archivedThreads = entries
-    .filter((entry) => Boolean(entry.session.archivedAt))
+    .filter((entry) => !entry.taskMember && Boolean(entry.session.archivedAt))
     .sort((left, right) => compareByRecency(left.session, right.session));
   const recencyOrder = entries
     .filter((entry) => !entry.session.archivedAt)
@@ -334,6 +357,7 @@ function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
     a.parentKey === b.parentKey &&
     a.awaitingAnswer === b.awaitingAnswer &&
     a.quickAnswer === b.quickAnswer &&
+    a.taskMember === b.taskMember &&
     a.isWorkflow === b.isWorkflow &&
     a.workflowProgress === b.workflowProgress &&
     aChildren.length === bChildren.length &&
@@ -362,7 +386,8 @@ function nestThreads(
     const child = byKey.get(key);
     const parent = byKey.get(parentKey);
     if (!child || !parent || key === parentKey || parentOf.has(key)) continue;
-    if (child.session.archivedAt || child.session.pinnedAt) continue;
+    if (child.session.archivedAt) continue;
+    if (child.session.pinnedAt && !child.taskMember) continue;
     if (parent.session.archivedAt) continue;
     parentOf.set(key, parentKey);
   }
@@ -416,7 +441,9 @@ export function flattenThreadTrees(
     result.push(entry);
     if (!expanded || expanded.has(sessionThreadKey(entry))) {
       const children = entry.children ?? [];
-      for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]!);
+      for (let i = children.length - 1; i >= 0; i--) {
+        if (!(expanded && children[i]!.taskMember)) pending.push(children[i]!);
+      }
     }
   }
   return result;

@@ -97,6 +97,7 @@ import { useThreadSearch } from "../features/conversation/hooks/use-thread-searc
 import { useWorkspaceMenu } from "../features/threads/hooks/use-workspace-menu";
 import { useThreadActions } from "../features/threads/hooks/use-thread-actions";
 import { useThreadSidebarModel } from "../features/threads/use-thread-sidebar-model";
+import { useTaskThreads } from "./use-task-threads";
 import { ChatHeaderActionError, ChatHeaderActions } from "../features/threads/chat-header-actions";
 import { useNewThreadController } from "../features/threads/hooks/use-new-thread-controller";
 import {
@@ -394,12 +395,12 @@ export default function App() {
   const threadSidebarModel = useThreadSidebarModel(snapshot);
   const threadSidebarModelRef = useRef(threadSidebarModel);
   threadSidebarModelRef.current = threadSidebarModel;
+
   const threadOnScreenKey = snapshot?.activeView === "threads" ? selectedSessionKey : "";
   const threadOnScreenKeyRef = useRef(threadOnScreenKey);
   threadOnScreenKeyRef.current = threadOnScreenKey;
-  const selectThreadRef = useRef<(target: { workspaceId: string; sessionId: string }) => void>(
-    () => {},
-  );
+  const task = useTaskThreads(snapshot, selectedWorkspace, selectedSession, threadSidebarModel);
+  const { selectThreadRef, taskMember } = task;
   const openable = useOpenableThreads(snapshot, selectThreadRef);
   useEffect(() => {
     // Opening a thread is use; sending always happens in the thread on screen.
@@ -750,10 +751,7 @@ export default function App() {
       : undefined;
   const selectedThreadActions =
     selectedThreadTarget && selectedSession
-      ? threadMenu.actionsFor({
-          workspaceId: selectedThreadTarget.workspaceId,
-          session: selectedSession,
-        })
+      ? threadMenu.actionsFor({ ...selectedThreadTarget, session: selectedSession, taskMember })
       : undefined;
   const selectedRootWorkspaceId = selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id;
   const commands = useDesktopCommands({
@@ -975,8 +973,7 @@ export default function App() {
           activeView={snapshot.activeView}
           selectedRunId={snapshot.selectedRunId}
           scriptRuns={snapshot.scriptRuns}
-          selectedWorkspace={selectedWorkspace}
-          selectedSession={selectedSession}
+          {...task.sidebar}
           visibleWorkspaces={visibleWorkspaces}
           threadSidebarModel={threadSidebarModel ?? buildThreadSidebarModel(snapshot)}
           threadShortcutOrderRef={threadShortcutOrderRef}
@@ -1291,6 +1288,7 @@ export default function App() {
                 onDismissExtensionDock={shownExtensionDock.dismiss}
                 extensionNotices={selectedExtensionUi?.notices}
                 annotations={transcriptAnnotations}
+                {...task.composer}
               />
               <ModalPrompt {...extensionDialogs} />
               {treeModalState.open ? (

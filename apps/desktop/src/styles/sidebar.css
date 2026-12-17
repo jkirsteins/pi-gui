@@ -785,6 +785,11 @@
   animation: session-row-spin 900ms linear infinite;
 }
 
+.session-row__status--rolled-up {
+  border-top-color: var(--status-running-muted);
+  border-right-color: var(--status-running-muted);
+}
+
 .session-row__status--waiting {
   width: 8px;
   height: 8px;
@@ -1383,7 +1388,8 @@
   color: color-mix(in srgb, var(--error) 40%, var(--text-strong));
 }
 
-.session-row__model-mark {
+.session-row__model-mark,
+.task-pill__model-mark {
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -1392,11 +1398,13 @@
   color: var(--muted-soft);
 }
 
-.session-row__model-mark[data-model-mark="openai"] {
+.session-row__model-mark[data-model-mark="openai"],
+.task-pill__model-mark[data-model-mark="openai"] {
   color: var(--text-strong);
 }
 
-.session-row__model-mark svg {
+.session-row__model-mark svg,
+.task-pill__model-mark svg {
   width: 12px;
   height: 12px;
 }
