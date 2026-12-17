@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
@@ -657,4 +665,42 @@ test("a waiver recorded after a check ends publishes no result", async () => {
   assert.deepEqual(failures, []);
   assert.equal(existsSync(t.marker), true);
   assert.deepEqual(readLedger(t.root), []);
+});
+
+test("a waiver recorded while a check runs kills the check's process group even when bash exits first", async () => {
+  const t = waiverRace();
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "gates-waive-pg-")));
+  const pidFile = join(tmp, "pid");
+  const release = join(tmp, "release");
+  const scenarios = [
+    {
+      ...t.scenarios[0]!,
+      verifiedBy: `sleep 300 >/dev/null 2>&1 </dev/null & echo $! > ${pidFile}; while [ ! -f ${release} ]; do sleep 0.05; done; exit 0`,
+    },
+  ];
+  let waived = false;
+  let pid = 0;
+  try {
+    const done = runChecks(t.root, scenarios, nodeExec, { waived: () => waived });
+    const end = Date.now() + 5000;
+    while (!pid) {
+      if (Date.now() > end) throw new Error("the check never wrote its pid");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const n = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : 0;
+      if (Number.isInteger(n) && n > 0) pid = n;
+    }
+    waived = true;
+    writeFileSync(release, "");
+    assert.deepEqual(await done, []);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.throws(() => process.kill(pid, 0));
+  } finally {
+    if (pid) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // already gone
+      }
+    }
+  }
 });

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import type { Exec, ExecResult } from "./exec.ts";
+import { killGroup, type Exec, type ExecResult } from "./exec.ts";
 import { codeState, passedOnSameCode, recordRun } from "./ledger.ts";
 import { parseChange, reviewBar, specFiles, type Scenario } from "./spec.ts";
 import { TASK_FOLDER, planPath, taskDir } from "./state.ts";
@@ -224,7 +224,10 @@ export async function runChecks(
         } finally {
           clearInterval(poll);
         }
-        if (run.waived?.()) return [];
+        if (run.waived?.()) {
+          if (result.group !== undefined) killGroup(result.group);
+          return [];
+        }
         if (result.killed === "abort" || run.signal?.aborted) {
           failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
           return failures;
