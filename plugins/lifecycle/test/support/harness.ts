@@ -41,6 +41,8 @@ export interface Options {
   inPrimary?: boolean;
   /** Picks the answer of a `select` card; the first option by default. */
   select?: (title: string, options: string[]) => string | undefined;
+  /** Runs while a card is open, before `select` returns. */
+  onSelect?: (title: string, options: string[]) => Promise<void> | void;
 }
 
 export const PASS = '{"pass":true,"failures":[]}';
@@ -208,6 +210,7 @@ export function harness(options: Options = {}) {
       },
       select: async (title: string, choices: string[], opts?: { askUser?: boolean }) => {
         selected.push({ title, options: choices, opts });
+        await options.onSelect?.(title, choices);
         return options.select ? options.select(title, choices) : choices[0];
       },
     },
@@ -308,9 +311,13 @@ export function harness(options: Options = {}) {
       return tools.has(name);
     },
     /** The first message of a thread: the input hook, then the run's start. */
-    async input(text = "hello") {
+    async input(text = "hello", event: Record<string, unknown> = {}) {
       await start();
-      for (const handler of handlers.get("input") ?? []) await handler({ text }, ctx);
+      for (const handler of handlers.get("input") ?? []) await handler({ text, ...event }, ctx);
+    },
+    async agentStart() {
+      await start();
+      for (const handler of handlers.get("agent_start") ?? []) await handler({}, ctx);
     },
     /** The run another thread's message starts: no input event, a custom message instead. */
     async beforeAgentStartFromThread(content: string): Promise<{
