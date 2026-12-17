@@ -94,6 +94,7 @@ const THREAD_MESSAGE_KEYS = [
   "title",
   "status",
   "appSender",
+  "restoredAnswer",
 ] as const satisfies readonly (keyof ThreadMessageDetails)[];
 // Fails typecheck when ThreadMessageDetails gains a field the list above does not name.
 const threadMessageKeysComplete: Exclude<
