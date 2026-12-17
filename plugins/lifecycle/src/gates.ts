@@ -213,7 +213,12 @@ export async function runChecks(
         }
         const after = before ? await codeState(root, exec) : undefined;
         if (before && after && after.tree === before.tree)
-          recordRun(root, { command: s.verifiedBy, exitCode: result.code, tree: before.tree });
+          recordRun(root, {
+            command: s.verifiedBy,
+            exitCode: result.code,
+            tree: before.tree,
+            at: Date.now(),
+          });
       }
       seen.set(s.verifiedBy, result);
     }
