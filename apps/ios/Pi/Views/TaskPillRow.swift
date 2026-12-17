@@ -12,32 +12,38 @@ struct TaskPillRow: View {
     let selectedPill: UInt32?
     let firstWaitingPill: UInt32?
     let lastWaitingPill: UInt32?
-    @State private var visible: Set<Int> = []
+    @State private var visibleIds: Set<String> = []
     @State private var fade = FadeEdges()
 
     private var selectedId: String? {
         selectedPill.flatMap { pills.indices.contains(Int($0)) ? pills[Int($0)].id : nil }
     }
 
+    private var visibleRange: ClosedRange<Int>? {
+        let positions = pills.indices.filter { visibleIds.contains(pills[$0].id) }
+        guard let low = positions.first, let high = positions.last else { return nil }
+        return low...high
+    }
+
     private var leadingDot: Bool {
-        guard let first = firstWaitingPill, let lowest = visible.min() else { return false }
-        return Int(first) < lowest
+        guard let first = firstWaitingPill, let range = visibleRange else { return false }
+        return Int(first) < range.lowerBound
     }
 
     private var trailingDot: Bool {
-        guard let last = lastWaitingPill, let highest = visible.max() else { return false }
-        return Int(last) > highest
+        guard let last = lastWaitingPill, let range = visibleRange else { return false }
+        return Int(last) > range.upperBound
     }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Theme.Space.sm) {
-                    ForEach(Array(pills.enumerated()), id: \.element.id) { position, pill in
+                    ForEach(pills, id: \.id) { pill in
                         pillButton(pill)
                             .id(pill.id)
                             .onScrollVisibilityChange(threshold: 0.5) { shown in
-                                if shown { visible.insert(position) } else { visible.remove(position) }
+                                if shown { visibleIds.insert(pill.id) } else { visibleIds.remove(pill.id) }
                             }
                     }
                 }

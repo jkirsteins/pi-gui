@@ -119,20 +119,21 @@ function workflowFields(
       ),
     );
   const parent = entry.parentKey ? entryByKey.get(entry.parentKey) : undefined;
+  let threadPart: Pick<ThreadSummary, "workflow_thread"> = {};
   if (parent?.isWorkflow) {
     const workflow = state.workflows.find(
       (candidate) =>
         sessionKey({ workspaceId: candidate.workspaceId, sessionId: candidate.sessionId }) ===
         keyOfEntry(parent),
     );
-    if (workflow && leadOf(workflow).has(key)) return { workflow_thread: keyOfEntry(parent) };
+    if (workflow && leadOf(workflow).has(key)) threadPart = { workflow_thread: keyOfEntry(parent) };
   }
-  if (!entry.isWorkflow) return {};
+  if (!entry.isWorkflow) return threadPart;
   const workflow = state.workflows.find(
     (candidate) =>
       sessionKey({ workspaceId: candidate.workspaceId, sessionId: candidate.sessionId }) === key,
   );
-  if (!workflow) return {};
+  if (!workflow) return threadPart;
   const nodes = leadOf(workflow);
   const pills = (entry.children ?? [])
     .flatMap((child) => {
@@ -147,8 +148,7 @@ function workflowFields(
       needs_you: threadIndicator(child) === "waiting",
       ...(runningSource(child) === "rolled-up" ? { rolled_up_running: true } : {}),
     }));
-  if (pills.length === 0) return {};
-  return { workflow_threads: [ownPill(entry, key, "Workflow"), ...pills] };
+  return { ...threadPart, workflow_threads: [ownPill(entry, key, "Workflow"), ...pills] };
 }
 
 export function projectThreads(

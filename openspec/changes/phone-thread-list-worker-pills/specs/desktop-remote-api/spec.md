@@ -42,5 +42,6 @@ A started subtask lead that the sidebar nests under its workflow thread SHALL ca
 - **AND** the pill of S1 has status "idle" and `rolled_up_running` true, the pill of S2 has `needs_you` true, and the pill of F has `rolled_up_running` false and `needs_you` false
 - **AND** `rolled_up_running` is true for S1, and false for R, I1, S2, D2 and C
 - **AND** F has `needs_you` true and `rolled_up_running` false, because a waiting mark wins over a running one, as in the sidebar
+- **AND** in the same state without D2's card, F has `needs_you` false and `rolled_up_running` true
 - **AND** S1 still has `task_threads` with I1, and I1 has `task_lead` S1
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a workflow lists its subtask leads as pills and rows flag rolled-up running"`
