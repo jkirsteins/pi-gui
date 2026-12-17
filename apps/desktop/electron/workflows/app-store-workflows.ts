@@ -196,7 +196,7 @@ export function createWorkflowOwner(
           if (!isWorkflowQuestion(dialog) || dialog.kind !== "select") continue;
           if (relayed.has(dialog.requestId)) continue;
           // A card shown again after a launch was relayed before the quit.
-          if (dialog.restored === true) continue;
+          if ("restored" in dialog && dialog.restored === true) continue;
           relayed.add(dialog.requestId);
           try {
             await send(threadOf(workflow), questionNotice(workflow, node, dialog), {
@@ -241,7 +241,7 @@ export function createWorkflowOwner(
           const thread = threadOf(workflow);
           mirrored.set(dialog.requestId, thread);
           // Its question half was written before the quit; only the outcome is still owed.
-          if (dialog.restored === true) continue;
+          if ("restored" in dialog && dialog.restored === true) continue;
           writes.push(
             mirror(thread, {
               requestId: dialog.requestId,
