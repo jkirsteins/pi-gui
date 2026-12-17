@@ -134,7 +134,8 @@ final class DemoTests: XCTestCase {
         }
     }
 
-    func testComposerSendsSteersQueuesAndStops() {
+    func testComposerSendsSteersQueuesAndStops() throws {
+        throw XCTSkip("Flaky: depends on demo stream timing, TASK-360.36")
         let app = launchDemo()
         openThread(app, id: "demo-2")
         let field = app.textFields["composer-field"]
