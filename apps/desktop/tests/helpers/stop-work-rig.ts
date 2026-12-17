@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
-import type { OrchestrationChildThread } from "../../contracts/desktop-state";
+import type { ChildThreadLink } from "../../contracts/desktop-state";
 import type { ScheduledTaskRecord } from "../../contracts/scheduled-tasks";
 import {
   getDesktopState,
@@ -152,12 +152,12 @@ export async function childOf(
   window: Page,
   parent: SessionRef,
   childSessionId: string,
-): Promise<OrchestrationChildThread> {
-  let found: OrchestrationChildThread | undefined;
+): Promise<ChildThreadLink> {
+  let found: ChildThreadLink | undefined;
   await expect
     .poll(async () => {
       const state = await getDesktopState(window);
-      found = state.orchestrationChildren.find(
+      found = state.childThreadLinks.find(
         (child) =>
           child.parentSessionId === parent.sessionId && child.childSessionId === childSessionId,
       );
@@ -167,7 +167,7 @@ export async function childOf(
   return found!;
 }
 
-export const childRef = (child: OrchestrationChildThread): SessionRef => ({
+export const childRef = (child: ChildThreadLink): SessionRef => ({
   workspaceId: child.childWorkspaceId,
   sessionId: child.childSessionId,
 });

@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
-import type { OrchestrationChildThread } from "../../contracts/desktop-state";
+import type { ChildThreadLink } from "../../contracts/desktop-state";
 import {
   getDesktopState,
   getSelectedTranscript,
@@ -202,6 +202,9 @@ async function childStartingWith(rig: StopWorkRig, prompt: string): Promise<Sess
   return { workspaceId: workspace!.id, sessionId: sessionId! };
 }
 
+/** Session ids are UUIDv7: the first 48 bits are the creation time in milliseconds. */
+const createdAtOf = (sessionId: string) => parseInt(sessionId.replaceAll("-", "").slice(0, 12), 16);
+
 const archivedAt = async (rig: StopWorkRig, ref: SessionRef) =>
   (await sessionOf(rig.window, ref))?.archivedAt;
 
@@ -211,7 +214,7 @@ function workersFile(worktree: string): string {
 
 async function recordWorkers(
   worktree: string,
-  workers: Record<string, OrchestrationChildThread>,
+  workers: Record<string, ChildThreadLink>,
 ): Promise<void> {
   await writeFile(
     workersFile(worktree),
@@ -383,7 +386,7 @@ test("entering Merge archives the designer and the reviewer and keeps the implem
   });
   try {
     const roles = ["designer", "implementer", "reviewer", "babysitter"] as const;
-    const children: Record<string, OrchestrationChildThread> = {};
+    const children: Record<string, ChildThreadLink> = {};
     for (const role of roles) {
       const created = await createChild(
         rig.harness,
@@ -400,6 +403,8 @@ test("entering Merge archives the designer and the reviewer and keeps the implem
     await recordWorkers(worktree, children);
 
     await say(rig, lead, "DO MONITOR");
+    await expect.poll(() => toolResults.length, { timeout: 30_000 }).toBe(1);
+    expect(toolResults[0]).toContain("Stage is now monitor");
     await expect
       .poll(async () => archivedAt(rig, childRef(children.designer!)), { timeout: 10_000 })
       .toBeTruthy();
@@ -413,10 +418,10 @@ test("entering Merge archives the designer and the reviewer and keeps the implem
     await expect
       .poll(async () => (await sessionOf(rig.window, lead))?.status, { timeout: 30_000 })
       .toBe("idle");
-    const before = (await getDesktopState(rig.window)).orchestrationChildren.length;
+    const before = (await getDesktopState(rig.window)).childThreadLinks.length;
     await say(rig, lead, "DO DESIGNER");
     await expect
-      .poll(async () => (await getDesktopState(rig.window)).orchestrationChildren.length, {
+      .poll(async () => (await getDesktopState(rig.window)).childThreadLinks.length, {
         timeout: 30_000,
       })
       .toBe(before + 1);
@@ -452,22 +457,16 @@ test("a fix round archives the idle implementer and starts a fresh one", async (
     await recordWorkers(worktree, { implementer: old });
 
     await say(rig, lead, "DO FIX");
-    await expect
-      .poll(
-        async () =>
-          (await getDesktopState(rig.window)).orchestrationChildren.filter(
-            (child) => child.parentSessionId === lead.sessionId,
-          ).length,
-        { timeout: 30_000 },
-      )
-      .toBe(2);
+    await expect.poll(() => toolResults.length, { timeout: 30_000 }).toBe(1);
+    expect(toolResults[0]).toContain("Created child thread");
     const state = await getDesktopState(rig.window);
-    const fresh = state.orchestrationChildren.find(
+    const fresh = state.childThreadLinks.find(
       (child) => child.parentSessionId === lead.sessionId && child.id !== old.id,
     )!;
+    expect(fresh).toBeTruthy();
     const oldArchivedAt = await archivedAt(rig, childRef(old));
     expect(oldArchivedAt).toBeTruthy();
-    expect(Date.parse(oldArchivedAt!)).toBeLessThanOrEqual(Date.parse(fresh.createdAt));
+    expect(Date.parse(oldArchivedAt!)).toBeLessThanOrEqual(createdAtOf(fresh.childSessionId));
     await expect
       .poll(() => recordedWorkers(worktree).implementer?.sessionId)
       .toBe(fresh.childSessionId);
@@ -519,7 +518,7 @@ test("a fix round is refused while the implementer is still working", async () =
     expect(toolResults[0]).toContain("Wait for its report");
     const state = await getDesktopState(rig.window);
     expect(
-      state.orchestrationChildren.filter((child) => child.parentSessionId === lead.sessionId),
+      state.childThreadLinks.filter((child) => child.parentSessionId === lead.sessionId),
     ).toHaveLength(1);
     expect((await sessionOf(rig.window, childRef(old)))?.status).toBe("running");
     expect(await archivedAt(rig, childRef(old))).toBeUndefined();

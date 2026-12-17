@@ -1632,6 +1632,7 @@ async function deliverChildNotice(
 ): Promise<void> {
   const find = () => store.orchestrationChildren().find((entry) => entry.id === childThreadId);
   let onItsWay = false;
+  let stopWatching = () => {};
   const arrived = () => {
     if (!onItsWay) return;
     onItsWay = false;
@@ -1672,29 +1673,29 @@ async function deliverChildNotice(
     );
     const noticeId = randomUUID();
     const parentRef = parentSessionRef(child);
-    const stopWatching = watchTranscriptFor(store, parentRef, noticeId, arrived);
-    try {
-      await store.deliverBackgroundInstruction(parentRef, text, {
-        rollbackOnError: true,
-        threadMessage: {
-          id: noticeId,
-          kind: "run-ended",
-          status,
-          senderWorkspaceId: childRef.workspaceId,
-          senderSessionId: childRef.sessionId,
-          project: project?.name ?? childRef.workspaceId,
-          title: child.title,
-        },
-      });
-    } finally {
-      stopWatching();
-    }
+    // A busy parent takes the notice into its queue and the delivery returns at once: the
+    // report is in the parent's transcript only when the watch sees it.
+    stopWatching = watchTranscriptFor(store, parentRef, noticeId, arrived);
+    await store.deliverBackgroundInstruction(parentRef, text, {
+      rollbackOnError: true,
+      threadMessage: {
+        id: noticeId,
+        kind: "run-ended",
+        status,
+        senderWorkspaceId: childRef.workspaceId,
+        senderSessionId: childRef.sessionId,
+        project: project?.name ?? childRef.workspaceId,
+        title: child.title,
+      },
+    });
   } catch (error) {
+    stopWatching();
     console.warn(`[orchestration] dropped the notice for child ${childThreadId}:`, error);
-  } finally {
     arrived();
   }
 }
+
+const NOTICE_WATCH_LIMIT_MS = 10 * 60_000;
 
 /** Calls `found` once, when the session's transcript holds the thread message with `messageId`. */
 function watchTranscriptFor(
@@ -1717,10 +1718,19 @@ function watchTranscriptFor(
     if (sessionKey(event.sessionRef) === sessionKey(sessionRef)) check();
   });
   const timer = setInterval(check, 250);
+  timer.unref();
+  // A notice that never shows (its delivery was rolled back) must not hold the archive for good.
+  const giveUp = setTimeout(() => {
+    if (stopped) return;
+    stop();
+    found();
+  }, NOTICE_WATCH_LIMIT_MS);
+  giveUp.unref();
   function stop(): void {
     stopped = true;
     unsubscribe();
     clearInterval(timer);
+    clearTimeout(giveUp);
   }
   check();
   return stop;
