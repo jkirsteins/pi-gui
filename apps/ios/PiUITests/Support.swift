@@ -18,15 +18,25 @@ extension XCTestCase {
 
 extension XCUIApplication {
     func element(_ identifier: String) -> XCUIElement {
-        descendants(matching: .any).matching(identifier: identifier).firstMatch
+        descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", identifier)).firstMatch
     }
 }
 
 extension XCUIApplication {
-    // Edge swipe, because the nav bar Back button does not pop in UI tests; see TASK-360.27.
-    func goBack() {
-        coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+    func tapBack() {
+        let back = navigationBars.buttons["BackButton"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "the Back button shows")
+        back.tap()
         XCTAssertTrue(textFields["composer-field"].waitForNonExistence(timeout: 10), "back to the thread list")
+    }
+
+    // The row's thread id, found by its title part, for threads whose id the test does not know.
+    func threadId(titled title: String) -> String? {
+        let part = descendants(matching: .any).matching(
+            NSPredicate(format: "identifier ENDSWITH '-title' AND label == %@", title)
+        )
+        .firstMatch
+        guard part.exists else { return nil }
+        return String(part.identifier.dropFirst("thread-".count).dropLast("-title".count))
     }
 }

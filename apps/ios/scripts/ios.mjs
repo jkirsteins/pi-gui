@@ -493,7 +493,7 @@ async function lint(appFolder) {
   process.stdout.write("ok: SwiftLint and swift-format found nothing\n");
 }
 
-function newestPhone() {
+function newestRuntime() {
   const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" });
   const version = (r) => r.version.split(".").map(Number);
   const usable = JSON.parse(stdout).runtimes.filter((r) => r.isAvailable && r.platform === "iOS");
@@ -504,53 +504,75 @@ function newestPhone() {
     }
     return 0;
   });
-  const runtime = usable[0];
+  return usable[0];
+}
+
+function newestPhone() {
+  const runtime = newestRuntime();
   const phone = runtime?.supportedDeviceTypes.find((d) => d.productFamily === "iPhone");
   if (!runtime || !phone) fail("No iOS runtime with an iPhone device type is installed.");
   return { runtime: runtime.identifier, deviceType: phone.identifier };
 }
 
-async function test(argv) {
-  let noBuild = false;
-  let only = null;
-  const testEnv = {};
+function parseTestArgs(argv) {
+  const options = { noBuild: false, only: null, testEnv: {} };
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === "--no-build") noBuild = true;
-    else if (argv[i] === "--only") only = argv[++i];
+    if (argv[i] === "--no-build") options.noBuild = true;
+    else if (argv[i] === "--only") options.only = argv[++i];
     else if (argv[i] === "--env") {
       const [name, ...rest] = (argv[++i] ?? "").split("=");
       if (!name) fail("--env needs NAME=VALUE");
-      testEnv[`TEST_RUNNER_${name}`] = rest.join("=");
+      options.testEnv[`TEST_RUNNER_${name}`] = rest.join("=");
     } else fail(`Unknown option ${argv[i]}`);
   }
-  if (!noBuild) await build();
+  return options;
+}
 
-  const { runtime, deviceType } = newestPhone();
+const simulators = new Set();
+let simulatorHooks = false;
+
+function deleteSimulator(simulator) {
+  if (simulator.deleted !== null) return simulator.deleted;
+  const { udid } = simulator;
+  spawnSync("xcrun", ["simctl", "shutdown", udid]);
+  spawnSync("xcrun", ["simctl", "delete", udid]);
+  const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], { encoding: "utf8" });
+  simulator.deleted = list.status === 0 && !list.stdout.includes(udid);
+  if (!simulator.deleted) process.stderr.write(`The simulator ${udid} was not deleted.\n`);
+  return simulator.deleted;
+}
+
+function cleanupSimulators() {
+  let all = true;
+  for (const simulator of simulators) if (!deleteSimulator(simulator)) all = false;
+  return all;
+}
+
+function installSimulatorHooks() {
+  if (simulatorHooks) return;
+  simulatorHooks = true;
+  const onSignal = (signal) => {
+    killChildren();
+    cleanupSimulators();
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  process.on("exit", killChildren);
+  process.on("exit", cleanupSimulators);
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+}
+
+// Creates a simulator, boots it, runs the UI tests on it and deletes it. Resolves with the exit code.
+async function runOnSimulator({ runtime, deviceType, only, testEnv }) {
   const name = `pi-ios-test-${process.pid}`;
   const created = spawnSync("xcrun", ["simctl", "create", name, deviceType, runtime], {
     encoding: "utf8",
   });
   const udid = created.stdout.trim();
   if (created.status !== 0 || !udid) fail(`Could not create a simulator: ${created.stderr}`);
-  let deleted = null;
-  const cleanup = () => {
-    if (deleted !== null) return deleted;
-    spawnSync("xcrun", ["simctl", "shutdown", udid]);
-    spawnSync("xcrun", ["simctl", "delete", udid]);
-    const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], { encoding: "utf8" });
-    deleted = list.status === 0 && !list.stdout.includes(udid);
-    if (!deleted) process.stderr.write(`The simulator ${udid} was not deleted.\n`);
-    return deleted;
-  };
-  const onSignal = (signal) => {
-    killChildren();
-    cleanup();
-    process.exit(signal === "SIGINT" ? 130 : 143);
-  };
-  process.on("exit", killChildren);
-  process.on("exit", cleanup);
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
+  const simulator = { udid, deleted: null };
+  simulators.add(simulator);
+  installSimulatorHooks();
 
   let code = 1;
   try {
@@ -593,9 +615,17 @@ async function test(argv) {
       code = 1;
     }
   } finally {
-    if (!cleanup()) code = 1;
+    if (!deleteSimulator(simulator)) code = 1;
+    simulators.delete(simulator);
   }
-  process.exit(code);
+  return code;
+}
+
+async function test(argv) {
+  const { noBuild, only, testEnv } = parseTestArgs(argv);
+  if (!noBuild) await build();
+  const { runtime, deviceType } = newestPhone();
+  process.exit(await runOnSimulator({ runtime, deviceType, only, testEnv }));
 }
 
 const ascAppId = "6848133447";
