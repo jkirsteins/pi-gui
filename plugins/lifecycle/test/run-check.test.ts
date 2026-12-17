@@ -181,10 +181,11 @@ test("a failing run on the same code makes the next run and the gate run the che
   const command = scenariosOf(p.root)[0]!.verifiedBy!;
   await runCheck(command);
   assert.equal(p.ran("a"), 1);
+  const commitA = git(p.root, "rev-parse", "HEAD").toString().trim();
   p.commit("openspec/changes/demo/notes.md", "n\n");
   writeFileSync(flag, "");
   try {
-    // A fresh run on this commit would be answered from the older pass, so the failure is put in the ledger as a run of the new commit.
+    // The scenario starts from a newer recorded failure on commit B; a run_check on B would reuse A's pass.
     const tree = git(p.root, "rev-parse", "HEAD^{tree}").toString().trim();
     recordRun(p.root, { command, exitCode: 1, tree });
     await runCheck(command);
@@ -192,6 +193,9 @@ test("a failing run on the same code makes the next run and the gate run the che
     const failures = await runChecks(p.root, scenariosOf(p.root), nodeExec);
     assert.equal(p.ran("a"), 3);
     assert.equal(failures.length, 1);
+    git(p.root, "checkout", "-q", "--detach", commitA);
+    await runCheck(command);
+    assert.equal(p.ran("a"), 4);
   } finally {
     execFileSync("rm", ["-f", flag]);
   }

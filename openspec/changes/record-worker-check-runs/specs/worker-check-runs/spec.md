@@ -33,11 +33,12 @@ The lifecycle SHALL offer a tool `run_check` with one parameter `command`. It SH
 
 #### Scenario: A failing run on the same code makes the next run and the gate run the check again
 
-- **WHEN** `run_check` records a pass of a scenario's check on one commit
-- **AND** a file under `openspec/` is changed and committed
-- **AND** `run_check` then runs the same command on the new commit and it fails
-- **THEN** a second `run_check` call with that command runs it again
-- **AND** the gate's `runChecks` runs it again
+- **WHEN** `run_check` records a pass of a scenario's check on commit A
+- **AND** a file under `openspec/` is changed and committed as commit B
+- **AND** the ledger then holds a newer failing run of that command on commit B's tree
+- **THEN** a `run_check` call with that command on commit B runs it again
+- **AND** the gate's `runChecks` on commit B runs it again
+- **AND** a `run_check` call with that command on commit A, checked out clean, runs it again
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/run-check.test.ts "a failing run on the same code makes the next run and the gate run the check again"`
 
 ### Requirement: A project names its own suites
