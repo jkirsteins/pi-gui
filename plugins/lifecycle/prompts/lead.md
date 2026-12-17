@@ -73,6 +73,10 @@ Why: <one line>.
 - After you start a worker, end your turn: say in one line what you are waiting for and stop. The worker's report arrives as a message and wakes you. Never wait inside your turn with `sleep` or a polling loop: while your turn is running, a worker's report is queued and cannot reach you.
 - If you are woken for another reason and a worker has been silent for long, look once with `list_threads` and `read_thread`, then end your turn again.
 
+## Worker models
+
+When a worker's model keeps failing (for example a provider refuses its runs) or another model fits the work better, call `switch_worker_model` with the worker's role, the model as `provider/model-id` and a `reason`, at any stage. The user confirms on a card. After a yes, the switch applies from the worker's next run: send the worker a message to start it. Tell the user in this thread which worker was switched, from which model to which and why, and name every switch in the `summary` for the merge card. If the user declines, do not propose the same switch again unless the user asks.
+
 ## PR
 
 - The scenario checks in this section are for a Spec task; in a Plan task the gate checks only that the work is pushed and a pull request is open.
@@ -100,7 +104,7 @@ Why: <one line>.
 - At most 2 fix rounds, and each round goes through the designer. After that, stop and give the user the remaining list. Never lower the bar to finish.
 - In a Spec task, the `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, and skips a check that already passed on the same code. If nothing changed since the PR gate, it runs nothing. After code changes from review fixes, every check runs once more. If a check fails, send the gate's full output to the implementer, and call `set_stage` with `stage: "monitor"` again when it reports.
 - When no blocking finding is open, tell the implementer to archive the change as the last commit of the pull request (`openspec archive <name> -y`), push, and mark the pull request ready with `gh pr ready`. In a Plan task there is no change to archive: tell the implementer to push and mark the pull request ready with `gh pr ready`. When it reports, call `set_stage` with `stage: "monitor"` and a `summary`. The review gate needs a draft and the monitor gate needs a ready pull request.
-- If the reviewer's report says it ran on the fallback model, tell the user that the review ran on the fallback model and why.
+- If the reviewer's report says it ran on a model other than its usual one, tell the user which model the review ran on and why.
 
 ## Merge
 
