@@ -3,9 +3,10 @@ id: TASK-441
 title: >-
   Lifecycle: a task whose pull request merged before the Merge stage can still
   reach Done
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T14:08:43Z'
+updated_date: '2026-12-17T14:09:45Z'
 labels:
   - lifecycle
 dependencies: []
@@ -35,3 +36,9 @@ Related tasks: TASK-360.31
 - [ ] #2 The other transitions keep their current gates: a task whose pull request is open still goes through monitor
 - [ ] #3 A test reproduces TASK-360.31's case, a pull request merged during review, and shows the task reaching Done
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: done-after-early-merge
+<!-- SECTION:NOTES:END -->
