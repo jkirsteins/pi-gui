@@ -2,7 +2,7 @@
 
 ### Requirement: A thread without a role notifies for failures and dialogs
 
-A thread with no lifecycle role that is not being viewed SHALL send one notification when its run fails, carrying the error message, and one when it opens a dialog (confirm, select, input) or shows a warning or error notice, carrying the dialog title or notice text. A run failure that counts as stopped by a provider refusal SHALL send no notification of its own; the provider's limit notification covers it.
+A thread with no lifecycle role that is not being viewed SHALL send one notification when its run fails, carrying the error message, and one when it opens a dialog (confirm, select, input) or shows a warning or error notice, carrying the dialog title or notice text. A run failure whose run ended on a provider refusal SHALL send no notification of its own; the provider's limit notification covers it.
 
 #### Scenario: A failed run without a role notifies
 

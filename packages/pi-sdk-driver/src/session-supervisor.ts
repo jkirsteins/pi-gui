@@ -157,7 +157,11 @@ import { installStepEnd } from "./compat/pi-step-end.js";
 import { confirmTabs } from "./confirm-tabs.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
 import { createTranscriptIdentityExtension } from "./transcript-identity.js";
-import { createPlanLimitsExtension, readSessionUsage } from "./session-usage.js";
+import {
+  createPlanLimitsExtension,
+  readSessionUsage,
+  type ProviderLimitReport,
+} from "./session-usage.js";
 import {
   createDesktopExtensionBridge,
   type PiDesktopExtensionObserver,
@@ -331,6 +335,8 @@ interface ManagedSessionRecord {
    * run starts. Saved in the session catalog so it survives a restart.
    */
   stoppedReplyId: string | undefined;
+  /** The provider whose last response in the current run was refused. */
+  limitRefusedBy?: string | undefined;
   /**
    * pi started a run (agent_start) and has not published agent_settled yet. A Stop can end
    * the visible run first, while extension agent_settled handlers still run.
@@ -587,19 +593,7 @@ export class SessionSupervisor {
               onPlanLimits: (limits) => this.planLimitsByProvider.set(limits.provider, limits),
               onProviderLimit: (sessionRef, report) => {
                 const record = this.records.get(sessionKey(sessionRef));
-                if (!record) return;
-                this.queueDriverEvents(
-                  record,
-                  [
-                    {
-                      type: "providerLimit",
-                      sessionRef,
-                      timestamp: nowIso(),
-                      ...report,
-                    },
-                  ],
-                  { persistSnapshot: false },
-                );
+                if (record) this.recordProviderLimit(record, sessionRef, report);
               },
             }),
           },
@@ -3956,6 +3950,8 @@ export class SessionSupervisor {
           ? { status: "cancelled" as const }
           : record.pendingRunOutcome;
         record.pendingRunOutcome = undefined;
+        const limitProvider = record.limitRefusedBy;
+        record.limitRefusedBy = undefined;
         // pi captures `aborted` before awaiting extension agent_settled handlers, so a Stop
         // the driver accepted during them counts too, even if another prompt came since.
         const stopped = event.aborted || record.stopBeforeSettle;
@@ -4006,6 +4002,7 @@ export class SessionSupervisor {
                 sessionRef: record.ref,
                 timestamp,
                 error: outcome.error,
+                ...(limitProvider ? { limitProvider } : {}),
               },
           record,
           runId,
@@ -4014,6 +4011,19 @@ export class SessionSupervisor {
       default:
         return [];
     }
+  }
+
+  private recordProviderLimit(
+    record: ManagedSessionRecord,
+    sessionRef: SessionRef,
+    report: ProviderLimitReport,
+  ): void {
+    record.limitRefusedBy = report.state === "refused" ? report.provider : undefined;
+    this.queueDriverEvents(
+      record,
+      [{ type: "providerLimit", sessionRef, timestamp: nowIso(), ...report }],
+      { persistSnapshot: false },
+    );
   }
 
   private refreshUsage(record: ManagedSessionRecord): void {

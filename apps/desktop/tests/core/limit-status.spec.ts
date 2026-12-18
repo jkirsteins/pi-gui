@@ -13,8 +13,12 @@ import {
   seedAgentDir,
   writeProjectExtension,
 } from "../helpers/electron-app";
-import { readOptionalLog } from "../helpers/notification-events";
-import { createThread, selectSessionByTitle } from "../helpers/session-event-test-helpers";
+import { emitFailedEvent, emitRunningEvent, readOptionalLog } from "../helpers/notification-events";
+import {
+  createThread,
+  selectSessionByTitle,
+  setSessionVisibilityOverride,
+} from "../helpers/session-event-test-helpers";
 
 const refusingProviderSource = String.raw`
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
@@ -165,7 +169,7 @@ test("several threads refused by one provider give one entry and one notificatio
       "plan-limit-test limit reached",
     );
     await expect(entries.locator(".limit-status__detail")).toHaveText(
-      /^Back at \d{2}:\d{2}(?:\s?[AP]M)? \(in (2 hr 59|3 hr 0) min\)\. 2 threads stopped\.$/,
+      /^Back (?:at|on [A-Z][a-z]+ at) \d{2}:\d{2}(?:\s?[AP]M)? \(in (2 hr 59|3 hr 0) min\)\. 2 threads stopped\.$/,
     );
 
     await expect
@@ -344,6 +348,65 @@ test("entry colours keep their contrast in every theme", async () => {
         }
       }
     }
+  } finally {
+    await harness.close();
+  }
+});
+
+test("providers that share a label keep one entry each", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, threads } = await launchWithThread("limit-status-shared-label");
+  try {
+    const ref = threads[0].sessionRef;
+    await emitTestSessionEvent(harness, limitEvent(ref, "anthropic", "refused"));
+    await emitTestSessionEvent(harness, limitEvent(ref, "claude-bridge", "refused"));
+    const entries = window.getByTestId("limit-status-entry");
+    await expect(entries).toHaveCount(2);
+    await emitTestSessionEvent(harness, limitEvent(ref, "openai-codex", "refused"));
+    await expect(entries.locator(".limit-status__title")).toHaveText([
+      "ChatGPT limit reached",
+      "Claude limit reached",
+      "Claude limit reached",
+    ]);
+    await expect(entries).toHaveCount(3);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a failure that names a refusing provider sends no notification after the status cleared", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, notificationLogPath, threads } = await launchWithThread(
+    "limit-status-tagged-failure",
+  );
+  try {
+    const [threadA, threadB] = threads;
+    await setSessionVisibilityOverride(harness, "inactive");
+    await emitTestSessionEvent(harness, limitEvent(threadA.sessionRef, "anthropic", "refused"));
+    await emitTestSessionEvent(harness, limitEvent(threadA.sessionRef, "anthropic", "served"));
+    await expect(window.getByTestId("limit-status")).toHaveCount(0);
+    await window.waitForTimeout(500);
+    const log = () => readLog(notificationLogPath);
+    const before = (await log()).length;
+
+    const runId = await emitRunningEvent(harness, threadA, "Refused");
+    await emitTestSessionEvent(harness, {
+      type: "runFailed",
+      sessionRef: threadA.sessionRef,
+      timestamp: new Date(Date.now() + 1_000).toISOString(),
+      runId,
+      error: { message: "429 rate limit" },
+      limitProvider: "anthropic",
+    });
+    await emitFailedEvent(harness, threadB, "Plain", "Plain failure");
+    await expect
+      .poll(async () => (await log()).length, { timeout: 15_000 })
+      .toBeGreaterThan(before);
+    await window.waitForTimeout(3_000);
+    const entries = await log();
+    const forThread = (id: string) => entries.filter((entry) => entry.sessionRef?.sessionId === id);
+    expect(forThread(threadA.sessionRef.sessionId)).toEqual([]);
+    expect(forThread(threadB.sessionRef.sessionId)).toHaveLength(1);
   } finally {
     await harness.close();
   }

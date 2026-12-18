@@ -139,7 +139,8 @@ final class DesktopE2ETests: XCTestCase {
         waitForLabel(banner, equals: "Claude limit reached", timeout: 180)
         let detail = app.staticTexts["banner-detail"]
         XCTAssertTrue(detail.waitForExistence(timeout: 10))
-        XCTAssertTrue(detail.label.hasPrefix("Back at"), "the detail names the restore time: \(detail.label)")
+        let namesRestoreTime = detail.label.hasPrefix("Back at") || detail.label.hasPrefix("Back on")
+        XCTAssertTrue(namesRestoreTime, "the detail names the restore time: \(detail.label)")
 
         alphaRow(app).tap()
         waitForLabel(banner, equals: "Claude limit reached", timeout: 30)

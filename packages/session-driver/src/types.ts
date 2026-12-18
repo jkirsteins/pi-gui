@@ -304,6 +304,8 @@ export interface ExtensionCompatibilityIssue {
 export interface RunFailedEvent extends SessionEventBase {
   readonly type: "runFailed";
   readonly error: SessionErrorInfo;
+  /** The provider whose refusal ended this run: the run's last provider response was refused. */
+  readonly limitProvider?: string;
 }
 
 export type HostUiResponse =

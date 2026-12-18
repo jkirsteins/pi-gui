@@ -1,13 +1,11 @@
 import { sessionKey } from "@pi-gui/session-driver";
-import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
+import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import type { ProviderLimitStatus } from "../../contracts/limit-status";
 
 interface ProviderEntry {
   kind: ProviderLimitStatus["kind"];
   resetsAt?: string;
   model?: string;
-  /** Sessions that got a refused event in this episode. */
-  readonly refused: Set<string>;
   /** Sessions whose run failed after a refused event. */
   readonly stopped: Set<string>;
   timer?: ReturnType<typeof setTimeout>;
@@ -42,27 +40,17 @@ export class ProviderLimitTracker {
     }));
   }
 
-  /** Whether the session's run failure is covered by a provider's refused status. */
-  isStoppedByLimit(sessionRef: SessionRef): boolean {
-    const key = sessionKey(sessionRef);
-    return [...this.entries.values()].some(
-      (entry) => entry.kind === "refused" && entry.refused.has(key),
-    );
-  }
-
   handle(event: SessionDriverEvent): void {
     if (event.type === "runFailed") {
-      this.noteRunFailed(event.sessionRef);
+      this.noteRunFailed(event);
       return;
     }
     if (event.type !== "providerLimit") return;
     const { provider } = event;
-    const key = sessionKey(event.sessionRef);
     const entry = this.entries.get(provider);
     switch (event.state) {
       case "refused": {
         if (entry?.kind === "refused") {
-          entry.refused.add(key);
           if (event.resetsAt && event.resetsAt !== entry.resetsAt) {
             entry.resetsAt = event.resetsAt;
             this.armTimer(provider, entry);
@@ -75,7 +63,6 @@ export class ProviderLimitTracker {
           kind: "refused",
           ...(event.resetsAt ? { resetsAt: event.resetsAt } : {}),
           ...(event.model ? { model: event.model } : {}),
-          refused: new Set([key]),
           stopped: new Set(),
         };
         this.entries.set(provider, next);
@@ -96,7 +83,6 @@ export class ProviderLimitTracker {
         this.entries.set(provider, {
           kind: "extraUsage",
           ...(event.model ? { model: event.model } : {}),
-          refused: new Set(),
           stopped: new Set(),
         });
         this.publish();
@@ -123,16 +109,14 @@ export class ProviderLimitTracker {
     this.entries.clear();
   }
 
-  private noteRunFailed(sessionRef: SessionRef): void {
-    const key = sessionKey(sessionRef);
-    let changed = false;
-    for (const entry of this.entries.values()) {
-      if (entry.kind === "refused" && entry.refused.has(key) && !entry.stopped.has(key)) {
-        entry.stopped.add(key);
-        changed = true;
-      }
-    }
-    if (changed) this.publish();
+  private noteRunFailed(event: Extract<SessionDriverEvent, { type: "runFailed" }>): void {
+    if (!event.limitProvider) return;
+    const entry = this.entries.get(event.limitProvider);
+    if (entry?.kind !== "refused") return;
+    const key = sessionKey(event.sessionRef);
+    if (entry.stopped.has(key)) return;
+    entry.stopped.add(key);
+    this.publish();
   }
 
   private statusOf(provider: string): ProviderLimitStatus {

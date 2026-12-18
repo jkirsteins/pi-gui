@@ -20,9 +20,9 @@ export function LimitStatusStrip({
   if (!showing) return null;
   return (
     <div className="limit-status" data-testid="limit-status" role="status">
-      {limitStatusLines(statuses, now).map((line) => (
+      {limitStatusLines(statuses, now).map((line, index) => (
         <div
-          key={line.title}
+          key={index}
           className={`limit-status__entry limit-status__entry--${line.tone === LimitTone.Error ? "refused" : "extra-usage"}`}
           data-testid="limit-status-entry"
         >

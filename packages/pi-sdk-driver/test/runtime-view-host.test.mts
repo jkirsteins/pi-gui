@@ -5,10 +5,7 @@ import { runInNewContext } from "node:vm";
 import { defineFacet } from "@earendil-works/chord";
 import type { DesktopViewDeclaration } from "@pi-gui/extension-ui";
 import type { SessionRef } from "@pi-gui/session-driver";
-import {
-  createRuntimeViewHost,
-  type WireDesktopExtensionRuntime,
-} from "../dist/process/runtime-view-host.js";
+import { createRuntimeViewHost, type WireDesktopExtensionRuntime } from "../dist/process/runtime-view-host.js";
 
 setFlagsFromString("--expose-gc");
 const gc = runInNewContext("gc") as () => void;
@@ -38,10 +35,7 @@ function setup() {
   const { observer, handlers } = createRuntimeViewHost(services);
 
   let release: () => void = () => undefined;
-  const declare = (
-    id: string,
-    deferFirst = false,
-  ): { declaration: DesktopViewDeclaration; ref: WeakRef<DesktopViewDeclaration> } => {
+  const declare = (id: string, deferFirst = false): { declaration: DesktopViewDeclaration; ref: WeakRef<DesktopViewDeclaration> } => {
     let deferred = false;
     const declaration: DesktopViewDeclaration = {
       id,
@@ -54,12 +48,7 @@ function setup() {
           setup(env) {
             if (deferFirst && !deferred) {
               deferred = true;
-              env.onActivate(
-                () =>
-                  new Promise<void>((resolve) => {
-                    release = resolve;
-                  }),
-              );
+              env.onActivate(() => new Promise<void>((resolve) => { release = resolve; }));
             }
             env.own(() => {
               disposed.push(id);
@@ -75,27 +64,12 @@ function setup() {
     return found.declarationId;
   };
   const activateById = (generation: string, declarationId: string) =>
-    handlers["views.activate"]!(
-      [undefined, generation, declarationId],
-      new AbortController().signal,
-    );
-  const activate = (generation: string, id: string) =>
-    activateById(generation, declarationIdOf(id));
-  return {
-    observer,
-    handlers,
-    changes,
-    disposed,
-    declare,
-    declarationIdOf,
-    activate,
-    activateById,
-    releaseFirst: () => release(),
-  };
+    handlers["views.activate"]!([undefined, generation, declarationId], new AbortController().signal);
+  const activate = (generation: string, id: string) => activateById(generation, declarationIdOf(id));
+  return { observer, handlers, changes, disposed, declare, declarationIdOf, activate, activateById, releaseFirst: () => release() };
 }
 
-const targetOf = (name: string): SessionRef =>
-  ({ workspaceId: "w", sessionId: name }) as SessionRef;
+const targetOf = (name: string): SessionRef => ({ workspaceId: "w", sessionId: name }) as SessionRef;
 
 await test("unregistering a view releases its declaration and backend", async () => {
   const { observer, disposed, declare, declarationIdOf, activate, activateById } = setup();
@@ -127,14 +101,8 @@ for (const invalidateFirst of [true, false]) {
     const reload = async (n: number) => {
       const view = declare(`view-${n}`);
       refs.push(view.ref);
-      if (invalidateFirst && n > 0)
-        await observer.onInvalidated({ target, generation: `g${n - 1}` });
-      await observer.onChanged({
-        target,
-        generation: `g${n}`,
-        extensions: [],
-        declarations: [view.declaration],
-      });
+      if (invalidateFirst && n > 0) await observer.onInvalidated({ target, generation: `g${n - 1}` });
+      await observer.onChanged({ target, generation: `g${n}`, extensions: [], declarations: [view.declaration] });
       await activate(`g${n}`, `view-${n}`);
     };
     for (let n = 0; n < 20; n += 1) await reload(n);
@@ -155,24 +123,14 @@ await test("invalidating a generation releases its declarations", async () => {
   const second = targetOf("t2");
   const publishFirst = async () => {
     const view = declare("view-one");
-    await observer.onChanged({
-      target: first,
-      generation: "g1",
-      extensions: [],
-      declarations: [view.declaration],
-    });
+    await observer.onChanged({ target: first, generation: "g1", extensions: [], declarations: [view.declaration] });
     await activate("g1", "view-one");
     return view.ref;
   };
   const firstRef = await publishFirst();
   const firstId = declarationIdOf("view-one");
   const other = declare("view-two");
-  await observer.onChanged({
-    target: second,
-    generation: "g2",
-    extensions: [],
-    declarations: [other.declaration],
-  });
+  await observer.onChanged({ target: second, generation: "g2", extensions: [], declarations: [other.declaration] });
   await activate("g2", "view-two");
 
   await observer.onInvalidated({ target: first, generation: "g1" });
@@ -190,12 +148,7 @@ await test("a connect waiting on a host does not survive the view's unregister",
   const { observer, handlers, declare, declarationIdOf, activate } = setup();
   const target = targetOf("t1");
   const view = declare("view-a");
-  await observer.onChanged({
-    target,
-    generation: "g1",
-    extensions: [],
-    declarations: [view.declaration],
-  });
+  await observer.onChanged({ target, generation: "g1", extensions: [], declarations: [view.declaration] });
   await activate("g1", "view-a");
   const id = declarationIdOf("view-a");
   const connect = handlers["views.connect"]!(["c1", "g1", id], signal);
@@ -206,10 +159,7 @@ await test("a connect waiting on a host does not survive the view's unregister",
   );
   await observer.onChanged({ target, generation: "g1", extensions: [], declarations: [] });
   const error = await result;
-  assert.match(
-    String((error as Error | undefined)?.message),
-    /Desktop view backend is unavailable/,
-  );
+  assert.match(String((error as Error | undefined)?.message), /Desktop view backend is unavailable/);
   await assert.rejects(
     Promise.resolve(handlers["views.receive"]!(["c1", {}], signal)),
     /Desktop view connection is unavailable/,

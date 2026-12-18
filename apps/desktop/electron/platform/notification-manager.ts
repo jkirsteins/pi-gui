@@ -169,7 +169,7 @@ export class NotificationManager {
     }
 
     if (event.type === "runFailed") {
-      if (this.store.isStoppedByLimit(event.sessionRef)) {
+      if (event.limitProvider !== undefined) {
         return;
       }
       await this.showNotification(

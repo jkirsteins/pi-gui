@@ -1589,11 +1589,6 @@ export class DesktopAppStore {
     };
   }
 
-  /** Whether the thread's run failure is covered by a provider's limit status. */
-  isStoppedByLimit(sessionRef: SessionRef): boolean {
-    return this.providerLimits.isStoppedByLimit(sessionRef);
-  }
-
   subscribeToProviderLimitStarts(listener: (status: ProviderLimitStatus) => void): () => void {
     this.providerLimitStartListeners.add(listener);
     return () => {

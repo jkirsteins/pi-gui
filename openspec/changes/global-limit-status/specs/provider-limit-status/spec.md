@@ -12,12 +12,12 @@ The SDK driver SHALL report every classified provider response of a thread to th
 
 ### Requirement: The sidebar shows one limit strip for the whole app
 
-While any provider has a limit status, the sidebar SHALL show a strip directly above the paused-threads row, with one entry per provider: refused entries first, then extra usage, each sorted by label. Relative times SHALL update at least every 30 seconds. A thread SHALL count once as stopped when its run fails after it got a `refused` event while its provider's refused status holds. The desktop SHALL send one notification when a provider's status starts, and none for a stopped thread's failure.
+While any provider has a limit status, the sidebar SHALL show a strip above the paused-threads row: one entry per provider, refused first, then extra usage, each sorted by label. Relative times SHALL update at least every 30 seconds. A run failure SHALL name the provider when the run's last provider response was a refusal, and SHALL then count its thread once as stopped while that provider is refused. One notification SHALL go out when a status starts, and none for such a failure.
 
 #### Scenario: Several threads refused by one provider give one entry and one notification
 
 - **WHEN** a project registers a scripted provider that answers every request with HTTP 429 and a unified reset 3 hours from now, and two threads in that project each send a message and their runs fail
-- **THEN** the sidebar strip has exactly one entry, its title is "plan-limit-test limit reached", and its detail matches "Back at <time> (in 2 hr 59 min)." or "(in 3 hr 0 min)." followed by " 2 threads stopped."
+- **THEN** the sidebar strip has exactly one entry, its title is "plan-limit-test limit reached", and its detail starts with "Back at <time>" or, when the reset falls on the next day, "Back on <weekday> at <time>", followed by " (in 2 hr 59 min)." or " (in 3 hr 0 min).", then " 2 threads stopped."
 - **AND** the notification log has exactly one entry for the provider, and no entry for either thread
 - **AND** each thread's transcript still shows its own run error
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/limit-status.spec.ts -g "several threads refused by one provider give one entry and one notification"`
@@ -50,7 +50,7 @@ Each status SHALL become one line with a tone, a title and a detail. A refused l
 #### Scenario: The status lines read plainly
 
 - **WHEN** the lines are made in locale `en-GB` and time zone `UTC` at 2026-12-14 14:45 (a Monday) for: `claude-bridge` refused until 17:00 the same day with 3 stopped threads; `openai-codex` refused until Wednesday 09:00 with 1 stopped thread; `my-provider` refused without a reset and no stopped thread; and `anthropic` on extra usage with model `claude-opus-5-5`
-- **THEN** the lines are, in order: error "Claude limit reached" / "Back at 17:00 (in 2 hr 15 min). 3 threads stopped."; error "ChatGPT limit reached" / "Back on Wednesday at 09:00 (in 1 d 18 h). 1 thread stopped."; error "my-provider limit reached" / "Back time unknown."; warning "Claude extra usage is billed" / "Model: claude-opus-5-5. Responses cost money beyond your plan."
+- **THEN** the lines are, in order: error "ChatGPT limit reached" / "Back on Wednesday at 09:00 (in 1 d 18 h). 1 thread stopped."; error "Claude limit reached" / "Back at 17:00 (in 2 hr 15 min). 3 threads stopped."; error "my-provider limit reached" / "Back time unknown."; warning "Claude extra usage is billed" / "Model: claude-opus-5-5. Responses cost money beyond your plan."
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/limit-status-text.spec.ts -g "the status lines read plainly"`
 
 ### Requirement: The strip is readable in light and dark themes
@@ -97,7 +97,7 @@ While the phone is online and not stale and has limit lines, the core's banner S
 #### Scenario: A paired simulator shows the limit and clears it
 
 - **WHEN** the simulator app is paired with the desktop and shows the thread list, and the desktop gets a `refused` event for `anthropic` with a reset 3 hours from now
-- **THEN** the banner title reads "Claude limit reached" and its detail starts with "Back at"
+- **THEN** the banner title reads "Claude limit reached" and its detail starts with "Back at" or "Back on"
 - **AND** after the user opens a thread, the banner still reads "Claude limit reached"
 - **AND** after the desktop gets a `served` event for `anthropic`, the banner reads "Online"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app shows a provider limit in its banner and clears it"`
