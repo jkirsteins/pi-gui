@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import {
+  createWorktreeThread,
   getDesktopState,
   launchDesktop,
   makeGitWorkspace,
@@ -93,16 +94,9 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
   });
   const window = await harness.firstWindow();
 
-  const rootId = (await getDesktopState(window)).workspaces.find((w) => w.path === home)!.id;
-  const makeWorktree = async () => {
-    const state = await window.evaluate(
-      (workspaceId) => globalThis.window.piApp.createWorktree({ workspaceId }),
-      rootId,
-    );
-    const linked = state.workspaces.find((w) => w.id === state.selectedWorkspaceId)!;
-    expect(linked.rootWorkspaceId).toBe(rootId);
-    return linked;
-  };
+  const root = (await getDesktopState(window)).workspaces.find((w) => w.path === home)!;
+  const rootId = root.id;
+  const makeWorktree = () => createWorktreeThread(window, root);
   const worktreeA = await makeWorktree();
   const worktreeB = await makeWorktree();
   const thread = async (workspaceId: string, title: string): Promise<SessionRef> => {
@@ -332,7 +326,7 @@ test("listing every project puts sibling worktrees before other projects", async
     expect(last("other_worktree")).toBeLessThan(first("other_project"));
     expect(
       threads
-        .filter((t) => t.relationship === "other_worktree")
+        .filter((t) => t.relationship === "other_worktree" && t.title !== "New thread")
         .map((t) => t.title)
         .sort(),
     ).toEqual([RECEIVER_TITLE, "Primary thread"].sort());

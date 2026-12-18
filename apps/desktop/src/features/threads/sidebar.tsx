@@ -136,7 +136,6 @@ import {
   workspaceCollapseKey,
   workspaceRemoveKey,
   workspaceRenameKey,
-  worktreeCreateKey,
   worktreeRemoveKey,
 } from "../../app/actions/action-keys";
 import {
@@ -1297,20 +1296,7 @@ function WorkspaceFolderContent(
                   >
                     Remove worktree
                   </button>
-                ) : (
-                  <button
-                    className="workspace-menu__item"
-                    disabled={pendingFolderActions.has(worktreeCreateKey(workspace.id))}
-                    type="button"
-                    onClick={(event) =>
-                      wsMenu.runWorkspaceMenuAction(event, () =>
-                        wsMenu.createWorktree(workspace.id),
-                      )
-                    }
-                  >
-                    Create permanent worktree
-                  </button>
-                )}
+                ) : null}
                 <button
                   className="workspace-menu__item"
                   disabled={pendingFolderActions.has(workspaceRenameKey(workspace.id))}

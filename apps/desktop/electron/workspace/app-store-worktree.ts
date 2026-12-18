@@ -5,7 +5,6 @@ import type { WorktreeCatalogEntry } from "@pi-gui/catalogs";
 import { parseShellCommand } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
 import type {
-  CreateWorktreeInput,
   DesktopAppState,
   ForkThreadInput,
   RemoveWorktreeInput,
@@ -23,50 +22,6 @@ import { withoutWorkflowLeadFlag } from "../orchestration/child-parent-flag";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
 
 /* ── Public methods ─────────────────────────────────────── */
-
-export async function createWorktree(
-  store: WorkspaceOwnerHost,
-  input: CreateWorktreeInput,
-): Promise<DesktopAppState> {
-  await store.initialize();
-  const rootWorkspace = store.workspaceRefFromState(input.workspaceId);
-  if (!rootWorkspace) {
-    return store.withError(`Unknown workspace: ${input.workspaceId}`);
-  }
-
-  return store.withErrorHandling(async () => {
-    const createOptions = buildWorktreeOptions(
-      store,
-      rootWorkspace,
-      input.fromSessionWorkspaceId,
-      input.fromSessionId,
-    );
-    const created = await store.worktreeManager.createWorktree(rootWorkspace, createOptions);
-    try {
-      const synced = await store.driver.syncWorkspace(created.path, created.displayName);
-      if (input.fromSessionId) {
-        await store.driver.createSession(synced.workspace, {
-          title: sessionTitleForWorktree(
-            store,
-            input.fromSessionWorkspaceId ?? input.workspaceId,
-            input.fromSessionId,
-          ),
-        });
-      }
-    } catch (error) {
-      await rollbackCreatedWorktree(store, rootWorkspace, createOptions);
-      throw error;
-    }
-
-    return store.refreshState({
-      selectedWorkspaceId: created.path,
-      selectedSessionId: "",
-      composerDraft: "",
-      clearLastError: true,
-      refreshWorktrees: false,
-    });
-  });
-}
 
 export async function removeWorktree(
   store: WorkspaceOwnerHost,
@@ -146,15 +101,18 @@ async function createThreadSession(
   );
   let targetWorkspace = rootWorkspace;
   let rollbackWorktree: (() => Promise<void>) | undefined;
-  if (input.environment === "worktree") {
-    const worktreeOptions = buildWorktreeOptions(
-      store,
-      rootWorkspace,
-      undefined,
-      undefined,
-      input.prompt,
-      input.startPoint,
-    );
+  const worktreeOptions =
+    input.environment === "worktree"
+      ? buildWorktreeOptions(
+          store,
+          rootWorkspace,
+          undefined,
+          undefined,
+          input.prompt,
+          input.startPoint,
+        )
+      : undefined;
+  if (worktreeOptions) {
     const created = await store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions);
     rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
     try {
@@ -189,6 +147,14 @@ async function createThreadSession(
       await rollbackWorktree();
     }
     throw error;
+  }
+  if (worktreeOptions) {
+    await store.recordWorktree({
+      path: targetWorkspace.path,
+      branchName: worktreeOptions.branchName!,
+      projectPath: rootWorkspace.path,
+      owner: session.ref,
+    });
   }
   store.seedSession(session);
   // Only a start that chose flags (New thread) replaces the workspace's defaults.
@@ -327,6 +293,7 @@ export async function forkThread(
 
     let targetWorkspace = sourceWorkspace;
     let rollbackWorktree: (() => Promise<void>) | undefined;
+    let tracked: { readonly projectPath: string; readonly branchName: string } | undefined;
     if (input.environment === "worktree") {
       const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
       if (!rootWorkspace) {
@@ -340,6 +307,7 @@ export async function forkThread(
       );
       const created = await store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions);
       rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
+      tracked = { projectPath: rootWorkspace.path, branchName: worktreeOptions.branchName! };
       try {
         const synced = await store.driver.syncWorkspace(created.path, created.displayName);
         targetWorkspace = synced.workspace;
@@ -365,6 +333,9 @@ export async function forkThread(
         await rollbackWorktree();
       }
       throw error;
+    }
+    if (tracked) {
+      await store.recordWorktree({ path: targetWorkspace.path, owner: session.ref, ...tracked });
     }
     store.noteSessionCreated(session.ref);
     store.updateSessionConfig(session.ref, session.config);
@@ -456,8 +427,7 @@ export async function syncAndListWorktrees(
 }
 
 /**
- * Build default worktree options — used both by `createWorktree` and `startThread`
- * (which lives in the main store).
+ * Build default worktree options — used by the thread creation paths.
  */
 function buildWorktreeOptions(
   store: WorkspaceOwnerHost,

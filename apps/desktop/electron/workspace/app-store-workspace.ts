@@ -14,7 +14,6 @@ import type {
 } from "@pi-gui/session-driver";
 import type {
   CreateSessionInput,
-  CreateWorktreeInput,
   DesktopAppState,
   ForkThreadInput,
   RemoveWorktreeInput,
@@ -71,6 +70,15 @@ export interface WorkspaceOwnerHost {
   };
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
   emit(): DesktopAppState;
+  /** Records a worktree made together with its owner thread. */
+  recordWorktree(entry: {
+    readonly path: string;
+    readonly branchName: string;
+    readonly projectPath: string;
+    readonly owner: SessionRef;
+  }): Promise<void>;
+  /** Called after a thread's archive write: removes the worktree it owns, if any. */
+  retireOwnedWorktree(sessionRef: SessionRef): void;
   withError(error: unknown): Promise<DesktopAppState>;
   withErrorHandling(fn: () => Promise<DesktopAppState>): Promise<DesktopAppState>;
   selectSessionFast(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
@@ -143,7 +151,6 @@ export interface WorkspaceOwner {
   archiveIdleSession(sessionRef: SessionRef): Promise<DesktopAppState>;
   unarchiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   createSession(input: CreateSessionInput): Promise<DesktopAppState>;
-  createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState>;
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
   startThread(input: StartThreadInput): Promise<DesktopAppState>;
   startWorktreeThread: (input: {
@@ -182,7 +189,6 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     archiveIdleSession: (sessionRef) => archiveIdleSession(store, sessionRef),
     unarchiveSession: (target) => unarchiveSession(store, target),
     createSession: (input) => createSession(store, input),
-    createWorktree: (input) => worktree.createWorktree(store, input),
     removeWorktree: (input) => worktree.removeWorktree(store, input),
     startThread: (input) => worktree.startThread(store, input),
     startWorktreeThread: (input) => worktree.startWorktreeThread(store, input),
@@ -415,6 +421,7 @@ async function archiveThreads(
       await store.stopThreadRunIfBusy(sessionRef, { dropNotice: thread !== notified });
       await store.cancelPendingDialogsForSession(sessionRef, { questions: true });
       await store.driver.archiveSession(sessionRef);
+      store.retireOwnedWorktree(sessionRef);
       store.settleQuickAnswer(sessionRef);
       archived.push(sessionRef);
     }
@@ -444,6 +451,7 @@ async function archiveIdleSession(
   // The guarded write comes first: a refused archive leaves pins and titles alone.
   // An agent asked for this, so the user's selection stays where it is.
   await store.driver.archiveSessionIfIdle(sessionRef);
+  store.retireOwnedWorktree(sessionRef);
   await store.deleteScheduledTasksOfThreads([sessionRef]);
   store.clearPendingAutoTitle(sessionRef);
   store.unpinSession(sessionRef);

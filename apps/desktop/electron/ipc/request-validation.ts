@@ -16,7 +16,6 @@ import {
   type AppView,
   type ComposerAttachment,
   type CreateSessionInput,
-  type CreateWorktreeInput,
   type ForkThreadInput,
   type ModelSettingsScopeMode,
   type NotificationPreferences,
@@ -234,18 +233,6 @@ export function expectOptionalThinkingLevel(
   name = "thinkingLevel",
 ): RuntimeSettingsSnapshot["defaultThinkingLevel"] {
   return value === undefined ? undefined : expectThinkingLevel(value, name);
-}
-
-export function expectCreateWorktreeInput(value: unknown): CreateWorktreeInput {
-  const record = expectRecord(value, "input");
-  return {
-    workspaceId: expectNonEmptyString(record.workspaceId, "input.workspaceId"),
-    fromSessionWorkspaceId: expectOptionalNonEmptyString(
-      record.fromSessionWorkspaceId,
-      "input.fromSessionWorkspaceId",
-    ),
-    fromSessionId: expectOptionalNonEmptyString(record.fromSessionId, "input.fromSessionId"),
-  };
 }
 
 export function expectRemoveWorktreeInput(value: unknown): RemoveWorktreeInput {

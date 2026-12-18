@@ -514,13 +514,9 @@ export interface WorkspaceRecord {
   readonly usesOpenSpec: boolean;
   readonly rootWorkspaceId?: string;
   readonly branchName?: string;
+  /** The worktree was removed after its owner thread was archived; its threads are read-only. */
+  readonly worktreeRemoved?: true;
   readonly sessions: readonly SessionRecord[];
-}
-
-export interface CreateWorktreeInput {
-  readonly workspaceId: string;
-  readonly fromSessionWorkspaceId?: string;
-  readonly fromSessionId?: string;
 }
 
 export type StartThreadInput = {
@@ -649,6 +645,8 @@ export interface DesktopAppState {
   /** The run the run view shows; empty when none. */
   readonly selectedRunId: string;
   readonly workflows: readonly WorkflowView[];
+  /** Running totals of the worktrees pi-gui made with a thread and removed after archive. */
+  readonly worktreeTotals: { readonly created: number; readonly removed: number };
   readonly notificationPreferences: NotificationPreferences;
   readonly turnSlotSettings: TurnSlotSettings;
   readonly integratedTerminalShell: string;
@@ -720,6 +718,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     scriptRuns: [],
     selectedRunId: "",
     workflows: [],
+    worktreeTotals: { created: 0, removed: 0 },
     notificationPreferences: {
       backgroundFailure: true,
       attentionNeeded: true,
