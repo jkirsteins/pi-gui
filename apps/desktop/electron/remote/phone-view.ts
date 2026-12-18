@@ -17,6 +17,7 @@ import {
   pageMessage,
   projectCards,
   projectAttachments,
+  projectLimits,
   projectQuestionSections,
   projectThreads,
   projectTranscript,
@@ -73,6 +74,9 @@ export function diffProjection(
   if (!sameJson(previous.cards, next.cards)) {
     change.cards = [...next.cards];
   }
+  if (!sameJson(previous.limits, next.limits)) {
+    change.limits = [...next.limits];
+  }
   const nextIds = next.threads.map((thread) => thread.id);
   const nextSet = new Set(nextIds);
   const removed = previous.threads.map((thread) => thread.id).filter((id) => !nextSet.has(id));
@@ -108,7 +112,12 @@ export function diffProjection(
 type Clock = Pick<
   PushSchedulerOptions<PhoneProjection, PhoneChange>,
   "now" | "setTimer" | "clearTimer"
->;
+> & {
+  /** Epoch milliseconds, for the times in the limit lines. */
+  readonly wallNow?: () => number;
+};
+
+const LIMIT_REFRESH_MS = 60_000;
 
 /** One phone's view of main's state: a snapshot for every subscribe, then numbered changes. */
 export class PhoneView {
@@ -120,11 +129,18 @@ export class PhoneView {
   private refreshId = 0;
   private readonly uploads: PhoneUploads;
   private disposed = false;
+  private limitTimer: unknown;
+  private readonly wallNow: () => number;
+  private readonly setTimer: (callback: () => void, ms: number) => unknown;
+  private readonly clearTimer: (handle: unknown) => void;
 
   constructor(
     private readonly host: PhoneViewHost,
     clock: Clock = {},
   ) {
+    this.wallNow = clock.wallNow ?? Date.now;
+    this.setTimer = clock.setTimer ?? ((callback, ms) => setTimeout(callback, ms));
+    this.clearTimer = clock.clearTimer ?? ((handle) => clearTimeout(handle as NodeJS.Timeout));
     this.scheduler = new PushScheduler<PhoneProjection, PhoneDiff>({
       ...clock,
       diff: diffProjection,
@@ -213,6 +229,7 @@ export class PhoneView {
 
   dispose(): void {
     this.disposed = true;
+    this.stopLimitTimer();
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.scheduler.dispose();
     this.uploads
@@ -225,17 +242,38 @@ export class PhoneView {
     this.scheduler.update(projection);
   }
 
+  private stopLimitTimer(): void {
+    if (this.limitTimer === undefined) return;
+    this.clearTimer(this.limitTimer);
+    this.limitTimer = undefined;
+  }
+
+  /** Relative times in the limit lines go stale, so a shown limit projects again every minute. */
+  private keepLimitsCurrent(shown: boolean): void {
+    if (!shown) {
+      this.stopLimitTimer();
+      return;
+    }
+    if (this.limitTimer !== undefined) return;
+    this.limitTimer = this.setTimer(() => {
+      this.limitTimer = undefined;
+      this.refresh();
+    }, LIMIT_REFRESH_MS);
+  }
+
   private refresh(): void {
     if (!this.subscribed || this.disposed) return;
     const id = ++this.refreshId;
     const state = this.host.snapshot();
     const list = projectThreads(state);
+    const limits = projectLimits(state, this.wallNow());
+    this.keepLimitsCurrent(limits.length > 0);
     const open = this.open;
     const thread = open ? sessionKey(open) : undefined;
     const listed: ThreadSummary | undefined = list.threads.find((entry) => entry.id === thread);
     const session = open && listed ? findSessionByKey(state, listed.id)?.session : undefined;
     if (!open || !thread || !session) {
-      this.push({ ...list, cards: [] });
+      this.push({ ...list, cards: [], limits });
       return;
     }
     const cards = projectCards(state, open);
@@ -247,6 +285,7 @@ export class PhoneView {
         this.push({
           ...list,
           cards,
+          limits,
           transcript: {
             thread,
             entries: projectTranscript(transcript ?? [], session.status, openIds),
@@ -257,7 +296,7 @@ export class PhoneView {
       })
       .catch((error: unknown) => {
         console.error("[phone] transcript failed", error);
-        if (id === this.refreshId && !this.disposed) this.push({ ...list, cards });
+        if (id === this.refreshId && !this.disposed) this.push({ ...list, cards, limits });
       });
   }
 }

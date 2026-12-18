@@ -2,6 +2,8 @@ import { sessionKey, type SessionRef, type SessionTranscriptMessage } from "@pi-
 import {
   EntryKind,
   type Card,
+  type LimitLine,
+  LimitTone,
   ThreadStatus,
   type Message,
   type Project,
@@ -11,6 +13,7 @@ import {
   type TranscriptEntry,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState, SessionRecord, SessionStatus } from "../../contracts/desktop-state";
+import { limitStatusLines } from "../../contracts/limit-status";
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
 import { splitStageTitle } from "../../contracts/stage-title";
 import {
@@ -56,6 +59,16 @@ export interface PhoneProjection {
   readonly transcript?: PhoneTranscript;
   /** The open thread's card; empty when it has none. */
   readonly cards: readonly Card[];
+  /** The provider limit lines; empty when none shows. */
+  readonly limits: readonly LimitLine[];
+}
+
+export function projectLimits(state: DesktopAppState, nowMs: number): LimitLine[] {
+  return limitStatusLines(state.providerLimits, nowMs).map((line) => ({
+    tone: line.tone === "error" ? LimitTone.Error : LimitTone.Warning,
+    title: line.title,
+    detail: line.detail,
+  }));
 }
 
 export type PhoneChange = Omit<StateChange, "seq" | "base">;
@@ -366,12 +379,13 @@ function fitPage(
 }
 
 export function snapshotMessage(seq: number, projection: PhoneProjection): Message {
-  const { projects, threads, transcript, cards } = projection;
+  const { projects, threads, transcript, cards, limits } = projection;
   const base = {
     seq,
     projects: [...projects],
     threads: [...threads],
     ...(cards.length > 0 ? { cards: [...cards] } : {}),
+    ...(limits.length > 0 ? { limits: [...limits] } : {}),
   };
   if (!transcript) {
     return { type: "state_snapshot", content: base };

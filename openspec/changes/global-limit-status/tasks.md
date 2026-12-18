@@ -25,7 +25,7 @@
 ## 5. Phone
 
 - [x] 5.1 Add `LimitTone`, `LimitLine` and the optional `limits` fields to `crates/pi-remote-protocol/src/envelope.rs`, document them in the crate README, and regenerate the generated types.
-- [ ] 5.2 Add `limits` to `PhoneProjection`, `diffProjection` and `snapshotMessage`/`changeMessage`, and the 60-second refresh timer to `PhoneView`. Add the test "limit lines are projected and kept current" to `apps/desktop/tests/unit/phone-view.spec.ts`.
+- [x] 5.2 Add `limits` to `PhoneProjection`, `diffProjection` and `snapshotMessage`/`changeMessage`, and the 60-second refresh timer to `PhoneView`. Add the test "limit lines are projected and kept current" to `apps/desktop/tests/unit/phone-view.spec.ts`.
 - [x] 5.3 Add `limits` to the core `Mirror`, apply it from snapshots and changes, and pass it to `banner()`. Add `crates/pi-remote-core/tests/limits.rs` with `limit_lines_show_in_the_banner_while_online`.
 - [ ] 5.4 Change the BannerBar detail colour to `Theme.Palette.mutedStrong`, and add `apps/ios/scripts/banner-contrast.test.mjs` ("the banner detail is readable").
 - [ ] 5.5 Add "the simulator app shows a provider limit in its banner and clears it" to `apps/desktop/tests/production/ios-app.spec.ts`.
