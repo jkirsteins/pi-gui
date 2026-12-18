@@ -36,6 +36,7 @@ export interface WorkspaceStateView {
   readonly activeView?: DesktopAppState["activeView"];
   readonly workspaces: DesktopAppState["workspaces"];
   readonly childThreadLinks?: DesktopAppState["childThreadLinks"];
+  readonly workflows?: DesktopAppState["workflows"];
 }
 
 type WorkspaceDriver = Pick<
@@ -382,7 +383,15 @@ async function archiveSession(
         .find((workspace) => workspace.id === thread.workspaceId)
         ?.sessions.some((session) => session.id === thread.sessionId && !session.archivedAt) ??
       false;
-    const children = descendantThreads(before.childThreadLinks ?? [], target).filter(isOpen);
+    // An epic workflow thread's subtask leads and their workers go too, so each lead's worktree is removed.
+    const links = before.childThreadLinks ?? [];
+    const leads = (before.workflows ?? [])
+      .filter((workflow) => workflow.workspaceId === target.workspaceId && workflow.sessionId === target.sessionId)
+      .flatMap((workflow) => workflow.nodes.flatMap((node) => (node.lead ? [node.lead] : [])));
+    const children = [
+      ...descendantThreads(links, target),
+      ...leads.flatMap((lead) => [lead, ...descendantThreads(links, lead)]),
+    ].filter(isOpen);
     await archiveThreads(store, [...children.reverse(), target], target);
     const targetWorkspace = before.workspaces.find(
       (workspace) => workspace.id === target.workspaceId,

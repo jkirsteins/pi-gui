@@ -918,6 +918,7 @@ export class DesktopAppStore {
         activeView: this.state.activeView,
         workspaces: structuredClone(this.state.workspaces),
         childThreadLinks: structuredClone(this.state.childThreadLinks),
+        workflows: structuredClone(this.state.workflows),
       }),
       setActiveSession: (sessionRef) => {
         this.state = {
