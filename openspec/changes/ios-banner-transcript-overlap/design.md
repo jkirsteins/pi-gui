@@ -18,7 +18,7 @@ All spikes ran in a throwaway clone at `/tmp/banner-spike` on its own `pi-ios-te
 Goals: the banner takes its own space on the thread screen; the transcript starts below it, with the keyboard closed and open.
 
 Non-goals:
-- The thread list and the pairing screen keep `.safeAreaInset`. No one reported a problem there, and each would need its own check.
+- The thread list and the pairing screen keep `.safeAreaInset` and their layout. No one reported a problem there, and each would need its own check.
 - `ThreadScreen.swift` stays unchanged. Open PR #195 edits it.
 - The UI test workarounds in PR #195 (drag from 0.45 of the transcript height, option rows dragged below y 180) stay. They live in an unmerged PR.
 - The `topChrome` shelter in `PiUITests/LayoutProbe.swift` stays. It is harmless after the fix.
@@ -115,6 +115,10 @@ final class BannerLayoutTests: XCTestCase {
 ### Decision 4: The layout requirement drops the transcript allowance
 
 The requirement "Screens do not overlap, clip or have small controls" said transcript content MAY scroll under the navigation bar and the banner. After the fix it does not, so the sentence now names only the thread list. Its scenario and check stay the same.
+
+### Decision 5: The thread list's New thread button meets 44 points
+
+On base branch `jk` the thread list's "New thread" toolbar button is 30.7 x 36 points, so `LayoutTests/testControlsAreBigEnoughToTap` fails before this change. That check is part of the modified requirement's scenario. In `apps/ios/Pi/Views/ThreadListView.swift`, add `.minTouchTarget()` to that `Button`, before `.accessibilityLabel("New thread")`. This changes only the button's touch area, not the list's layout. The existing scenario covers it; no new scenario.
 
 ## Risks / Trade-offs
 

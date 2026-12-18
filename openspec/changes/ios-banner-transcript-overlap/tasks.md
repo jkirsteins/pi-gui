@@ -12,5 +12,6 @@
 ## 2. Fix
 
 - [ ] 2.1 Change the thread screen's destination in `apps/ios/Pi/Views/RootView.swift` as in Decision 1. Leave the thread list and the pairing screen as they are.
+- [x] 2.1a Add `.minTouchTarget()` to the "New thread" toolbar button in `apps/ios/Pi/Views/ThreadListView.swift` as in Decision 5.
 - [ ] 2.2 Run the `Verified by` command of each scenario in `specs/ios-app/spec.md`: both `BannerLayoutTests` tests and the `LayoutTests` command of the modified requirement. Run each as its own `--only` command. Never run the whole `PiUITests` or `DesktopE2ETests`.
 - [ ] 2.3 Run `pnpm check:ios`.

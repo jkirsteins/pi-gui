@@ -8,8 +8,9 @@ On the iOS thread screen the connection banner (for example "Demo / No desktop i
 - `BannerBar` gets the accessibility identifier `banner` on its container, so a UI test can read the banner's frame.
 - New UI tests prove the first transcript item sits below the banner, can be tapped, and that a drag from the top of the transcript scrolls it, with the keyboard closed and open.
 - The layout requirement no longer allows transcript content to scroll under the navigation bar and the banner.
+- The thread list's "New thread" toolbar button gets `.minTouchTarget()`. It measured 30.7 x 36 points on base branch `jk`, so the existing check `LayoutTests/testControlsAreBigEnoughToTap` fails there. This change runs that check, so it fixes the button.
 
-Not changing: the pairing screen and the thread list (they keep the safe-area inset), the banner's content, anything else on the thread screen, and the Rust core.
+Not changing: the layout of the pairing screen and the thread list (they keep the safe-area inset), the banner's content, anything else on the thread screen, and the Rust core.
 
 ## Capabilities
 
@@ -25,5 +26,6 @@ None.
 
 - `apps/ios/Pi/Views/RootView.swift`: the thread screen's navigation destination.
 - `apps/ios/Pi/Views/BannerBar.swift`: one accessibility identifier.
+- `apps/ios/Pi/Views/ThreadListView.swift`: `.minTouchTarget()` on the "New thread" toolbar button. No layout change.
 - `apps/ios/PiUITests/BannerLayoutTests.swift`: new file.
 - Open PR #195 (TASK-360.45) also edits `ThreadScreen.swift`. This change does not touch `ThreadScreen.swift`, so the two do not conflict in code.
