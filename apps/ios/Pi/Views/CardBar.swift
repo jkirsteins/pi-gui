@@ -40,12 +40,9 @@ struct CardBar: View {
                 .accessibilityIdentifier("card-close")
             }
             if open {
-                ViewThatFits(in: .vertical) {
-                    options
-                    ScrollView { options }.frame(maxHeight: 240)
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("card-options")
+                options
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("card-options")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
