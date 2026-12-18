@@ -202,7 +202,6 @@ test("a lead whose start resolves while the workflow archive is in progress is a
     childWorkspaceId: ws,
     childSessionId: "worker-a",
   };
-  // eslint-disable-next-line prefer-const
   let owner!: ReturnType<typeof createWorkflowOwner>;
   const state = () => ({
     workspaces: [{ id: ws, sessions: [...sessions.values()] }],
