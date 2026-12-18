@@ -951,6 +951,7 @@ export class DesktopAppStore {
       emit: () => this.emit(),
       recordWorktree: (entry) => this.worktreeTracker.record(entry),
       retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
+      isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
       withError: (error) => this.withError(error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       selectSessionFast: (target) => this.selectSessionFast(target),

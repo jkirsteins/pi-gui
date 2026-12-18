@@ -433,3 +433,22 @@ test("a thread whose worktree was removed opens read-only without Restore, also 
     await rig.close();
   }
 });
+
+test("main refuses to restore a thread of a removed worktree", async () => {
+  test.setTimeout(120_000);
+  const rig = await setup();
+  try {
+    const { ref, state } = await startThread(rig, "worktree");
+    const worktree = workspaceOf(state, ref);
+    await archive(rig, ref);
+    await expect.poll(() => pathExists(worktree.path)).toBe(false);
+    const after = await rig.window.evaluate((target) => globalThis.window.piApp.unarchiveSession(target), ref);
+    expect(after.lastError ?? "").toContain("cannot be restored");
+    const session = workspaceOf(await getDesktopState(rig.window), ref).sessions.find(
+      (entry) => entry.id === ref.sessionId,
+    );
+    expect(session?.archivedAt).toBeTruthy();
+  } finally {
+    await rig.close();
+  }
+});

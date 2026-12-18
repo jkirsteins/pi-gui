@@ -1133,3 +1133,37 @@ test("a task with no lead session has no pills", () => {
   );
   expect(taskThreadsOf(input, { workspaceId: "task", sessionId: "I" })).toEqual([]);
 });
+
+test("a thread of a removed worktree is flagged in every entry kind", () => {
+  const archivedAt = isoDaysAgo(1);
+  const root = workspace("root", "Root", []);
+  const linked = workspace(
+    "linked",
+    "Linked",
+    [session("a", "Linked archived", { updatedAt: archivedAt, archivedAt })],
+    { kind: "worktree", rootWorkspaceId: "root", worktreeRemoved: true },
+  );
+  const orphan = workspace(
+    "orphan",
+    "Orphan",
+    [session("b", "Orphan archived", { updatedAt: archivedAt, archivedAt })],
+    { kind: "worktree", rootWorkspaceId: "missing-root", worktreeRemoved: true },
+  );
+  const record: WorktreeRecord = {
+    id: "linked",
+    rootWorkspaceId: "root",
+    linkedWorkspaceId: "linked",
+    name: "Linked",
+    path: linked.path,
+    status: "ready",
+    updatedAt: archivedAt,
+  };
+  const model = buildThreadSidebarModel(
+    state([root, linked, orphan], { worktreesByWorkspace: { root: [record] } }),
+    nowMs,
+  );
+  const flags = Object.fromEntries(
+    model.archivedThreads.map((entry) => [entry.session.id, entry.worktreeRemoved]),
+  );
+  expect(flags).toEqual({ a: true, b: true });
+});

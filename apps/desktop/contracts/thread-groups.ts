@@ -491,6 +491,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
           detached: !folder.branchName,
         },
         contextLabel: folder.name,
+        ...(folder.worktreeRemoved ? { worktreeRemoved: true as const } : {}),
       }));
     }
 
@@ -533,6 +534,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
             detached: !worktree.branchName,
           },
           contextLabel: `${folder.name} / ${worktree.name}`,
+          ...(workspace.worktreeRemoved ? { worktreeRemoved: true as const } : {}),
         })),
       ),
       // A removed worktree is gone from git, but its threads stay listed, read-only.

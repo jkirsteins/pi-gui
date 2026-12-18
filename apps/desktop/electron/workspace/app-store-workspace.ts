@@ -78,6 +78,8 @@ export interface WorkspaceOwnerHost {
     readonly projectPath: string;
     readonly owner: SessionRef;
   }): Promise<void>;
+  /** The thread's worktree was removed after its owner was archived. */
+  isInRemovedWorktree(sessionRef: SessionRef): boolean;
   /** Called after a thread's archive write: removes the worktree it owns, if any. */
   retireOwnedWorktree(sessionRef: SessionRef): void;
   withError(error: unknown): Promise<DesktopAppState>;
@@ -536,6 +538,9 @@ async function unarchiveSession(
 
   return store.withErrorHandling(async () => {
     const sessionRef = toSessionRef(target);
+    if (store.isInRemovedWorktree(sessionRef)) {
+      throw new Error("This thread's worktree was removed, so the thread cannot be restored.");
+    }
     store.clearPendingAutoTitle(sessionRef);
     await store.driver.unarchiveSession(sessionRef);
     const state = store.workspaceState();
