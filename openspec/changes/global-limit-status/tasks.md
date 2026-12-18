@@ -1,12 +1,12 @@
 ## 1. Driver event
 
-- [ ] 1.1 Add `ProviderLimitState`, `ProviderLimitEvent` and the `providerLimit` member of `SessionDriverEvent` in `packages/session-driver/src/types.ts`, and export them.
-- [ ] 1.2 Write the test "provider responses are classified for limits" in `packages/pi-sdk-driver/test/session-usage.test.mts`, then add `classifyProviderResponse` to `packages/pi-sdk-driver/src/session-usage.ts`.
-- [ ] 1.3 Give `createPlanLimitsExtension` an `onProviderLimit` callback and a `workspace`, call it for every classified response, and emit the `providerLimit` driver event from `session-supervisor.ts` with `queueDriverEvents`.
+- [x] 1.1 Add `ProviderLimitState`, `ProviderLimitEvent` and the `providerLimit` member of `SessionDriverEvent` in `packages/session-driver/src/types.ts`, and export them.
+- [x] 1.2 Write the test "provider responses are classified for limits" in `packages/pi-sdk-driver/test/session-usage.test.mts`, then add `classifyProviderResponse` to `packages/pi-sdk-driver/src/session-usage.ts`.
+- [x] 1.3 Give `createPlanLimitsExtension` an `onProviderLimit` callback and a `workspace`, call it for every classified response, and emit the `providerLimit` driver event from `session-supervisor.ts` with `queueDriverEvents`.
 
 ## 2. Desktop status and texts
 
-- [ ] 2.1 Write `apps/desktop/tests/unit/limit-status-text.spec.ts` ("the status lines read plainly"), then add `apps/desktop/contracts/limit-status.ts` with `ProviderLimitStatus`, `LimitStatusLine`, `limitStatusLines` and `formatDuration`. Make `context-meter.tsx` import `formatDuration` from there.
+- [x] 2.1 Write `apps/desktop/tests/unit/limit-status-text.spec.ts` ("the status lines read plainly"), then add `apps/desktop/contracts/limit-status.ts` with `ProviderLimitStatus`, `LimitStatusLine`, `limitStatusLines` and `formatDuration`. Make `context-meter.tsx` import `formatDuration` from there.
 - [ ] 2.2 Add `providerLimits` (default `[]`) to `DesktopAppState`.
 - [ ] 2.3 Add `ProviderLimitTracker` in `apps/desktop/electron/conversation/provider-limits.ts`, wire it into the event switch in `app-store.ts`, publish `providerLimits`, arm the reset timers, and expose `isStoppedByLimit`.
 
