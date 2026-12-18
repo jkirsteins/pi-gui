@@ -1,10 +1,6 @@
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import type {
-  ComposerAttachment,
-  NewThreadEnvironment,
-  StartThreadInput,
-} from "./desktop-state";
+import type { ComposerAttachment, NewThreadEnvironment, StartThreadInput } from "./desktop-state";
 import { TASK_KIND_FLAG } from "./extension-flags";
 
 export type TaskKind = "spec" | "plan";
