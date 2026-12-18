@@ -100,6 +100,7 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     },
     workspacePath: () => undefined,
     isArchived: (target) => Boolean(sessions.get(target.sessionId)?.archivedAt),
+    isArchiving: () => false,
     isPaused: () => false,
     isRunning: (target) => sessions.get(target.sessionId)?.status === "running",
     archiveLead: (target) => workspace.archiveFinishedLead(target),
@@ -243,9 +244,8 @@ test("a lead whose start resolves while the workflow archive is in progress is a
       records = [...next];
     },
     isArchived: (target) =>
-      !sessions.get(target.sessionId) ||
-      Boolean(sessions.get(target.sessionId)?.archivedAt) ||
-      archiving.has(key(target)),
+      !sessions.get(target.sessionId) || Boolean(sessions.get(target.sessionId)?.archivedAt),
+    isArchiving: (target) => archiving.has(key(target)),
     startLead: async () => {
       leadStart.reached();
       await leadStart.opened;
@@ -269,4 +269,45 @@ test("a lead whose start resolves while the workflow archive is in progress is a
 
   expect(delivered).not.toContain("new-lead");
   expect(sessions.get("new-lead")!.archivedAt).toBeTruthy();
+});
+
+test("a finished lead whose archive is in progress is not marked archived", async () => {
+  let records: WorkflowRecord[] = [
+    {
+      id: "w",
+      workspaceId: ws,
+      sessionId: "wf",
+      projectWorkspaceId: "project",
+      parentTask: "TASK-1",
+      parentTitle: "Epic",
+      concurrency: 3,
+      nodes: [finishedLead("TASK-1.2", 1, "lead-2")],
+    },
+  ];
+  let archiving = true;
+  const archiveCalls: SessionRef[] = [];
+  const owner = createWorkflowOwner({
+    ...fakeHost(records, "/nowhere").host,
+    workflows: () => records,
+    saveWorkflows: async (next) => {
+      records = [...next];
+    },
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isArchiving: () => archiving,
+    archiveLead: async (target) => {
+      archiveCalls.push(target);
+    },
+  });
+  const marked = () => records[0]!.nodes[0]!.leadArchived === true;
+
+  await owner.tick();
+  expect(marked()).toBe(false);
+  expect(archiveCalls).toEqual([]);
+
+  archiving = false;
+  await owner.tick();
+  await owner.tick();
+  expect(archiveCalls).toEqual([ref("lead-2")]);
+  expect(marked()).toBe(true);
 });

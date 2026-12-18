@@ -105,7 +105,7 @@ The contract does not change: every scenario's text and Verified by command stay
     - write `ref: refs/heads/nowhere\n` to `.git/refs/heads/pi/sym`, and expect `confirmBranchMissing(repo, "pi/sym")` to reject;
     - expect `confirmBranchMissing(repo, "pi/none")` to resolve `true`.
     It fails before the fix, because exit 1 alone reads as missing.
-- [ ] R3.2 (new finding, rule 2: `archiveFinishedLeads` saves `leadArchived: true` for a lead whose archive is still in progress; if that archive fails, the lead is never retried and keeps its worktree) Split "archived" from "archiving" on the workflow host.
+- [x] R3.2 (new finding, rule 2: `archiveFinishedLeads` saves `leadArchived: true` for a lead whose archive is still in progress; if that archive fails, the lead is never retried and keeps its worktree) Split "archived" from "archiving" on the workflow host.
   - `apps/desktop/electron/workflows/app-store-workflows.ts`: add `isArchiving(ref: SessionRef): boolean` to the host interface, next to `isArchived`.
   - `apps/desktop/electron/application/app-store.ts`: `isArchived` goes back to `!session || Boolean(session.archivedAt)`. The new `isArchiving` is `this.archivingThreads.has(sessionKey(ref))`.
   - In `startLeads`, the three workflow checks become `host.isArchived(workflowRef) || host.isArchiving(workflowRef)`: the `nextStarts` hold argument, the pre-start check and the post-start check. This keeps the R2.2 guarantee.

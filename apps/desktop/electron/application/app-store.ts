@@ -1132,10 +1132,9 @@ export class DesktopAppStore {
       workspacePath: (workspaceId) => this.workspaceRefFromState(workspaceId)?.path,
       isArchived: (ref) => {
         const session = this.sessionFromState(ref);
-        return (
-          !session || Boolean(session.archivedAt) || this.archivingThreads.has(sessionKey(ref))
-        );
+        return !session || Boolean(session.archivedAt);
       },
+      isArchiving: (ref) => this.archivingThreads.has(sessionKey(ref)),
       isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
       isPaused: (ref) => this.threadPauses.isPaused(ref),
       archiveLead: (ref) => this.workspaceOwner.archiveFinishedLead(ref),
