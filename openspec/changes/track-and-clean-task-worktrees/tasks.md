@@ -84,3 +84,34 @@ Refuted:
     - The rejecting cases fail before the fix, because today every error reads as "gone".
 
 The contract does not change: every scenario's text and Verified by command stay the same.
+
+## Review fix round 3
+
+- [x] R3.1 (finding 4, user decision: count a removal only when git confirms the branch ref is missing) In `apps/desktop/electron/platform/worktrees/worktree-manager.ts`, `confirmBranchMissing`, return `true` only when the failure has `code === 1` and its `stderr` is empty after `trim()`. Read it as `String((error as { stderr?: unknown }).stderr ?? "")`. Every other failure rethrows, so the removal is not counted.
+  - Why not `git show-ref --exists`: it needs git 2.43 or newer. pi-gui runs the user's system git, and the git that ships with Xcode on macOS can be older than that. Here, 2.54 is installed, and CI uses the git of the GitHub ubuntu, macos and windows images. `rev-parse --verify --quiet` works on every git version.
+  - Spike (2026-12-18, git 2.54) of `rev-parse --verify --quiet refs/heads/<b>`:
+
+    | Ref | Exit | stderr |
+    |---|---|---|
+    | missing | 1 | empty |
+    | malformed loose ref (`garbage`) | 1 | `warning: ignoring broken ref` |
+    | dangling symref | 1 | `warning: ignoring dangling symref` |
+    | malformed `packed-refs` line | 128 | (fatal) |
+    | loose ref to an unknown object | 0 | empty (read as present) |
+
+    So only a truly missing ref passes. A stray unrelated warning on stderr makes a real removal count as not removed. That is the conservative side, and it shows in the gap.
+  - Add the unit test "a broken or dangling branch ref is not read as missing" to `apps/desktop/tests/unit/worktree-manager.spec.ts`. In a temp git repo:
+    - write `garbage\n` to `.git/refs/heads/pi/bad`, and expect `confirmBranchMissing(repo, "pi/bad")` to reject;
+    - write `ref: refs/heads/nowhere\n` to `.git/refs/heads/pi/sym`, and expect `confirmBranchMissing(repo, "pi/sym")` to reject;
+    - expect `confirmBranchMissing(repo, "pi/none")` to resolve `true`.
+    It fails before the fix, because exit 1 alone reads as missing.
+- [ ] R3.2 (new finding, rule 2: `archiveFinishedLeads` saves `leadArchived: true` for a lead whose archive is still in progress; if that archive fails, the lead is never retried and keeps its worktree) Split "archived" from "archiving" on the workflow host.
+  - `apps/desktop/electron/workflows/app-store-workflows.ts`: add `isArchiving(ref: SessionRef): boolean` to the host interface, next to `isArchived`.
+  - `apps/desktop/electron/application/app-store.ts`: `isArchived` goes back to `!session || Boolean(session.archivedAt)`. The new `isArchiving` is `this.archivingThreads.has(sessionKey(ref))`.
+  - In `startLeads`, the three workflow checks become `host.isArchived(workflowRef) || host.isArchiving(workflowRef)`: the `nextStarts` hold argument, the pre-start check and the post-start check. This keeps the R2.2 guarantee.
+  - In `archiveFinishedLeads`, add `if (host.isArchiving(lead)) continue;` before the `host.isArchived(lead)` line. A lead being archived is skipped this tick and looked at again on the next tick, once its archive has either landed (`archivedAt` set) or failed (still open, so `archiveLead` runs). `leadArchived` is saved only after a confirmed archive.
+  - Add `isArchiving: () => false` to the other host stubs in `apps/desktop/tests/unit/` that build a workflow host (`workflow-plan`, `workflow-questions`, `thread-pause`, `runtime-bridges` and any others that type-check against the host).
+  - Add the unit test "a finished lead whose archive is in progress is not marked archived" to `apps/desktop/tests/unit/workflow-archive.spec.ts`, using the first test's rig. A merged node's lead is done and idle, and the host's `isArchiving` returns `true` for it while `isArchived` returns `false`. After `owner.tick()`, expect `leadArchived` to be unset and `archiveLead` to have no call. Then set `isArchiving` to `false` (the archive failed, so the lead is still open). After another `tick()`, expect `archiveLead` to have been called once and `leadArchived` to be `true`. It fails before the fix: with the broadened `isArchived`, the first tick saves `leadArchived: true`, and the second tick never calls `archiveLead`.
+  - The R2.2 test "a lead whose start resolves while the workflow archive is in progress is archived and gets no brief" must still pass. Its stub store now implements `isArchiving` from the archiving set and `isArchived` from `archivedAt` only.
+
+The contract does not change: every scenario's text and Verified by command stay the same.

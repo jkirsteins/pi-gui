@@ -377,3 +377,18 @@ test("removal is confirmed only by a missing ref and a missing folder", async ()
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a broken or dangling branch ref is not read as missing", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wt-broken-ref-"));
+  try {
+    const repo = await makeRepo(root);
+    await mkdir(join(repo, ".git", "refs", "heads", "pi"), { recursive: true });
+    await writeFile(join(repo, ".git", "refs", "heads", "pi", "bad"), "garbage\n");
+    await writeFile(join(repo, ".git", "refs", "heads", "pi", "sym"), "ref: refs/heads/nowhere\n");
+    await expect(confirmBranchMissing(repo, "pi/bad")).rejects.toThrow();
+    await expect(confirmBranchMissing(repo, "pi/sym")).rejects.toThrow();
+    expect(await confirmBranchMissing(repo, "pi/none")).toBe(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

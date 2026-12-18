@@ -463,13 +463,14 @@ export async function confirmPathMissing(path: string): Promise<boolean> {
   }
 }
 
-/** True only when git reports the branch ref missing (exit 1); any other failure is rethrown. */
+/** True only when git reports the branch ref missing (exit 1, nothing on stderr); any other failure is rethrown. */
 export async function confirmBranchMissing(repoRoot: string, branchName: string): Promise<boolean> {
   try {
     await runGit(["-C", repoRoot, "rev-parse", "--verify", "--quiet", `refs/heads/${branchName}`]);
     return false;
   } catch (error) {
-    if ((error as { code?: unknown }).code === 1) return true;
+    const stderr = String((error as { stderr?: unknown }).stderr ?? "").trim();
+    if ((error as { code?: unknown }).code === 1 && stderr === "") return true;
     throw error;
   }
 }
