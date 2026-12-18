@@ -739,3 +739,299 @@ test("entries carry attachment names, the tool call and the worked time", async 
   });
   view.dispose();
 });
+
+test("task members name their lead and the lead lists its pills", () => {
+  const link = (
+    id: string,
+    parent: string,
+    child: string,
+    workspaceId: string,
+    role?: ChildThreadLink["role"],
+  ): ChildThreadLink => ({
+    id,
+    parentWorkspaceId: workspaceId,
+    parentSessionId: parent,
+    childWorkspaceId: workspaceId,
+    childSessionId: child,
+    title: child,
+    status: "complete",
+    ...(role ? { role } : {}),
+  });
+  const root = workspace("root", "Root", [
+    session("P", "Plain parent", 5),
+    session("C", "Plain child", 6),
+  ]);
+  const task = workspace(
+    "task",
+    "task-wt",
+    [
+      session("L", "Lead task", 1),
+      session("D", "Designer thread", 2),
+      session("I", "Implementer thread", 3, { status: "running" }),
+      session("R", "Reviewer thread", 4, { archivedAt: iso(0) }),
+      session("H1", "Check docs", 2.5),
+      session("H2", "Spike parser", 1.5),
+    ],
+    { kind: "worktree", rootWorkspaceId: "root", usesOpenSpec: true, branchName: "task" },
+  );
+  const worktree: WorktreeRecord = {
+    id: "task-record",
+    rootWorkspaceId: "root",
+    linkedWorkspaceId: "task",
+    name: "task",
+    path: "/tmp/task-wt",
+    status: "ready",
+    branchName: "task",
+    updatedAt: iso(0),
+  };
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [root, task],
+    workspaceOrder: ["root"],
+    worktreesByWorkspace: { root: [worktree] },
+    childThreadLinks: [
+      link("h2", "D", "H2", "task"),
+      link("h1", "L", "H1", "task"),
+      link("r", "L", "R", "task", "reviewer"),
+      link("i", "L", "I", "task", "implementer"),
+      link("d", "L", "D", "task", "designer"),
+      link("c", "P", "C", "root"),
+    ],
+    sessionExtensionUiBySession: { "task:D": dialogs(select("d1")) },
+  } as DesktopAppState;
+
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  for (const id of ["task:D", "task:I", "task:H1", "task:H2"]) {
+    expect(byId.get(id)?.task_lead, id).toBe("task:L");
+  }
+  for (const id of ["task:L", "root:P", "root:C"]) {
+    expect(byId.get(id), id).toBeDefined();
+    expect(byId.get(id)).not.toHaveProperty("task_lead");
+  }
+  const lead = byId.get("task:L")!;
+  expect(lead.task_threads?.map((pill) => [pill.id, pill.label])).toEqual([
+    ["task:L", "Lead"],
+    ["task:D", "Designer"],
+    ["task:I", "Implementer"],
+    ["task:H1", "Check docs"],
+    ["task:H2", "Spike parser"],
+  ]);
+  const pill = (id: string) => lead.task_threads?.find((entry) => entry.id === id);
+  expect(pill("task:D")).toMatchObject({ needs_you: true });
+  expect(pill("task:I")).toMatchObject({ status: "running" });
+  expect(pill("task:L")).toMatchObject({ status: "idle", needs_you: false });
+  expect(lead.needs_you).toBe(true);
+  for (const id of ["task:D", "task:I", "task:H1", "task:H2", "root:P", "root:C"]) {
+    expect(byId.get(id), id).not.toHaveProperty("task_threads");
+  }
+});
+
+test("a workflow lists its subtask leads as pills and rows flag rolled-up running", () => {
+  const link = (
+    id: string,
+    parent: [string, string],
+    child: [string, string],
+    role?: ChildThreadLink["role"],
+  ): ChildThreadLink => ({
+    id,
+    parentWorkspaceId: parent[0],
+    parentSessionId: parent[1],
+    childWorkspaceId: child[0],
+    childSessionId: child[1],
+    title: child[1],
+    status: "complete",
+    ...(role ? { role } : {}),
+  });
+  const main = workspace("main", "Main", [
+    session("F", "Run epic TASK-9", 1),
+    session("C", "Plain child", 2),
+    session("R", "Runs itself", 3, { status: "running" }),
+  ]);
+  const taskOpts = { kind: "worktree", rootWorkspaceId: "main", usesOpenSpec: true } as const;
+  const wt1 = workspace(
+    "wt1",
+    "wt1",
+    [
+      session("S1", "Subtask one", 4),
+      session("I1", "Implementer one", 5, { status: "running" }),
+      session("S4", "Subtask four", 6, { archivedAt: iso(0) }),
+    ],
+    taskOpts,
+  );
+  const wt2 = workspace(
+    "wt2",
+    "wt2",
+    [session("S2", "Subtask two", 7), session("D2", "Designer two", 8)],
+    taskOpts,
+  );
+  const node = (
+    taskId: string,
+    ordinal: number,
+    lead?: { workspaceId: string; sessionId: string },
+  ) => ({
+    taskId,
+    title: taskId,
+    ordinal,
+    waitsOn: [],
+    status: lead ? ("running" as const) : ("waiting" as const),
+    ...(lead ? { lead } : {}),
+  });
+  const workflow: WorkflowView = {
+    id: "w",
+    workspaceId: "main",
+    sessionId: "F",
+    parentTask: "TASK-9",
+    parentTitle: "Epic",
+    concurrency: 3,
+    nodes: [
+      node("TASK-9.2", 2, { workspaceId: "wt2", sessionId: "S2" }),
+      node("TASK-9.1", 1, { workspaceId: "wt1", sessionId: "S1" }),
+      node("TASK-9.3", 3),
+      node("TASK-9.4", 4, { workspaceId: "wt1", sessionId: "S4" }),
+    ],
+  };
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [main, wt1, wt2],
+    workspaceOrder: ["main"],
+    worktreesByWorkspace: {
+      main: ["wt1", "wt2"].map((id): WorktreeRecord => ({
+        id: `${id}-record`,
+        rootWorkspaceId: "main",
+        linkedWorkspaceId: id,
+        name: id,
+        path: `/tmp/${id}`,
+        status: "ready",
+        branchName: id,
+        updatedAt: iso(0),
+      })),
+    },
+    childThreadLinks: [
+      link("c", ["main", "F"], ["main", "C"]),
+      link("i1", ["wt1", "S1"], ["wt1", "I1"], "implementer"),
+      link("d2", ["wt2", "S2"], ["wt2", "D2"], "designer"),
+    ],
+    workflows: [workflow],
+    sessionExtensionUiBySession: { "wt2:D2": dialogs(select("d2")) },
+  } as DesktopAppState;
+
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  const get = (id: string) => byId.get(id)!;
+  for (const id of ["wt1:S1", "wt2:S2"]) expect(get(id).workflow_thread, id).toBe("main:F");
+  for (const id of ["main:F", "main:C", "wt1:I1", "wt2:D2", "main:R"]) {
+    expect(get(id), id).not.toHaveProperty("workflow_thread");
+  }
+  const flow = get("main:F");
+  expect(flow.workflow_threads?.map((pill) => [pill.id, pill.label])).toEqual([
+    ["main:F", "Workflow"],
+    ["wt1:S1", "TASK-9.1"],
+    ["wt2:S2", "TASK-9.2"],
+  ]);
+  const pill = (id: string) => flow.workflow_threads?.find((entry) => entry.id === id)!;
+  expect(pill("wt1:S1")).toMatchObject({ status: "idle", rolled_up_running: true });
+  expect(pill("wt2:S2").needs_you).toBe(true);
+  expect(pill("main:F").rolled_up_running ?? false).toBe(false);
+  expect(pill("main:F").needs_you).toBe(false);
+  expect(get("wt1:S1").rolled_up_running).toBe(true);
+  for (const id of ["main:R", "wt1:I1", "wt2:S2", "wt2:D2", "main:C"]) {
+    expect(get(id).rolled_up_running ?? false, id).toBe(false);
+  }
+  expect(flow.needs_you).toBe(true);
+  expect(flow.rolled_up_running ?? false).toBe(false);
+  expect(get("wt1:S1").task_threads?.map((entry) => entry.id)).toContain("wt1:I1");
+  expect(get("wt1:I1").task_lead).toBe("wt1:S1");
+
+  const calm = { ...state, sessionExtensionUiBySession: {} } as DesktopAppState;
+  const calmFlow = projectThreads(calm).threads.find((thread) => thread.id === "main:F")!;
+  expect(calmFlow.needs_you).toBe(false);
+  expect(calmFlow.rolled_up_running).toBe(true);
+});
+
+function flowFixture(
+  nodes: WorkflowView["nodes"],
+  extraSessions: Record<string, readonly string[]>,
+  workflows: WorkflowView[] = [],
+): DesktopAppState {
+  const taskOpts = { kind: "worktree", rootWorkspaceId: "main", usesOpenSpec: true } as const;
+  const main = workspace("main", "Main", [session("F", "Run epic", 1)]);
+  const others = Object.entries(extraSessions).map(([id, names]) =>
+    workspace(
+      id,
+      id,
+      names.map((name, index) =>
+        session(name, name, 2 + index, name.startsWith("X") ? { archivedAt: iso(0) } : {}),
+      ),
+      taskOpts,
+    ),
+  );
+  return {
+    ...createEmptyDesktopAppState(),
+    workspaces: [main, ...others],
+    workspaceOrder: ["main"],
+    worktreesByWorkspace: {
+      main: others.map((other): WorktreeRecord => ({
+        id: `${other.id}-record`,
+        rootWorkspaceId: "main",
+        linkedWorkspaceId: other.id,
+        name: other.id,
+        path: `/tmp/${other.id}`,
+        status: "ready",
+        branchName: other.id,
+        updatedAt: iso(0),
+      })),
+    },
+    workflows: [
+      {
+        id: "w",
+        workspaceId: "main",
+        sessionId: "F",
+        parentTask: "TASK-9",
+        parentTitle: "Epic",
+        concurrency: 3,
+        nodes,
+      },
+      ...workflows,
+    ],
+  } as DesktopAppState;
+}
+
+const flowNode = (taskId: string, ordinal: number, lead?: [string, string]) => ({
+  taskId,
+  title: taskId,
+  ordinal,
+  waitsOn: [],
+  status: lead ? ("running" as const) : ("waiting" as const),
+  ...(lead ? { lead: { workspaceId: lead[0], sessionId: lead[1] } } : {}),
+});
+
+test("a subtask lead that runs its own workflow keeps its workflow pills", () => {
+  const inner: WorkflowView = {
+    id: "w2",
+    workspaceId: "wt1",
+    sessionId: "S1",
+    parentTask: "TASK-9.1",
+    parentTitle: "Inner",
+    concurrency: 3,
+    nodes: [flowNode("TASK-9.1.1", 1, ["wt2", "T1"]), flowNode("TASK-9.1.2", 2, ["wt3", "T2"])],
+  };
+  const state = flowFixture(
+    [flowNode("TASK-9.1", 1, ["wt1", "S1"])],
+    { wt1: ["S1"], wt2: ["T1"], wt3: ["T2"] },
+    [inner],
+  );
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  expect(byId.get("wt1:S1")?.workflow_thread).toBe("main:F");
+  expect(byId.get("wt2:T1")?.workflow_thread).toBe("wt1:S1");
+  expect(byId.get("wt3:T2")?.workflow_thread).toBe("wt1:S1");
+  const pills = byId.get("wt1:S1")?.workflow_threads;
+  expect(pills?.map((pill) => pill.id)).toEqual(["wt1:S1", "wt2:T1", "wt3:T2"]);
+  expect(pills?.map((pill) => pill.label)).toEqual(["Workflow", "TASK-9.1.1", "TASK-9.1.2"]);
+});
+
+test("a workflow with no started leads has only its own pill", () => {
+  const state = flowFixture([flowNode("TASK-9.1", 1), flowNode("TASK-9.2", 2, ["wt1", "X4"])], {
+    wt1: ["X4"],
+  });
+  const flow = projectThreads(state).threads.find((thread) => thread.id === "main:F");
+  expect(flow?.workflow_threads?.map((pill) => pill.label)).toEqual(["Workflow"]);
+});

@@ -1,10 +1,10 @@
 ---
 id: TASK-360.33
 title: iOS transcript and cards look like the desktop app
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-16T23:32:45Z'
-updated_date: '2026-12-17T12:48:28Z'
+updated_date: '2026-12-17T20:45:40Z'
 labels:
   - ios
   - remote
@@ -56,3 +56,9 @@ Added by the user on 2026-12-17: 'I want the text entry/card form to be the same
 
 Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #191: https://github.com/jkirsteins/pi-gui/pull/191
+<!-- SECTION:FINAL_SUMMARY:END -->

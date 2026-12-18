@@ -117,6 +117,20 @@ export enum ThreadStatus {
 	Failed = "failed",
 }
 
+/** One thread of a task, as the desktop's pill row shows it. */
+export interface TaskThread {
+	/** The thread id. */
+	id: string;
+	/** "Lead", the worker's role label, or the helper's thread title. */
+	label: string;
+	/** The run state of the thread itself. */
+	status: ThreadStatus;
+	/** Whether the pill shows the needs-you mark. */
+	needs_you: boolean;
+	/** Whether the pill shows the grey running mark: threads under it run, the thread itself does not. */
+	rolled_up_running?: boolean;
+}
+
 /** One row of the thread list. */
 export interface ThreadSummary {
 	/** The thread id. */
@@ -137,6 +151,16 @@ export interface ThreadSummary {
 	thinking_level?: string;
 	/** Whether the thread waits for the user. */
 	needs_you: boolean;
+	/** Whether the row shows the grey running mark: threads under it run, the thread itself does not. */
+	rolled_up_running?: boolean;
+	/** The id of the task's lead, when this thread is a worker or helper of a task. */
+	task_lead?: string;
+	/** The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order. */
+	task_threads?: TaskThread[];
+	/** The id of the workflow thread, when this thread is a subtask lead of an epic workflow. */
+	workflow_thread?: string;
+	/** The pills of a workflow thread: its own pill first, then its subtask leads. */
+	workflow_threads?: TaskThread[];
 }
 
 /** Who wrote a transcript entry. */

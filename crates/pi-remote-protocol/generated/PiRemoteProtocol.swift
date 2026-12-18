@@ -225,6 +225,28 @@ public enum ThreadStatus: String, Codable {
 	case failed
 }
 
+/// One thread of a task, as the desktop's pill row shows it.
+public struct TaskThread: Codable {
+	/// The thread id.
+	public let id: String
+	/// "Lead", the worker's role label, or the helper's thread title.
+	public let label: String
+	/// The run state of the thread itself.
+	public let status: ThreadStatus
+	/// Whether the pill shows the needs-you mark.
+	public let needs_you: Bool
+	/// Whether the pill shows the grey running mark: threads under it run, the thread itself does not.
+	public let rolled_up_running: Bool?
+
+	public init(id: String, label: String, status: ThreadStatus, needs_you: Bool, rolled_up_running: Bool?) {
+		self.id = id
+		self.label = label
+		self.status = status
+		self.needs_you = needs_you
+		self.rolled_up_running = rolled_up_running
+	}
+}
+
 /// One row of the thread list.
 public struct ThreadSummary: Codable {
 	/// The thread id.
@@ -245,8 +267,18 @@ public struct ThreadSummary: Codable {
 	public let thinking_level: String?
 	/// Whether the thread waits for the user.
 	public let needs_you: Bool
+	/// Whether the row shows the grey running mark: threads under it run, the thread itself does not.
+	public let rolled_up_running: Bool?
+	/// The id of the task's lead, when this thread is a worker or helper of a task.
+	public let task_lead: String?
+	/// The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order.
+	public let task_threads: [TaskThread]?
+	/// The id of the workflow thread, when this thread is a subtask lead of an epic workflow.
+	public let workflow_thread: String?
+	/// The pills of a workflow thread: its own pill first, then its subtask leads.
+	public let workflow_threads: [TaskThread]?
 
-	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool) {
+	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_threads: [TaskThread]?) {
 		self.id = id
 		self.project_id = project_id
 		self.title = title
@@ -256,6 +288,11 @@ public struct ThreadSummary: Codable {
 		self.model = model
 		self.thinking_level = thinking_level
 		self.needs_you = needs_you
+		self.rolled_up_running = rolled_up_running
+		self.task_lead = task_lead
+		self.task_threads = task_threads
+		self.workflow_thread = workflow_thread
+		self.workflow_threads = workflow_threads
 	}
 }
 

@@ -273,4 +273,110 @@ extension DemoTests {
             XCTAssertTrue(app.element("thread-\(id)").waitForExistence(timeout: 10), "the list shows \(id)")
         }
     }
+
+    private func openWorkflowAndCheckPills(_ app: XCUIApplication) -> XCUIElement {
+        XCTAssertTrue(app.element("thread-demo-8-title").waitForExistence(timeout: 10))
+        XCTAssertEqual(app.element("thread-demo-8-mark").label, "Running in subthreads")
+        for id in ["demo-5", "demo-6", "demo-7"] {
+            XCTAssertFalse(app.element("thread-\(id)").exists, "no row for \(id)")
+        }
+        openThread(app, id: "demo-8")
+
+        let flow = app.element("pill-demo-8")
+        let subtask = app.element("pill-demo-5")
+        XCTAssertTrue(flow.waitForExistence(timeout: 10))
+        XCTAssertTrue(subtask.waitForExistence(timeout: 10))
+        XCTAssertEqual(flow.label, "Workflow")
+        XCTAssertEqual(subtask.label, "TASK-30.1")
+        XCTAssertLessThan(flow.frame.minX, subtask.frame.minX)
+        XCTAssertLessThanOrEqual(flow.frame.maxY, app.textFields["composer-field"].frame.minY)
+        XCTAssertTrue(flow.isSelected)
+        XCTAssertFalse(subtask.isSelected)
+        XCTAssertEqual(subtask.value as? String, "running-rolled-up")
+        return subtask
+    }
+
+    private func checkOverflowingPillRow(_ app: XCUIApplication) {
+        app.tapBack()
+        XCTAssertTrue(app.element("thread-demo-9-title").waitForExistence(timeout: 10))
+        openThread(app, id: "demo-9")
+        let row = app.element("pill-row")
+        let lead = app.element("pill-demo-9")
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(lead.waitForExistence(timeout: 10))
+        XCTAssertEqual(row.value as? String, "fade-trailing")
+        XCTAssertTrue(lead.isSelected)
+        XCTAssertGreaterThanOrEqual(lead.frame.minX, window.minX)
+        XCTAssertLessThanOrEqual(lead.frame.maxX, window.maxX)
+        XCTAssertEqual(lead.frame.midY, app.element("pill-demo-10").frame.midY, accuracy: 1)
+        XCTAssertEqual(lead.frame.midY, app.element("pill-demo-11").frame.midY, accuracy: 1)
+        XCTAssertTrue(app.element("pill-row-waiting-trailing").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.element("pill-row-waiting-leading").exists)
+
+        let last = app.element("pill-demo-11")
+        var swipes = 0
+        while !last.isHittable && swipes < 5 {
+            row.swipeLeft()
+            swipes += 1
+        }
+        XCTAssertTrue(last.isHittable, "the last pill scrolls into reach after \(swipes) swipes")
+        last.tap()
+        XCTAssertTrue(app.buttons["Chat with Lead"].waitForExistence(timeout: 10))
+        XCTAssertTrue(last.isSelected)
+        XCTAssertGreaterThanOrEqual(last.frame.minX, window.minX)
+        XCTAssertLessThanOrEqual(last.frame.maxX, window.maxX)
+        XCTAssertEqual(row.value as? String, "fade-leading")
+        XCTAssertFalse(app.element("pill-row-waiting-trailing").exists)
+        XCTAssertFalse(app.element("pill-row-waiting-leading").exists)
+
+        app.buttons["Chat with Lead"].tap()
+        XCTAssertTrue(app.textFields["composer-field"].waitForExistence(timeout: 10))
+        XCTAssertTrue(lead.isSelected)
+        XCTAssertGreaterThanOrEqual(lead.frame.minX, window.minX)
+        XCTAssertLessThanOrEqual(lead.frame.maxX, window.maxX)
+        XCTAssertEqual(row.value as? String, "fade-trailing")
+        XCTAssertTrue(app.element("pill-row-waiting-trailing").waitForExistence(timeout: 10))
+    }
+
+    func testTaskPillsAndReadOnlyWorker() {
+        let app = launchDemo()
+        openWorkflowAndCheckPills(app).tap()
+        let lead = app.element("pill-demo-5")
+        let designer = app.element("pill-demo-6")
+        let implementer = app.element("pill-demo-7")
+        for pill in [lead, designer, implementer] {
+            XCTAssertTrue(pill.waitForExistence(timeout: 10))
+        }
+        XCTAssertEqual(lead.label, "Lead")
+        XCTAssertEqual(designer.label, "Designer")
+        XCTAssertEqual(implementer.label, "Implementer")
+        XCTAssertLessThan(lead.frame.minX, designer.frame.minX)
+        XCTAssertLessThan(designer.frame.minX, implementer.frame.minX)
+        let field = app.textFields["composer-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(lead.frame.maxY, field.frame.minY, "the pills sit above the composer field")
+        XCTAssertTrue(lead.isSelected)
+        XCTAssertFalse(designer.isSelected)
+        XCTAssertFalse(implementer.isSelected)
+        XCTAssertEqual(implementer.value as? String, "running")
+
+        implementer.tap()
+        let notice = app.element("read-only-notice")
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertEqual(
+            notice.label, "Subagents are read-only. The Lead Agent coordinates with them as necessary.")
+        XCTAssertTrue(app.buttons["Chat with Lead"].exists)
+        XCTAssertFalse(app.textFields["composer-field"].exists)
+        XCTAssertTrue(implementer.isSelected)
+        XCTAssertFalse(lead.isSelected)
+        XCTAssertFalse(designer.isSelected)
+
+        app.buttons["Chat with Lead"].tap()
+        XCTAssertTrue(app.textFields["composer-field"].waitForExistence(timeout: 10))
+        XCTAssertFalse(notice.exists)
+        XCTAssertTrue(lead.isSelected)
+        XCTAssertFalse(implementer.isSelected)
+        XCTAssertFalse(designer.isSelected)
+        checkOverflowingPillRow(app)
+    }
 }

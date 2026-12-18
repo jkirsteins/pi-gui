@@ -1,10 +1,10 @@
 ---
 id: TASK-360.34
 title: Attach images and files from the phone's composer, like the desktop composer
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T23:38:05Z'
-updated_date: '2026-12-17T12:48:45Z'
+updated_date: '2026-12-17T20:47:07Z'
 labels:
   - ios
   - remote
@@ -50,4 +50,6 @@ Related tasks: TASK-360.5, TASK-360.11, TASK-360.32, TASK-360.33
 
 <!-- SECTION:NOTES:BEGIN -->
 Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
+
+OpenSpec change: phone-composer-attachments. Decided 2026-12-17: phone files saved under pi-gui app data remote-uploads/<thread>/, 25 MB per file, sanitized non-colliding names; images use desktop composer limits, HEIC converted to JPEG on phone; uploads paced under relay rate limit; cleanup of old uploads out of scope (to be filed).
 <!-- SECTION:NOTES:END -->

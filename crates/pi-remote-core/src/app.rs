@@ -9,13 +9,17 @@ use crate::mirror::SectionAsk;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
 use crate::uploads::Uploads;
 use crate::view::{
-    CardView, ComposerView, ConnectionView, PairingError, ScreenView, ThreadView, ViewModel, banner,
+    CardView, ComposerView, ConnectionView, PairingError, PillView, ReadOnlyView, ScreenView,
+    ThreadIndicatorView, ThreadView, ViewModel, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
     CardClose, FrameError, Initiator, Message, PairingPayload, Session, StateChange, ThreadAction,
     ThreadStatus,
 };
+
+const READ_ONLY_NOTICE: &str =
+    "Subagents are read-only. The Lead Agent coordinates with them as necessary.";
 
 pub(crate) type Cmd = Command<Effect, Event>;
 
@@ -112,6 +116,7 @@ impl Model {
 
     fn thread_allows(&self) -> [bool; 4] {
         match self.mirror.open_summary() {
+            Some(thread) if thread.task_lead.is_some() => [false; 4],
             Some(thread) if !self.stale() => match thread.status {
                 ThreadStatus::Running if self.mirror.cards.is_empty() => [false, true, true, true],
                 ThreadStatus::Running => [!self.shown_card_pending(), false, false, true],
@@ -555,7 +560,14 @@ impl App for RemoteCore {
         let [can_send, can_steer, can_queue, can_stop] = model.allowed();
         let thread = model.mirror.open_summary().map(|summary| {
             let open = &summary.id;
+            let pills = model.mirror.pills_view();
+            let index = |position: Option<usize>| position.and_then(|i| u32::try_from(i).ok());
+            let waiting = |p: &PillView| p.indicator == ThreadIndicatorView::Waiting;
             ThreadView {
+                selected_pill: index(pills.iter().position(|p| p.selected)),
+                first_waiting_pill: index(pills.iter().position(waiting)),
+                last_waiting_pill: index(pills.iter().rposition(waiting)),
+                pills,
                 id: open.clone(),
                 title: summary.title.clone(),
                 status: status_view(summary.status),
@@ -583,6 +595,10 @@ impl App for RemoteCore {
                         .then(|| model.uploads.upload_view())
                         .flatten(),
                 },
+                read_only: summary.task_lead.as_ref().map(|lead| ReadOnlyView {
+                    notice: READ_ONLY_NOTICE.into(),
+                    lead: lead.clone(),
+                }),
                 images: model.images.view(),
                 card: model.mirror.cards.first().map(|card| CardView {
                     id: card.id.clone(),
