@@ -3,10 +3,10 @@ id: TASK-360.44
 title: >-
   Phone shows both worker pills and workflow pills for a task lead that also
   runs a workflow
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-18T03:05:58Z'
-updated_date: '2026-12-18T03:15:00Z'
+updated_date: '2026-12-18T08:01:31Z'
 labels:
   - ios
   - remote
@@ -46,3 +46,9 @@ Related tasks: TASK-360.39, TASK-228, TASK-228.1, TASK-360.42
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: phone-lead-and-workflow-pills. User decision 2026-12-18: keep the dual role possible; one row with Lead, workers, helpers, then subtask lead pills; the thread shown once as Lead; no divider.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #193: https://github.com/jkirsteins/pi-gui/pull/193
+<!-- SECTION:FINAL_SUMMARY:END -->

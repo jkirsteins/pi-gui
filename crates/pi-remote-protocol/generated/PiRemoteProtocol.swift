@@ -85,16 +85,32 @@ public struct ImageSourceFileInner: Codable {
 		self.path = path
 	}
 }
+
+/// Generated type representing the anonymous struct variant `ProjectIcon` of the `ImageSource` Rust enum
+public struct ImageSourceProjectIconInner: Codable {
+	/// The project id.
+	public let project: String
+	/// The id of the icon.
+	public let icon: String
+
+	public init(project: String, icon: String) {
+		self.project = project
+		self.icon = icon
+	}
+}
 /// Where an image of a thread comes from.
 public enum ImageSource: Codable {
 	/// An image attachment of a user entry.
 	case attachment(ImageSourceAttachmentInner)
 	/// A local file the transcript refers to.
 	case file(ImageSourceFileInner)
+	/// A project's icon. Needs protocol version 4.
+	case projectIcon(ImageSourceProjectIconInner)
 
 	enum CodingKeys: String, CodingKey, Codable {
 		case attachment,
-			file
+			file,
+			projectIcon = "project_icon"
 	}
 
 	private enum ContainerCodingKeys: String, CodingKey {
@@ -115,6 +131,11 @@ public enum ImageSource: Codable {
 					self = .file(content)
 					return
 				}
+			case .projectIcon:
+				if let content = try? container.decode(ImageSourceProjectIconInner.self, forKey: .content) {
+					self = .projectIcon(content)
+					return
+				}
 			}
 		}
 		throw DecodingError.typeMismatch(ImageSource.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ImageSource"))
@@ -128,6 +149,9 @@ public enum ImageSource: Codable {
 			try container.encode(content, forKey: .content)
 		case .file(let content):
 			try container.encode(CodingKeys.file, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .projectIcon(let content):
+			try container.encode(CodingKeys.projectIcon, forKey: .type)
 			try container.encode(content, forKey: .content)
 		}
 	}
@@ -164,10 +188,19 @@ public struct Project: Codable {
 	public let id: String
 	/// The project name.
 	public let name: String
+	/// Whether the New thread screen offers a worktree for this project.
+	public let offers_worktree: Bool?
+	/// Whether the New thread screen offers the Spec / Plan choice for this project.
+	public let offers_task_kind: Bool?
+	/// The id of the project's stored icon.
+	public let icon: String?
 
-	public init(id: String, name: String) {
+	public init(id: String, name: String, offers_worktree: Bool?, offers_task_kind: Bool?, icon: String?) {
 		self.id = id
 		self.name = name
+		self.offers_worktree = offers_worktree
+		self.offers_task_kind = offers_task_kind
+		self.icon = icon
 	}
 }
 
@@ -574,11 +607,36 @@ public struct MessageCommandResultInner: Codable {
 	public let ok: Bool
 	/// Why the command failed.
 	public let error: String?
+	/// The thread a start created.
+	public let thread: String?
 
-	public init(id: String, ok: Bool, error: String?) {
+	public init(id: String, ok: Bool, error: String?, thread: String?) {
 		self.id = id
 		self.ok = ok
 		self.error = error
+		self.thread = thread
+	}
+}
+
+/// Generated type representing the anonymous struct variant `StartThread` of the `Message` Rust enum
+public struct MessageStartThreadInner: Codable {
+	/// The id that ties the result to the start.
+	public let id: String
+	/// The project id.
+	public let project: String
+	/// Where the thread runs.
+	public let environment: StartEnvironment
+	/// The kind of task.
+	public let kind: StartKind
+	/// The first message.
+	public let text: String
+
+	public init(id: String, project: String, environment: StartEnvironment, kind: StartKind, text: String) {
+		self.id = id
+		self.project = project
+		self.environment = environment
+		self.kind = kind
+		self.text = text
 	}
 }
 
@@ -629,6 +687,76 @@ public struct MessageImageMissingInner: Codable {
 		self.attempt = attempt
 	}
 }
+
+/// Generated type representing the anonymous struct variant `UploadStart` of the `Message` Rust enum
+public struct MessageUploadStartInner: Codable {
+	/// The id of the upload.
+	public let upload: String
+	/// The id of the command the attachment belongs to.
+	public let command: String
+	/// The thread the attachment is for.
+	public let thread: String
+	/// The kind of the attachment.
+	public let kind: UploadKind
+	/// The name of the attachment.
+	public let name: String
+	/// The size of the attachment in bytes.
+	public let size: UInt32
+
+	public init(upload: String, command: String, thread: String, kind: UploadKind, name: String, size: UInt32) {
+		self.upload = upload
+		self.command = command
+		self.thread = thread
+		self.kind = kind
+		self.name = name
+		self.size = size
+	}
+}
+
+/// Generated type representing the anonymous struct variant `UploadChunk` of the `Message` Rust enum
+public struct MessageUploadChunkInner: Codable {
+	/// The id of the upload.
+	public let upload: String
+	/// The byte offset of the chunk.
+	public let offset: UInt32
+	/// The bytes of the chunk, as standard base64 with padding.
+	public let data: String
+
+	public init(upload: String, offset: UInt32, data: String) {
+		self.upload = upload
+		self.offset = offset
+		self.data = data
+	}
+}
+
+/// Generated type representing the anonymous struct variant `UploadAck` of the `Message` Rust enum
+public struct MessageUploadAckInner: Codable {
+	/// The id of the upload.
+	public let upload: String
+	/// The bytes received so far.
+	public let received: UInt32
+
+	public init(upload: String, received: UInt32) {
+		self.upload = upload
+		self.received = received
+	}
+}
+
+/// Generated type representing the anonymous struct variant `UploadResult` of the `Message` Rust enum
+public struct MessageUploadResultInner: Codable {
+	/// The id of the upload.
+	public let upload: String
+	/// Whether the upload was accepted.
+	public let ok: Bool
+	/// Why the upload was refused.
+	public let error: String?
+
+	public init(upload: String, ok: Bool, error: String?) {
+		self.upload = upload
+		self.ok = ok
+		self.error = error
+	}
+}
 /// A message sent through an open session.
 public enum Message: Codable {
 	/// Tells whether the sender is online.
@@ -651,6 +779,8 @@ public enum Message: Codable {
 	case command(MessageCommandInner)
 	/// The desktop's answer to a command.
 	case commandResult(MessageCommandResultInner)
+	/// Starts a new thread. Needs protocol version 4.
+	case startThread(MessageStartThreadInner)
 	/// Registers the phone for push notifications.
 	case pushRegistration(MessagePushRegistrationInner)
 	/// Asks for a page of an image. Needs protocol version 2.
@@ -659,6 +789,14 @@ public enum Message: Codable {
 	case imagePage(ImagePage)
 	/// Says that an image cannot be read.
 	case imageMissing(MessageImageMissingInner)
+	/// Starts the upload of one attachment. Needs protocol version 3.
+	case uploadStart(MessageUploadStartInner)
+	/// A chunk of an upload.
+	case uploadChunk(MessageUploadChunkInner)
+	/// Tells the phone how many bytes of an upload the desktop has.
+	case uploadAck(MessageUploadAckInner)
+	/// The desktop's answer to a finished or refused upload.
+	case uploadResult(MessageUploadResultInner)
 
 	enum CodingKeys: String, CodingKey, Codable {
 		case presence,
@@ -671,10 +809,15 @@ public enum Message: Codable {
 			sectionPage = "section_page",
 			command,
 			commandResult = "command_result",
+			startThread = "start_thread",
 			pushRegistration = "push_registration",
 			imageRequest = "image_request",
 			imagePage = "image_page",
-			imageMissing = "image_missing"
+			imageMissing = "image_missing",
+			uploadStart = "upload_start",
+			uploadChunk = "upload_chunk",
+			uploadAck = "upload_ack",
+			uploadResult = "upload_result"
 	}
 
 	private enum ContainerCodingKeys: String, CodingKey {
@@ -735,6 +878,11 @@ public enum Message: Codable {
 					self = .commandResult(content)
 					return
 				}
+			case .startThread:
+				if let content = try? container.decode(MessageStartThreadInner.self, forKey: .content) {
+					self = .startThread(content)
+					return
+				}
 			case .pushRegistration:
 				if let content = try? container.decode(MessagePushRegistrationInner.self, forKey: .content) {
 					self = .pushRegistration(content)
@@ -753,6 +901,26 @@ public enum Message: Codable {
 			case .imageMissing:
 				if let content = try? container.decode(MessageImageMissingInner.self, forKey: .content) {
 					self = .imageMissing(content)
+					return
+				}
+			case .uploadStart:
+				if let content = try? container.decode(MessageUploadStartInner.self, forKey: .content) {
+					self = .uploadStart(content)
+					return
+				}
+			case .uploadChunk:
+				if let content = try? container.decode(MessageUploadChunkInner.self, forKey: .content) {
+					self = .uploadChunk(content)
+					return
+				}
+			case .uploadAck:
+				if let content = try? container.decode(MessageUploadAckInner.self, forKey: .content) {
+					self = .uploadAck(content)
+					return
+				}
+			case .uploadResult:
+				if let content = try? container.decode(MessageUploadResultInner.self, forKey: .content) {
+					self = .uploadResult(content)
 					return
 				}
 			}
@@ -793,6 +961,9 @@ public enum Message: Codable {
 		case .commandResult(let content):
 			try container.encode(CodingKeys.commandResult, forKey: .type)
 			try container.encode(content, forKey: .content)
+		case .startThread(let content):
+			try container.encode(CodingKeys.startThread, forKey: .type)
+			try container.encode(content, forKey: .content)
 		case .pushRegistration(let content):
 			try container.encode(CodingKeys.pushRegistration, forKey: .type)
 			try container.encode(content, forKey: .content)
@@ -805,8 +976,36 @@ public enum Message: Codable {
 		case .imageMissing(let content):
 			try container.encode(CodingKeys.imageMissing, forKey: .type)
 			try container.encode(content, forKey: .content)
+		case .uploadStart(let content):
+			try container.encode(CodingKeys.uploadStart, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .uploadChunk(let content):
+			try container.encode(CodingKeys.uploadChunk, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .uploadAck(let content):
+			try container.encode(CodingKeys.uploadAck, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .uploadResult(let content):
+			try container.encode(CodingKeys.uploadResult, forKey: .type)
+			try container.encode(content, forKey: .content)
 		}
 	}
+}
+
+/// Where a new thread runs.
+public enum StartEnvironment: String, Codable {
+	/// In the project folder.
+	case local
+	/// In a new worktree.
+	case worktree
+}
+
+/// The kind of task a new thread starts.
+public enum StartKind: String, Codable {
+	/// A Spec task.
+	case spec
+	/// A Plan task.
+	case plan
 }
 
 
@@ -814,9 +1013,12 @@ public enum Message: Codable {
 public struct ThreadActionSendInner: Codable {
 	/// The text to send.
 	public let text: String
+	/// The upload ids of the attachments, in order. Needs protocol version 3.
+	public let attachments: [String]?
 
-	public init(text: String) {
+	public init(text: String, attachments: [String]?) {
 		self.text = text
+		self.attachments = attachments
 	}
 }
 
@@ -824,9 +1026,12 @@ public struct ThreadActionSendInner: Codable {
 public struct ThreadActionSteerInner: Codable {
 	/// The text to steer the running thread with.
 	public let text: String
+	/// The upload ids of the attachments, in order. Needs protocol version 3.
+	public let attachments: [String]?
 
-	public init(text: String) {
+	public init(text: String, attachments: [String]?) {
 		self.text = text
+		self.attachments = attachments
 	}
 }
 
@@ -834,9 +1039,12 @@ public struct ThreadActionSteerInner: Codable {
 public struct ThreadActionQueueInner: Codable {
 	/// The text to queue for the next turn.
 	public let text: String
+	/// The upload ids of the attachments, in order. Needs protocol version 3.
+	public let attachments: [String]?
 
-	public init(text: String) {
+	public init(text: String, attachments: [String]?) {
 		self.text = text
+		self.attachments = attachments
 	}
 }
 
@@ -952,4 +1160,12 @@ public enum ThreadAction: Codable {
 			try container.encode(content, forKey: .content)
 		}
 	}
+}
+
+/// The kind of an uploaded attachment.
+public enum UploadKind: String, Codable {
+	/// An image the desktop checks like its composer's images.
+	case image
+	/// Any other file.
+	case file
 }

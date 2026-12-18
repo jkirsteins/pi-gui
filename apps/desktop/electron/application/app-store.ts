@@ -220,7 +220,11 @@ import {
   type ConversationOwner,
 } from "../conversation/app-store-composer";
 import { CardClaims } from "../conversation/card-claims";
-import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands";
+import {
+  phoneSubmitOptions,
+  type CardAnswerResult,
+  type PhoneCardAnswer,
+} from "../remote/phone-commands";
 import {
   flagsForOpening,
   startedByFlag,
@@ -1587,6 +1591,11 @@ export class DesktopAppStore {
     return this.workspaceIcons.iconResponse(url);
   }
 
+  /** A project's stored icon, as the phone's icon pages read it. */
+  async readWorkspaceIcon(workspaceId: string) {
+    return this.workspaceIcons.readIcon(workspaceId);
+  }
+
   /** Resolves when pending icon detections and the state refreshes they caused are done. */
   async workspaceIconsSettled(): Promise<void> {
     await this.workspaceIcons.idle();
@@ -1860,13 +1869,14 @@ export class DesktopAppStore {
     sessionRef: SessionRef,
     text: string,
     deliverAs: "steer" | "followUp" | undefined,
+    attachments: readonly ComposerAttachment[],
   ): Promise<DesktopAppState> {
-    return this.conversationOwner.submitComposerToSession(sessionRef, text, [], {
-      ...(deliverAs ? { deliverAs } : {}),
-      userSubmit: true,
-      allowCommands: false,
-      sentFrom: "phone",
-    });
+    return this.conversationOwner.submitComposerToSession(
+      sessionRef,
+      text,
+      attachments,
+      phoneSubmitOptions(deliverAs),
+    );
   }
 
   phoneSendBlock(sessionRef: SessionRef): string | undefined {
@@ -2026,6 +2036,10 @@ export class DesktopAppStore {
 
   async startThread(input: StartThreadInput): Promise<DesktopAppState> {
     return this.workspaceOwner.startThread(input);
+  }
+
+  async startThreadFromPhone(input: StartThreadInput): Promise<SessionRef> {
+    return this.workspaceOwner.startThreadFromPhone(input);
   }
 
   async createSession(input: CreateSessionInput): Promise<DesktopAppState> {

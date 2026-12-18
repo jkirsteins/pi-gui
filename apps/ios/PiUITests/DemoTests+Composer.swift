@@ -215,4 +215,38 @@ extension DemoTests {
         XCTAssertTrue(app.windows.firstMatch.frame.contains(spinner.frame), "the spinner is inside the window")
         XCTAssertTrue(app.element("transcript").frame.contains(spinner.frame), "the spinner is inside the transcript")
     }
+
+    func testComposerShowsAttachmentsAndUploadProgress() {
+        var app = launchDemo(environment: ["PI_TEST_COMPOSER": "attachments"])
+        openThread(app, id: "demo-3")
+        let photo = app.element("attachment-1")
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
+        XCTAssertEqual(photo.label, "photo.jpg")
+        let file = app.element("attachment-2")
+        XCTAssertTrue(file.exists)
+        XCTAssertTrue(file.label.contains("notes.txt"), file.label)
+        XCTAssertTrue(file.label.contains("2 KB"), file.label)
+        for (id, name) in [(1, "photo.jpg"), (2, "notes.txt")] {
+            let remove = app.buttons["attachment-remove-\(id)"]
+            XCTAssertTrue(remove.isHittable, "the remove button of \(name) is hittable")
+            XCTAssertEqual(remove.label, "Remove \(name)")
+            XCTAssertGreaterThanOrEqual(remove.frame.width, 43.5)
+            XCTAssertGreaterThanOrEqual(remove.frame.height, 43.5)
+        }
+        XCTAssertTrue(app.buttons["send"].isEnabled, "attachments alone can be sent")
+
+        app.buttons["composer-attach"].tap()
+        XCTAssertTrue(app.buttons["Photo Library"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Choose File"].exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        XCTAssertTrue(app.buttons["Photo Library"].waitForNonExistence(timeout: 5), "the menu closes")
+        app.terminate()
+
+        app = launchDemo(environment: ["PI_TEST_COMPOSER": "uploading"])
+        openThread(app, id: "demo-3")
+        let upload = app.element("composer-upload")
+        XCTAssertTrue(upload.waitForExistence(timeout: 10))
+        XCTAssertEqual(upload.label, "Uploading 1 of 2 - 47%")
+        XCTAssertFalse(app.buttons["send"].isEnabled)
+    }
 }

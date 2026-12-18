@@ -321,6 +321,40 @@ Every hittable button in a thread's transcript SHALL be at least 44 x 44 points:
 - **THEN** every hittable button inside the transcript is at least 44 points wide and 44 points high
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/LayoutTests/testTranscriptControlsAreBigEnoughToTap`
 
+### Requirement: Picked photos and files become attachments of the types the desktop accepts
+
+The app SHALL turn every pick into an attachment in plain Swift code. A PNG, JPEG, GIF or WebP image SHALL keep its bytes and name. Any other image, such as HEIC, and every camera shot SHALL become a JPEG with the extension `.jpg`. Bytes that are not an image SHALL give no attachment. A picked file SHALL be read up to 25 MB and one byte, so a larger one never fills memory and the core refuses it. A picked file of an image type SHALL go the image way.
+
+#### Scenario: Picks become attachments the desktop accepts
+
+- **WHEN** the attachment reader gets a PNG named "a.png", a JPEG named "b.jpg", a GIF named "c.gif" and the WebP header bytes `RIFF` `00 00 00 00` `WEBP` named "d.webp", all made in the test
+- **THEN** each becomes an image attachment with the same name and exactly the same bytes
+- **WHEN** it gets an 8 by 6 HEIC image named "IMG_1.HEIC", made in the test with ImageIO
+- **THEN** it becomes an image attachment named "IMG_1.jpg" whose bytes start with `FF D8 FF` and decode to an 8 by 6 image
+- **WHEN** it gets the bytes "not an image" as an image
+- **THEN** it gives no attachment
+- **WHEN** it gets a 4 by 3 camera shot
+- **THEN** it becomes an image attachment named "Photo.jpg" whose bytes start with `FF D8 FF`
+- **WHEN** it reads the temporary files "notes.txt" of 10 bytes, "big.bin" of 26214500 bytes and "shot.heic" holding an 8 by 6 HEIC image
+- **THEN** "notes.txt" becomes a file attachment with its 10 bytes, "big.bin" becomes a file attachment with exactly its first 26214401 bytes, and "shot.heic" becomes an image attachment named "shot.jpg" whose bytes start with `FF D8 FF`
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/AttachmentReaderTests/testPicksBecomeAttachmentsTheDesktopAccepts`
+
+### Requirement: The composer shows its attachments, the attach menu and the upload progress
+
+The composer SHALL show each image attachment as a thumbnail and each file as a chip with its name and size, each with a remove button of at least 44 by 44 points. When the core allows attachments, the attach button SHALL open a menu with "Photo Library", "Choose File" and, on a device with a camera, "Take Photo". While an upload runs, the composer SHALL show "Uploading <current> of <count> - <percent>%".
+
+#### Scenario: The composer draws attachments with remove buttons, the attach menu and the upload progress
+
+- **WHEN** the demo starts with `PI_TEST_COMPOSER` set to "attachments", which shows an image attachment 1 "photo.jpg" of 1000 bytes and a file attachment 2 "notes.txt" of 2048 bytes and allows attachments, and the user opens the thread `demo-3`
+- **THEN** the composer shows `attachment-1` labelled "photo.jpg" and `attachment-2` whose label holds "notes.txt" and "2 KB"
+- **AND** `attachment-remove-1` and `attachment-remove-2` are hittable, labelled "Remove photo.jpg" and "Remove notes.txt", and at least 43.5 by 43.5 points
+- **AND** the send button is enabled while the text field is empty
+- **WHEN** the user taps `composer-attach`
+- **THEN** the buttons "Photo Library" and "Choose File" show
+- **WHEN** the app starts again with `PI_TEST_COMPOSER` set to "uploading", which shows upload 1 of 2 at 47 percent, and the user opens `demo-3`
+- **THEN** `composer-upload` shows with the label "Uploading 1 of 2 - 47%", and the send button is not enabled
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testComposerShowsAttachmentsAndUploadProgress`
+
 ### Requirement: The thread screen shows pill rows and a read-only box for workers
 
 The thread screen SHALL draw the core's `pills` as a row of buttons right above the composer, with the selected pill marked. A tap SHALL open that thread. When the view has `read_only`, the screen SHALL draw the notice and a "Chat with Lead" button in place of the composer. A list row SHALL draw rolled-up running as a grey spinner labelled "Running in subthreads". The demo SHALL have a workflow "Run epic TASK-30" whose subtask lead "Add a pricing page" has a designer and a running implementer.
@@ -352,3 +386,39 @@ The pill row SHALL stay one line that scrolls sideways, and SHALL never wrap. It
 - **WHEN** the user taps "Chat with Lead"
 - **THEN** within 10 seconds "Lead" is selected and lies inside the window, the pill row's value is `fade-trailing`, and the trailing needs-you dot shows
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testTaskPillsAndReadOnlyWorker`
+
+
+### Requirement: The phone has a New thread sheet and shows project icons
+
+The thread list SHALL have a New thread button when a start is possible. Its sheet SHALL show a project picker, only the choices the project offers, a message field and Send, disabled for blank text. It SHALL show the desktop's error and close when the new thread opens. Picker rows and thread list project headers SHALL show the project icon, or a folder symbol when there is none or it failed.
+
+#### Scenario: The New thread sheet offers only the project's choices, shows errors and opens the new thread
+
+- **WHEN** the app runs the demo
+- **THEN** the thread list's header icon `list-icon-demo-pi-gui` has the accessibility value "image" and `list-icon-demo-website` has "folder"
+- **WHEN** the user taps `new-thread`
+- **THEN** the sheet shows `picker-icon-demo-pi-gui` with the value "image" and `picker-icon-demo-website` with "folder"
+- **WHEN** the user picks "website"
+- **THEN** neither `new-thread-environment` nor `new-thread-kind` exists
+- **WHEN** the user picks "pi-gui"
+- **THEN** `new-thread-environment` shows Worktree selected and `new-thread-kind` shows Spec selected; after tapping Local, `new-thread-kind` does not exist; after tapping Worktree it exists again
+- **AND** `new-thread-send` is disabled while `new-thread-field` is empty
+- **WHEN** the user types "fail" and taps Send
+- **THEN** `new-thread-error` reads "The demo refused this start." and the sheet stays open
+- **WHEN** the user replaces the text with "Build it", taps Plan and taps Send
+- **THEN** the sheet closes and the thread screen opens with the navigation title "Build it" and `composer-field`
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadSheetAndProjectIcons`
+
+### Requirement: The demo has a task lead that runs a workflow, and its row holds both lists
+
+The demo SHALL have a task lead "Plan the docs site" that also runs a workflow. Its pill row SHALL show the core's combined `pills`: its own pills, then its subtask lead pills, on the one sideways-scrolling line of the existing pill row.
+
+#### Scenario: The combined row opens a worker read-only and a subtask lead with its own pills
+
+- **WHEN** the user taps "Try demo" and opens "Plan the docs site"
+- **THEN** the pills "Lead", "Designer" and "TASK-40.1" show in that order on one line above the composer field, only "Lead" is selected, and no pill is labelled "Workflow"
+- **WHEN** the user taps the "Designer" pill
+- **THEN** within 10 seconds only "Designer" is selected, the "Lead" and "TASK-40.1" pills still show, the "Chat with Lead" button shows, and the composer field does not exist
+- **WHEN** the user taps the "TASK-40.1" pill
+- **THEN** within 10 seconds the composer field shows, that thread's pill is labelled "Lead" and is selected, and the "Designer" pill of "Plan the docs site" does not exist
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testLeadThatRunsAWorkflowShowsBothListsInOneRow`

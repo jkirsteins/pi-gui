@@ -15,12 +15,15 @@ func primaryAction(composer: ComposerView, hasInput: Bool) -> PrimaryAction {
 
 struct ComposerBar: View {
     @ObservedObject var core: CoreShell
+    let thread: String
     let composer: ComposerView
     let card: CardView?
     @State private var text = ""
 
     var body: some View {
-        let hasInput = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || card?.ticked != nil
+        let hasInput =
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || card?.ticked != nil
+            || !composer.attachments.isEmpty
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             if let error = composer.error {
                 Text(verbatim: error)
@@ -29,6 +32,9 @@ struct ComposerBar: View {
                     .accessibilityIdentifier("composer-error")
             }
             VStack(alignment: .leading, spacing: Theme.Space.sm) {
+                if !composer.attachments.isEmpty {
+                    ComposerAttachments(core: core, attachments: composer.attachments)
+                }
                 TextField(
                     "Ask pi to inspect the repo, run a fix, or continue the current thread...",
                     text: $text, axis: .vertical
@@ -56,21 +62,15 @@ struct ComposerBar: View {
         HStack(spacing: Theme.Space.sm) {
             if let model = composer.model { chip(model, id: "composer-model") }
             if let level = composer.thinkingLevel { chip(level, id: "composer-thinking") }
-            if composer.running {
+            if let upload = composer.upload {
+                uploadProgress(upload)
+            } else if composer.running {
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityIdentifier("composer-running")
             }
             Spacer(minLength: 0)
-            Button {
-            } label: {
-                Image(systemName: "plus")
-                    .foregroundStyle(Theme.Palette.muted)
-                    .minTouchTarget()
-            }
-            .disabled(true)
-            .accessibilityLabel("Attach files")
-            .accessibilityIdentifier("composer-attach")
+            AttachMenu(core: core, thread: thread, enabled: composer.canAttach)
             let action = primaryAction(composer: composer, hasInput: hasInput)
             if case .steer(queue: true) = action {
                 Button("Queue") { submit(.queue(text: text)) }
@@ -80,6 +80,19 @@ struct ComposerBar: View {
             }
             primaryButton(action, composer: composer)
         }
+    }
+
+    private func uploadProgress(_ upload: UploadView) -> some View {
+        HStack(spacing: Theme.Space.xs) {
+            ProgressView().controlSize(.small)
+            Text(verbatim: "Uploading \(upload.current) of \(upload.count) - \(upload.percent)%")
+                .font(Theme.Font.meta)
+                .foregroundStyle(Theme.Palette.muted)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Uploading \(upload.current) of \(upload.count) - \(upload.percent)%")
+        .accessibilityIdentifier("composer-upload")
     }
 
     private func chip(_ label: String, id: String) -> some View {

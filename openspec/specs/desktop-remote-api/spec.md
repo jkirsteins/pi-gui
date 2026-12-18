@@ -34,16 +34,20 @@ Main SHALL serve one phone view per phone connection. Every `subscribe` SHALL be
 
 ### Requirement: The snapshot lists projects and threads with the MVP fields
 
-The projection SHALL come from the sidebar's model, `buildThreadSidebarModel(state)`. Each thread of its `recencyOrder` SHALL become a `ThreadSummary` with id `<workspaceId>:<sessionId>`, its folder as project, the title, lower-case stage and backlog task as `splitStageTitle` splits them, its status, and `needs_you` equal to the sidebar's waiting indicator. Projects SHALL be the folders that have a listed thread. Nothing else SHALL be projected, except the task fields.
+The projection SHALL come from `buildThreadSidebarModel(state)`. Each `recencyOrder` thread SHALL become a `ThreadSummary` (id `<workspaceId>:<sessionId>`, folder, title, stage, backlog task, status, `needs_you`). Projects SHALL be the folders in order while their JSON fits 16384 bytes, with `offers_worktree` (git), `offers_task_kind` (`showsTaskKindChoice` for a worktree) and `icon` (stored icon version). Nothing else SHALL be projected, except the task fields.
 
 #### Scenario: The projection lists projects and threads with the MVP fields
 
-- **WHEN** the projection is built from a state with primary workspaces P1 and P2 in the sidebar order P2, P1, a worktree of P1 with one thread, a workspace P3 whose only thread is archived, and threads titled "[Review] TASK-360.5: Remote API", "Plain" and "[Done] TASK-9: Old", one running thread, one failed thread, one archived thread, one thread with an open select card, one thread whose child thread (by `childThreadLinks`) has an open card, a Done thread with an open card, and a workflow whose lead thread has an open approval card
-- **THEN** the projects are P2 then P1, with their names, and P3 is not listed
+- **WHEN** the projection is built from a state with primary workspaces P1, P2 and P3 in the sidebar order P2, P1, P3, a worktree of P1 with one thread, P3 whose only thread is archived, and threads titled "[Review] TASK-360.5: Remote API", "Plain" and "[Done] TASK-9: Old", one running thread, one failed thread, one archived thread, one thread with an open select card, one thread whose child thread (by `childThreadLinks`) has an open card, a Done thread with an open card, and a workflow whose lead thread has an open approval card
+- **AND** P1 is a git repository that uses OpenSpec, its runtime has an enabled extension that registers the task kind flag, and its `iconUrl` is `workspaceIconUrl("P1", "aaa-bbb")`; P2 is a git repository that does not use OpenSpec and has no icon; P3 is not a git repository
+- **THEN** the projects are P2, P1 then P3, with their names, and P3 has no listed thread
+- **AND** P1 has `offers_worktree` true, `offers_task_kind` true and `icon` "aaa-bbb"; P2 has only `offers_worktree` true; P3 has neither offer and no icon
 - **AND** the worktree's thread has P1's id as `project_id`
 - **AND** the threads are in the sidebar's recency order, the archived thread is not listed, and "[Review] TASK-360.5: Remote API" has title "Remote API", stage "review" and backlog task "TASK-360.5", "Plain" has neither stage nor backlog task, and the statuses are "running", "failed" and "idle" as in the state
 - **AND** for every listed thread `needs_you` equals `threadIndicator(row) === "waiting"` for that thread's row, nested or not, in `buildThreadSidebarModel(state)`
 - **AND** `needs_you` is true for the thread with the card, for the parent of the child with the card and for the workflow thread, and false for the Done thread and for the lead thread
+- **WHEN** the projection is built from a state with 400 primary workspaces, each named with 120 four-byte characters and holding one thread
+- **THEN** the JSON of the projects is at most 16384 bytes, they are the first workspaces in sidebar order, every listed thread's project is listed, and the snapshot message is at most 65519 bytes as UTF-8 JSON
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "the projection lists projects and threads with the mvp fields"`
 
 ### Requirement: The phone opens a thread and pages its transcript without changing any window
@@ -253,6 +257,56 @@ The desktop SHALL answer an `image_request` for the subscribed thread with pages
 - **AND** every request of the second group gets one `image_missing` naming the same image, except the request for another thread, which gets no answer
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-images.spec.ts -g "image requests get pages of the open thread's images and image_missing for everything else"`
 
+### Requirement: The desktop puts phone uploads back together and checks them like its composer
+
+The desktop SHALL put each phone upload together from its chunks, acknowledge every 8th chunk, and answer each upload once. Images SHALL pass the desktop composer's own checks (type, 10 MB, 30 MB together, 8192 pixels) and files SHALL be at most 25 MB. A refused upload SHALL get an error that names it and the reason, in the composer's words where it has them, and the desktop SHALL keep and write nothing for it. Details are in design.md, decision 3.
+
+#### Scenario: Uploads are put back together and checked like the composer, and an invalid one leaves nothing
+
+- **WHEN** a phone view with a fake host that has the idle thread "ws:idle" and the archived thread "ws:gone", an upload folder in a temporary folder, and a size reader that gives 100 by 100 pixels except 8193 by 10 for bytes the test marks
+- **AND** the phone sends `upload_start` for "c1-0", command "c1", thread "ws:idle", kind image, name "a.png", and the size of a PNG of 960000 bytes, then its 20 chunks of 48000 bytes
+- **THEN** the view sends `upload_ack` for "c1-0" with 384000 bytes after chunk 8 and with 768000 bytes after chunk 16, then `upload_result` for "c1-0" with `ok` true, and no other message
+- **WHEN** the phone sends, each under its own upload id, an image whose bytes start like a HEIC file, an image of 10485761 bytes, three images of 10485760 bytes for command "c2" followed by a fourth of 12 bytes, a marked image, a file of 26214401 bytes, a chunk at the wrong offset, a chunk whose data is not base64, a chunk that passes the declared size, an upload for an unknown thread and one for "ws:gone"
+- **THEN** the first three images of "c2" each get `upload_result` with `ok` true
+- **AND** every other upload gets one `upload_result` with `ok` false and, in that order, the error "<name>: Image type is not supported. Use PNG, JPEG, GIF or WebP.", "<name>: Image is larger than 10 MB.", for the fourth image of "c2" "<name>: Images together are larger than 30 MB.", "<name>: Image is larger than 8192 pixels.", "<name>: File is larger than 25 MB.", three times "<name>: The upload was interrupted. Send again.", "<name>: Unknown thread" and "<name>: The thread is archived"
+- **AND** an `upload_start` whose id is "a/b" gets no answer
+- **AND** after all of this, the upload folder holds no file
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-uploads.spec.ts -g "uploads are put back together and checked like the composer, and an invalid one leaves nothing"`
+
+### Requirement: Phone files are saved in the desktop's data folder with safe names when their message is sent
+
+A phone file SHALL be saved under `remote-uploads/<thread folder>/` in the desktop's data folder only when its message is handled, with a safe name that never replaces a file, and SHALL become a file attachment like one added on the desktop. Until then it waits in `remote-uploads/.incoming/`. Dropped and disconnected uploads SHALL leave no file. Nothing SHALL be written outside `remote-uploads`. Details are in design.md, decision 5.
+
+#### Scenario: Phone files land in the thread's folder with safe, unique names only when the message is sent
+
+- **WHEN** the phone view completes, for command "c1" and thread "ws:idle", file uploads named `../../evil.txt`, `notes.txt`, `notes.txt`, `a/b\c:d.txt`, `..`, `.hidden` and a name of 300 characters that ends in ".md"
+- **THEN** the folder `remote-uploads/ws_idle` does not exist yet
+- **WHEN** the attachments of command "c1" are taken for "ws:idle" with those seven upload ids
+- **THEN** `remote-uploads/ws_idle` holds exactly "evil.txt", "notes.txt", "notes (2).txt", "c_d.txt", "attachment", "hidden" and one name of at most 100 characters that ends in ".md", each with the bytes of its upload
+- **AND** the seven attachments come in the order of the ids, each of kind file with the MIME type "application/octet-stream", its file's absolute path, the file's name and its byte count
+- **AND** taking the same ids again gives the error "An attachment is missing. Send again."
+- **WHEN** a file upload for command "c2" completes and then an `upload_start` for command "c3" arrives
+- **THEN** the waiting file of "c2" is gone
+- **WHEN** a file upload for "c3" completes and the view is disposed
+- **THEN** `remote-uploads/.incoming` holds no file, and nothing outside `remote-uploads` was written
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-uploads.spec.ts -g "phone files land in the thread's folder with safe, unique names only when the message is sent"`
+
+### Requirement: A phone message with attachments takes the desktop composer's path
+
+A phone `send`, `steer` or `queue` MAY name attachments, and then its text MAY be empty. Main SHALL check it as before, take its attachments, and hand text and attachments to the thread like a desktop composer submit, with the same delivery mode and marked as sent from the phone. A command naming an attachment that is missing, not its own, used already or listed twice SHALL get `ok` false and change nothing.
+
+#### Scenario: A phone message with attachments takes the window's path
+
+- **WHEN** a conversation owner on a fake store that records the driver's calls runs the phone command handler with a phone uploads store holding, for command "c1" and the idle thread, the complete PNG "a.png" and the file "n.txt"
+- **AND** the phone sends the command "c1" with `send`, the text "" and the attachments "c1-0" and "c1-1"
+- **THEN** it gets `ok` true, and the driver gets one user message for the idle thread with an image attachment "a.png" of MIME type "image/png" with the PNG's bytes as base64, then a file attachment whose path is `remote-uploads/ws_idle/n.txt` under the upload folder, marked as sent from the phone
+- **AND** that call equals the driver call of a window composer submit of "" with the same two attachments, apart from the phone mark
+- **WHEN** the phone sends, for the running thread, `steer` "s" with one image attachment and `queue` "q" with one file attachment
+- **THEN** the driver's queued messages hold "s" as a steer and "q" as a follow-up, each with its attachment and marked as sent from the phone, the same as the window's queued messages for the same text and attachments apart from the mark
+- **WHEN** the phone sends commands that name an unknown upload id, an upload of another command, an upload twice, the used id "c1-0" again, and `send` with the text "" and no attachment
+- **THEN** each gets `ok` false with a non-empty error, and the driver gets no further call
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a phone message with attachments takes the window's path"`
+
 ### Requirement: The projection marks task members and lists a lead's pills
 
 A task's workers and helpers SHALL carry `task_lead`. A task's lead SHALL carry `task_threads`. Both SHALL come from the shared task contract (`taskLeadOf` and `taskThreadsOf` in `apps/desktop/contracts/task-threads.ts`). Each pill's `status` and `needs_you` SHALL be its thread's own, without its children.
@@ -282,3 +336,59 @@ A started subtask lead that the sidebar nests under its workflow thread SHALL ca
 - **AND** in the same state without D2's card, F has `needs_you` false and `rolled_up_running` true
 - **AND** S1 still has `task_threads` with I1, and I1 has `task_lead` S1
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a workflow lists its subtask leads as pills and rows flag rolled-up running"`
+
+### Requirement: The phone starts a thread through the desktop's New thread path
+
+Main SHALL check each `start_thread` with a validator in `request-validation.ts` and answer each whose id has 1 to 128 characters with one `command_result`. A valid start SHALL build its input with `newThreadStartInput`, as the desktop New thread screen does, start the thread and answer `ok` true with its id as `thread`. A start the window would refuse, an invalid shape and a failed start SHALL answer `ok` false with the desktop's error and start nothing.
+
+#### Scenario: A valid phone start builds the New thread input and answers with the thread id
+
+- **WHEN** the phone start handler, with a fake host that records each start and returns the session ref `P1:s9`, gets a state where P1 is a git repository that uses OpenSpec with the lifecycle flag registered, whose effective runtime has the enabled default model "anthropic" / "claude-x" and the default thinking level "high", and whose remembered flags are `{ "some-flag": true }`
+- **AND** it gets `start_thread` for P1 with environment `worktree`, kind `plan` and text "Build it", then for P1 with environment `local`, kind `spec` and text "Hi"
+- **THEN** each gets one `command_result` with its id, `ok` true and `thread` "P1:s9"
+- **AND** the fake records, in order, `{ rootWorkspaceId: "P1", environment: "worktree", prompt: "Build it", attachments: [], provider: "anthropic", modelId: "claude-x", thinkingLevel: "high", extensionFlags: { "some-flag": true, [TASK_KIND_FLAG]: "plan" } }` and the same for "Hi" with environment `local` and `extensionFlags` `{ "some-flag": true }`
+- **AND** each recorded input equals what `newThreadStartInput` returns for the same project, environment, prompt and choice
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a valid phone start builds the new thread input and answers with the thread id"`
+
+#### Scenario: A refused phone start answers with the desktop's error and starts nothing
+
+- **WHEN** the phone start handler gets a state with P1 (git, OpenSpec, lifecycle flag registered), P2 (git, no OpenSpec) and P3 (not git)
+- **AND** it gets `start_thread` for the unknown project "nope", for P1 with the texts "" and "  ", "/compact" and "!ls", for P3 with environment `worktree`, for P1 with environment `local` and kind `plan`, for P2 with environment `worktree` and kind `plan`, with the environment "cloud", with a number as text, with no project, and one with an id of 129 characters
+- **THEN** each one except the last gets one `command_result` with its id, `ok` false, a non-empty `error` and no `thread`, and the errors are "Unknown project", "The message is empty" (twice), "Commands cannot be sent from the phone" (twice), "This project is not a git repository, so it has no worktree", and "Plan is offered only for a worktree thread of an OpenSpec project with the lifecycle on" (twice) for the named cases
+- **AND** the one with the 129-character id gets no answer, and the fake records no start
+- **WHEN** a valid start for P1 reaches a host whose start rejects with the error "git worktree add failed"
+- **THEN** it gets `ok` false with the error "git worktree add failed" and no `thread`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a refused phone start answers with the desktop's error and starts nothing"`
+
+### Requirement: A phone start keeps every window where it is
+
+A phone start SHALL create the thread, send its first message and start its auto title like a window start. It SHALL NOT select the thread or set any window's view, project or composer draft. A window with a thread selected SHALL keep it and never jump to the new thread. A window with no thread selected in that project may show the new thread, like any thread that appears there. Once the session exists it SHALL succeed; an earlier failure SHALL remove its worktree.
+
+#### Scenario: A phone start keeps the window where it is and a failed start removes its worktree
+
+- **WHEN** `startThreadFromPhone` runs with a fake workspace host that records every call, for project P1 with environment `local` and prompt "Hi"
+- **THEN** it returns the new session's ref, the fake records one session created and one message "Hi" sent to that session
+- **AND** the fake records no `setActiveSession` call, and every `refreshState` call it records has no `selectedWorkspaceId`, `selectedSessionId`, `activeView` or `composerDraft`
+- **WHEN** it runs again for P1 with environment `local` and prompt "Again" while the fake's `refreshState` rejects with the error "list failed"
+- **THEN** it returns the new session's ref and the fake records the message "Again" sent to that session
+- **WHEN** it runs for P1 with environment `worktree` and the fake's session creation rejects with the error "session failed"
+- **THEN** it rejects with "session failed", the fake records one `destroyWorktree` for the worktree it created, and no message is sent
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a phone start keeps the window where it is and a failed start removes its worktree"`
+
+### Requirement: The desktop sends a project's icon in pages
+
+An `image_request` with a `project_icon` source SHALL be answered whether or not a thread is open. When the project's stored icon has the requested version, main SHALL send its bytes in `image_page` pages like other images. Main SHALL send only bytes whose stored icon hashes to the requested version. A PNG icon SHALL go as stored and an SVG icon as a PNG of at most 128 pixels per side. Any other request SHALL get `image_missing`.
+
+#### Scenario: A project's icon is sent in pages and an SVG icon goes as PNG
+
+- **WHEN** the project icon handler gets a state where P1's stored icon is a PNG of 100000 bytes, P2's stored icon is a 64 by 64 SVG of one red square, each named with its version `iconFileVersion(id, storedBytes)` (V1 and V2), and P3 has no icon
+- **AND** the phone asks for P1's icon V1 from offset 0 and then from each next offset until it has every byte, with attempt 7 and thread ""
+- **THEN** every answer is an `image_page` with thread "", P1's `project_icon` source and attempt 7, the pages join to the stored 100000 bytes, and every answer is at most 65519 bytes as UTF-8 JSON
+- **WHEN** the phone asks for P2's icon V2 from offset 0
+- **THEN** the joined pages are a PNG image of 64 by 64 pixels whose first pixel is red
+- **WHEN** P2's stored icon and the state's version are instead those of an SVG of one red square declaring 30000 by 30000 pixels, and the phone asks for that version from offset 0
+- **THEN** within 3 seconds it gets an `image_page` whose joined pages are a PNG image whose longer side is 128 pixels
+- **WHEN** the phone asks for P1's icon with the version "old", for P3's icon, for the project "nope", and for P1's icon V1 at offset 100000
+- **AND** the state still names V1 but P1's stored icon was replaced by another PNG of 100000 bytes before the read, and the phone asks for V1 from offset 0
+- **THEN** each gets `image_missing` with its thread, source, offset and attempt
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-icons.spec.ts -g "a project's icon is sent in pages and an svg icon goes as png"`

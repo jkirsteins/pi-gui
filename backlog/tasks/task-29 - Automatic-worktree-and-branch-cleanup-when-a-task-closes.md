@@ -1,9 +1,10 @@
 ---
 id: TASK-29
 title: Automatic worktree and branch cleanup when a task closes
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-05T18:04:55Z'
+updated_date: '2026-12-18T08:44:00Z'
 labels:
   - lifecycle
   - fork
@@ -45,9 +46,18 @@ This is the first half of deferred item 7.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 After a task whose PR was merged with a merge commit is closed, git worktree list no longer shows its worktree and git branch --list 'pi/*' no longer shows its branch
-- [ ] #2 The same holds for a task whose PR was squash-merged, with gh pr view --json state printing MERGED as the evidence used
-- [ ] #3 When the worktree has uncommitted changes, both the worktree and the branch are left in place and the thread says so
-- [ ] #4 When the PR is closed without merging or still open, both are left in place and the thread says so
-- [ ] #5 A test in a temp repo covers the four cases above
+- [ ] #1 pi-gui records every worktree it creates with path, branch, owner thread and creation time
+- [ ] #2 Archiving the owner thread (directly or by cascade from a parent) removes its worktree folder and local pi/* branch, with no merge, push or dirty check
+- [ ] #3 Archiving a non-owner thread in the worktree leaves the worktree in place
+- [ ] #4 Remote branches, session history and transcripts are never deleted; worktrees created before this change are neither removed nor counted
+- [ ] #5 Settings shows the running totals of worktrees successfully created and successfully removed
+- [ ] #6 A thread whose worktree was removed offers no Unarchive
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-18: the disk filled up with 273 task worktrees (224 merged and archived were removed by hand at the user's request) and about 150 GB of Rust `target/` folders. Related: TASK-443 (Rust build output per worktree).
+
+2026-12-18: picked up as OpenSpec change track-and-clean-task-worktrees (from the TASK-360 epic workflow thread). Scope decided with the user: track every new pi-gui worktree with an owner thread (the top-level thread: lead or plain thread); archiving the owner (directly or by cascade) removes the worktree and its local pi/* branch with no git checks; remote branches, transcripts and pre-existing worktrees untouched; a thread whose worktree was removed has no Unarchive and opens read-only if simple; Settings shows totals of worktrees created and removed (failures not counted).
+<!-- SECTION:NOTES:END -->

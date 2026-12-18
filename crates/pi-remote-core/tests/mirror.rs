@@ -226,10 +226,7 @@ fn thread_list_follows_snapshot_and_changes_and_recovers_from_a_gap() {
             None,
         ),
     );
-    assert_eq!(
-        rows(&shell),
-        vec![("p1".into(), vec![]), ("p2".into(), ids(&["z"]))]
-    );
+    assert_eq!(rows(&shell), vec![("p2".into(), ids(&["z"]))]);
     let mut eight = change(8, 7);
     eight.threads = vec![thread("y", "p1", "Y", ThreadStatus::Idle)];
     shell.deliver(&mut desktop, &Message::StateChange(eight));
@@ -477,6 +474,7 @@ fn result(id: &str, ok: bool, error: Option<&str>) -> Message {
         id: id.into(),
         ok,
         error: error.map(str::to_owned),
+        thread: None,
     }
 }
 #[allow(
@@ -506,7 +504,13 @@ fn composer_sends_steers_queues_and_stops() {
     shell.send(Event::Send { text: "Hi".into() });
     assert_eq!(
         desktop.read(&shell),
-        vec![command("c1", ThreadAction::Send { text: "Hi".into() })]
+        vec![command(
+            "c1",
+            ThreadAction::Send {
+                text: "Hi".into(),
+                attachments: Vec::new()
+            }
+        )]
     );
     assert!(shell.view().thread.unwrap().composer.pending);
     shell.deliver(&mut desktop, &result("c1", true, None));
@@ -535,13 +539,15 @@ fn composer_sends_steers_queues_and_stops() {
             command(
                 "c2",
                 ThreadAction::Steer {
-                    text: "Use X".into()
+                    text: "Use X".into(),
+                    attachments: Vec::new()
                 }
             ),
             command(
                 "c3",
                 ThreadAction::Queue {
-                    text: "Then Y".into()
+                    text: "Then Y".into(),
+                    attachments: Vec::new()
                 }
             ),
             command("c4", ThreadAction::Stop),

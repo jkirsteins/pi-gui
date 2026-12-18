@@ -444,6 +444,79 @@ A `mermaid` code block in finished text SHALL be a diagram block with its source
 - **AND** `diagram::render_png` draws a small sample of each of flowchart, sequence, state, class, ER, gantt, pie, mindmap, timeline, git graph and journey to bytes that start with the PNG signature, and a `quadrantChart` fails with a message that starts with `Unsupported diagram type`
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core diagrams a_diagram_draws_in_light_and_dark_and_a_broken_one_fails`
 
+### Requirement: The composer holds the attachments the shell adds
+
+The core SHALL keep the open thread's composer attachments with their bytes, list them in the composer view without bytes, and hand each image to the shell once through the image effect. It SHALL allow attachments only on an open, current thread on protocol version 3 or higher, add one only when the thread it names is the open one, refuse one over 25 MB with an error, remove one on request, and clear them when a thread opens or closes.
+
+#### Scenario: Attachments are added, shown, removed and refused
+
+- **WHEN** a paired core on a version 3 session has the idle thread T open
+- **THEN** the composer view can attach and lists no attachment
+- **WHEN** the shell sends `Attach` for thread T with the image "a.png" with 1000 bytes and then with the file "notes.txt" with 10 bytes
+- **THEN** the composer view lists, in order, attachment 1, an image "a.png" of 1000 bytes with the key "draft:1", and attachment 2, a file "notes.txt" of 10 bytes with no key
+- **AND** the shell got exactly one image effect, with the key "draft:1" and exactly those 1000 bytes
+- **WHEN** the shell sends `Attach` for thread T with the file "big.bin" with 26214401 bytes
+- **THEN** the list does not change, and the composer error is "big.bin is larger than 25 MB."
+- **WHEN** the shell sends `RemoveAttachment` for attachment 1
+- **THEN** the composer view lists only "notes.txt"
+- **WHEN** the shell opens thread U
+- **THEN** the composer view lists no attachment
+- **WHEN** the shell then sends `Attach` for thread T with the image "late.png" with 10 bytes
+- **THEN** U's composer view still lists no attachment, and the shell gets no further image effect
+- **AND** separately, a core on a version 2 session, a core in the demo, and a core whose view is stale each cannot attach, and `Attach` adds nothing to their lists
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads attachments_are_added_shown_removed_and_refused`
+
+### Requirement: Sending with attachments uploads them one by one, paced under the relay's limit, and then sends the message
+
+Send, steer or queue with attachments, with or without text, SHALL upload them in order and then send one command naming them. Upload frames SHALL go at most one per 50 ms tick, with at most 32 chunks the desktop has not acknowledged, and no image request while the send runs. The composer SHALL show progress and allow no other send meanwhile. A send SHALL continue when the user leaves its thread. Details are in design.md, decision 8.
+
+#### Scenario: Attachments upload in order with progress and then the message is sent
+
+- **WHEN** a paired core on a version 3 session has the idle thread T open and holds the image "a.png" of 100000 bytes and the file "notes.txt" of 10 bytes, and the shell sends `Send` with the text ""
+- **THEN** the desktop gets nothing yet
+- **WHEN** the shell's timer fires every 50 ms
+- **THEN** the desktop gets, one per tick, `upload_start` with the upload "c1-0", the command "c1", the thread T, the kind image, the name "a.png" and the size 100000, then `upload_chunk`s for "c1-0" at the offsets 0, 48000 and 96000, whose data decodes to exactly the bytes of "a.png" at those offsets
+- **AND** the composer view lists no attachment, is pending, cannot send, steer or queue, and shows upload 1 of 2 at 0 percent
+- **WHEN** the desktop sends `upload_ack` for "c1-0" with 48000 bytes received
+- **THEN** the composer view shows upload 1 of 2 at 47 percent
+- **WHEN** the desktop sends `upload_result` for "c1-0" with `ok` true
+- **THEN** on the next two ticks the desktop gets `upload_start` for "c1-1" with the kind file, the name "notes.txt" and the size 10, and one `upload_chunk` with those 10 bytes, and the view shows upload 2 of 2
+- **WHEN** the desktop sends `upload_result` for "c1-1" with `ok` true
+- **THEN** the desktop gets the `command` "c1" for T with the action `send`, the text "" and the attachments "c1-0" and "c1-1", and the view shows no upload and is still pending
+- **WHEN** the desktop answers `command_result` "c1" with `ok` true
+- **THEN** the composer view is not pending, has no error and lists no attachment
+- **AND** separately, with T running, `Steer` "s" with one attachment ends with the action `steer`, the text "s" and that upload id, and `Queue` "q" with one attachment ends with the action `queue`
+- **AND** separately, a send whose user opens thread U during the upload still ends with the `command` for T after the last `upload_result`, and while T's upload runs, U's composer with an attachment cannot send
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads attachments_upload_in_order_with_progress_and_then_the_message_is_sent`
+
+#### Scenario: A 25 MB upload stays under the relay's rate limit, also when acknowledgements stall
+
+- **WHEN** a paired core on a version 3 session with thread T open sends one file of 26214400 bytes, and a test desktop answers `upload_ack` after every 8th chunk and `upload_result` with `ok` true after the last one
+- **AND** every frame the core sends, heartbeat pings included, is fed at the moment it is sent into a token bucket with the burst and the rate of `RATE_BURST` and `RATE_PER_SECOND` read from `apps/relay/src/limits.ts`
+- **THEN** the desktop gets all 547 chunks in order, no two upload frames are sent less than 50 ms apart, the bucket never runs out, and the `command` follows the last `upload_result`
+- **WHEN**, separately, the test desktop stops acknowledging after its first `upload_ack` and stays silent for 10 seconds
+- **THEN** the core has at most 32 chunks of bytes out beyond the acknowledged bytes, sends no chunk for the rest of the silence, and sends the next chunk within one tick after the next `upload_ack`
+- **AND** a bucket that gets all frames sent during the silence at the moment it ends never runs out
+- **WHEN**, separately, the shell sends `LoadImage` for an attachment of T while the upload runs
+- **THEN** the core sends no `image_request` until the upload's send ends, and then sends one
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads a_25_mb_upload_stays_under_the_relay_rate_limit_also_when_acknowledgements_stall`
+
+### Requirement: A failed upload sends no message and says why
+
+When the desktop refuses an upload or the session ends during a send, the core SHALL send nothing more for it. When its thread is open, the composer SHALL show the desktop's error, or "Not sent: the connection was lost.", and get the attachments back in order. When the thread is not open, the attachments SHALL be dropped without an error.
+
+#### Scenario: A refused or interrupted upload sends nothing and gives the attachments back
+
+- **WHEN** a paired core on a version 3 session with thread T open sends a message with the image "a.png" and the file "b.txt", and the desktop answers `upload_result` for "c1-0" with `ok` false and the error "a.png: Image is larger than 10 MB."
+- **THEN** the composer error is "a.png: Image is larger than 10 MB.", the composer view is not pending and lists "a.png" and "b.txt" in that order
+- **AND** advancing the timer by 1 second sends no frame
+- **WHEN** the user sends again, and the socket closes during the first upload
+- **THEN** the composer error is "Not sent: the connection was lost." and the composer view lists "a.png" and "b.txt"
+- **AND** after the core reconnects and gets a snapshot, it sends no upload frame and no `command` for them
+- **WHEN**, separately, the user sends, opens thread U during the upload, and the desktop then refuses it
+- **THEN** U's composer has no error and lists no attachment, and the core sends no `command` for T
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back`
+
 ### Requirement: The thread list hides workers, helpers and subtask leads, and tells rolled-up running from own running
 
 The core's thread list SHALL leave out every thread whose summary has `task_lead` or `workflow_thread`. Other threads SHALL be listed as before. A row SHALL have the mark `Running` when its thread runs itself, and `RunningRolledUp` when it does not run but has `rolled_up_running`. `Waiting` SHALL win over both.
@@ -460,7 +533,7 @@ The core's thread list SHALL leave out every thread whose summary has `task_lead
 
 ### Requirement: An open task thread shows the lead's pill row
 
-The open thread's view SHALL have `pills`: the `task_threads` of its task's lead, in the sent order, with label, the mark rule applied to each pill, and the open thread's pill selected. The lead's summary SHALL be the open thread's own when it has `task_threads`, or the summary named by its `task_lead`. `pills` SHALL be empty when there is no such summary. A pill SHALL open its thread with `OpenThread`.
+The open thread's view SHALL have `pills`: the `task_threads` of its task's lead, in the sent order, with label, the mark rule applied to each pill, and the open thread's pill selected. The lead's summary SHALL be the open thread's own when it has `task_threads`, or the summary named by its `task_lead`. When the lead's summary also has `workflow_threads`, `pills` SHALL continue after the `task_threads` with each pill of `workflow_threads`, in the sent order, whose id is not already in the row. So the lead appears once, as "Lead", and its "Workflow" pill is left out. `pills` SHALL be empty when there is no such summary. A pill SHALL open its thread with `OpenThread`.
 
 #### Scenario: The lead and a worker show the same pills with their own pill selected
 
@@ -472,9 +545,18 @@ The open thread's view SHALL have `pills`: the `task_threads` of its task's lead
 - **AND** with P open the pills are empty
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads lead_and_worker_show_the_same_pills`
 
+#### Scenario: A lead that runs a workflow shows its own pills, then its subtask leads, in one row
+
+- **WHEN** the desktop sends a snapshot with lead L (idle; `task_threads`: L "Lead" idle; D "Designer" idle; H "Check docs" idle needing the user; `workflow_threads`: L "Workflow" idle; S1 "TASK-9.1" idle; S2 "TASK-9.2" idle needing the user), D and H with `task_lead` L, subtask leads S1 and S2 with `workflow_thread` L, and S1 with `task_threads` S1 "Lead", I1 "Implementer", and I1 with `task_lead` S1
+- **AND** the user opens L, then opens D with `OpenThread`, then opens S1 with `OpenThread`
+- **THEN** with L open, the pill ids are L, D, H, S1, S2 and the labels "Lead", "Designer", "Check docs", "TASK-9.1", "TASK-9.2" in that order, no pill is labelled "Workflow", only "Lead" is selected, `selected_pill` is 0, `first_waiting_pill` is 2, `last_waiting_pill` is 4, there is no `read_only`, and the composer allows send
+- **AND** with D open, the view shows the same five pills, only "Designer" is selected, `selected_pill` is 1, the waiting indexes are still 2 and 4, `read_only` names lead L, and the composer allows nothing
+- **AND** with S1 open, the pills are "Lead", "Implementer" with only "Lead" selected, there is no `read_only`, and the composer allows send
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads lead_that_runs_a_workflow_shows_both_lists_in_one_row`
+
 ### Requirement: An open workflow thread shows its subtask leads as pills
 
-When the open summary has `workflow_threads`, the view's `pills` SHALL be that list, in the sent order, with the mark rule applied to each pill and the open thread's pill selected. A subtask lead SHALL open with its own `task_threads` as pills. The workflow thread and a subtask lead SHALL keep the normal composer.
+When the open summary has `workflow_threads` and no `task_threads`, the view's `pills` SHALL be that list, in the sent order, with the mark rule applied to each pill and the open thread's pill selected. A subtask lead SHALL open with its own `task_threads` as pills. The workflow thread and a subtask lead SHALL keep the normal composer.
 
 #### Scenario: The workflow's pills open a subtask lead with its own pills
 
@@ -511,3 +593,68 @@ The open thread's view SHALL give, for its `pills`: `selected_pill`, the index o
 - **AND** after the change, `selected_pill` is 4 and both waiting indexes are empty
 - **AND** with P open, all three are empty
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads pill_row_gives_the_selected_and_needs_you_pill_indexes`
+
+### Requirement: The user starts a new thread from the phone
+
+The view model SHALL have a New thread part: each project with its offers and icon key, whether a start is possible (in the demo, or online and fresh on version 4 or higher), pending and the error. A start SHALL send one `start_thread` with only the choices the project offers. One start SHALL be pending at a time. An answer with a thread SHALL open it; a refusal SHALL show the error. The thread list SHALL keep listing only projects that have a thread.
+
+#### Scenario: A start sends the choices and opens the new thread
+
+- **WHEN** the core is paired on a session of version 4 and the desktop sends a snapshot with projects P1 (offers worktree and Spec / Plan, icon "aaa"), P2 (offers worktree only) and P3 (no offers), and threads only in P1
+- **THEN** the New thread part is possible, not pending and has no error, and lists P1, P2 and P3 with their offers, P1 with the icon key "icon:P1:aaa" and the others with none
+- **AND** the thread list lists only P1
+- **WHEN** the user starts a thread in P1 with worktree, Plan and the text "Build it", and starts another one before the answer
+- **THEN** the core sends exactly one `start_thread` with id "c1", project "P1", environment `worktree`, kind `plan` and text "Build it", and the New thread part is pending
+- **WHEN** the desktop answers `command_result` "c1" with `ok` true and thread "P1:s9", and then a change lists the thread "P1:s9"
+- **THEN** the core sends `subscribe` with thread "P1:s9", the New thread part is not pending, and the open thread view is "P1:s9"
+- **WHEN** the user starts a thread in P2 with worktree and Plan, and one in P3 with worktree and Spec, each answered `ok`
+- **THEN** the core sends `start_thread` for P2 with environment `worktree` and kind `spec`, and for P3 with environment `local` and kind `spec`
+- **WHEN** the user starts a thread with the text "  ", or for the unknown project "nope"
+- **THEN** the core sends nothing
+- **WHEN** the desktop goes offline, and separately a core is paired on a session of version 3
+- **THEN** in each the New thread part is not possible and a start sends nothing
+- **AND** while offline P1 keeps its icon key, and on version 3 no project has an icon key
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread a_start_sends_the_choices_and_opens_the_new_thread`
+
+#### Scenario: A refused start shows the desktop's error and opens nothing
+
+- **WHEN** the core is paired on a session of version 4, the user starts a thread in P1 with the text "Hi", and the desktop answers `ok` false with the error "Unknown project"
+- **THEN** the New thread part shows the error "Unknown project", is not pending, the core sends no `subscribe`, and no thread is open
+- **WHEN** the user starts again
+- **THEN** the error is cleared while the new start is pending
+- **WHEN** the connection is lost before the desktop answers
+- **THEN** the New thread part is not pending and shows "Not confirmed: the connection was lost."
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread a_refused_start_shows_the_error_and_opens_nothing`
+
+### Requirement: The demo starts threads and serves a project icon
+
+The demo host SHALL offer New thread. Its project "demo-pi-gui" SHALL offer a worktree and the Spec / Plan choice and have the icon "demo"; "demo-website" SHALL offer neither and have no icon. A demo start SHALL add an idle thread titled with the first line of the text, with the text as its first user entry, and answer with its id. A start whose text is "fail" SHALL be refused with "The demo refused this start.". The demo SHALL serve the icon as a PNG.
+
+#### Scenario: The demo starts threads and serves a project icon
+
+- **WHEN** the core runs the demo
+- **THEN** the New thread part is possible and lists "demo-pi-gui" with both offers and the icon key "icon:demo-pi-gui:demo", and "demo-website" with no offers and no icon key, and the thread list's "demo-pi-gui" has the same icon key
+- **WHEN** the shell asks for "icon:demo-pi-gui:demo"
+- **THEN** the shell gets PNG bytes under that key and its icon state is ready
+- **WHEN** the user starts a thread in "demo-pi-gui" with the text "fail"
+- **THEN** the New thread part shows "The demo refused this start." and no thread opens
+- **WHEN** the user starts a thread in "demo-pi-gui" with worktree, Plan and the text "Build it"
+- **THEN** the open thread view is titled "Build it", is idle, and its first entry is the user entry "Build it"
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo demo_starts_threads_and_serves_a_project_icon`
+
+### Requirement: The core loads project icons page by page and keeps them across threads
+
+The thread list's projects and the New thread part SHALL carry the same icon key. The core SHALL fetch a project icon the shell asks for with `image_request` for thread "" and a `project_icon` source, page by page like other images, and hand the bytes to the shell under its key. The view model SHALL hold each icon key's state. Opening or leaving a thread SHALL keep icon states and an icon in flight. A key that is not the project's current icon, and a missing icon, SHALL be failed.
+
+#### Scenario: Project icons load in pages and survive thread switches
+
+- **WHEN** the core is paired on a session of version 4, the snapshot lists P1 with icon "aaa" and one thread and P2 with icon "bbb", no thread is open, and the shell asks for "icon:P1:aaa"
+- **THEN** the thread list's project P1 and the New thread part's P1 both have the icon key "icon:P1:aaa"
+- **AND** the core sends `image_request` with thread "", source `project_icon` for project "P1" and icon "aaa", and offset 0
+- **WHEN** the user opens a thread and leaves it while the desktop answers with two pages of a PNG
+- **THEN** the core asks for the second page at the offset after the first, hands the joined bytes to the shell under "icon:P1:aaa", and the icon state of "icon:P1:aaa" is ready after the thread was left
+- **WHEN** the shell asks for "icon:P2:bbb" and the desktop answers `image_missing`, and the shell asks for "icon:P1:old"
+- **THEN** both icon states are failed, and the core sends no request for "icon:P1:old"
+- **WHEN** the shell asks for "icon:P1:aaa" again after the shell's copy was dropped, the first page is not yet answered, the connection is lost, and the core reconnects to a desktop that supports versions 1 to 3 and sends a snapshot
+- **THEN** the core sends no `image_request` with a `project_icon` source on the new session, and the icon state of "icon:P1:aaa" is failed
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread project_icons_load_in_pages_and_survive_thread_switches`

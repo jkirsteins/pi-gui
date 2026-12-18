@@ -174,6 +174,16 @@ impl Operation for ImageOperation {
     type Output = ();
 }
 
+/// What kind of attachment the shell adds.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum AttachKind {
+    /// A PNG, JPEG, GIF or WebP image.
+    Image,
+    /// Any other file.
+    File,
+}
+
 /// The events the shell sends to the core.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
 #[repr(C)]
@@ -200,6 +210,17 @@ pub enum Event {
     },
     /// The user left the open thread.
     CloseThread,
+    /// The user started a new thread.
+    StartThread {
+        /// The project id.
+        project: String,
+        /// Whether the user chose a worktree.
+        worktree: bool,
+        /// Whether the user chose Plan.
+        plan: bool,
+        /// The first message.
+        text: String,
+    },
     /// The user asked for older entries.
     LoadOlder,
     /// The user sent text to the thread.
@@ -237,6 +258,22 @@ pub enum Event {
     LoadImage {
         /// The key of the image.
         key: String,
+    },
+    /// The user added an attachment to the composer.
+    Attach {
+        /// The thread the pick was made in.
+        thread: String,
+        /// Whether it is an image or a file.
+        kind: AttachKind,
+        /// The name.
+        name: String,
+        /// The bytes.
+        bytes: Vec<u8>,
+    },
+    /// The user removed an attachment from the composer.
+    RemoveAttachment {
+        /// The id of the attachment.
+        id: u32,
     },
     /// The shell's appearance changed.
     Appearance {
@@ -299,6 +336,10 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     HeartbeatDue(u32),
+    /// An upload timer fired; its value is the generation the tick is for.
+    #[serde(skip)]
+    #[facet(skip)]
+    UploadTick(u32),
     /// A demo timer fired.
     #[serde(skip)]
     #[facet(skip)]

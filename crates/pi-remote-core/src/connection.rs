@@ -13,6 +13,8 @@ use pi_remote_protocol::{
 };
 use sha2::{Digest, Sha256};
 
+/// Shown when the connection ends before a send with attachments went out.
+pub const NOT_SENT: &str = "Not sent: the connection was lost.";
 pub const NOT_CONFIRMED: &str = "Not confirmed: the connection was lost.";
 const HEARTBEAT_MS: u32 = 5000;
 const MAX_UNANSWERED_PINGS: u32 = 3;
@@ -243,8 +245,12 @@ impl Model {
 
     pub(crate) fn session_end(&mut self) {
         self.session = None;
+        if self.starting.take().is_some() {
+            self.start_error = Some(NOT_CONFIRMED.into());
+        }
         self.handshake = None;
         self.mirror.end_session();
+        self.abort_upload(NOT_SENT);
         if let Some(open) = self.mirror.open.clone()
             && self.commands.iter().any(|c| c.open == open)
         {
@@ -457,6 +463,7 @@ impl Model {
     fn on_reply(&mut self, initiator: Initiator, bytes: &[u8]) -> Cmd {
         match initiator.finish(bytes) {
             Ok(session) => {
+                self.peer_version = Some(session.version());
                 self.session = Some(session);
                 self.state = ConnectionView::Online;
                 self.failed = 0;

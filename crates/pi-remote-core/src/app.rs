@@ -7,14 +7,15 @@ use crate::effects::{
 use crate::images::Images;
 use crate::mirror::SectionAsk;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
+use crate::uploads::Uploads;
 use crate::view::{
-    CardView, ComposerView, ConnectionView, PairingError, PillView, ReadOnlyView, ScreenView,
-    ThreadIndicatorView, ThreadView, ViewModel, banner,
+    CardView, ComposerView, ConnectionView, NewThreadProjectView, NewThreadView, PairingError,
+    PillView, ReadOnlyView, ScreenView, ThreadIndicatorView, ThreadView, ViewModel, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
-    CardClose, FrameError, Initiator, Message, PairingPayload, Session, StateChange, ThreadAction,
-    ThreadStatus,
+    CardClose, FrameError, Initiator, Message, NEW_THREAD_SINCE_VERSION, PairingPayload, Project,
+    Session, StartEnvironment, StartKind, StateChange, ThreadAction, ThreadStatus,
 };
 
 const READ_ONLY_NOTICE: &str =
@@ -67,8 +68,15 @@ pub struct Model {
     pub(crate) demo: Option<DemoHost>,
     pub(crate) demo_gen: u32,
     pub(crate) images: Images,
+    pub(crate) uploads: Uploads,
     /// Whether the shell draws in the dark theme.
     pub(crate) dark: bool,
+    /// The command id of the thread start in flight.
+    pub(crate) starting: Option<String>,
+    /// Why the last thread start failed.
+    pub(crate) start_error: Option<String>,
+    /// The version of the last session; kept when the session ends.
+    pub(crate) peer_version: Option<u16>,
 }
 
 /// The Crux app of the phone.
@@ -100,8 +108,109 @@ impl Model {
         }
     }
 
+    /// Whether a thread start is possible now.
+    fn can_start(&self) -> bool {
+        self.state == ConnectionView::Demo
+            || (self.state == ConnectionView::Online
+                && !self.stale()
+                && self.peer_version >= Some(NEW_THREAD_SINCE_VERSION))
+    }
+
+    /// The image key of a project's icon.
+    pub(crate) fn icon_key(&self, project: &Project) -> Option<String> {
+        let icon = project.icon.as_ref()?;
+        (self.demo.is_some() || self.peer_version >= Some(NEW_THREAD_SINCE_VERSION))
+            .then(|| format!("icon:{}:{icon}", project.id))
+    }
+
+    fn new_thread_view(&self) -> NewThreadView {
+        NewThreadView {
+            available: self.can_start(),
+            projects: self
+                .mirror
+                .projects
+                .iter()
+                .map(|project| NewThreadProjectView {
+                    id: project.id.clone(),
+                    name: project.name.clone(),
+                    worktree: project.offers_worktree,
+                    task_kind: project.offers_task_kind,
+                    icon: self.icon_key(project),
+                })
+                .collect(),
+            pending: self.starting.is_some(),
+            error: self.start_error.clone(),
+        }
+    }
+
+    fn start_thread(&mut self, project: &str, worktree: bool, plan: bool, text: String) -> Cmd {
+        if !self.can_start() || self.starting.is_some() || text.trim().is_empty() {
+            return Command::done();
+        }
+        let Some(project) = self.mirror.projects.iter().find(|p| p.id == project) else {
+            return Command::done();
+        };
+        let worktree = worktree && project.offers_worktree;
+        let (project, offers_task_kind) = (project.id.clone(), project.offers_task_kind);
+        let id = format!("c{}", self.command_counter + 1);
+        self.start_error = None;
+        self.starting = Some(id.clone());
+        let result = self.transmit(Message::StartThread {
+            id,
+            project,
+            environment: if worktree {
+                StartEnvironment::Worktree
+            } else {
+                StartEnvironment::Local
+            },
+            kind: if plan && worktree && offers_task_kind {
+                StartKind::Plan
+            } else {
+                StartKind::Spec
+            },
+            text,
+        });
+        match result {
+            Ok(send) => {
+                self.command_counter += 1;
+                send
+            }
+            Err(error) => {
+                self.starting = None;
+                if error == FrameError::TooLarge {
+                    self.start_error = Some("Too long to send.".into());
+                }
+                Command::done()
+            }
+        }
+    }
+
+    fn open_thread(&mut self, thread: String) -> Cmd {
+        self.mirror.open_thread(Some(thread.clone()));
+        self.forget_images();
+        self.uploads.clear_drafts();
+        self.composer_error = None;
+        let subscribe = self
+            .transmit(Message::Subscribe {
+                thread: Some(thread),
+            })
+            .unwrap_or_else(|_| Command::done());
+        subscribe.and(self.pump_images())
+    }
+
     /// Which of send, steer, queue and stop the open thread allows now.
     fn allowed(&self) -> [bool; 4] {
+        let [send, steer, queue, stop] = self.thread_allows();
+        let busy = self.uploads.sending_from(self.mirror.open.as_deref())
+            || self.uploads.blocks_other_thread();
+        if busy {
+            [false, false, false, stop]
+        } else {
+            [send, steer, queue, stop]
+        }
+    }
+
+    fn thread_allows(&self) -> [bool; 4] {
         match self.mirror.open_summary() {
             Some(thread) if thread.task_lead.is_some() => [false; 4],
             Some(thread) if !self.stale() => match thread.status {
@@ -155,7 +264,31 @@ impl Model {
             } => {
                 return self.on_image_missing(&thread, &image, offset, attempt);
             }
-            Message::CommandResult { id, ok, error } => {
+            Message::UploadAck { upload, received } => {
+                return self.on_upload_ack(&upload, received);
+            }
+            Message::UploadResult { upload, ok, error } => {
+                return self.on_upload_result(&upload, ok, error);
+            }
+            Message::CommandResult {
+                id,
+                ok,
+                error,
+                thread,
+            } => {
+                if self.starting.as_deref() == Some(id.as_str()) {
+                    self.starting = None;
+                    return match (ok, thread) {
+                        (true, Some(thread)) => self.open_thread(thread),
+                        (true, None) => Command::done(),
+                        (false, _) => {
+                            self.start_error = Some(error.unwrap_or_else(|| {
+                                "The desktop refused to start the thread.".to_owned()
+                            }));
+                            Command::done()
+                        }
+                    };
+                }
                 let Some(at) = self.commands.iter().position(|c| c.id == id) else {
                     return Command::done();
                 };
@@ -278,28 +411,40 @@ impl Model {
             return Command::done();
         };
         let id = format!("c{}", self.command_counter + 1);
-        self.commands.push(PendingCommand {
-            id: id.clone(),
-            open,
-            card,
-        });
-        match self.transmit(Message::Command {
-            id: id.clone(),
-            thread,
-            action,
-        }) {
+        match self.dispatch_command(&id, open, thread, card, action) {
             Ok(send) => {
                 self.command_counter += 1;
                 send
             }
             Err(error) => {
-                self.commands.retain(|c| c.id != id);
                 if error == FrameError::TooLarge {
                     self.composer_error = Some("Too long to send.".into());
                 }
                 Command::done()
             }
         }
+    }
+
+    /// Sends a command under an id and waits for its result.
+    pub(crate) fn dispatch_command(
+        &mut self,
+        id: &str,
+        open: String,
+        thread: String,
+        card: Option<String>,
+        action: ThreadAction,
+    ) -> Result<Cmd, FrameError> {
+        self.commands.push(PendingCommand {
+            id: id.to_owned(),
+            open,
+            card,
+        });
+        self.transmit(Message::Command {
+            id: id.to_owned(),
+            thread,
+            action,
+        })
+        .inspect_err(|_| self.commands.retain(|c| c.id != id))
     }
 
     fn on_change(&mut self, change: StateChange) -> Cmd {
@@ -314,18 +459,22 @@ impl Model {
     fn act(&mut self, action: ThreadAction) -> Cmd {
         let [send, steer, queue, stop] = self.allowed();
         let (allowed, text) = match &action {
-            ThreadAction::Send { text } => (send, Some(text)),
-            ThreadAction::Steer { text } => (steer, Some(text)),
-            ThreadAction::Queue { text } => (queue, Some(text)),
+            ThreadAction::Send { text, .. } => (send, Some(text)),
+            ThreadAction::Steer { text, .. } => (steer, Some(text)),
+            ThreadAction::Queue { text, .. } => (queue, Some(text)),
             ThreadAction::Stop => (stop, None),
             ThreadAction::Answer { .. } | ThreadAction::Dismiss { .. } => (false, None),
         };
-        let blank = text.is_some_and(|t| t.trim().is_empty());
+        let attaching = text.is_some() && !self.uploads.view().is_empty();
+        let blank = text.is_some_and(|t| t.trim().is_empty()) && !attaching;
         let Some(thread) = self.mirror.open.clone() else {
             return Command::done();
         };
-        if !allowed || blank {
+        if !allowed || blank || (attaching && !self.can_attach()) {
             return Command::done();
+        }
+        if attaching {
+            return self.start_upload(thread, action);
         }
         self.send_command(thread, None, action)
     }
@@ -343,6 +492,7 @@ impl Model {
         };
         self.pairing_error = None;
         self.demo = None;
+        self.peer_version = None;
         self.mirror = Mirror::default();
         let phone_id = payload.secret.phone_id();
         self.pending = Some(PendingPairing {
@@ -367,6 +517,7 @@ impl Model {
         }
         self.state = ConnectionView::Demo;
         self.pairing_error = None;
+        self.peer_version = None;
         self.mirror = Mirror::default();
         self.demo = Some(DemoHost::new());
         self.demo_gen += 1;
@@ -440,22 +591,23 @@ impl Model {
             Event::Proof { conn, output } => self.on_proof(conn, output),
             Event::RetryDue(generation) => self.on_retry_due(generation),
             Event::HeartbeatDue(conn) => self.on_heartbeat(conn),
-            Event::OpenThread { thread } => {
-                self.mirror.open_thread(Some(thread.clone()));
-                self.forget_images();
-                self.composer_error = None;
-                self.transmit(Message::Subscribe {
-                    thread: Some(thread),
-                })
-                .unwrap_or_else(|_| Command::done())
-            }
+            Event::OpenThread { thread } => self.open_thread(thread),
             Event::CloseThread => {
                 self.mirror.open_thread(None);
                 self.forget_images();
+                self.uploads.clear_drafts();
                 self.composer_error = None;
-                self.transmit(Message::Subscribe { thread: None })
-                    .unwrap_or_else(|_| Command::done())
+                let subscribe = self
+                    .transmit(Message::Subscribe { thread: None })
+                    .unwrap_or_else(|_| Command::done());
+                subscribe.and(self.pump_images())
             }
+            Event::StartThread {
+                project,
+                worktree,
+                plan,
+                text,
+            } => self.start_thread(&project, worktree, plan, text),
             Event::LoadOlder => {
                 let can_ask = !self.stale();
                 match self.mirror.older_request(can_ask) {
@@ -466,14 +618,31 @@ impl Model {
                 }
             }
             Event::Send { text } if self.shown_card().is_some() => self.answer(&text),
-            Event::Send { text } => self.act(ThreadAction::Send { text }),
+            Event::Send { text } => self.act(ThreadAction::Send {
+                text,
+                attachments: Vec::new(),
+            }),
             Event::TickOption { index } => self.tick_option(index),
             Event::DismissCard => self.dismiss_card(),
             Event::LoadSection { question, section } => self.load_section(&question, section),
             Event::LoadImage { key } => self.load_image(&key),
+            Event::Attach {
+                thread,
+                kind,
+                name,
+                bytes,
+            } => self.attach(&thread, kind, name, bytes),
+            Event::RemoveAttachment { id } => self.remove_attachment(id),
+            Event::UploadTick(generation) => self.on_upload_tick(generation),
             Event::Appearance { dark } => self.set_appearance(dark),
-            Event::Steer { text } => self.act(ThreadAction::Steer { text }),
-            Event::Queue { text } => self.act(ThreadAction::Queue { text }),
+            Event::Steer { text } => self.act(ThreadAction::Steer {
+                text,
+                attachments: Vec::new(),
+            }),
+            Event::Queue { text } => self.act(ThreadAction::Queue {
+                text,
+                attachments: Vec::new(),
+            }),
             Event::Stop => self.act(ThreadAction::Stop),
             Event::StoreDone => self.on_store_done(),
             _ => Command::done(),
@@ -488,7 +657,10 @@ impl App for RemoteCore {
     type Effect = Effect;
 
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
-        let quiet = matches!(event, Event::HeartbeatDue(_) | Event::StoreDone);
+        let quiet = matches!(
+            event,
+            Event::HeartbeatDue(_) | Event::StoreDone | Event::UploadTick(_)
+        );
         let command = model.handle(event);
         model.mirror.refresh_blocks();
         if quiet {
@@ -523,12 +695,20 @@ impl App for RemoteCore {
                     can_steer,
                     can_queue,
                     can_stop,
-                    pending: model.commands.iter().any(|c| c.open == *open),
+                    pending: model.commands.iter().any(|c| c.open == *open)
+                        || model.uploads.sending_from(Some(open)),
                     error: model.composer_error.clone(),
                     model: summary.model.clone(),
                     thinking_level: summary.thinking_level.clone(),
                     running: summary.status == ThreadStatus::Running && !stale,
                     stale,
+                    can_attach: model.can_attach(),
+                    attachments: model.uploads.view(),
+                    upload: model
+                        .uploads
+                        .sending_from(Some(open))
+                        .then(|| model.uploads.upload_view())
+                        .flatten(),
                 },
                 read_only: summary.task_lead.as_ref().map(|lead| ReadOnlyView {
                     notice: READ_ONLY_NOTICE.into(),
@@ -560,7 +740,22 @@ impl App for RemoteCore {
             stale,
             screen: model.screen(),
             banner: banner(&model.state, stale),
-            projects: model.mirror.projects_view(),
+            projects: model
+                .mirror
+                .projects_view()
+                .into_iter()
+                .map(|mut project| {
+                    project.icon = model
+                        .mirror
+                        .projects
+                        .iter()
+                        .find(|p| p.id == project.id)
+                        .and_then(|p| model.icon_key(p));
+                    project
+                })
+                .collect(),
+            new_thread: model.new_thread_view(),
+            icons: model.images.icons(),
             thread,
         }
     }

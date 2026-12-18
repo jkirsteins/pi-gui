@@ -44,6 +44,15 @@ private struct Parts {
             case "pending":
                 composer.pending = true
                 card?.pending = true
+            case "attachments":
+                composer.canAttach = true
+                composer.attachments = [
+                    ComposerAttachmentView(id: 1, kind: .image, name: "photo.jpg", size: 1000, key: "draft:1"),
+                    ComposerAttachmentView(id: 2, kind: .file, name: "notes.txt", size: 2048, key: nil),
+                ]
+            case "uploading":
+                composer.upload = UploadView(current: 1, count: 2, percent: 47)
+                composer.pending = true
             case "many-options":
                 card?.options = (1...10).map { "Option \($0)" }
             case "read-only":
@@ -137,7 +146,7 @@ struct ThreadScreen: View {
             if let readOnly {
                 ReadOnlyBox(core: core, readOnly: readOnly, card: card, stale: composer.stale)
             } else {
-                ComposerBar(core: core, composer: composer, card: card)
+                ComposerBar(core: core, thread: thread.id, composer: composer, card: card)
             }
         }
         #if DEBUG

@@ -53,6 +53,13 @@ export type ImageSource =
 	| { type: "file", content: {
 	/** The path of the file on the desktop. */
 	path: string;
+}}
+	/** A project's icon. Needs protocol version 4. */
+	| { type: "project_icon", content: {
+	/** The project id. */
+	project: string;
+	/** The id of the icon. */
+	icon: string;
 }};
 
 /** A page of the bytes of an image. */
@@ -77,6 +84,12 @@ export interface Project {
 	id: string;
 	/** The project name. */
 	name: string;
+	/** Whether the New thread screen offers a worktree for this project. */
+	offers_worktree?: boolean;
+	/** Whether the New thread screen offers the Spec / Plan choice for this project. */
+	offers_task_kind?: boolean;
+	/** The id of the project's stored icon. */
+	icon?: string;
 }
 
 /** What a question record holds besides its heading, which is the entry text. */
@@ -317,6 +330,21 @@ export type Message =
 	ok: boolean;
 	/** Why the command failed. */
 	error?: string;
+	/** The thread a start created. */
+	thread?: string;
+}}
+	/** Starts a new thread. Needs protocol version 4. */
+	| { type: "start_thread", content: {
+	/** The id that ties the result to the start. */
+	id: string;
+	/** The project id. */
+	project: string;
+	/** Where the thread runs. */
+	environment: StartEnvironment;
+	/** The kind of task. */
+	kind: StartKind;
+	/** The first message. */
+	text: string;
 }}
 	/** Registers the phone for push notifications. */
 	| { type: "push_registration", content: {
@@ -346,7 +374,63 @@ export type Message =
 	offset: number;
 	/** The attempt of the request; the answer echoes it. */
 	attempt: number;
+}}
+	/** Starts the upload of one attachment. Needs protocol version 3. */
+	| { type: "upload_start", content: {
+	/** The id of the upload. */
+	upload: string;
+	/** The id of the command the attachment belongs to. */
+	command: string;
+	/** The thread the attachment is for. */
+	thread: string;
+	/** The kind of the attachment. */
+	kind: UploadKind;
+	/** The name of the attachment. */
+	name: string;
+	/** The size of the attachment in bytes. */
+	size: number;
+}}
+	/** A chunk of an upload. */
+	| { type: "upload_chunk", content: {
+	/** The id of the upload. */
+	upload: string;
+	/** The byte offset of the chunk. */
+	offset: number;
+	/** The bytes of the chunk, as standard base64 with padding. */
+	data: string;
+}}
+	/** Tells the phone how many bytes of an upload the desktop has. */
+	| { type: "upload_ack", content: {
+	/** The id of the upload. */
+	upload: string;
+	/** The bytes received so far. */
+	received: number;
+}}
+	/** The desktop's answer to a finished or refused upload. */
+	| { type: "upload_result", content: {
+	/** The id of the upload. */
+	upload: string;
+	/** Whether the upload was accepted. */
+	ok: boolean;
+	/** Why the upload was refused. */
+	error?: string;
 }};
+
+/** Where a new thread runs. */
+export enum StartEnvironment {
+	/** In the project folder. */
+	Local = "local",
+	/** In a new worktree. */
+	Worktree = "worktree",
+}
+
+/** The kind of task a new thread starts. */
+export enum StartKind {
+	/** A Spec task. */
+	Spec = "spec",
+	/** A Plan task. */
+	Plan = "plan",
+}
 
 /** What the phone asks a thread to do. */
 export type ThreadAction = 
@@ -354,16 +438,22 @@ export type ThreadAction =
 	| { type: "send", content: {
 	/** The text to send. */
 	text: string;
+	/** The upload ids of the attachments, in order. Needs protocol version 3. */
+	attachments?: string[];
 }}
 	/** Steer the running thread. */
 	| { type: "steer", content: {
 	/** The text to steer the running thread with. */
 	text: string;
+	/** The upload ids of the attachments, in order. Needs protocol version 3. */
+	attachments?: string[];
 }}
 	/** Queue text for the next turn. */
 	| { type: "queue", content: {
 	/** The text to queue for the next turn. */
 	text: string;
+	/** The upload ids of the attachments, in order. Needs protocol version 3. */
+	attachments?: string[];
 }}
 	/** Stop the running thread. */
 	| { type: "stop", content?: undefined }
@@ -381,4 +471,12 @@ export type ThreadAction =
 	/** The request id of the card. */
 	card: string;
 }};
+
+/** The kind of an uploaded attachment. */
+export enum UploadKind {
+	/** An image the desktop checks like its composer's images. */
+	Image = "image",
+	/** Any other file. */
+	File = "file",
+}
 

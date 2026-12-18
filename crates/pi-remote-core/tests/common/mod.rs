@@ -359,6 +359,9 @@ pub fn project(id: &str, name: &str) -> Project {
     Project {
         id: id.into(),
         name: name.into(),
+        offers_worktree: false,
+        offers_task_kind: false,
+        icon: None,
     }
 }
 

@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
+import { TASK_KIND_FLAG } from "../../contracts/extension-flags";
+import { workspaceIconUrl } from "../../contracts/workspace-icon";
 import {
   createEmptyDesktopAppState,
   type ChildThreadLink,
@@ -16,6 +19,10 @@ import {
 import type { WorkflowView } from "../../contracts/workflows";
 import { PhoneView } from "../../electron/remote/phone-view";
 import {
+  MAX_PLAINTEXT_BYTES,
+  PROJECT_BUDGET_BYTES,
+  messageBytes,
+  snapshotMessage,
   projectCards,
   projectThreads,
   projectTranscript,
@@ -93,20 +100,27 @@ function rowOf(entries: readonly ThreadListEntry[], key: string): ThreadListEntr
 }
 
 function fixtureState(): DesktopAppState {
-  const p1 = workspace("p1", "P1", [
-    session("review", "[Review] TASK-360.5: Remote API", 1),
-    session("plain", "Plain", 2),
-    session("running", "Running one", 3, { status: "running" }),
-    session("failed", "Failed one", 4, { status: "failed" }),
-    session("archived", "Archived one", 5, { archivedAt: iso(0) }),
-    session("asking", "Asking", 6),
-    session("parent", "Parent", 7),
-    session("done", "[Done] TASK-9: Old", 8),
-    session("wf", "Workflow", 9),
-    session("lead", "Lead", 10),
-  ]);
+  const p1 = workspace(
+    "p1",
+    "P1",
+    [
+      session("review", "[Review] TASK-360.5: Remote API", 1),
+      session("plain", "Plain", 2),
+      session("running", "Running one", 3, { status: "running" }),
+      session("failed", "Failed one", 4, { status: "failed" }),
+      session("archived", "Archived one", 5, { archivedAt: iso(0) }),
+      session("asking", "Asking", 6),
+      session("parent", "Parent", 7),
+      session("done", "[Done] TASK-9: Old", 8),
+      session("wf", "Workflow", 9),
+      session("lead", "Lead", 10),
+    ],
+    { usesOpenSpec: true, iconUrl: workspaceIconUrl("p1", "aaa-bbb") },
+  );
   const p2 = workspace("p2", "P2", [session("p2-thread", "P2 thread", 11)]);
-  const p3 = workspace("p3", "P3", [session("p3-old", "P3 old", 12, { archivedAt: iso(0) })]);
+  const p3 = workspace("p3", "P3", [session("p3-old", "P3 old", 12, { archivedAt: iso(0) })], {
+    isGitRepository: false,
+  });
   const wt = workspace("wt", "feature", [session("wt-thread", "Worktree thread", 0.5)], {
     kind: "worktree",
     rootWorkspaceId: "p1",
@@ -154,6 +168,19 @@ function fixtureState(): DesktopAppState {
     ...createEmptyDesktopAppState(),
     workspaces: [p1, p2, p3, wt],
     workspaceOrder: ["p2", "p1", "p3"],
+    runtimeByWorkspace: {
+      p1: {
+        extensions: [
+          {
+            path: "/lifecycle.ts",
+            displayName: "lifecycle",
+            enabled: true,
+            flags: [TASK_KIND_FLAG],
+            flagDetails: [{ name: TASK_KIND_FLAG, type: "string" }],
+          },
+        ],
+      } as unknown as RuntimeSnapshot,
+    },
     worktreesByWorkspace: { p1: [worktree] },
     childThreadLinks: [childLink],
     workflows: [workflow],
@@ -171,8 +198,9 @@ test("the projection lists projects and threads with the mvp fields", () => {
   const { projects, threads } = projectThreads(state);
 
   expect(projects).toEqual([
-    { id: "p2", name: "P2" },
-    { id: "p1", name: "P1" },
+    { id: "p2", name: "P2", offers_worktree: true },
+    { id: "p1", name: "P1", offers_worktree: true, offers_task_kind: true, icon: "aaa-bbb" },
+    { id: "p3", name: "P3" },
   ]);
   const byId = new Map(threads.map((thread) => [thread.id, thread]));
   expect(byId.get("wt:wt-thread")?.project_id).toBe("p1");
@@ -202,6 +230,33 @@ test("the projection lists projects and threads with the mvp fields", () => {
     stage: "done",
     backlog_task: "TASK-9",
   });
+
+  const many = {
+    ...createEmptyDesktopAppState(),
+    workspaces: Array.from({ length: 400 }, (_, index) =>
+      workspace(`w${index}`, "\u{1F600}".repeat(120), [
+        session(`s${index}`, `Thread ${index}`, index / 100),
+      ]),
+    ),
+    workspaceOrder: Array.from({ length: 400 }, (_, index) => `w${index}`),
+  } as DesktopAppState;
+  const crowded = projectThreads(many);
+  expect(Buffer.byteLength(JSON.stringify(crowded.projects), "utf8")).toBeLessThanOrEqual(
+    PROJECT_BUDGET_BYTES,
+  );
+  expect(crowded.projects.length).toBeGreaterThan(0);
+  expect(crowded.projects.length).toBeLessThan(400);
+  expect(crowded.projects.map((project) => project.id)).toEqual(
+    buildThreadSidebarModel(many)
+      .folders.slice(0, crowded.projects.length)
+      .map((folder) => folder.id),
+  );
+  const listedIds = new Set(crowded.projects.map((project) => project.id));
+  expect(crowded.threads.length).toBeGreaterThan(0);
+  expect(crowded.threads.every((thread) => listedIds.has(thread.project_id))).toBe(true);
+  expect(messageBytes(snapshotMessage(1, { ...crowded, cards: [] }))).toBeLessThanOrEqual(
+    MAX_PLAINTEXT_BYTES,
+  );
 
   const allRows = model.workspaceGroups.flatMap((group) => group.threads);
   for (const thread of threads) {

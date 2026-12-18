@@ -40,7 +40,7 @@ import {
   type ActionOutcome,
   type RunStateAction,
 } from "./actions/use-desktop-actions";
-import { getEffectiveModelRuntime } from "../features/settings/model-settings";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import {
   type CustomProviderConfig,
   type DesktopNotificationPermissionStatus,
