@@ -16,7 +16,7 @@ A user who runs several threads on a plan hits provider limits often. Today the 
 - The status clears on its own when the reset time passes, or when the provider serves a response again (refused) or counts a response against the plan again (extra usage).
 - The desktop sends the formatted status lines to a paired phone in an optional `limits` field of the state snapshot and change messages. The protocol version does not change. The phone core shows them in the top banner, on the thread list and in a thread. The banner detail colour on iOS gets more contrast.
 
-Not changing: per-thread run error text, the per-thread status line, the context meter card, and stopped threads are not resumed.
+Not changing: per-thread run error text, the per-thread status line, the behaviour of the context meter card, and stopped threads are not resumed. The context meter's duration formatter (`formatDuration`) moves unchanged to `apps/desktop/contracts/limit-status.ts`, so the strip and the meter share it.
 
 ## Capabilities
 

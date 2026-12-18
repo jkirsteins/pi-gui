@@ -23,7 +23,7 @@ The phone draws the Rust core's `BannerView` (`crates/pi-remote-core/src/view.rs
 
 - Resuming stopped threads.
 - Changing per-thread run error text or the per-thread status line.
-- The context meter hover card.
+- The context meter hover card's behaviour. Only its `formatDuration` helper moves, unchanged, to `apps/desktop/contracts/limit-status.ts`. `context-meter.tsx` imports it from there, so the strip and the meter use one duration format. This is a pure move.
 - Keeping the status across an app restart. It lives in memory only.
 - A localized (zh-CN) text. The status text is English on desktop and phone, like the phone UI.
 
