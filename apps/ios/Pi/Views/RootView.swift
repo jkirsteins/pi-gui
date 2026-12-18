@@ -5,6 +5,8 @@ struct RootView: View {
     @ObservedObject var core: CoreShell
     let network: NetworkReporter
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
         content
@@ -43,26 +45,55 @@ struct RootView: View {
             PairView(core: core, busy: busy)
                 .safeAreaInset(edge: .top, spacing: 0) { banner }
         case .threads:
-            NavigationStack {
-                ThreadListView(core: core)
-                    .safeAreaInset(edge: .top, spacing: 0) { banner }
-                    .navigationTitle("Threads")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .navigationDestination(
-                        isPresented: Binding(
-                            get: { core.view.thread != nil },
-                            set: { if !$0 { core.send(.closeThread) } }
-                        )
-                    ) {
-                        if let thread = core.view.thread {
-                            VStack(spacing: 0) {
-                                banner
-                                ThreadScreen(core: core, thread: thread)
-                            }
-                            .background(Theme.Palette.main)
-                        }
-                    }
+            let layout = RootLayout(
+                horizontalSizeClass: horizontalSizeClass, isPad: UIDevice.current.userInterfaceIdiom == .pad)
+            switch layout {
+            case .split: split
+            case .stack: stack
             }
         }
+    }
+
+    private var stack: some View {
+        NavigationStack {
+            ThreadListView(core: core)
+                .safeAreaInset(edge: .top, spacing: 0) { banner }
+                .navigationTitle("Threads")
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationDestination(
+                    isPresented: Binding(
+                        get: { core.view.thread != nil },
+                        set: { if !$0 { core.send(.closeThread) } }
+                    )
+                ) {
+                    if let thread = core.view.thread {
+                        VStack(spacing: 0) {
+                            banner
+                            ThreadScreen(core: core, thread: thread)
+                        }
+                        .background(Theme.Palette.main)
+                    }
+                }
+        }
+    }
+
+    private var split: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            ThreadListView(core: core)
+                .navigationTitle("Threads")
+                .navigationBarTitleDisplayMode(.inline)
+        } detail: {
+            VStack(spacing: 0) {
+                banner
+                if let thread = core.view.thread {
+                    ThreadScreen(core: core, thread: thread)
+                        .id(thread.id)
+                } else {
+                    ContentUnavailableView("Select a thread", systemImage: "bubble.left.and.text.bubble.right")
+                }
+            }
+            .background(Theme.Palette.main)
+        }
+        .navigationSplitViewStyle(.balanced)
     }
 }
