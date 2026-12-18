@@ -469,6 +469,7 @@ export class DesktopAppStore {
   private scheduledTasksWritable = false;
   private readonly workflowsFilePath: string;
   private readonly worktreeTracker: WorktreeTracker;
+  private readonly archivingThreads = new Set<string>();
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
@@ -952,6 +953,8 @@ export class DesktopAppStore {
       recordWorktree: (entry) => this.worktreeTracker.record(entry),
       retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
+      beginArchiving: (sessionRef) => void this.archivingThreads.add(sessionKey(sessionRef)),
+      endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
       withError: (error) => this.withError(error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       selectSessionFast: (target) => this.selectSessionFast(target),
@@ -1129,7 +1132,9 @@ export class DesktopAppStore {
       workspacePath: (workspaceId) => this.workspaceRefFromState(workspaceId)?.path,
       isArchived: (ref) => {
         const session = this.sessionFromState(ref);
-        return !session || Boolean(session.archivedAt);
+        return (
+          !session || Boolean(session.archivedAt) || this.archivingThreads.has(sessionKey(ref))
+        );
       },
       isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
       isPaused: (ref) => this.threadPauses.isPaused(ref),

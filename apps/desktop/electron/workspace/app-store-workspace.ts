@@ -80,6 +80,9 @@ export interface WorkspaceOwnerHost {
   }): Promise<void>;
   /** The thread's worktree was removed after its owner was archived. */
   isInRemovedWorktree(sessionRef: SessionRef): boolean;
+  /** Marks a thread whose archive has started, so the workflow loop counts it as archived. */
+  beginArchiving(sessionRef: SessionRef): void;
+  endArchiving(sessionRef: SessionRef): void;
   /** Called after a thread's archive write: removes the worktree it owns, if any. */
   retireOwnedWorktree(sessionRef: SessionRef): void;
   withError(error: unknown): Promise<DesktopAppState>;
@@ -377,45 +380,51 @@ async function archiveSession(
   await store.initialize();
 
   return store.withErrorHandling(async () => {
-    // Archiving a thread archives the threads it started too. Children go first, so a failure
-    // part-way leaves the parent in place to try again.
-    const before = store.workspaceState();
-    const isOpen = (thread: WorkspaceSessionTarget) =>
-      before.workspaces
-        .find((workspace) => workspace.id === thread.workspaceId)
-        ?.sessions.some((session) => session.id === thread.sessionId && !session.archivedAt) ??
-      false;
-    // An epic workflow thread's subtask leads and their workers go too, so each lead's worktree is removed.
-    const links = before.childThreadLinks ?? [];
-    const leads = (before.workflows ?? [])
-      .filter(
-        (workflow) =>
-          workflow.workspaceId === target.workspaceId && workflow.sessionId === target.sessionId,
-      )
-      .flatMap((workflow) => workflow.nodes.flatMap((node) => (node.lead ? [node.lead] : [])));
-    const children = [
-      ...descendantThreads(links, target),
-      ...leads.flatMap((lead) => [lead, ...descendantThreads(links, lead)]),
-    ].filter(isOpen);
-    await archiveThreads(store, [...children.reverse(), target], target);
-    const targetWorkspace = before.workspaces.find(
-      (workspace) => workspace.id === target.workspaceId,
-    );
-    const rootWorkspaceId = targetWorkspace?.rootWorkspaceId ?? target.workspaceId;
-    // A thread that started others is a finished task: go back to the New thread screen.
-    // A thread on its own keeps the usual behaviour of moving to the next thread.
-    const selection =
-      children.length > 0
-        ? selectionAfterArchivingFamily(
-            store.workspaceState(),
-            [target, ...children],
-            rootWorkspaceId,
-          )
-        : selectionAfterArchiving(store.workspaceState(), target);
-    // Archiving from the sidebar while the New thread screen is shown leaves that screen up.
-    return store.refreshState(
-      before.activeView === "new-thread" ? { ...selection, activeView: "new-thread" } : selection,
-    );
+    // Nothing may be awaited between this mark and the snapshot below.
+    store.beginArchiving(target);
+    try {
+      // Archiving a thread archives the threads it started too. Children go first, so a failure
+      // part-way leaves the parent in place to try again.
+      const before = store.workspaceState();
+      const isOpen = (thread: WorkspaceSessionTarget) =>
+        before.workspaces
+          .find((workspace) => workspace.id === thread.workspaceId)
+          ?.sessions.some((session) => session.id === thread.sessionId && !session.archivedAt) ??
+        false;
+      // An epic workflow thread's subtask leads and their workers go too, so each lead's worktree is removed.
+      const links = before.childThreadLinks ?? [];
+      const leads = (before.workflows ?? [])
+        .filter(
+          (workflow) =>
+            workflow.workspaceId === target.workspaceId && workflow.sessionId === target.sessionId,
+        )
+        .flatMap((workflow) => workflow.nodes.flatMap((node) => (node.lead ? [node.lead] : [])));
+      const children = [
+        ...descendantThreads(links, target),
+        ...leads.flatMap((lead) => [lead, ...descendantThreads(links, lead)]),
+      ].filter(isOpen);
+      await archiveThreads(store, [...children.reverse(), target], target);
+      const targetWorkspace = before.workspaces.find(
+        (workspace) => workspace.id === target.workspaceId,
+      );
+      const rootWorkspaceId = targetWorkspace?.rootWorkspaceId ?? target.workspaceId;
+      // A thread that started others is a finished task: go back to the New thread screen.
+      // A thread on its own keeps the usual behaviour of moving to the next thread.
+      const selection =
+        children.length > 0
+          ? selectionAfterArchivingFamily(
+              store.workspaceState(),
+              [target, ...children],
+              rootWorkspaceId,
+            )
+          : selectionAfterArchiving(store.workspaceState(), target);
+      // Archiving from the sidebar while the New thread screen is shown leaves that screen up.
+      return await store.refreshState(
+        before.activeView === "new-thread" ? { ...selection, activeView: "new-thread" } : selection,
+      );
+    } finally {
+      store.endArchiving(target);
+    }
   });
 }
 

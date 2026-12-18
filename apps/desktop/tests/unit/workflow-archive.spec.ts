@@ -153,3 +153,121 @@ test("a lead created while its workflow is archived is archived at once and gets
   expect(delivered).toEqual([]);
   expect(fake.state.workflows[0]!.nodes[0]!.status).toBe("waiting");
 });
+
+test("a lead whose start resolves while the workflow archive is in progress is archived and gets no brief", async () => {
+  const { project } = makeRepo();
+  const leadPath = mkdtempSync(join(tmpdir(), "workflow-archive-open-"));
+  let records: WorkflowRecord[] = [
+    {
+      ...record([
+        {
+          taskId: "A",
+          title: "A",
+          ordinal: 1,
+          waitsOn: [],
+          status: "running",
+          lead: { ...ref("lead-a"), path: leadPath },
+        },
+        node("B", 2),
+      ]),
+      workspaceId: ws,
+      sessionId: "wf",
+    },
+  ];
+  const sessions = new Map(
+    ["wf", "lead-a", "worker-a"].map((id) => [
+      id,
+      { id, status: "idle", archivedAt: undefined as string | undefined },
+    ]),
+  );
+  const archiving = new Set<string>();
+  const key = (target: SessionRef) => `${target.workspaceId}:${target.sessionId}`;
+  const gate = () => {
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let reached!: () => void;
+    const arrived = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    return { open, opened, reached, arrived };
+  };
+  const workerStop = gate();
+  const leadStart = gate();
+  const delivered: string[] = [];
+  const link = {
+    parentWorkspaceId: ws,
+    parentSessionId: "lead-a",
+    childWorkspaceId: ws,
+    childSessionId: "worker-a",
+  };
+  // eslint-disable-next-line prefer-const
+  let owner!: ReturnType<typeof createWorkflowOwner>;
+  const state = () => ({
+    workspaces: [{ id: ws, sessions: [...sessions.values()] }],
+    childThreadLinks: [link],
+    workflows: owner.views(),
+  });
+  const store = {
+    initialize: async () => undefined,
+    workspaceState: state,
+    withErrorHandling: (fn: () => Promise<unknown>) => fn(),
+    beginArchiving: (target: SessionRef) => archiving.add(key(target)),
+    endArchiving: (target: SessionRef) => archiving.delete(key(target)),
+    clearPendingAutoTitle: () => undefined,
+    settleQuickAnswer: () => undefined,
+    unpinSession: () => undefined,
+    retireOwnedWorktree: () => undefined,
+    stopThreadRunIfBusy: async (target: SessionRef) => {
+      if (target.sessionId !== "worker-a") return;
+      workerStop.reached();
+      await workerStop.opened;
+    },
+    cancelPendingDialogsForSession: async () => undefined,
+    deleteScheduledTasksOfThreads: async () => undefined,
+    refreshState: async () => state(),
+    driver: {
+      archiveSession: async (target: SessionRef) => {
+        sessions.get(target.sessionId)!.archivedAt = "now";
+      },
+      archiveSessionIfIdle: async (target: SessionRef) => {
+        sessions.get(target.sessionId)!.archivedAt = "now";
+      },
+    },
+  };
+  const workspace = createWorkspaceOwner(store as unknown as WorkspaceOwnerHost);
+  owner = createWorkflowOwner({
+    ...fakeHost(records, project).host,
+    workflows: () => records,
+    saveWorkflows: async (next) => {
+      records = [...next];
+    },
+    isArchived: (target) =>
+      !sessions.get(target.sessionId) ||
+      Boolean(sessions.get(target.sessionId)?.archivedAt) ||
+      archiving.has(key(target)),
+    startLead: async () => {
+      leadStart.reached();
+      await leadStart.opened;
+      sessions.set("new-lead", { id: "new-lead", status: "idle", archivedAt: undefined });
+      return { ref: ref("new-lead"), path: project };
+    },
+    archiveLead: (target) => workspace.archiveFinishedLead(target),
+    deliver: async (target) => {
+      delivered.push(target.sessionId);
+    },
+  });
+
+  const tick = owner.tick();
+  await leadStart.arrived;
+  const archive = workspace.archiveSession(ref("wf"));
+  await workerStop.arrived;
+  leadStart.open();
+  await tick;
+  workerStop.open();
+  await archive;
+
+  expect(delivered).not.toContain("new-lead");
+  expect(sessions.get("new-lead")!.archivedAt).toBeTruthy();
+});
