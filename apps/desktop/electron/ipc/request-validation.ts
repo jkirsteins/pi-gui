@@ -690,6 +690,27 @@ function expectPhoneAttachmentIds(value: unknown): string[] {
   return [...ids];
 }
 
+export type PhoneStartInput = Extract<Message, { type: "start_thread" }>["content"];
+
+export function expectPhoneStartThread(value: unknown): PhoneStartInput {
+  const record = expectRecord(value, "start_thread");
+  const id = expectString(record.id, "start_thread.id");
+  if (id === "") throw new TypeError("start_thread.id must not be empty");
+  const environment = record.environment;
+  if (environment !== "local" && environment !== "worktree") {
+    throw new TypeError("environment must be local or worktree");
+  }
+  const kind = record.kind;
+  if (kind !== "spec" && kind !== "plan") throw new TypeError("kind must be spec or plan");
+  return {
+    id,
+    project: expectNonEmptyString(record.project, "project"),
+    environment: environment as PhoneStartInput["environment"],
+    kind: kind as PhoneStartInput["kind"],
+    text: expectString(record.text, "text"),
+  };
+}
+
 export function expectPhoneCommand(value: unknown): PhoneCommandInput {
   const record = expectRecord(value, "command");
   const action = expectRecord(record.action, "command.action");

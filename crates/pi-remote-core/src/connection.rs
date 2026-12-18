@@ -245,6 +245,9 @@ impl Model {
 
     pub(crate) fn session_end(&mut self) {
         self.session = None;
+        if self.starting.take().is_some() {
+            self.start_error = Some(NOT_CONFIRMED.into());
+        }
         self.handshake = None;
         self.mirror.end_session();
         self.abort_upload(NOT_SENT);
@@ -460,6 +463,7 @@ impl Model {
     fn on_reply(&mut self, initiator: Initiator, bytes: &[u8]) -> Cmd {
         match initiator.finish(bytes) {
             Ok(session) => {
+                self.peer_version = Some(session.version());
                 self.session = Some(session);
                 self.state = ConnectionView::Online;
                 self.failed = 0;

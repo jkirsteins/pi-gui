@@ -317,6 +317,7 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
             id: "c1".into(),
             ok: true,
             error: None,
+            thread: None,
         },
     );
     let view = composer(&shell);

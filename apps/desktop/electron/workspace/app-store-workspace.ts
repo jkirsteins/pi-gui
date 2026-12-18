@@ -146,6 +146,7 @@ export interface WorkspaceOwner {
   createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState>;
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
   startThread(input: StartThreadInput): Promise<DesktopAppState>;
+  startThreadFromPhone(input: StartThreadInput): Promise<SessionRef>;
   startWorktreeThread: (input: {
     readonly rootWorkspaceId: string;
     readonly title: string;
@@ -185,6 +186,7 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     createWorktree: (input) => worktree.createWorktree(store, input),
     removeWorktree: (input) => worktree.removeWorktree(store, input),
     startThread: (input) => worktree.startThread(store, input),
+    startThreadFromPhone: (input) => worktree.startThreadFromPhone(store, input),
     startWorktreeThread: (input) => worktree.startWorktreeThread(store, input),
     forkThread: (input) => worktree.forkThread(store, input),
     reconcileWorktrees: () => worktree.reconcileWorktrees(store),

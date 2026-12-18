@@ -16,7 +16,6 @@ import {
   type ComposerAttachment,
   type DesktopAppState,
   type NewThreadEnvironment,
-  type StartThreadInput,
   type WorkspaceRecord,
 } from "../../../../contracts/desktop-state";
 import { acceptComposerAttachments } from "../../../../contracts/composer-attachments";
@@ -39,18 +38,22 @@ import {
   extractImageFilesFromClipboardData,
   readComposerAttachmentsFromFiles,
 } from "../../conversation/composer-attachments";
-import { buildModelOptions, parseTreeComposerCommand } from "../../conversation/composer-commands";
+import { parseTreeComposerCommand } from "../../conversation/composer-commands";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import { deriveModelOnboardingState } from "../../settings/model-onboarding";
-import { getEffectiveModelRuntime } from "../../settings/model-settings";
+import { getEffectiveModelRuntime } from "../../../../contracts/model-runtime";
 import type { SettingsSection } from "../../settings/settings-view";
 import { useMentionMenu } from "../../conversation/hooks/use-mention-menu";
 import { useSlashMenu } from "../../conversation/hooks/use-slash-menu";
 import { resolveRepoWorkspaceId } from "../../../../contracts/workspace-roots";
-import { TASK_KIND_FLAG } from "../../../../contracts/extension-flags";
 import { pickerFlags } from "../picker-flags";
 import { usePromptRefine } from "./use-prompt-refine";
-import { showsTaskKindChoice, type TaskKind } from "../task-kind-choice";
+import {
+  newThreadDefaults,
+  newThreadStartInput,
+  showsTaskKindChoice,
+  type TaskKind,
+} from "../../../../contracts/new-thread";
 
 interface UseNewThreadControllerParams {
   readonly api: PiDesktopApi | undefined;
@@ -104,16 +107,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const canUseWorktree = workspace?.isGitRepository ?? false;
   const environment: NewThreadEnvironment = canUseWorktree ? environmentChoice : "local";
   const runtime = snapshot ? getEffectiveModelRuntime(snapshot, workspace) : undefined;
-  const defaultEnabled = buildModelOptions(runtime).some(
-    (m) =>
-      m.providerId === runtime?.settings.defaultProvider &&
-      m.modelId === runtime?.settings.defaultModelId,
-  );
-  const resolvedProvider =
-    provider ?? (defaultEnabled ? runtime?.settings.defaultProvider : undefined);
-  const resolvedModelId =
-    modelId ?? (defaultEnabled ? runtime?.settings.defaultModelId : undefined);
-  const resolvedThinkingLevel = thinkingLevel ?? runtime?.settings.defaultThinkingLevel;
+  const defaults = newThreadDefaults(runtime);
+  const resolvedProvider = provider ?? defaults.provider;
+  const resolvedModelId = modelId ?? defaults.modelId;
+  const resolvedThinkingLevel = thinkingLevel ?? defaults.thinkingLevel;
   const workspaceFlagDefaults = workspace
     ? snapshot?.extensionFlagsByWorkspace[workspace.id]
     : undefined;
@@ -356,13 +353,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setComposerError("/tree is only available inside an existing session.");
       return;
     }
-    const flags = {
-      ...(taskKindChoiceShown && taskKind === "plan"
-        ? { ...extensionFlags, [TASK_KIND_FLAG]: "plan" }
-        : extensionFlags),
-      ...pickerFlags({ modelId, thinkingLevel }),
-    };
-    const input: StartThreadInput = {
+    const input = newThreadStartInput({
       rootWorkspaceId,
       environment,
       prompt,
@@ -370,8 +361,9 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       provider: resolvedProvider,
       modelId: resolvedModelId,
       thinkingLevel: resolvedThinkingLevel,
-      ...(Object.keys(flags).length > 0 ? { extensionFlags: flags } : {}),
-    };
+      flags: { ...extensionFlags, ...pickerFlags({ modelId, thinkingLevel }) },
+      plan: taskKindChoiceShown && taskKind === "plan",
+    });
     const key = newThreadStartKey(generation);
     void runStateAction({ key, label: "Starting thread...", run: () => api.startThread(input) })
       .then((outcome) => {

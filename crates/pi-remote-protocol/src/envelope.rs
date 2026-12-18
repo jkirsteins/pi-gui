@@ -52,6 +52,37 @@ pub struct Project {
     pub id: String,
     /// The project name.
     pub name: String,
+    /// Whether the New thread screen offers a worktree for this project.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offers_worktree: bool,
+    /// Whether the New thread screen offers the Spec / Plan choice for this project.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offers_task_kind: bool,
+    /// The id of the project's stored icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+/// Where a new thread runs.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StartEnvironment {
+    /// In the project folder.
+    Local,
+    /// In a new worktree.
+    Worktree,
+}
+
+/// The kind of task a new thread starts.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StartKind {
+    /// A Spec task.
+    Spec,
+    /// A Plan task.
+    Plan,
 }
 
 /// The run state of a thread.
@@ -268,6 +299,13 @@ pub enum ImageSource {
         /// The path of the file on the desktop.
         path: String,
     },
+    /// A project's icon. Needs protocol version 4.
+    ProjectIcon {
+        /// The project id.
+        project: String,
+        /// The id of the icon.
+        icon: String,
+    },
 }
 
 /// A page of the bytes of an image.
@@ -466,6 +504,22 @@ pub enum Message {
         /// Why the command failed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+        /// The thread a start created.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread: Option<String>,
+    },
+    /// Starts a new thread. Needs protocol version 4.
+    StartThread {
+        /// The id that ties the result to the start.
+        id: String,
+        /// The project id.
+        project: String,
+        /// Where the thread runs.
+        environment: StartEnvironment,
+        /// The kind of task.
+        kind: StartKind,
+        /// The first message.
+        text: String,
     },
     /// Registers the phone for push notifications.
     PushRegistration {
