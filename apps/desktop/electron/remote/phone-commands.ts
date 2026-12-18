@@ -102,7 +102,8 @@ export function handlePhoneCommand(
   const text = action.content.text;
   const ids = action.content.attachments ?? [];
   if (text.trim() === "" && ids.length === 0) return commandResult(id, "The message is empty");
-  if (/^[/!]/.test(text.trimStart())) return commandResult(id, "Commands cannot be sent from the phone");
+  if (/^[/!]/.test(text.trimStart()))
+    return commandResult(id, "Commands cannot be sent from the phone");
   const blocked = host.sendBlock(found.ref);
   if (blocked) return commandResult(id, blocked);
   const deliverAs =

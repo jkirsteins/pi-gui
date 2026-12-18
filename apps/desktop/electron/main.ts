@@ -1431,6 +1431,7 @@ app
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
             },
+            readProjectIcon: (workspaceId) => store.phoneProjectIcon(workspaceId),
             start: {
               snapshot: () => store.snapshot(),
               startThread: (input) => store.startThreadFromPhone(input),

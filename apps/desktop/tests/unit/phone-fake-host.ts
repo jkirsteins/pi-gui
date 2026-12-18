@@ -102,6 +102,7 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
     getThreadTranscript: async (ref) => transcripts.get(`${ref.workspaceId}:${ref.sessionId}`),
     send: (message) => sent.push({ at: now(), message }),
     uploads: { root: path.join(os.tmpdir(), "phone-fake-host-uploads"), measure: () => undefined },
+    readProjectIcon: async () => undefined,
     start: {
       snapshot: () => current,
       startThread: async () => ({ workspaceId: "ws", sessionId: "started" }),

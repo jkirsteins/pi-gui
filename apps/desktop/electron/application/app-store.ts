@@ -148,6 +148,7 @@ import type {
 } from "../../contracts/project-runs";
 import { pullRequestUnits } from "../pull-requests/units";
 import { WorkspaceIconOwner } from "../workspace/workspace-icons/owner";
+import { svgToPng } from "../workspace/workspace-icons/normalize";
 import { bundledMcpServerTarget, mcpNamespace } from "../mcp/bundled-mcp-servers";
 import {
   type PendingRuntimeCommandExecution,
@@ -1592,6 +1593,13 @@ export class DesktopAppStore {
   }
 
   /** Resolves when pending icon detections and the state refreshes they caused are done. */
+  /** A project's stored icon as PNG bytes for the phone; an SVG is converted. */
+  async phoneProjectIcon(workspaceId: string): Promise<Buffer | undefined> {
+    const icon = await this.workspaceIcons.readIcon(workspaceId);
+    if (!icon) return undefined;
+    return icon.contentType === "image/svg+xml" ? svgToPng(icon.bytes) : icon.bytes;
+  }
+
   async workspaceIconsSettled(): Promise<void> {
     await this.workspaceIcons.idle();
     await this.workspaceIconRefresh;

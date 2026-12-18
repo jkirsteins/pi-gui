@@ -96,18 +96,23 @@ function rowOf(entries: readonly ThreadListEntry[], key: string): ThreadListEntr
 }
 
 function fixtureState(): DesktopAppState {
-  const p1 = workspace("p1", "P1", [
-    session("review", "[Review] TASK-360.5: Remote API", 1),
-    session("plain", "Plain", 2),
-    session("running", "Running one", 3, { status: "running" }),
-    session("failed", "Failed one", 4, { status: "failed" }),
-    session("archived", "Archived one", 5, { archivedAt: iso(0) }),
-    session("asking", "Asking", 6),
-    session("parent", "Parent", 7),
-    session("done", "[Done] TASK-9: Old", 8),
-    session("wf", "Workflow", 9),
-    session("lead", "Lead", 10),
-  ], { usesOpenSpec: true, iconUrl: workspaceIconUrl("p1", "aaa-bbb") });
+  const p1 = workspace(
+    "p1",
+    "P1",
+    [
+      session("review", "[Review] TASK-360.5: Remote API", 1),
+      session("plain", "Plain", 2),
+      session("running", "Running one", 3, { status: "running" }),
+      session("failed", "Failed one", 4, { status: "failed" }),
+      session("archived", "Archived one", 5, { archivedAt: iso(0) }),
+      session("asking", "Asking", 6),
+      session("parent", "Parent", 7),
+      session("done", "[Done] TASK-9: Old", 8),
+      session("wf", "Workflow", 9),
+      session("lead", "Lead", 10),
+    ],
+    { usesOpenSpec: true, iconUrl: workspaceIconUrl("p1", "aaa-bbb") },
+  );
   const p2 = workspace("p2", "P2", [session("p2-thread", "P2 thread", 11)]);
   const p3 = workspace("p3", "P3", [session("p3-old", "P3 old", 12, { archivedAt: iso(0) })], {
     isGitRepository: false,

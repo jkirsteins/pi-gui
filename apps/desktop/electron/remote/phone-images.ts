@@ -6,6 +6,9 @@ import {
   type ImageSource,
   type Message,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import type { DesktopAppState } from "../../contracts/desktop-state";
+import { buildThreadSidebarModel } from "../../contracts/thread-groups";
+import { iconVersionFromUrl } from "../../contracts/workspace-icon";
 import { IMAGE_EXTENSIONS, localImagePath, sniffImageType } from "../conversation/local-images";
 import {
   MAX_PLAINTEXT_BYTES,
@@ -96,7 +99,7 @@ export async function imageMessage(
         return missing(thread, image, offset, attempt);
       }
       found = { total: bytes.length, bytes: bytes.subarray(offset, offset + room) };
-    } else {
+    } else if (image.type === "file") {
       const requested = image.content.path;
       if (typeof requested !== "string") return missing(thread, image, offset, attempt);
       const filePath = localImagePath(requested);
@@ -113,11 +116,23 @@ export async function imageMessage(
       } finally {
         await handle.close();
       }
+    } else {
+      return missing(thread, image, offset, attempt);
     }
   } catch {
     return missing(thread, image, offset, attempt);
   }
   if (!found) return missing(thread, image, offset, attempt);
+  return imagePage(thread, image, offset, attempt, found);
+}
+
+function imagePage(
+  thread: string,
+  image: ImageSource,
+  offset: number,
+  attempt: number,
+  found: { total: number; bytes: Buffer },
+): Message {
   return {
     type: "image_page",
     content: {
@@ -129,4 +144,50 @@ export async function imageMessage(
       attempt,
     },
   };
+}
+
+/** The answer to an `image_request` for a project's icon, whether or not a thread is open. */
+export async function projectIconMessage(
+  state: DesktopAppState,
+  thread: string,
+  source: { readonly project: string; readonly icon: string },
+  offset: number,
+  attempt: number,
+  readIcon: (workspaceId: string) => Promise<Buffer | undefined>,
+): Promise<Message> {
+  const image: ImageSource = { type: "project_icon", content: source };
+  const folder = buildThreadSidebarModel(state).folders.find(
+    (entry) => entry.id === source.project,
+  );
+  if (
+    !folder?.iconUrl ||
+    iconVersionFromUrl(folder.iconUrl) !== source.icon ||
+    !Number.isInteger(offset) ||
+    offset < 0
+  ) {
+    return missing(thread, image, offset, attempt);
+  }
+  const overhead = messageBytes({
+    type: "image_page",
+    content: { thread, image, offset, total: MAX_IMAGE_BYTES, data: "", attempt },
+  });
+  const room = Math.floor((MAX_PLAINTEXT_BYTES - overhead) / 4) * 3;
+  try {
+    const bytes = await readIcon(folder.id);
+    if (
+      !bytes ||
+      room <= 0 ||
+      bytes.length > MAX_IMAGE_BYTES ||
+      !sniffImageType(bytes.subarray(0, 12)) ||
+      offset >= bytes.length
+    ) {
+      return missing(thread, image, offset, attempt);
+    }
+    return imagePage(thread, image, offset, attempt, {
+      total: bytes.length,
+      bytes: bytes.subarray(offset, offset + room),
+    });
+  } catch {
+    return missing(thread, image, offset, attempt);
+  }
 }

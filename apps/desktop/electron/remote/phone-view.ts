@@ -8,7 +8,7 @@ import type { DesktopAppState, SessionExtensionUiUpdate } from "../../contracts/
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { PushScheduler, type PushSchedulerOptions } from "../windows/push-scheduler";
 import { openQuestionIds } from "./phone-questions";
-import { imageMessage } from "./phone-images";
+import { imageMessage, projectIconMessage } from "./phone-images";
 import { handlePhoneCommand, type PhoneCommandHost } from "./phone-commands";
 import { handlePhoneStart, type PhoneStartHost } from "./phone-start";
 import { PhoneUploads, type ImageSize } from "./phone-uploads";
@@ -41,6 +41,7 @@ export interface PhoneViewHost {
   };
   readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
   readonly start: PhoneStartHost;
+  readProjectIcon(workspaceId: string): Promise<Buffer | undefined>;
 }
 
 const sameJson = (left: unknown, right: unknown): boolean =>
@@ -179,7 +180,18 @@ export class PhoneView {
       }
       case "image_request": {
         const { thread, image, offset, attempt } = message.content;
-        imageMessage(this.lastProjection, thread, image, offset, attempt)
+        const answered =
+          image.type === "project_icon"
+            ? projectIconMessage(
+                this.host.snapshot(),
+                thread,
+                image.content,
+                offset,
+                attempt,
+                this.host.readProjectIcon,
+              )
+            : imageMessage(this.lastProjection, thread, image, offset, attempt);
+        answered
           .then((answer) => {
             if (answer && !this.disposed) this.host.send(answer);
           })
