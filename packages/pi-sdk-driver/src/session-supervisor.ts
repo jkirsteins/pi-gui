@@ -591,9 +591,9 @@ export class SessionSupervisor {
               workspace,
               readings: this.planReadingsByProvider,
               onPlanLimits: (limits) => this.planLimitsByProvider.set(limits.provider, limits),
-              onProviderLimit: (sessionRef, report) => {
+              onProviderLimit: (sessionRef, provider, report) => {
                 const record = this.records.get(sessionKey(sessionRef));
-                if (record) this.recordProviderLimit(record, sessionRef, report);
+                if (record) this.recordProviderLimit(record, sessionRef, provider, report);
               },
             }),
           },
@@ -4016,9 +4016,11 @@ export class SessionSupervisor {
   private recordProviderLimit(
     record: ManagedSessionRecord,
     sessionRef: SessionRef,
-    report: ProviderLimitReport,
+    provider: string,
+    report: ProviderLimitReport | undefined,
   ): void {
-    record.limitRefusedBy = report.state === "refused" ? report.provider : undefined;
+    record.limitRefusedBy = report?.state === "refused" ? provider : undefined;
+    if (!report) return;
     this.queueDriverEvents(
       record,
       [{ type: "providerLimit", sessionRef, timestamp: nowIso(), ...report }],

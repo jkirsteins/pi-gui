@@ -148,7 +148,11 @@ export function createPlanLimitsExtension(options: {
   readonly workspace: WorkspaceRef;
   readonly readings: Map<string, SessionPlanLimits[]>;
   readonly onPlanLimits: (limits: SessionPlanLimits) => void;
-  readonly onProviderLimit: (sessionRef: SessionRef, event: ProviderLimitReport) => void;
+  readonly onProviderLimit: (
+    sessionRef: SessionRef,
+    provider: string,
+    report: ProviderLimitReport | undefined,
+  ) => void;
   readonly now?: () => number;
 }): ExtensionFactory {
   return (pi) => {
@@ -160,15 +164,14 @@ export function createPlanLimitsExtension(options: {
         event.headers,
         (options.now ?? Date.now)(),
       );
-      if (classified) {
-        options.onProviderLimit(
-          {
-            workspaceId: options.workspace.workspaceId,
-            sessionId: context.sessionManager.getSessionId(),
-          },
-          { provider, model: context.model?.id ?? "", ...classified },
-        );
-      }
+      options.onProviderLimit(
+        {
+          workspaceId: options.workspace.workspaceId,
+          sessionId: context.sessionManager.getSessionId(),
+        },
+        provider,
+        classified ? { provider, model: context.model?.id ?? "", ...classified } : undefined,
+      );
       const limits = parsePlanLimitHeaders(event.headers);
       if (limits.length === 0) return;
       const reportedAt = new Date((options.now ?? Date.now)()).toISOString();
