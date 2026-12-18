@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
 import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
+import { fakeHost, makeRepo, node, record } from "../helpers/workflow-runner-fixture";
 import {
   createWorkspaceOwner,
   type WorkspaceOwnerHost,
@@ -129,4 +130,26 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
   expect(archived("lead-3")).toBe(false);
   expect(marked("TASK-1.3")).toBe(false);
   expect(archived("worker-3")).toBe(true);
+});
+
+test("a lead created while its workflow is archived is archived at once and gets no brief", async () => {
+  const { project } = makeRepo();
+  const archivedLeads: SessionRef[] = [];
+  const delivered: SessionRef[] = [];
+  const fake = fakeHost([record([node("A", 1)])], project, {
+    startLead: async () => {
+      fake.state.archived = true;
+      return { ref: ref("new-lead"), path: project };
+    },
+    archiveLead: async (target) => {
+      archivedLeads.push(target);
+    },
+    deliver: async (target) => {
+      delivered.push(target);
+    },
+  });
+  await createWorkflowOwner(fake.host).tick();
+  expect(archivedLeads).toEqual([ref("new-lead")]);
+  expect(delivered).toEqual([]);
+  expect(fake.state.workflows[0]!.nodes[0]!.status).toBe("waiting");
 });

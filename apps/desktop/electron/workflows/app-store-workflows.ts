@@ -404,6 +404,12 @@ export function createWorkflowOwner(
           startPoint: `origin/${base}`,
           workflowSessionId: workflow.sessionId,
         });
+        // The workflow was archived while the lead was being created: close the lead, which removes its worktree.
+        if (host.isArchived(workflowRef)) {
+          await host.archiveLead(lead.ref);
+          await patch(id, node.taskId, { status: "waiting" });
+          return;
+        }
         const link = { lead: { ...lead.ref, path: lead.path } };
         const key = `${id}:${node.taskId}`;
         starting.set(key, link.lead);
