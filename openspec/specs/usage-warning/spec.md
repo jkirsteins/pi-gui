@@ -40,34 +40,6 @@ The system SHALL read Anthropic's plan-usage headers from a provider response an
 - **THEN** nothing is reported
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/usage.test.ts "a response without plan-usage headers says nothing"`
 
-### Requirement: Extra usage is visible in the UI
-
-The system SHALL show a lasting warning while responses are billed to extra usage, SHALL raise one notice naming the model when that starts, and SHALL remove the warning when responses are counted against the plan again.
-
-#### Scenario: Warning appears
-
-- **WHEN** a response is billed to extra usage
-- **THEN** a warning status is shown and one error-level notice names the model
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/usage-warning.test.ts "a response billed to extra usage shows a lasting warning and one notice naming the model"`
-
-#### Scenario: Notice is not repeated
-
-- **WHEN** a second response in a row is billed to extra usage
-- **THEN** the warning stays and no second notice is raised
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/usage-warning.test.ts "further extra-usage responses keep the warning without repeating the notice"`
-
-#### Scenario: No warning on the plan
-
-- **WHEN** responses are counted against the plan
-- **THEN** no warning and no notice is shown
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/usage-warning.test.ts "responses counted against the plan show no warning"`
-
-#### Scenario: Warning clears
-
-- **WHEN** a response counted against the plan follows one billed to extra usage
-- **THEN** the warning status is removed
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/usage-warning.test.ts "the warning clears when responses are counted against the plan again"`
-
 ### Requirement: The warning leads the status line
 
 The system SHALL show a thread's stage and its extra-usage warning in one status line with the warning first, SHALL show the stage alone when there is no warning, and SHALL keep each thread's status line separate.
@@ -95,3 +67,25 @@ The system SHALL show a thread's stage and its extra-usage warning in one status
 - **WHEN** the warning is cleared
 - **THEN** the stage remains, and another thread's status line is unaffected
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/dock.test.ts "clearing the warning leaves the stage, and threads do not share state"`
+
+### Requirement: Extra usage shows in the status line
+
+The system SHALL show a lasting warning in the thread's status line while responses are billed to extra usage, and SHALL remove it when responses are counted against the plan again. The lifecycle plugin SHALL raise no notice for extra usage.
+
+#### Scenario: Warning appears without a notice
+
+- **WHEN** a response is billed to extra usage, and then a second one is
+- **THEN** a warning status is shown and stays, and no notice is raised
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/usage-warning.test.ts "a response billed to extra usage shows a lasting warning and raises no notice"`
+
+#### Scenario: No warning on the plan
+
+- **WHEN** responses are counted against the plan
+- **THEN** no warning and no notice is shown
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/usage-warning.test.ts "responses counted against the plan show no warning"`
+
+#### Scenario: Warning clears without a notice
+
+- **WHEN** a response counted against the plan follows one billed to extra usage
+- **THEN** the warning status is removed and no notice is raised
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/usage-warning.test.ts "the warning clears when responses are counted against the plan again"`

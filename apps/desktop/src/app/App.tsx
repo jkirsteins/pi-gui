@@ -980,6 +980,7 @@ export default function App() {
           expandedThreads={expandedThreads}
           threadGrouping={snapshot.threadGrouping}
           pausedThreadCount={snapshot.pausedThreadCount}
+          providerLimits={snapshot.providerLimits}
           pauseAllAvailable={snapshot.pauseAllAvailable}
           collapsedWorkspaceIds={snapshot.collapsedWorkspaceIds}
           linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}

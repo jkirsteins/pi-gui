@@ -78,6 +78,24 @@ export interface ImagePage {
 	attempt: number;
 }
 
+/** The tone of a limit line. */
+export enum LimitTone {
+	/** Requests are refused. */
+	Error = "error",
+	/** Work goes on but costs money. */
+	Warning = "warning",
+}
+
+/** One provider limit status, as the desktop words it. */
+export interface LimitLine {
+	/** The tone of the line. */
+	tone: LimitTone;
+	/** The short title. */
+	title: string;
+	/** The detail text. */
+	detail: string;
+}
+
 /** A project that groups threads. */
 export interface Project {
 	/** The project id. */
@@ -244,6 +262,8 @@ export interface StateChange {
 	transcript?: TranscriptPage;
 	/** The new card list of the subscribed thread, when it changed; empty once the card closed. */
 	cards?: Card[];
+	/** The new limit lines, when they changed; empty once none shows. */
+	limits?: LimitLine[];
 }
 
 /** The full projection, sent for every `subscribe`. */
@@ -258,6 +278,8 @@ export interface StateSnapshot {
 	transcript?: TranscriptPage;
 	/** The open card of the subscribed thread, if any. */
 	cards?: Card[];
+	/** The provider limit lines to show, if any. */
+	limits?: LimitLine[];
 }
 
 /** The payload of the desktop's handshake reply. */

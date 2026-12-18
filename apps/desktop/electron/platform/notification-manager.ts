@@ -7,6 +7,7 @@ import type { DesktopAppState } from "../../contracts/desktop-state";
 import { sessionKey } from "@pi-gui/session-driver";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import { getSelectedSession } from "../../contracts/desktop-state";
+import { limitStatusLines, type ProviderLimitStatus } from "../../contracts/limit-status";
 import { formatRunDuration, type ScriptRunRecord } from "../../contracts/project-runs";
 import { splitQuestionTitle } from "../../contracts/question-dialogs";
 import { notificationTarget } from "../../contracts/workflow-cards";
@@ -74,6 +75,11 @@ export class NotificationManager {
         console.error("[notification-manager] handleEvent failed", error);
       });
     });
+    const stopLimits = this.store.subscribeToProviderLimitStarts((status) => {
+      void this.notifyProviderLimit(status).catch((error: unknown) => {
+        console.error("[notification-manager] notifyProviderLimit failed", error);
+      });
+    });
     const stopRunEnds = this.store.subscribeToScriptRunEnds((run) => {
       const projectName =
         this.latestState?.workspaces.find((workspace) => workspace.id === run.workspaceId)?.name ??
@@ -88,6 +94,7 @@ export class NotificationManager {
     return () => {
       stopState();
       stopEvents();
+      stopLimits();
       stopRunEnds();
       this.trackWindow(null);
     };
@@ -162,6 +169,9 @@ export class NotificationManager {
     }
 
     if (event.type === "runFailed") {
+      if (event.limitProvider !== undefined) {
+        return;
+      }
       await this.showNotification(
         event.sessionRef,
         this.titleForSession(event.sessionRef),
@@ -330,6 +340,37 @@ export class NotificationManager {
       this.activeBySession.delete(sessionKey(sessionRef));
     });
     this.activeBySession.set(sessionKey(sessionRef), notification);
+    notification.show();
+  }
+
+  /** One notification when a provider's limit status starts; no thread is named or opened. */
+  private async notifyProviderLimit(status: ProviderLimitStatus): Promise<void> {
+    const preferences = this.latestState?.notificationPreferences;
+    if (
+      preferences &&
+      !(status.kind === "refused" ? preferences.backgroundFailure : preferences.attentionNeeded)
+    ) {
+      return;
+    }
+    if (!Notification.isSupported()) {
+      return;
+    }
+    const line = limitStatusLines([status], Date.now())[0];
+    if (!line) {
+      return;
+    }
+    await this.writeLogLine({ provider: status.provider, title: line.title, body: line.detail });
+    if (process.env.PI_APP_TEST_MODE) {
+      return;
+    }
+    const notification = new Notification({ title: line.title, body: line.detail, silent: false });
+    notification.on("click", () => {
+      const window = this.getWindow();
+      if (!window || window.isDestroyed()) return;
+      if (window.isMinimized()) window.restore();
+      window.show();
+      window.focus();
+    });
     notification.show();
   }
 
