@@ -264,7 +264,7 @@ async function driveExtension() {
       nowMs = at;
       respond(
         { type: "after_provider_response", status, headers },
-        { model: { provider: "anthropic" } },
+        { model: { provider: "anthropic", id: "m" }, sessionManager: { getSessionId: () => "s" } },
       );
     },
   };
@@ -338,9 +338,17 @@ await test("provider responses are classified for limits", () => {
       },
       { state: "refused", resetsAt: resetIso },
     ],
-    [200, { [`${P}status`]: "rejected", [`${P}overage-status`]: "allowed" }, { state: "extraUsage" }],
+    [
+      200,
+      { [`${P}status`]: "rejected", [`${P}overage-status`]: "allowed" },
+      { state: "extraUsage" },
+    ],
     [200, { [`${P}representative-claim`]: "overage" }, { state: "extraUsage" }],
-    [200, { [`${P}status`]: "allowed", [`${P}representative-claim`]: "seven_day" }, { state: "plan" }],
+    [
+      200,
+      { [`${P}status`]: "allowed", [`${P}representative-claim`]: "seven_day" },
+      { state: "plan" },
+    ],
     [200, { "content-type": "application/json" }, { state: "served" }],
     [500, {}, undefined],
   ];
