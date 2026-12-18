@@ -135,9 +135,12 @@ test("device family: the app target is for iPhone and iPad in every orientation"
     }
     must("xcodegen", ["generate", "--quiet"], temp);
     const pbx = fs.readFileSync(path.join(temp, "Pi.xcodeproj", "project.pbxproj"), "utf8");
-    const families = [...pbx.matchAll(/"?TARGETED_DEVICE_FAMILY(?:\[[^\]]*\])?"? = "?([^";]+)"?;/g)].map((m) => m[1]);
-    assert.ok(families.length >= 2, "the generated project has no TARGETED_DEVICE_FAMILY");
-    for (const family of families) assert.equal(family, "1,2");
+    const lines = pbx.split("\n").filter((line) => line.includes("TARGETED_DEVICE_FAMILY"));
+    assert.ok(lines.length >= 2, "the generated project has no TARGETED_DEVICE_FAMILY");
+    for (const line of lines) {
+      const value = line.match(/^\s*"?TARGETED_DEVICE_FAMILY(?:\[[^\]]*\])*"?\s*=\s*"?([^";]*)"?;\s*$/)?.[1];
+      assert.equal(value, "1,2", `not iPhone and iPad: ${line.trim()}`);
+    }
     const plist = JSON.parse(
       must("plutil", ["-convert", "json", "-o", "-", path.join(temp, "Pi", "Info.plist")], temp),
     );
@@ -229,7 +232,7 @@ test("root view: the split shows the open thread with fresh state per thread, th
 });
 ```
 
-Spike (2026-12-18): this script, pointed at today's `apps/ios`, fails all three tests (no explicit device family line, no `RootLayout.swift`, no size class in `RootView`). Pointed at the patched copy it passes all three. Each of these mutations fails its test: `TARGETED_DEVICE_FAMILY: "1"`, dropping `isPad &&`, deleting `.id(thread.id)`, replacing the sidebar's `ThreadListView` with `EmptyView()`, and deleting the `ContentUnavailableView` placeholder branch. After review fix round 1, these also fail: an added `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*]": "1"`, swapped `case .split`/`case .stack` views, a `set: { _ in }` Back setter with the old setter in a comment, no row guard, and an `if true` row guard.
+Spike (2026-12-18): this script, pointed at today's `apps/ios`, fails all three tests (no explicit device family line, no `RootLayout.swift`, no size class in `RootView`). Pointed at the patched copy it passes all three. Each of these mutations fails its test: `TARGETED_DEVICE_FAMILY: "1"`, dropping `isPad &&`, deleting `.id(thread.id)`, replacing the sidebar's `ThreadListView` with `EmptyView()`, and deleting the `ContentUnavailableView` placeholder branch. After review fix round 1, these also fail: an added `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*]": "1"` (and, after round 2, the same with two or three qualifiers), swapped `case .split`/`case .stack` views, a `set: { _ in }` Back setter with the old setter in a comment, no row guard, and an `if true` row guard.
 
 ### Decision 5: tapping the open thread's row sends nothing
 
@@ -247,7 +250,7 @@ The modifier chain after it moves left by 4 spaces, as swift-format requires aft
 
 The checks prove:
 
-- The project targets iPhone and iPad, including SDK-conditional overrides, with all four orientations, a launch screen and no full-screen requirement.
+- The project targets iPhone and iPad, including conditional overrides with any number of qualifiers, with all four orientations, a launch screen and no full-screen requirement.
 - The layout rule: split only for an iPad in regular width, stack in every other case.
 - The root view's wiring, at source level: it feeds the size class and the idiom into the rule, draws a split whose sidebar is the thread list and whose detail is the open thread keyed by the thread id or a "Select a thread" placeholder, draws each view for its own case, and keeps the stack with its `closeThread` Back. Comments do not count.
 - The thread list sends `openThread` from one place only, and only when the tapped row is not the open thread.

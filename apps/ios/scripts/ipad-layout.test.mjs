@@ -31,11 +31,14 @@ test("device family: the app target is for iPhone and iPad in every orientation"
     }
     must("xcodegen", ["generate", "--quiet"], temp);
     const pbx = fs.readFileSync(path.join(temp, "Pi.xcodeproj", "project.pbxproj"), "utf8");
-    const families = [
-      ...pbx.matchAll(/"?TARGETED_DEVICE_FAMILY(?:\[[^\]]*\])?"? = "?([^";]+)"?;/g),
-    ].map((m) => m[1]);
-    assert.ok(families.length >= 2, "the generated project has no TARGETED_DEVICE_FAMILY");
-    for (const family of families) assert.equal(family, "1,2");
+    const lines = pbx.split("\n").filter((line) => line.includes("TARGETED_DEVICE_FAMILY"));
+    assert.ok(lines.length >= 2, "the generated project has no TARGETED_DEVICE_FAMILY");
+    for (const line of lines) {
+      const value = line.match(
+        /^\s*"?TARGETED_DEVICE_FAMILY(?:\[[^\]]*\])*"?\s*=\s*"?([^";]*)"?;\s*$/,
+      )?.[1];
+      assert.equal(value, "1,2", `not iPhone and iPad: ${line.trim()}`);
+    }
     const plist = JSON.parse(
       must("plutil", ["-convert", "json", "-o", "-", path.join(temp, "Pi", "Info.plist")], temp),
     );

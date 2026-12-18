@@ -97,3 +97,30 @@ function swiftSource(...parts) {
 - [x] R1.4 Commit the spec edits in `specs/ios-app/spec.md` with the fixes. Scenario 1 and scenario 3 are reworded; their `Verified by` commands are unchanged. Run `pnpm exec prettier --write apps/ios/scripts/ipad-layout.test.mjs` (run `pnpm install` first if the worktree has no `node_modules`). Run all three scenario `Verified by` commands and `pnpm check:ios`. Commit and push.
 
 No finding was refuted.
+
+## Review fix round 2
+
+- [x] R2.1 (finding: an override with two qualifiers slips through; rule 3, the check misses a failure the review bar covers). The round 1 regex in the "device family" test of `apps/ios/scripts/ipad-layout.test.mjs` allows only one `[...]` qualifier. XcodeGen writes `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*][config=Release]" = 1;`, which the regex skips, so the test passes. Replace the whole `const families = ...` statement and the two lines after it (`assert.ok(families.length >= 2, ...)` and `for (const family of families) ...`) with:
+
+```js
+    const lines = pbx.split("\n").filter((line) => line.includes("TARGETED_DEVICE_FAMILY"));
+    assert.ok(lines.length >= 2, "the generated project has no TARGETED_DEVICE_FAMILY");
+    for (const line of lines) {
+      const value = line.match(/^\s*"?TARGETED_DEVICE_FAMILY(?:\[[^\]]*\])*"?\s*=\s*"?([^";]*)"?;\s*$/)?.[1];
+      assert.equal(value, "1,2", `not iPhone and iPad: ${line.trim()}`);
+    }
+```
+
+  Every line of the generated `project.pbxproj` that names the setting must now parse, with any number of qualifiers, and its value must be `1,2`. A line in an unknown form fails, so it cannot slip through. I did not use `xcodebuild -showBuildSettings`: on the copy with empty package folders, it fails to resolve the packages (seen in the design spike).
+
+  Proof, on a scratch copy of `apps/ios` with this change:
+  - `node --test --test-name-pattern "device family" scripts/ipad-layout.test.mjs` passes on the base project.
+  - It fails with each of these added under the Pi target: `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*]": "1"` (the round 1 mutation), `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*][config=Release]": "1"` (this finding), and `"TARGETED_DEVICE_FAMILY[config=Release][sdk=iphoneos*][arch=arm64]": "1"`.
+  - It still passes with a harmless `"TARGETED_DEVICE_FAMILY[sdk=*]": "1,2"`.
+  - All three tests of the file pass.
+
+  The test fails before the fix: with the round 1 regex, the two-qualifier mutation passes.
+
+- [x] R2.2 Run `pnpm exec prettier --write apps/ios/scripts/ipad-layout.test.mjs`. Run all three scenario `Verified by` commands and `pnpm check:ios`. Commit and push.
+
+No finding was refuted. The contract does not change. Scenario 1 already says that every `TARGETED_DEVICE_FAMILY` in the generated project is `1,2`, and the fix only makes the test enforce that.
