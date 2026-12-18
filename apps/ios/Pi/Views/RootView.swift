@@ -55,8 +55,11 @@ struct RootView: View {
                         )
                     ) {
                         if let thread = core.view.thread {
-                            ThreadScreen(core: core, thread: thread)
-                                .safeAreaInset(edge: .top, spacing: 0) { banner }
+                            VStack(spacing: 0) {
+                                banner
+                                ThreadScreen(core: core, thread: thread)
+                            }
+                            .background(Theme.Palette.main)
                         }
                     }
             }

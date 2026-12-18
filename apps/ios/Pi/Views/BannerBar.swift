@@ -21,6 +21,8 @@ struct BannerBar: View {
         .padding(.horizontal, Theme.Space.lg)
         .padding(.vertical, Theme.Space.sm)
         .background(background)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("banner")
     }
 
     private var background: Color {
