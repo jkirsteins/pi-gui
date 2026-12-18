@@ -386,7 +386,10 @@ async function archiveSession(
     // An epic workflow thread's subtask leads and their workers go too, so each lead's worktree is removed.
     const links = before.childThreadLinks ?? [];
     const leads = (before.workflows ?? [])
-      .filter((workflow) => workflow.workspaceId === target.workspaceId && workflow.sessionId === target.sessionId)
+      .filter(
+        (workflow) =>
+          workflow.workspaceId === target.workspaceId && workflow.sessionId === target.sessionId,
+      )
       .flatMap((workflow) => workflow.nodes.flatMap((node) => (node.lead ? [node.lead] : [])));
     const children = [
       ...descendantThreads(links, target),
