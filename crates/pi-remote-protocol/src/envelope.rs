@@ -52,6 +52,37 @@ pub struct Project {
     pub id: String,
     /// The project name.
     pub name: String,
+    /// Whether the New thread screen offers a worktree for this project.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offers_worktree: bool,
+    /// Whether the New thread screen offers the Spec / Plan choice for this project.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offers_task_kind: bool,
+    /// The id of the project's stored icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+/// Where a new thread runs.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StartEnvironment {
+    /// In the project folder.
+    Local,
+    /// In a new worktree.
+    Worktree,
+}
+
+/// The kind of task a new thread starts.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StartKind {
+    /// A Spec task.
+    Spec,
+    /// A Plan task.
+    Plan,
 }
 
 /// The run state of a thread.
@@ -268,6 +299,13 @@ pub enum ImageSource {
         /// The path of the file on the desktop.
         path: String,
     },
+    /// A project's icon. Needs protocol version 4.
+    ProjectIcon {
+        /// The project id.
+        project: String,
+        /// The id of the icon.
+        icon: String,
+    },
 }
 
 /// A page of the bytes of an image.
@@ -300,6 +338,29 @@ pub struct TranscriptPage {
     pub entries: Vec<TranscriptEntry>,
 }
 
+/// The tone of a limit line.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitTone {
+    /// Requests are refused.
+    Error,
+    /// Work goes on but costs money.
+    Warning,
+}
+
+/// One provider limit status, as the desktop words it.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct LimitLine {
+    /// The tone of the line.
+    pub tone: LimitTone,
+    /// The short title.
+    pub title: String,
+    /// The detail text.
+    pub detail: String,
+}
+
 /// The full projection, sent for every `subscribe`.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -316,6 +377,9 @@ pub struct StateSnapshot {
     /// The open card of the subscribed thread, if any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cards: Vec<Card>,
+    /// The provider limit lines to show, if any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<LimitLine>,
 }
 
 /// A numbered change that applies to the push numbered `base`.
@@ -344,6 +408,9 @@ pub struct StateChange {
     /// The new card list of the subscribed thread, when it changed; empty once the card closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cards: Option<Vec<Card>>,
+    /// The new limit lines, when they changed; empty once none shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<Vec<LimitLine>>,
 }
 
 /// The kind of an uploaded attachment.
@@ -466,6 +533,22 @@ pub enum Message {
         /// Why the command failed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+        /// The thread a start created.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread: Option<String>,
+    },
+    /// Starts a new thread. Needs protocol version 4.
+    StartThread {
+        /// The id that ties the result to the start.
+        id: String,
+        /// The project id.
+        project: String,
+        /// Where the thread runs.
+        environment: StartEnvironment,
+        /// The kind of task.
+        kind: StartKind,
+        /// The first message.
+        text: String,
     },
     /// Registers the phone for push notifications.
     PushRegistration {

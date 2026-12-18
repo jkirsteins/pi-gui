@@ -1,4 +1,6 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import { ProviderLimitTracker } from "../conversation/provider-limits";
+import type { ProviderLimitStatus } from "../../contracts/limit-status";
 import { shareEqualRuntimeParts } from "./runtime-sharing";
 import { cutOffQuestions, cutOffQuestionsNotice } from "../conversation/cut-off-questions";
 import {
@@ -408,6 +410,16 @@ export class DesktopAppStore {
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
   private readonly extensionUiListeners = new Set<(update: SessionExtensionUiUpdate) => void>();
   private readonly sessionEventListeners = new Set<SessionEventListener>();
+  private readonly providerLimitStartListeners = new Set<(status: ProviderLimitStatus) => void>();
+  private readonly providerLimits = new ProviderLimitTracker({
+    changed: (providerLimits) => {
+      this.state = { ...this.state, providerLimits, revision: this.state.revision + 1 };
+      this.emit();
+    },
+    started: (status) => {
+      for (const listener of this.providerLimitStartListeners) listener(status);
+    },
+  });
   private readonly sessionEventQueues = new Map<string, Promise<void>>();
   /**
    * Trailing-edge coalescers for per-session command refreshes, keyed by session
@@ -1598,6 +1610,13 @@ export class DesktopAppStore {
     };
   }
 
+  subscribeToProviderLimitStarts(listener: (status: ProviderLimitStatus) => void): () => void {
+    this.providerLimitStartListeners.add(listener);
+    return () => {
+      this.providerLimitStartListeners.delete(listener);
+    };
+  }
+
   subscribeToSessionEvents(listener: SessionEventListener): () => void {
     this.sessionEventListeners.add(listener);
     return () => {
@@ -1610,6 +1629,11 @@ export class DesktopAppStore {
   /** Serves `pi-workspace-icon:` requests from the stored icons. */
   workspaceIconResponse(url: string): Promise<Response> {
     return this.workspaceIcons.iconResponse(url);
+  }
+
+  /** A project's stored icon, as the phone's icon pages read it. */
+  async readWorkspaceIcon(workspaceId: string) {
+    return this.workspaceIcons.readIcon(workspaceId);
   }
 
   /** Resolves when pending icon detections and the state refreshes they caused are done. */
@@ -2048,6 +2072,10 @@ export class DesktopAppStore {
 
   async startThread(input: StartThreadInput): Promise<DesktopAppState> {
     return this.workspaceOwner.startThread(input);
+  }
+
+  async startThreadFromPhone(input: StartThreadInput): Promise<SessionRef> {
+    return this.workspaceOwner.startThreadFromPhone(input);
   }
 
   async createSession(input: CreateSessionInput): Promise<DesktopAppState> {
@@ -5366,7 +5394,11 @@ export class DesktopAppStore {
             this.refreshSessionCommandsCoalesced(event.sessionRef);
           }
           break;
+        case "providerLimit":
+          this.providerLimits.handle(event);
+          break;
         case "runFailed":
+          this.providerLimits.handle(event);
           this.threadPauses.runEnded(event.sessionRef, { endedByPause: false });
           this.state = {
             ...this.state,

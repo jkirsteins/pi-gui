@@ -63,6 +63,7 @@ pub(crate) struct DemoHost {
     open: Option<String>,
     card_open: bool,
     slow: Option<(u32, u32)>,
+    started: u32,
 }
 
 fn summary(
@@ -209,10 +210,16 @@ impl DemoHost {
                 Project {
                     id: "demo-pi-gui".into(),
                     name: "pi-gui".into(),
+                    offers_worktree: true,
+                    offers_task_kind: true,
+                    icon: Some("demo".into()),
                 },
                 Project {
                     id: "demo-website".into(),
                     name: "website".into(),
+                    offers_worktree: false,
+                    offers_task_kind: false,
+                    icon: None,
                 },
             ],
             threads: vec![
@@ -433,6 +440,7 @@ impl DemoHost {
             open: None,
             card_open: true,
             slow: None,
+            started: 0,
         }
     }
 
@@ -447,6 +455,7 @@ impl DemoHost {
                     threads: self.threads.iter().map(|t| t.summary.clone()).collect(),
                     transcript: self.open.as_deref().and_then(|id| self.latest_page(id)),
                     cards: self.cards_for(self.open.as_deref()),
+                    limits: Vec::new(),
                 })]
             }
             Message::PageRequest { thread, before } => self
@@ -468,6 +477,9 @@ impl DemoHost {
                 offset,
             } => Self::section_page(&thread, &question, section, offset),
             Message::Command { id, thread, action } => self.command(id, &thread, action),
+            Message::StartThread {
+                id, project, text, ..
+            } => self.start_thread(id, &project, &text),
             Message::ImageRequest {
                 thread,
                 image,
@@ -485,6 +497,17 @@ impl DemoHost {
         offset: u32,
         attempt: u32,
     ) -> Vec<Message> {
+        if let ImageSource::ProjectIcon { project, icon } = &image {
+            if project == "demo-pi-gui" && icon == "demo" {
+                return Self::image_page(thread, image, offset, attempt);
+            }
+            return vec![Message::ImageMissing {
+                thread: thread.into(),
+                image,
+                offset,
+                attempt,
+            }];
+        }
         let known = match (thread, &image) {
             (IMAGE_THREAD, ImageSource::Attachment { entry: 0, index: 0 }) => true,
             (IMAGE_THREAD, ImageSource::File { path }) => path == "/demo/install-log.png",
@@ -709,7 +732,52 @@ impl DemoHost {
             thread_order: None,
             transcript,
             cards: None,
+            limits: None,
         })
+    }
+
+    fn start_thread(&mut self, id: String, project: &str, text: &str) -> Vec<Message> {
+        let refuse = |error: &str| {
+            vec![Message::CommandResult {
+                id: id.clone(),
+                ok: false,
+                error: Some(error.to_owned()),
+                thread: None,
+            }]
+        };
+        if !self.projects.iter().any(|p| p.id == project) {
+            return refuse("Unknown project");
+        }
+        if text.trim() == "fail" {
+            return refuse("The demo refused this start.");
+        }
+        self.started += 1;
+        let thread_id = format!("demo-new-{}", self.started);
+        let title = text.lines().next().unwrap_or_default().trim();
+        let summary = summary(
+            &thread_id,
+            project,
+            title,
+            ThreadStatus::Idle,
+            None,
+            None,
+            false,
+        );
+        self.threads.push(DemoThread {
+            summary: summary.clone(),
+            entries: vec![entry(0, EntryKind::User, text)],
+            stream: None,
+            queued: Vec::new(),
+        });
+        vec![
+            self.change(vec![summary], None),
+            Message::CommandResult {
+                id,
+                ok: true,
+                error: None,
+                thread: Some(thread_id),
+            },
+        ]
     }
 
     #[allow(
@@ -722,6 +790,7 @@ impl DemoHost {
                 id: id.clone(),
                 ok: false,
                 error: Some(error.to_owned()),
+                thread: None,
             }]
         };
         let card_open = self.card_open;
@@ -872,6 +941,7 @@ impl DemoHost {
                 id,
                 ok: true,
                 error: None,
+                thread: None,
             },
             change,
         ]

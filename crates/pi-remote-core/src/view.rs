@@ -1,5 +1,6 @@
 use crate::effects::AttachKind;
 use facet::Facet;
+use pi_remote_protocol::{LimitLine, LimitTone};
 use serde::{Deserialize, Serialize};
 
 /// A range of protocol versions.
@@ -152,6 +153,36 @@ pub struct ProjectView {
     pub name: String,
     /// The threads.
     pub threads: Vec<ThreadRow>,
+    /// The image key of the project's icon, when it has one.
+    pub icon: Option<String>,
+}
+
+/// A project the New thread sheet offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NewThreadProjectView {
+    /// The id.
+    pub id: String,
+    /// The name.
+    pub name: String,
+    /// Whether the project offers a worktree.
+    pub worktree: bool,
+    /// Whether the project offers the Spec / Plan choice for a worktree.
+    pub task_kind: bool,
+    /// The image key of the project's icon, when it has one.
+    pub icon: Option<String>,
+}
+
+/// The New thread part of the view.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NewThreadView {
+    /// Whether a start is possible now.
+    pub available: bool,
+    /// The projects with what each offers.
+    pub projects: Vec<NewThreadProjectView>,
+    /// Whether a start waits for the desktop's answer.
+    pub pending: bool,
+    /// Why the last start failed.
+    pub error: Option<String>,
 }
 
 /// One transcript entry.
@@ -354,6 +385,10 @@ pub struct ViewModel {
     pub banner: BannerView,
     /// The projects.
     pub projects: Vec<ProjectView>,
+    /// The New thread part.
+    pub new_thread: NewThreadView,
+    /// The state of every project icon the shell asked for, sorted by key.
+    pub icons: Vec<ImageStatusView>,
     /// The thread, when there is one.
     pub thread: Option<ThreadView>,
 }
@@ -659,10 +694,23 @@ fn banner_of(title: &str, detail: Option<&str>, tone: BannerTone) -> BannerView 
     }
 }
 
-/// Returns the banner for a connection state.
+/// Returns the banner for a connection state. While the phone is online and not stale, limit
+/// lines take the place of the plain "Online" banner.
 #[must_use]
-pub fn banner(connection: &ConnectionView, stale: bool) -> BannerView {
+pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) -> BannerView {
     use BannerTone::{Error, Good, Neutral, Warning};
+    if let (ConnectionView::Online, false, Some(first)) = (connection, stale, limits.first()) {
+        let detail = limits[1..]
+            .iter()
+            .fold(first.detail.clone(), |detail, other| {
+                format!("{detail} Also: {}.", other.title)
+            });
+        let tone = match first.tone {
+            LimitTone::Error => Error,
+            LimitTone::Warning => Warning,
+        };
+        return banner_of(&first.title, Some(&detail), tone);
+    }
     match connection {
         ConnectionView::Starting => banner_of("Starting", None, Neutral),
         ConnectionView::Unpaired => banner_of(

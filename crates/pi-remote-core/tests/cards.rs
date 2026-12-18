@@ -45,6 +45,7 @@ fn snapshot_with(seq: u32, entries: Vec<TranscriptEntry>, cards: Vec<Card>) -> M
         ],
         transcript: Some(page("w", start, entries)),
         cards,
+        limits: Vec::new(),
     })
 }
 
@@ -316,6 +317,7 @@ fn result(id: &str, ok: bool, error: Option<&str>) -> Message {
         id: id.into(),
         ok,
         error: error.map(str::to_owned),
+        thread: None,
     }
 }
 

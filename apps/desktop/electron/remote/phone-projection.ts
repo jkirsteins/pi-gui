@@ -2,6 +2,7 @@ import { sessionKey, type SessionRef, type SessionTranscriptMessage } from "@pi-
 import {
   EntryKind,
   type Card,
+  type LimitLine,
   ThreadStatus,
   type Message,
   type Project,
@@ -11,6 +12,10 @@ import {
   type TranscriptEntry,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState, SessionRecord, SessionStatus } from "../../contracts/desktop-state";
+import { limitStatusLines } from "../../contracts/limit-status";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
+import { showsTaskKindChoice } from "../../contracts/new-thread";
+import { iconVersionFromUrl } from "../../contracts/workspace-icon";
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
 import { splitStageTitle } from "../../contracts/stage-title";
 import {
@@ -36,6 +41,7 @@ export const MAX_PLAINTEXT_BYTES = 65519;
 export const PAGE_SIZE = 50;
 export const MAX_THREADS = 100;
 export const LIST_BUDGET_BYTES = 32768;
+export const PROJECT_BUDGET_BYTES = 16384;
 export const TITLE_MAX_CHARS = 120;
 export const ENTRY_MAX_BYTES = 8192;
 export const TRIMMED_SUFFIX = " [trimmed]";
@@ -56,6 +62,12 @@ export interface PhoneProjection {
   readonly transcript?: PhoneTranscript;
   /** The open thread's card; empty when it has none. */
   readonly cards: readonly Card[];
+  /** The provider limit lines; empty when none shows. */
+  readonly limits: readonly LimitLine[];
+}
+
+export function projectLimits(state: DesktopAppState, nowMs: number): LimitLine[] {
+  return limitStatusLines(state.providerLimits, nowMs);
 }
 
 export type PhoneChange = Omit<StateChange, "seq" | "base">;
@@ -156,7 +168,28 @@ export function projectThreads(
 ): Pick<PhoneProjection, "projects" | "threads"> {
   const model = buildThreadSidebarModel(state);
   const threads: ThreadSummary[] = [];
-  let projects: Project[] = [];
+  const allProjects = model.folders.map((folder): Project => {
+    const icon = folder.iconUrl ? iconVersionFromUrl(folder.iconUrl) : undefined;
+    const offersTaskKind = showsTaskKindChoice({
+      environment: "worktree",
+      usesOpenSpec: folder.usesOpenSpec,
+      runtime: getEffectiveModelRuntime(state, folder),
+    });
+    return {
+      id: folder.id,
+      name: cutTitle(folder.name),
+      ...(folder.isGitRepository ? { offers_worktree: true } : {}),
+      ...(offersTaskKind ? { offers_task_kind: true } : {}),
+      ...(icon ? { icon } : {}),
+    };
+  });
+  const projects: Project[] = [];
+  for (const project of allProjects) {
+    const next = [...projects, project];
+    if (Buffer.byteLength(JSON.stringify(next), "utf8") > PROJECT_BUDGET_BYTES) break;
+    projects.push(project);
+  }
+  const listed = new Set(projects.map((project) => project.id));
   const entryByKey = new Map(
     model.recencyOrder.map((entry) => [
       sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.session.id }),
@@ -165,6 +198,7 @@ export function projectThreads(
   );
   for (const entry of model.recencyOrder) {
     if (threads.length >= MAX_THREADS) break;
+    if (!listed.has(entry.folderId)) continue;
     const config = entry.session.config;
     const split = splitStageTitle(entry.session.title);
     const ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id };
@@ -196,17 +230,9 @@ export function projectThreads(
       ...workflowFields(state, entry, entryByKey),
     };
     const nextThreads = [...threads, summary];
-    const used = new Set(nextThreads.map((thread) => thread.project_id));
-    const nextProjects = model.folders
-      .filter((folder) => used.has(folder.id))
-      .map((folder): Project => ({ id: folder.id, name: cutTitle(folder.name) }));
-    const bytes = Buffer.byteLength(
-      JSON.stringify({ projects: nextProjects, threads: nextThreads }),
-      "utf8",
-    );
+    const bytes = Buffer.byteLength(JSON.stringify({ projects, threads: nextThreads }), "utf8");
     if (bytes > LIST_BUDGET_BYTES) break;
     threads.push(summary);
-    projects = nextProjects;
   }
   return { projects, threads };
 }
@@ -366,12 +392,13 @@ function fitPage(
 }
 
 export function snapshotMessage(seq: number, projection: PhoneProjection): Message {
-  const { projects, threads, transcript, cards } = projection;
+  const { projects, threads, transcript, cards, limits } = projection;
   const base = {
     seq,
     projects: [...projects],
     threads: [...threads],
     ...(cards.length > 0 ? { cards: [...cards] } : {}),
+    ...(limits.length > 0 ? { limits: [...limits] } : {}),
   };
   if (!transcript) {
     return { type: "state_snapshot", content: base };

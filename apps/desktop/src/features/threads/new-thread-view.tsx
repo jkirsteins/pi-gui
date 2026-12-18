@@ -33,7 +33,7 @@ import { RefineQuestionCard } from "./refine-question-card";
 import type { usePromptRefine } from "./hooks/use-prompt-refine";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
-import type { TaskKind } from "./task-kind-choice";
+import type { TaskKind } from "../../../contracts/new-thread";
 import { ProjectPickerMenu } from "./project-picker-menu";
 import {
   composerAuthKey,

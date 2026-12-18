@@ -13,7 +13,7 @@ struct BannerBar: View {
             if let detail = banner.detail {
                 Text(verbatim: detail)
                     .font(Theme.Font.bannerDetail)
-                    .foregroundStyle(Theme.Palette.muted)
+                    .foregroundStyle(Theme.Palette.mutedStrong)
                     .accessibilityIdentifier("banner-detail")
             }
         }
@@ -21,6 +21,8 @@ struct BannerBar: View {
         .padding(.horizontal, Theme.Space.lg)
         .padding(.vertical, Theme.Space.sm)
         .background(background)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("banner")
     }
 
     private var background: Color {

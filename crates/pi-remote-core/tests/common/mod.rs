@@ -359,6 +359,9 @@ pub fn project(id: &str, name: &str) -> Project {
     Project {
         id: id.into(),
         name: name.into(),
+        offers_worktree: false,
+        offers_task_kind: false,
+        icon: None,
     }
 }
 
@@ -414,6 +417,7 @@ pub fn snapshot(
         threads,
         transcript,
         cards: Vec::new(),
+        limits: Vec::new(),
     })
 }
 
@@ -427,6 +431,7 @@ pub fn change(seq: u32, base: u32) -> StateChange {
         thread_order: None,
         transcript: None,
         cards: None,
+        limits: None,
     }
 }
 

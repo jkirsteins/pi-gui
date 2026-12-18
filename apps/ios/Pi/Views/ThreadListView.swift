@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ThreadListView: View {
     @ObservedObject var core: CoreShell
+    @State private var composing = false
 
     var body: some View {
         List {
@@ -30,5 +31,23 @@ struct ThreadListView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.Palette.sidebar)
+        .toolbar {
+            if core.view.newThread.available {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        composing = true
+                    } label: {
+                        Image(systemName: Theme.Icon.newThread)
+                    }
+                    .minTouchTarget()
+                    .accessibilityLabel("New thread")
+                    .accessibilityIdentifier("new-thread")
+                }
+            }
+        }
+        .sheet(isPresented: $composing) {
+            NewThreadSheet(core: core)
+                .environmentObject(core)
+        }
     }
 }

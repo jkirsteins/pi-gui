@@ -6,19 +6,17 @@ struct ProjectHeaderView: View {
 
     var body: some View {
         HStack(spacing: Theme.Space.sm) {
-            Image(systemName: Theme.Icon.folder)
-                .foregroundStyle(Theme.Palette.mutedStrong)
-                .accessibilityHidden(true)
+            ProjectIcon(key: project.icon, identifier: "list-icon-\(project.id)")
             Text(verbatim: project.name)
                 .font(Theme.Font.projectName)
                 .foregroundStyle(Theme.Palette.mutedStrong)
                 .lineLimit(1)
+                .accessibilityLabel(project.name)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("project-\(project.id)")
             Spacer(minLength: 0)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(project.name)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("project-\(project.id)")
+        .accessibilityElement(children: .contain)
     }
 }
 

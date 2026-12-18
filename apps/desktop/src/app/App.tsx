@@ -111,7 +111,7 @@ import { ModalPrompt, PendingQuestionCard } from "../features/extensions/questio
 import { PhoneConfirmDialog } from "./phone-confirm-dialog";
 import { TreeModal } from "../features/conversation/tree-modal";
 import { ForkModal } from "../features/conversation/fork-modal";
-import { getEffectiveModelRuntime } from "../features/settings/model-settings";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { applyTheme, getActiveTheme, useActiveTheme } from "../ui/active-theme";
 import { deriveWorkspaceContext } from "./workspace-context";
 import { useTreeForkModals } from "../features/conversation/hooks/use-tree-fork-modals";
@@ -980,6 +980,7 @@ export default function App() {
           expandedThreads={expandedThreads}
           threadGrouping={snapshot.threadGrouping}
           pausedThreadCount={snapshot.pausedThreadCount}
+          providerLimits={snapshot.providerLimits}
           pauseAllAvailable={snapshot.pauseAllAvailable}
           collapsedWorkspaceIds={snapshot.collapsedWorkspaceIds}
           linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
