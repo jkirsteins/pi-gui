@@ -58,3 +58,13 @@ They leave out, as an accepted risk:
 - the smallest and the largest iPhone. The checks run on one simulator; spikes 1 to 4 passed on iPhone SE (2nd generation) and iPhone 18 Pro Max;
 - that the core's real card arrival and real read-only flag reach the screen in this layout. The checks feed both through the debug seam (`late-card`, `read-only`), which sits after the core view, as the stale and pending seams already do;
 - the card's look.
+
+## Review round 1 spikes
+
+Spike R1 ran on a copy of the PR branch in `/tmp/pinspike` (the real app, the real UI tests, an iPhone 18 Pro simulator on iOS 27). The copy had a debug switch to choose the pin, and it logged `ScrollGeometry`.
+- **No pin:** `testCardIsTheLastItemOfTheTranscript` and `testLateCardShowsAtTheBottom` pass. `testReadOnlyThreadShowsTheCardInTheTranscript` fails 2 of 2 runs. On open, the content shrinks from the lazy estimate (3768) to 680. The offset then rests at the top (`visibleRect.maxY` 564), so the card is cut off.
+- **The PR's pin (`offset + container >= content - 4`):** every test passes, but the pin fires only once, at that first shrink. At a true bottom, `visibleRect.maxY == contentSize.height`, yet `offset + container` is 168 points short (392 against 560), because of the top inset.
+- **A correct bottom test (`visibleRect.maxY >= content - 1`) plus `proxy.scrollTo(endID, anchor: .bottom)`:** three tests fail. Each jump lands about 580 points short of the end, and the stack's height flips between 1094 and 1216, so the jumps repeat.
+- **A correct bottom test plus `ScrollPosition.scrollTo(edge: .bottom)` (review fix R1.1):** the four card tests pass 2 of 2 runs. The drag, older-page, streaming, stale/pending, spinner and transcript touch-size tests also pass. In the reviewer's standalone repro (`/tmp/pi-pr195-pin.YN4j99/Pin.swift`, changed only to this pin), the last message stays visible when the keyboard opens (bottom 523, transcript ends at 551). Option 9 shows at 515 after the card arrives, and at 415 (transcript ends at 451) after the composer grows. That matches the no-pin control.
+
+So decision 2's "no scroll code is added" no longer holds: the screen needs the edge pin of review fix R1.1.

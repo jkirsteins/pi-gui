@@ -14,9 +14,9 @@ extension ItemView {
 }
 
 private struct ScrollMetrics: Equatable {
-    var offset: CGFloat
-    var container: CGFloat
+    var visibleBottom: CGFloat
     var content: CGFloat
+    var container: CGFloat
 }
 
 private struct Parts {
@@ -72,7 +72,7 @@ struct ThreadScreen: View {
     let thread: ThreadView
     @State private var expanded: Set<UInt32> = []
     @State private var unfolded: Set<UInt32> = []
-    private static let endID = "transcript-end"
+    @State private var position = ScrollPosition(edge: .bottom)
     #if DEBUG
         @State private var cardHeld = (ProcessInfo.processInfo.environment["PI_TEST_COMPOSER"] ?? "")
             .split(separator: ",").contains("late-card")
@@ -92,52 +92,52 @@ struct ThreadScreen: View {
     var body: some View {
         let (composer, card, readOnly) = (shown.composer, shown.card, shown.readOnly)
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
-                        if thread.hasOlder {
-                            olderRow
-                        }
-                        ForEach(thread.items, id: \.key) { item in
-                            switch item {
-                            case .message(let index, let blocks, let attachments):
-                                MessageView(index: index, blocks: blocks, attachments: attachments)
-                            case .worked(let index, let label):
-                                WorkedLine(index: index, label: label)
-                            case .reply(let index, let streaming, let blocks):
-                                ReplyView(index: index, blocks: blocks)
-                                if streaming { StreamingMark(index: index) }
-                            case .question(let index, let id, let heading, let subtask, let outcome, let sections):
-                                QuestionView(
-                                    core: core, index: index, id: id, heading: heading, subtask: subtask,
-                                    outcome: outcome, sections: sections, unfolded: $unfolded)
-                            case .tools(let summary, _, let tools):
-                                ToolGroupView(summary: summary, tools: tools, expanded: $expanded)
-                            }
-                        }
-                        if let card {
-                            CardBar(core: core, card: card, stale: composer.stale)
-                                .id(card.id)
-                        }
-                        Color.clear.frame(height: 0).id(Self.endID)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
+                    if thread.hasOlder {
+                        olderRow
                     }
-                    .padding()
-                }
-                .background(Theme.Palette.main)
-                .accessibilityIdentifier("transcript")
-                .defaultScrollAnchor(.bottom)
-                .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
-                    ScrollMetrics(
-                        offset: geometry.contentOffset.y, container: geometry.containerSize.height,
-                        content: geometry.contentSize.height)
-                } action: { old, new in
-                    let sizeChanged = old.container != new.container || old.content != new.content
-                    if sizeChanged, old.offset + old.container >= old.content - 4 {
-                        proxy.scrollTo(Self.endID, anchor: .bottom)
+                    ForEach(thread.items, id: \.key) { item in
+                        switch item {
+                        case .message(let index, let blocks, let attachments):
+                            MessageView(index: index, blocks: blocks, attachments: attachments)
+                        case .worked(let index, let label):
+                            WorkedLine(index: index, label: label)
+                        case .reply(let index, let streaming, let blocks):
+                            ReplyView(index: index, blocks: blocks)
+                            if streaming { StreamingMark(index: index) }
+                        case .question(let index, let id, let heading, let subtask, let outcome, let sections):
+                            QuestionView(
+                                core: core, index: index, id: id, heading: heading, subtask: subtask,
+                                outcome: outcome, sections: sections, unfolded: $unfolded)
+                        case .tools(let summary, _, let tools):
+                            ToolGroupView(summary: summary, tools: tools, expanded: $expanded)
+                        }
+                    }
+                    if let card {
+                        CardBar(core: core, card: card, stale: composer.stale)
+                            .id(card.id)
                     }
                 }
-                .scrollDismissesKeyboard(.interactively)
+                .padding()
             }
+            .background(Theme.Palette.main)
+            .accessibilityIdentifier("transcript")
+            .defaultScrollAnchor(.bottom)
+            .scrollPosition($position)
+            // The lazy stack swaps estimated heights for real ones; scroll to the edge, not to an id.
+            .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
+                ScrollMetrics(
+                    visibleBottom: geometry.visibleRect.maxY, content: geometry.contentSize.height,
+                    container: geometry.containerSize.height)
+            } action: { old, new in
+                if old.container != new.container || old.content != new.content,
+                    old.visibleBottom >= old.content - 1
+                {
+                    position.scrollTo(edge: .bottom)
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
             if !thread.pills.isEmpty {
                 TaskPillRow(
                     core: core, pills: thread.pills, selectedPill: thread.selectedPill,

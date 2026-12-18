@@ -23,3 +23,31 @@
 - [x] 3.1 Run `testComposerShowsStaleAndPending` and `testCardPendingSpinnerStaysInView` with `--only PiUITests/DemoTests/<name>`. They prove that the moved seam still works.
 - [x] 3.2 Run `node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/LayoutTests/testTranscriptControlsAreBigEnoughToTap`.
 - [x] 3.3 Run `node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/LayoutTests/testScreensDoNotOverlapOrClip`. If it reports the card, fix the layout, not the probe. Commit and push any fix.
+
+## Review fix round 1
+
+- [x] R1.1 (finding 1, rule 1: reproduced by the reviewer in a standalone copy of the pin, and confirmed on the real screen in spike R1 below.) The bottom pin in `ThreadScreen.swift` tests "at the bottom" with `offset + container >= content - 4`. That ignores the scroll view's top content inset: the banner's `safeAreaInset`, and the padding that `.defaultScrollAnchor(.bottom)` adds above short content (51 to 182 points on the real screen). So at a true bottom the test is false, and the pin stops firing after its first jump. A correct bottom test alone does not help. `proxy.scrollTo(endID)` inside the `LazyVStack` then fires on every size change and lands about 580 points short of the end, as the stack re-estimates its height. Removing the pin is also wrong: then a thread that opens with a card can land at the top, because the stack swaps its estimated height for the real one. Replace the pin with a scroll to the bottom edge.
+  - **Fix:** in `apps/ios/Pi/Views/ThreadScreen.swift`:
+    - Remove the `ScrollViewReader { proxy in ... }` wrapper (keep its content), `private static let endID`, and the end marker `Color.clear.frame(height: 0).id(Self.endID)`.
+    - Add `@State private var position = ScrollPosition(edge: .bottom)` to `ThreadScreen`.
+    - On the transcript `ScrollView`, keep `.defaultScrollAnchor(.bottom)` and add `.scrollPosition($position)` right after it.
+    - Change `ScrollMetrics` to exactly three fields: `var visibleBottom: CGFloat`, `var content: CGFloat`, `var container: CGFloat`. In the `onScrollGeometryChange` transform, fill them with `geometry.visibleRect.maxY`, `geometry.contentSize.height` and `geometry.containerSize.height`.
+    - Make the action: `if old.container != new.container || old.content != new.content, old.visibleBottom >= old.content - 1 { position.scrollTo(edge: .bottom) }`.
+    - Put one comment line above `onScrollGeometryChange`: `// The lazy stack swaps estimated heights for real ones; scroll to the edge, not to an id.`
+    - Change nothing else (`scrollDismissesKeyboard`, the card, the seams).
+  - **Test:** there is no new test. No demo flow fails with the old pin on the real screen, because `.defaultScrollAnchor(.bottom)` covers the cases where the old pin stays silent. So no repository test can fail before this fix. The existing checks do catch the two real failure modes of this code. Without a pin, `testReadOnlyThreadShowsTheCardInTheTranscript` fails (2 of 2 runs). With a correct bottom test plus `scrollTo(id)`, `testCardIsTheLastItemOfTheTranscript`, `testLateCardShowsAtTheBottom` and `testDemoApprovalIsReadAndAnswered` fail. The fix must pass, each run alone with `node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/<Class>/<name>`:
+    - `DemoTests/testCardIsTheLastItemOfTheTranscript`
+    - `DemoTests/testLateCardShowsAtTheBottom`
+    - `DemoTests/testReadOnlyThreadShowsTheCardInTheTranscript`
+    - `DemoTests/testDemoApprovalIsReadAndAnswered`
+    - `DemoTests/testTranscriptDragClosesTheKeyboard`
+    - `DemoTests/testOpenThreadStreamsAndLoadsOlder`
+    - `DemoTests/testStreamingReplyStaysInsideTheWindow`
+    - `DemoTests/testComposerShowsStaleAndPending`
+    - `DemoTests/testCardPendingSpinnerStaysInView`
+    - `LayoutTests/testTranscriptControlsAreBigEnoughToTap`
+
+    Spike R1 passed all of them on this exact pin.
+- [x] R1.2 Run `pnpm check:ios` and `node apps/ios/scripts/ios.mjs build`, and fix every finding and warning. Commit with this `tasks.md` and `design.md`, and push.
+
+No finding is refuted. The contract does not change: no scenario text or `Verified by` command changes.
