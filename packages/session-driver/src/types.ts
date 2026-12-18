@@ -468,6 +468,17 @@ export interface SessionClosedEvent extends SessionEventBase {
   readonly reason: "manual" | "ended" | "failed";
 }
 
+export type ProviderLimitState = "refused" | "extraUsage" | "plan" | "served";
+
+export interface ProviderLimitEvent extends SessionEventBase {
+  readonly type: "providerLimit";
+  readonly provider: string;
+  readonly model: string;
+  readonly state: ProviderLimitState;
+  /** Refused only, when known. */
+  readonly resetsAt?: Timestamp;
+}
+
 export type SessionDriverEvent =
   | SessionOpenedEvent
   | SessionUpdatedEvent
@@ -483,6 +494,7 @@ export type SessionDriverEvent =
   | RunFailedEvent
   | HostUiRequestEvent
   | ExtensionCompatibilityIssueEvent
+  | ProviderLimitEvent
   | SessionClosedEvent;
 
 export type SessionEventListener = (event: SessionDriverEvent) => void | Promise<void>;

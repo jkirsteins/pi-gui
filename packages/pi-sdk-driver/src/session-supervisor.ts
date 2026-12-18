@@ -582,8 +582,25 @@ export class SessionSupervisor {
             name: "pi-gui-plan-limits",
             hidden: true,
             factory: createPlanLimitsExtension({
+              workspace,
               readings: this.planReadingsByProvider,
               onPlanLimits: (limits) => this.planLimitsByProvider.set(limits.provider, limits),
+              onProviderLimit: (sessionRef, report) => {
+                const record = this.records.get(sessionKey(sessionRef));
+                if (!record) return;
+                this.queueDriverEvents(
+                  record,
+                  [
+                    {
+                      type: "providerLimit",
+                      sessionRef,
+                      timestamp: nowIso(),
+                      ...report,
+                    },
+                  ],
+                  { persistSnapshot: false },
+                );
+              },
             }),
           },
           {
