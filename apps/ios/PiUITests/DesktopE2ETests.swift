@@ -120,6 +120,34 @@ final class DesktopE2ETests: XCTestCase {
             app.element("thread-\(alpha)-mark").waitForNonExistence(timeout: 60), "Alpha no longer needs you")
     }
 
+    func testShowsProviderLimit() throws {
+        guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
+            XCTFail("PI_E2E_PAYLOAD is missing")
+            return
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_TEST_SEAMS"] = "1"
+        app.launch()
+        let banner = app.staticTexts["banner-title"]
+        waitForLabel(banner, equals: "Not paired", timeout: 30)
+        let field = app.textFields["Pairing code"]
+        field.tap()
+        field.typeText(payload)
+        app.buttons["Pair"].tap()
+        XCTAssertTrue(alphaRow(app).waitForExistence(timeout: 180), "the thread Alpha shows after Allow")
+
+        waitForLabel(banner, equals: "Claude limit reached", timeout: 180)
+        let detail = app.staticTexts["banner-detail"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 10))
+        XCTAssertTrue(detail.label.hasPrefix("Back at"), "the detail names the restore time: \(detail.label)")
+
+        alphaRow(app).tap()
+        waitForLabel(banner, equals: "Claude limit reached", timeout: 30)
+        send(app, "limit seen on phone")
+
+        waitForLabel(banner, equals: "Online", timeout: 180)
+    }
+
     private func answerText(_ app: XCUIApplication, _ text: String) {
         let field = app.element("composer-field")
         field.tap()
