@@ -19,6 +19,10 @@ import {
 import type { WorkflowView } from "../../contracts/workflows";
 import { PhoneView } from "../../electron/remote/phone-view";
 import {
+  MAX_PLAINTEXT_BYTES,
+  PROJECT_BUDGET_BYTES,
+  messageBytes,
+  snapshotMessage,
   projectCards,
   projectThreads,
   projectTranscript,
@@ -226,6 +230,33 @@ test("the projection lists projects and threads with the mvp fields", () => {
     stage: "done",
     backlog_task: "TASK-9",
   });
+
+  const many = {
+    ...createEmptyDesktopAppState(),
+    workspaces: Array.from({ length: 400 }, (_, index) =>
+      workspace(`w${index}`, `Workspace number ${index}`, [
+        session(`s${index}`, `Thread ${index}`, index / 100),
+      ]),
+    ),
+    workspaceOrder: Array.from({ length: 400 }, (_, index) => `w${index}`),
+  } as DesktopAppState;
+  const crowded = projectThreads(many);
+  expect(Buffer.byteLength(JSON.stringify(crowded.projects), "utf8")).toBeLessThanOrEqual(
+    PROJECT_BUDGET_BYTES,
+  );
+  expect(crowded.projects.length).toBeGreaterThan(0);
+  expect(crowded.projects.length).toBeLessThan(400);
+  expect(crowded.projects.map((project) => project.id)).toEqual(
+    buildThreadSidebarModel(many)
+      .folders.slice(0, crowded.projects.length)
+      .map((folder) => folder.id),
+  );
+  const listedIds = new Set(crowded.projects.map((project) => project.id));
+  expect(crowded.threads.length).toBeGreaterThan(0);
+  expect(crowded.threads.every((thread) => listedIds.has(thread.project_id))).toBe(true);
+  expect(messageBytes(snapshotMessage(1, { ...crowded, cards: [] }))).toBeLessThanOrEqual(
+    MAX_PLAINTEXT_BYTES,
+  );
 
   const allRows = model.workspaceGroups.flatMap((group) => group.threads);
   for (const thread of threads) {

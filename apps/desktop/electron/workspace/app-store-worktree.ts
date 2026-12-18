@@ -321,7 +321,11 @@ export async function startThreadFromPhone(
   const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
   if (!rootWorkspace) throw new Error(`Unknown workspace: ${input.rootWorkspaceId}`);
   return launchThread(store, rootWorkspace, input, async (ref) => {
-    await store.refreshState({ refreshWorktrees: input.environment === "worktree" });
+    await store
+      .refreshState({ refreshWorktrees: input.environment === "worktree" })
+      .catch((error: unknown) => {
+        console.error("[app-store-worktree] refresh after a phone start failed", error);
+      });
     return ref;
   });
 }

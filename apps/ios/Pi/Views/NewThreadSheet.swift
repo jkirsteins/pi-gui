@@ -13,11 +13,11 @@ struct NewThreadSheet: View {
     private var newThread: NewThreadView { core.view.newThread }
 
     private var project: NewThreadProjectView? {
-        newThread.projects.first { $0.id == projectId } ?? newThread.projects.first
+        newThread.projects.first { $0.id == projectId }
     }
 
     private var canSend: Bool {
-        newThread.available && !newThread.pending
+        project != nil && newThread.available && !newThread.pending
             && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -55,6 +55,9 @@ struct NewThreadSheet: View {
                     }
                 }
             }
+        }
+        .onAppear {
+            if projectId == nil { projectId = newThread.projects.first?.id }
         }
         .onChange(of: core.view.thread != nil) { _, open in
             if open { dismiss() }

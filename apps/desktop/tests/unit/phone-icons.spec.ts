@@ -112,6 +112,30 @@ test("a project's icon is sent in pages and an svg icon goes as png", async () =
   expect(pixel[1]).toBeLessThan(50);
   expect(pixel[2]).toBeLessThan(50);
 
+  const huge = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="30000" height="30000"><rect width="30000" height="30000" fill="red"/></svg>',
+  );
+  const hugeState = {
+    ...state,
+    workspaces: [workspace("P4", { iconUrl: workspaceIconUrl("P4", "huge") })],
+    workspaceOrder: ["P4"],
+  } as DesktopAppState;
+  const started = Date.now();
+  const hugeAnswer = await projectIconMessage(
+    hugeState,
+    "",
+    source("P4", "huge"),
+    0,
+    7,
+    async () => await svgToPng(huge),
+  );
+  expect(Date.now() - started).toBeLessThan(3000);
+  expect(hugeAnswer.type).toBe("image_page");
+  if (hugeAnswer.type === "image_page") {
+    const scaled = firstPixel(Buffer.from(hugeAnswer.content.data, "base64"));
+    expect(Math.max(scaled.width, scaled.height)).toBe(128);
+  }
+
   const missing: [string, string, number][] = [
     ["P1", "old", 0],
     ["P3", "aaa-bbb", 0],

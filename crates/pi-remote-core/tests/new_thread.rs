@@ -251,6 +251,10 @@ fn icon_state(shell: &Shell, key: &str) -> Option<ImageStateView> {
         .map(|i| i.state)
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 #[test]
 fn project_icons_load_in_pages_and_survive_thread_switches() {
     let mut desktop = FakeDesktop::new();
@@ -337,4 +341,29 @@ fn project_icons_load_in_pages_and_survive_thread_switches() {
         icon_state(&shell, "icon:P1:aaa"),
         Some(ImageStateView::Ready)
     );
+
+    shell.send(Event::LoadImage {
+        key: "icon:P1:aaa".into(),
+    });
+    assert_eq!(icon_requests(&mut desktop, &shell).len(), 1);
+    shell.closed(1006);
+    shell.advance(500);
+    let mut older = desktop.restarted();
+    older.versions = VersionRange { min: 1, max: 3 };
+    assert_eq!(shell.connect_and_handshake(&mut older), Ok(false));
+    older.read(&shell);
+    shell.deliver(
+        &mut older,
+        &snapshot(
+            1,
+            vec![offering("P1", false, false, Some("aaa"))],
+            vec![thread("T", "P1", "T", ThreadStatus::Idle)],
+            None,
+        ),
+    );
+    assert!(icon_requests(&mut older, &shell).is_empty());
+    assert!(matches!(
+        icon_state(&shell, "icon:P1:aaa"),
+        Some(ImageStateView::Failed { .. })
+    ));
 }

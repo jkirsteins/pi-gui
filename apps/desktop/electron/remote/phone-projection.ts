@@ -39,6 +39,7 @@ export const MAX_PLAINTEXT_BYTES = 65519;
 export const PAGE_SIZE = 50;
 export const MAX_THREADS = 100;
 export const LIST_BUDGET_BYTES = 32768;
+export const PROJECT_BUDGET_BYTES = 16384;
 export const TITLE_MAX_CHARS = 120;
 export const ENTRY_MAX_BYTES = 8192;
 export const TRIMMED_SUFFIX = " [trimmed]";
@@ -159,7 +160,7 @@ export function projectThreads(
 ): Pick<PhoneProjection, "projects" | "threads"> {
   const model = buildThreadSidebarModel(state);
   const threads: ThreadSummary[] = [];
-  const projects = model.folders.map((folder): Project => {
+  const allProjects = model.folders.map((folder): Project => {
     const icon = folder.iconUrl ? iconVersionFromUrl(folder.iconUrl) : undefined;
     const offersTaskKind = showsTaskKindChoice({
       environment: "worktree",
@@ -174,6 +175,13 @@ export function projectThreads(
       ...(icon ? { icon } : {}),
     };
   });
+  const projects: Project[] = [];
+  for (const project of allProjects) {
+    const next = [...projects, project];
+    if (Buffer.byteLength(JSON.stringify(next), "utf8") > PROJECT_BUDGET_BYTES) break;
+    projects.push(project);
+  }
+  const listed = new Set(projects.map((project) => project.id));
   const entryByKey = new Map(
     model.recencyOrder.map((entry) => [
       sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.session.id }),
@@ -182,6 +190,7 @@ export function projectThreads(
   );
   for (const entry of model.recencyOrder) {
     if (threads.length >= MAX_THREADS) break;
+    if (!listed.has(entry.folderId)) continue;
     const config = entry.session.config;
     const split = splitStageTitle(entry.session.title);
     const ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id };

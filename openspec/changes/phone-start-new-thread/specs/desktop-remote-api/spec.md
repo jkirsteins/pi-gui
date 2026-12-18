@@ -2,7 +2,7 @@
 
 ### Requirement: The snapshot lists projects and threads with the MVP fields
 
-The projection SHALL come from `buildThreadSidebarModel(state)`. Each thread of its `recencyOrder` SHALL become a `ThreadSummary` with id `<workspaceId>:<sessionId>`, folder, title, stage, backlog task, status and `needs_you`. Projects SHALL be every folder, in order, with `offers_worktree` for a git repository, `offers_task_kind` per `showsTaskKindChoice` for a worktree, and `icon` as the stored icon's version. Nothing else SHALL be projected, except the task fields.
+The projection SHALL come from `buildThreadSidebarModel(state)`. Each `recencyOrder` thread SHALL become a `ThreadSummary` (id `<workspaceId>:<sessionId>`, folder, title, stage, backlog task, status, `needs_you`). Projects SHALL be the folders in order while their JSON fits 16384 bytes, with `offers_worktree` (git), `offers_task_kind` (`showsTaskKindChoice` for a worktree) and `icon` (stored icon version). Nothing else SHALL be projected, except the task fields.
 
 #### Scenario: The projection lists projects and threads with the MVP fields
 
@@ -14,6 +14,8 @@ The projection SHALL come from `buildThreadSidebarModel(state)`. Each thread of 
 - **AND** the threads are in the sidebar's recency order, the archived thread is not listed, and "[Review] TASK-360.5: Remote API" has title "Remote API", stage "review" and backlog task "TASK-360.5", "Plain" has neither stage nor backlog task, and the statuses are "running", "failed" and "idle" as in the state
 - **AND** for every listed thread `needs_you` equals `threadIndicator(row) === "waiting"` for that thread's row, nested or not, in `buildThreadSidebarModel(state)`
 - **AND** `needs_you` is true for the thread with the card, for the parent of the child with the card and for the workflow thread, and false for the Done thread and for the lead thread
+- **WHEN** the projection is built from a state with 400 primary workspaces, each named with 120 four-byte characters and holding one thread
+- **THEN** the JSON of the projects is at most 16384 bytes, they are the first workspaces in sidebar order, every listed thread's project is listed, and the snapshot message is at most 65519 bytes as UTF-8 JSON
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "the projection lists projects and threads with the mvp fields"`
 
 ## ADDED Requirements
@@ -43,13 +45,15 @@ Main SHALL check each `start_thread` with a validator in `request-validation.ts`
 
 ### Requirement: A phone start keeps every window where it is
 
-The store path of a phone start SHALL create the thread, send its first message and start its auto title like a window start, and SHALL NOT change any window's selected thread, selected project, view or composer draft. A start that fails SHALL remove the worktree it created and pass the error on.
+A phone start SHALL create the thread, send its first message and start its auto title like a window start. It SHALL NOT select the thread or set any window's view, project or composer draft. A window with a thread selected SHALL keep it and never jump to the new thread. A window with no thread selected in that project may show the new thread, like any thread that appears there. Once the session exists it SHALL succeed; an earlier failure SHALL remove its worktree.
 
 #### Scenario: A phone start keeps the window where it is and a failed start removes its worktree
 
 - **WHEN** `startThreadFromPhone` runs with a fake workspace host that records every call, for project P1 with environment `local` and prompt "Hi"
 - **THEN** it returns the new session's ref, the fake records one session created and one message "Hi" sent to that session
 - **AND** the fake records no `setActiveSession` call, and every `refreshState` call it records has no `selectedWorkspaceId`, `selectedSessionId`, `activeView` or `composerDraft`
+- **WHEN** it runs again for P1 with environment `local` and prompt "Again" while the fake's `refreshState` rejects with the error "list failed"
+- **THEN** it returns the new session's ref and the fake records the message "Again" sent to that session
 - **WHEN** it runs for P1 with environment `worktree` and the fake's session creation rejects with the error "session failed"
 - **THEN** it rejects with "session failed", the fake records one `destroyWorktree` for the worktree it created, and no message is sent
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a phone start keeps the window where it is and a failed start removes its worktree"`
@@ -65,6 +69,8 @@ An `image_request` with a `project_icon` source SHALL be answered whether or not
 - **THEN** every answer is an `image_page` with thread "", P1's `project_icon` source and attempt 7, the pages join to the stored 100000 bytes, and every answer is at most 65519 bytes as UTF-8 JSON
 - **WHEN** the phone asks for P2's icon "ccc-ddd" from offset 0
 - **THEN** the joined pages are a PNG image of 64 by 64 pixels whose first pixel is red
+- **WHEN** P2's stored icon is instead an SVG of one red square declaring 30000 by 30000 pixels, and the phone asks for it from offset 0
+- **THEN** within 3 seconds it gets an `image_page` whose joined pages are a PNG image whose longer side is 128 pixels
 - **WHEN** the phone asks for P1's icon with the version "old", for P3's icon, for the project "nope", and for P1's icon "aaa-bbb" at offset 100000
 - **THEN** each gets `image_missing` with its thread, source, offset and attempt
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-icons.spec.ts -g "a project's icon is sent in pages and an svg icon goes as png"`

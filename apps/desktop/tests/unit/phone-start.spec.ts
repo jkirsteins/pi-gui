@@ -176,7 +176,7 @@ test("a phone start keeps the window where it is and a failed start removes its 
   const messages: { ref: SessionRef; text: string }[] = [];
   const root = workspace("P1");
   const ref: SessionRef = { workspaceId: "P1", sessionId: "s1" };
-  const makeStore = (failSession: boolean) =>
+  const makeStore = (failSession: boolean, failRefresh = false) =>
     ({
       initialize: async () => {
         calls.push("initialize");
@@ -208,6 +208,7 @@ test("a phone start keeps the window where it is and a failed start removes its 
       recordExtensionFlags: async () => undefined,
       refreshState: async (options: Record<string, unknown>) => {
         refreshes.push(options);
+        if (failRefresh) throw new Error("list failed");
         return stateOf();
       },
       setActiveSession: async () => {
@@ -240,6 +241,12 @@ test("a phone start keeps the window where it is and a failed start removes its 
       expect(refresh).not.toHaveProperty(key);
     }
   }
+
+  messages.length = 0;
+  const again = await startThreadFromPhone(makeStore(false, true), { ...input, prompt: "Again" });
+  expect(again).toEqual(ref);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(messages).toEqual([{ ref, text: "Again" }]);
 
   calls.length = 0;
   messages.length = 0;

@@ -300,7 +300,15 @@ impl Model {
             self.fail_all_images();
             return Command::done();
         }
+        let unchanged = self
+            .images
+            .current
+            .as_ref()
+            .map(|current| self.image_source(&current.key).as_ref() == Some(&current.source));
         match self.images.current.as_mut() {
+            Some(_) if unchanged != Some(true) => {
+                self.end_transfer(ImageState::Failed(String::new()), None)
+            }
             Some(_) => {
                 let attempt = self.next_attempt();
                 if let Some(current) = self.images.current.as_mut() {

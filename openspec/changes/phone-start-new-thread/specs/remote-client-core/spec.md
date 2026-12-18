@@ -61,4 +61,6 @@ The thread list's projects and the New thread part SHALL carry the same icon key
 - **THEN** the core asks for the second page at the offset after the first, hands the joined bytes to the shell under "icon:P1:aaa", and the icon state of "icon:P1:aaa" is ready after the thread was left
 - **WHEN** the shell asks for "icon:P2:bbb" and the desktop answers `image_missing`, and the shell asks for "icon:P1:old"
 - **THEN** both icon states are failed, and the core sends no request for "icon:P1:old"
+- **WHEN** the shell asks for "icon:P1:aaa" again after the shell's copy was dropped, the first page is not yet answered, the connection is lost, and the core reconnects to a desktop that supports versions 1 to 3 and sends a snapshot
+- **THEN** the core sends no `image_request` with a `project_icon` source on the new session, and the icon state of "icon:P1:aaa" is failed
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread project_icons_load_in_pages_and_survive_thread_switches`
