@@ -17,10 +17,10 @@
 
 ## 4. Root view (Decision 3)
 
-- [ ] 4.1 Change `apps/ios/Pi/Views/RootView.swift` as in Decision 3. Do not edit `ThreadListView`, `ThreadScreen`, `ComposerBar` or `CardBar`.
-- [ ] 4.2 Run the `Verified by` command of "The root view draws the split for split and keeps the stack and Back for stack". Fix what it reports. Commit and push.
+- [x] 4.1 Change `apps/ios/Pi/Views/RootView.swift` as in Decision 3. Do not edit `ThreadListView`, `ThreadScreen`, `ComposerBar` or `CardBar`.
+- [x] 4.2 Run the `Verified by` command of "The root view draws the split for split and keeps the stack and Back for stack". Fix what it reports. Commit and push.
 
 ## 5. Finish
 
-- [ ] 5.1 Run `node --test apps/ios/scripts/ipad-layout.test.mjs` and `node apps/ios/scripts/ios.mjs guardrails`. Fix what this change broke.
-- [ ] 5.2 Review the diff for unused code and duplicate paths. Commit and push.
+- [x] 5.1 Run `node --test apps/ios/scripts/ipad-layout.test.mjs` and `node apps/ios/scripts/ios.mjs guardrails`. Fix what this change broke.
+- [x] 5.2 Review the diff for unused code and duplicate paths. Commit and push.
