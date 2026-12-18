@@ -4,6 +4,7 @@ title: Automatic worktree and branch cleanup when a task closes
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:04:55Z'
+updated_date: '2026-12-18T07:53:07Z'
 labels:
   - lifecycle
   - fork
@@ -51,3 +52,9 @@ This is the first half of deferred item 7.
 - [ ] #4 When the PR is closed without merging or still open, both are left in place and the thread says so
 - [ ] #5 A test in a temp repo covers the four cases above
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-18: the disk filled up with 273 task worktrees (224 merged and archived were removed by hand at the user's request) and about 150 GB of Rust `target/` folders. Related: TASK-443 (Rust build output per worktree).
+<!-- SECTION:NOTES:END -->
