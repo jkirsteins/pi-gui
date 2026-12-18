@@ -182,6 +182,30 @@ public struct ImagePage: Codable {
 	}
 }
 
+/// The tone of a limit line.
+public enum LimitTone: String, Codable {
+	/// Requests are refused.
+	case error
+	/// Work goes on but costs money.
+	case warning
+}
+
+/// One provider limit status, as the desktop words it.
+public struct LimitLine: Codable {
+	/// The tone of the line.
+	public let tone: LimitTone
+	/// The short title.
+	public let title: String
+	/// The detail text.
+	public let detail: String
+
+	public init(tone: LimitTone, title: String, detail: String) {
+		self.tone = tone
+		self.title = title
+		self.detail = detail
+	}
+}
+
 /// A project that groups threads.
 public struct Project: Codable {
 	/// The project id.
@@ -419,8 +443,10 @@ public struct StateChange: Codable {
 	public let transcript: TranscriptPage?
 	/// The new card list of the subscribed thread, when it changed; empty once the card closed.
 	public let cards: [Card]?
+	/// The new limit lines, when they changed; empty once none shows.
+	public let limits: [LimitLine]?
 
-	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?) {
+	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?) {
 		self.seq = seq
 		self.base = base
 		self.projects = projects
@@ -429,6 +455,7 @@ public struct StateChange: Codable {
 		self.thread_order = thread_order
 		self.transcript = transcript
 		self.cards = cards
+		self.limits = limits
 	}
 }
 
@@ -444,13 +471,16 @@ public struct StateSnapshot: Codable {
 	public let transcript: TranscriptPage?
 	/// The open card of the subscribed thread, if any.
 	public let cards: [Card]?
+	/// The provider limit lines to show, if any.
+	public let limits: [LimitLine]?
 
-	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?) {
+	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?) {
 		self.seq = seq
 		self.projects = projects
 		self.threads = threads
 		self.transcript = transcript
 		self.cards = cards
+		self.limits = limits
 	}
 }
 

@@ -5,8 +5,8 @@ import { readUsage } from "../src/usage.ts";
 const WARNING_TEXT = "WARNING: extra usage is being billed";
 
 /**
- * Warns in the UI whenever a response was billed to extra usage (usage credits) instead of the
- * Claude plan. Works for the built-in `anthropic` provider and for pi-claude-bridge, which both
+ * Shows a status line warning whenever a response was billed to extra usage (usage credits) instead
+ * of the Claude plan. The app-wide limit status raises the notification. Works for the built-in `anthropic` provider and for pi-claude-bridge, which both
  * report Anthropic's plan-usage headers.
  *
  * Setting PI_LIFECYCLE_FAKE_EXTRA_USAGE=1 treats every response as extra usage, to see the
@@ -30,20 +30,11 @@ export default function usageWarning(pi: ExtensionAPI) {
       // The warning leads the thread's status line for as long as extra usage is billed.
       setDockWarning(sessionId, WARNING_TEXT);
       ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
-      if (!warning) {
-        warning = true;
-        const model = ctx.model ? ` Model: ${ctx.model.provider}/${ctx.model.id}.` : "";
-        // pi-gui keeps only error-level notices in the transcript, so this one stays visible.
-        ctx.ui.notify(`WARNING: ${usage.reason}${model} Check claude.ai/settings/usage.`, "error");
-      }
+      warning = true;
     } else if (warning) {
       warning = false;
       setDockWarning(sessionId, undefined);
       ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
-      ctx.ui.notify(
-        "Responses are counted against the Claude plan again, not extra usage.",
-        "info",
-      );
     }
   });
 }

@@ -372,3 +372,58 @@ test("a card opens, its sections page in full and it closes, in numbered changes
   }
   view.dispose();
 });
+
+test("limit lines are projected and kept current", () => {
+  const time = fakeClock();
+  const wallStart = Date.parse("2026-12-14T14:45:00.000Z");
+  const fake = fakeHost(stateOf([idle("A", "a", 13)], { revision: 1 }), time.at);
+  const view = new PhoneView(fake.host, { ...time.clock, wallNow: () => wallStart + time.at() });
+  const subscribe: Message = { type: "subscribe", content: {} };
+  view.receive(subscribe);
+  expect(fake.sent.map((entry) => entry.message.type)).toEqual(["state_snapshot"]);
+
+  const refused = [
+    {
+      provider: "anthropic",
+      kind: "refused" as const,
+      resetsAt: new Date(wallStart + 150_000).toISOString(),
+      stoppedThreads: 0,
+    },
+  ];
+  const sessions = [idle("A", "a", 13)];
+  fake.setState(stateOf(sessions, { revision: 2, providerLimits: refused }));
+  time.advanceTo(50);
+  const limitsOf = (index: number) => {
+    const message = fake.sent[index]!.message;
+    if (message.type !== "state_change") throw new Error("expected a change");
+    return message.content.limits;
+  };
+  expect(limitsOf(1)).toHaveLength(1);
+  expect(limitsOf(1)![0]).toMatchObject({ tone: "error", title: "Claude limit reached" });
+  expect(limitsOf(1)![0]!.detail).toMatch(/\(in 3 min\)\.$/);
+
+  const beforeRefresh = fake.sent.length;
+  time.advanceTo(59_999);
+  expect(fake.sent).toHaveLength(beforeRefresh);
+  time.advanceTo(60_000);
+  expect(fake.sent).toHaveLength(beforeRefresh + 1);
+  expect(limitsOf(beforeRefresh)![0]!.detail).toMatch(/\(in 2 min\)\.$/);
+
+  view.receive(subscribe);
+  time.advanceTo(60_050);
+  const snapshot = fake.sent.at(-1)!.message;
+  if (snapshot.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(snapshot.content.limits).toHaveLength(1);
+  expect(snapshot.content.limits![0]!.detail).toMatch(/\(in 2 min\)\.$/);
+
+  fake.setState(stateOf(sessions, { revision: 3, providerLimits: [] }));
+  time.advanceTo(60_150);
+  const last = fake.sent.at(-1)!.message;
+  if (last.type !== "state_change") throw new Error("expected a change");
+  expect(last.content.limits).toEqual([]);
+
+  const count = fake.sent.length;
+  time.advanceTo(200_000);
+  expect(fake.sent).toHaveLength(count);
+  view.dispose();
+});

@@ -8,7 +8,11 @@ import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
 import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fallback.js";
-import { createPlanLimitsExtension, parsePlanLimitHeaders } from "../dist/session-usage.js";
+import {
+  classifyProviderResponse,
+  createPlanLimitsExtension,
+  parsePlanLimitHeaders,
+} from "../dist/session-usage.js";
 
 type StreamFunction = AgentSessionRuntime["session"]["agent"]["streamFunction"];
 
@@ -247,8 +251,10 @@ async function driveExtension() {
   let nowMs = 0;
   let respond: (event: unknown, context: unknown) => void = () => {};
   await createPlanLimitsExtension({
+    workspace: { workspaceId: "w", path: "/w", displayName: "w" },
     readings,
     onPlanLimits: (limits) => published.push(limits),
+    onProviderLimit: () => {},
     now: () => nowMs,
   })({ on: (_event: string, handler: typeof respond) => (respond = handler) } as never);
   return {
@@ -258,7 +264,7 @@ async function driveExtension() {
       nowMs = at;
       respond(
         { type: "after_provider_response", status, headers },
-        { model: { provider: "anthropic" } },
+        { model: { provider: "anthropic", id: "m" }, sessionManager: { getSessionId: () => "s" } },
       );
     },
   };
@@ -307,4 +313,46 @@ await test("each limit carries the oldest reading of the last hour", async () =>
   assert.equal(five.earlier, undefined);
   assert.equal(week.earlier?.reportedAt, new Date(base - 50 * 60_000).toISOString());
   assert.ok(Math.abs((week.earlier?.usedPercent ?? 0) - 96) < 1e-9);
+});
+
+await test("provider responses are classified for limits", () => {
+  const P = "anthropic-ratelimit-unified-";
+  const now = Date.parse("2026-12-14T14:45:00.000Z");
+  const resetSeconds = Math.floor(now / 1000) + 3 * 3600;
+  const resetIso = new Date(resetSeconds * 1000).toISOString();
+  const reset = String(resetSeconds);
+  const cases: [number, Record<string, string>, unknown][] = [
+    [429, { [`${P}reset`]: reset }, { state: "refused", resetsAt: resetIso }],
+    [
+      429,
+      { "Retry-After": "120" },
+      { state: "refused", resetsAt: new Date(now + 120_000).toISOString() },
+    ],
+    [
+      200,
+      {
+        [`${P}status`]: "rejected",
+        [`${P}representative-claim`]: "five_hour",
+        [`${P}reset`]: reset,
+        [`${P}overage-status`]: "rejected",
+      },
+      { state: "refused", resetsAt: resetIso },
+    ],
+    [
+      200,
+      { [`${P}status`]: "rejected", [`${P}overage-status`]: "allowed" },
+      { state: "extraUsage" },
+    ],
+    [200, { [`${P}representative-claim`]: "overage" }, { state: "extraUsage" }],
+    [
+      200,
+      { [`${P}status`]: "allowed", [`${P}representative-claim`]: "seven_day" },
+      { state: "plan" },
+    ],
+    [200, { "content-type": "application/json" }, { state: "served" }],
+    [500, {}, undefined],
+  ];
+  for (const [status, headers, expected] of cases) {
+    assert.deepEqual(classifyProviderResponse(status, headers, now), expected);
+  }
 });
