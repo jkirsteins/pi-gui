@@ -259,26 +259,15 @@ export class GitWorktreeManager {
     } catch (error) {
       removeError = error;
     }
-    if (removeError && (await pathExists(targetPath))) {
+    if (removeError && !(await confirmPathMissing(targetPath))) {
       throw removeError;
     }
     await runGit(["-C", repoRoot, "worktree", "prune"]).catch(() => undefined);
     await runGit(["-C", repoRoot, "branch", "-D", input.branchName]).catch(() => undefined);
-    if (await pathExists(targetPath)) {
+    if (!(await confirmPathMissing(targetPath))) {
       throw new Error(`Worktree folder ${targetPath} still exists.`);
     }
-    const branchLeft = await runGit([
-      "-C",
-      repoRoot,
-      "rev-parse",
-      "--verify",
-      "--quiet",
-      `refs/heads/${input.branchName}`,
-    ]).then(
-      () => true,
-      () => false,
-    );
-    if (branchLeft) {
+    if (!(await confirmBranchMissing(repoRoot, input.branchName))) {
       throw new Error(`Branch ${input.branchName} still exists.`);
     }
   }
@@ -463,11 +452,26 @@ async function inspectLinkedWorktree(
   return { repoRoot, ...(branchName ? { branchName } : {}) };
 }
 
-async function pathExists(path: string): Promise<boolean> {
-  return stat(path).then(
-    () => true,
-    () => false,
-  );
+/** True only when the path is confirmed absent (ENOENT); any other error is rethrown. */
+export async function confirmPathMissing(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+    throw error;
+  }
+}
+
+/** True only when git reports the branch ref missing (exit 1); any other failure is rethrown. */
+export async function confirmBranchMissing(repoRoot: string, branchName: string): Promise<boolean> {
+  try {
+    await runGit(["-C", repoRoot, "rev-parse", "--verify", "--quiet", `refs/heads/${branchName}`]);
+    return false;
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 1) return true;
+    throw error;
+  }
 }
 
 function errorMessage(error: unknown): string {
