@@ -132,11 +132,18 @@ export function buildWorkspaceRecords(
   pinnedAtBySession: Map<string, string>,
   iconUrlFor: (workspaceId: string) => string | undefined,
   pullRequestsFor: (path: string) => readonly PullRequestRecord[] | undefined,
+  removedWorktrees: ReadonlyMap<string, string> = new Map(),
 ): WorkspaceRecord[] {
   const workspaceRoots = resolveWorkspaceRoots(workspaces, worktrees);
 
   return workspaces.map((workspace) => {
-    const rootWorkspaceId = workspaceRoots.get(workspace.workspaceId);
+    // A removed worktree is gone from git, but its threads stay under the project it was made from.
+    const removedFrom = removedWorktrees.get(workspace.path);
+    const rootWorkspaceId =
+      workspaceRoots.get(workspace.workspaceId) ??
+      (removedFrom === undefined
+        ? undefined
+        : workspaces.find((candidate) => candidate.path === removedFrom)?.workspaceId);
     const iconUrl = iconUrlFor(rootWorkspaceId ?? workspace.workspaceId);
     const pullRequests = pullRequestsFor(workspace.path);
 
@@ -154,6 +161,7 @@ export function buildWorkspaceRecords(
             worktree.kind === "primary" && worktree.workspaceId === workspace.workspaceId,
         ),
       usesOpenSpec: existsSync(join(workspace.path, "openspec", "config.yaml")),
+      ...(removedFrom === undefined ? {} : { worktreeRemoved: true as const }),
       ...(rootWorkspaceId
         ? {
             rootWorkspaceId,

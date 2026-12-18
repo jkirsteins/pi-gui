@@ -48,6 +48,8 @@ export interface ThreadActionSubject {
   readonly session: SessionRecord;
   /** The thread is a task's worker or helper, which has no sidebar row to rename. */
   readonly taskMember?: boolean;
+  /** The thread's worktree was removed: it is read-only and cannot be restored. */
+  readonly worktreeRemoved?: boolean;
 }
 
 export interface ThreadActionHandlers {
@@ -91,13 +93,14 @@ export function buildThreadActions(
         },
       ];
   if (archived) {
-    actions.push({
-      id: "restore-thread",
-      title: "Restore thread",
-      icon: <RestoreIcon />,
-      busyKey: threadArchiveKey(id.workspace, id.session),
-      run: () => handlers.restore(subject),
-    });
+    if (!subject.worktreeRemoved)
+      actions.push({
+        id: "restore-thread",
+        title: "Restore thread",
+        icon: <RestoreIcon />,
+        busyKey: threadArchiveKey(id.workspace, id.session),
+        run: () => handlers.restore(subject),
+      });
   } else {
     actions.push(
       {

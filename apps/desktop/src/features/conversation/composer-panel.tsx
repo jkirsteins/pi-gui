@@ -132,6 +132,8 @@ interface ComposerPanelProps {
   readonly annotations: TranscriptAnnotations;
   /** Set in a task thread: the pill row, with the lead first. */
   readonly taskThreads?: readonly TaskThread[];
+  /** The thread's worktree was removed after its owner was archived. */
+  readonly worktreeRemoved?: boolean;
   readonly taskIndicators?: TaskPillsProps["indicators"];
   readonly taskMarks?: TaskPillsProps["marks"];
   readonly onSelectThread?: TaskPillsProps["onSelect"];
@@ -200,6 +202,7 @@ export function ComposerPanel({
   extensionNotices,
   annotations,
   taskThreads,
+  worktreeRemoved = false,
   taskIndicators,
   taskMarks,
   onSelectThread,
@@ -271,8 +274,9 @@ export function ComposerPanel({
   const attachBusy = pendingKeys.has(pickKey) || pendingKeys.has(addKey);
 
   const readOnly =
-    taskThreads !== undefined &&
-    taskThreads.find((thread) => thread.sessionId === selectedSession.id)?.role !== "lead";
+    worktreeRemoved ||
+    (taskThreads !== undefined &&
+      taskThreads.find((thread) => thread.sessionId === selectedSession.id)?.role !== "lead");
 
   return (
     <footer className="composer" aria-busy={preparingTaskDraft || loadingThread}>
@@ -300,7 +304,9 @@ export function ComposerPanel({
         {readOnly ? (
           <div className="composer__read-only" data-testid="composer-read-only">
             <p className="composer__read-only-notice">
-              Subagents are read-only. The Lead Agent coordinates with them as necessary.
+              {worktreeRemoved
+                ? "This thread's worktree was removed. The thread is read-only."
+                : "Subagents are read-only. The Lead Agent coordinates with them as necessary."}
             </p>
             <div className="composer__footer-row">
               <div className="composer__config">
@@ -319,13 +325,15 @@ export function ComposerPanel({
                 />
                 <ContextMeter usage={usage} />
               </div>
-              <button
-                type="button"
-                className="button"
-                onClick={() => onSelectThread?.(taskThreads![0]!)}
-              >
-                Chat with Lead
-              </button>
+              {worktreeRemoved ? null : (
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => onSelectThread?.(taskThreads![0]!)}
+                >
+                  Chat with Lead
+                </button>
+              )}
             </div>
           </div>
         ) : (

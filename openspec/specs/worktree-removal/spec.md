@@ -14,7 +14,7 @@ Choosing "Remove worktree" on an orphan worktree's folder row and confirming SHA
 
 #### Scenario: Removing a worktree from an orphan worktree row removes it from disk and the app
 
-- **WHEN** a git project is added, a permanent worktree is created from its folder menu, the project is removed with "Remove", and the user chooses "Remove worktree" on the worktree's own folder row and confirms
+- **WHEN** a git project is added, a thread is started in the Worktree environment of the project, the project is removed with "Remove", and the user chooses "Remove worktree" on the worktree's own folder row and confirms
 - **THEN** no alert is shown under that row and the app state's `lastError` is empty
 - **AND** the worktree's folder no longer exists on disk and `git worktree list` in the project no longer lists it
 - **AND** the worktree's folder row is gone and the app state has no workspace for the worktree's path

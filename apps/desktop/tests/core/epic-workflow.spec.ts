@@ -234,6 +234,7 @@ async function setup(
       // A worktree thread under the lifecycle gets a "Lifecycle: ..." note after the user's message.
       .find((m) => m.role === "tool" || (m.role === "user" && !m.content.startsWith("Lifecycle:")));
     if (!request.toolNames.includes("propose_epic_plan")) return { text: "Thread title" };
+    if (last?.role === "user" && last.content.includes("HANG_WORKER")) return { hang: true };
     if (options.questionGate) {
       if (
         last?.role === "user" &&
@@ -513,10 +514,14 @@ test("dependents start after the merge, also after a restart", async () => {
     ).toHaveAttribute("data-parent-thread", key);
     expect(state.workflows[0]!.nodes.filter((node) => node.lead)).toHaveLength(2);
     expect(leadOf(state, "TASK-1.2")).toEqual(firstLead);
-    const worktrees = (await git(s.project, "worktree", "list", "--porcelain"))
-      .split("\n")
-      .filter((line) => line.startsWith("worktree "));
-    expect(worktrees).toHaveLength(3);
+    // The archived lead lost its worktree: the project's and TASK-1.3's lead's remain.
+    await expect
+      .poll(async () =>
+        (await git(s.project, "worktree", "list", "--porcelain"))
+          .split("\n")
+          .filter((line) => line.startsWith("worktree ")),
+      )
+      .toHaveLength(2);
   } finally {
     await harness.close();
     await s.server.close();
@@ -1390,24 +1395,133 @@ test("finished leads are archived with their workers, closed ones are not", asyn
         [leads["TASK-1.2"]!.sessionId, workers["TASK-1.2"]!, leads["TASK-1.3"]!.sessionId].sort(),
       );
     expect((await getDesktopState(s.window)).selectedSessionId).toBe(workflowRef.sessionId);
-    for (const path of paths) expect(existsSync(path)).toBe(true);
+    // An archived lead loses its worktree; the closed lead is not archived and keeps it.
+    await expect.poll(() => existsSync(paths[0]!)).toBe(false);
+    await expect.poll(() => existsSync(paths[1]!)).toBe(false);
+    expect(existsSync(paths[2]!)).toBe(true);
 
-    await s.window.locator(".archived-thread-group__toggle").click();
-    const restore = s.window.getByLabel(/^Restore TASK-1\.2 Second/);
-    const archivedRow = s.window
-      .locator(".session-list--archived .session-row")
-      .filter({ has: restore });
-    await archivedRow.hover();
-    await restore.click();
-    await expect
-      .poll(async () => (await archived()).includes(leads["TASK-1.2"]!.sessionId))
-      .toBe(false);
+    // A lead whose worktree was removed cannot be restored; the workflow keeps counting it as done.
     await tickWorkflows(s.harness);
-    expect((await archived()).includes(leads["TASK-1.2"]!.sessionId)).toBe(false);
     for (const fold of await s.window.getByTestId("workflow-done-fold").all()) await fold.click();
     await expect(row(s.window, "TASK-1.2")).toContainText("Done");
     await expect(row(s.window, "TASK-1.3")).toContainText("Done");
     await expect(row(s.window, "TASK-1.4")).toContainText("Failed");
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+async function leadWorktree(state: DesktopAppState, taskId: string) {
+  const lead = leadOf(state, taskId)!;
+  const workspace = state.workspaces.find((entry) => entry.id === lead.workspaceId)!;
+  return { lead, path: workspace.path, branch: workspace.branchName! };
+}
+
+async function branchExists(repo: string, branch: string): Promise<boolean> {
+  return git(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`).then(
+    () => true,
+    () => false,
+  );
+}
+
+test("archiving the workflow thread removes each lead's worktree", async () => {
+  test.setTimeout(240_000);
+  const s = await setup({ noEdges: true });
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    const taskIds = ["TASK-1.2", "TASK-1.3", "TASK-1.4"];
+    for (const taskId of taskIds)
+      await expect.poll(async () => leadOf(await getDesktopState(s.window), taskId)).toBeTruthy();
+    const sessionOf = (state: DesktopAppState, id: string) =>
+      state.workspaces.flatMap((workspace) => workspace.sessions).find((entry) => entry.id === id);
+    for (const taskId of taskIds)
+      await expect
+        .poll(async () => {
+          const state = await getDesktopState(s.window);
+          return sessionOf(state, leadOf(state, taskId)!.sessionId)?.status;
+        })
+        .toBe("idle");
+    const state = await getDesktopState(s.window);
+    const worktrees = await Promise.all(taskIds.map((id) => leadWorktree(state, id)));
+    for (const worktree of worktrees) {
+      expect(existsSync(worktree.path)).toBe(true);
+      expect(await branchExists(s.project, worktree.branch)).toBe(true);
+    }
+
+    await runOrchestrationRuntimeTool(s.harness, {
+      sessionRef: worktrees[0]!.lead,
+      toolName: "create_child_thread",
+      toolCallId: "worker-running",
+      params: { prompt: "Role: implementer | Effort: low | Task: TASK-1.2\nHANG_WORKER" },
+    });
+    let workerId = "";
+    await expect
+      .poll(async () => {
+        const now = await getDesktopState(s.window);
+        const link = now.childThreadLinks.find(
+          (entry) => entry.parentSessionId === worktrees[0]!.lead.sessionId,
+        );
+        workerId = link?.childSessionId ?? "";
+        return link ? sessionOf(now, link.childSessionId)?.status : undefined;
+      })
+      .toBe("running");
+
+    await s.window.evaluate(
+      (target) => globalThis.window.piApp.archiveSession(target),
+      workflowRef,
+    );
+
+    await expect
+      .poll(async () => {
+        const now = await getDesktopState(s.window);
+        return [...worktrees.map((entry) => entry.lead.sessionId), workerId].map(
+          (id) => sessionOf(now, id)?.archivedAt !== undefined,
+        );
+      })
+      .toEqual([true, true, true, true]);
+    const after = await getDesktopState(s.window);
+    expect(sessionOf(after, workerId)?.status).not.toBe("running");
+    for (const worktree of worktrees) {
+      await expect.poll(() => existsSync(worktree.path)).toBe(false);
+      await expect.poll(() => branchExists(s.project, worktree.branch)).toBe(false);
+    }
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a finished lead archived by the workflow loses its worktree", async () => {
+  test.setTimeout(240_000);
+  const s = await setup({ noEdges: true });
+  try {
+    await approveWorkflow(s.window);
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(s.window);
+        const id = leadOf(state, "TASK-1.2")!.sessionId;
+        return state.workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((entry) => entry.id === id)?.status;
+      })
+      .toBe("idle");
+    const { lead, path, branch } = await leadWorktree(await getDesktopState(s.window), "TASK-1.2");
+    expect(existsSync(path)).toBe(true);
+    await finishLead(s, "TASK-1.2");
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    await tickWorkflows(s.harness);
+    await expect
+      .poll(async () =>
+        (await getDesktopState(s.window)).workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((entry) => entry.id === lead.sessionId)
+          ?.archivedAt?.toString(),
+      )
+      .toBeTruthy();
+    await expect.poll(() => existsSync(path)).toBe(false);
+    await expect.poll(() => branchExists(s.project, branch)).toBe(false);
   } finally {
     await s.harness.close();
     await s.server.close();

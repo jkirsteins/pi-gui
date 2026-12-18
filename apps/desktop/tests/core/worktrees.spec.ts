@@ -8,6 +8,7 @@ import {
   assertExists,
   chooseThreadGrouping,
   createNamedThread,
+  createWorktreeThread,
   createSessionViaIpc,
   getDesktopState,
   launchDesktop,
@@ -52,65 +53,6 @@ function isPathWithin(root: string, candidate: string): boolean {
   );
 }
 
-test("creates and selects a worktree-backed workspace from the desktop UI", async () => {
-  test.setTimeout(90_000);
-  const userDataDir = await makeUserDataDir();
-  const workspacePath = await makeGitWorkspace("worktree-live-workspace");
-  const harness = await launchDesktop(userDataDir, {
-    initialWorkspaces: [workspacePath],
-    testMode: "background",
-  });
-
-  try {
-    const window = await harness.firstWindow();
-    const rootWorkspace = await waitForWorkspaceByPath(window, workspacePath);
-
-    await window
-      .getByRole("button", { name: `Workspace actions for ${rootWorkspace.name}` })
-      .click();
-    await window.getByRole("button", { name: "Create permanent worktree" }).click();
-
-    await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        const selected = state.workspaces.find(
-          (workspace) => workspace.id === state.selectedWorkspaceId,
-        );
-        return (
-          selected?.kind === "worktree" &&
-          (state.worktreesByWorkspace[rootWorkspace.id]?.length ?? 0) > 0
-        );
-      })
-      .toBe(true);
-
-    const stateAfterCreate = await getDesktopState(window);
-    const worktreeWorkspace = stateAfterCreate.workspaces.find(
-      (workspace) => workspace.id === stateAfterCreate.selectedWorkspaceId,
-    );
-    assertExists(
-      worktreeWorkspace,
-      "Expected the selected workspace to be the newly created worktree",
-    );
-    if (worktreeWorkspace.kind !== "worktree") {
-      throw new Error("Expected the selected workspace to be the newly created worktree");
-    }
-
-    await expect(window.locator(".topbar__session")).toContainText(worktreeWorkspace.name);
-    await expect(window.locator(".empty-panel")).toContainText("Create a thread for this folder");
-    await expect(window.locator(".empty-panel")).not.toContainText("/Users/");
-
-    await window
-      .getByRole("complementary")
-      .getByRole("button", { name: "New thread", exact: true })
-      .click();
-    await expect(window.getByTestId("new-thread-composer")).toBeVisible();
-    await expect(window.getByRole("button", { name: "Local", exact: true })).toBeVisible();
-    await expect(window.getByRole("button", { name: "Worktree", exact: true })).toBeVisible();
-  } finally {
-    await harness.close();
-  }
-});
-
 test("scopes worktree creation and startup collection to the active profile", async () => {
   test.setTimeout(180_000);
   const profileA = await makeUserDataDir("pi-gui-profile-a-");
@@ -137,25 +79,7 @@ test("scopes worktree creation and startup collection to the active profile", as
       const legacyWorkspace = await waitForWorkspaceByPath(window, canonicalLegacyWorktree);
       expect(legacyWorkspace.kind).toBe("worktree");
 
-      await window
-        .getByRole("button", { name: `Workspace actions for ${rootWorkspace.name}` })
-        .click();
-      await window.getByRole("button", { name: "Create permanent worktree" }).click();
-
-      await expect
-        .poll(async () => {
-          const state = await getDesktopState(window);
-          const selected = state.workspaces.find(
-            (workspace) => workspace.id === state.selectedWorkspaceId,
-          );
-          return selected?.kind === "worktree" && selected.path !== canonicalLegacyWorktree;
-        })
-        .toBe(true);
-
-      const state = await getDesktopState(window);
-      profileAWorktree = state.workspaces.find(
-        (workspace) => workspace.id === state.selectedWorkspaceId,
-      )?.path;
+      profileAWorktree = (await createWorktreeThread(window, rootWorkspace)).path;
       assertExists(profileAWorktree, "Expected profile A to create a worktree");
       expect(isPathWithin(await realpath(profileARoot), profileAWorktree)).toBe(true);
       expect(await pathExists(profileAWorktree)).toBe(true);
@@ -250,26 +174,7 @@ test("shows a worktree icon in the sidebar without a local text badge", async ()
     await expect(localRow.locator(".session-row__workspace-icon")).toHaveCount(0);
     await chooseThreadGrouping(window, "workspace");
 
-    await window
-      .getByRole("button", { name: `Workspace actions for ${rootWorkspace.name}` })
-      .click();
-    await window.getByRole("button", { name: "Create permanent worktree" }).click();
-
-    await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        const selected = state.workspaces.find(
-          (workspace) => workspace.id === state.selectedWorkspaceId,
-        );
-        return selected?.kind === "worktree";
-      })
-      .toBe(true);
-
-    const stateAfterCreate = await getDesktopState(window);
-    const firstWorktree = stateAfterCreate.workspaces.find(
-      (workspace) => workspace.id === stateAfterCreate.selectedWorkspaceId,
-    );
-    assertExists(firstWorktree, "Expected selected worktree workspace");
+    const firstWorktree = await createWorktreeThread(window, rootWorkspace);
 
     await createSessionViaIpc(window, firstWorktree.id, "Worktree thread");
     const worktreeRow = window.locator(".session-row", { hasText: "Worktree thread" });
@@ -295,22 +200,7 @@ test("row actions clear the worktree icon", async () => {
     const window = await harness.firstWindow();
     const rootWorkspace = await waitForWorkspaceByPath(window, workspacePath);
     await chooseThreadGrouping(window, "workspace");
-    await window
-      .getByRole("button", { name: `Workspace actions for ${rootWorkspace.name}` })
-      .click();
-    await window.getByRole("button", { name: "Create permanent worktree" }).click();
-    await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        return state.workspaces.find((workspace) => workspace.id === state.selectedWorkspaceId)
-          ?.kind;
-      })
-      .toBe("worktree");
-    const state = await getDesktopState(window);
-    const worktree = state.workspaces.find(
-      (workspace) => workspace.id === state.selectedWorkspaceId,
-    );
-    assertExists(worktree, "Expected selected worktree workspace");
+    const worktree = await createWorktreeThread(window, rootWorkspace);
     await createSessionViaIpc(window, worktree.id, "Worktree thread");
 
     const worktreeRow = window.locator(".session-row", { hasText: "Worktree thread" });
@@ -369,26 +259,8 @@ test("keeps orphaned worktree workspaces visible after removing the root workspa
     const window = await harness.firstWindow();
     const rootWorkspace = await waitForWorkspaceByPath(window, workspacePath);
 
-    await window
-      .getByRole("button", { name: `Workspace actions for ${rootWorkspace.name}` })
-      .click();
-    await window.getByRole("button", { name: "Create permanent worktree" }).click();
-
-    await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        const selected = state.workspaces.find(
-          (workspace) => workspace.id === state.selectedWorkspaceId,
-        );
-        return selected?.kind === "worktree";
-      })
-      .toBe(true);
-
-    const createdState = await getDesktopState(window);
-    const createdWorkspace = createdState.workspaces.find(
-      (workspace) => workspace.id === createdState.selectedWorkspaceId,
-    );
-    assertExists(createdWorkspace, "Expected created worktree workspace");
+    await chooseThreadGrouping(window, "workspace");
+    const createdWorkspace = await createWorktreeThread(window, rootWorkspace);
 
     await window
       .getByRole("button", { name: `Workspace actions for ${rootWorkspace.name}` })
@@ -420,22 +292,7 @@ async function expectOrphanWorktreeRemoval(workspacePath: string): Promise<void>
     const rootWorkspace = await waitForWorkspaceByPath(window, workspacePath);
     await chooseThreadGrouping(window, "workspace");
 
-    await window
-      .getByRole("button", { name: `Workspace actions for ${rootWorkspace.name}` })
-      .click();
-    await window.getByRole("button", { name: "Create permanent worktree" }).click();
-    await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        return state.workspaces.find((workspace) => workspace.id === state.selectedWorkspaceId)
-          ?.kind;
-      })
-      .toBe("worktree");
-    const created = await getDesktopState(window);
-    const worktree = created.workspaces.find(
-      (workspace) => workspace.id === created.selectedWorkspaceId,
-    );
-    assertExists(worktree, "Expected created worktree workspace");
+    const worktree = await createWorktreeThread(window, rootWorkspace);
     expect(await pathExists(worktree.path)).toBe(true);
 
     window.on("dialog", (dialog) => {
@@ -515,19 +372,9 @@ test("a git worktree the user opens is its own folder and nests the worktrees ma
     // The user's own checkout offers to make a worktree, never to delete itself.
     await window.getByRole("button", { name: `Workspace actions for ${checkout.name}` }).click();
     await expect(window.getByRole("button", { name: "Remove worktree" })).toHaveCount(0);
-    await window.getByRole("button", { name: "Create permanent worktree" }).click();
-
-    await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        return state.workspaces.find((workspace) => workspace.id === state.selectedWorkspaceId)
-          ?.rootWorkspaceId;
-      })
-      .toBe(checkout.id);
+    await window.keyboard.press("Escape");
+    createdPath = (await createWorktreeThread(window, checkout)).path;
     const state = await getDesktopState(window);
-    createdPath = state.workspaces.find(
-      (workspace) => workspace.id === state.selectedWorkspaceId,
-    )?.path;
     expect(state.worktreesByWorkspace[checkout.id]?.map((worktree) => worktree.path)).toEqual([
       createdPath,
     ]);

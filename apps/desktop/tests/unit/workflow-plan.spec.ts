@@ -280,6 +280,7 @@ function changeSetup() {
     },
     workspacePath: () => undefined,
     isArchived: () => false,
+    isArchiving: () => false,
     isRunning: () => false,
     archiveLead: async () => undefined,
     publishWorkflows: () => undefined,
