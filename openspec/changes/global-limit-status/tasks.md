@@ -32,4 +32,4 @@
 
 ## 6. Close
 
-- [ ] 6.1 Run every scenario's `Verified by` command and the baseline checks in `docs/ci-baseline.md`.
+- [x] 6.1 Run every scenario's `Verified by` command and the baseline checks in `docs/ci-baseline.md`.

@@ -1,4 +1,8 @@
 import type { Timestamp } from "@pi-gui/session-driver";
+import {
+  LimitTone,
+  type LimitLine,
+} from "../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 
 export interface ProviderLimitStatus {
   readonly provider: string;
@@ -8,11 +12,8 @@ export interface ProviderLimitStatus {
   readonly stoppedThreads: number;
 }
 
-export interface LimitStatusLine {
-  readonly tone: "error" | "warning";
-  readonly title: string;
-  readonly detail: string;
-}
+/** One line of the limit status, as the sidebar and the phone show it. */
+export type LimitStatusLine = LimitLine;
 
 /** Coarse "1 d 16 h" / "2 hr 57 min" for plan-limit resets, like Claude's hover. */
 export function formatDuration(ms: number): string {
@@ -60,12 +61,12 @@ export function limitStatusLines(
   return [...byKind("refused"), ...byKind("extraUsage")].map(({ status, label }) =>
     status.kind === "refused"
       ? {
-          tone: "error",
+          tone: LimitTone.Error,
           title: `${label} limit reached`,
           detail: refusedDetail(status, nowMs, locale, timeZone),
         }
       : {
-          tone: "warning",
+          tone: LimitTone.Warning,
           title: `${label} extra usage is billed`,
           detail: `${status.model ? `Model: ${status.model}. ` : ""}Responses cost money beyond your plan.`,
         },

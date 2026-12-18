@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LimitTone } from "../../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import { limitStatusLines, type ProviderLimitStatus } from "../../../contracts/limit-status";
 
 const REFRESH_MS = 30_000;
@@ -22,7 +23,7 @@ export function LimitStatusStrip({
       {limitStatusLines(statuses, now).map((line) => (
         <div
           key={line.title}
-          className={`limit-status__entry limit-status__entry--${line.tone === "error" ? "refused" : "extra-usage"}`}
+          className={`limit-status__entry limit-status__entry--${line.tone === LimitTone.Error ? "refused" : "extra-usage"}`}
           data-testid="limit-status-entry"
         >
           <span className="limit-status__title">{line.title}</span>

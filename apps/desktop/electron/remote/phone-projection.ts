@@ -3,7 +3,6 @@ import {
   EntryKind,
   type Card,
   type LimitLine,
-  LimitTone,
   ThreadStatus,
   type Message,
   type Project,
@@ -64,11 +63,7 @@ export interface PhoneProjection {
 }
 
 export function projectLimits(state: DesktopAppState, nowMs: number): LimitLine[] {
-  return limitStatusLines(state.providerLimits, nowMs).map((line) => ({
-    tone: line.tone === "error" ? LimitTone.Error : LimitTone.Warning,
-    title: line.title,
-    detail: line.detail,
-  }));
+  return limitStatusLines(state.providerLimits, nowMs);
 }
 
 export type PhoneChange = Omit<StateChange, "seq" | "base">;
