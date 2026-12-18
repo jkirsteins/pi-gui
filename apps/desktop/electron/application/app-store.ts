@@ -1591,6 +1591,11 @@ export class DesktopAppStore {
     return this.workspaceIcons.iconResponse(url);
   }
 
+  /** A project's stored icon, as the phone's icon pages read it. */
+  async readWorkspaceIcon(workspaceId: string) {
+    return this.workspaceIcons.readIcon(workspaceId);
+  }
+
   /** Resolves when pending icon detections and the state refreshes they caused are done. */
   async workspaceIconsSettled(): Promise<void> {
     await this.workspaceIcons.idle();
@@ -2031,6 +2036,10 @@ export class DesktopAppStore {
 
   async startThread(input: StartThreadInput): Promise<DesktopAppState> {
     return this.workspaceOwner.startThread(input);
+  }
+
+  async startThreadFromPhone(input: StartThreadInput): Promise<SessionRef> {
+    return this.workspaceOwner.startThreadFromPhone(input);
   }
 
   async createSession(input: CreateSessionInput): Promise<DesktopAppState> {

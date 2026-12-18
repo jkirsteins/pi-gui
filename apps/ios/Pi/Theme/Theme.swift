@@ -95,6 +95,8 @@ enum Theme {
 
     enum Icon {
         static let folder = "folder"
+        static let newThread = "square.and.pencil"
+        static let chosen = "checkmark.circle.fill"
         static let ready = "checkmark"
         static let scan = "qrcode.viewfinder"
         static let diff = "plus.forwardslash.minus"

@@ -237,3 +237,72 @@ fn demo_approval_card_is_read_and_answered() {
     assert_eq!(shell.log.stores.len(), stores);
     assert_eq!(shell.log.randoms.len(), randoms);
 }
+
+#[test]
+fn demo_starts_threads_and_serves_a_project_icon() {
+    let mut shell = Shell::new();
+    shell.send(Event::Start);
+    shell.send(Event::StartDemo);
+    let view = shell.view();
+    assert!(view.new_thread.available);
+    let find = |id: &str| {
+        view.new_thread
+            .projects
+            .iter()
+            .find(|p| p.id == id)
+            .unwrap()
+            .clone()
+    };
+    let (app, site) = (find("demo-pi-gui"), find("demo-website"));
+    assert!(app.worktree && app.task_kind);
+    assert_eq!(app.icon.as_deref(), Some("icon:demo-pi-gui:demo"));
+    assert!(!site.worktree && !site.task_kind && site.icon.is_none());
+    let listed = view
+        .projects
+        .iter()
+        .find(|p| p.id == "demo-pi-gui")
+        .unwrap();
+    assert_eq!(listed.icon, app.icon);
+
+    shell.send(Event::LoadImage {
+        key: "icon:demo-pi-gui:demo".into(),
+    });
+    assert_eq!(shell.images.len(), 1);
+    assert_eq!(shell.images[0].key, "icon:demo-pi-gui:demo");
+    assert!(shell.images[0].bytes.starts_with(&[0x89, b'P', b'N', b'G']));
+    assert!(
+        shell
+            .view()
+            .icons
+            .iter()
+            .any(|i| i.key == "icon:demo-pi-gui:demo" && i.state == ImageStateView::Ready)
+    );
+
+    shell.send(Event::StartThread {
+        project: "demo-pi-gui".into(),
+        worktree: false,
+        plan: false,
+        text: "fail".into(),
+    });
+    let view = shell.view();
+    assert_eq!(
+        view.new_thread.error.as_deref(),
+        Some("The demo refused this start.")
+    );
+    assert!(view.thread.is_none());
+
+    shell.send(Event::StartThread {
+        project: "demo-pi-gui".into(),
+        worktree: true,
+        plan: true,
+        text: "Build it".into(),
+    });
+    let view = shell.view();
+    assert!(view.new_thread.error.is_none() && !view.new_thread.pending);
+    let opened = view.thread.expect("the new thread is open");
+    assert_eq!(opened.title, "Build it");
+    assert_eq!(opened.status, ThreadStatusView::Idle);
+    assert_eq!(opened.entries.len(), 1);
+    assert_eq!(opened.entries[0].kind, EntryKindView::User);
+    assert_eq!(opened.entries[0].text, "Build it");
+}

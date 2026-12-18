@@ -232,6 +232,57 @@ export async function startWorktreeThread(
   return { ref: session.ref, path: targetWorkspace.path };
 }
 
+/** Creates the thread, publishes it, sends the first message and starts the auto title. */
+async function launchThread<T>(
+  store: WorkspaceOwnerHost,
+  rootWorkspace: WorkspaceRef,
+  input: StartThreadInput,
+  publish: (ref: SessionRef) => Promise<T>,
+): Promise<T> {
+  const { session, targetWorkspace, initialModel, initialThinkingLevel } =
+    await createThreadSession(store, rootWorkspace, input);
+  const prompt = input.prompt?.trim() ?? "";
+  const attachments = input.attachments ?? [];
+  const autoTitleAbortController = new AbortController();
+  const pendingAutoTitle = {
+    requestToken: randomUUID(),
+    cancel: () => autoTitleAbortController.abort(),
+  };
+  store.setPendingAutoTitle(session.ref, pendingAutoTitle);
+
+  const published = await publish(session.ref);
+
+  // Fire message in background — assistantDelta events flow through
+  // handleSessionEvent → emit() and update React while on the thread view
+  if (prompt || attachments.length > 0) {
+    void store
+      .sendMessageToSession(session.ref, prompt, attachments, {
+        rollbackOptimisticMessageOnError: false,
+      })
+      .catch((error) => {
+        void store.withError(error).catch((error: unknown) => {
+          console.error("[app-store-worktree] withError failed", error);
+        });
+      });
+  }
+  // A shell command says nothing the model could title the thread from.
+  if (prompt && !parseShellCommand(prompt)) {
+    void generateAndApplyAutoTitle(store, session.ref, targetWorkspace, {
+      prompt,
+      requestToken: pendingAutoTitle.requestToken,
+      signal: autoTitleAbortController.signal,
+      ...(initialModel ? { model: initialModel } : {}),
+      ...(initialThinkingLevel ? { thinkingLevel: initialThinkingLevel } : {}),
+    }).catch((error: unknown) => {
+      console.error("[app-store-worktree] generateAndApplyAutoTitle failed", error);
+    });
+  } else {
+    store.clearPendingAutoTitle(session.ref);
+  }
+
+  return published;
+}
+
 export async function startThread(
   store: WorkspaceOwnerHost,
   input: StartThreadInput,
@@ -242,61 +293,40 @@ export async function startThread(
     return store.withError(`Unknown workspace: ${input.rootWorkspaceId}`);
   }
 
-  return store.withErrorHandling(async () => {
-    const { session, targetWorkspace, initialModel, initialThinkingLevel } =
-      await createThreadSession(store, rootWorkspace, input);
-    const prompt = input.prompt?.trim() ?? "";
-    const attachments = input.attachments ?? [];
-    const autoTitleAbortController = new AbortController();
-    const pendingAutoTitle = {
-      requestToken: randomUUID(),
-      cancel: () => autoTitleAbortController.abort(),
-    };
-    store.setPendingAutoTitle(session.ref, pendingAutoTitle);
-
-    // Navigate to thread view immediately so streaming deltas render live.
-    // Set selection eagerly so that any subscription replay events
-    // (fired by ensureSessionReady inside refreshState) read the new
-    // session ID instead of the stale one.
-    store.setActiveSession(session.ref);
-    const state = await store.refreshState({
-      selectedWorkspaceId: session.ref.workspaceId,
-      selectedSessionId: session.ref.sessionId,
-      composerDraft: "",
-      clearLastError: true,
-      refreshWorktrees: input.environment === "worktree",
-      activeView: "threads",
-    });
-
-    // Fire message in background — assistantDelta events flow through
-    // handleSessionEvent → emit() and update React while on the thread view
-    if (prompt || attachments.length > 0) {
-      void store
-        .sendMessageToSession(session.ref, prompt, attachments, {
-          rollbackOptimisticMessageOnError: false,
-        })
-        .catch((error) => {
-          void store.withError(error).catch((error: unknown) => {
-            console.error("[app-store-worktree] withError failed", error);
-          });
-        });
-    }
-    // A shell command says nothing the model could title the thread from.
-    if (prompt && !parseShellCommand(prompt)) {
-      void generateAndApplyAutoTitle(store, session.ref, targetWorkspace, {
-        prompt,
-        requestToken: pendingAutoTitle.requestToken,
-        signal: autoTitleAbortController.signal,
-        ...(initialModel ? { model: initialModel } : {}),
-        ...(initialThinkingLevel ? { thinkingLevel: initialThinkingLevel } : {}),
-      }).catch((error: unknown) => {
-        console.error("[app-store-worktree] generateAndApplyAutoTitle failed", error);
+  return store.withErrorHandling(() =>
+    launchThread(store, rootWorkspace, input, async (ref) => {
+      // Navigate to thread view immediately so streaming deltas render live.
+      // Set selection eagerly so that any subscription replay events
+      // (fired by ensureSessionReady inside refreshState) read the new
+      // session ID instead of the stale one.
+      store.setActiveSession(ref);
+      return store.refreshState({
+        selectedWorkspaceId: ref.workspaceId,
+        selectedSessionId: ref.sessionId,
+        composerDraft: "",
+        clearLastError: true,
+        refreshWorktrees: input.environment === "worktree",
+        activeView: "threads",
       });
-    } else {
-      store.clearPendingAutoTitle(session.ref);
-    }
+    }),
+  );
+}
 
-    return state;
+/** Starts a thread for the phone: the same start as the New thread screen, without selecting it in any window. */
+export async function startThreadFromPhone(
+  store: WorkspaceOwnerHost,
+  input: StartThreadInput,
+): Promise<SessionRef> {
+  await store.initialize();
+  const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
+  if (!rootWorkspace) throw new Error(`Unknown workspace: ${input.rootWorkspaceId}`);
+  return launchThread(store, rootWorkspace, input, async (ref) => {
+    await store
+      .refreshState({ refreshWorktrees: input.environment === "worktree" })
+      .catch((error: unknown) => {
+        console.error("[app-store-worktree] refresh after a phone start failed", error);
+      });
+    return ref;
   });
 }
 

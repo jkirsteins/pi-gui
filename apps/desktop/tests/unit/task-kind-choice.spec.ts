@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import { showsTaskKindChoice } from "../../src/features/threads/task-kind-choice";
+import { showsTaskKindChoice } from "../../contracts/new-thread";
 
 function runtimeWith(enabled: boolean): RuntimeSnapshot {
   return {

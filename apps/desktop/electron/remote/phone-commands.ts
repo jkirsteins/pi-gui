@@ -39,12 +39,12 @@ export function phoneSubmitOptions(deliverAs: "steer" | "followUp" | undefined) 
 export const MAX_COMMAND_ID_CHARS = 128;
 export const ERROR_MAX_CHARS = 1000;
 
-function result(id: string, error?: string): Message {
+export function commandResult(id: string, error?: string, thread?: string): Message {
   return {
     type: "command_result",
     content:
       error === undefined
-        ? { id, ok: true }
+        ? { id, ok: true, ...(thread !== undefined ? { thread } : {}) }
         : { id, ok: false, error: cutChars(error, ERROR_MAX_CHARS) },
   };
 }
@@ -71,16 +71,16 @@ export function handlePhoneCommand(
   try {
     command = expectPhoneCommand(raw);
   } catch (error) {
-    return result(id, error instanceof TypeError ? error.message : "Invalid command");
+    return commandResult(id, error instanceof TypeError ? error.message : "Invalid command");
   }
   const found = findSessionByKey(host.snapshot(), command.thread);
-  if (!found) return result(id, "Unknown thread");
-  if (found.session.archivedAt) return result(id, "The thread is archived");
+  if (!found) return commandResult(id, "Unknown thread");
+  if (found.session.archivedAt) return commandResult(id, "The thread is archived");
 
   const { action } = command;
   if (action.type === "stop") {
     run(() => host.stop(found.ref));
-    return result(id);
+    return commandResult(id);
   }
   if (action.type === "answer" || action.type === "dismiss") {
     const answer: PhoneCardAnswer =
@@ -92,34 +92,35 @@ export function handlePhoneCommand(
             ...(action.content.text !== undefined ? { text: action.content.text } : {}),
           };
     return host.answerCard(found.ref, answer).then(
-      (outcome) => result(id, outcome.ok ? undefined : outcome.error),
+      (outcome) => commandResult(id, outcome.ok ? undefined : outcome.error),
       (error: unknown) => {
         console.error("[phone] card answer failed", error);
-        return result(id, error instanceof Error ? error.message : "The answer failed.");
+        return commandResult(id, error instanceof Error ? error.message : "The answer failed.");
       },
     );
   }
   const text = action.content.text;
   const ids = action.content.attachments ?? [];
-  if (text.trim() === "" && ids.length === 0) return result(id, "The message is empty");
-  if (/^[/!]/.test(text.trimStart())) return result(id, "Commands cannot be sent from the phone");
+  if (text.trim() === "" && ids.length === 0) return commandResult(id, "The message is empty");
+  if (/^[/!]/.test(text.trimStart()))
+    return commandResult(id, "Commands cannot be sent from the phone");
   const blocked = host.sendBlock(found.ref);
-  if (blocked) return result(id, blocked);
+  if (blocked) return commandResult(id, blocked);
   const deliverAs =
     action.type === "steer" ? "steer" : action.type === "queue" ? "followUp" : undefined;
   if (ids.length === 0) {
     run(() => host.submit(found.ref, text, deliverAs, []));
-    return result(id);
+    return commandResult(id);
   }
   return host.takeAttachments(id, command.thread, ids).then(
     (taken) => {
-      if ("error" in taken) return result(id, taken.error);
+      if ("error" in taken) return commandResult(id, taken.error);
       run(() => host.submit(found.ref, text, deliverAs, taken.attachments));
-      return result(id);
+      return commandResult(id);
     },
     (error: unknown) => {
       console.error("[phone] attachments failed", error);
-      return result(id, "An attachment could not be saved.");
+      return commandResult(id, "An attachment could not be saved.");
     },
   );
 }

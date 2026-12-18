@@ -8,6 +8,8 @@ use crux_core::Command;
 use pi_remote_protocol::{IMAGES_SINCE_VERSION, ImagePage, ImageSource, MAX_IMAGE_BYTES, Message};
 use std::collections::{BTreeMap, VecDeque};
 
+const ICON_PREFIX: &str = "icon:";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ImageState {
     Loading,
@@ -18,6 +20,8 @@ pub(crate) enum ImageState {
 /// The image being fetched now.
 pub(crate) struct Transfer {
     key: String,
+    /// The open thread for attachment and file keys, empty for icon keys.
+    thread: String,
     source: ImageSource,
     attempt: u32,
     total: Option<u32>,
@@ -34,8 +38,17 @@ pub(crate) struct Images {
 
 impl Images {
     pub fn view(&self) -> Vec<ImageStatusView> {
+        self.status(|key| !key.starts_with(ICON_PREFIX))
+    }
+
+    pub fn icons(&self) -> Vec<ImageStatusView> {
+        self.status(|key| key.starts_with(ICON_PREFIX))
+    }
+
+    fn status(&self, keep: impl Fn(&str) -> bool) -> Vec<ImageStatusView> {
         self.states
             .iter()
+            .filter(|(key, _)| keep(key))
             .map(|(key, state)| ImageStatusView {
                 key: key.clone(),
                 state: match state {
@@ -60,8 +73,18 @@ impl Model {
             .map(pi_remote_protocol::Session::version)
     }
 
-    /// The source a key names in the open thread.
+    /// The source a key names in the open thread, or a project's icon.
     fn image_source(&self, key: &str) -> Option<ImageSource> {
+        if let Some(rest) = key.strip_prefix(ICON_PREFIX) {
+            let (project, icon) = rest.rsplit_once(':')?;
+            let current = self.mirror.projects.iter().find(|p| p.id == project)?;
+            return (self.icon_key(current).as_deref() == Some(key)).then(|| {
+                ImageSource::ProjectIcon {
+                    project: project.to_owned(),
+                    icon: icon.to_owned(),
+                }
+            });
+        }
         if let Some(path) = key.strip_prefix("file:") {
             return Some(ImageSource::File {
                 path: path.to_owned(),
@@ -145,8 +168,14 @@ impl Model {
                 continue;
             };
             let attempt = self.next_attempt();
+            let thread = if key.starts_with(ICON_PREFIX) {
+                String::new()
+            } else {
+                self.mirror.open.clone().unwrap_or_default()
+            };
             self.images.current = Some(Transfer {
                 key,
+                thread,
                 source,
                 attempt,
                 total: None,
@@ -171,14 +200,13 @@ impl Model {
     }
 
     fn request_image(&mut self, offset: u32) -> Cmd {
-        let (Some(thread), Some(current)) =
-            (self.mirror.open.clone(), self.images.current.as_ref())
-        else {
+        let Some(current) = self.images.current.as_ref() else {
             return Command::done();
         };
         if self.uploads.running() {
             return Command::done();
         }
+        let thread = current.thread.clone();
         let image = current.source.clone();
         let attempt = current.attempt;
         self.transmit(Message::ImageRequest {
@@ -208,13 +236,11 @@ impl Model {
     }
 
     pub(crate) fn on_image_page(&mut self, page: &ImagePage) -> Cmd {
-        if self.mirror.open.as_deref() != Some(page.thread.as_str()) {
-            return Command::done();
-        }
         let Some(current) = self.images.current.as_mut() else {
             return Command::done();
         };
-        if current.source != page.image
+        if current.thread != page.thread
+            || current.source != page.image
             || page.attempt != current.attempt
             || page.offset as usize != current.bytes.len()
         {
@@ -256,12 +282,12 @@ impl Model {
         offset: u32,
         attempt: u32,
     ) -> Cmd {
-        let is_current = self.mirror.open.as_deref() == Some(thread)
-            && self.images.current.as_ref().is_some_and(|current| {
-                current.source == *image
-                    && attempt == current.attempt
-                    && offset as usize == current.bytes.len()
-            });
+        let is_current = self.images.current.as_ref().is_some_and(|current| {
+            current.thread == thread
+                && current.source == *image
+                && attempt == current.attempt
+                && offset as usize == current.bytes.len()
+        });
         if !is_current {
             return Command::done();
         }
@@ -274,7 +300,15 @@ impl Model {
             self.fail_all_images();
             return Command::done();
         }
+        let unchanged = self
+            .images
+            .current
+            .as_ref()
+            .map(|current| self.image_source(&current.key).as_ref() == Some(&current.source));
         match self.images.current.as_mut() {
+            Some(_) if unchanged != Some(true) => {
+                self.end_transfer(ImageState::Failed(String::new()), None)
+            }
             Some(_) => {
                 let attempt = self.next_attempt();
                 if let Some(current) = self.images.current.as_mut() {
@@ -288,10 +322,25 @@ impl Model {
         }
     }
 
+    /// Drops the thread's images; project icons and an icon in flight stay.
     pub(crate) fn forget_images(&mut self) {
+        let old = std::mem::take(&mut self.images);
+        let current = old
+            .current
+            .filter(|transfer| transfer.key.starts_with(ICON_PREFIX));
         self.images = Images {
-            attempts: self.images.attempts,
-            ..Images::default()
+            attempts: old.attempts,
+            states: old
+                .states
+                .into_iter()
+                .filter(|(key, _)| key.starts_with(ICON_PREFIX))
+                .collect(),
+            queue: old
+                .queue
+                .into_iter()
+                .filter(|key| key.starts_with(ICON_PREFIX))
+                .collect(),
+            current,
         };
     }
 
