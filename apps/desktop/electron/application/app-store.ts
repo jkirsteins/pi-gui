@@ -1,4 +1,6 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import { ProviderLimitTracker } from "../conversation/provider-limits";
+import type { ProviderLimitStatus } from "../../contracts/limit-status";
 import { shareEqualRuntimeParts } from "./runtime-sharing";
 import { cutOffQuestions, cutOffQuestionsNotice } from "../conversation/cut-off-questions";
 import {
@@ -408,6 +410,16 @@ export class DesktopAppStore {
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
   private readonly extensionUiListeners = new Set<(update: SessionExtensionUiUpdate) => void>();
   private readonly sessionEventListeners = new Set<SessionEventListener>();
+  private readonly providerLimitStartListeners = new Set<(status: ProviderLimitStatus) => void>();
+  private readonly providerLimits = new ProviderLimitTracker({
+    changed: (providerLimits) => {
+      this.state = { ...this.state, providerLimits, revision: this.state.revision + 1 };
+      this.emit();
+    },
+    started: (status) => {
+      for (const listener of this.providerLimitStartListeners) listener(status);
+    },
+  });
   private readonly sessionEventQueues = new Map<string, Promise<void>>();
   /**
    * Trailing-edge coalescers for per-session command refreshes, keyed by session
@@ -1574,6 +1586,18 @@ export class DesktopAppStore {
     this.extensionUiListeners.add(listener);
     return () => {
       this.extensionUiListeners.delete(listener);
+    };
+  }
+
+  /** Whether the thread's run failure is covered by a provider's limit status. */
+  isStoppedByLimit(sessionRef: SessionRef): boolean {
+    return this.providerLimits.isStoppedByLimit(sessionRef);
+  }
+
+  subscribeToProviderLimitStarts(listener: (status: ProviderLimitStatus) => void): () => void {
+    this.providerLimitStartListeners.add(listener);
+    return () => {
+      this.providerLimitStartListeners.delete(listener);
     };
   }
 
@@ -5317,7 +5341,11 @@ export class DesktopAppStore {
             this.refreshSessionCommandsCoalesced(event.sessionRef);
           }
           break;
+        case "providerLimit":
+          this.providerLimits.handle(event);
+          break;
         case "runFailed":
+          this.providerLimits.handle(event);
           this.threadPauses.runEnded(event.sessionRef, { endedByPause: false });
           this.state = {
             ...this.state,

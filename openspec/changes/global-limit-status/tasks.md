@@ -7,8 +7,8 @@
 ## 2. Desktop status and texts
 
 - [x] 2.1 Write `apps/desktop/tests/unit/limit-status-text.spec.ts` ("the status lines read plainly"), then add `apps/desktop/contracts/limit-status.ts` with `ProviderLimitStatus`, `LimitStatusLine`, `limitStatusLines` and `formatDuration`. Make `context-meter.tsx` import `formatDuration` from there.
-- [ ] 2.2 Add `providerLimits` (default `[]`) to `DesktopAppState`.
-- [ ] 2.3 Add `ProviderLimitTracker` in `apps/desktop/electron/conversation/provider-limits.ts`, wire it into the event switch in `app-store.ts`, publish `providerLimits`, arm the reset timers, and expose `isStoppedByLimit`.
+- [x] 2.2 Add `providerLimits` (default `[]`) to `DesktopAppState`.
+- [x] 2.3 Add `ProviderLimitTracker` in `apps/desktop/electron/conversation/provider-limits.ts`, wire it into the event switch in `app-store.ts`, publish `providerLimits`, arm the reset timers, and expose `isStoppedByLimit`.
 
 ## 3. Sidebar strip and colours
 
