@@ -51,7 +51,7 @@ impl Images {
 }
 
 impl Model {
-    fn session_version(&self) -> Option<u16> {
+    pub(crate) fn session_version(&self) -> Option<u16> {
         if self.demo.is_some() {
             return Some(2);
         }
@@ -157,12 +157,28 @@ impl Model {
         Command::done()
     }
 
+    /// After a send with attachments: asks for the image that waited, or starts the next one.
+    pub(crate) fn resume_images(&mut self) -> Cmd {
+        match self
+            .images
+            .current
+            .as_ref()
+            .map(|current| current.bytes.len())
+        {
+            Some(held) => self.request_image(u32::try_from(held).unwrap_or(0)),
+            None => self.pump_images(),
+        }
+    }
+
     fn request_image(&mut self, offset: u32) -> Cmd {
         let (Some(thread), Some(current)) =
             (self.mirror.open.clone(), self.images.current.as_ref())
         else {
             return Command::done();
         };
+        if self.uploads.running() {
+            return Command::done();
+        }
         let image = current.source.clone();
         let attempt = current.attempt;
         self.transmit(Message::ImageRequest {

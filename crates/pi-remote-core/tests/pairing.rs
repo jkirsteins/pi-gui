@@ -136,16 +136,16 @@ fn ending_answers_stop_retrying() {
     assert_eq!(shell.log.closes, vec![1]);
     no_retry_after_foreground(&mut shell);
 
-    // (c) only protocol version 3
+    // (c) only protocol version 4
     let mut desktop = FakeDesktop::new();
-    desktop.versions = VersionRange { min: 3, max: 3 };
+    desktop.versions = VersionRange { min: 4, max: 4 };
     let code = desktop.pairing_code(5, 61_000);
     let mut shell = pair_refused(&mut desktop, code);
     assert_eq!(
         shell.state(),
         ConnectionView::Incompatible {
-            phone: VersionView { min: 1, max: 2 },
-            desktop: VersionView { min: 3, max: 3 }
+            phone: VersionView { min: 1, max: 3 },
+            desktop: VersionView { min: 4, max: 4 }
         }
     );
     assert_eq!(shell.saves(), 0);
