@@ -11,6 +11,9 @@ import {
   type TranscriptEntry,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState, SessionRecord, SessionStatus } from "../../contracts/desktop-state";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
+import { showsTaskKindChoice } from "../../contracts/new-thread";
+import { iconVersionFromUrl } from "../../contracts/workspace-icon";
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
 import { splitStageTitle } from "../../contracts/stage-title";
 import {
@@ -156,7 +159,21 @@ export function projectThreads(
 ): Pick<PhoneProjection, "projects" | "threads"> {
   const model = buildThreadSidebarModel(state);
   const threads: ThreadSummary[] = [];
-  let projects: Project[] = [];
+  const projects = model.folders.map((folder): Project => {
+    const icon = folder.iconUrl ? iconVersionFromUrl(folder.iconUrl) : undefined;
+    const offersTaskKind = showsTaskKindChoice({
+      environment: "worktree",
+      usesOpenSpec: folder.usesOpenSpec,
+      runtime: getEffectiveModelRuntime(state, folder),
+    });
+    return {
+      id: folder.id,
+      name: cutTitle(folder.name),
+      ...(folder.isGitRepository ? { offers_worktree: true } : {}),
+      ...(offersTaskKind ? { offers_task_kind: true } : {}),
+      ...(icon ? { icon } : {}),
+    };
+  });
   const entryByKey = new Map(
     model.recencyOrder.map((entry) => [
       sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.session.id }),
@@ -196,17 +213,9 @@ export function projectThreads(
       ...workflowFields(state, entry, entryByKey),
     };
     const nextThreads = [...threads, summary];
-    const used = new Set(nextThreads.map((thread) => thread.project_id));
-    const nextProjects = model.folders
-      .filter((folder) => used.has(folder.id))
-      .map((folder): Project => ({ id: folder.id, name: cutTitle(folder.name) }));
-    const bytes = Buffer.byteLength(
-      JSON.stringify({ projects: nextProjects, threads: nextThreads }),
-      "utf8",
-    );
+    const bytes = Buffer.byteLength(JSON.stringify({ projects, threads: nextThreads }), "utf8");
     if (bytes > LIST_BUDGET_BYTES) break;
     threads.push(summary);
-    projects = nextProjects;
   }
   return { projects, threads };
 }

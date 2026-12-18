@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
+import { TASK_KIND_FLAG } from "../../contracts/extension-flags";
+import { workspaceIconUrl } from "../../contracts/workspace-icon";
 import {
   createEmptyDesktopAppState,
   type ChildThreadLink,
@@ -104,9 +107,11 @@ function fixtureState(): DesktopAppState {
     session("done", "[Done] TASK-9: Old", 8),
     session("wf", "Workflow", 9),
     session("lead", "Lead", 10),
-  ]);
+  ], { usesOpenSpec: true, iconUrl: workspaceIconUrl("p1", "aaa-bbb") });
   const p2 = workspace("p2", "P2", [session("p2-thread", "P2 thread", 11)]);
-  const p3 = workspace("p3", "P3", [session("p3-old", "P3 old", 12, { archivedAt: iso(0) })]);
+  const p3 = workspace("p3", "P3", [session("p3-old", "P3 old", 12, { archivedAt: iso(0) })], {
+    isGitRepository: false,
+  });
   const wt = workspace("wt", "feature", [session("wt-thread", "Worktree thread", 0.5)], {
     kind: "worktree",
     rootWorkspaceId: "p1",
@@ -154,6 +159,19 @@ function fixtureState(): DesktopAppState {
     ...createEmptyDesktopAppState(),
     workspaces: [p1, p2, p3, wt],
     workspaceOrder: ["p2", "p1", "p3"],
+    runtimeByWorkspace: {
+      p1: {
+        extensions: [
+          {
+            path: "/lifecycle.ts",
+            displayName: "lifecycle",
+            enabled: true,
+            flags: [TASK_KIND_FLAG],
+            flagDetails: [{ name: TASK_KIND_FLAG, type: "string" }],
+          },
+        ],
+      } as unknown as RuntimeSnapshot,
+    },
     worktreesByWorkspace: { p1: [worktree] },
     childThreadLinks: [childLink],
     workflows: [workflow],
@@ -171,8 +189,9 @@ test("the projection lists projects and threads with the mvp fields", () => {
   const { projects, threads } = projectThreads(state);
 
   expect(projects).toEqual([
-    { id: "p2", name: "P2" },
-    { id: "p1", name: "P1" },
+    { id: "p2", name: "P2", offers_worktree: true },
+    { id: "p1", name: "P1", offers_worktree: true, offers_task_kind: true, icon: "aaa-bbb" },
+    { id: "p3", name: "P3" },
   ]);
   const byId = new Map(threads.map((thread) => [thread.id, thread]));
   expect(byId.get("wt:wt-thread")?.project_id).toBe("p1");
