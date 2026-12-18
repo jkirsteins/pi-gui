@@ -3,10 +3,10 @@ id: TASK-360.39
 title: >-
   Phone thread list shows only task leads and top-level threads, with worker
   pills like the desktop (mirrors TASK-228)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T15:57:24Z'
-updated_date: '2026-12-17T16:35:52Z'
+updated_date: '2026-12-18T03:11:26Z'
 labels:
   - ios
   - remote
@@ -59,3 +59,9 @@ OpenSpec change: phone-thread-list-worker-pills. Waits for TASK-228 (desktop wor
 
 2026-12-17: scope replaced by user decision. The phone mirrors TASK-228 (worker pills) instead of collapsible nesting. Build waits for TASK-228 to merge into jk.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged PR #190 (merge commit ce59debe). The phone mirrors TASK-228. The list shows only leads, workflows and top-level threads. A task lead has worker pills, and workers are read-only with Chat with Lead. A workflow thread has its subtask leads as pills. Rolled-up running shows a grey spinner. The pill row scrolls on one line with fades and edge needs-you dots. New optional ThreadSummary fields (task_lead, task_threads, workflow_thread, workflow_threads, rolled_up_running) are filled from the desktop's task-thread and workflow data. Follow-up: TASK-360.44.
+<!-- SECTION:FINAL_SUMMARY:END -->
