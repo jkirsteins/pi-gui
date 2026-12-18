@@ -58,7 +58,7 @@ struct ThreadScreen: View {
                 ReadOnlyBox(
                     core: core, readOnly: readOnly, card: thread.card, stale: thread.composer.stale)
             } else {
-                ComposerBar(core: core, composer: thread.composer, card: thread.card)
+                ComposerBar(core: core, thread: thread.id, composer: thread.composer, card: thread.card)
             }
         }
         .background(Theme.Palette.main)

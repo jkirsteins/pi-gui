@@ -21,7 +21,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan the pairing code that pi-gui shows on your Mac.</string>
+	<string>Scan the pairing code that pi-gui shows on your Mac, and take photos to send to a thread.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

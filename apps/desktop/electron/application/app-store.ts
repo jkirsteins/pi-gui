@@ -220,7 +220,11 @@ import {
   type ConversationOwner,
 } from "../conversation/app-store-composer";
 import { CardClaims } from "../conversation/card-claims";
-import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands";
+import {
+  phoneSubmitOptions,
+  type CardAnswerResult,
+  type PhoneCardAnswer,
+} from "../remote/phone-commands";
 import {
   flagsForOpening,
   startedByFlag,
@@ -1860,13 +1864,14 @@ export class DesktopAppStore {
     sessionRef: SessionRef,
     text: string,
     deliverAs: "steer" | "followUp" | undefined,
+    attachments: readonly ComposerAttachment[],
   ): Promise<DesktopAppState> {
-    return this.conversationOwner.submitComposerToSession(sessionRef, text, [], {
-      ...(deliverAs ? { deliverAs } : {}),
-      userSubmit: true,
-      allowCommands: false,
-      sentFrom: "phone",
-    });
+    return this.conversationOwner.submitComposerToSession(
+      sessionRef,
+      text,
+      attachments,
+      phoneSubmitOptions(deliverAs),
+    );
   }
 
   phoneSendBlock(sessionRef: SessionRef): string | undefined {

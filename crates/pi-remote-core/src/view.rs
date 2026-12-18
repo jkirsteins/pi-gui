@@ -1,3 +1,4 @@
+use crate::effects::AttachKind;
 use facet::Facet;
 use serde::{Deserialize, Serialize};
 
@@ -193,6 +194,38 @@ pub struct ComposerView {
     pub running: bool,
     /// Whether the desktop's state is not current, so the composer is read-only.
     pub stale: bool,
+    /// Whether the user can add attachments.
+    pub can_attach: bool,
+    /// The attachments waiting to be sent, in order.
+    pub attachments: Vec<ComposerAttachmentView>,
+    /// The upload of a running send, when there is one.
+    pub upload: Option<UploadView>,
+}
+
+/// An attachment in the composer.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ComposerAttachmentView {
+    /// The id the shell removes it with.
+    pub id: u32,
+    /// Whether it is an image or a file.
+    pub kind: AttachKind,
+    /// The name.
+    pub name: String,
+    /// The size in bytes.
+    pub size: u32,
+    /// The image key of a thumbnail the shell holds, for an image.
+    pub key: Option<String>,
+}
+
+/// How far the upload of a send is.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UploadView {
+    /// The attachment being uploaded, from 1.
+    pub current: u32,
+    /// How many attachments the send has.
+    pub count: u32,
+    /// How many percent of the bytes the desktop has.
+    pub percent: u32,
 }
 
 /// An open thread.

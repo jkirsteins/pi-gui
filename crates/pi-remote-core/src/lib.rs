@@ -22,6 +22,7 @@ mod items;
 /// Markdown parsing and code highlighting for assistant replies.
 pub mod markdown;
 mod mirror;
+mod uploads;
 mod view;
 
 pub use app::{Model, RemoteCore};

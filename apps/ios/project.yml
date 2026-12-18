@@ -28,7 +28,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
-        NSCameraUsageDescription: Scan the pairing code that pi-gui shows on your Mac.
+        NSCameraUsageDescription: Scan the pairing code that pi-gui shows on your Mac, and take photos to send to a thread.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown
@@ -53,6 +53,7 @@ targets:
     deploymentTarget: "18.0"
     sources:
       - path: PiUITests
+      - path: Pi/Shell/AttachmentReader.swift
     dependencies:
       - target: Pi
     settings:
