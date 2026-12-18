@@ -1,10 +1,10 @@
 ---
 id: TASK-360.28
 title: 'iPad layout for the iOS companion app: thread list and thread side by side'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T22:24:43Z'
-updated_date: '2026-12-17T12:47:56Z'
+updated_date: '2026-12-18T09:24:31Z'
 labels:
   - ios
   - ipad
@@ -56,4 +56,6 @@ Added to the epic workflow by the user on 2026-12-17. It waits on TASK-360.11, b
 TASK-360.31 (iOS polish to desktop quality) lands before this task through TASK-360.11. Build the iPad layout on its navigation and design tokens.
 
 Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
+
+OpenSpec change: ios-ipad-split-layout
 <!-- SECTION:NOTES:END -->

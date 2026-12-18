@@ -168,8 +168,6 @@ struct ReadOnlyBox: View {
     var body: some View {
         VStack(spacing: Theme.Space.sm) {
             if let card {
-                CardBar(core: core, card: card, stale: stale)
-                    .id(card.id)
                 if card.ticked != nil {
                     Button("Send") { core.send(.send(text: "")) }
                         .buttonStyle(.borderedProminent)

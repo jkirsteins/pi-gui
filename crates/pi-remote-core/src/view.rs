@@ -153,6 +153,36 @@ pub struct ProjectView {
     pub name: String,
     /// The threads.
     pub threads: Vec<ThreadRow>,
+    /// The image key of the project's icon, when it has one.
+    pub icon: Option<String>,
+}
+
+/// A project the New thread sheet offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NewThreadProjectView {
+    /// The id.
+    pub id: String,
+    /// The name.
+    pub name: String,
+    /// Whether the project offers a worktree.
+    pub worktree: bool,
+    /// Whether the project offers the Spec / Plan choice for a worktree.
+    pub task_kind: bool,
+    /// The image key of the project's icon, when it has one.
+    pub icon: Option<String>,
+}
+
+/// The New thread part of the view.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NewThreadView {
+    /// Whether a start is possible now.
+    pub available: bool,
+    /// The projects with what each offers.
+    pub projects: Vec<NewThreadProjectView>,
+    /// Whether a start waits for the desktop's answer.
+    pub pending: bool,
+    /// Why the last start failed.
+    pub error: Option<String>,
 }
 
 /// One transcript entry.
@@ -355,6 +385,10 @@ pub struct ViewModel {
     pub banner: BannerView,
     /// The projects.
     pub projects: Vec<ProjectView>,
+    /// The New thread part.
+    pub new_thread: NewThreadView,
+    /// The state of every project icon the shell asked for, sorted by key.
+    pub icons: Vec<ImageStatusView>,
     /// The thread, when there is one.
     pub thread: Option<ThreadView>,
 }

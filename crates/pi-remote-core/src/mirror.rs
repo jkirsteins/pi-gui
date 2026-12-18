@@ -294,9 +294,11 @@ impl Mirror {
     pub fn projects_view(&self) -> Vec<ProjectView> {
         self.projects
             .iter()
+            .filter(|project| self.threads.iter().any(|t| t.project_id == project.id))
             .map(|project| ProjectView {
                 id: project.id.clone(),
                 name: project.name.clone(),
+                icon: None,
                 threads: self
                     .threads
                     .iter()

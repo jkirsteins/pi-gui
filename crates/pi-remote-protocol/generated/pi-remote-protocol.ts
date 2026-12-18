@@ -53,6 +53,13 @@ export type ImageSource =
 	| { type: "file", content: {
 	/** The path of the file on the desktop. */
 	path: string;
+}}
+	/** A project's icon. Needs protocol version 4. */
+	| { type: "project_icon", content: {
+	/** The project id. */
+	project: string;
+	/** The id of the icon. */
+	icon: string;
 }};
 
 /** A page of the bytes of an image. */
@@ -95,6 +102,12 @@ export interface Project {
 	id: string;
 	/** The project name. */
 	name: string;
+	/** Whether the New thread screen offers a worktree for this project. */
+	offers_worktree?: boolean;
+	/** Whether the New thread screen offers the Spec / Plan choice for this project. */
+	offers_task_kind?: boolean;
+	/** The id of the project's stored icon. */
+	icon?: string;
 }
 
 /** What a question record holds besides its heading, which is the entry text. */
@@ -339,6 +352,21 @@ export type Message =
 	ok: boolean;
 	/** Why the command failed. */
 	error?: string;
+	/** The thread a start created. */
+	thread?: string;
+}}
+	/** Starts a new thread. Needs protocol version 4. */
+	| { type: "start_thread", content: {
+	/** The id that ties the result to the start. */
+	id: string;
+	/** The project id. */
+	project: string;
+	/** Where the thread runs. */
+	environment: StartEnvironment;
+	/** The kind of task. */
+	kind: StartKind;
+	/** The first message. */
+	text: string;
 }}
 	/** Registers the phone for push notifications. */
 	| { type: "push_registration", content: {
@@ -409,6 +437,22 @@ export type Message =
 	/** Why the upload was refused. */
 	error?: string;
 }};
+
+/** Where a new thread runs. */
+export enum StartEnvironment {
+	/** In the project folder. */
+	Local = "local",
+	/** In a new worktree. */
+	Worktree = "worktree",
+}
+
+/** The kind of task a new thread starts. */
+export enum StartKind {
+	/** A Spec task. */
+	Spec = "spec",
+	/** A Plan task. */
+	Plan = "plan",
+}
 
 /** What the phone asks a thread to do. */
 export type ThreadAction = 

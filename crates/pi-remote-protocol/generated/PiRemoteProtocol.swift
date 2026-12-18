@@ -85,16 +85,32 @@ public struct ImageSourceFileInner: Codable {
 		self.path = path
 	}
 }
+
+/// Generated type representing the anonymous struct variant `ProjectIcon` of the `ImageSource` Rust enum
+public struct ImageSourceProjectIconInner: Codable {
+	/// The project id.
+	public let project: String
+	/// The id of the icon.
+	public let icon: String
+
+	public init(project: String, icon: String) {
+		self.project = project
+		self.icon = icon
+	}
+}
 /// Where an image of a thread comes from.
 public enum ImageSource: Codable {
 	/// An image attachment of a user entry.
 	case attachment(ImageSourceAttachmentInner)
 	/// A local file the transcript refers to.
 	case file(ImageSourceFileInner)
+	/// A project's icon. Needs protocol version 4.
+	case projectIcon(ImageSourceProjectIconInner)
 
 	enum CodingKeys: String, CodingKey, Codable {
 		case attachment,
-			file
+			file,
+			projectIcon = "project_icon"
 	}
 
 	private enum ContainerCodingKeys: String, CodingKey {
@@ -115,6 +131,11 @@ public enum ImageSource: Codable {
 					self = .file(content)
 					return
 				}
+			case .projectIcon:
+				if let content = try? container.decode(ImageSourceProjectIconInner.self, forKey: .content) {
+					self = .projectIcon(content)
+					return
+				}
 			}
 		}
 		throw DecodingError.typeMismatch(ImageSource.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ImageSource"))
@@ -128,6 +149,9 @@ public enum ImageSource: Codable {
 			try container.encode(content, forKey: .content)
 		case .file(let content):
 			try container.encode(CodingKeys.file, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .projectIcon(let content):
+			try container.encode(CodingKeys.projectIcon, forKey: .type)
 			try container.encode(content, forKey: .content)
 		}
 	}
@@ -188,10 +212,19 @@ public struct Project: Codable {
 	public let id: String
 	/// The project name.
 	public let name: String
+	/// Whether the New thread screen offers a worktree for this project.
+	public let offers_worktree: Bool?
+	/// Whether the New thread screen offers the Spec / Plan choice for this project.
+	public let offers_task_kind: Bool?
+	/// The id of the project's stored icon.
+	public let icon: String?
 
-	public init(id: String, name: String) {
+	public init(id: String, name: String, offers_worktree: Bool?, offers_task_kind: Bool?, icon: String?) {
 		self.id = id
 		self.name = name
+		self.offers_worktree = offers_worktree
+		self.offers_task_kind = offers_task_kind
+		self.icon = icon
 	}
 }
 
@@ -604,11 +637,36 @@ public struct MessageCommandResultInner: Codable {
 	public let ok: Bool
 	/// Why the command failed.
 	public let error: String?
+	/// The thread a start created.
+	public let thread: String?
 
-	public init(id: String, ok: Bool, error: String?) {
+	public init(id: String, ok: Bool, error: String?, thread: String?) {
 		self.id = id
 		self.ok = ok
 		self.error = error
+		self.thread = thread
+	}
+}
+
+/// Generated type representing the anonymous struct variant `StartThread` of the `Message` Rust enum
+public struct MessageStartThreadInner: Codable {
+	/// The id that ties the result to the start.
+	public let id: String
+	/// The project id.
+	public let project: String
+	/// Where the thread runs.
+	public let environment: StartEnvironment
+	/// The kind of task.
+	public let kind: StartKind
+	/// The first message.
+	public let text: String
+
+	public init(id: String, project: String, environment: StartEnvironment, kind: StartKind, text: String) {
+		self.id = id
+		self.project = project
+		self.environment = environment
+		self.kind = kind
+		self.text = text
 	}
 }
 
@@ -751,6 +809,8 @@ public enum Message: Codable {
 	case command(MessageCommandInner)
 	/// The desktop's answer to a command.
 	case commandResult(MessageCommandResultInner)
+	/// Starts a new thread. Needs protocol version 4.
+	case startThread(MessageStartThreadInner)
 	/// Registers the phone for push notifications.
 	case pushRegistration(MessagePushRegistrationInner)
 	/// Asks for a page of an image. Needs protocol version 2.
@@ -779,6 +839,7 @@ public enum Message: Codable {
 			sectionPage = "section_page",
 			command,
 			commandResult = "command_result",
+			startThread = "start_thread",
 			pushRegistration = "push_registration",
 			imageRequest = "image_request",
 			imagePage = "image_page",
@@ -845,6 +906,11 @@ public enum Message: Codable {
 			case .commandResult:
 				if let content = try? container.decode(MessageCommandResultInner.self, forKey: .content) {
 					self = .commandResult(content)
+					return
+				}
+			case .startThread:
+				if let content = try? container.decode(MessageStartThreadInner.self, forKey: .content) {
+					self = .startThread(content)
 					return
 				}
 			case .pushRegistration:
@@ -925,6 +991,9 @@ public enum Message: Codable {
 		case .commandResult(let content):
 			try container.encode(CodingKeys.commandResult, forKey: .type)
 			try container.encode(content, forKey: .content)
+		case .startThread(let content):
+			try container.encode(CodingKeys.startThread, forKey: .type)
+			try container.encode(content, forKey: .content)
 		case .pushRegistration(let content):
 			try container.encode(CodingKeys.pushRegistration, forKey: .type)
 			try container.encode(content, forKey: .content)
@@ -951,6 +1020,22 @@ public enum Message: Codable {
 			try container.encode(content, forKey: .content)
 		}
 	}
+}
+
+/// Where a new thread runs.
+public enum StartEnvironment: String, Codable {
+	/// In the project folder.
+	case local
+	/// In a new worktree.
+	case worktree
+}
+
+/// The kind of task a new thread starts.
+public enum StartKind: String, Codable {
+	/// A Spec task.
+	case spec
+	/// A Plan task.
+	case plan
 }
 
 

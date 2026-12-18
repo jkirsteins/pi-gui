@@ -226,10 +226,7 @@ fn thread_list_follows_snapshot_and_changes_and_recovers_from_a_gap() {
             None,
         ),
     );
-    assert_eq!(
-        rows(&shell),
-        vec![("p1".into(), vec![]), ("p2".into(), ids(&["z"]))]
-    );
+    assert_eq!(rows(&shell), vec![("p2".into(), ids(&["z"]))]);
     let mut eight = change(8, 7);
     eight.threads = vec![thread("y", "p1", "Y", ThreadStatus::Idle)];
     shell.deliver(&mut desktop, &Message::StateChange(eight));
@@ -477,6 +474,7 @@ fn result(id: &str, ok: bool, error: Option<&str>) -> Message {
         id: id.into(),
         ok,
         error: error.map(str::to_owned),
+        thread: None,
     }
 }
 #[allow(

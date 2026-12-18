@@ -1,10 +1,10 @@
 ---
 id: TASK-360.11
 title: Start a new thread from the phone
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:41Z'
-updated_date: '2026-12-18T03:21:34Z'
+updated_date: '2026-12-18T08:45:26Z'
 labels:
   - remote
   - ios
@@ -49,3 +49,9 @@ OpenSpec change: phone-start-new-thread
 
 Added by the user on 2026-12-18: "the new thread ui should make sure the workspace icons are visible on the phone." The protocol has no project icon today. The desktop sends the icon bytes over the encrypted channel (reusing TASK-360.33's paged image transfer), not a URL the phone fetches.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #194: https://github.com/jkirsteins/pi-gui/pull/194
+<!-- SECTION:FINAL_SUMMARY:END -->
