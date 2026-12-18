@@ -4,8 +4,8 @@ use crate::view::{
     ThreadIndicatorView, ThreadRow, ThreadStatusView,
 };
 use pi_remote_protocol::{
-    Card, EntryKind, Project, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadStatus,
-    ThreadSummary, TranscriptEntry, TranscriptPage,
+    Card, EntryKind, LimitLine, Project, SectionPage, StateChange, StateSnapshot, TaskThread,
+    ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
 };
 
 use std::collections::HashMap;
@@ -43,6 +43,7 @@ pub(crate) struct Mirror {
     pub older_in_flight: Option<u32>,
     pub replies: HashMap<u32, CachedReply>,
     pub cards: Vec<Card>,
+    pub limits: Vec<LimitLine>,
     /// A snapshot for the open thread arrived since it was opened, so changes may set its cards.
     pub cards_for_open: bool,
     pub sections: HashMap<(String, u32), SectionText>,
@@ -92,6 +93,7 @@ impl Mirror {
         self.start = 0;
         self.entries.clear();
         self.cards = snapshot.cards;
+        self.limits = snapshot.limits;
         self.cards_for_open = true;
         self.sections.retain(|_, s| s.blocks.is_some());
         if let Some(page) = snapshot.transcript {
@@ -132,6 +134,9 @@ impl Mirror {
         }
         if let Some(cards) = change.cards.filter(|_| self.cards_for_open) {
             self.cards = cards;
+        }
+        if let Some(limits) = change.limits {
+            self.limits = limits;
         }
         if let Some(page) = change.transcript {
             self.apply_transcript(page);

@@ -1,5 +1,6 @@
 use crate::effects::AttachKind;
 use facet::Facet;
+use pi_remote_protocol::{LimitLine, LimitTone};
 use serde::{Deserialize, Serialize};
 
 /// A range of protocol versions.
@@ -659,10 +660,23 @@ fn banner_of(title: &str, detail: Option<&str>, tone: BannerTone) -> BannerView 
     }
 }
 
-/// Returns the banner for a connection state.
+/// Returns the banner for a connection state. While the phone is online and not stale, limit
+/// lines take the place of the plain "Online" banner.
 #[must_use]
-pub fn banner(connection: &ConnectionView, stale: bool) -> BannerView {
+pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) -> BannerView {
     use BannerTone::{Error, Good, Neutral, Warning};
+    if let (ConnectionView::Online, false, Some(first)) = (connection, stale, limits.first()) {
+        let detail = limits[1..]
+            .iter()
+            .fold(first.detail.clone(), |detail, other| {
+                format!("{detail} Also: {}.", other.title)
+            });
+        let tone = match first.tone {
+            LimitTone::Error => Error,
+            LimitTone::Warning => Warning,
+        };
+        return banner_of(&first.title, Some(&detail), tone);
+    }
     match connection {
         ConnectionView::Starting => banner_of("Starting", None, Neutral),
         ConnectionView::Unpaired => banner_of(

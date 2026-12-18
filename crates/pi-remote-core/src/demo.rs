@@ -447,6 +447,7 @@ impl DemoHost {
                     threads: self.threads.iter().map(|t| t.summary.clone()).collect(),
                     transcript: self.open.as_deref().and_then(|id| self.latest_page(id)),
                     cards: self.cards_for(self.open.as_deref()),
+                    limits: Vec::new(),
                 })]
             }
             Message::PageRequest { thread, before } => self
@@ -709,6 +710,7 @@ impl DemoHost {
             thread_order: None,
             transcript,
             cards: None,
+            limits: None,
         })
     }
 
