@@ -210,6 +210,17 @@ pub enum Event {
     },
     /// The user left the open thread.
     CloseThread,
+    /// The user started a new thread.
+    StartThread {
+        /// The project id.
+        project: String,
+        /// Whether the user chose a worktree.
+        worktree: bool,
+        /// Whether the user chose Plan.
+        plan: bool,
+        /// The first message.
+        text: String,
+    },
     /// The user asked for older entries.
     LoadOlder,
     /// The user sent text to the thread.
