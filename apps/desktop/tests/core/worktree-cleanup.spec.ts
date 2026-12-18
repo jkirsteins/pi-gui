@@ -442,7 +442,10 @@ test("main refuses to restore a thread of a removed worktree", async () => {
     const worktree = workspaceOf(state, ref);
     await archive(rig, ref);
     await expect.poll(() => pathExists(worktree.path)).toBe(false);
-    const after = await rig.window.evaluate((target) => globalThis.window.piApp.unarchiveSession(target), ref);
+    const after = await rig.window.evaluate(
+      (target) => globalThis.window.piApp.unarchiveSession(target),
+      ref,
+    );
     expect(after.lastError ?? "").toContain("cannot be restored");
     const session = workspaceOf(await getDesktopState(rig.window), ref).sessions.find(
       (entry) => entry.id === ref.sessionId,
