@@ -397,6 +397,45 @@ impl DemoHost {
                     history(4),
                     None,
                 ),
+                thread(
+                    ThreadSummary {
+                        backlog_task: Some("TASK-40".into()),
+                        task_threads: vec![
+                            task_thread("demo-12", "Lead", ThreadStatus::Idle, false),
+                            task_thread("demo-13", "Designer", ThreadStatus::Idle, false),
+                        ],
+                        workflow_threads: vec![
+                            task_thread("demo-12", "Workflow", ThreadStatus::Idle, false),
+                            task_thread("demo-14", "TASK-40.1", ThreadStatus::Idle, false),
+                        ],
+                        ..task_summary("demo-12", "Plan the docs site")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-12".into()),
+                        ..task_summary("demo-13", "Designer: Plan the docs site")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        backlog_task: Some("TASK-40.1".into()),
+                        workflow_thread: Some("demo-12".into()),
+                        task_threads: vec![task_thread(
+                            "demo-14",
+                            "Lead",
+                            ThreadStatus::Idle,
+                            false,
+                        )],
+                        ..task_summary("demo-14", "Write the docs home page")
+                    },
+                    history(4),
+                    None,
+                ),
             ],
             open: None,
             card_open: true,

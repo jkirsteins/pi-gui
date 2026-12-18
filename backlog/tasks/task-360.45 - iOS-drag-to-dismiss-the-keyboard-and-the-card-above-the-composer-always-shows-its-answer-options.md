@@ -3,9 +3,10 @@ id: TASK-360.45
 title: >-
   iOS: drag to dismiss the keyboard, and the card above the composer always
   shows its answer options
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-18T03:20:03Z'
+updated_date: '2026-12-18T03:23:26Z'
 labels:
   - ios
   - remote
@@ -39,3 +40,9 @@ Related tasks: TASK-360.32, TASK-360.33, TASK-360.34
 - [ ] #2 The card above the composer always shows its answer options fully, or scrolls with a visible hint, with and without the keyboard open, on the smallest and largest supported iPhone
 - [ ] #3 One focused UI test on the reused simulator covers each criterion above
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: ios-keyboard-dismiss-and-card-options. User decided (2026-12-18): the card moves into the transcript as its last item (scrolls with it, full height, no inner scroll area) instead of being pinned above the composer.
+<!-- SECTION:NOTES:END -->

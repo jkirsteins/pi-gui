@@ -360,6 +360,104 @@ fn workflow_pills_open_a_subtask_lead_with_its_own_pills() {
 }
 
 #[test]
+fn lead_that_runs_a_workflow_shows_both_lists_in_one_row() {
+    let allows_send = |shell: &Shell| shell.view().thread.unwrap().composer.can_send;
+    let pill_ids = |shell: &Shell| -> Vec<String> {
+        shell
+            .view()
+            .thread
+            .unwrap()
+            .pills
+            .iter()
+            .map(|p| p.id.clone())
+            .collect()
+    };
+    let selected = |shell: &Shell| -> Vec<String> {
+        shell
+            .view()
+            .thread
+            .unwrap()
+            .pills
+            .iter()
+            .filter(|p| p.selected)
+            .map(|p| p.label.clone())
+            .collect()
+    };
+    let indexes = |shell: &Shell| {
+        let v = shell.view().thread.unwrap();
+        (v.selected_pill, v.first_waiting_pill, v.last_waiting_pill)
+    };
+    let (mut shell, mut desktop) = online(vec![
+        ThreadSummary {
+            workflow_threads: vec![
+                pill("L", "Workflow", ThreadStatus::Idle, false),
+                pill("S1", "TASK-9.1", ThreadStatus::Idle, false),
+                pill("S2", "TASK-9.2", ThreadStatus::Idle, true),
+            ],
+            ..lead(
+                "L",
+                ThreadStatus::Idle,
+                vec![
+                    pill("L", "Lead", ThreadStatus::Idle, false),
+                    pill("D", "Designer", ThreadStatus::Idle, false),
+                    pill("H", "Check docs", ThreadStatus::Idle, true),
+                ],
+            )
+        },
+        member("D", "L"),
+        member("H", "L"),
+        ThreadSummary {
+            workflow_thread: Some("L".into()),
+            ..lead(
+                "S1",
+                ThreadStatus::Idle,
+                vec![
+                    pill("S1", "Lead", ThreadStatus::Idle, false),
+                    pill("I1", "Implementer", ThreadStatus::Idle, false),
+                ],
+            )
+        },
+        ThreadSummary {
+            workflow_thread: Some("L".into()),
+            ..thread("S2", "p", "Two", ThreadStatus::Idle)
+        },
+        member("I1", "S1"),
+    ]);
+    shell.send(Event::OpenThread { thread: "L".into() });
+    desktop.read(&shell);
+    assert_eq!(pill_ids(&shell), ids(&["L", "D", "H", "S1", "S2"]));
+    assert_eq!(
+        labels(&shell),
+        ids(&["Lead", "Designer", "Check docs", "TASK-9.1", "TASK-9.2"])
+    );
+    assert_eq!(selected(&shell), ids(&["Lead"]));
+    assert_eq!(indexes(&shell), (Some(0), Some(2), Some(4)));
+    assert!(shell.view().thread.unwrap().read_only.is_none());
+    assert!(allows_send(&shell));
+
+    shell.send(Event::OpenThread { thread: "D".into() });
+    desktop.read(&shell);
+    assert_eq!(pill_ids(&shell), ids(&["L", "D", "H", "S1", "S2"]));
+    assert_eq!(
+        labels(&shell),
+        ids(&["Lead", "Designer", "Check docs", "TASK-9.1", "TASK-9.2"])
+    );
+    assert_eq!(selected(&shell), ids(&["Designer"]));
+    assert_eq!(indexes(&shell), (Some(1), Some(2), Some(4)));
+    assert_eq!(shell.view().thread.unwrap().read_only.unwrap().lead, "L");
+    assert!(!allows_send(&shell));
+
+    shell.send(Event::OpenThread {
+        thread: "S1".into(),
+    });
+    desktop.read(&shell);
+    assert_eq!(labels(&shell), ids(&["Lead", "Implementer"]));
+    assert_eq!(selected(&shell), ids(&["Lead"]));
+    assert!(shell.view().thread.unwrap().read_only.is_none());
+    assert!(allows_send(&shell));
+}
+
+#[test]
 fn pill_row_gives_the_selected_and_needs_you_pill_indexes() {
     let pills = |d_waits: bool, h2_waits: bool| {
         vec![

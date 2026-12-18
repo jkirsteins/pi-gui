@@ -321,20 +321,28 @@ impl Mirror {
         let Some(open) = self.open_summary() else {
             return Vec::new();
         };
-        let lead = if open.task_threads.is_empty() {
-            open.task_lead
-                .as_deref()
-                .and_then(|id| self.threads.iter().find(|t| t.id == id))
+        let mut pills: Vec<&TaskThread> = Vec::new();
+        if open.task_threads.is_empty() && !open.workflow_threads.is_empty() {
+            pills.extend(&open.workflow_threads);
         } else {
-            Some(open)
-        };
-        let pills = if open.workflow_threads.is_empty() {
-            lead.map_or(&[][..], |lead| &lead.task_threads[..])
-        } else {
-            &open.workflow_threads[..]
-        };
+            let lead = if open.task_threads.is_empty() {
+                open.task_lead
+                    .as_deref()
+                    .and_then(|id| self.threads.iter().find(|t| t.id == id))
+            } else {
+                Some(open)
+            };
+            if let Some(lead) = lead {
+                pills.extend(&lead.task_threads);
+                for pill in &lead.workflow_threads {
+                    if !pills.iter().any(|p| p.id == pill.id) {
+                        pills.push(pill);
+                    }
+                }
+            }
+        }
         pills
-            .iter()
+            .into_iter()
             .map(|pill| PillView {
                 id: pill.id.clone(),
                 label: pill.label.clone(),
