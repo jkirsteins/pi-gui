@@ -41,7 +41,9 @@ export interface PhoneViewHost {
   };
   readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
   readonly start: PhoneStartHost;
-  readProjectIcon(workspaceId: string): Promise<Buffer | undefined>;
+  readProjectIcon(
+    workspaceId: string,
+  ): Promise<{ readonly bytes: Buffer; readonly contentType: string } | undefined>;
 }
 
 const sameJson = (left: unknown, right: unknown): boolean =>

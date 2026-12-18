@@ -11,8 +11,8 @@ import {
 } from "../../contracts/desktop-state";
 import { workspaceIconUrl } from "../../contracts/workspace-icon";
 import { MAX_PLAINTEXT_BYTES, messageBytes } from "../../electron/remote/phone-projection";
+import { iconFileVersion } from "../../electron/workspace/workspace-icons/store";
 import { projectIconMessage } from "../../electron/remote/phone-images";
-import { svgToPng } from "../../electron/workspace/workspace-icons/normalize";
 
 function workspace(id: string, extra: Partial<WorkspaceRecord> = {}): WorkspaceRecord {
   return {
@@ -34,21 +34,24 @@ const SVG = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="red"/></svg>',
 );
 
+const V1 = iconFileVersion("P1", stored);
+const V2 = iconFileVersion("P2", SVG);
+const icons = new Map<string, { bytes: Buffer; contentType: string }>([
+  ["P1", { bytes: stored, contentType: "image/png" }],
+  ["P2", { bytes: SVG, contentType: "image/svg+xml" }],
+]);
+
 const state = {
   ...createEmptyDesktopAppState(),
   workspaces: [
-    workspace("P1", { iconUrl: workspaceIconUrl("P1", "aaa-bbb") }),
-    workspace("P2", { iconUrl: workspaceIconUrl("P2", "ccc-ddd") }),
+    workspace("P1", { iconUrl: workspaceIconUrl("P1", V1) }),
+    workspace("P2", { iconUrl: workspaceIconUrl("P2", V2) }),
     workspace("P3"),
   ],
   workspaceOrder: ["P1", "P2", "P3"],
 } as DesktopAppState;
 
-const readIcon = async (workspaceId: string): Promise<Buffer | undefined> => {
-  if (workspaceId === "P1") return stored;
-  if (workspaceId === "P2") return await svgToPng(SVG);
-  return undefined;
-};
+const readIcon = async (workspaceId: string) => icons.get(workspaceId);
 
 const source = (project: string, icon: string): { project: string; icon: string } => ({
   project,
@@ -102,10 +105,10 @@ function firstPixel(png: Buffer): { width: number; height: number; pixel: number
 }
 
 test("a project's icon is sent in pages and an svg icon goes as png", async () => {
-  const joined = await download("P1", "aaa-bbb");
+  const joined = await download("P1", V1);
   expect(joined.equals(stored)).toBe(true);
 
-  const converted = await download("P2", "ccc-ddd");
+  const converted = await download("P2", V2);
   const { width, height, pixel } = firstPixel(converted);
   expect([width, height]).toEqual([64, 64]);
   expect(pixel[0]).toBeGreaterThan(200);
@@ -117,17 +120,17 @@ test("a project's icon is sent in pages and an svg icon goes as png", async () =
   );
   const hugeState = {
     ...state,
-    workspaces: [workspace("P4", { iconUrl: workspaceIconUrl("P4", "huge") })],
+    workspaces: [workspace("P4", { iconUrl: workspaceIconUrl("P4", iconFileVersion("P4", huge)) })],
     workspaceOrder: ["P4"],
   } as DesktopAppState;
   const started = Date.now();
   const hugeAnswer = await projectIconMessage(
     hugeState,
     "",
-    source("P4", "huge"),
+    source("P4", iconFileVersion("P4", huge)),
     0,
     7,
-    async () => await svgToPng(huge),
+    async () => ({ bytes: huge, contentType: "image/svg+xml" }),
   );
   expect(Date.now() - started).toBeLessThan(3000);
   expect(hugeAnswer.type).toBe("image_page");
@@ -136,11 +139,21 @@ test("a project's icon is sent in pages and an svg icon goes as png", async () =
     expect(Math.max(scaled.width, scaled.height)).toBe(128);
   }
 
+  const replacement = Buffer.from(stored);
+  replacement[50_000] = 9;
+  icons.set("P1", { bytes: replacement, contentType: "image/png" });
+  const replaced = await ask("P1", V1, 0);
+  expect(replaced).toEqual({
+    type: "image_missing",
+    content: { thread: "", image: wire("P1", V1), offset: 0, attempt: 7 },
+  });
+  icons.set("P1", { bytes: stored, contentType: "image/png" });
+
   const missing: [string, string, number][] = [
     ["P1", "old", 0],
-    ["P3", "aaa-bbb", 0],
-    ["nope", "aaa-bbb", 0],
-    ["P1", "aaa-bbb", 100_000],
+    ["P3", V1, 0],
+    ["nope", V1, 0],
+    ["P1", V1, 100_000],
   ];
   for (const [project, icon, offset] of missing) {
     const answer: Message = await ask(project, icon, offset);

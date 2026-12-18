@@ -8,6 +8,8 @@ import {
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState } from "../../contracts/desktop-state";
 import { buildThreadSidebarModel } from "../../contracts/thread-groups";
+import { iconFileVersion } from "../workspace/workspace-icons/store";
+import { svgToPng } from "../workspace/workspace-icons/normalize";
 import { iconVersionFromUrl } from "../../contracts/workspace-icon";
 import { IMAGE_EXTENSIONS, localImagePath, sniffImageType } from "../conversation/local-images";
 import {
@@ -153,7 +155,9 @@ export async function projectIconMessage(
   source: { readonly project: string; readonly icon: string },
   offset: number,
   attempt: number,
-  readIcon: (workspaceId: string) => Promise<Buffer | undefined>,
+  readIcon: (
+    workspaceId: string,
+  ) => Promise<{ readonly bytes: Buffer; readonly contentType: string } | undefined>,
 ): Promise<Message> {
   const image: ImageSource = { type: "project_icon", content: source };
   const folder = buildThreadSidebarModel(state).folders.find(
@@ -173,7 +177,12 @@ export async function projectIconMessage(
   });
   const room = Math.floor((MAX_PLAINTEXT_BYTES - overhead) / 4) * 3;
   try {
-    const bytes = await readIcon(folder.id);
+    const stored = await readIcon(folder.id);
+    if (!stored || iconFileVersion(folder.id, stored.bytes) !== source.icon) {
+      return missing(thread, image, offset, attempt);
+    }
+    const bytes =
+      stored.contentType === "image/svg+xml" ? await svgToPng(stored.bytes) : stored.bytes;
     if (
       !bytes ||
       room <= 0 ||

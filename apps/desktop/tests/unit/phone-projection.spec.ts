@@ -234,7 +234,7 @@ test("the projection lists projects and threads with the mvp fields", () => {
   const many = {
     ...createEmptyDesktopAppState(),
     workspaces: Array.from({ length: 400 }, (_, index) =>
-      workspace(`w${index}`, `Workspace number ${index}`, [
+      workspace(`w${index}`, "\u{1F600}".repeat(120), [
         session(`s${index}`, `Thread ${index}`, index / 100),
       ]),
     ),
