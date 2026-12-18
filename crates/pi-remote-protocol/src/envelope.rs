@@ -93,6 +93,46 @@ pub struct ThreadSummary {
     pub thinking_level: Option<String>,
     /// Whether the thread waits for the user.
     pub needs_you: bool,
+    /// Whether the row shows the grey running mark: threads under it run, the thread itself does not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rolled_up_running: bool,
+    /// The id of the task's lead, when this thread is a worker or helper of a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_lead: Option<String>,
+    /// The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub task_threads: Vec<TaskThread>,
+    /// The id of the workflow thread, when this thread is a subtask lead of an epic workflow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_thread: Option<String>,
+    /// The pills of a workflow thread: its own pill first, then its subtask leads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workflow_threads: Vec<TaskThread>,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// One thread of a task, as the desktop's pill row shows it.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct TaskThread {
+    /// The thread id.
+    pub id: String,
+    /// "Lead", the worker's role label, or the helper's thread title.
+    pub label: String,
+    /// The run state of the thread itself.
+    pub status: ThreadStatus,
+    /// Whether the pill shows the needs-you mark.
+    pub needs_you: bool,
+    /// Whether the pill shows the grey running mark: threads under it run, the thread itself does not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rolled_up_running: bool,
 }
 
 /// Who wrote a transcript entry.

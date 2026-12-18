@@ -2,7 +2,7 @@ import { blockingDependencies, type WorkflowNodeView } from "./workflows";
 
 type Nodes = readonly WorkflowNodeView[];
 
-const compareNodes = (a: WorkflowNodeView, b: WorkflowNodeView) =>
+export const compareWorkflowNodes = (a: WorkflowNodeView, b: WorkflowNodeView) =>
   a.ordinal - b.ordinal || a.taskId.localeCompare(b.taskId, "en", { numeric: true });
 
 /** Step `i + 1` is index `i`: depth 0 waits on nothing, else 1 + the deepest dependency. */
@@ -24,7 +24,8 @@ export function workflowSteps(nodes: Nodes): WorkflowNodeView[][] {
     return depth;
   };
   const steps: WorkflowNodeView[][] = [];
-  for (const node of [...nodes].sort(compareNodes)) (steps[depthOf(node)] ??= []).push(node);
+  for (const node of [...nodes].sort(compareWorkflowNodes))
+    (steps[depthOf(node)] ??= []).push(node);
   return steps;
 }
 

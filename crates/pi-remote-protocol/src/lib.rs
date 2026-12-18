@@ -10,7 +10,7 @@ mod session;
 
 pub use envelope::{
     Card, CardClose, EntryKind, Hello, HelloReply, ImagePage, ImageSource, Message, Project,
-    QuestionEntry, SectionPage, StateChange, StateSnapshot, ThreadAction, ThreadStatus,
+    QuestionEntry, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadStatus,
     ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage, VersionRange,
 };
 pub use handshake::{

@@ -1,7 +1,7 @@
 use pi_remote_protocol::{
     Card, CardClose, EntryKind, ImagePage, ImageSource, Message, Project, QuestionEntry,
-    SectionPage, StateChange, StateSnapshot, ThreadAction, ThreadStatus, ThreadSummary, ToolCall,
-    TranscriptEntry, TranscriptPage,
+    SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadStatus, ThreadSummary,
+    ToolCall, TranscriptEntry, TranscriptPage,
 };
 use std::sync::OnceLock;
 
@@ -84,6 +84,11 @@ fn summary(
         model: Some("claude-bridge:claude-opus-5-5".into()),
         thinking_level: Some("medium".into()),
         needs_you,
+        task_lead: None,
+        task_threads: Vec::new(),
+        rolled_up_running: false,
+        workflow_thread: None,
+        workflow_threads: Vec::new(),
     }
 }
 
@@ -97,6 +102,28 @@ fn entry(index: u32, kind: EntryKind, text: &str) -> TranscriptEntry {
         images: Vec::new(),
         tool: None,
         worked_ms: None,
+    }
+}
+
+fn task_summary(id: &str, title: &str) -> ThreadSummary {
+    summary(
+        id,
+        "demo-website",
+        title,
+        ThreadStatus::Idle,
+        Some("build"),
+        Some("TASK-20"),
+        false,
+    )
+}
+
+fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: bool) -> TaskThread {
+    TaskThread {
+        id: id.into(),
+        label: label.into(),
+        status,
+        needs_you: false,
+        rolled_up_running,
     }
 }
 
@@ -272,6 +299,95 @@ impl DemoHost {
                         false,
                     ),
                     install_history(),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        stage: None,
+                        backlog_task: None,
+                        rolled_up_running: true,
+                        workflow_threads: vec![
+                            task_thread("demo-8", "Workflow", ThreadStatus::Idle, false),
+                            task_thread("demo-5", "TASK-30.1", ThreadStatus::Idle, true),
+                        ],
+                        ..task_summary("demo-8", "Run epic TASK-30")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        backlog_task: Some("TASK-30.1".into()),
+                        rolled_up_running: true,
+                        workflow_thread: Some("demo-8".into()),
+                        task_threads: vec![
+                            task_thread("demo-5", "Lead", ThreadStatus::Idle, false),
+                            task_thread("demo-6", "Designer", ThreadStatus::Idle, false),
+                            task_thread("demo-7", "Implementer", ThreadStatus::Running, false),
+                        ],
+                        ..task_summary("demo-5", "Add a pricing page")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-5".into()),
+                        ..task_summary("demo-6", "Designer: Add a pricing page")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        status: ThreadStatus::Running,
+                        task_lead: Some("demo-5".into()),
+                        ..task_summary("demo-7", "Implementer: Add a pricing page")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        needs_you: true,
+                        task_threads: vec![
+                            task_thread("demo-9", "Lead", ThreadStatus::Idle, false),
+                            task_thread(
+                                "demo-10",
+                                "Check every link in the release notes draft",
+                                ThreadStatus::Idle,
+                                false,
+                            ),
+                            TaskThread {
+                                needs_you: true,
+                                ..task_thread(
+                                    "demo-11",
+                                    "Spell check the release notes before they ship",
+                                    ThreadStatus::Idle,
+                                    false,
+                                )
+                            },
+                        ],
+                        ..task_summary("demo-9", "Write the release notes")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-9".into()),
+                        ..task_summary("demo-10", "Check every link in the release notes draft")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        needs_you: true,
+                        task_lead: Some("demo-9".into()),
+                        ..task_summary("demo-11", "Spell check the release notes before they ship")
+                    },
+                    history(4),
                     None,
                 ),
             ],

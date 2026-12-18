@@ -118,6 +118,101 @@ fn messages_serialized_before_cards_read_and_write_unchanged() {
     );
 }
 
+#[test]
+fn thread_summaries_carry_task_fields_and_read_without_them() {
+    use pi_remote_protocol::{TaskThread, ThreadStatus, ThreadSummary};
+
+    let base = |id: &str| ThreadSummary {
+        id: id.into(),
+        project_id: "p1".into(),
+        title: "Add a banner".into(),
+        status: ThreadStatus::Idle,
+        stage: None,
+        backlog_task: None,
+        needs_you: false,
+        model: None,
+        thinking_level: None,
+        rolled_up_running: false,
+        task_lead: None,
+        task_threads: Vec::new(),
+        workflow_thread: None,
+        workflow_threads: Vec::new(),
+    };
+
+    let member = ThreadSummary {
+        task_lead: Some("w:lead".into()),
+        ..base("t1")
+    };
+    let json = serde_json::to_string(&member).unwrap();
+    assert!(json.contains(r#""task_lead":"w:lead""#));
+    assert!(!json.contains("task_threads"));
+    assert_eq!(
+        serde_json::from_str::<ThreadSummary>(&json).unwrap(),
+        member
+    );
+
+    let lead = ThreadSummary {
+        task_threads: vec![
+            TaskThread {
+                id: "w:lead".into(),
+                label: "Lead".into(),
+                status: ThreadStatus::Idle,
+                needs_you: false,
+                rolled_up_running: false,
+            },
+            TaskThread {
+                id: "w:d".into(),
+                label: "Designer".into(),
+                status: ThreadStatus::Running,
+                needs_you: true,
+                rolled_up_running: false,
+            },
+        ],
+        ..base("w:lead")
+    };
+    let json = serde_json::to_string(&lead).unwrap();
+    assert!(json.contains(r#""task_threads":["#));
+    assert!(!json.contains("task_lead"));
+    assert_eq!(serde_json::from_str::<ThreadSummary>(&json).unwrap(), lead);
+
+    let flow = ThreadSummary {
+        rolled_up_running: true,
+        workflow_thread: Some("w:flow".into()),
+        workflow_threads: vec![
+            TaskThread {
+                id: "w:flow".into(),
+                label: "Workflow".into(),
+                status: ThreadStatus::Idle,
+                needs_you: false,
+                rolled_up_running: false,
+            },
+            TaskThread {
+                id: "w:s1".into(),
+                label: "TASK-9.1".into(),
+                status: ThreadStatus::Idle,
+                needs_you: false,
+                rolled_up_running: true,
+            },
+        ],
+        ..base("w:flow")
+    };
+    let json = serde_json::to_string(&flow).unwrap();
+    assert!(json.contains(r#""rolled_up_running":true"#));
+    assert!(json.contains(r#""workflow_thread":"w:flow""#));
+    assert!(json.contains(r#""workflow_threads":["#));
+    assert_eq!(serde_json::from_str::<ThreadSummary>(&json).unwrap(), flow);
+
+    let old =
+        r#"{"id":"t1","project_id":"p1","title":"Add a banner","status":"idle","needs_you":false}"#;
+    let plain: ThreadSummary = serde_json::from_str(old).unwrap();
+    assert!(!plain.rolled_up_running);
+    assert_eq!(plain.workflow_thread, None);
+    assert!(plain.workflow_threads.is_empty());
+    assert_eq!(plain.task_lead, None);
+    assert!(plain.task_threads.is_empty());
+    assert_eq!(serde_json::to_string(&plain).unwrap(), old);
+}
+
 /// The exact JSON of the version 2 additions.
 #[test]
 fn image_messages_and_entry_fields_have_the_documented_json() {

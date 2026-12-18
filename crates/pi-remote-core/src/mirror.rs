@@ -1,11 +1,11 @@
 use crate::markdown;
 use crate::view::{
-    BlockView, EntryKindView, EntryView, ProjectView, StageBadgeView, StageToneView,
+    BlockView, EntryKindView, EntryView, PillView, ProjectView, StageBadgeView, StageToneView,
     ThreadIndicatorView, ThreadRow, ThreadStatusView,
 };
 use pi_remote_protocol::{
-    Card, EntryKind, Project, SectionPage, StateChange, StateSnapshot, ThreadStatus, ThreadSummary,
-    TranscriptEntry, TranscriptPage,
+    Card, EntryKind, Project, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadStatus,
+    ThreadSummary, TranscriptEntry, TranscriptPage,
 };
 
 use std::collections::HashMap;
@@ -295,7 +295,11 @@ impl Mirror {
                 threads: self
                     .threads
                     .iter()
-                    .filter(|t| t.project_id == project.id)
+                    .filter(|t| {
+                        t.project_id == project.id
+                            && t.task_lead.is_none()
+                            && t.workflow_thread.is_none()
+                    })
                     .map(|t| ThreadRow {
                         id: t.id.clone(),
                         title: t.title.clone(),
@@ -306,6 +310,34 @@ impl Mirror {
                         needs_you: t.needs_you,
                     })
                     .collect(),
+            })
+            .collect()
+    }
+
+    /// The pills of the open thread's pill row, with the open thread selected.
+    pub fn pills_view(&self) -> Vec<PillView> {
+        let Some(open) = self.open_summary() else {
+            return Vec::new();
+        };
+        let lead = if open.task_threads.is_empty() {
+            open.task_lead
+                .as_deref()
+                .and_then(|id| self.threads.iter().find(|t| t.id == id))
+        } else {
+            Some(open)
+        };
+        let pills = if open.workflow_threads.is_empty() {
+            lead.map_or(&[][..], |lead| &lead.task_threads[..])
+        } else {
+            &open.workflow_threads[..]
+        };
+        pills
+            .iter()
+            .map(|pill| PillView {
+                id: pill.id.clone(),
+                label: pill.label.clone(),
+                selected: pill.id == open.id,
+                indicator: pill_indicator(pill),
             })
             .collect()
     }
@@ -361,7 +393,23 @@ fn indicator(t: &ThreadSummary) -> ThreadIndicatorView {
         ThreadIndicatorView::Running
     } else if ready {
         ThreadIndicatorView::Ready
+    } else if t.rolled_up_running {
+        ThreadIndicatorView::RunningRolledUp
     } else if t.status == ThreadStatus::Failed {
+        ThreadIndicatorView::Failed
+    } else {
+        ThreadIndicatorView::None
+    }
+}
+
+fn pill_indicator(p: &TaskThread) -> ThreadIndicatorView {
+    if p.needs_you {
+        ThreadIndicatorView::Waiting
+    } else if p.status == ThreadStatus::Running {
+        ThreadIndicatorView::Running
+    } else if p.rolled_up_running {
+        ThreadIndicatorView::RunningRolledUp
+    } else if p.status == ThreadStatus::Failed {
         ThreadIndicatorView::Failed
     } else {
         ThreadIndicatorView::None

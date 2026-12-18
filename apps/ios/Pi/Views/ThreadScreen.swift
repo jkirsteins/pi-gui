@@ -49,7 +49,17 @@ struct ThreadScreen: View {
             .background(Theme.Palette.main)
             .accessibilityIdentifier("transcript")
             .defaultScrollAnchor(.bottom)
-            ComposerBar(core: core, composer: thread.composer, card: thread.card)
+            if !thread.pills.isEmpty {
+                TaskPillRow(
+                    core: core, pills: thread.pills, selectedPill: thread.selectedPill,
+                    firstWaitingPill: thread.firstWaitingPill, lastWaitingPill: thread.lastWaitingPill)
+            }
+            if let readOnly = thread.readOnly {
+                ReadOnlyBox(
+                    core: core, readOnly: readOnly, card: thread.card, stale: thread.composer.stale)
+            } else {
+                ComposerBar(core: core, composer: thread.composer, card: thread.card)
+            }
         }
         .background(Theme.Palette.main)
         .navigationTitle(thread.title)
