@@ -1,9 +1,10 @@
 ---
 id: TASK-360.46
 title: 'iOS thread screen: connection banner covers the top of the transcript'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-18T09:26:25Z'
+updated_date: '2026-12-18T09:26:51Z'
 labels: []
 dependencies: []
 parent_task_id: TASK-360
@@ -28,3 +29,9 @@ Related tasks: TASK-360.45 (PR #195, also edits ThreadScreen.swift; its drag wor
 <!-- AC:BEGIN -->
 - [ ] #1 With the connection banner showing, the first transcript item on the thread screen is fully visible below the banner and tappable, with and without the keyboard open
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: ios-banner-transcript-overlap
+<!-- SECTION:NOTES:END -->
