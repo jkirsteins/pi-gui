@@ -2223,28 +2223,30 @@ const ThreadSessionRow = memo(
                   <PinIcon filled={pinned} />
                 </button>
               ) : null}
-              <span className="shortcut-tooltip-wrap session-row__tooltip-wrap">
-                <button
-                  aria-label={`${archived ? "Restore" : "Archive"} ${thread.session.title}${actionContext}`}
-                  className="icon-button session-row__action"
-                  disabled={pendingActions.has(
-                    threadArchiveKey(thread.workspaceId, thread.session.id),
-                  )}
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onAction?.(target);
-                  }}
-                >
-                  {archived ? <RestoreIcon /> : <ArchiveIcon />}
-                </button>
-                {threadMenu && !overlay && !menuOpen ? (
-                  <span className="shortcut-tooltip session-row__tooltip" role="tooltip">
-                    <span>{archived ? "Restore thread" : "Archive thread"}</span>
-                    {archived ? null : <kbd>{archiveThreadShortcut(threadMenu.platform)}</kbd>}
-                  </span>
-                ) : null}
-              </span>
+              {archived && thread.worktreeRemoved ? null : (
+                <span className="shortcut-tooltip-wrap session-row__tooltip-wrap">
+                  <button
+                    aria-label={`${archived ? "Restore" : "Archive"} ${thread.session.title}${actionContext}`}
+                    className="icon-button session-row__action"
+                    disabled={pendingActions.has(
+                      threadArchiveKey(thread.workspaceId, thread.session.id),
+                    )}
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onAction?.(target);
+                    }}
+                  >
+                    {archived ? <RestoreIcon /> : <ArchiveIcon />}
+                  </button>
+                  {threadMenu && !overlay && !menuOpen ? (
+                    <span className="shortcut-tooltip session-row__tooltip" role="tooltip">
+                      <span>{archived ? "Restore thread" : "Archive thread"}</span>
+                      {archived ? null : <kbd>{archiveThreadShortcut(threadMenu.platform)}</kbd>}
+                    </span>
+                  ) : null}
+                </span>
+              )}
             </span>
             {threadMenu && menuOpen ? (
               <div className="session-row__menu-wrap" ref={threadMenu.menuWrapRef}>

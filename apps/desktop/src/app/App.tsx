@@ -751,7 +751,12 @@ export default function App() {
       : undefined;
   const selectedThreadActions =
     selectedThreadTarget && selectedSession
-      ? threadMenu.actionsFor({ ...selectedThreadTarget, session: selectedSession, taskMember })
+      ? threadMenu.actionsFor({
+          ...selectedThreadTarget,
+          session: selectedSession,
+          taskMember,
+          worktreeRemoved: selectedWorkspace?.worktreeRemoved === true,
+        })
       : undefined;
   const selectedRootWorkspaceId = selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id;
   const commands = useDesktopCommands({
@@ -1205,6 +1210,7 @@ export default function App() {
               <ComposerPanel
                 key={selectedSessionKey}
                 workspaceId={selectedWorkspace.id}
+                worktreeRemoved={selectedWorkspace.worktreeRemoved === true}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
                 loadingThread={desktop.selectionPending}
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}

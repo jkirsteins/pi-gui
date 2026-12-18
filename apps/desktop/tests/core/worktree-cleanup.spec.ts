@@ -383,3 +383,53 @@ test("archiving a worker alone keeps the worktree", async () => {
     await rig.close();
   }
 });
+
+test("a thread whose worktree was removed opens read-only without Restore, also after a restart", async () => {
+  test.setTimeout(180_000);
+  const rig = await setup();
+  try {
+    const { ref, state } = await startThread(rig, "worktree", "First message of the thread");
+    await waitForReply(rig, ref);
+    const worktree = workspaceOf(state, ref);
+    const title = workspaceOf(await getDesktopState(rig.window), ref).sessions.find(
+      (entry) => entry.id === ref.sessionId,
+    )!.title;
+    await archive(rig, ref);
+    await expect.poll(() => pathExists(worktree.path)).toBe(false);
+    await expectTotals(rig, 1, 1);
+
+    const check = async () => {
+      const back = rig.window.getByRole("button", { name: "Back to app" });
+      if (await back.isVisible()) await back.click();
+      const toggle = rig.window.locator(".archived-thread-group__toggle");
+      await expect(toggle).toBeVisible();
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+      const row = rig.window
+        .locator(".session-list--archived .session-row")
+        .filter({ hasText: title })
+        .first();
+      await expect(row).toBeVisible();
+      await expect(row.getByLabel(/^Restore /)).toHaveCount(0);
+      await row.locator(".session-row__select").click();
+      await expect(rig.window.getByText("First message of the thread").first()).toBeVisible();
+      await expect(rig.window.getByTestId("composer-read-only")).toBeVisible();
+      await expect(rig.window.getByTestId("composer")).toHaveCount(0);
+      await row.click({ button: "right" });
+      await expect(row.getByRole("menu")).toBeVisible();
+      await expect(
+        row.getByRole("menu").getByRole("button", { name: "Restore thread" }),
+      ).toHaveCount(0);
+      await rig.window.keyboard.press("Escape");
+      const now = await getDesktopState(rig.window);
+      expect(now.lastError ?? "").toBe("");
+      expect(now.startupDiagnostics ?? []).not.toContainEqual(
+        expect.objectContaining({ workspacePath: worktree.path }),
+      );
+    };
+    await check();
+    await rig.relaunch();
+    await check();
+  } finally {
+    await rig.close();
+  }
+});
