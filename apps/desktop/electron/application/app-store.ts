@@ -1,4 +1,6 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import { ProviderLimitTracker } from "../conversation/provider-limits";
+import type { ProviderLimitStatus } from "../../contracts/limit-status";
 import { shareEqualRuntimeParts } from "./runtime-sharing";
 import { cutOffQuestions, cutOffQuestionsNotice } from "../conversation/cut-off-questions";
 import {
@@ -82,7 +84,6 @@ import {
   type ModelSettingsScopeMode,
   createEmptyDesktopAppState,
   type CreateSessionInput,
-  type CreateWorktreeInput,
   type DesktopAppState,
   type DesktopAppViewState,
   type ForkThreadInput,
@@ -212,6 +213,7 @@ import type { McpSignInResult, McpStatusOwner } from "../mcp/mcp-status-owner";
 import { McpThreadCards, type McpCardAnchor } from "../mcp/mcp-thread-cards";
 import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots";
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
+import { WorktreeTracker, type TrackedWorktree } from "../platform/worktrees/worktree-tracking";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
 import { descendantThreads } from "../workspace/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
@@ -408,6 +410,16 @@ export class DesktopAppStore {
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
   private readonly extensionUiListeners = new Set<(update: SessionExtensionUiUpdate) => void>();
   private readonly sessionEventListeners = new Set<SessionEventListener>();
+  private readonly providerLimitStartListeners = new Set<(status: ProviderLimitStatus) => void>();
+  private readonly providerLimits = new ProviderLimitTracker({
+    changed: (providerLimits) => {
+      this.state = { ...this.state, providerLimits, revision: this.state.revision + 1 };
+      this.emit();
+    },
+    started: (status) => {
+      for (const listener of this.providerLimitStartListeners) listener(status);
+    },
+  });
   private readonly sessionEventQueues = new Map<string, Promise<void>>();
   /**
    * Trailing-edge coalescers for per-session command refreshes, keyed by session
@@ -468,6 +480,8 @@ export class DesktopAppStore {
   private readonly scheduledTasksFilePath: string;
   private scheduledTasksWritable = false;
   private readonly workflowsFilePath: string;
+  private readonly worktreeTracker: WorktreeTracker;
+  private readonly archivingThreads = new Set<string>();
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
@@ -691,6 +705,18 @@ export class DesktopAppStore {
     });
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.workflowsFilePath = join(options.userDataDir, "workflows.json");
+    this.worktreeTracker = new WorktreeTracker(
+      join(options.userDataDir, "tracked-worktrees.json"),
+      (worktree) => this.removeTrackedWorktree(worktree),
+      () => {
+        this.state = {
+          ...this.state,
+          worktreeTotals: this.worktreeTracker.getTotals(),
+          revision: this.state.revision + 1,
+        };
+        this.emit();
+      },
+    );
     this.attachmentStore = new AttachmentStore(options.userDataDir);
     this.uiStatePersistence = new UiStatePersistence(options.userDataDir, () => ({
       uiState: this.uiStatePayload(),
@@ -905,6 +931,7 @@ export class DesktopAppStore {
         activeView: this.state.activeView,
         workspaces: structuredClone(this.state.workspaces),
         childThreadLinks: structuredClone(this.state.childThreadLinks),
+        workflows: this.state.workflows,
       }),
       setActiveSession: (sessionRef) => {
         this.state = {
@@ -935,6 +962,11 @@ export class DesktopAppStore {
       },
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
+      recordWorktree: (entry) => this.worktreeTracker.record(entry),
+      retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
+      isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
+      beginArchiving: (sessionRef) => void this.archivingThreads.add(sessionKey(sessionRef)),
+      endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
       withError: (error) => this.withError(error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       selectSessionFast: (target) => this.selectSessionFast(target),
@@ -1114,6 +1146,7 @@ export class DesktopAppStore {
         const session = this.sessionFromState(ref);
         return !session || Boolean(session.archivedAt);
       },
+      isArchiving: (ref) => this.archivingThreads.has(sessionKey(ref)),
       isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
       isPaused: (ref) => this.threadPauses.isPaused(ref),
       archiveLead: (ref) => this.workspaceOwner.archiveFinishedLead(ref),
@@ -1577,6 +1610,13 @@ export class DesktopAppStore {
     };
   }
 
+  subscribeToProviderLimitStarts(listener: (status: ProviderLimitStatus) => void): () => void {
+    this.providerLimitStartListeners.add(listener);
+    return () => {
+      this.providerLimitStartListeners.delete(listener);
+    };
+  }
+
   subscribeToSessionEvents(listener: SessionEventListener): () => void {
     this.sessionEventListeners.add(listener);
     return () => {
@@ -1813,10 +1853,6 @@ export class DesktopAppStore {
   }
 
   /* ── Worktree methods (delegated) ──────────────────────── */
-
-  async createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState> {
-    return this.workspaceOwner.createWorktree(input);
-  }
 
   async forkThread(input: ForkThreadInput): Promise<DesktopAppState> {
     return this.workspaceOwner.forkThread(input);
@@ -3649,6 +3685,13 @@ export class DesktopAppStore {
     }
 
     try {
+      await this.worktreeTracker.load();
+      this.state = { ...this.state, worktreeTotals: this.worktreeTracker.getTotals() };
+    } catch (error) {
+      console.error("[app-store] tracked-worktrees.json is invalid; worktree tracking off", error);
+    }
+
+    try {
       this.workflowRecords = await readWorkflowsFile(this.workflowsFilePath);
       this.state = { ...this.state, workflows: this.workflowOwner.views() };
     } catch (error) {
@@ -3702,6 +3745,7 @@ export class DesktopAppStore {
       const givenAtLaunch = new Set(initialWorkspacePaths);
       this.startupSyncTargets = [];
       for (const [workspacePath, displayName] of workspacesToSync) {
+        if (this.worktreeTracker.retiredWorktrees().has(workspacePath)) continue;
         const unavailable = await this.unavailableStartupWorkspace(workspacePath);
         if (unavailable) startupDiagnostics.push(unavailable);
         else if (givenAtLaunch.has(workspacePath)) {
@@ -4052,6 +4096,7 @@ export class DesktopAppStore {
         this.sessionState.pinnedAtBySession,
         (workspaceId) => this.workspaceIcons.iconUrlFor(workspaceId),
         (path) => this.pullRequests.pullRequestsFor(path),
+        this.worktreeTracker.retiredWorktrees(),
       );
       this.workspaceIcons.ensureDetected(
         workspaces
@@ -4157,6 +4202,7 @@ export class DesktopAppStore {
         ...this.state,
         workspaces,
         worktreesByWorkspace,
+        worktreeTotals: this.worktreeTracker.getTotals(),
         selectedWorkspaceId: selection.workspaceId,
         selectedSessionId: selection.sessionId,
         activeView,
@@ -4338,6 +4384,26 @@ export class DesktopAppStore {
   /** Threads of a lost process: their next use reloads the transcript the new process wrote. */
   private readonly transcriptsToReload = new Set<string>();
 
+  private async removeTrackedWorktree(worktree: TrackedWorktree): Promise<void> {
+    await this.worktreeManager.forceRemoveAppWorktree({
+      projectPath: worktree.projectPath,
+      path: worktree.path,
+      branchName: worktree.branchName,
+    });
+    const project = this.state.workspaces.find((entry) => entry.path === worktree.projectPath);
+    const projectRef = project ? this.workspaceRefFromState(project.id) : undefined;
+    if (projectRef) await this.worktreeManager.refreshWorktrees(projectRef).catch(() => undefined);
+    await this.refreshState().catch((error: unknown) => {
+      console.warn("[app-store] refresh after a worktree removal failed", error);
+    });
+  }
+
+  /** The thread's worktree was removed: only its saved transcript can open. */
+  private inRemovedWorktree(sessionRef: SessionRef): boolean {
+    const workspace = this.state.workspaces.find((entry) => entry.id === sessionRef.workspaceId);
+    return workspace?.worktreeRemoved === true;
+  }
+
   /** `refreshCommands: false` asks the runtime for the commands only when it opens the session. */
   async ensureSessionReady(
     sessionRef: SessionRef,
@@ -4347,6 +4413,7 @@ export class DesktopAppStore {
       this.sessionState.loadedTranscriptKeys.delete(sessionKey(sessionRef));
     }
     await this.ensureTranscriptLoaded(sessionRef);
+    if (this.inRemovedWorktree(sessionRef)) return undefined;
     let snapshot: SessionSnapshot | undefined;
     const opening = !this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef));
     if (opening) {
@@ -4371,6 +4438,7 @@ export class DesktopAppStore {
   }
 
   async ensureSessionSubscription(sessionRef: SessionRef): Promise<void> {
+    if (this.inRemovedWorktree(sessionRef)) return;
     if (!this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef))) {
       const snapshot = await this.driver.openSession(sessionRef);
       this.updateSessionConfig(sessionRef, snapshot.config);
@@ -5326,7 +5394,11 @@ export class DesktopAppStore {
             this.refreshSessionCommandsCoalesced(event.sessionRef);
           }
           break;
+        case "providerLimit":
+          this.providerLimits.handle(event);
+          break;
         case "runFailed":
+          this.providerLimits.handle(event);
           this.threadPauses.runEnded(event.sessionRef, { endedByPause: false });
           this.state = {
             ...this.state,

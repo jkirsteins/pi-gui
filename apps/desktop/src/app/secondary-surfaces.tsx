@@ -579,6 +579,7 @@ export function SecondarySurfaces({
           notificationPermissionStatus={notificationPermissionStatus}
           modelSettingsScopeMode={snapshot.modelSettingsScopeMode}
           integratedTerminalShell={snapshot.integratedTerminalShell}
+          worktreeTotals={snapshot.worktreeTotals}
           themeMode={snapshot.themeMode}
           themePresetId={snapshot.themePresetId}
           enableTransparency={snapshot.enableTransparency}

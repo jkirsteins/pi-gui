@@ -12,6 +12,8 @@ import {
   type CSSProperties,
   type MutableRefObject,
 } from "react";
+import { LimitStatusStrip } from "./limit-status-strip";
+import type { ProviderLimitStatus } from "../../../contracts/limit-status";
 import { useRenderSection } from "../../lib/lag-probe";
 import { useRenderCount } from "../../lib/render-counts";
 import { RelativeTime } from "../../lib/relative-time";
@@ -136,7 +138,6 @@ import {
   workspaceCollapseKey,
   workspaceRemoveKey,
   workspaceRenameKey,
-  worktreeCreateKey,
   worktreeRemoveKey,
 } from "../../app/actions/action-keys";
 import {
@@ -157,6 +158,7 @@ interface SidebarProps {
   readonly threadSidebarModel: ThreadSidebarModel;
   readonly threadGrouping: ThreadGrouping;
   readonly pausedThreadCount: number;
+  readonly providerLimits: readonly ProviderLimitStatus[];
   readonly pauseAllAvailable: boolean;
   readonly collapsedWorkspaceIds: readonly string[];
   readonly linkedWorktreeByWorkspaceId: ReadonlyMap<string, WorktreeRecord>;
@@ -290,6 +292,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     threadSidebarModel,
     threadGrouping,
     pausedThreadCount,
+    providerLimits,
     pauseAllAvailable,
     collapsedWorkspaceIds,
     linkedWorktreeByWorkspaceId,
@@ -821,6 +824,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
           </div>
         </div>
         <ActionErrorAlert className="action-error--section" statuses={threadsHeaderStatuses} />
+        <LimitStatusStrip statuses={providerLimits} />
         {pausedThreadCount > 0 ? (
           <div className="paused-threads" data-testid="paused-threads">
             <span>{t("threadPause.count", { count: pausedThreadCount })}</span>
@@ -1297,20 +1301,7 @@ function WorkspaceFolderContent(
                   >
                     Remove worktree
                   </button>
-                ) : (
-                  <button
-                    className="workspace-menu__item"
-                    disabled={pendingFolderActions.has(worktreeCreateKey(workspace.id))}
-                    type="button"
-                    onClick={(event) =>
-                      wsMenu.runWorkspaceMenuAction(event, () =>
-                        wsMenu.createWorktree(workspace.id),
-                      )
-                    }
-                  >
-                    Create permanent worktree
-                  </button>
-                )}
+                ) : null}
                 <button
                   className="workspace-menu__item"
                   disabled={pendingFolderActions.has(workspaceRenameKey(workspace.id))}
@@ -2237,28 +2228,30 @@ const ThreadSessionRow = memo(
                   <PinIcon filled={pinned} />
                 </button>
               ) : null}
-              <span className="shortcut-tooltip-wrap session-row__tooltip-wrap">
-                <button
-                  aria-label={`${archived ? "Restore" : "Archive"} ${thread.session.title}${actionContext}`}
-                  className="icon-button session-row__action"
-                  disabled={pendingActions.has(
-                    threadArchiveKey(thread.workspaceId, thread.session.id),
-                  )}
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onAction?.(target);
-                  }}
-                >
-                  {archived ? <RestoreIcon /> : <ArchiveIcon />}
-                </button>
-                {threadMenu && !overlay && !menuOpen ? (
-                  <span className="shortcut-tooltip session-row__tooltip" role="tooltip">
-                    <span>{archived ? "Restore thread" : "Archive thread"}</span>
-                    {archived ? null : <kbd>{archiveThreadShortcut(threadMenu.platform)}</kbd>}
-                  </span>
-                ) : null}
-              </span>
+              {archived && thread.worktreeRemoved ? null : (
+                <span className="shortcut-tooltip-wrap session-row__tooltip-wrap">
+                  <button
+                    aria-label={`${archived ? "Restore" : "Archive"} ${thread.session.title}${actionContext}`}
+                    className="icon-button session-row__action"
+                    disabled={pendingActions.has(
+                      threadArchiveKey(thread.workspaceId, thread.session.id),
+                    )}
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onAction?.(target);
+                    }}
+                  >
+                    {archived ? <RestoreIcon /> : <ArchiveIcon />}
+                  </button>
+                  {threadMenu && !overlay && !menuOpen ? (
+                    <span className="shortcut-tooltip session-row__tooltip" role="tooltip">
+                      <span>{archived ? "Restore thread" : "Archive thread"}</span>
+                      {archived ? null : <kbd>{archiveThreadShortcut(threadMenu.platform)}</kbd>}
+                    </span>
+                  ) : null}
+                </span>
+              )}
             </span>
             {threadMenu && menuOpen ? (
               <div className="session-row__menu-wrap" ref={threadMenu.menuWrapRef}>

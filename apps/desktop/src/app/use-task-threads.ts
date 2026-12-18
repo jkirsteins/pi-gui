@@ -74,11 +74,13 @@ export function useTaskThreads(
   const taskMember =
     taskThreads !== undefined &&
     taskThreads.find((thread) => thread.sessionId === selectedSession?.id)?.role !== "lead";
+  const worktreeRemoved = selectedWorkspace?.worktreeRemoved === true;
   return {
     selectThreadRef,
-    taskMember,
+    threadFlags: { taskMember, worktreeRemoved },
     composer: {
       taskThreads,
+      worktreeRemoved,
       taskIndicators,
       taskMarks,
       onSelectThread: (target: SessionTarget) => selectThreadRef.current(target),

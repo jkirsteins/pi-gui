@@ -41,6 +41,7 @@ struct ThreadListView: View {
                     } label: {
                         Image(systemName: Theme.Icon.newThread)
                     }
+                    .minTouchTarget()
                     .accessibilityLabel("New thread")
                     .accessibilityIdentifier("new-thread")
                 }

@@ -49,7 +49,6 @@ import type {
   AppView,
   ComposerAttachment,
   CreateSessionInput,
-  CreateWorktreeInput,
   DesktopAppState,
   PhonePairingCode,
   ForkThreadInput,
@@ -251,7 +250,6 @@ export const desktopIpc = {
   listEditors: "pi-gui:list-editors",
   setPreferredEditor: "pi-gui:set-preferred-editor",
   openWorkspaceInEditor: "pi-gui:open-workspace-in-editor",
-  createWorktree: "pi-gui:create-worktree",
   removeWorktree: "pi-gui:remove-worktree",
   openSkillInFinder: "pi-gui:open-skill-in-finder",
   openExtensionInFinder: "pi-gui:open-extension-in-finder",
@@ -926,7 +924,6 @@ export interface PiDesktopApi {
   listEditors(): Promise<DesktopEditorList>;
   setPreferredEditor(editorId: string): Promise<DesktopEditorList>;
   openWorkspaceInEditor(workspaceId: string, editorId: string): Promise<DesktopEditorList>;
-  createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState>;
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
   openSkillInFinder(workspaceId: string, filePath: string): Promise<void>;
   openExtensionInFinder(workspaceId: string, filePath: string): Promise<void>;

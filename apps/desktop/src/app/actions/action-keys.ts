@@ -35,7 +35,6 @@ export const newThreadStartKey = (generation: number) => `new-thread-start:${gen
 export const workspaceRenameKey = (workspaceId: string) => `workspace-rename:${workspaceId}`;
 export const workspaceRemoveKey = (workspaceId: string) => `workspace-remove:${workspaceId}`;
 export const workspaceIconKey = (workspaceId: string) => `workspace-icon:${workspaceId}`;
-export const worktreeCreateKey = (workspaceId: string) => `worktree-create:${workspaceId}`;
 export const worktreeRemoveKey = (worktreeId: string) => `worktree-remove:${worktreeId}`;
 
 export const workspaceActionKeys = (
@@ -45,7 +44,6 @@ export const workspaceActionKeys = (
   workspaceRenameKey(workspaceId),
   workspaceRemoveKey(workspaceId),
   workspaceIconKey(workspaceId),
-  worktreeCreateKey(workspaceId),
   ...(worktreeId ? [worktreeRemoveKey(worktreeId)] : []),
 ];
 

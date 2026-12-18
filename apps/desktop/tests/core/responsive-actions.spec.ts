@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { desktopIpc } from "../../contracts/ipc";
 import {
+  createWorktreeThread,
   chooseThreadGrouping,
   createNamedThread,
   expectThreadGrouping,
@@ -424,30 +425,6 @@ test("a pending project action is disabled in its menu", async () => {
   }
 });
 
-test("a failure main reports shows under the folder row", async () => {
-  test.setTimeout(90_000);
-  const project = await makeWorkspace("responsive-not-git");
-  const { harness, window } = await launchWith([project]);
-  try {
-    const workspace = await waitForWorkspaceByPath(window, project);
-    await chooseThreadGrouping(window, "workspace");
-    const menu = await openFolderMenu(window, workspace.name);
-    await menu.getByRole("button", { name: "Create permanent worktree" }).click();
-
-    const row = folderRow(window, workspace.id);
-    const alert = alertUnder(row);
-    await expect(alert).toBeVisible();
-    expect(((await alert.locator(".action-error__message").textContent()) ?? "").trim()).not.toBe(
-      "",
-    );
-    expect(Object.values((await getDesktopState(window)).worktreesByWorkspace).flat()).toHaveLength(
-      0,
-    );
-  } finally {
-    await harness.close();
-  }
-});
-
 test("a renamed project shows its new name at once and a failure restores it", async () => {
   test.setTimeout(90_000);
   const project = await makeWorkspace("responsive-project-rename");
@@ -525,16 +502,7 @@ test("project actions show progress on the folder row", async () => {
     );
     await expect(row.locator(".workspace-row__project-icon")).toBeVisible({ timeout: 15_000 });
 
-    await holdAndCheck(desktopIpc.createWorktree, row, /^Creating worktree/, () =>
-      choose(workspace.name, "Create permanent worktree"),
-    );
-    await expect
-      .poll(async () => (await getDesktopState(window)).worktreesByWorkspace[workspace.id]?.length)
-      .toBe(1);
-    const worktree = (await getDesktopState(window)).worktreesByWorkspace[workspace.id]![0]!;
-    const worktreeWorkspace = (await getDesktopState(window)).workspaces.find(
-      (entry) => entry.id === worktree.linkedWorkspaceId,
-    )!;
+    const worktreeWorkspace = await createWorktreeThread(window, workspace);
     window.on("dialog", (dialog) => {
       dialog.accept().catch(() => undefined);
     });

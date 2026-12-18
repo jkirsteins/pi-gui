@@ -1,10 +1,14 @@
 import type { AgentSession, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type {
+  ProviderLimitState,
   SessionPlanLimit,
   SessionPlanLimits,
   SessionPromptCache,
   SessionTokenCounts,
+  SessionRef,
   SessionUsageSnapshot,
+  Timestamp,
+  WorkspaceRef,
 } from "@pi-gui/session-driver";
 
 /**
@@ -141,14 +145,33 @@ function latestCacheTouchMs(
  * (pi's default) never reports them.
  */
 export function createPlanLimitsExtension(options: {
+  readonly workspace: WorkspaceRef;
   readonly readings: Map<string, SessionPlanLimits[]>;
   readonly onPlanLimits: (limits: SessionPlanLimits) => void;
+  readonly onProviderLimit: (
+    sessionRef: SessionRef,
+    provider: string,
+    report: ProviderLimitReport | undefined,
+  ) => void;
   readonly now?: () => number;
 }): ExtensionFactory {
   return (pi) => {
     pi.on("after_provider_response", (event, context) => {
       const provider = context.model?.provider;
       if (!provider) return;
+      const classified = classifyProviderResponse(
+        event.status,
+        event.headers,
+        (options.now ?? Date.now)(),
+      );
+      options.onProviderLimit(
+        {
+          workspaceId: options.workspace.workspaceId,
+          sessionId: context.sessionManager.getSessionId(),
+        },
+        provider,
+        classified ? { provider, model: context.model?.id ?? "", ...classified } : undefined,
+      );
       const limits = parsePlanLimitHeaders(event.headers);
       if (limits.length === 0) return;
       const reportedAt = new Date((options.now ?? Date.now)()).toISOString();
@@ -161,6 +184,53 @@ export function createPlanLimitsExtension(options: {
       options.onPlanLimits(latest);
     });
   };
+}
+
+export interface ProviderResponseClass {
+  readonly state: ProviderLimitState;
+  readonly resetsAt?: Timestamp;
+}
+
+export interface ProviderLimitReport extends ProviderResponseClass {
+  readonly provider: string;
+  readonly model: string;
+}
+
+/** Same extra-usage rules as the lifecycle plugin's `readUsage`; the plugin stays independent of the driver. */
+export function classifyProviderResponse(
+  status: number,
+  rawHeaders: Readonly<Record<string, string>> | undefined,
+  nowMs: number,
+): ProviderResponseClass | undefined {
+  const headers = new Map<string, string>();
+  for (const [name, value] of Object.entries(rawHeaders ?? {})) {
+    headers.set(name.toLowerCase(), String(value).trim().toLowerCase());
+  }
+  const prefix = "anthropic-ratelimit-unified-";
+  const unified = [...headers.keys()].some((name) => name.startsWith(prefix));
+  const unifiedStatus = headers.get(`${prefix}status`);
+  const overage = headers.get(`${prefix}overage-status`);
+  const overageAllowed = overage === "allowed" || overage === "allowed_warning";
+
+  if (status === 429 || (unifiedStatus === "rejected" && !overageAllowed)) {
+    const reset = Number(headers.get(`${prefix}reset`));
+    const retryAfter = Number(headers.get("retry-after"));
+    const resetMs =
+      headers.get(`${prefix}reset`) && Number.isFinite(reset) && reset > 0
+        ? reset * 1000
+        : headers.get("retry-after") && Number.isFinite(retryAfter) && retryAfter >= 0
+          ? nowMs + retryAfter * 1000
+          : undefined;
+    const resetsAt = resetMs === undefined ? undefined : isoTime(resetMs);
+    return { state: "refused", ...(resetsAt ? { resetsAt } : {}) };
+  }
+  if (headers.get(`${prefix}representative-claim`)?.startsWith("overage")) {
+    return { state: "extraUsage" };
+  }
+  if (unifiedStatus === "rejected" && overageAllowed) return { state: "extraUsage" };
+  if (unified) return { state: "plan" };
+  if (status < 400) return { state: "served" };
+  return undefined;
 }
 
 export function parsePlanLimitHeaders(

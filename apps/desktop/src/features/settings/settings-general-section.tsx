@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import type { ModelSettingsScopeMode, PhoneAccessState } from "../../../contracts/desktop-state";
+import type {
+  DesktopAppState,
+  ModelSettingsScopeMode,
+  PhoneAccessState,
+} from "../../../contracts/desktop-state";
 import { useTranslation } from "../../i18n";
 import {
   SETTINGS_MODEL_SCOPE_KEY,
@@ -22,6 +26,7 @@ interface SettingsGeneralSectionProps {
   readonly workspaceId?: string;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly integratedTerminalShell: string;
+  readonly worktreeTotals: DesktopAppState["worktreeTotals"];
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
   readonly onSetIntegratedTerminalShell: (shellPath: string) => Promise<ActionOutcome>;
   readonly onToggleSkillCommands: (enabled: boolean) => void;
@@ -34,6 +39,7 @@ export function SettingsGeneralSection({
   workspaceId,
   modelSettingsScopeMode,
   integratedTerminalShell,
+  worktreeTotals,
   onSetModelSettingsScopeMode,
   onSetIntegratedTerminalShell,
   onToggleSkillCommands,
@@ -112,6 +118,21 @@ export function SettingsGeneralSection({
               }
             }}
           />
+        </SettingsRow>
+      </SettingsGroup>
+
+      <SettingsGroup title={t("settings.general.groupWorktrees")}>
+        <SettingsRow
+          title={t("settings.general.worktreesCreated.title")}
+          description={t("settings.general.worktreesCreated.description")}
+        >
+          <span data-testid="worktrees-created">{worktreeTotals.created}</span>
+        </SettingsRow>
+        <SettingsRow
+          title={t("settings.general.worktreesRemoved.title")}
+          description={t("settings.general.worktreesRemoved.description")}
+        >
+          <span data-testid="worktrees-removed">{worktreeTotals.removed}</span>
         </SettingsRow>
       </SettingsGroup>
 

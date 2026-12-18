@@ -1950,37 +1950,37 @@ export async function waitForWorkspaceByPath(
 }
 
 /**
- * Creates a pi-gui worktree of `root` the way a user does: the folder's actions menu in the
- * sidebar, then "Create permanent worktree". Switches the sidebar to workspace grouping first when
- * needed. Resolves with the new worktree, which is selected.
+ * Starts a thread in the Worktree environment of `root`, with no prompt so no model request is
+ * sent, and resolves with the new worktree workspace, which is selected.
  */
-export async function createPermanentWorktreeFromSidebar(
+export async function createWorktreeThread(
   window: Page,
   root: WorkspaceRecord,
 ): Promise<WorkspaceRecord> {
-  const initial = await getDesktopState(window);
-  const before = new Set(initial.workspaces.map((entry) => entry.id));
-  // The folder's actions menu sits on its header, which only the workspace grouping shows.
-  if (initial.threadGrouping !== "workspace") await chooseThreadGrouping(window, "workspace");
-  await window.getByRole("button", { name: `Workspace actions for ${root.name}` }).click();
-  await window.getByRole("button", { name: "Create permanent worktree" }).click();
+  const before = new Set((await getDesktopState(window)).workspaces.map((entry) => entry.id));
+  await window.evaluate(
+    (rootWorkspaceId) =>
+      globalThis.window.piApp.startThread({ rootWorkspaceId, environment: "worktree" }),
+    root.id,
+  );
   await expect
     .poll(
       async () => {
         const state = await getDesktopState(window);
-        const selected = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
-        return (
-          selected?.kind === "worktree" &&
-          selected.rootWorkspaceId === root.id &&
-          !before.has(selected.id)
+        return state.workspaces.some(
+          (entry) =>
+            entry.kind === "worktree" && entry.rootWorkspaceId === root.id && !before.has(entry.id),
         );
       },
       { timeout: 30_000 },
     )
     .toBe(true);
   const state = await getDesktopState(window);
-  const worktree = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
-  assertExists(worktree, "Expected the new worktree to be selected");
+  const worktree = state.workspaces.find(
+    (entry) =>
+      entry.kind === "worktree" && entry.rootWorkspaceId === root.id && !before.has(entry.id),
+  );
+  assertExists(worktree, "Expected the new worktree workspace");
   return worktree;
 }
 

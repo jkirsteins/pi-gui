@@ -67,8 +67,11 @@ struct RootView: View {
                     )
                 ) {
                     if let thread = core.view.thread {
-                        ThreadScreen(core: core, thread: thread)
-                            .safeAreaInset(edge: .top, spacing: 0) { banner }
+                        VStack(spacing: 0) {
+                            banner
+                            ThreadScreen(core: core, thread: thread)
+                        }
+                        .background(Theme.Palette.main)
                     }
                 }
         }
@@ -80,16 +83,16 @@ struct RootView: View {
                 .navigationTitle("Threads")
                 .navigationBarTitleDisplayMode(.inline)
         } detail: {
-            Group {
+            VStack(spacing: 0) {
+                banner
                 if let thread = core.view.thread {
                     ThreadScreen(core: core, thread: thread)
                         .id(thread.id)
                 } else {
                     ContentUnavailableView("Select a thread", systemImage: "bubble.left.and.text.bubble.right")
-                        .background(Theme.Palette.main)
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { banner }
+            .background(Theme.Palette.main)
         }
         .navigationSplitViewStyle(.balanced)
     }

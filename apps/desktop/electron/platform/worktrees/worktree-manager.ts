@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, readdir, realpath } from "node:fs/promises";
+import { mkdir, readdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type {
@@ -236,6 +236,43 @@ export class GitWorktreeManager {
   }
 
   /**
+   * Removes a worktree pi-gui made for a thread whose owner was archived, and its local branch,
+   * whatever work it holds. Never touches a remote or a session file. Succeeds only when the
+   * folder and the branch are both gone; otherwise throws and leaves the branch alone.
+   */
+  async forceRemoveAppWorktree(input: {
+    readonly projectPath: string;
+    readonly path: string;
+    readonly branchName: string;
+  }): Promise<void> {
+    if (!input.branchName.startsWith("pi/")) {
+      throw new Error("Only pi/* branches can be removed here.");
+    }
+    const targetPath = await canonicalPath(input.path);
+    if (this.options.isAppWorktreePath && !(await this.options.isAppWorktreePath(targetPath))) {
+      throw new Error("Only worktrees created by pi-gui can be removed here.");
+    }
+    const repoRoot = await resolveRepositoryRoot(input.projectPath);
+    let removeError: unknown;
+    try {
+      await runGit(["-C", repoRoot, "worktree", "remove", "--force", "--force", targetPath]);
+    } catch (error) {
+      removeError = error;
+    }
+    if (removeError && !(await confirmPathMissing(targetPath))) {
+      throw removeError;
+    }
+    await runGit(["-C", repoRoot, "worktree", "prune"]).catch(() => undefined);
+    await runGit(["-C", repoRoot, "branch", "-D", input.branchName]).catch(() => undefined);
+    if (!(await confirmPathMissing(targetPath))) {
+      throw new Error(`Worktree folder ${targetPath} still exists.`);
+    }
+    if (!(await confirmBranchMissing(repoRoot, input.branchName))) {
+      throw new Error(`Branch ${input.branchName} still exists.`);
+    }
+  }
+
+  /**
    * Roll back a worktree that this app just created (fix: transactional thread
    * creation). Force-removes the worktree and deletes its branch — both are
    * brand-new artifacts owned by the failed call, so nothing pre-existing is
@@ -413,6 +450,29 @@ async function inspectLinkedWorktree(
     return undefined; // not a linked worktree
   }
   return { repoRoot, ...(branchName ? { branchName } : {}) };
+}
+
+/** True only when the path is confirmed absent (ENOENT); any other error is rethrown. */
+export async function confirmPathMissing(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+    throw error;
+  }
+}
+
+/** True only when git reports the branch ref missing (exit 1, nothing on stderr); any other failure is rethrown. */
+export async function confirmBranchMissing(repoRoot: string, branchName: string): Promise<boolean> {
+  try {
+    await runGit(["-C", repoRoot, "rev-parse", "--verify", "--quiet", `refs/heads/${branchName}`]);
+    return false;
+  } catch (error) {
+    const stderr = String((error as { stderr?: unknown }).stderr ?? "").trim();
+    if ((error as { code?: unknown }).code === 1 && stderr === "") return true;
+    throw error;
+  }
 }
 
 function errorMessage(error: unknown): string {
