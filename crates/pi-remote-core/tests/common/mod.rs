@@ -417,6 +417,7 @@ pub fn snapshot(
         threads,
         transcript,
         cards: Vec::new(),
+        limits: Vec::new(),
     })
 }
 
@@ -430,6 +431,7 @@ pub fn change(seq: u32, base: u32) -> StateChange {
         thread_order: None,
         transcript: None,
         cards: None,
+        limits: None,
     }
 }
 

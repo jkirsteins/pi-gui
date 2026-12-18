@@ -19,6 +19,7 @@ export type { SessionRole, TimelineToolCall, TranscriptMessage } from "./timelin
 import type { TranscriptMessage } from "./timeline-types";
 import type { ScheduledTaskRecord } from "./scheduled-tasks";
 import type { ScriptRunRecord } from "./project-runs";
+import type { ProviderLimitStatus } from "./limit-status";
 export type {
   CreateScheduledTaskInput,
   ScheduledTaskFilter,
@@ -650,6 +651,8 @@ export interface DesktopAppState {
   readonly selectedRunId: string;
   readonly workflows: readonly WorkflowView[];
   readonly notificationPreferences: NotificationPreferences;
+  /** App-wide provider limit status, in memory only. */
+  readonly providerLimits: readonly ProviderLimitStatus[];
   readonly turnSlotSettings: TurnSlotSettings;
   readonly integratedTerminalShell: string;
   readonly lastViewedAtBySession: Readonly<Record<string, string>>;
@@ -724,6 +727,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
       backgroundFailure: true,
       attentionNeeded: true,
     },
+    providerLimits: [],
     turnSlotSettings: DEFAULT_TURN_SLOT_SETTINGS,
     integratedTerminalShell: "",
     lastViewedAtBySession: {},

@@ -739,7 +739,7 @@ impl App for RemoteCore {
             pairing_error: model.pairing_error,
             stale,
             screen: model.screen(),
-            banner: banner(&model.state, stale),
+            banner: banner(&model.state, stale, &model.mirror.limits),
             projects: model
                 .mirror
                 .projects_view()

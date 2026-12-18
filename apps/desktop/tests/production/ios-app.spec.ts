@@ -5,6 +5,8 @@ import { expect, test } from "@playwright/test";
 import {
   clickSession,
   createNamedThread,
+  emitTestSessionEvent,
+  getDesktopState,
   makeUserDataDir,
   makeWorkspace,
   writeProjectExtension,
@@ -227,6 +229,92 @@ test("the simulator app answers a card, loses a race to the desktop, and follows
       throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
     }
     expect(await answers()).toEqual(["SQLite", "None"]);
+  } finally {
+    if (child && child.exitCode === null) child.kill("SIGINT");
+    await rig.close().catch(() => undefined);
+  }
+});
+
+test("the simulator app shows a provider limit in its banner and clears it", async () => {
+  test.setTimeout(900_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("ios-limit");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  const rig = await startStopWorkRig({
+    workspacePath,
+    userDataDir,
+    reply: () => ({ text: "Scripted reply" }),
+  });
+  let child: ReturnType<typeof spawn> | undefined;
+  let output = "";
+  try {
+    await createNamedThread(rig.window, "Alpha");
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+
+    child = spawn(
+      "node",
+      [
+        iosScript,
+        "test",
+        "--no-build",
+        "--only",
+        "PiUITests/DesktopE2ETests/testShowsProviderLimit",
+        "--env",
+        `PI_E2E_PAYLOAD=${payload}`,
+      ],
+      { cwd: repoRoot },
+    );
+    child.stdout?.on("data", (chunk) => (output += chunk));
+    child.stderr?.on("data", (chunk) => (output += chunk));
+    const exit = new Promise<number | null>((done) => {
+      child?.on("close", (code) => done(code));
+      child?.on("error", () => done(-1));
+    });
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    const state = await getDesktopState(rig.window);
+    const workspace = state.workspaces.find((entry) => entry.path === workspacePath);
+    const alpha = workspace?.sessions.find((entry) => entry.title === "Alpha");
+    if (!workspace || !alpha) throw new Error("Expected the thread Alpha");
+    const sessionRef = { workspaceId: workspace.id, sessionId: alpha.id };
+    const limitEvent = (state: "refused" | "served") => ({
+      type: "providerLimit" as const,
+      sessionRef,
+      timestamp: new Date().toISOString(),
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      state,
+      ...(state === "refused"
+        ? { resetsAt: new Date(Date.now() + 3 * 3_600_000).toISOString() }
+        : {}),
+    });
+    await emitTestSessionEvent(rig.harness, limitEvent("refused"));
+
+    await clickSession(rig.window, "Alpha");
+    await expect(rig.window.getByTestId("transcript")).toContainText("limit seen on phone", {
+      timeout: 180_000,
+    });
+    await emitTestSessionEvent(rig.harness, limitEvent("served"));
+
+    const code = await Promise.race([
+      exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 300_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+    }
   } finally {
     if (child && child.exitCode === null) child.kill("SIGINT");
     await rig.close().catch(() => undefined);

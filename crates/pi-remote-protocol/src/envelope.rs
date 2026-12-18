@@ -338,6 +338,29 @@ pub struct TranscriptPage {
     pub entries: Vec<TranscriptEntry>,
 }
 
+/// The tone of a limit line.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitTone {
+    /// Requests are refused.
+    Error,
+    /// Work goes on but costs money.
+    Warning,
+}
+
+/// One provider limit status, as the desktop words it.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct LimitLine {
+    /// The tone of the line.
+    pub tone: LimitTone,
+    /// The short title.
+    pub title: String,
+    /// The detail text.
+    pub detail: String,
+}
+
 /// The full projection, sent for every `subscribe`.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -354,6 +377,9 @@ pub struct StateSnapshot {
     /// The open card of the subscribed thread, if any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cards: Vec<Card>,
+    /// The provider limit lines to show, if any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<LimitLine>,
 }
 
 /// A numbered change that applies to the push numbered `base`.
@@ -382,6 +408,9 @@ pub struct StateChange {
     /// The new card list of the subscribed thread, when it changed; empty once the card closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cards: Option<Vec<Card>>,
+    /// The new limit lines, when they changed; empty once none shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<Vec<LimitLine>>,
 }
 
 /// The kind of an uploaded attachment.

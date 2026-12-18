@@ -12,6 +12,8 @@ import {
   type CSSProperties,
   type MutableRefObject,
 } from "react";
+import { LimitStatusStrip } from "./limit-status-strip";
+import type { ProviderLimitStatus } from "../../../contracts/limit-status";
 import { useRenderSection } from "../../lib/lag-probe";
 import { useRenderCount } from "../../lib/render-counts";
 import { RelativeTime } from "../../lib/relative-time";
@@ -157,6 +159,7 @@ interface SidebarProps {
   readonly threadSidebarModel: ThreadSidebarModel;
   readonly threadGrouping: ThreadGrouping;
   readonly pausedThreadCount: number;
+  readonly providerLimits: readonly ProviderLimitStatus[];
   readonly pauseAllAvailable: boolean;
   readonly collapsedWorkspaceIds: readonly string[];
   readonly linkedWorktreeByWorkspaceId: ReadonlyMap<string, WorktreeRecord>;
@@ -290,6 +293,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     threadSidebarModel,
     threadGrouping,
     pausedThreadCount,
+    providerLimits,
     pauseAllAvailable,
     collapsedWorkspaceIds,
     linkedWorktreeByWorkspaceId,
@@ -821,6 +825,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
           </div>
         </div>
         <ActionErrorAlert className="action-error--section" statuses={threadsHeaderStatuses} />
+        <LimitStatusStrip statuses={providerLimits} />
         {pausedThreadCount > 0 ? (
           <div className="paused-threads" data-testid="paused-threads">
             <span>{t("threadPause.count", { count: pausedThreadCount })}</span>
