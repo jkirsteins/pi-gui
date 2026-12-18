@@ -13,43 +13,6 @@ func primaryAction(composer: ComposerView, hasInput: Bool) -> PrimaryAction {
     return .send(enabled: composer.canSend && hasInput)
 }
 
-#if DEBUG
-    // Lets the UI tests draw the stale and pending states, which the demo never reaches.
-    private func seamed(_ composer: ComposerView, _ card: CardView?) -> (ComposerView, CardView?) {
-        var composer = composer
-        var card = card
-        for value in (ProcessInfo.processInfo.environment["PI_TEST_COMPOSER"] ?? "").split(separator: ",") {
-            switch value {
-            case "stale":
-                composer.stale = true
-                composer.canSend = false
-                composer.canSteer = false
-                composer.canQueue = false
-                composer.canStop = false
-                composer.running = false
-                composer.error = "Not confirmed: the connection was lost."
-            case "pending":
-                composer.pending = true
-                card?.pending = true
-            case "attachments":
-                composer.canAttach = true
-                composer.attachments = [
-                    ComposerAttachmentView(id: 1, kind: .image, name: "photo.jpg", size: 1000, key: "draft:1"),
-                    ComposerAttachmentView(id: 2, kind: .file, name: "notes.txt", size: 2048, key: nil),
-                ]
-            case "uploading":
-                composer.upload = UploadView(current: 1, count: 2, percent: 47)
-                composer.pending = true
-            case "many-options":
-                card?.options = (1...10).map { "Option \($0)" }
-            default:
-                break
-            }
-        }
-        return (composer, card)
-    }
-#endif
-
 struct ComposerBar: View {
     @ObservedObject var core: CoreShell
     let thread: String
@@ -57,16 +20,7 @@ struct ComposerBar: View {
     let card: CardView?
     @State private var text = ""
 
-    private var shown: (ComposerView, CardView?) {
-        #if DEBUG
-            seamed(composer, card)
-        #else
-            (composer, card)
-        #endif
-    }
-
     var body: some View {
-        let (composer, card) = shown
         let hasInput =
             !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || card?.ticked != nil
             || !composer.attachments.isEmpty
@@ -78,10 +32,6 @@ struct ComposerBar: View {
                     .accessibilityIdentifier("composer-error")
             }
             VStack(alignment: .leading, spacing: Theme.Space.sm) {
-                if let card {
-                    CardBar(core: core, card: card, stale: composer.stale)
-                        .id(card.id)
-                }
                 if !composer.attachments.isEmpty {
                     ComposerAttachments(core: core, attachments: composer.attachments)
                 }

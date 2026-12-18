@@ -170,6 +170,11 @@ final class DemoTests: XCTestCase {
         design.tap()
         reveal(app, app.staticTexts["End of the design."])
 
+        var swipes = 0
+        while !app.buttons["card-option-0"].isHittable, swipes < 10 {
+            app.scrollViews["transcript"].swipeUp()
+            swipes += 1
+        }
         app.buttons["card-option-0"].tap()
         answerText(app, "Ship it")
         XCTAssertTrue(app.staticTexts["card-heading"].waitForNonExistence(timeout: 10), "the card bar is gone")
