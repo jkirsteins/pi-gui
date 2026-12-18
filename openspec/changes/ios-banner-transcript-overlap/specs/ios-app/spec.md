@@ -14,10 +14,10 @@ On a thread screen the connection banner SHALL sit between the navigation bar an
 
 #### Scenario: The first item sits below the banner with the keyboard open
 
-- **WHEN** the user taps "Try demo", opens "Approve the dark mode design", taps the composer field so the keyboard opens, and scrolls the transcript to its top
-- **THEN** the transcript's top edge and the top edge of the first item (`message-0`) are at or below the bottom edge of the banner (`banner`), within 0.5 points
+- **WHEN** the user taps "Try demo", opens "Approve the dark mode design", scrolls the transcript to its top, and then taps the composer field so the keyboard opens
+- **THEN** while the keyboard is open, the transcript's top edge and the top edge of the first item (`message-0`) are at or below the bottom edge of the banner (`banner`), within 0.5 points
 - **AND** the first item is hittable
-- **AND** after a drag that starts 2 percent down the transcript and moves 80 points up, the first item is gone or is more than 30 points higher than before
+- **AND** the keyboard is still open when a drag starts 2 percent down the transcript and moves 80 points up, and after the drag the first item is gone or is more than 30 points higher than before
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/BannerLayoutTests/testFirstItemBelowBannerWithKeyboard`
 
 ## MODIFIED Requirements
