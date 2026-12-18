@@ -1,10 +1,10 @@
 ---
 id: TASK-360.11
 title: Start a new thread from the phone
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:41Z'
-updated_date: '2026-12-17T15:58:15Z'
+updated_date: '2026-12-18T03:16:34Z'
 labels:
   - remote
   - ios
@@ -43,4 +43,6 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 
 <!-- SECTION:NOTES:BEGIN -->
 Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
+
+OpenSpec change: phone-start-new-thread
 <!-- SECTION:NOTES:END -->
