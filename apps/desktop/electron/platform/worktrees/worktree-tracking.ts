@@ -102,11 +102,6 @@ export class WorktreeTracker {
     });
   }
 
-  /** Resolves when every queued removal has finished. */
-  idle(): Promise<void> {
-    return this.removalQueue;
-  }
-
   private markRemoved(path: string): void {
     const index = this.worktrees.findIndex((entry) => entry.path === path);
     const entry = this.worktrees[index];

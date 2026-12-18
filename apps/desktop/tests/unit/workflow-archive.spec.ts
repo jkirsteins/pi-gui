@@ -66,6 +66,7 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     workspaceState: state,
     clearPendingAutoTitle: () => undefined,
     settleQuickAnswer: () => undefined,
+    retireOwnedWorktree: () => undefined,
     unpinSession: () => undefined,
     stopThreadRunIfBusy: async (target: SessionRef) => {
       stopped.push(target.sessionId);
