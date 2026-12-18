@@ -438,6 +438,10 @@ fn lead_that_runs_a_workflow_shows_both_lists_in_one_row() {
     shell.send(Event::OpenThread { thread: "D".into() });
     desktop.read(&shell);
     assert_eq!(pill_ids(&shell), ids(&["L", "D", "H", "S1", "S2"]));
+    assert_eq!(
+        labels(&shell),
+        ids(&["Lead", "Designer", "Check docs", "TASK-9.1", "TASK-9.2"])
+    );
     assert_eq!(selected(&shell), ids(&["Designer"]));
     assert_eq!(indexes(&shell), (Some(1), Some(2), Some(4)));
     assert_eq!(shell.view().thread.unwrap().read_only.unwrap().lead, "L");

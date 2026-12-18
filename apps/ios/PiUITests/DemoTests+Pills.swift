@@ -34,6 +34,8 @@ extension DemoTests {
         XCTAssertTrue(designer.isSelected)
         XCTAssertTrue(lead.exists)
         XCTAssertTrue(subtask.exists)
+        XCTAssertEqual(lead.label, "Lead")
+        XCTAssertEqual(subtask.label, "TASK-40.1")
         XCTAssertFalse(app.textFields["composer-field"].exists)
 
         subtask.tap()

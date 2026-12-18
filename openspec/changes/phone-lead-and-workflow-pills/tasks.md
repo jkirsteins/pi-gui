@@ -13,3 +13,13 @@
 
 - [x] 2.1 Add `demo-12`, `demo-13` and `demo-14` to `crates/pi-remote-core/src/demo.rs` as Decision 2 says. Run `cargo test -p pi-remote-core --test demo`.
 - [x] 2.2 Create `apps/ios/PiUITests/DemoTests+Pills.swift` with `testLeadThatRunsAWorkflowShowsBothListsInOneRow` as Decision 3 says. Run its `Verified by` command only. Never run the whole PiUITests or DesktopE2ETests suite.
+
+## Review fix round 1
+
+- [x] R1.1 Rule 3 (a check misses a failure the review bar covers: "the same row for its worker"). The worker step checks pill ids but not labels, so a worker row with wrong labels passes. Test-only fix. Product code and the scenario text stay the same.
+  - In `crates/pi-remote-core/tests/task_threads.rs`, in `lead_that_runs_a_workflow_shows_both_lists_in_one_row`, right after `assert_eq!(pill_ids(&shell), ids(&["L", "D", "H", "S1", "S2"]));` in the step that opens `D`, add:
+    `assert_eq!(labels(&shell), ids(&["Lead", "Designer", "Check docs", "TASK-9.1", "TASK-9.2"]));`
+  - In `apps/ios/PiUITests/DemoTests+Pills.swift`, in `testLeadThatRunsAWorkflowShowsBothListsInOneRow`, after `XCTAssertTrue(subtask.exists)` in the step after `designer.tap()`, add:
+    `XCTAssertEqual(lead.label, "Lead")` and `XCTAssertEqual(subtask.label, "TASK-40.1")`.
+  - Prove the core assertion bites: in a scratch copy (never in the worktree), make `pills_view` relabel workflow pills to their ids only when the open summary has `task_lead`. The new assertion fails there and passes on the real code.
+  - Run `node scripts/check-cargo-test.mjs pi-remote-core task_threads lead_that_runs_a_workflow_shows_both_lists_in_one_row` and `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testLeadThatRunsAWorkflowShowsBothListsInOneRow`. Commit and push.
