@@ -95,7 +95,7 @@ Reasons:
 
 - `columns` starts at `.all`, so a full-screen iPad in portrait also shows the sidebar next to the detail. The user can still hide the sidebar with the system toggle.
 - `.id(thread.id)` gives each thread a new `ThreadScreen` identity. Without it SwiftUI keeps `ComposerBar`'s `@State text` and `ThreadScreen`'s expanded rows when the detail swaps to another thread, so a draft from one thread would show in the next.
-- The split never sends `closeThread`. Selection only goes through the existing `openThread` row action in `ThreadListView`. No change to `ThreadListView`, `ThreadScreen`, `ComposerBar` or `CardBar`.
+- The split never sends `closeThread`. Selection only goes through the `openThread` row action in `ThreadListView`, guarded as in Decision 5. No change to `ThreadScreen`, `ComposerBar` or `CardBar`.
 - The banner shows once, at the top of the detail column.
 - On a resize, the size class changes and `RootView` switches layout. Both layouts read `core.view.thread`, so the open thread stays open: the stack pushes it, the split shows it in the detail.
 
@@ -135,7 +135,7 @@ test("device family: the app target is for iPhone and iPad in every orientation"
     }
     must("xcodegen", ["generate", "--quiet"], temp);
     const pbx = fs.readFileSync(path.join(temp, "Pi.xcodeproj", "project.pbxproj"), "utf8");
-    const families = [...pbx.matchAll(/TARGETED_DEVICE_FAMILY = "?([^";]+)"?;/g)].map((m) => m[1]);
+    const families = [...pbx.matchAll(/"?TARGETED_DEVICE_FAMILY(?:\[[^\]]*\])?"? = "?([^";]+)"?;/g)].map((m) => m[1]);
     assert.ok(families.length >= 2, "the generated project has no TARGETED_DEVICE_FAMILY");
     for (const family of families) assert.equal(family, "1,2");
     const plist = JSON.parse(
@@ -194,30 +194,63 @@ test("root layout: split only on an iPad in regular width", () => {
   }
 });
 
+function swiftSource(...parts) {
+  return fs
+    .readFileSync(path.join(iosDir, "Pi", ...parts), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/.*$/gm, "");
+}
+
 test("root view: the split shows the open thread with fresh state per thread, the stack keeps Back", () => {
-  const source = fs.readFileSync(path.join(iosDir, "Pi", "Views", "RootView.swift"), "utf8");
+  const source = swiftSource("Views", "RootView.swift");
   assert.match(source, /@Environment\(\\\.horizontalSizeClass\)/);
   assert.match(
     source,
     /RootLayout\(\s*horizontalSizeClass: horizontalSizeClass,\s*isPad: UIDevice\.current\.userInterfaceIdiom == \.pad\)/,
   );
-  assert.match(source, /NavigationSplitView\(columnVisibility: \$columns\) \{\s*ThreadListView\(core: core\)/);
+  assert.match(source, /case \.split: split\s+case \.stack: stack/);
+  assert.match(
+    source,
+    /private var split: some View \{\s*NavigationSplitView\(columnVisibility: \$columns\) \{\s*ThreadListView\(core: core\)/,
+  );
   assert.match(source, /\} else \{\s*ContentUnavailableView\("Select a thread"/);
   assert.match(source, /ThreadScreen\(core: core, thread: thread\)\s*\.id\(thread\.id\)/);
-  assert.match(source, /NavigationStack \{/);
-  assert.match(source, /set: \{ if !\$0 \{ core\.send\(\.closeThread\) \} \}/);
+  assert.match(source, /private var stack: some View \{\s*NavigationStack \{/);
+  assert.match(
+    source,
+    /isPresented: Binding\(\s*get: \{ core\.view\.thread != nil \},\s*set: \{ if !\$0 \{ core\.send\(\.closeThread\) \} \}\s*\)/,
+  );
+  const list = swiftSource("Views", "ThreadListView.swift");
+  assert.equal(list.match(/\.openThread\(/g)?.length, 1, "ThreadListView sends openThread from one place only");
+  assert.match(
+    list,
+    /ThreadRowView\(thread: thread\) \{\s*if core\.view\.thread\?\.id != thread\.id \{ core\.send\(\.openThread\(thread: thread\.id\)\) \}\s*\}/,
+  );
 });
 ```
 
-Spike (2026-12-18): this script, pointed at today's `apps/ios`, fails all three tests (no explicit device family line, no `RootLayout.swift`, no size class in `RootView`). Pointed at the patched copy it passes all three. Each of these mutations fails its test: `TARGETED_DEVICE_FAMILY: "1"`, dropping `isPad &&`, deleting `.id(thread.id)`, replacing the sidebar's `ThreadListView` with `EmptyView()`, and deleting the `ContentUnavailableView` placeholder branch.
+Spike (2026-12-18): this script, pointed at today's `apps/ios`, fails all three tests (no explicit device family line, no `RootLayout.swift`, no size class in `RootView`). Pointed at the patched copy it passes all three. Each of these mutations fails its test: `TARGETED_DEVICE_FAMILY: "1"`, dropping `isPad &&`, deleting `.id(thread.id)`, replacing the sidebar's `ThreadListView` with `EmptyView()`, and deleting the `ContentUnavailableView` placeholder branch. After review fix round 1, these also fail: an added `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*]": "1"`, swapped `case .split`/`case .stack` views, a `set: { _ in }` Back setter with the old setter in a comment, no row guard, and an `if true` row guard.
+
+### Decision 5: tapping the open thread's row sends nothing
+
+In the split, the sidebar stays visible next to the open thread. Today a tap on the open thread's row sends `openThread` again. The core's `open_thread` (`crates/pi-remote-core/src/app.rs`) then calls `uploads.clear_drafts()`, so unsent attachments are lost. In `apps/ios/Pi/Views/ThreadListView.swift` the row action is:
+
+```swift
+                    ThreadRowView(thread: thread) {
+                        if core.view.thread?.id != thread.id { core.send(.openThread(thread: thread.id)) }
+                    }
+```
+
+The modifier chain after it moves left by 4 spaces, as swift-format requires after a multi-line closure. The guard changes nothing in the stack, because the list is hidden while a thread is open. The core does not change.
 
 ## Review bar
 
 The checks prove:
 
-- The project targets iPhone and iPad, with all four orientations, a launch screen and no full-screen requirement.
+- The project targets iPhone and iPad, including SDK-conditional overrides, with all four orientations, a launch screen and no full-screen requirement.
 - The layout rule: split only for an iPad in regular width, stack in every other case.
-- The root view's wiring, at source level: it feeds the size class and the idiom into the rule, draws a split whose sidebar is the thread list and whose detail is the open thread keyed by the thread id or a "Select a thread" placeholder, and keeps the stack with its `closeThread` Back.
+- The root view's wiring, at source level: it feeds the size class and the idiom into the rule, draws a split whose sidebar is the thread list and whose detail is the open thread keyed by the thread id or a "Select a thread" placeholder, draws each view for its own case, and keeps the stack with its `closeThread` Back. Comments do not count.
+- The thread list sends `openThread` from one place only, and only when the tapped row is not the open thread.
 - The app builds for the simulator under the Swift 6 guardrails, and SwiftLint and swift-format pass.
 
 The checks leave out, as accepted risk (the user checks these on the TestFlight build from the push to `jk`):
