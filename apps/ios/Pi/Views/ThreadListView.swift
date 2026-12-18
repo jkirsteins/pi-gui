@@ -17,14 +17,16 @@ struct ThreadListView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 ForEach(project.threads, id: \.id) { thread in
-                    ThreadRowView(thread: thread) { core.send(.openThread(thread: thread.id)) }
-                        .listRowInsets(
-                            EdgeInsets(
-                                top: Theme.Space.xs, leading: Theme.Space.lg * 2, bottom: Theme.Space.xs,
-                                trailing: Theme.Space.lg)
-                        )
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
+                    ThreadRowView(thread: thread) {
+                        if core.view.thread?.id != thread.id { core.send(.openThread(thread: thread.id)) }
+                    }
+                    .listRowInsets(
+                        EdgeInsets(
+                            top: Theme.Space.xs, leading: Theme.Space.lg * 2, bottom: Theme.Space.xs,
+                            trailing: Theme.Space.lg)
+                    )
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
             }
         }
