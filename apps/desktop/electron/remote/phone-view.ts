@@ -10,6 +10,7 @@ import { PushScheduler, type PushSchedulerOptions } from "../windows/push-schedu
 import { openQuestionIds } from "./phone-questions";
 import { imageMessage } from "./phone-images";
 import { handlePhoneCommand, type PhoneCommandHost } from "./phone-commands";
+import { handlePhoneStart, type PhoneStartHost } from "./phone-start";
 import { PhoneUploads, type ImageSize } from "./phone-uploads";
 import {
   changeMessage,
@@ -39,6 +40,7 @@ export interface PhoneViewHost {
     readonly measure: (bytes: Buffer) => ImageSize | undefined;
   };
   readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
+  readonly start: PhoneStartHost;
 }
 
 const sameJson = (left: unknown, right: unknown): boolean =>
@@ -201,6 +203,19 @@ export class PhoneView {
               if (!this.disposed) this.host.send(answer);
             })
             .catch((error: unknown) => console.error("[phone] command result failed", error));
+        } else if (result) {
+          this.host.send(result);
+        }
+        return;
+      }
+      case "start_thread": {
+        const result = handlePhoneStart(message.content, this.host.start);
+        if (result instanceof Promise) {
+          result
+            .then((answer) => {
+              if (!this.disposed) this.host.send(answer);
+            })
+            .catch((error: unknown) => console.error("[phone] start result failed", error));
         } else if (result) {
           this.host.send(result);
         }

@@ -2033,6 +2033,10 @@ export class DesktopAppStore {
     return this.workspaceOwner.startThread(input);
   }
 
+  async startThreadFromPhone(input: StartThreadInput): Promise<SessionRef> {
+    return this.workspaceOwner.startThreadFromPhone(input);
+  }
+
   async createSession(input: CreateSessionInput): Promise<DesktopAppState> {
     return this.workspaceOwner.createSession(input);
   }
