@@ -87,8 +87,17 @@ export class WorktreeTracker {
     if (!entry) return;
     const retired = { ...entry, retiredAt: new Date().toISOString() };
     this.worktrees[index] = retired;
-    void this.save().catch(logWarning);
     this.removalQueue = this.removalQueue.then(async () => {
+      // A retirement that is not on disk would lose the read-only state at a restart: remove nothing.
+      try {
+        await this.save();
+      } catch (error) {
+        logWarning(error);
+        const at = this.worktrees.findIndex((candidate) => candidate.path === retired.path);
+        if (at >= 0) this.worktrees[at] = entry;
+        this.onChange();
+        return;
+      }
       try {
         await this.remove(retired);
       } catch (error) {
@@ -100,6 +109,11 @@ export class WorktreeTracker {
       await this.save().catch(logWarning);
       this.onChange();
     });
+  }
+
+  /** Resolves when every queued removal has finished. */
+  idle(): Promise<void> {
+    return this.removalQueue;
   }
 
   private markRemoved(path: string): void {
