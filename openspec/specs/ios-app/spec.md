@@ -182,9 +182,9 @@ The `Pi` target SHALL use automatic signing with team `FN5YR78T7X` and bundle id
 - **AND** the command exits 0, and it exits 1 when any of these differs
 - **Verified by:** `node apps/ios/scripts/ios.mjs signing`
 
-### Requirement: A question shows in the transcript, and the card above the composer answers it
+### Requirement: A question shows in the transcript, and the card at the end of the transcript answers it
 
-The thread screen SHALL draw each question item where it was asked, with its subtask label, heading, and "Waiting for your answer" or its outcome. A waiting question SHALL show its sections; an answered one SHALL show them after a tap. A tap on a section SHALL load it. While the core shows a card, a card bar above the composer SHALL show its subtask label, heading, options with a tick, and its close button. The composer's Send SHALL send the answer.
+The thread screen SHALL draw each question item where it was asked, with its subtask label, heading, and "Waiting for your answer" or its outcome. A waiting question SHALL show its sections; an answered one SHALL show them after a tap. A tap on a section SHALL load it. While the core shows a card, a card at the end of the transcript SHALL show its subtask label, heading, options with a tick, and its close button. The composer's Send SHALL send the answer.
 
 #### Scenario: The demo approval is read and answered with an option and text, with text alone, and cancelled
 
@@ -266,7 +266,7 @@ On pairing, the thread list and a thread screen, no element SHALL leave the wind
 
 ### Requirement: The composer looks like the desktop composer
 
-The composer SHALL be one rounded framed box holding, from the top, the card row when there is a card, a growing multi-line field with the desktop placeholder, and a bottom row. The bottom row SHALL hold the model and thinking chips (display only, each when the core gives a value), a spinner while the thread runs, a disabled `+` button and the primary button. The card row SHALL show its options when the card appears, a chevron that hides and shows them, and an x that closes the card.
+The composer SHALL be one rounded framed box holding, from the top, a growing multi-line field with the desktop placeholder, and a bottom row. The bottom row SHALL hold the model and thinking chips (display only, each when the core gives a value), a spinner while the thread runs, a disabled `+` button and the primary button. The card row SHALL show its options when the card appears, a chevron that hides and shows them, and an x that closes the card.
 
 #### Scenario: The idle demo thread with a card shows the desktop's composer parts
 
@@ -301,7 +301,7 @@ The transcript SHALL draw user messages as markdown bubbles with attachment thum
 
 ### Requirement: The card's options tick like the desktop's checkbox rows
 
-Each option of the card above the composer SHALL draw as the desktop's option row: a rounded mark box, filled with a check when ticked, and the option's label, the whole row one button at least 44 points high. A tap SHALL tick the option, and a tap on the ticked option SHALL untick it. The row SHALL report itself as selected while ticked. The card row's frame, heading, chevron and dismiss button are TASK-360.32.
+Each option of the card at the end of the transcript SHALL draw as the desktop's option row: a rounded mark box, filled with a check when ticked, and the option's label, the whole row one button at least 44 points high. A tap SHALL tick the option, and a tap on the ticked option SHALL untick it. The row SHALL report itself as selected while ticked. The card row's frame, heading, chevron and dismiss button are TASK-360.32.
 
 #### Scenario: An option ticks and unticks
 
@@ -387,7 +387,6 @@ The pill row SHALL stay one line that scrolls sideways, and SHALL never wrap. It
 - **THEN** within 10 seconds "Lead" is selected and lies inside the window, the pill row's value is `fade-trailing`, and the trailing needs-you dot shows
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testTaskPillsAndReadOnlyWorker`
 
-
 ### Requirement: The phone has a New thread sheet and shows project icons
 
 The thread list SHALL have a New thread button when a start is possible. Its sheet SHALL show a project picker, only the choices the project offers, a message field and Send, disabled for blank text. It SHALL show the desktop's error and close when the new thread opens. Picker rows and thread list project headers SHALL show the project icon, or a folder symbol when there is none or it failed.
@@ -422,3 +421,53 @@ The demo SHALL have a task lead "Plan the docs site" that also runs a workflow. 
 - **WHEN** the user taps the "TASK-40.1" pill
 - **THEN** within 10 seconds the composer field shows, that thread's pill is labelled "Lead" and is selected, and the "Designer" pill of "Plan the docs site" does not exist
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testLeadThatRunsAWorkflowShowsBothListsInOneRow`
+
+### Requirement: A downward drag on the transcript closes the keyboard
+
+While the keyboard is open, the transcript SHALL close it interactively. A drag that moves down from the transcript into the keyboard SHALL pull the keyboard down with the finger, and the keyboard SHALL close when the finger lifts.
+
+#### Scenario: Dragging the transcript down closes the keyboard
+
+- **WHEN** the user taps "Try demo", opens "Approve the dark mode design" and taps the composer field
+- **THEN** the keyboard shows
+- **WHEN** the user presses the middle of the transcript and drags slowly down to the bottom edge of the window
+- **THEN** within 5 seconds the keyboard is gone
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testTranscriptDragClosesTheKeyboard`
+
+### Requirement: The card is the last item of the transcript
+
+While the core shows a card, the thread screen SHALL draw it as the last item inside the transcript, not in the composer or the read-only box. The card SHALL show every option at full height, with no scroll area of its own. When the transcript is at the bottom and the keyboard opens or a card arrives, the transcript SHALL stay at the bottom. Scrolling up SHALL move the card out of view; scrolling back down SHALL show it again.
+
+#### Scenario: A card with many options is reachable with the keyboard open
+
+- **WHEN** the demo runs with the debug seam `PI_TEST_COMPOSER=many-options`, so the card has the 10 options "Option 1" to "Option 10", and the user opens "Approve the dark mode design" and taps the composer field
+- **THEN** the keyboard shows
+- **AND** the card's heading and its 10 options are inside the transcript scroll view and not inside the composer, and the card's options hold no scroll view
+- **AND** within 2 seconds the last option is hittable without any scrolling, its frame lies inside the transcript's frame, and its bottom is above the top of the composer
+- **WHEN** the user drags inside the transcript, in short slow drags that stay above the keyboard, to reach each option
+- **THEN** each of the 10 options becomes hittable, is at least 44 points high, and the keyboard is still open
+- **WHEN** the user swipes down on the transcript 3 times
+- **THEN** the last option is not hittable
+- **WHEN** the user swipes up on the transcript, up to 10 times, until the last option is hittable
+- **THEN** the last option is hittable
+- **WHEN** the user drags until the first option is hittable and taps it
+- **THEN** within 5 seconds the first option's value is "checked"
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testCardIsTheLastItemOfTheTranscript`
+
+#### Scenario: A card that arrives while the keyboard is open shows at the bottom
+
+- **WHEN** the demo runs with the debug seam `PI_TEST_COMPOSER=many-options,late-card`, so the card shows 3 seconds after the thread screen appears, and the user opens "Approve the dark mode design"
+- **THEN** the card's heading does not exist
+- **WHEN** the user taps the composer field
+- **THEN** the keyboard shows
+- **AND** within 10 seconds the card's last option exists, and within 2 more seconds it is hittable without any scrolling, its frame lies inside the transcript's frame, its bottom is above the top of the composer, and the keyboard is still open
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testLateCardShowsAtTheBottom`
+
+#### Scenario: A read-only thread shows the card in the transcript above the read-only box
+
+- **WHEN** the demo runs with the debug seam `PI_TEST_COMPOSER=read-only`, so the thread gets a read-only notice, and the user opens "Approve the dark mode design"
+- **THEN** the notice "Subagents are read-only. The Lead Agent coordinates with them as necessary." shows and the composer field does not exist
+- **AND** the card's heading and the option "Confirm" are inside the transcript scroll view, the option is hittable, and its bottom is above the top of the notice
+- **WHEN** the user taps "Confirm"
+- **THEN** within 5 seconds its value is "checked", and the read-only box shows a Send button whose top is below the bottom of "Confirm"
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testReadOnlyThreadShowsTheCardInTheTranscript`
