@@ -1,10 +1,10 @@
 ---
 id: TASK-29
 title: Automatic worktree and branch cleanup when a task closes
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05T18:04:55Z'
-updated_date: '2026-12-18T08:44:00Z'
+updated_date: '2026-12-18T18:38:52Z'
 labels:
   - lifecycle
   - fork
@@ -46,12 +46,12 @@ This is the first half of deferred item 7.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 pi-gui records every worktree it creates with path, branch, owner thread and creation time
-- [ ] #2 Archiving the owner thread (directly or by cascade from a parent) removes its worktree folder and local pi/* branch, with no merge, push or dirty check
-- [ ] #3 Archiving a non-owner thread in the worktree leaves the worktree in place
-- [ ] #4 Remote branches, session history and transcripts are never deleted; worktrees created before this change are neither removed nor counted
-- [ ] #5 Settings shows the running totals of worktrees successfully created and successfully removed
-- [ ] #6 A thread whose worktree was removed offers no Unarchive
+- [x] #1 pi-gui records every worktree it creates with path, branch, owner thread and creation time
+- [x] #2 Archiving the owner thread (directly or by cascade from a parent) removes its worktree folder and local pi/* branch, with no merge, push or dirty check
+- [x] #3 Archiving a non-owner thread in the worktree leaves the worktree in place
+- [x] #4 Remote branches, session history and transcripts are never deleted; worktrees created before this change are neither removed nor counted
+- [x] #5 Settings shows the running totals of worktrees successfully created and successfully removed
+- [x] #6 A thread whose worktree was removed offers no Unarchive
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -61,3 +61,17 @@ This is the first half of deferred item 7.
 
 2026-12-18: picked up as OpenSpec change track-and-clean-task-worktrees (from the TASK-360 epic workflow thread). Scope decided with the user: track every new pi-gui worktree with an owner thread (the top-level thread: lead or plain thread); archiving the owner (directly or by cascade) removes the worktree and its local pi/* branch with no git checks; remote branches, transcripts and pre-existing worktrees untouched; a thread whose worktree was removed has no Unarchive and opens read-only if simple; Settings shows totals of worktrees created and removed (failures not counted).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #198 (merge commit f7906883) as OpenSpec change track-and-clean-task-worktrees, now in openspec/specs/worktree-cleanup.
+- pi-gui records every worktree it creates in <userData>/tracked-worktrees.json, with path, branch, project, owner thread and creation time. The owner is the thread the worktree was made for: a new Worktree thread, a start_thread thread, an epic lead or a fork.
+- Archiving the owner removes the folder and its local pi/* branch in the background, with no merged, pushed or dirty check. This applies when the owner is archived directly, through the new epic cascade (archiving a workflow thread archives its leads and their workers), or by the finished-lead auto-archive.
+- A removal counts only when git and the file system confirm that both the folder and the branch are gone.
+- Remote branches and transcripts are kept. Worktrees from before this change are ignored.
+- A thread whose worktree was removed opens read-only, and main refuses to restore it.
+- Settings shows the created and removed totals.
+- The thread-less "Create permanent worktree" action was deleted.
+Follow-ups: TASK-444, TASK-445.
+<!-- SECTION:FINAL_SUMMARY:END -->
