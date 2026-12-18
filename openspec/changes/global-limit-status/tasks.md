@@ -19,8 +19,8 @@
 
 - [x] 4.1 Add `notifyProviderLimit` to `NotificationManager`, call it from the tracker once per episode, and skip `runFailed` notifications when `isStoppedByLimit` is true.
 - [x] 4.2 Add "several threads refused by one provider give one entry and one notification" to `apps/desktop/tests/core/limit-status.spec.ts`, with a project extension provider `plan-limit-test` that always answers 429 with a unified reset 3 hours ahead.
-- [ ] 4.3 Remove both `ctx.ui.notify` calls from `plugins/lifecycle/extensions/usage-warning.ts`. Update `plugins/lifecycle/test/usage-warning.test.ts`: rename the first test to "a response billed to extra usage shows a lasting warning and raises no notice", make it respond twice, and assert the warning is still shown and no notices were raised; delete the test "further extra-usage responses keep the warning without repeating the notice"; make "the warning clears when responses are counted against the plan again" assert no notices; keep "responses counted against the plan show no warning".
-- [ ] 4.4 Run `test:core:quiet-notifications` for the two unchanged desktop-notifications scenarios.
+- [x] 4.3 Remove both `ctx.ui.notify` calls from `plugins/lifecycle/extensions/usage-warning.ts`. Update `plugins/lifecycle/test/usage-warning.test.ts`: rename the first test to "a response billed to extra usage shows a lasting warning and raises no notice", make it respond twice, and assert the warning is still shown and no notices were raised; delete the test "further extra-usage responses keep the warning without repeating the notice"; make "the warning clears when responses are counted against the plan again" assert no notices; keep "responses counted against the plan show no warning".
+- [x] 4.4 Run `test:core:quiet-notifications` for the two unchanged desktop-notifications scenarios.
 
 ## 5. Phone
 
