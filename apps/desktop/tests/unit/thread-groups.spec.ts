@@ -1167,3 +1167,15 @@ test("a thread of a removed worktree is flagged in every entry kind", () => {
   );
   expect(flags).toEqual({ a: true, b: true });
 });
+
+test("a removed worktree listed as a primary folder still has no Restore", () => {
+  const archivedAt = isoDaysAgo(1);
+  const gone = workspace(
+    "gone",
+    "Gone",
+    [session("a", "Gone archived", { updatedAt: archivedAt, archivedAt })],
+    { worktreeRemoved: true },
+  );
+  const model = buildThreadSidebarModel(state([gone]), nowMs);
+  expect(model.archivedThreads.map((entry) => entry.worktreeRemoved)).toEqual([true]);
+});

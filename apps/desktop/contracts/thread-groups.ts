@@ -521,6 +521,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
           label: "Local",
         },
         contextLabel: folder.name,
+        ...(folder.worktreeRemoved ? { worktreeRemoved: true as const } : {}),
       })),
       ...linkedWorkspaces.flatMap(({ workspace, worktree }) =>
         workspace.sessions.map((session) => ({
