@@ -477,6 +477,7 @@ fn result(id: &str, ok: bool, error: Option<&str>) -> Message {
         id: id.into(),
         ok,
         error: error.map(str::to_owned),
+        thread: None,
     }
 }
 #[allow(

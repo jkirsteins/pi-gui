@@ -209,10 +209,16 @@ impl DemoHost {
                 Project {
                     id: "demo-pi-gui".into(),
                     name: "pi-gui".into(),
+                    offers_worktree: false,
+                    offers_task_kind: false,
+                    icon: None,
                 },
                 Project {
                     id: "demo-website".into(),
                     name: "website".into(),
+                    offers_worktree: false,
+                    offers_task_kind: false,
+                    icon: None,
                 },
             ],
             threads: vec![
@@ -683,6 +689,7 @@ impl DemoHost {
                 id: id.clone(),
                 ok: false,
                 error: Some(error.to_owned()),
+                thread: None,
             }]
         };
         let card_open = self.card_open;
@@ -833,6 +840,7 @@ impl DemoHost {
                 id,
                 ok: true,
                 error: None,
+                thread: None,
             },
             change,
         ]

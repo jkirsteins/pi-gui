@@ -174,7 +174,7 @@ impl Model {
             Message::UploadResult { upload, ok, error } => {
                 return self.on_upload_result(&upload, ok, error);
             }
-            Message::CommandResult { id, ok, error } => {
+            Message::CommandResult { id, ok, error, .. } => {
                 let Some(at) = self.commands.iter().position(|c| c.id == id) else {
                     return Command::done();
                 };
