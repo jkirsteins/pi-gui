@@ -59,38 +59,6 @@ While an action is pending, starting the same action again SHALL run nothing: ma
 - **AND** after release main's detect-icon handler has been called exactly once and the item is enabled the next time the menu opens
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a pending project action is disabled in its menu"`
 
-### Requirement: A failed action shows its error inline
-
-When an action fails, the app SHALL show the error message as an alert directly under the row or control the action belongs to, with a Dismiss button and without Electron's "Error invoking remote method" prefix. The alert SHALL stay until the user dismisses it or starts the same action again.
-
-#### Scenario: A failed action keeps its error until dismissed or run again
-
-- **WHEN** an action fails with the message "disk full", then that error is dismissed, then the action fails again and is started once more
-- **THEN** its status is failed with "disk full" until dismissed, idle after dismissing, failed after the second failure, and pending with no error after the new start
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "a failed action keeps its error until dismissed or run again"`
-
-#### Scenario: A rejected request shows only its message
-
-- **WHEN** the request rejects with "Error invoking remote method 'pi-gui:archive-session': Error: disk full"
-- **THEN** the action's error is "disk full"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "a rejected request shows only its message"`
-
-#### Scenario: A forced archive failure shows the error under the thread row
-
-- **WHEN** main's archive handler is held and set to fail with "forced archive failure", the user archives a thread from its row, and the handler is released
-- **THEN** an alert containing "forced archive failure" is shown directly under that thread's row
-- **AND** the alert does not contain "Error invoking remote method"
-- **AND** the thread is still listed outside Archived
-- **AND** clicking the alert's Dismiss button removes the alert
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a forced archive failure shows the error under the thread row"`
-
-#### Scenario: A failure main reports shows under the folder row
-
-- **WHEN** the user chooses "Create permanent worktree" for a project folder that is not a git repository, with no test hook installed
-- **THEN** an alert with a non-empty message is shown directly under that project's folder row
-- **AND** no worktree row is added
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a failure main reports shows under the folder row"`
-
 ### Requirement: Main reports which request failed
 
 An action SHALL fail when main rejects its request or marks its answer with an error. Main SHALL mark the answer to a state request with an error only when that request's own work recorded one. An error from another request running at the same time, from work no request started, or left in the app state by an earlier request SHALL NOT make an action fail.
@@ -193,13 +161,13 @@ Thread rename ("Renaming..."), pin ("Pinning..."), unpin ("Unpinning..."), archi
 
 ### Requirement: Project actions give feedback on the folder row
 
-Project rename ("Renaming..."), remove ("Removing..."), hide icon ("Hiding icon..."), detect icon again ("Detecting icon...") and create worktree ("Creating worktree...") SHALL use the shared action lifecycle and show their pending indicator and inline error on the project's folder row; remove worktree ("Removing worktree...") SHALL show them on the worktree's own folder row, which exists once the worktree's project has been removed from the app.
+Project rename ("Renaming..."), remove ("Removing..."), hide icon ("Hiding icon..."), and detect icon again ("Detecting icon...") SHALL use the shared action lifecycle and show their pending indicator and inline error on the project's folder row; remove worktree ("Removing worktree...") SHALL show them on the worktree's own folder row, which exists once the worktree's project has been removed from the app.
 
 #### Scenario: Project actions show progress on the folder row
 
-- **WHEN** for a git project with a detected icon, main's handler is held and the item chosen from the folder row's menu, in this order: "Hide icon", "Detect icon again" and "Create permanent worktree" on the project's row, then "Remove" on the project's row (confirming the dialog), then "Remove worktree" on the worktree's own folder row that appears once the project is gone (confirming the dialog)
-- **THEN** while each handler is held the affected folder row shows a status whose name starts with "Hiding icon", "Detecting icon", "Creating worktree", "Removing" or "Removing worktree" respectively
-- **AND** after each release the status is gone and the change is shown: the icon is hidden, the icon is shown again, a worktree exists, the project's row is gone and the worktree's own row is shown
+- **WHEN** for a git project with a detected icon, main's handler is held and the item chosen from the folder row's menu, in this order: "Hide icon" and "Detect icon again" on the project's row; then a thread is started in the Worktree environment of the project (not held); then "Remove" on the project's row (confirming the dialog), then "Remove worktree" on the worktree's own folder row that appears once the project is gone (confirming the dialog)
+- **THEN** while each handler is held the affected folder row shows a status whose name starts with "Hiding icon", "Detecting icon", "Removing" or "Removing worktree" respectively
+- **AND** after each release the status is gone and the change is shown: the icon is hidden, the icon is shown again, the project's row is gone and the worktree's own row is shown
 - **AND** after the "Remove worktree" release no alert is shown, the worktree's folder no longer exists on disk, and neither the worktree's row nor its workspace is in the app
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "project actions show progress on the folder row"`
 
@@ -754,3 +722,28 @@ A failed New thread start SHALL show its error only when its answer belongs to t
 - **THEN** after main's answer has reached the window, the New thread screen shows no composer error banner
 - **AND** the prompt still holds "new draft"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts -g "a start that fails after New thread was reopened shows no error on the new draft"`
+
+### Requirement: A failed action shows its error under its row or control
+
+When an action fails, the app SHALL show the error message as an alert directly under the row or control the action belongs to, with a Dismiss button and without Electron's "Error invoking remote method" prefix. The alert SHALL stay until the user dismisses it or starts the same action again.
+
+#### Scenario: A failed action keeps its error until dismissed or run again
+
+- **WHEN** an action fails with the message "disk full", then that error is dismissed, then the action fails again and is started once more
+- **THEN** its status is failed with "disk full" until dismissed, idle after dismissing, failed after the second failure, and pending with no error after the new start
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "a failed action keeps its error until dismissed or run again"`
+
+#### Scenario: A rejected request shows only its message
+
+- **WHEN** the request rejects with "Error invoking remote method 'pi-gui:archive-session': Error: disk full"
+- **THEN** the action's error is "disk full"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/action-tracker.spec.ts -g "a rejected request shows only its message"`
+
+#### Scenario: A forced archive failure shows the error under the thread row
+
+- **WHEN** main's archive handler is held and set to fail with "forced archive failure", the user archives a thread from its row, and the handler is released
+- **THEN** an alert containing "forced archive failure" is shown directly under that thread's row
+- **AND** the alert does not contain "Error invoking remote method"
+- **AND** the thread is still listed outside Archived
+- **AND** clicking the alert's Dismiss button removes the alert
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-actions.spec.ts -g "a forced archive failure shows the error under the thread row"`

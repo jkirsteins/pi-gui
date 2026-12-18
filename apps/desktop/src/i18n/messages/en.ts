@@ -300,6 +300,13 @@ export const en = {
   "settings.general.shell.description":
     "The shell the integrated terminal starts. Leave blank to use your login shell.",
   "settings.general.shell.label": "Shell of integrated terminal",
+  "settings.general.groupWorktrees": "Worktrees",
+  "settings.general.worktreesCreated.title": "Worktrees created",
+  "settings.general.worktreesCreated.description":
+    "Worktrees made for threads, counted since this was introduced.",
+  "settings.general.worktreesRemoved.title": "Worktrees removed",
+  "settings.general.worktreesRemoved.description":
+    "Worktrees removed after their thread was archived. A failed removal is not counted.",
   "settings.general.groupPhone": "Phone",
   "settings.general.phoneAccess.title": "Phone access",
   "settings.general.phoneAccess.label": "Phone access",

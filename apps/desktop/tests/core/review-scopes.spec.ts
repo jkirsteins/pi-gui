@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { WorkspaceRecord } from "../../contracts/desktop-state";
 import {
+  createWorktreeThread,
   assertExists,
   commitAllInGitRepo,
   createNamedThread,
@@ -266,12 +267,7 @@ test("choosing another review checkout preserves the task and terminal checkout"
   const { harness, window, panel, workspace } = await openReview(
     workspacePath,
     async (window, root) => {
-      const state = await window.evaluate(
-        (workspaceId) => globalThis.window.piApp.createWorktree({ workspaceId }),
-        root.id,
-      );
-      linked = state.workspaces.find((candidate) => candidate.id === state.selectedWorkspaceId);
-      assertExists(linked, "Expected the new worktree to be selected");
+      linked = await createWorktreeThread(window, root);
       expect(linked.rootWorkspaceId).toBe(root.id);
       await writeFile(join(linked.path, "linked-only.txt"), "linked changes\n");
       await writeFile(join(linked.path, "shared.txt"), "linked version\n");

@@ -7,6 +7,7 @@ import type { SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppState, WorkspaceRecord } from "../../contracts/desktop-state";
 import { formatThreadMessage } from "../../contracts/thread-message";
 import {
+  createWorktreeThread,
   getDesktopState,
   launchDesktop,
   makeGitWorkspace,
@@ -157,11 +158,7 @@ async function setup(
 type Setup = Awaited<ReturnType<typeof setup>>;
 
 async function worktreeWithCommit(s: Setup): Promise<WorkspaceRecord> {
-  const next = await s.window.evaluate(
-    (workspaceId) => globalThis.window.piApp.createWorktree({ workspaceId }),
-    s.root.id,
-  );
-  const linked = next.workspaces.find((w) => w.id === next.selectedWorkspaceId)!;
+  const linked = await createWorktreeThread(s.window, s.root);
   await writeFile(join(linked.path, "only-in-a.txt"), "a\n");
   await git(linked.path, "add", ".");
   await git(linked.path, "commit", "-m", "Only in A");

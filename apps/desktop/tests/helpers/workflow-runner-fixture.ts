@@ -66,6 +66,7 @@ export function fakeHost(
     },
     workspacePath: () => project,
     isArchived: () => state.archived,
+    isArchiving: () => false,
     isPaused: () => false,
     isRunning: () => false,
     archiveLead: async () => undefined,

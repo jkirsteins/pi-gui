@@ -14,7 +14,7 @@ import {
 } from "../helpers/backlog-fixtures";
 import {
   assertExists,
-  createPermanentWorktreeFromSidebar,
+  createWorktreeThread,
   createSessionViaIpc,
   getDesktopState,
   readMainIpcCalls,
@@ -271,7 +271,7 @@ test("backlog opens on the selected thread repository", async () => {
 
 async function createWorktreeOf(window: Page, repoPath: string) {
   const root = await waitForWorkspaceByPath(window, repoPath);
-  return createPermanentWorktreeFromSidebar(window, root);
+  return createWorktreeThread(window, root);
 }
 
 test("a worktree shows the repository backlog", async () => {

@@ -43,6 +43,8 @@ export interface ThreadListEntry {
   readonly quickAnswer?: QuickAnswerDialog;
   /** Set on a worker or helper of a task: it has no sidebar row, and its lead's row rolls it up. */
   readonly taskMember?: true;
+  /** Set when the thread's worktree was removed after its owner was archived: it is read-only. */
+  readonly worktreeRemoved?: true;
   /** Set when the thread is the workflow thread of an epic. */
   readonly isWorkflow?: boolean;
   /** One-line progress of the epic, set on a workflow thread's row. */
@@ -358,6 +360,7 @@ function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
     a.awaitingAnswer === b.awaitingAnswer &&
     a.quickAnswer === b.quickAnswer &&
     a.taskMember === b.taskMember &&
+    a.worktreeRemoved === b.worktreeRemoved &&
     a.isWorkflow === b.isWorkflow &&
     a.workflowProgress === b.workflowProgress &&
     aChildren.length === bChildren.length &&
@@ -488,6 +491,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
           detached: !folder.branchName,
         },
         contextLabel: folder.name,
+        ...(folder.worktreeRemoved ? { worktreeRemoved: true as const } : {}),
       }));
     }
 
@@ -517,6 +521,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
           label: "Local",
         },
         contextLabel: folder.name,
+        ...(folder.worktreeRemoved ? { worktreeRemoved: true as const } : {}),
       })),
       ...linkedWorkspaces.flatMap(({ workspace, worktree }) =>
         workspace.sessions.map((session) => ({
@@ -530,8 +535,31 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
             detached: !worktree.branchName,
           },
           contextLabel: `${folder.name} / ${worktree.name}`,
+          ...(workspace.worktreeRemoved ? { worktreeRemoved: true as const } : {}),
         })),
       ),
+      // A removed worktree is gone from git, but its threads stay listed, read-only.
+      ...state.workspaces
+        .filter(
+          (workspace) =>
+            workspace.worktreeRemoved === true &&
+            workspace.rootWorkspaceId === folder.id &&
+            !linkedWorkspaces.some((entry) => entry.workspace.id === workspace.id),
+        )
+        .flatMap((workspace) =>
+          workspace.sessions.map((session) => ({
+            folderId: folder.id,
+            workspaceId: workspace.id,
+            session,
+            environment: {
+              kind: "worktree" as const,
+              label: workspace.name,
+              detached: true,
+            },
+            contextLabel: `${folder.name} / ${workspace.name}`,
+            worktreeRemoved: true as const,
+          })),
+        ),
     ];
   });
 }

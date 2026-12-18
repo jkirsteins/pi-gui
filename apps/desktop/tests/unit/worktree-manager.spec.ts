@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -7,7 +7,11 @@ import { expect, test } from "@playwright/test";
 import type { CatalogStorage, WorktreeCatalogEntry } from "@pi-gui/catalogs";
 import type { WorkspaceRef } from "@pi-gui/session-driver";
 import { appWorktreeRootMatcher } from "../../electron/platform/worktrees/app-worktree-roots";
-import { GitWorktreeManager } from "../../electron/platform/worktrees/worktree-manager";
+import {
+  GitWorktreeManager,
+  confirmBranchMissing,
+  confirmPathMissing,
+} from "../../electron/platform/worktrees/worktree-manager";
 
 const execFileAsync = promisify(execFile);
 
@@ -346,6 +350,44 @@ test("the folder that creates a worktree keeps it even if another folder listed 
     expect((await manager.listWorktrees(other)).worktrees.map((entry) => entry.path)).not.toContain(
       createdPath,
     );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("removal is confirmed only by a missing ref and a missing folder", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wt-confirm-"));
+  const locked = join(root, "locked");
+  try {
+    const repo = await makeRepo(root);
+    await execFileAsync("git", ["branch", "pi/here"], { cwd: repo });
+    expect(await confirmBranchMissing(repo, "pi/here")).toBe(false);
+    expect(await confirmBranchMissing(repo, "pi/absent")).toBe(true);
+    expect(await confirmPathMissing(repo)).toBe(false);
+    expect(await confirmPathMissing(join(root, "absent"))).toBe(true);
+
+    await mkdir(join(locked, "inside"), { recursive: true });
+    await chmod(locked, 0o000);
+    await expect(confirmPathMissing(join(locked, "inside"))).rejects.toThrow();
+
+    await rm(repo, { recursive: true, force: true });
+    await expect(confirmBranchMissing(repo, "pi/here")).rejects.toThrow();
+  } finally {
+    await chmod(locked, 0o755).catch(() => undefined);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a broken or dangling branch ref is not read as missing", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wt-broken-ref-"));
+  try {
+    const repo = await makeRepo(root);
+    await mkdir(join(repo, ".git", "refs", "heads", "pi"), { recursive: true });
+    await writeFile(join(repo, ".git", "refs", "heads", "pi", "bad"), "garbage\n");
+    await writeFile(join(repo, ".git", "refs", "heads", "pi", "sym"), "ref: refs/heads/nowhere\n");
+    await expect(confirmBranchMissing(repo, "pi/bad")).rejects.toThrow();
+    await expect(confirmBranchMissing(repo, "pi/sym")).rejects.toThrow();
+    expect(await confirmBranchMissing(repo, "pi/none")).toBe(true);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
