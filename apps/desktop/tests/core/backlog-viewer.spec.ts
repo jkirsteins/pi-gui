@@ -103,14 +103,20 @@ async function withApp(
   }
 }
 
-/** Alpha plus TASK-1.1 (bug, To Do) and TASK-1.2 (Done) as subtasks of TASK-1. */
+type EpicAppRun = (context: {
+  fixture: BacklogFixture;
+  harness: DesktopHarness;
+  window: Page;
+}) => Promise<void>;
+
+/**
+ * Alpha plus TASK-1.1 (bug, To Do) and TASK-1.2 (Done) as subtasks of TASK-1. An optional
+ * `extra` step runs after they are added and before launch.
+ */
 async function withEpicApp(
-  run: (context: {
-    fixture: BacklogFixture;
-    harness: DesktopHarness;
-    window: Page;
-  }) => Promise<void>,
+  ...args: [run: EpicAppRun] | [extra: (fixture: BacklogFixture) => Promise<void>, run: EpicAppRun]
 ): Promise<void> {
+  const [extra, run] = args.length === 1 ? [undefined, args[0]] : args;
   const fixture = await createBacklogFixture();
   await addFixtureTask(fixture.alpha, "TASK-1.1", "Draft the welcome screen", {
     parentTaskId: "TASK-1",
@@ -120,6 +126,7 @@ async function withEpicApp(
     parentTaskId: "TASK-1",
     status: "Done",
   });
+  await extra?.(fixture);
   const { harness, window } = await launchBacklogFixture(fixture);
   try {
     await run({ fixture, harness, window });
@@ -962,5 +969,49 @@ test("grouping by epic in the app", async () => {
     await expect(
       window.locator('.backlog-group[data-group="No epic"] .backlog-group__count'),
     ).toHaveText("4");
+  });
+});
+
+test("a real epic type is told apart from the epic filter", async () => {
+  await withEpicApp(
+    (fixture) => addFixtureTask(fixture.alpha, "TASK-8", "Typed epic", { type: "epic" }),
+    async ({ window }) => {
+      await openBacklogOn(window, "alpha");
+      const visible = () =>
+        window
+          .locator(".backlog-row")
+          .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-task-id")));
+      await window.getByTestId("backlog-filter").click();
+      await expect(
+        filterMenu(window).getByRole("group", { name: "Type" }).getByRole("menuitemcheckbox"),
+      ).toHaveText(["Epic", "Bug", "Epic (type)", "Feature"]);
+      await toggleFilter(window, "Type", "Epic (type)");
+      await expect.poll(visible).toEqual(["TASK-8"]);
+      await expect(filterChips(window).locator(".backlog-filter-chip")).toHaveText([
+        "Type: Epic (type)",
+      ]);
+      await toggleFilter(window, "Type", "Epic");
+      await expect.poll(visible).toEqual(["TASK-1", "TASK-8"]);
+      await expect(filterChips(window).locator(".backlog-filter-chip")).toHaveText([
+        "Type: Epic",
+        "Type: Epic (type)",
+      ]);
+      await closeFilterMenu(window);
+      await filterChips(window)
+        .getByRole("button", { name: "Remove filter Type: Epic (type)" })
+        .click();
+      await expect.poll(visible).toEqual(["TASK-1"]);
+    },
+  );
+});
+
+test("escape closes the filter menu from its button", async () => {
+  await withApp({}, async ({ window }) => {
+    await openBacklogOn(window, "alpha");
+    await window.getByTestId("backlog-filter").focus();
+    await window.keyboard.press("Enter");
+    await expect(window.getByRole("menu", { name: "Filter" })).toBeVisible();
+    await window.keyboard.press("Escape");
+    await expect(window.getByRole("menu", { name: "Filter" })).toHaveCount(0);
   });
 });

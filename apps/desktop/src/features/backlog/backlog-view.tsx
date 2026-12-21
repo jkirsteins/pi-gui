@@ -253,8 +253,8 @@ function TaskCard({
 type FilterGroup = "Type" | "Priority" | "Label" | "Milestone" | "Readiness";
 
 interface FilterChoice {
+  readonly key: string;
   readonly group: FilterGroup;
-  readonly value: string;
   readonly label: string;
   readonly active: boolean;
   readonly toggle: (filters: BacklogFilters) => BacklogFilters;
@@ -275,22 +275,22 @@ function filterChoices(
 ): FilterChoice[] {
   return [
     {
+      key: "type-flag:epic",
       group: "Type",
-      value: "epic",
       label: "Epic",
       active: filters.epics,
       toggle: (current) => ({ ...current, epics: !current.epics }),
     },
     ...options.types.map((value) => ({
+      key: `Type:${value}`,
       group: "Type" as const,
-      value,
-      label: titleCase(value),
+      label: titleCase(value) === "Epic" ? "Epic (type)" : titleCase(value),
       active: filters.types.includes(value),
       toggle: (current: BacklogFilters) => ({ ...current, types: toggled(current.types, value) }),
     })),
     ...options.priorities.map((value) => ({
+      key: `Priority:${value}`,
       group: "Priority" as const,
-      value,
       label: titleCase(value),
       active: filters.priorities.includes(value),
       toggle: (current: BacklogFilters) => ({
@@ -299,15 +299,15 @@ function filterChoices(
       }),
     })),
     ...options.labels.map((value) => ({
+      key: `Label:${value}`,
       group: "Label" as const,
-      value,
       label: value,
       active: filters.labels.includes(value),
       toggle: (current: BacklogFilters) => ({ ...current, labels: toggled(current.labels, value) }),
     })),
     ...options.milestones.map((value) => ({
+      key: `Milestone:${value}`,
       group: "Milestone" as const,
-      value,
       label: value,
       active: filters.milestones.includes(value),
       toggle: (current: BacklogFilters) => ({
@@ -316,8 +316,8 @@ function filterChoices(
       }),
     })),
     ...READINESS_CHOICES.map(({ value, label }) => ({
+      key: `Readiness:${value}`,
       group: "Readiness" as const,
-      value,
       label,
       active: filters.readiness.includes(value),
       toggle: (current: BacklogFilters) => ({
@@ -730,7 +730,13 @@ export function BacklogView({
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
-          <div className="backlog-filter" ref={filterRef}>
+          <div
+            className="backlog-filter"
+            ref={filterRef}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") closeFilter();
+            }}
+          >
             <button
               className="backlog-sort__button"
               type="button"
@@ -747,9 +753,6 @@ export function BacklogView({
                 className="workspace-menu review-menu__popover review-menu__popover--start backlog-menu"
                 role="menu"
                 aria-label="Filter"
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") closeFilter();
-                }}
               >
                 {FILTER_GROUPS.map((group) => {
                   const groupChoices = choices.filter((choice) => choice.group === group);
@@ -760,7 +763,7 @@ export function BacklogView({
                       <div role="group" aria-label={group}>
                         {groupChoices.map((choice) => (
                           <button
-                            key={choice.value}
+                            key={choice.key}
                             className="workspace-menu__item review-menu__item backlog-menu__item"
                             type="button"
                             role="menuitemcheckbox"
@@ -883,7 +886,7 @@ export function BacklogView({
           <div className="backlog-filter-chips" data-testid="backlog-filter-chips">
             {activeChoices.map((choice) => (
               <button
-                key={`${choice.group}:${choice.value}`}
+                key={choice.key}
                 className="backlog-filter-chip"
                 type="button"
                 aria-label={`Remove filter ${choice.group}: ${choice.label}`}
