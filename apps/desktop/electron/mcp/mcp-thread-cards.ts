@@ -84,9 +84,6 @@ export interface McpSessionCards {
 /** How long to wait for pi's report after its reconnect command returned. */
 const REPORT_WAIT_MS = 5_000;
 
-export const MCP_SEND_BLOCKED_MESSAGE =
-  "MCP servers in this thread must be signed in, reconnected or skipped before you can send.";
-
 /**
  * The MCP cards of every thread: pi's "MCP servers need attention" warning turned into rows the
  * person can act on. The cards live here, not in pi's session file; they are placed into a
@@ -164,14 +161,6 @@ export class McpThreadCards {
 
   forget(key: string): void {
     this.sessions.delete(key);
-  }
-
-  /** Why the thread cannot send, or undefined when no card has an open row. */
-  sendBlock(sessionRef: SessionRef): string | undefined {
-    const session = this.sessions.get(sessionKey(sessionRef));
-    return session?.cards.some((card) => !this.isResolved(sessionRef, card))
-      ? MCP_SEND_BLOCKED_MESSAGE
-      : undefined;
   }
 
   /**
@@ -467,7 +456,8 @@ export class McpThreadCards {
   private itemOf(sessionRef: SessionRef, card: CardRecord): TimelineMcpCard {
     const rows = card.rows.map((row) => this.rowState(sessionRef, row));
     const resolved = rows.every((row) => row.state === "connected" || row.state === "skipped");
-    const signature = JSON.stringify([card.configLines, rows, resolved]);
+    const holding = rows.some((row) => row.holding);
+    const signature = JSON.stringify([card.configLines, rows, resolved, holding]);
     if (card.item?.signature !== signature) {
       card.item = {
         signature,
@@ -478,6 +468,7 @@ export class McpThreadCards {
           configLines: [...card.configLines],
           rows,
           resolved,
+          holding,
         },
       };
     }

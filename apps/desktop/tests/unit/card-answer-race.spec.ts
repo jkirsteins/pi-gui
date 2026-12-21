@@ -66,7 +66,6 @@ function raceHost(status: "idle" | "running") {
       title: "Target",
       status,
     }),
-    mcpSendBlock: () => undefined,
     hasPendingQuestion: () => dialogs.size > 0,
     pendingDialog: (_ref: SessionRef, requestId: string) => dialogs.get(requestId) as never,
     sendHostUiResponse: async (_ref: SessionRef, response: { requestId: string }) => {

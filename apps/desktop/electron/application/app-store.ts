@@ -815,7 +815,6 @@ export class DesktopAppStore {
       sendHostUiResponse: (sessionRef, response) => this.sendHostUiResponse(sessionRef, response),
       cardClaims: this.cardClaims,
       answerQuickQuestion: (sessionRef, response) => this.answerQuickQuestion(sessionRef, response),
-      mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
       runtimeAcceptsCommands: (sessionRef) => this.runtimeRouter.acceptsCommands(sessionRef),
       closePendingQuestions: (sessionRef) =>
         this.isWorkflowLead(sessionRef)
@@ -1913,10 +1912,6 @@ export class DesktopAppStore {
       attachments,
       phoneSubmitOptions(deliverAs),
     );
-  }
-
-  phoneSendBlock(sessionRef: SessionRef): string | undefined {
-    return this.mcpCards.sendBlock(sessionRef);
   }
 
   /** The thread's cached transcript for the phone. It selects nothing and marks nothing viewed. */
@@ -3270,23 +3265,27 @@ export class DesktopAppStore {
     const prepared = await Promise.all(
       this.bundledMcpServers
         .filter((server) => names.includes(server.name))
-        .map(async (server) => {
-          try {
-            // A server the hub runs is read from its saved answers, so this starts no copy.
-            const config = await this.sharedMcp?.statusConfig(server.name);
-            return { server: config ? { ...server, config } : server };
-          } catch (error) {
-            return {
-              failed: {
-                name: server.name,
-                state: "failed",
-                toolCount: 0,
-                error: error instanceof Error ? error.message : String(error),
-                usesOAuth: false,
-              } satisfies BundledMcpServerState,
-            };
-          }
-        }),
+        .map(
+          async (
+            server,
+          ): Promise<{ server: BundledMcpServer } | { failed: BundledMcpServerState }> => {
+            try {
+              // A server the hub runs is read from its saved answers, so this starts no copy.
+              const config = await this.sharedMcp?.statusConfig(server.name);
+              return { server: config ? { ...server, config } : server };
+            } catch (error) {
+              return {
+                failed: {
+                  name: server.name,
+                  state: "failed",
+                  toolCount: 0,
+                  error: error instanceof Error ? error.message : String(error),
+                  usesOAuth: false,
+                },
+              };
+            }
+          },
+        ),
     );
     const read = await readBundledMcpStatus(
       prepared.flatMap((entry) => ("server" in entry ? [entry.server] : [])),

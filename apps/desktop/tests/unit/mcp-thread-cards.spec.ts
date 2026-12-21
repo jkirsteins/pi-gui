@@ -4,7 +4,6 @@ import type { McpWorkspaceStatus } from "../../contracts/ipc";
 import type { TimelineMcpCard, TranscriptMessage } from "../../contracts/timeline-types";
 import {
   McpThreadCards,
-  MCP_SEND_BLOCKED_MESSAGE,
   type McpSessionCards,
   type McpThreadCardsHost,
 } from "../../electron/mcp/mcp-thread-cards";
@@ -222,7 +221,12 @@ test("a second warning joins the open card, and starts a new one after the card 
   expect(all[1]?.rows.map((row) => row.name)).toEqual(["z"]);
 });
 
-test("a thread is blocked until each row is connected or skipped", async () => {
+/** Whether the thread's card is resolved; undefined when it has none. */
+function resolvedOf(cards: McpThreadCards, sessionRef: SessionRef): boolean | undefined {
+  return cardsIn(cards.placeInto(sessionRef, [], true))[0]?.resolved;
+}
+
+test("a card is resolved once each row is connected or skipped", async () => {
   const { cards, state } = setUp({
     w1: {
       servers: [
@@ -230,28 +234,28 @@ test("a thread is blocked until each row is connected or skipped", async () => {
       ],
     },
   });
-  expect(cards.sendBlock(sessionA)).toBeUndefined();
+  expect(resolvedOf(cards, sessionA) ?? true).toBe(true);
   cards.acceptWarning(
     sessionA,
     warning({ name: "auth", kind: "needs-auth" }, { name: "down", kind: "failed" }),
     "start",
   );
-  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+  expect(resolvedOf(cards, sessionA)).toBe(false);
 
   await cards.run(sessionA, "down", "skip");
-  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+  expect(resolvedOf(cards, sessionA)).toBe(false);
 
   state.statuses.w1 = {
     servers: [{ name: "auth", scope: "global", state: "connected", toolCount: 1, usesOAuth: true }],
   };
-  expect(cards.sendBlock(sessionA)).toBeUndefined();
+  expect(resolvedOf(cards, sessionA) ?? true).toBe(true);
   const [card] = cardsIn(cards.placeInto(sessionA, [], true));
   expect(card?.resolved).toBe(true);
   expect(card?.rows.map((row) => row.state)).toEqual(["connected", "skipped"]);
 
   // Only the config lines: nothing to resolve.
   cards.acceptWarning(sessionB, { configLines: ["config: bad"], servers: [] }, "start");
-  expect(cards.sendBlock(sessionB)).toBeUndefined();
+  expect(resolvedOf(cards, sessionB) ?? true).toBe(true);
 });
 
 test("a needs-sign-in row follows the folder's sign-in, error and OAuth support", () => {
@@ -395,7 +399,7 @@ test("a failed check keeps the row failed with pi's error and reaches no other t
   await cards.run(sessionA, "late", "check-again");
   const row = cardsIn(cards.placeInto(sessionA, [], true))[0]!.rows[0]!;
   expect(row).toMatchObject({ state: "failed", error: "boom: still down" });
-  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+  expect(resolvedOf(cards, sessionA)).toBe(false);
   expect(commands).toEqual(["a:/mcp reconnect late"]);
 
   state.replies.set("a", "throw");
@@ -455,7 +459,7 @@ test("a thread's cards are forgotten with the thread", () => {
   expect(sessions.size).toBe(1);
   cards.forget("w1:a");
   expect(sessions.size).toBe(0);
-  expect(cards.sendBlock(sessionA)).toBeUndefined();
+  expect(resolvedOf(cards, sessionA) ?? true).toBe(true);
 });
 
 test("a folder's status change publishes the threads in that folder", () => {
@@ -467,7 +471,7 @@ test("a folder's status change publishes the threads in that folder", () => {
   expect(published).toEqual(["c"]);
 });
 
-test("a server switched off in Settings no longer blocks the thread", () => {
+test("a server switched off in Settings resolves its row", () => {
   const { cards, state } = setUp({
     w1: {
       servers: [
@@ -481,7 +485,7 @@ test("a server switched off in Settings no longer blocks the thread", () => {
     warning({ name: "vercel", kind: "needs-auth" }, { name: "down", kind: "failed" }),
     "start",
   );
-  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+  expect(resolvedOf(cards, sessionA)).toBe(false);
 
   state.statuses.w1 = {
     servers: [
@@ -497,7 +501,7 @@ test("a server switched off in Settings no longer blocks the thread", () => {
       { name: "down", scope: "global", state: "disabled", toolCount: 0, usesOAuth: false },
     ],
   };
-  expect(cards.sendBlock(sessionA)).toBeUndefined();
+  expect(resolvedOf(cards, sessionA) ?? true).toBe(true);
   const [card] = cardsIn(cards.placeInto(sessionA, [], true));
   expect(card?.resolved).toBe(true);
 });

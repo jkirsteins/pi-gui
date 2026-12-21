@@ -9,7 +9,7 @@ export type RunMcpCardAction = (server: string, action: McpCardAction) => void;
 
 /**
  * pi's "MCP servers need attention" warning as a card in the thread: each server pi named, with
- * the buttons that settle it. The thread cannot send until every row is connected or skipped.
+ * the buttons that settle it. Sending is never blocked; a row shows when the agent waits on it.
  */
 export function McpCardItem({
   card,
@@ -26,6 +26,7 @@ export function McpCardItem({
       aria-label={t("mcpCard.title")}
       data-testid="mcp-card"
       data-resolved={card.resolved ? "true" : "false"}
+      data-holding={card.holding ? "true" : "false"}
     >
       <header className="turn-changes__header">
         <span className="turn-changes__glyph" aria-hidden="true">
@@ -34,8 +35,12 @@ export function McpCardItem({
         <div className="turn-changes__summary">
           <span className="turn-changes__title">{t("mcpCard.title")}</span>
         </div>
-        <span className="extension-card__tone">
-          {card.resolved ? t("mcpCard.resolved") : t("mcpCard.open")}
+        <span className="extension-card__tone" data-testid="mcp-card-status">
+          {card.resolved
+            ? t("mcpCard.resolved")
+            : card.holding
+              ? t("mcpCard.waiting")
+              : t("mcpCard.open")}
         </span>
       </header>
       {hasBody ? (
@@ -72,6 +77,7 @@ function McpCardRow({
       data-testid="mcp-card-row"
       data-server-name={row.name}
       data-state={row.state}
+      data-holding={row.holding ? "true" : undefined}
     >
       <div className="mcp-card__summary">
         <span className="mcp-card__name">{row.name}</span>
@@ -79,6 +85,11 @@ function McpCardRow({
           {stateLabel(row, t)}
         </span>
       </div>
+      {row.holding ? (
+        <div className="mcp-card__note" data-testid="mcp-card-row-holding">
+          {t("mcpCard.rowHolding")}
+        </div>
+      ) : null}
       {row.error && !signIn ? (
         <div className="mcp-card__error" data-testid="mcp-card-row-error">
           {row.error}
@@ -168,41 +179,4 @@ function stateLabel(row: TimelineMcpCardRow, t: Translate): string {
     case "skipped":
       return t("mcpCard.state.skipped");
   }
-}
-
-/** Why the composer will not send while the thread's MCP card has an open row. */
-export function McpComposerBlockedNotice({
-  rows,
-  onShowCard,
-}: {
-  readonly rows: readonly TimelineMcpCardRow[];
-  readonly onShowCard?: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="mcp-blocked-notice" role="status" data-testid="composer-mcp-blocked">
-      <div className="mcp-blocked-notice__body">
-        <p className="mcp-blocked-notice__title">{t("mcpCard.composerBlocked")}</p>
-        <ul className="mcp-blocked-notice__list">
-          {rows.map((row) => (
-            <li key={row.name} data-testid="composer-mcp-blocked-row" data-server-name={row.name}>
-              <strong>{row.name}</strong>
-              {" - "}
-              {row.state === "needs-auth" || row.state === "signing-in"
-                ? t("mcpCard.blockedNeedsSignIn")
-                : t("mcpCard.blockedFailed")}
-            </li>
-          ))}
-        </ul>
-      </div>
-      <button
-        className="button button--ghost"
-        data-testid="composer-mcp-show-card"
-        type="button"
-        onClick={onShowCard}
-      >
-        {t("mcpCard.showCard")}
-      </button>
-    </div>
-  );
 }

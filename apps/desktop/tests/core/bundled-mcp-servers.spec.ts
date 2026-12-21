@@ -487,7 +487,6 @@ test("switching a bundled server off hides it from threads and the badge", async
       .getByTestId("transcript")
       .locator('[data-testid="mcp-card-row"][data-server-name="switchable"]');
     await expect(cardRow).toHaveAttribute("data-state", "needs-auth");
-    await expect(window.getByTestId("composer-mcp-blocked")).toBeVisible();
     await expect(badge(window)).toHaveText("1 MCP server needs attention");
 
     await openMcpSettings(window);
@@ -507,7 +506,6 @@ test("switching a bundled server off hides it from threads and the badge", async
     await expect(window.locator("aside.sidebar")).toBeVisible();
     await expectBadgeHidden(window);
     await window.getByRole("button", { name: "Open while switching" }).first().click();
-    await expect(window.getByTestId("composer-mcp-blocked")).toHaveCount(0);
     await send(window, prompt);
     await expect(window.getByTestId("transcript")).toContainText(
       "Search found no mcp__switchable__echo",

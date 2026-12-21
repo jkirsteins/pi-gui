@@ -61,19 +61,13 @@ export const en = {
   "claudeCode.notice.failed": "Claude Code did not answer `claude auth status`: {detail}",
   "claudeCode.checkAgain": "Check again",
   "mcpCard.title": "MCP servers need attention",
-  "mcpCard.open": "Waiting for you",
+  "mcpCard.open": "Not needed yet",
   "mcpCard.resolved": "Resolved",
   "mcpCard.skip": "Skip",
   "mcpCard.state.connected": "Connected",
   "mcpCard.state.skipped": "Skipped for this thread",
-  "mcpCard.composerBlocked":
-    "MCP servers must be signed in, reconnected or skipped before you can send.",
-  "mcpCard.blockedNeedsSignIn": "needs sign-in",
-  "mcpCard.blockedFailed": "failed to connect",
-  "mcpCard.showCard": "Show card",
-  "mcpCard.blockedTooltipSignIn": "{names} must be signed in or skipped before sending.",
-  "mcpCard.blockedTooltipFailed":
-    "{names} must be reconnected (Check again) or skipped before sending.",
+  "mcpCard.waiting": "Waiting for you",
+  "mcpCard.rowHolding": "The agent is waiting for this server.",
   "mcp.remove": 'Remove MCP server "{name}"? pi in the terminal stops using it too.',
   "mcp.removeHidden":
     "{question} Its hidden settings (environment variables, headers, sign-in config) are deleted too.",
