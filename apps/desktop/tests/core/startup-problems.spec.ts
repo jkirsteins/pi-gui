@@ -30,6 +30,7 @@ test("many startup problems show as one sidebar entry and no box", async () => {
     await expect(window.getByTestId("startup-diagnostics")).toHaveCount(0);
     await expect(window.locator(".startup-diagnostics")).toHaveCount(0);
     await window.getByTestId("sidebar-scheduled").click();
+    await expect(window.getByTestId("scheduled-tasks-view")).toBeVisible();
     await expect(window.getByTestId("sidebar-startup-problems")).toContainText(
       "41 startup problems",
     );
@@ -137,6 +138,32 @@ test("the startup problems list groups missing folders and scrolls inside the wi
     const viewport = await window.evaluate(() => globalThis.innerHeight);
     expect(box).not.toBeNull();
     expect(box!.y + box!.height).toBeLessThanOrEqual(viewport);
+    const folders = list.getByTestId("startup-problems-folders");
+    expect(
+      await folders.evaluate(
+        (element) => element.firstElementChild?.getAttribute("data-testid") ?? "",
+      ),
+    ).toBe("startup-problems-folders-heading");
+    const folderRows = folders.getByTestId("startup-problem");
+    await expect(folderRows).toHaveCount(40);
+    expect((await folderRows.allTextContents()).map((text) => text.trim())).toEqual(missing);
+    const scheduledRow = list
+      .getByTestId("startup-problem")
+      .filter({ hasText: "Scheduled tasks could not be loaded" });
+    await expect(folders.getByText("Scheduled tasks could not be loaded")).toHaveCount(0);
+    expect(
+      await scheduledRow.evaluate(
+        (row, section) =>
+          Boolean(row.compareDocumentPosition(section as Node) & Node.DOCUMENT_POSITION_FOLLOWING),
+        await folders.elementHandle(),
+      ),
+    ).toBe(true);
+    await window.keyboard.press("Tab");
+    await expect(list).toBeFocused();
+    await window.keyboard.press("End");
+    await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await window.keyboard.press("Shift+Tab");
+    await expect(window.getByTestId("startup-problems-close")).toBeFocused();
     await window.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await openStartupProblems(window);

@@ -41,7 +41,11 @@ The entry is one more `sidebar__nav-item` button in `.sidebar__nav` in `apps/des
 - Items without `workspacePath` are listed first, in state order, one line each with `message`.
 - The heading shows only when there is at least one folder item.
 
-Test ids: the dialog `startup-problems-dialog`, the scrolling list `startup-problems-list`, each line `startup-problem`, the heading `startup-problems-folders-heading`.
+The heading and the folder lines sit together in one `<section>` (test id `startup-problems-folders`), with the heading first, so a test can prove the lines are under it.
+
+The list is a focus target (`tabIndex={0}`, `role="region"`, labelled with the title), so keyboard users can Tab to it and scroll it with the arrow keys, Page Up, Page Down, Home and End. `trapDialogFocus` already includes `[tabindex]` elements. Focus starts on Close.
+
+Test ids: the dialog `startup-problems-dialog`, the scrolling list `startup-problems-list`, each line `startup-problem`, the folder group `startup-problems-folders`, the heading `startup-problems-folders-heading`.
 
 ### 4. Copy
 
@@ -91,6 +95,9 @@ The scenario checks run the real Electron app. They prove:
 - that no `startup-diagnostics` box is in the DOM, in the threads view and the Scheduled view;
 - the entry's presence, absence and count text, including the early-stop path;
 - the grouping and the line count in the dialog, a non-folder message line, that the list scrolls (`scrollHeight > clientHeight`) and that the dialog's bottom edge is inside the window;
+- that the folder lines are inside the group under the heading, and the other line comes before it;
+- that Tab reaches the list, End scrolls it and Shift+Tab returns to Close;
+- that the Scheduled view really shows before the second no-box check;
 - that Escape and Close close the dialog;
 - that the toggle dot shows while the sidebar is collapsed with problems, and not when it is open or there are no problems.
 

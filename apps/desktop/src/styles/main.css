@@ -924,6 +924,17 @@
   line-height: 1.4;
 }
 
+.startup-problems__list:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.startup-problems__folders {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .startup-problems__heading {
   margin-top: 6px;
   color: var(--text-strong);

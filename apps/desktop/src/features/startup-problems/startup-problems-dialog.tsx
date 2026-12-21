@@ -45,25 +45,37 @@ export function StartupProblemsDialog({
         role="dialog"
       >
         <div className="extension-dialog__title">{t("startupProblems.title")}</div>
-        <div className="startup-problems__list" data-testid="startup-problems-list">
+        <div
+          aria-label={t("startupProblems.title")}
+          className="startup-problems__list"
+          data-testid="startup-problems-list"
+          role="region"
+          tabIndex={0}
+        >
           {other.map((diagnostic, index) => (
             <div className="startup-problems__item" data-testid="startup-problem" key={`o${index}`}>
               {diagnostic.message}
             </div>
           ))}
           {folders.length > 0 ? (
-            <div
-              className="startup-problems__heading"
-              data-testid="startup-problems-folders-heading"
-            >
-              {t("startupProblems.foldersHeading")}
-            </div>
+            <section className="startup-problems__folders" data-testid="startup-problems-folders">
+              <div
+                className="startup-problems__heading"
+                data-testid="startup-problems-folders-heading"
+              >
+                {t("startupProblems.foldersHeading")}
+              </div>
+              {folders.map((diagnostic, index) => (
+                <div
+                  className="startup-problems__item"
+                  data-testid="startup-problem"
+                  key={`f${index}`}
+                >
+                  {diagnostic.workspacePath}
+                </div>
+              ))}
+            </section>
           ) : null}
-          {folders.map((diagnostic, index) => (
-            <div className="startup-problems__item" data-testid="startup-problem" key={`f${index}`}>
-              {diagnostic.workspacePath}
-            </div>
-          ))}
         </div>
         <div className="extension-dialog__actions">
           <button
