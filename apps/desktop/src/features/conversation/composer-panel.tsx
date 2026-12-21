@@ -54,7 +54,7 @@ import type {
 import { ContextMeter } from "./context-meter";
 import { ModelSelector } from "./model-selector";
 import { TaskPills, type TaskPillsProps } from "./task-pills";
-import type { TaskThread } from "../../../contracts/task-threads";
+import type { ReadOnlyEntry, TaskThread } from "../../../contracts/task-threads";
 import { ExtensionNotices } from "../extensions/extension-notices";
 import { PendingQuestionCardAnswerOnPick } from "../extensions/question-card";
 import { McpComposerBlockedNotice } from "./mcp-card";
@@ -132,12 +132,17 @@ interface ComposerPanelProps {
   readonly annotations: TranscriptAnnotations;
   /** Set in a task thread: the pill row, with the lead first. */
   readonly taskThreads?: readonly TaskThread[];
+  /** Set when the thread is read-only: the thread to chat with instead. */
+  readonly readOnlyEntry?: ReadOnlyEntry;
   /** The thread's worktree was removed after its owner was archived. */
   readonly worktreeRemoved?: boolean;
   readonly taskIndicators?: TaskPillsProps["indicators"];
   readonly taskMarks?: TaskPillsProps["marks"];
   readonly onSelectThread?: TaskPillsProps["onSelect"];
 }
+
+const WORKFLOW_READ_ONLY_NOTICE =
+  "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.";
 
 export function ComposerPanel({
   preparingTaskDraft = false,
@@ -202,6 +207,7 @@ export function ComposerPanel({
   extensionNotices,
   annotations,
   taskThreads,
+  readOnlyEntry,
   worktreeRemoved = false,
   taskIndicators,
   taskMarks,
@@ -273,10 +279,7 @@ export function ComposerPanel({
   const stopPending = pendingKeys.has(stopKey);
   const attachBusy = pendingKeys.has(pickKey) || pendingKeys.has(addKey);
 
-  const readOnly =
-    worktreeRemoved ||
-    (taskThreads !== undefined &&
-      taskThreads.find((thread) => thread.sessionId === selectedSession.id)?.role !== "lead");
+  const readOnly = worktreeRemoved || readOnlyEntry !== undefined;
 
   return (
     <footer className="composer" aria-busy={preparingTaskDraft || loadingThread}>
@@ -306,7 +309,9 @@ export function ComposerPanel({
             <p className="composer__read-only-notice">
               {worktreeRemoved
                 ? "This thread's worktree was removed. The thread is read-only."
-                : "Subagents are read-only. The Lead Agent coordinates with them as necessary."}
+                : readOnlyEntry?.kind === "workflow"
+                  ? WORKFLOW_READ_ONLY_NOTICE
+                  : "Subagents are read-only. The Lead Agent coordinates with them as necessary."}
             </p>
             <div className="composer__footer-row">
               <div className="composer__config">
@@ -325,13 +330,13 @@ export function ComposerPanel({
                 />
                 <ContextMeter usage={usage} />
               </div>
-              {worktreeRemoved ? null : (
+              {worktreeRemoved || !readOnlyEntry ? null : (
                 <button
                   type="button"
                   className="button"
-                  onClick={() => onSelectThread?.(taskThreads![0]!)}
+                  onClick={() => onSelectThread?.(readOnlyEntry.thread)}
                 >
-                  Chat with Lead
+                  {readOnlyEntry.kind === "workflow" ? "Chat with Workflow" : "Chat with Lead"}
                 </button>
               )}
             </div>
