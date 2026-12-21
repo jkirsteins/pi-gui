@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ANSWER_REPLY_FIRST, questionTitle } from "../src/ask.ts";
+import { answerReplyFirst, questionTitle } from "../src/ask.ts";
 import { harness } from "./support/harness.ts";
 
 const FLAG = "pi-gui-workflow-lead";
@@ -26,9 +26,19 @@ async function firstCard(h: ReturnType<typeof setup>) {
 }
 
 function assertRefusal(reply: string, label: string) {
-  assert.equal(reply, ANSWER_REPLY_FIRST, label);
-  for (const part of [/answer_to_reply/, /plain text/, /end your turn/])
+  const picked = label === "a" || label === "b";
+  assert.equal(reply, answerReplyFirst("Which way?", picked ? "Lazy picker" : undefined, label !== "a" && picked), label);
+  for (const part of [/answer_to_reply/, /plain text/, /end your turn/, /Which way\?/, /Nothing is missing\./])
     assert.match(reply, part, label);
+  assert.doesNotMatch(reply, /The user replied to your last question/, label);
+  if (!picked) {
+    assert.match(reply, /the user's message in the thread/, label);
+    assert.doesNotMatch(reply, /picked/, label);
+    return;
+  }
+  assert.match(reply, /the user picked "Lazy picker"/, label);
+  if (label === "a") assert.match(reply, /That pick is the whole reply\./, label);
+  else assert.match(reply, /also typed a message, which is in the thread/, label);
 }
 
 async function after(case_: "a" | "b" | "c" | "d" | "e" | "f") {
@@ -77,14 +87,14 @@ test("a reply counts as answered after a card with the answer or at the end of i
   const one = harness({ select: () => (picks++ === 0 ? "Lazy picker" : undefined) });
   await firstCard(one);
   await one.call("ask_user", { ...ASK, answer_to_reply: "Answer." });
-  assert.notEqual(await one.call("ask_user", ASK), ANSWER_REPLY_FIRST);
+  assert.doesNotMatch(await one.call("ask_user", ASK), /Nothing is missing\./);
   assert.equal(one.selected.length, 3);
 
   const two = setup("Lazy picker");
   await firstCard(two);
   await two.input("next", { source: "interactive" });
   await two.agentStart();
-  assert.notEqual(await two.call("ask_user", ASK), ANSWER_REPLY_FIRST);
+  assert.doesNotMatch(await two.call("ask_user", ASK), /Nothing is missing\./);
   assert.equal(two.selected.length, 2);
 });
 

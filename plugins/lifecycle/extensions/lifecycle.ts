@@ -10,7 +10,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
   answerText,
-  ANSWER_REPLY_FIRST,
+  answerReplyFirst,
   askError,
   designSummary,
   designTabs,
@@ -274,6 +274,7 @@ function lifecycle(
   let typedInputs = 0;
   let replyAwaited = false;
   let replyRun: number | undefined;
+  let lastCard: { question: string; option?: string; typedBefore: number } | undefined;
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
   const reserved = new Map<string, WorkerRole>();
   /** The setup is offered only before a thread's first run. */
@@ -1458,7 +1459,9 @@ function lifecycle(
       const answerToReply =
         typeof answer_to_reply === "string" && answer_to_reply.trim() ? answer_to_reply : undefined;
       if (!workflowLead() && replyRun === runs && answerToReply === undefined)
-        return text(ANSWER_REPLY_FIRST);
+        return text(
+          answerReplyFirst(lastCard!.question, lastCard!.option, typedInputs !== lastCard!.typedBefore),
+        );
       const error = askError(question, context, options);
       if (error) return text(error);
       if (!ctx.hasUI)
@@ -1478,6 +1481,7 @@ function lifecycle(
         askUser: true,
       } as ExtensionUIDialogOptions);
       if (!workflowLead()) {
+        lastCard = { question: question as string, option: answer, typedBefore };
         if (answer !== undefined || typedInputs !== typedBefore) replyRun = runs;
         else replyAwaited = true;
       }
