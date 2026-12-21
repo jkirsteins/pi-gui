@@ -43,13 +43,13 @@ The typed message may not be in the model's context yet when the refusal fires. 
 
 ### 2. The tool remembers the last card
 
-In `lifecycle.ts`, next to `replyRun`, add `let lastCard: { question: string; option?: string; typedBefore: number } | undefined;`. After `ctx.ui.select` returns, and only when `!workflowLead()`, set `if (replyRun !== runs) lastCard = { question: question as string, option: answer, typedBefore };` before the existing `replyRun` line. The refusal becomes `answerReplyFirst(lastCard.question, lastCard.option, typedInputs !== lastCard.typedBefore)`.
+In `lifecycle.ts`, next to `replyRun`, add `let lastCard: { question: string; option?: string; typedBefore: number } | undefined;`. After `ctx.ui.select` returns, and only when `!workflowLead()`, record the card when the rule arms, in both places where it arms. A helper `armReply(run, card)` sets `lastCard = card` only when `replyRun !== run`, then sets `replyRun = run`. After a pick or card text, the tool calls `armReply(runs, { question, option: answer, typedBefore })`. After a dismiss with no text, it stores the question in `awaitedQuestion` and sets `replyAwaited`. The `input` hook then calls `armReply(...)` with `{ question: awaitedQuestion, typedBefore: typedInputs - 1 }` for the run it already computes (Review fix round 2). Every `replyRun` value stays as before, so the rule refuses exactly when it did. The refusal becomes `answerReplyFirst(lastCard.question, lastCard.option, typedInputs !== lastCard.typedBefore)`.
 
 `typed` is computed when the refusal is built, not when the card closes. So a message the user sends after the pick, in the same run, is named too. This is the case from 12-21: a pick, then a phone message, then a refused card.
 
 A dismiss followed by a typed message has `option` undefined. The refusal points to the message, which is the reply in that case.
 
-Two `ask_user` calls from one assistant message run in parallel, so two cards can be open at once. The `replyRun !== runs` condition keeps the reply that armed the rule named: a second card that settles later in the same run, for example a dismiss, does not replace it (Review fix round 1, finding 1). If both open cards get a pick, the refusal names only the first pick. The second pick still reaches the agent as its own tool result. This is an accepted limit.
+Two `ask_user` calls from one assistant message run in parallel, so two cards can be open at once. The `replyRun !== runs` condition keeps the reply that armed the rule named: a second card that settles later in the same run, for example a dismiss, does not replace it (Review fix round 1, finding 1). A message that later arms the rule for a new run names the dismissed card, because the card is recorded when the rule arms (Review fix round 2). If both open cards get a pick, the refusal names only the first pick. The second pick still reaches the agent as its own tool result. This is an accepted limit.
 
 `replyRun` is only set after a card closed, so `lastCard` is always set when the refusal fires. Use a non-null assertion; add no fallback.
 
@@ -61,6 +61,7 @@ Two `ask_user` calls from one assistant message run in parallel, so two cards ca
 
 - A throwaway copy of `plugins/` in `/tmp/refspike` with Decisions 1 and 2 applied. A harness test ran all reply cases and the 12-21 repro (pick, then a steered message, then a new `ask_user`). Results: no card in any case. A pick alone gave "... picked "Lazy picker". That pick is the whole reply. Nothing is missing. ...". Pick with text on the card, and pick followed by a steered message, gave the "also typed a message, which is in the thread" text. Text on the card with no pick, a dismiss with a later message, a dismiss with a steered message, and a dismiss, a thread run and then a message all gave the "the user's message in the thread" text. That was the first wording.
 - Review fix round 1, in `/tmp/rf1` and `/tmp/rf2`: at 435f1c5, a probe reproduced all three review findings. Then the whole fix round was applied to a scratch copy. The lifecycle-answer-first, ask and prompts tests passed (92 pass, 0 fail). Undoing each fix alone made its check fail (exit 1).
+- Review fix round 2, in `/tmp/rf3`: at 27bac80a, a probe (pick on "First?", dismiss "Second?", end the run, type a message) exited 1, because the refusal named "First?". With `armReply` applied, the probe passed, and all of `plugins/lifecycle/test/*.test.ts` passed (478 pass, 0 fail).
 
 ## Risks / Trade-offs
 

@@ -99,6 +99,15 @@ test("the refusal names the pick when a second open card is dismissed", async ()
   assert.match(reply, /On your question "First\?" the user picked "Lazy picker"/);
   assert.match(reply, /That pick is the whole reply\./);
   assert.doesNotMatch(reply, /Second\?/);
+  await h.input("late", { source: "interactive" });
+  await h.agentStart();
+  const later = h.selected.length;
+  const next = await h.call("ask_user", ASK);
+  assert.equal(h.selected.length, later);
+  assert.equal(next, answerReplyFirst("Second?", undefined, true));
+  assert.match(next, /Your question "Second\?" got a reply: the user's message\./);
+  assert.doesNotMatch(next, /First\?/);
+  assert.doesNotMatch(next, /picked/);
 });
 
 test("the answer to the reply is shown first on the next card", async () => {

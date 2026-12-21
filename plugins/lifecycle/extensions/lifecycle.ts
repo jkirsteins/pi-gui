@@ -275,6 +275,11 @@ function lifecycle(
   let replyAwaited = false;
   let replyRun: number | undefined;
   let lastCard: { question: string; option?: string; typedBefore: number } | undefined;
+  let awaitedQuestion = "";
+  const armReply = (run: number, card: { question: string; option?: string; typedBefore: number }) => {
+    if (replyRun !== run) lastCard = card;
+    replyRun = run;
+  };
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
   const reserved = new Map<string, WorkerRole>();
   /** The setup is offered only before a thread's first run. */
@@ -781,7 +786,10 @@ function lifecycle(
       typedInputs += 1;
       if (replyAwaited) {
         replyAwaited = false;
-        replyRun = event.streamingBehavior ? runs : runs + 1;
+        armReply(event.streamingBehavior ? runs : runs + 1, {
+          question: awaitedQuestion,
+          typedBefore: typedInputs - 1,
+        });
       }
     }
     place ??= await locate(ctx);
@@ -1481,9 +1489,12 @@ function lifecycle(
         askUser: true,
       } as ExtensionUIDialogOptions);
       if (!workflowLead()) {
-        if (replyRun !== runs) lastCard = { question: question as string, option: answer, typedBefore };
-        if (answer !== undefined || typedInputs !== typedBefore) replyRun = runs;
-        else replyAwaited = true;
+        if (answer !== undefined || typedInputs !== typedBefore)
+          armReply(runs, { question: question as string, option: answer, typedBefore });
+        else {
+          awaitedQuestion = question as string;
+          replyAwaited = true;
+        }
       }
       return text(
         answerText(oneLine(question as string), answer, workflowLead() ? "workflow" : "user"),

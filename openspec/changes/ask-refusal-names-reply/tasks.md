@@ -37,3 +37,33 @@
   - Case g fails on the snapshot mutant, because the pick alone gets "That pick is the whole reply.". It fails at 435f1c5, because the text lacks the sentence from task 2.2.
 
 - [x] 2.4 Run every `Verified by` command of the requirement "An agent answers the user's reply before it asks again" in `openspec/changes/ask-refusal-names-reply/specs/user-questions/spec.md`, including the new scenario "The refusal names the reply that armed it". Also run `node --test plugins/lifecycle/test/lifecycle-answer-first.test.ts plugins/lifecycle/test/ask.test.ts`. Commit the code, the tests and the designer's edits to `openspec/changes/ask-refusal-names-reply/` (spec, design.md, tasks.md) together, and push.
+
+## Review fix round 2
+
+- [x] 3.1 Finding (accepted, rules 1 and 2: two cards are open; the user picks on "First?" and dismisses "Second?"; the run ends; the user types a message, which starts a new run. The `input` hook arms `replyRun` for the new run, but `lastCard` still names the old pick, so the refusal asks the agent to answer an old pick again. Reproduced at 27bac80a: a harness probe exited 1 because the second refusal named "First?"). The fix records the card when the rule arms, in both places where it arms. It does not change when the rule refuses: every `replyRun` value stays the same.
+  - Fix in `plugins/lifecycle/extensions/lifecycle.ts`:
+    - Next to `let lastCard ...`, add `let awaitedQuestion = "";` and this helper:
+
+      ```ts
+      const armReply = (run: number, card: { question: string; option?: string; typedBefore: number }) => {
+        if (replyRun !== run) lastCard = card;
+        replyRun = run;
+      };
+      ```
+
+    - In the `input` handler, inside `if (replyAwaited)`, replace `replyRun = event.streamingBehavior ? runs : runs + 1;` with `armReply(event.streamingBehavior ? runs : runs + 1, { question: awaitedQuestion, typedBefore: typedInputs - 1 });`.
+    - In the `ask_user` tool, after `ctx.ui.select` returns, inside `if (!workflowLead())`, replace the three lines (`if (replyRun !== runs) lastCard = ...`, `if (answer !== undefined || typedInputs !== typedBefore) replyRun = runs;`, `else replyAwaited = true;`) with:
+
+      ```ts
+      if (answer !== undefined || typedInputs !== typedBefore)
+        armReply(runs, { question: question as string, option: answer, typedBefore });
+      else {
+        awaitedQuestion = question as string;
+        replyAwaited = true;
+      }
+      ```
+
+  - Test: extend `test("the refusal names the pick when a second open card is dismissed", ...)` in `plugins/lifecycle/test/lifecycle-answer-first.test.ts`. Keep its current asserts. After them, run `await h.input("late", { source: "interactive" }); await h.agentStart();`, record `const later = h.selected.length`, call `ask_user` with `ASK`, and assert: `h.selected.length === later`; the result equals `answerReplyFirst("Second?", undefined, true)`; it matches `/Your question "Second\?" got a reply: the user's message\./`; it does not match `/First\?/` and does not match `/picked/`. At 27bac80a the result names "First?" and the pick, so the test fails.
+  - Spike: in a scratch copy (`/tmp/rf3`) with this fix applied, the extended case passed. All of `plugins/lifecycle/test/*.test.ts` passed: 478 pass, 0 fail.
+
+- [x] 3.2 Run every `Verified by` command of the requirement "An agent answers the user's reply before it asks again" and `node --test plugins/lifecycle/test/lifecycle-answer-first.test.ts plugins/lifecycle/test/ask.test.ts`. Commit the code, the test and the designer's edits to `openspec/changes/ask-refusal-names-reply/` (spec, proposal.md, design.md, tasks.md) together, and push.
