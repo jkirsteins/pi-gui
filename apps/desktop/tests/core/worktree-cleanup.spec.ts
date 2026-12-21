@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
@@ -97,8 +97,9 @@ async function setup(options: { remote?: boolean } = {}) {
     get window() {
       return window;
     },
-    async relaunch() {
+    async relaunch(whileClosed?: () => Promise<void>) {
       await harness.close();
+      await whileClosed?.();
       harness = await launch();
       window = await harness.firstWindow();
     },
@@ -451,6 +452,43 @@ test("main refuses to restore a thread of a removed worktree", async () => {
       (entry) => entry.id === ref.sessionId,
     );
     expect(session?.archivedAt).toBeTruthy();
+  } finally {
+    await rig.close();
+  }
+});
+
+test("an archived owner's removed worktree stays under its project without the tracking file", async () => {
+  test.setTimeout(180_000);
+  const rig = await setup();
+  try {
+    const { ref, state } = await startThread(rig, "worktree", "First message of the thread");
+    await waitForReply(rig, ref);
+    const worktree = workspaceOf(state, ref);
+    await archive(rig, ref);
+    await expect.poll(() => pathExists(worktree.path)).toBe(false);
+
+    await rig.relaunch(() => rm(join(rig.userDataDir, "tracked-worktrees.json"), { force: true }));
+
+    await expect
+      .poll(async () => {
+        const kept = (await getDesktopState(rig.window)).workspaces.find(
+          (workspace) => workspace.path === worktree.path,
+        );
+        return {
+          kind: kept?.kind,
+          root: kept?.rootWorkspaceId,
+          removed: kept?.worktreeRemoved,
+          thread: kept?.sessions.some((session) => session.id === ref.sessionId),
+        };
+      })
+      .toEqual({ kind: "worktree", root: rig.root.id, removed: true, thread: true });
+    await expect(
+      rig.window.locator(`.workspace-group[data-workspace-id="${worktree.id}"]`),
+    ).toHaveCount(0);
+    const toggle = rig.window.locator(".archived-thread-group__toggle");
+    await expect(toggle).toBeVisible();
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    await expect(rig.window.locator(".session-list--archived .session-row").first()).toBeVisible();
   } finally {
     await rig.close();
   }

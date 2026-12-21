@@ -52,7 +52,11 @@ export async function removeWorktree(
     const worktree = known;
     await store.worktreeManager.removeWorktree(rootWorkspace, input.worktreeId);
     if (worktree?.path) {
-      await store.driver.removeWorkspace(worktree.path).catch(() => undefined);
+      const { sessions } = await store.catalogStore.sessions.listSessions();
+      for (const session of sessions) {
+        if (session.workspaceId !== worktree.path) continue;
+        await store.driver.closeSession(session.sessionRef).catch(() => undefined);
+      }
     }
 
     const state = store.workspaceState();
@@ -501,7 +505,7 @@ export async function reconcileWorktrees(store: WorkspaceOwnerHost): Promise<voi
         referencedPaths.add(await canonicalWorktreePath(worktree.path));
       }
     }
-    for (const workspace of store.workspaceState().workspaces) {
+    for (const workspace of (await store.catalogStore.workspaces.listWorkspaces()).workspaces) {
       referencedPaths.add(await canonicalWorktreePath(workspace.path));
     }
     await store.worktreeManager.pruneOrphanedWorktrees({

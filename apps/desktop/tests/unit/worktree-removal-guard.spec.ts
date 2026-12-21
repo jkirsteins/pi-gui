@@ -6,8 +6,7 @@ import { expect, test } from "@playwright/test";
 const repoRoot = resolve(__dirname, "../../../..");
 const managerFile = "apps/desktop/electron/platform/worktrees/worktree-manager.ts";
 const SOURCE_EXT = /\.(ts|tsx|js|mjs|cjs)$/;
-const REMOVE_CALL =
-  /["'`]worktree["'`]\s*,\s*["'`]remove["'`]|\bworktree\s+remove\b/g;
+const REMOVE_CALL = /["'`]worktree["'`]\s*,\s*["'`]remove["'`]|\bworktree\s+remove\b/g;
 
 interface RemoveCall {
   readonly file: string;
@@ -47,7 +46,9 @@ async function findWorktreeRemoveCalls(roots: string[]): Promise<RemoveCall[]> {
 }
 
 test("only removeAppWorktree runs git worktree remove", async () => {
-  const roots = ["apps/desktop/electron", "packages", "plugins"].map((root) => join(repoRoot, root));
+  const roots = ["apps/desktop/electron", "packages", "plugins"].map((root) =>
+    join(repoRoot, root),
+  );
   const calls = await findWorktreeRemoveCalls(roots);
   expect(calls.map((call) => `${relative(repoRoot, call.file)}`)).toEqual([managerFile]);
 

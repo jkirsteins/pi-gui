@@ -161,6 +161,7 @@ import {
 import {
   buildWorktreeRecords,
   buildWorkspaceRecords,
+  isHiddenRemovedWorktree,
   cloneComposerAttachment,
   cloneComposerAttachments,
   copyStateSharingChildren,
@@ -3744,8 +3745,14 @@ export class DesktopAppStore {
       // the saved catalog is the thread list for the rest.
       const givenAtLaunch = new Set(initialWorkspacePaths);
       this.startupSyncTargets = [];
+      const removedWorktreePaths = new Set(
+        (await this.catalogStore.workspaces.listWorkspaces()).workspaces
+          .filter((entry) => entry.removedWorktreeOf)
+          .map((entry) => entry.path),
+      );
       for (const [workspacePath, displayName] of workspacesToSync) {
         if (this.worktreeTracker.retiredWorktrees().has(workspacePath)) continue;
+        if (removedWorktreePaths.has(workspacePath)) continue;
         const unavailable = await this.unavailableStartupWorkspace(workspacePath);
         if (unavailable) startupDiagnostics.push(unavailable);
         else if (givenAtLaunch.has(workspacePath)) {
@@ -4055,7 +4062,14 @@ export class DesktopAppStore {
 
       const selectedWorkspaceId = resolveSelectedWorkspaceIdFromCatalog(
         options.selectedWorkspaceId ?? this.state.selectedWorkspaceId,
-        workspacesSnapshot.workspaces,
+        workspacesSnapshot.workspaces.filter(
+          (entry) =>
+            !isHiddenRemovedWorktree(
+              entry,
+              workspacesSnapshot.workspaces,
+              this.worktreeTracker.retiredWorktrees(),
+            ),
+        ),
       );
       const selectedSessionId = options.selectNoSession
         ? ""

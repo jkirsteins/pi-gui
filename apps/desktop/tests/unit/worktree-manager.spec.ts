@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
-import type { CatalogStorage, WorktreeCatalogEntry } from "@pi-gui/catalogs";
+import type { CatalogStorage, WorkspaceCatalogEntry, WorktreeCatalogEntry } from "@pi-gui/catalogs";
 import type { WorkspaceRef } from "@pi-gui/session-driver";
 import { appWorktreeRootMatcher } from "../../electron/platform/worktrees/app-worktree-roots";
 import {
@@ -24,6 +24,11 @@ const execFileAsync = promisify(execFile);
 
 class FakeCatalog {
   private readonly byWorkspace = new Map<string, WorktreeCatalogEntry[]>();
+
+  readonly workspaces = {
+    listWorkspaces: async () => ({ workspaces: [] as WorkspaceCatalogEntry[] }),
+    upsertWorkspace: async () => undefined,
+  };
 
   readonly worktrees = {
     listWorktrees: async (workspaceId?: string) => {

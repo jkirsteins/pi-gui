@@ -327,6 +327,70 @@ async function expectOrphanWorktreeRemoval(workspacePath: string): Promise<void>
   }
 }
 
+test("removing a worktree under its project keeps its threads under the project, also after a restart", async () => {
+  test.setTimeout(180_000);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeGitWorkspace("worktree-removal-keeps-threads");
+  let harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+
+  try {
+    let window = await harness.firstWindow();
+    const rootWorkspace = await waitForWorkspaceByPath(window, workspacePath);
+    await chooseThreadGrouping(window, "workspace");
+    const worktree = await createWorktreeThread(window, rootWorkspace);
+    await createSessionViaIpc(window, worktree.id, "Kept thread");
+    const sessionId = (await getDesktopState(window)).workspaces
+      .find((workspace) => workspace.id === worktree.id)
+      ?.sessions.find((session) => session.title === "Kept thread")?.id;
+    assertExists(sessionId, "Expected the thread in the worktree");
+    expect(await pathExists(worktree.path)).toBe(true);
+    expect(
+      await git(workspacePath, "branch", "--list", "pi/*", "--format=%(refname:short)"),
+    ).not.toBe("");
+
+    // A worktree nested under its project has no folder row; the menu action calls this same API.
+    await window.evaluate((input) => globalThis.window.piApp.removeWorktree(input), {
+      workspaceId: rootWorkspace.id,
+      worktreeId: worktree.path,
+    });
+
+    const expectKept = async () => {
+      await expect
+        .poll(async () => {
+          const state = await getDesktopState(window);
+          const kept = state.workspaces.find((workspace) => workspace.path === worktree.path);
+          return {
+            kind: kept?.kind,
+            root: kept?.rootWorkspaceId,
+            removed: kept?.worktreeRemoved,
+            thread: kept?.sessions.some((session) => session.id === sessionId),
+          };
+        })
+        .toEqual({ kind: "worktree", root: rootWorkspace.id, removed: true, thread: true });
+      await expect(
+        window.locator(`.workspace-group[data-workspace-id="${worktree.id}"]`),
+      ).toHaveCount(0);
+    };
+
+    expect(await pathExists(worktree.path)).toBe(false);
+    expect(await git(workspacePath, "branch", "--list", "pi/*", "--format=%(refname:short)")).toBe(
+      "",
+    );
+    await expectKept();
+
+    await harness.close();
+    harness = await launchDesktop(userDataDir, { testMode: "background" });
+    window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await expectKept();
+  } finally {
+    await harness.close();
+  }
+});
+
 test("removing a worktree from an orphan worktree row removes it from disk and the app", async () => {
   test.setTimeout(90_000);
   await expectOrphanWorktreeRemoval(await makeGitWorkspace("worktree-orphan-removal"));

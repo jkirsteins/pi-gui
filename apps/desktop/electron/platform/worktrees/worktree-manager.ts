@@ -281,8 +281,21 @@ export class GitWorktreeManager {
     await this.tieRemovedWorktreeEntry(targetPath, input.projectPath);
   }
 
-  private async tieRemovedWorktreeEntry(_path: string, _projectPath: string): Promise<void> {
-    // Filled in with the catalog field (task 2.2).
+  private async tieRemovedWorktreeEntry(path: string, projectPath: string): Promise<void> {
+    const { workspaces } = await this.options.catalogStorage.workspaces.listWorkspaces();
+    let entry: (typeof workspaces)[number] | undefined;
+    for (const candidate of workspaces) {
+      if ((await canonicalPath(candidate.path)) === path) {
+        entry = candidate;
+        break;
+      }
+    }
+    if (entry && entry.removedWorktreeOf !== projectPath) {
+      await this.options.catalogStorage.workspaces.upsertWorkspace({
+        ...entry,
+        removedWorktreeOf: projectPath,
+      });
+    }
   }
 
   /**
