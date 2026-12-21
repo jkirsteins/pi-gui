@@ -55,7 +55,7 @@ Stop on a top-level thread, from the window or the phone, SHALL stop every threa
 
 #### Scenario: Stop on a workflow thread ends a lead that waits on a question
 
-- **WHEN** an epic workflow thread W has a running subtask lead L for TASK-1.2, and L's step runs the project tool `pick_store`, which waits on `ctx.ui.select("Which store?", ["Disk", "Memory"])` with no signal and no timeout, so W shows a question card "Which store?"
+- **WHEN** an epic workflow thread W has a running subtask lead L for TASK-1.2, and at the start of L's run a `before_agent_start` hook of a project extension awaits `ctx.ui.select("Which store?", ["Disk", "Memory"])` with no signal and no timeout, so W shows a question card "Which store?"
 - **AND** the window calls `cancelCurrentRun` with W selected
 - **THEN** L has the status `idle` within 15 seconds, and W shows no question card that contains "Which store?"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "stop on a workflow thread ends a lead that waits on a question"`
