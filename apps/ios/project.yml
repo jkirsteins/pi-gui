@@ -55,8 +55,10 @@ targets:
     sources:
       - path: PiUITests
       - path: Pi/Shell/AttachmentReader.swift
+      - path: Pi/Shell/PushRouting.swift
     dependencies:
       - target: Pi
+      - package: PiRemoteTypes
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi.uitests
       GENERATE_INFOPLIST_FILE: YES

@@ -8,8 +8,9 @@ const args = process.argv.slice(2);
 const baseUrl = args[0];
 const idleIndex = args.indexOf("--idle");
 const idleSeconds = idleIndex >= 0 ? Number(args[idleIndex + 1]) : 0;
+const withPush = args.includes("--push");
 if (!baseUrl || !Number.isFinite(idleSeconds)) {
-  console.error("Usage: smoke.mjs <base-url> [--idle <seconds>]");
+  console.error("Usage: smoke.mjs <base-url> [--idle <seconds>] [--push]");
   process.exit(2);
 }
 
@@ -52,9 +53,27 @@ async function run() {
 
   await sleep(500);
   assert.deepEqual(desktop.received, []);
+  console.log("desktop got no phone");
+
+  if (withPush) {
+    // A random token cannot get a notification. APNs answers BadDeviceToken only after it
+    // accepted the JWT and the topic, so this proves the key, key id, team and environment.
+    desktop.send(
+      JSON.stringify({
+        type: "push",
+        token: randomBytes(32).toString("hex"),
+        thread: "smoke:push",
+      }),
+    );
+    assert.deepEqual(await desktop.nextJson(15_000), {
+      type: "push-result",
+      status: 400,
+      reason: "BadDeviceToken",
+    });
+    console.log("push reached APNs");
+  }
   desktop.admit(x, 0);
   desktop.close();
-  console.log("desktop got no phone");
 }
 
 try {
