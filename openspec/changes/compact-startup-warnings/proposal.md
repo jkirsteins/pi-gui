@@ -7,8 +7,8 @@ Startup problems show as a red box above the conversation in every view. The box
 - **BREAKING** The red startup box above the main pane is removed. No view shows it any more.
 - The sidebar gets one warning entry next to Scheduled, Backlog and Settings. It shows the number of startup problems, for example "224 startup problems". It shows only when there is at least one startup problem.
 - While the sidebar is collapsed and there are startup problems, the sidebar toggle button shows a small warning dot.
-- Clicking the entry opens a dialog with the full list, one problem per line. The list scrolls inside the dialog, and the dialog stays inside the window. Close and Escape close it.
-- Problems that name a saved folder are grouped under the heading "Saved projects not found", one full path per line. Every other startup problem is listed by its own message.
+- Clicking the entry opens a dialog with the full list, one problem per line. The list scrolls inside the dialog, and the dialog stays inside the window. Keyboard users can reach the list with Tab and scroll it with the keyboard (for example End). Tab and Shift+Tab move focus between the list and the Close button. Close and Escape close the dialog.
+- Problems that name a saved folder are grouped together under the heading "Saved projects not found", one full path per line, with the heading first. Every other startup problem is listed by its own message, outside that group and before it.
 - Problems that stop startup early (for example an unreadable `ui-state.json`) show in the same place.
 
 Not in this change: which problems startup detects, and the removed-worktree cleanup in pull request #201 (change `single-worktree-removal-path`).
