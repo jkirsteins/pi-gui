@@ -4257,6 +4257,7 @@ export class SessionSupervisor {
       lastOpenedAt: nowIso(),
       sortOrder: current?.sortOrder ?? (await this.deriveWorkspaceSortOrder(workspace.workspaceId)),
       pinned: current?.pinned ?? false,
+      ...(current?.removedWorktreeOf ? { removedWorktreeOf: current.removedWorktreeOf } : {}),
     });
   }
 
