@@ -834,7 +834,6 @@ export default function App() {
   const mainClassName = [
     "main",
     sidePanelVisible ? "main--with-side-panel" : "",
-    snapshot.startupDiagnostics.length > 0 ? "main--with-startup-diagnostics" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -960,6 +959,7 @@ export default function App() {
         <SidebarToggleButton
           collapsed={snapshot.sidebarCollapsed}
           shortcutLabel={sidebarToggleShortcutLabel}
+          startupProblems={snapshot.sidebarCollapsed && snapshot.startupDiagnostics.length > 0}
           onToggle={commands.togglePrimarySidebar}
           ref={sidebarDrawer.toggleRef}
         />
@@ -969,6 +969,7 @@ export default function App() {
           activeView={snapshot.activeView}
           selectedRunId={snapshot.selectedRunId}
           scriptRuns={snapshot.scriptRuns}
+          startupDiagnostics={snapshot.startupDiagnostics}
           {...task.sidebar}
           visibleWorkspaces={visibleWorkspaces}
           threadSidebarModel={threadSidebarModel ?? buildThreadSidebarModel(snapshot)}
@@ -1060,23 +1061,6 @@ export default function App() {
             workspaceId={selectedWorkspace.id}
             sessionId={selectedSession.id}
           />
-        ) : null}
-
-        {snapshot.startupDiagnostics.length > 0 ? (
-          <div className="startup-diagnostics" role="status" data-testid="startup-diagnostics">
-            <strong>Some saved workspaces could not be refreshed.</strong>
-            <span>
-              {snapshot.startupDiagnostics
-                .map((diagnostic) => {
-                  const workspaceName = diagnostic.workspacePath
-                    ?.split(/[\\/]/)
-                    .filter(Boolean)
-                    .at(-1);
-                  return workspaceName ? `${workspaceName} is unavailable.` : diagnostic.message;
-                })
-                .join(" ")}
-            </span>
-          </div>
         ) : null}
 
         <>

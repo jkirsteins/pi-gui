@@ -23,6 +23,7 @@ import {
   stubNextOpenDialog,
   writeTinyPng,
   type DesktopHarness,
+  openStartupProblems,
 } from "../helpers/electron-app";
 
 test("rejects oversized drag-drop, picker, and forged IPC images with a composer error", async () => {
@@ -170,9 +171,10 @@ test("relaunch skips oversized saved images without halting startup", async () =
   const second = await launchDesktop(userDataDir, { testMode: "background" });
   try {
     const window = await second.firstWindow();
-    await expect(window.getByTestId("startup-diagnostics")).toContainText(
+    await expect(await openStartupProblems(window)).toContainText(
       composerImageSavedSkipMessage(1),
     );
+    await window.keyboard.press("Escape");
     await expect(window.locator(".composer-attachment")).toHaveCount(1);
     await expect(window.locator(".composer-attachment__preview")).toHaveAttribute(
       "title",
@@ -246,9 +248,10 @@ test("relaunch skips oversize-pixel saved images without rewriting the attachmen
   const second = await launchDesktop(userDataDir, { testMode: "background" });
   try {
     const window = await second.firstWindow();
-    await expect(window.getByTestId("startup-diagnostics")).toContainText(
+    await expect(await openStartupProblems(window)).toContainText(
       composerImageSavedSkipMessage(1),
     );
+    await window.keyboard.press("Escape");
     await expect(window.locator(".composer-attachment")).toHaveCount(1);
     await expect(window.locator(".composer-attachment__preview")).toHaveAttribute(
       "title",
@@ -321,9 +324,10 @@ test("legacy migration skips oversize-pixel images before the composer map", asy
   const second = await launchDesktop(userDataDir, { testMode: "background" });
   try {
     const window = await second.firstWindow();
-    await expect(window.getByTestId("startup-diagnostics")).toContainText(
+    await expect(await openStartupProblems(window)).toContainText(
       composerImageSavedSkipMessage(1),
     );
+    await window.keyboard.press("Escape");
     await expect(window.locator(".composer-attachment")).toHaveCount(1);
     await expect(window.locator(".composer-attachment__preview")).toHaveAttribute(
       "title",

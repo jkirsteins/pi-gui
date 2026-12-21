@@ -167,6 +167,17 @@
   background: var(--surface-overlay-muted);
 }
 
+.sidebar-toggle__dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--error-ink);
+  pointer-events: none;
+}
+
 /* Split "open in editor" control in the topbar actions: the detected editor's
  * name plus a thin chevron trigger listing every editor main found. */
 .open-in-editor {
