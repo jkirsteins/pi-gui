@@ -3,10 +3,10 @@ id: TASK-228.1
 title: >-
   Workflow subtask leads and their workers are read-only, with a Chat with
   Workflow button
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T16:01:54Z'
-updated_date: '2026-12-21T21:42:29Z'
+updated_date: '2026-12-21T21:43:21Z'
 labels:
   - lifecycle
   - desktop
@@ -42,3 +42,9 @@ What: when a lead started by an epic workflow, or one of its workers or helpers,
 
 2026-12-21: Merged in PR #203 (merge commit 6619f9ec) into jk. OpenSpec change workflow-subtasks-read-only archived. Review NOTE filed as TASK-448.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #203: https://github.com/jkirsteins/pi-gui/pull/203
+<!-- SECTION:FINAL_SUMMARY:END -->
