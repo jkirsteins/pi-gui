@@ -351,7 +351,7 @@ test("removing a worktree under its project keeps its threads under the project,
       await git(workspacePath, "branch", "--list", "pi/*", "--format=%(refname:short)"),
     ).not.toBe("");
 
-    // A worktree nested under its project has no folder row; the menu action calls this same API.
+    // The sidebar has no Remove worktree action for a worktree whose project is in the app; the orphan row's action makes this same call.
     await window.evaluate((input) => globalThis.window.piApp.removeWorktree(input), {
       workspaceId: rootWorkspace.id,
       worktreeId: worktree.path,
@@ -405,6 +405,51 @@ test("removing an orphan worktree works for a project whose git directory is els
   await git(workspacePath, "config", "user.email", "pi-gui-tests@example.com");
   await git(workspacePath, "commit", "--allow-empty", "-m", "init");
   await expectOrphanWorktreeRemoval(workspacePath);
+});
+
+test("an orphan worktree removed from a subfolder project nests again when that project is added back", async () => {
+  test.setTimeout(120_000);
+  const repo = await makeGitWorkspace("orphan-subfolder");
+  const project = join(repo, "subfolder");
+  await mkdir(project);
+  const userDataDir = await makeUserDataDir();
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [project],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    const root = await waitForWorkspaceByPath(window, project);
+    await chooseThreadGrouping(window, "workspace");
+    const worktree = await createWorktreeThread(window, root);
+    window.on("dialog", (dialog) => {
+      dialog.accept().catch(() => undefined);
+    });
+    await window.getByRole("button", { name: `Workspace actions for ${root.name}` }).click();
+    await window.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(
+      window.locator(`.workspace-group[data-workspace-id="${worktree.id}"] .workspace-row`),
+    ).toBeVisible();
+    await window.getByRole("button", { name: `Workspace actions for ${worktree.name}` }).click();
+    await window.getByRole("button", { name: "Remove worktree" }).click();
+    await expect.poll(() => pathExists(worktree.path)).toBe(false);
+
+    await addWorkspaceViaIpc(window, project);
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        const readded = state.workspaces.find((workspace) => workspace.path === project);
+        const kept = state.workspaces.find((workspace) => workspace.path === worktree.path);
+        return {
+          root: kept?.rootWorkspaceId === readded?.id && readded !== undefined,
+          removed: kept?.worktreeRemoved,
+        };
+      })
+      .toEqual({ root: true, removed: true });
+  } finally {
+    await harness.close();
+  }
 });
 
 test("a git worktree the user opens is its own folder and nests the worktrees made from it", async () => {

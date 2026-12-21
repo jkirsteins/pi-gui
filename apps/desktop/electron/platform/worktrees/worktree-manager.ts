@@ -30,11 +30,14 @@ export interface CreateWorktreeOptions {
 
 interface RemoveWorktreeOptions {
   readonly force?: boolean;
+  readonly projectPath?: string;
 }
 
 export interface RemoveAppWorktreeInput {
-  /** Path of the project workspace the worktree was made from. Git runs in its repository. */
+  /** Path of the project workspace the worktree was made from. The saved entry is tied to it. */
   readonly projectPath: string;
+  /** A folder of the project's repository where git runs. Defaults to projectPath. */
+  readonly gitPath?: string;
   readonly path: string;
   readonly branchName?: string;
   /** true: double force and `branch -D`, whatever work is held. false: plain removal and `branch -d`. */
@@ -212,7 +215,8 @@ export class GitWorktreeManager {
     }
 
     await this.removeAppWorktree({
-      projectPath: workspace.path,
+      projectPath: options.projectPath ?? workspace.path,
+      gitPath: workspace.path,
       path: targetPath,
       branchName: existing?.branchName,
       force: false,
@@ -249,7 +253,7 @@ export class GitWorktreeManager {
     if (input.force && !piBranch) {
       throw new Error("Only pi/* branches can be removed here.");
     }
-    const repoRoot = await resolveRepositoryRoot(input.projectPath);
+    const repoRoot = await resolveRepositoryRoot(input.gitPath ?? input.projectPath);
     try {
       await runGit([
         "-C",
@@ -275,10 +279,10 @@ export class GitWorktreeManager {
     if (!(await confirmPathMissing(targetPath))) {
       throw new Error(`Worktree folder ${targetPath} still exists.`);
     }
+    await this.tieRemovedWorktreeEntry(targetPath, input.projectPath);
     if (input.force && piBranch && !(await confirmBranchMissing(repoRoot, piBranch))) {
       throw new Error(`Branch ${piBranch} still exists.`);
     }
-    await this.tieRemovedWorktreeEntry(targetPath, input.projectPath);
   }
 
   private async tieRemovedWorktreeEntry(path: string, projectPath: string): Promise<void> {

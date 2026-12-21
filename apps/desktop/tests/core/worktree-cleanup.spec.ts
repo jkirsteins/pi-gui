@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { chmod, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
@@ -460,6 +460,7 @@ test("main refuses to restore a thread of a removed worktree", async () => {
 test("an archived owner's removed worktree stays under its project without the tracking file", async () => {
   test.setTimeout(180_000);
   const rig = await setup();
+  let twin: string | undefined;
   try {
     const { ref, state } = await startThread(rig, "worktree", "First message of the thread");
     await waitForReply(rig, ref);
@@ -467,7 +468,15 @@ test("an archived owner's removed worktree stays under its project without the t
     await archive(rig, ref);
     await expect.poll(() => pathExists(worktree.path)).toBe(false);
 
-    await rig.relaunch(() => rm(join(rig.userDataDir, "tracked-worktrees.json"), { force: true }));
+    // Same folder name, so the same slug: the startup pass for old leftovers cannot pick a project.
+    twin = await makeGitWorkspace("cleanup-project");
+    await addWorkspaceViaIpc(rig.window, twin);
+    await waitForWorkspaceByPath(rig.window, twin);
+
+    await rig.relaunch(async () => {
+      await rm(join(rig.userDataDir, "tracked-worktrees.json"), { force: true });
+      await rm(join(rig.userDataDir, "tracked-worktrees.json.bak"), { force: true });
+    });
 
     await expect
       .poll(async () => {
@@ -491,6 +500,7 @@ test("an archived owner's removed worktree stays under its project without the t
     await expect(rig.window.locator(".session-list--archived .session-row").first()).toBeVisible();
   } finally {
     await rig.close();
+    if (twin) await rm(dirname(twin), { recursive: true, force: true });
   }
 });
 

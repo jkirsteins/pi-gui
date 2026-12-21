@@ -52,7 +52,11 @@ export async function removeWorktree(
       ]),
     };
     const worktree = known;
-    await store.worktreeManager.removeWorktree(rootWorkspace, input.worktreeId);
+    await store.worktreeManager.removeWorktree(
+      rootWorkspace,
+      input.worktreeId,
+      orphanOf ? { projectPath: input.workspaceId } : {},
+    );
     if (worktree?.path) {
       const { sessions } = await store.catalogStore.sessions.listSessions();
       for (const session of sessions) {

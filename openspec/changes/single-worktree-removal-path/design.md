@@ -159,3 +159,10 @@ Not covered, accepted risk:
 - Closing the runtime of a thread that is running when its worktree is removed by hand.
 - The startup warning skip for removed entries.
 - How the rows look (icons, order, styling).
+
+## Review fix round 1
+
+The fix plan is in `tasks.md`, section "Review fix round 1" (R1.1 to R1.5). It changes these decisions:
+
+- Decision 1: `RemoveAppWorktreeInput` gets `gitPath?` (where git runs). `projectPath` is only the path the entry is tied to. An orphan's manual removal ties to the project's saved path, not to the repository root. The tie runs as soon as the folder is confirmed gone, before the branch check.
+- Two scenarios are reworded, with the same names and Verified by commands. Manual removal under a project documents that it has no sidebar action and uses the `removeWorktree` call. The archive scenario also deletes the tracker backup and adds a same-slug project, so only the catalog tie can nest the entry.

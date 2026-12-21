@@ -18,7 +18,8 @@ When `removeAppWorktree` has removed a worktree folder, it SHALL record on the f
 
 #### Scenario: Removing a worktree under its project keeps its threads under the project, also after a restart
 
-- **WHEN** a git project is added, a thread is started in its Worktree environment, the grouping is "workspace", and the user chooses "Remove worktree" on the worktree's row under the project and confirms
+- **WHEN** a git project is added, a thread is started in its Worktree environment, the grouping is "workspace", and the app's `removeWorktree` call (`window.piApp.removeWorktree`) runs for the worktree with the project's workspace id
+- **AND** the call is made directly because the sidebar has no "Remove worktree" action for a worktree whose project is in the app: the action exists only on an orphan worktree's own folder row, and it makes this same call
 - **THEN** the worktree's folder no longer exists on disk and its `pi/*` branch no longer exists in the project
 - **AND** the app state still has the workspace for the worktree's path, with kind `worktree`, `rootWorkspaceId` equal to the project's workspace id and `worktreeRemoved` true, and it still has the thread
 - **AND** the sidebar has no top-level folder row for the worktree
@@ -28,7 +29,8 @@ When `removeAppWorktree` has removed a worktree folder, it SHALL record on the f
 #### Scenario: An archived owner's removed worktree stays under its project without the tracking file
 
 - **WHEN** a git project is added, a thread is started in its Worktree environment, the thread is archived, and the worktree folder is gone
-- **AND** the app is closed, `tracked-worktrees.json` is deleted from the user data folder, and the app is launched again
+- **AND** a second git project whose folder has the same name (so the same slug) is added, so the startup pass for old leftovers cannot tie the entry
+- **AND** the app is closed, `tracked-worktrees.json` and its backup `tracked-worktrees.json.bak` are deleted from the user data folder, and the app is launched again
 - **THEN** the app state has the workspace for the worktree's path, with kind `worktree`, `rootWorkspaceId` equal to the project's workspace id and `worktreeRemoved` true
 - **AND** the archived thread is listed among the project's archived threads
 - **AND** the sidebar has no top-level folder row for the worktree
