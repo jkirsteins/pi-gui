@@ -340,6 +340,7 @@ impl DemoHost {
                 thread(
                     ThreadSummary {
                         task_lead: Some("demo-5".into()),
+                        workflow_thread: Some("demo-8".into()),
                         ..task_summary("demo-6", "Designer: Add a pricing page")
                     },
                     history(4),
@@ -349,6 +350,7 @@ impl DemoHost {
                     ThreadSummary {
                         status: ThreadStatus::Running,
                         task_lead: Some("demo-5".into()),
+                        workflow_thread: Some("demo-8".into()),
                         ..task_summary("demo-7", "Implementer: Add a pricing page")
                     },
                     history(4),

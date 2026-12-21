@@ -39,9 +39,37 @@ extension DemoTests {
         XCTAssertFalse(app.textFields["composer-field"].exists)
 
         subtask.tap()
-        XCTAssertTrue(app.textFields["composer-field"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Chat with Workflow"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textFields["composer-field"].exists)
         XCTAssertEqual(subtask.label, "Lead")
         XCTAssertTrue(subtask.isSelected)
+        XCTAssertEqual(lead.label, "Workflow")
+        XCTAssertLessThan(lead.frame.minX, subtask.frame.minX)
+        XCTAssertEqual(lead.frame.midY, subtask.frame.midY, accuracy: 1)
         XCTAssertTrue(designer.waitForNonExistence(timeout: 10))
+    }
+
+    func checkWorkflowPillRow(flow: XCUIElement, pills: [XCUIElement]) {
+        let all = [flow] + pills
+        for pill in all { XCTAssertTrue(pill.waitForExistence(timeout: 10)) }
+        XCTAssertEqual(all.map(\.label), ["Workflow", "Lead", "Designer", "Implementer"])
+        for (left, right) in zip(all, all.dropFirst()) { XCTAssertLessThan(left.frame.minX, right.frame.minX) }
+        for pill in pills { XCTAssertEqual(flow.frame.midY, pill.frame.midY, accuracy: 1) }
+    }
+
+    func checkWorkflowReadOnly(
+        _ app: XCUIApplication, flow: XCUIElement, pills: [XCUIElement], selected: XCUIElement
+    ) {
+        let notice = app.element("read-only-notice")
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertEqual(
+            notice.label,
+            "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.")
+        XCTAssertTrue(app.buttons["Chat with Workflow"].exists)
+        XCTAssertFalse(app.buttons["Chat with Lead"].exists)
+        XCTAssertFalse(app.textFields["composer-field"].exists)
+        for pill in pills { XCTAssertEqual(pill.isSelected, pill == selected) }
+        XCTAssertFalse(flow.isSelected)
+        XCTAssertLessThanOrEqual(flow.frame.maxY, notice.frame.minY, "the pills sit above the notice")
     }
 }

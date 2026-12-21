@@ -346,42 +346,36 @@ extension DemoTests {
     func testTaskPillsAndReadOnlyWorker() {
         let app = launchDemo()
         openWorkflowAndCheckPills(app).tap()
+        let flow = app.element("pill-demo-8")
         let lead = app.element("pill-demo-5")
         let designer = app.element("pill-demo-6")
         let implementer = app.element("pill-demo-7")
-        for pill in [lead, designer, implementer] {
-            XCTAssertTrue(pill.waitForExistence(timeout: 10))
-        }
-        XCTAssertEqual(lead.label, "Lead")
-        XCTAssertEqual(designer.label, "Designer")
-        XCTAssertEqual(implementer.label, "Implementer")
-        XCTAssertLessThan(lead.frame.minX, designer.frame.minX)
-        XCTAssertLessThan(designer.frame.minX, implementer.frame.minX)
-        let field = app.textFields["composer-field"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        XCTAssertLessThanOrEqual(lead.frame.maxY, field.frame.minY, "the pills sit above the composer field")
-        XCTAssertTrue(lead.isSelected)
-        XCTAssertFalse(designer.isSelected)
-        XCTAssertFalse(implementer.isSelected)
+        let pills = [lead, designer, implementer]
+        checkWorkflowPillRow(flow: flow, pills: pills)
+        let notice = app.element("read-only-notice")
+        checkWorkflowReadOnly(app, flow: flow, pills: pills, selected: lead)
         XCTAssertEqual(implementer.value as? String, "running")
 
+        designer.tap()
+        XCTAssertTrue(designer.waitForSelected(timeout: 10))
+        checkWorkflowReadOnly(app, flow: flow, pills: pills, selected: designer)
         implementer.tap()
-        let notice = app.element("read-only-notice")
-        XCTAssertTrue(notice.waitForExistence(timeout: 10))
-        XCTAssertEqual(
-            notice.label, "Subagents are read-only. The Lead Agent coordinates with them as necessary.")
-        XCTAssertTrue(app.buttons["Chat with Lead"].exists)
-        XCTAssertFalse(app.textFields["composer-field"].exists)
-        XCTAssertTrue(implementer.isSelected)
-        XCTAssertFalse(lead.isSelected)
-        XCTAssertFalse(designer.isSelected)
+        XCTAssertTrue(implementer.waitForSelected(timeout: 10))
+        checkWorkflowReadOnly(app, flow: flow, pills: pills, selected: implementer)
 
-        app.buttons["Chat with Lead"].tap()
+        flow.tap()
         XCTAssertTrue(app.textFields["composer-field"].waitForExistence(timeout: 10))
+        XCTAssertEqual(flow.label, "Workflow")
+        XCTAssertTrue(flow.isSelected)
+        XCTAssertEqual(lead.label, "TASK-30.1")
         XCTAssertFalse(notice.exists)
-        XCTAssertTrue(lead.isSelected)
-        XCTAssertFalse(implementer.isSelected)
-        XCTAssertFalse(designer.isSelected)
+
+        lead.tap()
+        XCTAssertTrue(app.buttons["Chat with Workflow"].waitForExistence(timeout: 10))
+        app.buttons["Chat with Workflow"].tap()
+        XCTAssertTrue(app.textFields["composer-field"].waitForExistence(timeout: 10))
+        XCTAssertTrue(flow.isSelected)
+        XCTAssertFalse(notice.exists)
         checkOverflowingPillRow(app)
     }
 }

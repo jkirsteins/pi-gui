@@ -307,13 +307,15 @@ pub struct PillView {
     pub indicator: ThreadIndicatorView,
 }
 
-/// What a read-only worker or helper shows in place of the composer.
+/// What a read-only workflow subtask, worker or helper shows in place of the composer.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ReadOnlyView {
     /// The notice to show.
     pub notice: String,
-    /// The lead's thread id; "Chat with Lead" opens it with `Event::OpenThread`.
-    pub lead: String,
+    /// The button's label: "Chat with Workflow" or "Chat with Lead".
+    pub button: String,
+    /// The thread the button opens with `Event::OpenThread`.
+    pub target: String,
 }
 
 /// Where loading an image stands.

@@ -6,6 +6,8 @@ use pi_remote_core::*;
 use pi_remote_protocol::*;
 
 const NOTICE: &str = "Subagents are read-only. The Lead Agent coordinates with them as necessary.";
+const WORKFLOW_NOTICE: &str =
+    "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.";
 
 fn pill(id: &str, label: &str, status: ThreadStatus, needs_you: bool) -> TaskThread {
     TaskThread {
@@ -256,7 +258,8 @@ fn worker_is_read_only_and_chat_with_lead_opens_the_lead() {
     desktop.read(&shell);
     let read_only = shell.view().thread.unwrap().read_only.unwrap();
     assert_eq!(read_only.notice, NOTICE);
-    assert_eq!(read_only.lead, "L");
+    assert_eq!(read_only.button, "Chat with Lead");
+    assert_eq!(read_only.target, "L");
     assert_eq!(allows(&shell), [false; 4]);
     shell.send(Event::Send { text: "Hi".into() });
     assert!(desktop.read(&shell).is_empty());
@@ -278,7 +281,7 @@ fn worker_is_read_only_and_chat_with_lead_opens_the_lead() {
     assert!(desktop.read(&shell).is_empty());
 
     shell.send(Event::OpenThread {
-        thread: read_only.lead,
+        thread: read_only.target,
     });
     assert_eq!(
         desktop.read(&shell),
@@ -324,7 +327,10 @@ fn workflow_pills_open_a_subtask_lead_with_its_own_pills() {
             workflow_thread: Some("F".into()),
             ..thread("S2", "p", "Two", ThreadStatus::Idle)
         },
-        member("I1", "S1"),
+        ThreadSummary {
+            workflow_thread: Some("F".into()),
+            ..member("I1", "S1")
+        },
     ]);
     shell.send(Event::OpenThread { thread: "F".into() });
     desktop.read(&shell);
@@ -348,15 +354,7 @@ fn workflow_pills_open_a_subtask_lead_with_its_own_pills() {
             thread: Some("S1".into())
         }]
     );
-    assert_eq!(
-        marks(&shell),
-        vec![
-            ("Lead".to_owned(), true, None),
-            ("Implementer".to_owned(), false, None),
-        ]
-    );
-    assert!(shell.view().thread.unwrap().read_only.is_none());
-    assert!(allows_send(&shell));
+    assert_eq!(shell.view().thread.unwrap().id, "S1");
 }
 
 #[test]
@@ -444,17 +442,172 @@ fn lead_that_runs_a_workflow_shows_both_lists_in_one_row() {
     );
     assert_eq!(selected(&shell), ids(&["Designer"]));
     assert_eq!(indexes(&shell), (Some(1), Some(2), Some(4)));
-    assert_eq!(shell.view().thread.unwrap().read_only.unwrap().lead, "L");
+    let read_only = shell.view().thread.unwrap().read_only.unwrap();
+    assert_eq!(read_only.button, "Chat with Lead");
+    assert_eq!(read_only.target, "L");
     assert!(!allows_send(&shell));
 
     shell.send(Event::OpenThread {
         thread: "S1".into(),
     });
     desktop.read(&shell);
-    assert_eq!(labels(&shell), ids(&["Lead", "Implementer"]));
+    assert_eq!(pill_ids(&shell), ids(&["L", "S1", "I1"]));
+    assert_eq!(labels(&shell), ids(&["Workflow", "Lead", "Implementer"]));
     assert_eq!(selected(&shell), ids(&["Lead"]));
-    assert!(shell.view().thread.unwrap().read_only.is_none());
-    assert!(allows_send(&shell));
+    let read_only = shell.view().thread.unwrap().read_only.unwrap();
+    assert_eq!(read_only.button, "Chat with Workflow");
+    assert_eq!(read_only.target, "L");
+    assert!(!allows_send(&shell));
+}
+
+fn workflow_subtask_threads() -> Vec<ThreadSummary> {
+    let sub = |id: &str, flow: &str| ThreadSummary {
+        workflow_thread: Some(flow.into()),
+        ..thread(id, "p", id, ThreadStatus::Idle)
+    };
+    vec![
+        ThreadSummary {
+            workflow_threads: vec![
+                pill("F", "Workflow", ThreadStatus::Idle, true),
+                pill("S1", "TASK-9.1", ThreadStatus::Idle, false),
+            ],
+            ..thread("F", "p", "Workflow", ThreadStatus::Idle)
+        },
+        ThreadSummary {
+            task_threads: vec![
+                pill("S1", "Lead", ThreadStatus::Idle, false),
+                pill("I1", "Implementer", ThreadStatus::Idle, false),
+            ],
+            ..sub("S1", "F")
+        },
+        ThreadSummary {
+            task_lead: Some("S1".into()),
+            ..sub("I1", "F")
+        },
+        ThreadSummary {
+            task_threads: vec![pill("S9", "Lead", ThreadStatus::Idle, false)],
+            ..sub("S9", "X")
+        },
+    ]
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
+#[test]
+fn workflow_subtask_shows_a_workflow_pill_and_is_read_only() {
+    let sub = |id: &str, flow: &str| ThreadSummary {
+        workflow_thread: Some(flow.into()),
+        ..thread(id, "p", id, ThreadStatus::Idle)
+    };
+    let allows = |shell: &Shell| {
+        let c = shell.view().thread.unwrap().composer;
+        [c.can_send, c.can_steer, c.can_queue, c.can_stop]
+    };
+    let ids_labels = |shell: &Shell| -> (Vec<String>, Vec<String>, Vec<String>) {
+        let pills = shell.view().thread.unwrap().pills;
+        (
+            pills.iter().map(|p| p.id.clone()).collect(),
+            pills.iter().map(|p| p.label.clone()).collect(),
+            pills
+                .iter()
+                .filter(|p| p.selected)
+                .map(|p| p.label.clone())
+                .collect(),
+        )
+    };
+    let (mut shell, mut desktop) = online(workflow_subtask_threads());
+
+    shell.send(Event::OpenThread {
+        thread: "S1".into(),
+    });
+    desktop.read(&shell);
+    assert_eq!(
+        ids_labels(&shell),
+        (
+            ids(&["F", "S1", "I1"]),
+            ids(&["Workflow", "Lead", "Implementer"]),
+            ids(&["Lead"])
+        )
+    );
+    let v = shell.view().thread.unwrap();
+    assert_eq!(v.pills[0].indicator, ThreadIndicatorView::Waiting);
+    assert_eq!((v.selected_pill, v.first_waiting_pill), (Some(1), Some(0)));
+    let read_only = v.read_only.unwrap();
+    assert_eq!(read_only.notice, WORKFLOW_NOTICE);
+    assert_eq!(read_only.button, "Chat with Workflow");
+    assert_eq!(read_only.target, "F");
+    assert_eq!(allows(&shell), [false; 4]);
+    shell.send(Event::Send { text: "Hi".into() });
+    assert!(desktop.read(&shell).is_empty());
+
+    shell.send(Event::OpenThread {
+        thread: "I1".into(),
+    });
+    desktop.read(&shell);
+    assert_eq!(
+        ids_labels(&shell),
+        (
+            ids(&["F", "S1", "I1"]),
+            ids(&["Workflow", "Lead", "Implementer"]),
+            ids(&["Implementer"])
+        )
+    );
+    assert_eq!(shell.view().thread.unwrap().selected_pill, Some(2));
+    let read_only = shell.view().thread.unwrap().read_only.unwrap();
+    assert_eq!(read_only.notice, WORKFLOW_NOTICE);
+    assert_eq!(read_only.button, "Chat with Workflow");
+    assert_eq!(read_only.target, "F");
+    assert_eq!(allows(&shell), [false; 4]);
+    shell.send(Event::Send { text: "Hi".into() });
+    assert!(desktop.read(&shell).is_empty());
+
+    let mut running = change(1, 0);
+    running.threads = vec![ThreadSummary {
+        status: ThreadStatus::Running,
+        task_lead: Some("S1".into()),
+        ..sub("I1", "F")
+    }];
+    shell.deliver(&mut desktop, &Message::StateChange(running));
+    assert_eq!(allows(&shell), [false; 4]);
+    assert_eq!(shell.view().thread.unwrap().read_only.unwrap().target, "F");
+    shell.send(Event::Steer {
+        text: "Use X".into(),
+    });
+    shell.send(Event::Queue {
+        text: "Then Y".into(),
+    });
+    shell.send(Event::Stop);
+    assert!(desktop.read(&shell).is_empty());
+
+    shell.send(Event::OpenThread { thread: "F".into() });
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::Subscribe {
+            thread: Some("F".into())
+        }]
+    );
+    let view = shell.view().thread.unwrap();
+    assert_eq!(view.id, "F");
+    assert!(view.read_only.is_none());
+    assert_eq!(allows(&shell), [true, false, false, false]);
+
+    shell.send(Event::OpenThread {
+        thread: "S9".into(),
+    });
+    desktop.read(&shell);
+    assert_eq!(
+        ids_labels(&shell),
+        (
+            ids(&["X", "S9"]),
+            ids(&["Workflow", "Lead"]),
+            ids(&["Lead"])
+        )
+    );
+    let v = shell.view().thread.unwrap();
+    assert_eq!(v.pills[0].indicator, ThreadIndicatorView::None);
+    assert_eq!(v.read_only.unwrap().target, "X");
 }
 
 #[test]
