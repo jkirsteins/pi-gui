@@ -49,7 +49,7 @@ import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
 import { imageBufferSize } from "./ipc/composer-attachment-pixels";
 import { PhoneView } from "./remote/phone-view";
-import { RemoteBridgeOwner } from "./remote/remote-bridge-owner";
+import { phonePushSink, RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
 import { readRemotePhones, writeRemotePhones } from "./remote/remote-phones-file";
 import { projectOf } from "./mcp/project-dir";
@@ -90,6 +90,8 @@ import { listWorkspaceFiles, readWorkspaceFile } from "./platform/files/app-stor
 import { resolveExistingWorkspacePath } from "./platform/files/workspace-paths";
 import { MAIN_DEV_RELOAD_MARKER } from "./dev-reload-main-probe";
 import { NotificationManager } from "./platform/notification-manager";
+import { ThreadNotifier } from "./platform/thread-notifier";
+import { isSessionActivelyViewed } from "./conversation/session-visibility";
 import { NotificationPermissionService } from "./platform/notification-permission";
 import { checkForUpdate, initUpdateChecker, openReleasesPage } from "./platform/update-checker";
 import { ThemeManager } from "./platform/theme-manager";
@@ -1614,7 +1616,22 @@ app
       },
       silentSessionIds,
     );
-    stopNotifications = notificationManager.start();
+    const manager = notificationManager;
+    const stopManager = manager.start();
+    const stopThreadNotifier = new ThreadNotifier({
+      store,
+      isMuted: (id) => silentSessionIds.has(id),
+      isActivelyViewed: (state, target) => {
+        const window = mainWindow;
+        return !!window && !window.isDestroyed() && isSessionActivelyViewed(state, target, window);
+      },
+      showOnDesktop: (notification) => manager.showThreadNotification(notification),
+      pushToPhone: phonePushSink(() => remoteBridgeOwner),
+    }).start();
+    stopNotifications = () => {
+      stopThreadNotifier();
+      stopManager();
+    };
     if (!isDev) {
       stopUpdateChecker = initUpdateChecker();
     }
