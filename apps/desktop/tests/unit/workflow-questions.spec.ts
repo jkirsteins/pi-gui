@@ -239,3 +239,46 @@ test("a lead question still pending after its outcome is not recorded again", as
     ["wf-1", "second", "asked"],
   ]);
 });
+
+test("a lead question's outcome is recorded once", async () => {
+  const workflows = [workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1")])];
+  const held: SessionExtensionDialogRecord[] = [
+    { kind: "confirm", requestId: "first", title: "First", message: "m" },
+  ];
+  const writes: [string, string, string][] = [];
+  const host: WorkflowOwnerHost = {
+    workflows: () => workflows,
+    saveWorkflows: async () => undefined,
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isArchiving: () => false,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
+    threadTitle: () => "Epic thread",
+    startLead: async () => {
+      throw new Error("not expected");
+    },
+    deliver: async () => undefined,
+    pendingDialogs: () => held,
+    appendQuestionRecord: async (to, write) => {
+      writes.push([
+        to.sessionId,
+        write.requestId,
+        "outcome" in write ? write.outcome.type : "asked",
+      ]);
+    },
+    respond: async () => undefined,
+  };
+  const owner = createWorkflowOwner(host);
+
+  await owner.mirrorLeadQuestions();
+  await owner.mirrorLeadOutcome("first", { type: "closed" });
+  await owner.mirrorLeadOutcome("first", { type: "closed" });
+  await owner.mirrorLeadOutcome("first", { type: "closed" });
+
+  expect(writes).toEqual([
+    ["wf-1", "first", "asked"],
+    ["wf-1", "first", "closed"],
+  ]);
+});
