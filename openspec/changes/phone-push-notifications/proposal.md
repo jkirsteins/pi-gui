@@ -42,7 +42,7 @@ None.
 
 - `apps/relay/src/worker.ts`, new `apps/relay/src/push.ts`, `apps/relay/src/limits.ts`, `apps/relay/src/attest.ts` (exports), `apps/relay/test/wrangler-dev.mjs`, new `apps/relay/test/push.test.mjs`, `apps/relay/scripts/smoke.mjs`, `apps/relay/README.md`.
 - `crates/pi-remote-node/src/bridge.rs` and `io.rs`, its generated TypeScript, `crates/pi-remote-node/tests/bridge.rs`.
-- `crates/pi-remote-core/src/app.rs` and `effects.rs`, the generated Swift and TypeScript types, new `crates/pi-remote-core/tests/push.rs`.
+- `crates/pi-remote-core/src/app.rs` and `effects.rs` (its Swift and TypeScript types are regenerated at build time, not committed), new `crates/pi-remote-core/tests/push.rs`.
 - `apps/desktop/electron/platform/notification-manager.ts`, new `apps/desktop/electron/platform/thread-notifier.ts`, `apps/desktop/electron/main.ts`, `apps/desktop/electron/remote/remote-bridge-owner.ts`, new `apps/desktop/tests/unit/thread-notifier.spec.ts`.
 - `apps/ios/Pi/PiApp.swift`, new `apps/ios/Pi/Shell/PushNotifications.swift`, new `apps/ios/Pi/Shell/PushRouting.swift`, new `apps/ios/PiUITests/PushRoutingTests.swift`, `apps/ios/project.yml`, `apps/ios/Pi/Pi.entitlements`, `apps/ios/Pi/PiRelease.entitlements`, `apps/ios/scripts/ios.mjs` (`signing`), `apps/ios/README.md`.
 - Rollout only: the hosted relay `pi-relay` on Cloudflare gets a new bundle and three secrets.
