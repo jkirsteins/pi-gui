@@ -195,7 +195,7 @@ export interface McpWorkspaceStatus {
   readonly checking: boolean;
   /** Undefined until the first read finishes. */
   readonly servers?: readonly McpServerStatus[];
-  /** Why the last read failed, when it did; no servers are listed then. */
+  /** Why part of the last read failed, when it did; `servers` lists what the other part read. */
   readonly readError?: string;
   readonly signIns: readonly McpSignInProgress[];
 }

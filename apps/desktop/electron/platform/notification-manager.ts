@@ -3,22 +3,17 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import type { DesktopAppStore } from "../application/app-store";
 import type { NotificationPermissionService } from "./notification-permission";
+import type { ThreadNotification } from "./thread-notifier";
 import type { DesktopAppState } from "../../contracts/desktop-state";
 import { sessionKey } from "@pi-gui/session-driver";
-import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
+import type { SessionRef } from "@pi-gui/session-driver";
 import { getSelectedSession } from "../../contracts/desktop-state";
 import { limitStatusLines, type ProviderLimitStatus } from "../../contracts/limit-status";
 import { formatRunDuration, type ScriptRunRecord } from "../../contracts/project-runs";
-import { splitQuestionTitle } from "../../contracts/question-dialogs";
-import { notificationTarget } from "../../contracts/workflow-cards";
 import { isSessionActivelyViewed } from "../conversation/session-visibility";
-
-// An extension that throws on a frequent event repeats the same error notice; notify once per window.
-const REPEATED_NOTICE_WINDOW_MS = 30_000;
 
 export class NotificationManager {
   private readonly activeBySession = new Map<string, Electron.Notification>();
-  private readonly lastNoticeBySession = new Map<string, { notice: string; at: number }>();
   private latestState: DesktopAppState | undefined;
   private trackedWindow: BrowserWindow | null = null;
   private stopTrackingWindow: (() => void) | undefined;
@@ -66,13 +61,11 @@ export class NotificationManager {
         console.error("[notification-manager] reevaluateOnboardingState failed", error);
       });
     });
-    const stopEvents = this.store.subscribeToSessionEvents((event, state) => {
+    // The thread notifier decides which session events notify; this only keeps the state fresh.
+    const stopEvents = this.store.subscribeToSessionEvents((_event, state) => {
       this.latestState = state;
       void this.reevaluateOnboardingState().catch((error: unknown) => {
         console.error("[notification-manager] reevaluateOnboardingState failed", error);
-      });
-      void this.handleEvent(event).catch((error: unknown) => {
-        console.error("[notification-manager] handleEvent failed", error);
       });
     });
     const stopLimits = this.store.subscribeToProviderLimitStarts((status) => {
@@ -147,87 +140,6 @@ export class NotificationManager {
       this.trackedWindow?.off("closed", clearTrackedWindow);
     };
     reevaluateVisibility();
-  }
-
-  private async handleEvent(event: SessionDriverEvent): Promise<void> {
-    if (event.type === "sessionClosed") {
-      this.lastNoticeBySession.delete(sessionKey(event.sessionRef));
-    }
-    if (!Notification.isSupported()) {
-      return;
-    }
-    // A workflow lead's card is drawn in its workflow thread, so that thread is the one named and opened.
-    const target =
-      event.type === "hostUiRequest" && this.latestState
-        ? notificationTarget(this.latestState, event.sessionRef, event.request)
-        : event.sessionRef;
-    if (!target) {
-      return;
-    }
-    if (this.isMuted(target.sessionId) || !this.shouldNotify(event, target)) {
-      return;
-    }
-
-    if (event.type === "runFailed") {
-      if (event.limitProvider !== undefined) {
-        return;
-      }
-      await this.showNotification(
-        event.sessionRef,
-        this.titleForSession(event.sessionRef),
-        event.error.message,
-      );
-      return;
-    }
-
-    if (event.type === "hostUiRequest" && requiresAttention(event)) {
-      if (!this.claimNoticeNotification(event)) {
-        return;
-      }
-      await this.showNotification(target, this.titleForSession(target), hostUiBody(event));
-    }
-  }
-
-  /** A notice never replaces a waiting dialog's notification, and a repeated notice notifies once. */
-  private claimNoticeNotification(
-    event: Extract<SessionDriverEvent, { type: "hostUiRequest" }>,
-  ): boolean {
-    if (event.request.kind !== "notify") {
-      return true;
-    }
-    const key = sessionKey(event.sessionRef);
-    if ((this.latestState?.sessionExtensionUiBySession[key]?.pendingDialogs.length ?? 0) > 0) {
-      return false;
-    }
-    const now = Date.now();
-    const notice = `${event.request.level ?? "info"}:${event.request.message}`;
-    const last = this.lastNoticeBySession.get(key);
-    if (last?.notice === notice && now - last.at < REPEATED_NOTICE_WINDOW_MS) {
-      return false;
-    }
-    this.lastNoticeBySession.set(key, { notice, at: now });
-    return true;
-  }
-
-  private shouldNotify(event: SessionDriverEvent, target: SessionRef = event.sessionRef): boolean {
-    if (event.type !== "runFailed" && event.type !== "hostUiRequest") {
-      return false;
-    }
-
-    const preferences = this.latestState?.notificationPreferences;
-    if (event.type === "runFailed" && preferences && !preferences.backgroundFailure) {
-      return false;
-    }
-    if (event.type === "hostUiRequest" && preferences && !preferences.attentionNeeded) {
-      return false;
-    }
-
-    const window = this.getWindow();
-    if (!window || window.isDestroyed()) {
-      return true;
-    }
-
-    return !isSessionActivelyViewed(this.latestState, target, window);
   }
 
   private async reevaluateOnboardingState(syncWindow = true): Promise<void> {
@@ -314,6 +226,14 @@ export class NotificationManager {
       return;
     }
     this.backgroundCandidateSessions.push(sessionRef);
+  }
+
+  /** Shows a thread notification that the thread notifier picked. */
+  async showThreadNotification(notification: ThreadNotification): Promise<void> {
+    if (!Notification.isSupported()) {
+      return;
+    }
+    await this.showNotification(notification.target, notification.title, notification.body);
   }
 
   private async showNotification(
@@ -476,35 +396,6 @@ export class NotificationManager {
     }
     return false;
   }
-
-  private titleForSession(sessionRef: SessionRef): string {
-    return this.sessionFromLatestState(sessionRef)?.title ?? "pi session";
-  }
-}
-
-function requiresAttention(event: Extract<SessionDriverEvent, { type: "hostUiRequest" }>): boolean {
-  // Info notices stay in-app so chatty extensions don't spam the OS.
-  return (
-    event.request.kind === "confirm" ||
-    event.request.kind === "input" ||
-    event.request.kind === "select" ||
-    (event.request.kind === "notify" &&
-      (event.request.level === "warning" || event.request.level === "error"))
-  );
-}
-
-function hostUiBody(event: Extract<SessionDriverEvent, { type: "hostUiRequest" }>): string {
-  if (event.request.kind === "notify") {
-    return `${event.request.level === "error" ? "Error" : "Warning"}: ${event.request.message}`;
-  }
-  if (
-    event.request.kind === "confirm" ||
-    event.request.kind === "input" ||
-    event.request.kind === "select"
-  ) {
-    return splitQuestionTitle(event.request.title).heading;
-  }
-  return "Needs your input";
 }
 
 function sameSessionRef(left: SessionRef | undefined, right: SessionRef | undefined): boolean {

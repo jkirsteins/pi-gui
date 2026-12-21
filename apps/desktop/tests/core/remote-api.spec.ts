@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import {
@@ -25,6 +27,7 @@ import {
   writeUiState,
   type InteractivePhone,
 } from "../helpers/remote-bridge";
+import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 import { type ScriptedChatRequest, type ScriptedReply } from "../helpers/scripted-openai-server";
 import { archiveFromSidebar, startStopWorkRig, userMessages } from "../helpers/stop-work-rig";
 import { threadContext, threadUpdate } from "../helpers/state-push-log";
@@ -381,6 +384,47 @@ test("phone commands drive a thread and invalid ones change nothing", async () =
     release();
     await phone?.close();
     await rig.close();
+  }
+});
+
+test("a phone message is sent while the thread's MCP card has an open row", async () => {
+  test.setTimeout(180_000);
+  const oauth = await startOAuthMcpServer();
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-mcp-card",
+    seed: async (agentDir) => {
+      await writeFile(
+        join(agentDir, "mcp.json"),
+        JSON.stringify({ mcpServers: { oauth: { url: oauth.url } } }),
+      );
+    },
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+    const row = window
+      .getByTestId("transcript")
+      .locator('[data-testid="mcp-card-row"][data-server-name="oauth"]');
+    await expect(row).toHaveAttribute("data-state", "needs-auth", { timeout: 30_000 });
+
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+    phone.send(sendCommand("mc1", alphaId, say("send", "from my phone")));
+    expect(await resultOf(phone, "mc1")).toEqual({
+      type: "command_result",
+      content: { id: "mc1", ok: true },
+    });
+    const transcript = window.getByTestId("transcript");
+    await expect(transcript).toContainText("Scripted reply");
+    await expect(row.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Skip" })).toBeVisible();
+  } finally {
+    await phone?.close();
+    await rig.close();
+    await oauth.close();
   }
 });
 

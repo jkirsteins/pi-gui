@@ -43,6 +43,7 @@ type WorkspaceDriver = Pick<
   RuntimeDriver,
   | "archiveSession"
   | "archiveSessionIfIdle"
+  | "closeSession"
   | "createSession"
   | "forkSession"
   | "generateThreadTitle"
@@ -170,6 +171,7 @@ export interface WorkspaceOwner {
   }) => Promise<{ readonly ref: SessionRef; readonly path: string }>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   reconcileWorktrees(): Promise<void>;
+  tieLeftoverWorktreeEntries(): Promise<void>;
   syncAndListWorktrees(
     workspaces: Parameters<typeof worktree.syncAndListWorktrees>[1],
   ): ReturnType<typeof worktree.syncAndListWorktrees>;
@@ -202,6 +204,7 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     startWorktreeThread: (input) => worktree.startWorktreeThread(store, input),
     forkThread: (input) => worktree.forkThread(store, input),
     reconcileWorktrees: () => worktree.reconcileWorktrees(store),
+    tieLeftoverWorktreeEntries: () => worktree.tieLeftoverWorktreeEntries(store),
     syncAndListWorktrees: (workspaces) =>
       section("workspace.sync", () => worktree.syncAndListWorktrees(store, workspaces)),
   };

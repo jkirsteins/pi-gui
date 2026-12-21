@@ -1107,9 +1107,7 @@ test("a lead thread shows no card and no waiting mark", async () => {
   const s = await setup({ notificationLogPath });
   try {
     const workflowRef = await approveWorkflow(s.window);
-    await expect
-      .poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2"), { timeout: 30_000 })
-      .toBeTruthy();
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
     const lead = leadOf(await getDesktopState(s.window), "TASK-1.2")!;
     await createNamedThread(s.window, "Other thread");
     await setSessionVisibilityOverride(s.harness, "active");
@@ -1191,9 +1189,7 @@ test("a subtask lead and its worker are read-only, and chat with workflow return
   const s = await setup();
   try {
     const workflowRef = await approveWorkflow(s.window);
-    await expect
-      .poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2"), { timeout: 30_000 })
-      .toBeTruthy();
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
     const lead = leadOf(await getDesktopState(s.window), "TASK-1.2")!;
     const created = await createChild(
       s.harness,
@@ -1215,7 +1211,8 @@ test("a subtask lead and its worker are read-only, and chat with workflow return
     const readOnly = window.getByTestId("composer-read-only");
     const expectReadOnly = async () => {
       await expect(readOnly).toBeVisible();
-      await expect(readOnly).toContainText(
+      await expect(readOnly.locator(".composer__read-only-notice")).toHaveCount(1);
+      await expect(readOnly.locator(".composer__read-only-notice")).toHaveText(
         "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.",
       );
       const badges = readOnly.locator(".model-selector__badge");
@@ -1229,7 +1226,9 @@ test("a subtask lead and its worker are read-only, and chat with workflow return
       await expect(window.getByTestId("send")).toHaveCount(0);
       await expect(window.locator("footer.composer textarea")).toHaveCount(0);
       await expect(window.locator("footer.composer input")).toHaveCount(0);
-      await expect(window.locator('footer.composer [contenteditable="true"]')).toHaveCount(0);
+      await expect(
+        window.locator('footer.composer [contenteditable]:not([contenteditable="false"])'),
+      ).toHaveCount(0);
       for (const name of ["Attach files", "Send message", "Stop run"]) {
         await expect(window.getByRole("button", { name, exact: true })).toHaveCount(0);
       }
@@ -1243,11 +1242,23 @@ test("a subtask lead and its worker are read-only, and chat with workflow return
     };
 
     await expandWorkflow(window);
-    await window.locator(`[data-session-id="${lead.sessionId}"]`).click();
+    const leadRow = window.locator(`.session-row[data-session-id="${lead.sessionId}"]`);
+    await leadRow.click();
     await expect
       .poll(async () => (await getDesktopState(window)).selectedSessionId)
       .toBe(lead.sessionId);
     await expectReadOnly();
+    await readOnly.getByRole("button", { name: "Chat with Workflow" }).click();
+    await expect
+      .poll(async () => (await getDesktopState(window)).selectedSessionId)
+      .toBe(workflowRef.sessionId);
+    await expect(readOnly).toHaveCount(0);
+    await expect(window.getByTestId("composer")).toBeVisible();
+    await expect(window.getByTestId("composer")).toBeEditable();
+    await leadRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(window)).selectedSessionId)
+      .toBe(lead.sessionId);
     await tablist.getByRole("tab", { name: "Implementer", exact: true }).click();
     await expect
       .poll(async () => (await getDesktopState(window)).selectedSessionId)

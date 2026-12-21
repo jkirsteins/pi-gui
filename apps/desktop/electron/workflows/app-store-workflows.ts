@@ -217,6 +217,7 @@ export function createWorkflowOwner(
   }
 
   const mirrored = new Map<string, SessionRef>();
+  const outcomeMirrored = new Set<string>();
   let mirrors: Promise<void> = Promise.resolve();
   /** Every mirror write goes in call order, so an outcome never overtakes its question. */
   function mirror(ref: SessionRef, write: QuestionRecordWrite): Promise<void> {
@@ -259,7 +260,8 @@ export function createWorkflowOwner(
   /** Records how a mirrored lead question ended in the workflow thread. */
   function mirrorLeadOutcome(requestId: string, outcome: QuestionRecordOutcome): Promise<void> {
     const thread = mirrored.get(requestId);
-    if (!thread) return Promise.resolve();
+    if (!thread || outcomeMirrored.has(requestId)) return Promise.resolve();
+    outcomeMirrored.add(requestId);
     return mirror(thread, { requestId, outcome });
   }
 

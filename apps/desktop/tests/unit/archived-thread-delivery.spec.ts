@@ -46,7 +46,6 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
       status: options.status,
       ...(options.archived ? { archivedAt: "2026-09-21T00:00:00.000Z" } : {}),
     }),
-    mcpSendBlock: () => undefined,
     hasPendingQuestion: () => false,
     getQueuedComposerMessages: () => [],
     passTurnGate: () => Promise.resolve(),
