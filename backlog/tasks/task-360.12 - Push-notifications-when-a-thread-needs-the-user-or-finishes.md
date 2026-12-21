@@ -1,10 +1,10 @@
 ---
 id: TASK-360.12
 title: Push notifications when a thread needs the user or finishes
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:44Z'
-updated_date: '2026-12-18T09:24:34Z'
+updated_date: '2026-12-21T10:22:13Z'
 labels:
   - remote
   - ios
@@ -46,4 +46,6 @@ Decided by the user on 2026-12-14: agents deploy the relay through the Cloudflar
 Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
 
 Decided by the user on 2026-12-18: phone pushes follow exactly the desktop notification rules (spec desktop-notifications). Cards and failed runs push. A normal finish never pushes. Workers never push. A lead waiting for merge pushes only through its merge card. Criterion #2's 'or a thread finishes' is replaced by this rule.
+
+OpenSpec change: phone-push-notifications. Decided 2026-12-21: phone pushes follow exactly the desktop-notifications rules (cards and failed runs push; normal finishes and workers never push), reusing the desktop decision logic. The task deploys the relay through the Cloudflare MCP tools with the APNs key (from the login keychain) as a Worker secret, APNs environment production, and adds the iOS push entitlement.
 <!-- SECTION:NOTES:END -->
