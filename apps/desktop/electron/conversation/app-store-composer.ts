@@ -1325,9 +1325,10 @@ async function cancelCurrentRun(
   }
 
   try {
-    // A tool waiting on a question would keep the run alive, so Stop answers it with "no".
-    await store.closePendingQuestions(sessionRef);
-    await store.driver.cancelCurrentRun(sessionRef);
+    // A tool waiting on a question would keep the run alive, so Stop answers it with "no". The
+    // abort goes out first, so the closed question cannot start another model request.
+    const cancelled = store.driver.cancelCurrentRun(sessionRef);
+    await Promise.all([cancelled, store.closePendingQuestions(sessionRef)]);
     // The queued message-end event owns this clear, so a delayed host event queue
     // can still associate the partial live row with its persisted Pi entry.
     store.conversationState.sessionErrorsBySession.delete(sessionKey(sessionRef));

@@ -247,7 +247,9 @@ import {
 } from "../../contracts/workflows";
 import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
+import { subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
+import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { cpus, loadavg } from "node:os";
 import { LoadMonitor } from "../turn-gate/load-monitor";
@@ -1152,10 +1154,7 @@ export class DesktopAppStore {
 
     this.threadPauses = new ThreadPauseOwner(
       {
-        topology: () => ({
-          childLinks: this.state.orchestrationChildren,
-          workflows: this.state.workflows,
-        }),
+        topology: () => this.pauseTopology(),
         runningThreads: () =>
           this.state.workspaces.flatMap((workspace) =>
             workspace.sessions
@@ -1973,13 +1972,29 @@ export class DesktopAppStore {
     return true;
   }
 
+  private pauseTopology(): PauseTopology {
+    return { childLinks: this.state.orchestrationChildren, workflows: this.state.workflows };
+  }
+
   async cancelCurrentRun(sessionRef: SessionRef | undefined): Promise<DesktopAppState> {
     await this.initialize();
     if (!sessionRef || !this.sessionFromState(sessionRef)) {
       return this.emit();
     }
-    await this.orchestrationOwner.cancelChildRunsForParent(sessionRef);
-    return this.conversationOwner.cancelCurrentRun(sessionRef);
+    const outcome = await stopTree(
+      {
+        topology: () => this.pauseTopology(),
+        stopTop: async (ref) => {
+          await this.conversationOwner.cancelCurrentRun(ref);
+        },
+        stopBelow: async (ref) => {
+          await this.stopThreadRunIfBusy(ref, { dropNotice: true });
+        },
+      },
+      sessionRef,
+    );
+    void outcome;
+    return this.emit();
   }
 
   async getSessionTree(target: WorkspaceSessionTarget): Promise<SessionTreeSnapshot> {
@@ -6070,10 +6085,18 @@ export class DesktopAppStore {
   private withThreadPause(input: DesktopAppState): DesktopAppState {
     const { views, pausable, pausedCount } = this.threadPauses.projection();
     const active = views.size > 0 || pausable.size > 0;
-    if (!active && !this.projectedThreadPause && this.quitWait === undefined && !input.quitWait) {
+    const subThreads = subThreadKeys(this.pauseTopology());
+    const marked = subThreads.size > 0;
+    if (
+      !active &&
+      !marked &&
+      !this.projectedThreadPause &&
+      this.quitWait === undefined &&
+      !input.quitWait
+    ) {
       return input;
     }
-    this.projectedThreadPause = active;
+    this.projectedThreadPause = active || marked;
     const sameView = (
       a: ThreadPauseView | undefined,
       b: DesktopAppState["workspaces"][number]["sessions"][number]["pause"],
@@ -6085,11 +6108,16 @@ export class DesktopAppStore {
         const key = sessionKey({ workspaceId: workspace.id, sessionId: session.id });
         const view = views.get(key);
         const available = pausable.has(key) && !view;
-        if (sameView(view, session.pause) && Boolean(session.pauseAvailable) === available) {
+        const subThread = subThreads.has(key);
+        if (
+          sameView(view, session.pause) &&
+          Boolean(session.pauseAvailable) === available &&
+          Boolean(session.subThread) === subThread
+        ) {
           return session;
         }
         sessionsChanged = true;
-        const { pause: _pause, pauseAvailable: _available, ...rest } = session;
+        const { pause: _pause, pauseAvailable: _available, subThread: _sub, ...rest } = session;
         return {
           ...rest,
           ...(view
@@ -6109,6 +6137,7 @@ export class DesktopAppStore {
               }
             : {}),
           ...(available ? { pauseAvailable: true as const } : {}),
+          ...(subThread ? { subThread: true as const } : {}),
         };
       });
       if (!sessionsChanged) return workspace;

@@ -802,8 +802,7 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
       message: "held C 4",
     });
     expect(held.details?.status).toBe("queued");
-    await select(rig, c);
-    await rig.window.getByRole("button", { name: "Stop run", exact: true }).click();
+    await tool(rig, "stop_child_thread", a, { thread_id: threadId(c), reason: "test stop 4" });
     hold.resolve();
     await expect.poll(async () => (await sessionOf(rig, c))?.status).toBe("idle");
 

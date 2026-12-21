@@ -31,6 +31,31 @@ function fakeConversation() {
 }
 
 const ref = (sessionId: string) => ({ workspaceId: "ws", sessionId });
+
+test("a phone stop for a sub-thread is refused", async () => {
+  const calls: SessionRef[] = [];
+  const host: PhoneCommandHost = {
+    snapshot: () =>
+      stateOf([
+        session("top", "Top", { status: "running" }),
+        session("sub", "Sub", { status: "running", subThread: true }),
+      ]),
+    sendBlock: () => undefined,
+    submit: async () => undefined,
+    stop: async (r) => {
+      calls.push(r);
+    },
+    answerCard: async () => ({ ok: false, error: "unused" }),
+  };
+  expect(handlePhoneCommand(command("1", "ws:sub", { type: "stop" }), host)).toEqual({
+    type: "command_result",
+    content: { id: "1", ok: false, error: "Stop works only on a top-level thread." },
+  });
+  expect(handlePhoneCommand(command("2", "ws:top", { type: "stop" }), host)).toMatchObject({
+    content: { id: "2", ok: true },
+  });
+  expect(calls).toEqual([ref("top")]);
+});
 const command = (id: unknown, thread: unknown, action: unknown) => ({ id, thread, action });
 const text = (type: string, value: unknown) => ({ type, content: { text: value } });
 
