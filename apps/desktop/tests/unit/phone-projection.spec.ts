@@ -254,7 +254,7 @@ test("the projection lists projects and threads with the mvp fields", () => {
   const listedIds = new Set(crowded.projects.map((project) => project.id));
   expect(crowded.threads.length).toBeGreaterThan(0);
   expect(crowded.threads.every((thread) => listedIds.has(thread.project_id))).toBe(true);
-  expect(messageBytes(snapshotMessage(1, { ...crowded, cards: [] }))).toBeLessThanOrEqual(
+  expect(messageBytes(snapshotMessage(1, { ...crowded, cards: [], limits: [] }))).toBeLessThanOrEqual(
     MAX_PLAINTEXT_BYTES,
   );
 
