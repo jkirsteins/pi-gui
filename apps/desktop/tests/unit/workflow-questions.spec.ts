@@ -270,7 +270,7 @@ test("two answered lead questions are each recorded once", async () => {
     pendingDialogs: (of) => (of.sessionId === "L1" ? held : []),
     appendQuestionRecord: async (to, write) => {
       writes.push(
-        `${write.requestId} ${"outcome" in write ? outcomeText(write.outcome) : "asked"}`,
+        `${to.sessionId} ${write.requestId} ${"outcome" in write ? outcomeText(write.outcome) : "asked"}`,
       );
       if ("outcome" in write && echoes++ < 30) {
         void owner.mirrorLeadOutcome(to, write.requestId, write.outcome);
@@ -289,5 +289,5 @@ test("two answered lead questions are each recorded once", async () => {
   await owner.mirrorLeadOutcome(ref("L1"), "a", { type: "closed" });
   await settle();
 
-  expect(writes).toEqual(["a asked", "b asked", "a closed", "b closed"]);
+  expect(writes).toEqual(["wf-1 a asked", "wf-1 b asked", "wf-1 a closed", "wf-1 b closed"]);
 });
