@@ -1,10 +1,10 @@
 ---
 id: TASK-360.12
 title: Push notifications when a thread needs the user or finishes
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:44Z'
-updated_date: '2026-12-21T20:49:44Z'
+updated_date: '2026-12-21T20:56:33Z'
 labels:
   - remote
   - ios
@@ -49,3 +49,9 @@ Decided by the user on 2026-12-18: phone pushes follow exactly the desktop notif
 
 OpenSpec change: phone-push-notifications. Decided 2026-12-21: phone pushes follow exactly the desktop-notifications rules (cards and failed runs push; normal finishes and workers never push), reusing the desktop decision logic. The task deploys the relay through the Cloudflare MCP tools with the APNs key (from the login keychain) as a Worker secret, APNs environment production, and adds the iOS push entitlement.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #200: https://github.com/jkirsteins/pi-gui/pull/200
+<!-- SECTION:FINAL_SUMMARY:END -->
