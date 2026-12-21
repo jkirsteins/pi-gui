@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { connectDesktop, connectPhone, phoneId, relayKey } from "../scripts/relay-client.mjs";
+import { PUSH_BURST, PUSH_REFILL_MS, spendPushToken } from "../src/limits.ts";
 import { apnsSettings } from "../src/push.ts";
 import { startRelay } from "./wrangler-dev.mjs";
 
@@ -203,20 +204,23 @@ test("the eleventh push of a room is refused and another room still pushes", asy
   }
 });
 
-test("the environment setting picks the apns host and a missing setting turns push off", () => {
+test("the environment setting picks the apns host and a missing setting turns push off", async () => {
   const key = throwawayKey().base64;
-  const origin = (env) => apnsSettings(env)?.origin;
+  const origin = async (env) => (await apnsSettings(env))?.origin;
   assert.equal(
-    origin({ APNS_KEY: key, APNS_KEY_ID: "K", APNS_ENVIRONMENT: "production" }),
+    await origin({ APNS_KEY: key, APNS_KEY_ID: "K", APNS_ENVIRONMENT: "production" }),
     "https://api.push.apple.com",
   );
   assert.equal(
-    origin({ APNS_KEY: key, APNS_KEY_ID: "K", APNS_ENVIRONMENT: "sandbox" }),
+    await origin({ APNS_KEY: key, APNS_KEY_ID: "K", APNS_ENVIRONMENT: "sandbox" }),
     "https://api.sandbox.push.apple.com",
   );
-  assert.equal(origin({ APNS_KEY: key, APNS_KEY_ID: "K", APNS_ENVIRONMENT: "staging" }), undefined);
   assert.equal(
-    origin({
+    await origin({ APNS_KEY: key, APNS_KEY_ID: "K", APNS_ENVIRONMENT: "staging" }),
+    undefined,
+  );
+  assert.equal(
+    await origin({
       APNS_KEY: key,
       APNS_KEY_ID: "K",
       APNS_ENVIRONMENT: "production",
@@ -224,6 +228,24 @@ test("the environment setting picks the apns host and a missing setting turns pu
     }),
     "http://127.0.0.1:9",
   );
-  assert.equal(apnsSettings({ APNS_KEY_ID: "K", APNS_ENVIRONMENT: "production" }), undefined);
-  assert.equal(apnsSettings({ APNS_KEY: key, APNS_ENVIRONMENT: "production" }), undefined);
+  assert.equal(await apnsSettings({ APNS_KEY_ID: "K", APNS_ENVIRONMENT: "production" }), undefined);
+  assert.equal(await apnsSettings({ APNS_KEY: key, APNS_ENVIRONMENT: "production" }), undefined);
+  assert.equal(
+    await apnsSettings({ APNS_KEY: key, APNS_KEY_ID: "K", APNS_ENVIRONMENT: "toString" }),
+    undefined,
+  );
+  assert.equal(
+    await apnsSettings({ APNS_KEY: "QQ==", APNS_KEY_ID: "K", APNS_ENVIRONMENT: "production" }),
+    undefined,
+  );
+});
+
+test("a full push bucket keeps no time", () => {
+  const bucket = { tokens: PUSH_BURST, at: 0 };
+  for (let i = 0; i < PUSH_BURST; i += 1) {
+    assert.equal(spendPushToken(bucket, PUSH_REFILL_MS - 1), true, `spend ${i + 1}`);
+  }
+  assert.equal(spendPushToken(bucket, PUSH_REFILL_MS), false, "1 ms after the burst");
+  assert.equal(spendPushToken(bucket, 2 * PUSH_REFILL_MS - 1), true, "one interval later");
+  assert.equal(spendPushToken(bucket, 2 * PUSH_REFILL_MS - 1), false, "only one refilled");
 });

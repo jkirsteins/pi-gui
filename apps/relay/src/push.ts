@@ -6,7 +6,7 @@ import { BUNDLE_ID, TEAM_ID } from "./attest.ts";
 export interface ApnsSettings {
   origin: string;
   keyId: string;
-  keyDer: Uint8Array<ArrayBuffer>;
+  key: CryptoKey;
 }
 
 export interface ApnsEnv {
@@ -15,11 +15,6 @@ export interface ApnsEnv {
   APNS_ENVIRONMENT?: string;
   APNS_ORIGIN?: string;
 }
-
-const ORIGINS: Record<string, string> = {
-  production: "https://api.push.apple.com",
-  sandbox: "https://api.sandbox.push.apple.com",
-};
 
 export const APNS_JWT_REUSE_MS = 1_800_000;
 
@@ -49,13 +44,30 @@ function decodeKey(text: string): Uint8Array<ArrayBuffer> | undefined {
   }
 }
 
-export function apnsSettings(env: ApnsEnv): ApnsSettings | undefined {
+export async function apnsSettings(env: ApnsEnv): Promise<ApnsSettings | undefined> {
   const environment = env.APNS_ENVIRONMENT;
-  const base = environment ? ORIGINS[environment] : undefined;
+  const base =
+    environment === "production"
+      ? "https://api.push.apple.com"
+      : environment === "sandbox"
+        ? "https://api.sandbox.push.apple.com"
+        : undefined;
   if (!base || !env.APNS_KEY || !env.APNS_KEY_ID) return undefined;
   const keyDer = decodeKey(env.APNS_KEY);
   if (!keyDer) return undefined;
-  return { origin: env.APNS_ORIGIN || base, keyId: env.APNS_KEY_ID, keyDer };
+  let key: CryptoKey;
+  try {
+    key = await crypto.subtle.importKey(
+      "pkcs8",
+      keyDer,
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["sign"],
+    );
+  } catch {
+    return undefined;
+  }
+  return { origin: env.APNS_ORIGIN || base, keyId: env.APNS_KEY_ID, key };
 }
 
 const encoder = new TextEncoder();
@@ -73,20 +85,13 @@ async function providerJwt(settings: ApnsSettings): Promise<string> {
   if (cached && cached.keyId === settings.keyId && now - cached.madeAt < APNS_JWT_REUSE_MS) {
     return cached.jwt;
   }
-  const key = await crypto.subtle.importKey(
-    "pkcs8",
-    settings.keyDer,
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["sign"],
-  );
   const header = base64url(encoder.encode(JSON.stringify({ alg: "ES256", kid: settings.keyId })));
   const claims = base64url(
     encoder.encode(JSON.stringify({ iss: TEAM_ID, iat: Math.floor(now / 1000) })),
   );
   const signature = await crypto.subtle.sign(
     { name: "ECDSA", hash: "SHA-256" },
-    key,
+    settings.key,
     encoder.encode(`${header}.${claims}`),
   );
   const jwt = `${header}.${claims}.${base64url(signature)}`;

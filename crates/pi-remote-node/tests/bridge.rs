@@ -1282,6 +1282,21 @@ fn a_confirmed_phones_token_is_saved_and_pushed_and_revoke_forgets_it() {
     all.extend(out);
 
     let out = rig.binary(1, &register(&mut session, "not-hex"));
+    if let Some(saved) = saved_of(&out) {
+        let saved: SavedPhones = serde_json::from_str(&saved).unwrap();
+        assert_ne!(
+            saved.phone.and_then(|p| p.push_token).as_deref(),
+            Some("not-hex"),
+            "an invalid token is not saved"
+        );
+    }
+    all.extend(out);
+    let out = rig.feed(push_input("w1:s1"));
+    assert_eq!(
+        pushes(&out),
+        vec![serde_json::json!({"type": "push", "token": t1, "thread": "w1:s1"})],
+        "an invalid token leaves T1 in place"
+    );
     all.extend(out);
     let out = rig.binary(1, &register(&mut session, &t2));
     all.extend(out);

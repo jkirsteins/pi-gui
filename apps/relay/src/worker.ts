@@ -8,9 +8,9 @@ import {
   HEARTBEAT_TIMEOUT_MS,
   MAX_FRAME_BYTES,
   PUSH_BURST,
-  PUSH_REFILL_MS,
   RATE_BURST,
   RATE_PER_SECOND,
+  spendPushToken,
 } from "./limits.ts";
 import { apnsSettings, sendPush, validPushToken, validThread } from "./push.ts";
 
@@ -464,19 +464,6 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  private spendPush(): boolean {
-    const now = Date.now();
-    const bucket = this.pushBucket;
-    const refill = Math.floor((now - bucket.at) / PUSH_REFILL_MS);
-    if (refill > 0) {
-      bucket.tokens = Math.min(PUSH_BURST, bucket.tokens + refill);
-      bucket.at = bucket.tokens === PUSH_BURST ? now : bucket.at + refill * PUSH_REFILL_MS;
-    }
-    if (bucket.tokens < 1) return false;
-    bucket.tokens -= 1;
-    return true;
-  }
-
   private async push(ws: WebSocket, token: unknown, thread: unknown): Promise<void> {
     const answer = (result: { status: number; reason?: string }) =>
       this.send(ws, JSON.stringify({ type: "push-result", ...result }));
@@ -484,11 +471,11 @@ export class Room extends DurableObject<Env> {
       answer({ status: 400, reason: "invalid" });
       return;
     }
-    if (!this.spendPush()) {
+    if (!spendPushToken(this.pushBucket, Date.now())) {
       answer({ status: 429, reason: "rate limited" });
       return;
     }
-    const settings = apnsSettings(this.vars);
+    const settings = await apnsSettings(this.vars);
     if (!settings) {
       answer({ status: 503, reason: "not configured" });
       return;
