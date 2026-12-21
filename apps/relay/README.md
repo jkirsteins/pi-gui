@@ -258,3 +258,29 @@ unpaired phone refused
 desktop got no phone
 RELAY_SMOKE_OK
 ```
+
+Update, 2026-12-21: the relay now sends a desktop's `push` to APNs (TASK-360.12). This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `63636e647085a7a74b3ffe48d1f532f40f9a997e9cf89fc83d6e58d5ab810644`.
+
+Steps:
+
+1. Set the Worker secrets `APNS_KEY` (the APNs auth key, read from the login keychain inside the one call that set it), `APNS_KEY_ID` and `APNS_ENVIRONMENT` (`production`, as TestFlight builds use) through the secrets API. Only the names are recorded here.
+2. Uploaded `worker.js` with the one `ROOM` binding, no vars, no migration and `keep_bindings: ["secret_text"]`.
+3. Read back: the secrets `APNS_ENVIRONMENT`, `APNS_KEY` and `APNS_KEY_ID` are still listed, `workers.dev` and preview URLs are off, and the custom domain `pi-relay.kirsteins.me` was not touched.
+
+Smoke run (after the update). `--push` sends a push with a random device token; APNs answers `BadDeviceToken` only after it accepted the JWT and the topic:
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20 --push
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
+push reached APNs
+RELAY_SMOKE_OK
+```
