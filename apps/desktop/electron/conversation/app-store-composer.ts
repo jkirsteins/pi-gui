@@ -92,8 +92,6 @@ interface ConversationOwnerHost {
   readonly cardClaims: CardClaims;
   /** Answers a sidebar quick answer: the runtime first, then returns when the outcome lands. */
   answerQuickQuestion(sessionRef: SessionRef, response: HostUiResponse): Promise<DesktopAppState>;
-  /** Why the thread's MCP card keeps its composer from sending, if it does. */
-  mcpSendBlock(sessionRef: SessionRef): string | undefined;
   runtimeAcceptsCommands(sessionRef: SessionRef): boolean;
   closePendingQuestions(sessionRef: SessionRef): Promise<void>;
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
@@ -596,13 +594,6 @@ async function submitComposer(
   }
   if (!sessionRef || !store.sessionFromState(sessionRef)) {
     return store.withError("Create or select a session before sending a message.");
-  }
-  // Only the person's own composer is held back; a message from another thread or a schedule
-  // goes through submitComposerToSession, so a thread waiting on a worker cannot deadlock.
-  const blocked = store.mcpSendBlock(sessionRef);
-  if (blocked) {
-    store.conversationState.composerDraftsBySession.set(sessionKey(sessionRef), textInput);
-    return store.withSessionError(sessionRef, blocked);
   }
   // A slash command needs the thread's commands from a ready pi. Refuse it instead of waiting,
   // so it never holds the window queue; the text stays for the user to send again.

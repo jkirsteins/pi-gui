@@ -109,7 +109,6 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
     },
     commands: {
       snapshot: () => current,
-      sendBlock: () => undefined,
       submit: async (ref, text, deliverAs) => {
         submitted.push({ ref, text, deliverAs });
       },

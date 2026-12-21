@@ -34,6 +34,7 @@ import {
   pickWorkspaceIcon,
   refinePrompt,
   SessionLeasedError,
+  type McpUseRequest,
   type SharedMcpServer,
   type SharedMcpServerRequest,
   type SharedMcpServersLost,
@@ -586,6 +587,15 @@ export class DesktopAppStore {
         ...runtime.hostHandlers,
         // A session's shared MCP server: the hub address main gives, or a refusal, after which
         // the session runs the server as its own command.
+        "mcpUse.wait": ([request], { signal }) => {
+          const { sessionRef, toolName, input } = request as McpUseRequest;
+          return this.mcpCards.holdForUse(sessionRef, toolName, input, signal);
+        },
+        "mcpUse.hint": ([sessionRef]) => this.mcpCards.hint(sessionRef as SessionRef),
+        "mcpUse.request": ([request], { signal }) => {
+          const { sessionRef, server } = request as { sessionRef: SessionRef; server: string };
+          return this.mcpCards.holdForRequest(sessionRef, server, signal);
+        },
         "mcpHub.server": async ([request]) => {
           const address = this.sharedMcp?.sharedMcpServer(request as SharedMcpServerRequest);
           if (!address) throw new Error("pi-gui does not run this MCP server through its hub");
@@ -784,6 +794,7 @@ export class DesktopAppStore {
           await this.runExtensionCommand(sessionRef, command);
         },
         publish: (sessionRef) => this.publishSelectedTranscriptFor(sessionRef),
+        descriptions: (workspaceId) => this.mcpServerDescriptions(workspaceId),
         now: () => new Date().toISOString(),
       },
       this.sessionState.mcpCardsBySession,
@@ -815,7 +826,6 @@ export class DesktopAppStore {
       sendHostUiResponse: (sessionRef, response) => this.sendHostUiResponse(sessionRef, response),
       cardClaims: this.cardClaims,
       answerQuickQuestion: (sessionRef, response) => this.answerQuickQuestion(sessionRef, response),
-      mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
       runtimeAcceptsCommands: (sessionRef) => this.runtimeRouter.acceptsCommands(sessionRef),
       closePendingQuestions: (sessionRef) =>
         this.isWorkflowLead(sessionRef)
@@ -1913,10 +1923,6 @@ export class DesktopAppStore {
       attachments,
       phoneSubmitOptions(deliverAs),
     );
-  }
-
-  phoneSendBlock(sessionRef: SessionRef): string | undefined {
-    return this.mcpCards.sendBlock(sessionRef);
   }
 
   /** The thread's cached transcript for the phone. It selects nothing and marks nothing viewed. */
@@ -3261,22 +3267,64 @@ export class DesktopAppStore {
       : [];
   }
 
+  /** The folder's MCP server descriptions; an `mcp.json` server replaces a bundled one of its namespace. */
+  private async mcpServerDescriptions(workspaceId: string): Promise<ReadonlyMap<string, string>> {
+    const descriptions = new Map<string, string>();
+    for (const server of this.bundledMcpServers) {
+      const description = (server.config as { description?: unknown }).description;
+      if (typeof description === "string" && description.trim()) {
+        descriptions.set(server.name, description.trim());
+      }
+    }
+    const ws = this.workspaceRefFromState(workspaceId);
+    if (!ws) return descriptions;
+    for (const server of (await this.driver.runtimeSupervisor.listMcpServers(ws)).servers) {
+      for (const name of [...descriptions.keys()]) {
+        if (mcpNamespace(name) === mcpNamespace(server.name)) descriptions.delete(name);
+      }
+      if (server.description) descriptions.set(server.name, server.description);
+    }
+    return descriptions;
+  }
+
   /** Connects to the named bundled servers once from the folder, with pi's own MCP classes. */
   async readBundledMcpStatus(
     workspaceId: string,
     names: readonly string[],
   ): Promise<readonly BundledMcpServerState[]> {
     const ws = this.requireWorkspaceRef(workspaceId);
-    const servers = await Promise.all(
+    const prepared = await Promise.all(
       this.bundledMcpServers
         .filter((server) => names.includes(server.name))
-        .map(async (server) => {
-          // A server the hub runs is read from its saved answers, so this starts no copy.
-          const config = await this.sharedMcp?.statusConfig(server.name);
-          return config ? { ...server, config } : server;
-        }),
+        .map(
+          async (
+            server,
+          ): Promise<{ server: BundledMcpServer } | { failed: BundledMcpServerState }> => {
+            try {
+              // A server the hub runs is read from its saved answers, so this starts no copy.
+              const config = await this.sharedMcp?.statusConfig(server.name);
+              return { server: config ? { ...server, config } : server };
+            } catch (error) {
+              return {
+                failed: {
+                  name: server.name,
+                  state: "failed",
+                  toolCount: 0,
+                  error: error instanceof Error ? error.message : String(error),
+                  usesOAuth: false,
+                },
+              };
+            }
+          },
+        ),
     );
-    return readBundledMcpStatus(servers, { cwd: ws.path });
+    const read = await readBundledMcpStatus(
+      prepared.flatMap((entry) => ("server" in entry ? [entry.server] : [])),
+      { cwd: ws.path },
+    );
+    return prepared.flatMap((entry) =>
+      "failed" in entry ? [entry.failed] : read.filter((state) => state.name === entry.server.name),
+    );
   }
 
   /** Signs in to a bundled server through the browser; open threads use it on their next turn. */

@@ -1427,7 +1427,6 @@ app
             },
             commands: {
               snapshot: () => store.snapshot(),
-              sendBlock: (sessionRef) => store.phoneSendBlock(sessionRef),
               submit: (sessionRef, text, deliverAs, attachments) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs, attachments),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),

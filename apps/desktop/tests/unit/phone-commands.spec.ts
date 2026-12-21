@@ -27,7 +27,6 @@ function fakeConversation() {
         session("busy", "Busy", { status: "running" }),
         session("gone", "Gone", { archivedAt: "2026-09-21T13:00:00.000Z" }),
       ]),
-    sendBlock: () => undefined,
     takeAttachments: async () => ({ error: "unused" }),
     submit: async (ref, text, deliverAs) => {
       calls.push({ kind: "submit", ref, text, ...(deliverAs ? { deliverAs } : {}) });
@@ -137,7 +136,6 @@ function cardConversation() {
       title: "T",
       status: statuses[r.sessionId] ?? "idle",
     }),
-    mcpSendBlock: () => undefined,
     hasPendingQuestion: () => dialogs.size > 0,
     pendingDialog: (_r: SessionRef, id: string) => dialogs.get(id) as never,
     sendHostUiResponse: async (r: SessionRef, response: { requestId: string }) => {
