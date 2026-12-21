@@ -161,6 +161,7 @@ test("filters combine with or inside a group and and across groups", () => {
   expect(run({ epics: true }, [all[0]!, all[2]!, all[3]!])).toEqual(["TASK-1"]);
   expect(run({ epics: true, types: ["bug"] })).toEqual(["TASK-1", "TASK-2", "TASK-3"]);
   expect(run({ types: ["bug"], priorities: ["high"] })).toEqual(["TASK-2"]);
+  expect(run({ priorities: ["high", "low"] })).toEqual(["TASK-2", "TASK-3"]);
   expect(run({ labels: ["ui", "docs"] })).toEqual(["TASK-2", "TASK-3"]);
   expect(run({ milestones: ["m-1"] })).toEqual(["TASK-2"]);
   expect(run({ readiness: ["ready"] })).toEqual(["TASK-1"]);
@@ -246,6 +247,18 @@ test("groups by type and by epic", () => {
     ["TASK-5"],
     ["TASK-7"],
   ]);
+});
+
+test("a custom type named no type gets its own group", () => {
+  const tasks = [
+    task("TASK-1", { type: "no type" }),
+    task("TASK-2"),
+    task("TASK-3", { type: "bug" }),
+  ];
+  const groups = groupTasks(tasks, "type", STATUSES, "id");
+  expect(groups.map((group) => group.label)).toEqual(["Bug", "No type", "No type"]);
+  expect(groups.map((group) => ids(group.tasks))).toEqual([["TASK-3"], ["TASK-1"], ["TASK-2"]]);
+  expect(new Set(groups.map((group) => group.key)).size).toBe(3);
 });
 
 test("search matches id title and label", () => {

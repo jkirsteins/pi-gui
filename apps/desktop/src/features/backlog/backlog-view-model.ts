@@ -317,9 +317,14 @@ export function groupTasks(
     }
     case "type": {
       const types = distinctSorted(tasks.map((task) => task.type));
-      return build([...types.map(titleCase), "No type"], (task) =>
-        task.type ? titleCase(task.type) : "No type",
-      );
+      return [
+        ...types.map((type) => ({
+          key: `type:${type}`,
+          label: titleCase(type),
+          tasks: sorted.filter((task) => task.type === type),
+        })),
+        { key: "no-type", label: "No type", tasks: sorted.filter((task) => !task.type) },
+      ].filter((group) => group.tasks.length > 0);
     }
     case "epic":
       return groupByEpic(tasks, sorted, allTasks);

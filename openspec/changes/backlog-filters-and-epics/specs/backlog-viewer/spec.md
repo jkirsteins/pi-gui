@@ -7,7 +7,7 @@ A "Filter" menu next to the search field SHALL offer the groups Type, Priority, 
 #### Scenario: Filters combine with OR inside a group and AND across groups
 
 - **WHEN** `applyFilters` runs on four tasks: TASK-1 (type feature, priority medium, `isReady` true) is the parent of TASK-2 (type bug, priority high, label ui, milestone m-1, depends on TASK-1, `isReady` false); TASK-3 (type bug, priority low, label docs, Done, `isReady` false); TASK-4 (no type, `isReady` false); every call passes all four as `tasks` and `allTasks`, except one Epic call that passes only TASK-1, TASK-3 and TASK-4 as `tasks`
-- **THEN** no filters return all four; Epic returns [TASK-1], also in the call without TASK-2; Epic plus type bug returns [TASK-1, TASK-2, TASK-3]; type bug plus priority high returns [TASK-2]; labels ui and docs return [TASK-2, TASK-3]; milestone m-1 returns [TASK-2]; Ready returns [TASK-1]; Blocked returns [TASK-2]; Ready plus Blocked returns [TASK-1, TASK-2]
+- **THEN** no filters return all four; Epic returns [TASK-1], also in the call without TASK-2; Epic plus type bug returns [TASK-1, TASK-2, TASK-3]; type bug plus priority high returns [TASK-2]; priorities high and low return [TASK-2, TASK-3]; labels ui and docs return [TASK-2, TASK-3]; milestone m-1 returns [TASK-2]; Ready returns [TASK-1]; Blocked returns [TASK-2]; Ready plus Blocked returns [TASK-1, TASK-2]
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-view-model.spec.ts --grep "filters combine with or inside a group and and across groups"`
 
 #### Scenario: Filter choices come from the loaded tasks and stale choices are ignored
