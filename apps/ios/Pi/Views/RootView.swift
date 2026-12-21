@@ -7,6 +7,8 @@ struct RootView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var columns: NavigationSplitViewVisibility = .all
+    @State private var push = PushRegistrar(
+        center: SystemPushCenter(), environment: ProcessInfo.processInfo.environment)
 
     var body: some View {
         content
@@ -14,6 +16,9 @@ struct RootView: View {
             .tint(Theme.Palette.accent)
             .onAppear { core.send(.appearance(dark: colorScheme == .dark)) }
             .onChange(of: colorScheme) { _, scheme in core.send(.appearance(dark: scheme == .dark)) }
+            .task(id: PushKey(screen: core.view.screen, connection: core.view.connection)) {
+                await push.viewChanged(screen: core.view.screen, connection: core.view.connection)
+            }
     }
 
     private var banner: some View {
@@ -96,4 +101,10 @@ struct RootView: View {
         }
         .navigationSplitViewStyle(.balanced)
     }
+}
+
+/// What the push registrar watches: the screen and the connection.
+private struct PushKey: Equatable {
+    let screen: ScreenView
+    let connection: ConnectionView
 }

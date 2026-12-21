@@ -5,6 +5,8 @@ export const PING_INTERVAL_MS = 5000;
 export const HEARTBEAT_TIMEOUT_MS = 15000;
 export const HEARTBEAT_CHECK_MS = 10000;
 export const ADMIT_MAX_MS = 300000;
+export const PUSH_BURST = 10;
+export const PUSH_REFILL_MS = 60000;
 
 export function admitExpiry(now: number, ms: number): number {
   if (!Number.isFinite(ms) || ms <= 0) return 0;
@@ -27,3 +29,19 @@ export const CLOSE = {
   notAdmitted: { code: 4446, reason: "not admitted" },
   notPaired: { code: 4447, reason: "not paired" },
 } as const;
+
+/**
+ * Spends one push of a room's bucket at clock time `now` (ms). Refills one push per
+ * `PUSH_REFILL_MS`, up to `PUSH_BURST`; a full bucket keeps no elapsed time.
+ */
+export function spendPushToken(bucket: { tokens: number; at: number }, now: number): boolean {
+  const refill = Math.floor((now - bucket.at) / PUSH_REFILL_MS);
+  if (refill > 0) {
+    bucket.tokens = Math.min(PUSH_BURST, bucket.tokens + refill);
+    bucket.at += refill * PUSH_REFILL_MS;
+  }
+  if (bucket.tokens >= PUSH_BURST) bucket.at = now;
+  if (bucket.tokens < 1) return false;
+  bucket.tokens -= 1;
+  return true;
+}

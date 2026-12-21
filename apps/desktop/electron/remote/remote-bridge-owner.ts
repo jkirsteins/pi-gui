@@ -53,6 +53,13 @@ export interface RemoteBridgeOwnerOptions {
   };
 }
 
+/** The thread notifier's phone sink: pushes through the running bridge, if any. */
+export function phonePushSink(
+  owner: () => RemoteBridgeOwner | undefined,
+): (thread: string) => void {
+  return (thread) => owner()?.pushToPhone(thread);
+}
+
 /**
  * Runs the remote bridge utility process only while phone access is on. It saves the bridge's
  * phones before showing them, restarts the process when the relay URL changes, shows a crash as
@@ -119,6 +126,11 @@ export class RemoteBridgeOwner {
       type: "input",
       input: { type: "confirm", content: { device: key } },
     });
+  }
+
+  /** Asks the bridge to push a notification for the thread to the confirmed phone. */
+  pushToPhone(thread: string): void {
+    this.child?.postMessage({ type: "input", input: { type: "push", content: { thread } } });
   }
 
   revokePhone(key: string): void {
