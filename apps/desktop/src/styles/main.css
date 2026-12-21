@@ -31,14 +31,6 @@
   grid-column: 1;
 }
 
-.main--with-startup-diagnostics {
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-}
-
-.main--with-side-panel > .startup-diagnostics {
-  grid-column: 1;
-}
-
 .canvas {
   padding: 24px 24px 0;
   overflow: auto;
@@ -922,16 +914,26 @@
   font-weight: 600;
 }
 
-.startup-diagnostics {
+.startup-problems__list {
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--danger-tint-border);
-  background: var(--danger-tint-bg);
-  color: var(--error-ink);
+  flex-direction: column;
+  gap: 6px;
   font-size: 12px;
   line-height: 1.4;
+}
+
+.startup-problems__heading {
+  margin-top: 6px;
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: var(--font-medium);
+}
+
+.startup-problems__item {
+  overflow-wrap: anywhere;
+  color: var(--error-ink);
 }
 
 .composer__slash-intent-meta {

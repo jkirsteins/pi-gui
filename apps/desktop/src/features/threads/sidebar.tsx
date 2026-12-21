@@ -60,6 +60,7 @@ import {
   PlusIcon,
   RestoreIcon,
   SettingsIcon,
+  WarningIcon,
   WorktreeIcon,
 } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
@@ -119,7 +120,8 @@ import {
 import { useThreadShortcutHintsVisible } from "./thread-shortcut-hints";
 import type { Dispatch, SetStateAction } from "react";
 import type { ScriptRunRecord } from "../../../contracts/project-runs";
-import type { DesktopAppState } from "../../../contracts/desktop-state";
+import type { DesktopAppState, StartupDiagnostic } from "../../../contracts/desktop-state";
+import { StartupProblemsDialog } from "../startup-problems/startup-problems-dialog";
 import {
   ActionErrorAlert,
   ActionPendingIndicator,
@@ -152,6 +154,7 @@ interface SidebarProps {
   readonly activeView: AppView;
   readonly selectedRunId: string;
   readonly scriptRuns: readonly ScriptRunRecord[];
+  readonly startupDiagnostics: readonly StartupDiagnostic[];
   readonly selectedWorkspace: WorkspaceRecord | undefined;
   readonly selectedSession: SessionRecord | undefined;
   readonly visibleWorkspaces: readonly WorkspaceRecord[];
@@ -286,6 +289,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     activeView,
     selectedRunId,
     scriptRuns,
+    startupDiagnostics,
     selectedWorkspace,
     selectedSession,
     visibleWorkspaces,
@@ -366,6 +370,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     sidebarWidth === undefined ? undefined : { "--sidebar-width": `${sidebarWidth}px` };
   const [activeId, setActiveId] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const [startupProblemsOpen, setStartupProblemsOpen] = useState(false);
   const [expandedHistory, setExpandedHistory] = useState<ReadonlySet<string>>(() => new Set());
   const toggleThread = useCallback(
     (key: string) =>
@@ -776,6 +781,26 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
             <SettingsIcon />
             <span>Settings</span>
           </button>
+          {startupDiagnostics.length > 0 ? (
+            <button
+              className="sidebar__nav-item sidebar__nav-item--warning"
+              type="button"
+              data-testid="sidebar-startup-problems"
+              onClick={() => setStartupProblemsOpen(true)}
+            >
+              <WarningIcon />
+              <span>{t("startupProblems.entry", { count: startupDiagnostics.length })}</span>
+            </button>
+          ) : null}
+          {startupProblemsOpen && startupDiagnostics.length > 0
+            ? createPortal(
+                <StartupProblemsDialog
+                  diagnostics={startupDiagnostics}
+                  onClose={() => setStartupProblemsOpen(false)}
+                />,
+                document.body,
+              )
+            : null}
         </div>
       </div>
 
