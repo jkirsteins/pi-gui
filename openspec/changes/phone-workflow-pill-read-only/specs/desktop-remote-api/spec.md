@@ -2,7 +2,7 @@
 
 ### Requirement: The projection marks workflow subtask leads, lists a workflow's pills and flags rolled-up running
 
-A thread SHALL carry `workflow_thread`, the workflow thread's key, exactly when `readOnlyEntryOf` in `apps/desktop/contracts/task-threads.ts` returns kind "workflow" for it: a subtask lead and its workers and helpers. A workflow thread SHALL carry `workflow_threads`: its own "Workflow" pill, then one pill per nested subtask lead in node order, labelled with the task id, with the marks of its sidebar row. A summary SHALL carry `rolled_up_running` when its row's `runningSource` is "rolled-up".
+A thread SHALL carry `workflow_thread`, the workflow thread's key, exactly when `readOnlyEntryOf` returns kind "workflow" for it. A workflow thread SHALL carry `workflow_threads`: its own "Workflow" pill, then one pill per unarchived started subtask lead, pinned or not, in node order, labelled with the task id, with its row's marks. A summary SHALL carry `rolled_up_running` when its row's `runningSource` is "rolled-up".
 
 #### Scenario: A workflow lists its subtask leads as pills and rows flag rolled-up running
 
@@ -13,5 +13,6 @@ A thread SHALL carry `workflow_thread`, the workflow thread's key, exactly when 
 - **AND** `rolled_up_running` is true for S1, and false for R, I1, S2, D2 and C
 - **AND** F has `needs_you` true and `rolled_up_running` false, because a waiting mark wins over a running one, as in the sidebar
 - **AND** in the same state without D2's card, F has `needs_you` false and `rolled_up_running` true
+- **AND** in the same state with S2 pinned, S2 still has `workflow_thread` F, and F's `workflow_threads` ids are still F, S1, S2, with S2's pill `needs_you` true
 - **AND** S1 still has `task_threads` with I1, and I1 has `task_lead` S1
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a workflow lists its subtask leads as pills and rows flag rolled-up running"`

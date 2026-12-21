@@ -581,6 +581,31 @@ fn workflow_subtask_shows_a_workflow_pill_and_is_read_only() {
     shell.send(Event::Stop);
     assert!(desktop.read(&shell).is_empty());
 
+    let mut lead_running = change(2, 1);
+    lead_running.threads = vec![ThreadSummary {
+        status: ThreadStatus::Running,
+        task_threads: vec![
+            pill("S1", "Lead", ThreadStatus::Running, false),
+            pill("I1", "Implementer", ThreadStatus::Running, false),
+        ],
+        ..sub("S1", "F")
+    }];
+    shell.deliver(&mut desktop, &Message::StateChange(lead_running));
+    shell.send(Event::OpenThread {
+        thread: "S1".into(),
+    });
+    desktop.read(&shell);
+    assert_eq!(allows(&shell), [false; 4]);
+    assert_eq!(shell.view().thread.unwrap().read_only.unwrap().target, "F");
+    shell.send(Event::Steer {
+        text: "Use X".into(),
+    });
+    shell.send(Event::Queue {
+        text: "Then Y".into(),
+    });
+    shell.send(Event::Stop);
+    assert!(desktop.read(&shell).is_empty());
+
     shell.send(Event::OpenThread { thread: "F".into() });
     assert_eq!(
         desktop.read(&shell),

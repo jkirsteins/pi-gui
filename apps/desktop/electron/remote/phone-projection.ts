@@ -117,21 +117,9 @@ const keyOfEntry = (entry: ThreadListEntry) =>
 function workflowFields(
   state: DesktopAppState,
   entry: ThreadListEntry,
+  entryByKey: ReadonlyMap<string, ThreadListEntry>,
 ): Pick<ThreadSummary, "workflow_thread" | "workflow_threads"> {
   const key = keyOfEntry(entry);
-  const leadOf = (workflow: DesktopAppState["workflows"][number]) =>
-    new Map(
-      workflow.nodes.flatMap((node) =>
-        node.lead
-          ? [
-              [
-                sessionKey({ workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId }),
-                node,
-              ] as const,
-            ]
-          : [],
-      ),
-    );
   const readOnly = readOnlyEntryOf(state, {
     workspaceId: entry.workspaceId,
     sessionId: entry.session.id,
@@ -144,11 +132,14 @@ function workflowFields(
       sessionKey({ workspaceId: candidate.workspaceId, sessionId: candidate.sessionId }) === key,
   );
   if (!workflow) return threadPart;
-  const nodes = leadOf(workflow);
-  const pills = (entry.children ?? [])
-    .flatMap((child) => {
-      const node = nodes.get(keyOfEntry(child));
-      return node ? [{ child, node }] : [];
+  const pills = workflow.nodes
+    .flatMap((node) => {
+      const child = node.lead
+        ? entryByKey.get(
+            sessionKey({ workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId }),
+          )
+        : undefined;
+      return child ? [{ child, node }] : [];
     })
     .sort((a, b) => compareWorkflowNodes(a.node, b.node))
     .map(({ child, node }): TaskThread => ({
@@ -237,7 +228,7 @@ export function projectThreads(
             }),
           }
         : {}),
-      ...workflowFields(state, entry),
+      ...workflowFields(state, entry, entryByKey),
     };
     threads.push(summary);
   }

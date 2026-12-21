@@ -1010,6 +1010,28 @@ test("a workflow lists its subtask leads as pills and rows flag rolled-up runnin
   const calmFlow = projectThreads(calm).threads.find((thread) => thread.id === "main:F")!;
   expect(calmFlow.needs_you).toBe(false);
   expect(calmFlow.rolled_up_running).toBe(true);
+  const pinned = {
+    ...state,
+    workspaces: state.workspaces.map((entry) =>
+      entry.id === "wt2"
+        ? {
+            ...entry,
+            sessions: entry.sessions.map((item) =>
+              item.id === "S2" ? { ...item, pinnedAt: iso(0) } : item,
+            ),
+          }
+        : entry,
+    ),
+  } as DesktopAppState;
+  const pinnedById = new Map(projectThreads(pinned).threads.map((thread) => [thread.id, thread]));
+  expect(pinnedById.get("wt2:S2")?.workflow_thread).toBe("main:F");
+  const pinnedFlow = pinnedById.get("main:F")!;
+  expect(pinnedFlow.workflow_threads?.map((entry) => entry.id)).toEqual([
+    "main:F",
+    "wt1:S1",
+    "wt2:S2",
+  ]);
+  expect(pinnedFlow.workflow_threads?.find((entry) => entry.id === "wt2:S2")?.needs_you).toBe(true);
 });
 
 function flowFixture(

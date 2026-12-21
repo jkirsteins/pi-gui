@@ -35,3 +35,83 @@
 
 - [x] 5.1 Review the diff: the projection must not copy the read-only rule; it calls `readOnlyEntryOf`. The core must decide read-only only in `thread_allows` and `read_only`.
 - [x] 5.2 Run `pnpm --filter @pi-gui/desktop run typecheck` and `pnpm check:rust` and fix what they report.
+
+## Review fix round 1
+
+- [x] R1.1 Rule 2 (reachable trigger, broken invariant, material consequence). Trigger: the user pins an active subtask lead on the desktop. `nestThreads` (`apps/desktop/contracts/thread-groups.ts`, the line `if (child.session.pinnedAt && !child.taskMember) continue;`) does not nest a pinned lead under its workflow, so `workflowFields` builds no pill for it from `entry.children`. The lead still gets `workflow_thread` from `readOnlyEntryOf`, so the core hides its list row (`Mirror::projects_view`). Consequence: the phone cannot reach the lead or its workers at all. Reproduced in a scratch copy: with S1 pinned, S1 had `workflow_thread` "main:F" and F's pills were only `["main:F", "wt2:S2"]`.
+  - Fix in `apps/desktop/electron/remote/phone-projection.ts`. The workflow's pills come from the workflow's nodes and the projection's live entries, not from the sidebar children:
+    - Add a third parameter to `workflowFields`: `entryByKey: ReadonlyMap<string, ThreadListEntry>`. In `projectThreads`, call `...workflowFields(state, entry, entryByKey)`. `entryByKey` already exists there; it is built from `model.recencyOrder`, which holds no archived thread.
+    - Delete the `leadOf` helper and the line `const nodes = leadOf(workflow);`.
+    - Replace the start of the `pills` chain (`(entry.children ?? []).flatMap((child) => { const node = nodes.get(keyOfEntry(child)); return node ? [{ child, node }] : []; })`) with:
+      ```ts
+      const pills = workflow.nodes
+        .flatMap((node) => {
+          const child = node.lead
+            ? entryByKey.get(
+                sessionKey({ workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId }),
+              )
+            : undefined;
+          return child ? [{ child, node }] : [];
+        })
+      ```
+      Keep the `.sort(...)` and `.map(...)` after it unchanged.
+  - Test: in `apps/desktop/tests/unit/phone-projection.spec.ts`, at the end of "a workflow lists its subtask leads as pills and rows flag rolled-up running", after `expect(calmFlow.rolled_up_running).toBe(true);`, add:
+    ```ts
+    const pinned = {
+      ...state,
+      workspaces: state.workspaces.map((entry) =>
+        entry.id === "wt2"
+          ? {
+              ...entry,
+              sessions: entry.sessions.map((item) =>
+                item.id === "S2" ? { ...item, pinnedAt: iso(0) } : item,
+              ),
+            }
+          : entry,
+      ),
+    } as DesktopAppState;
+    const pinnedById = new Map(projectThreads(pinned).threads.map((thread) => [thread.id, thread]));
+    expect(pinnedById.get("wt2:S2")?.workflow_thread).toBe("main:F");
+    const pinnedFlow = pinnedById.get("main:F")!;
+    expect(pinnedFlow.workflow_threads?.map((entry) => entry.id)).toEqual([
+      "main:F",
+      "wt1:S1",
+      "wt2:S2",
+    ]);
+    expect(pinnedFlow.workflow_threads?.find((entry) => entry.id === "wt2:S2")?.needs_you).toBe(true);
+    ```
+    It fails on the PR code (the pills miss "wt2:S2") and passes with the fix. I checked both in a scratch copy. All 16 tests in the file passed with the fix.
+  - Contract: the requirement "The projection marks workflow subtask leads, lists a workflow's pills and flags rolled-up running" now says "one pill per started subtask lead whose thread is not archived, pinned or not", and its scenario has the new pinned step. Its `Verified by` command is the same. Commit these spec edits with the fix.
+  - Run the scenario's `Verified by` command and all of `apps/desktop/tests/unit/phone-projection.spec.ts`. Commit and push.
+
+- [x] R1.2 Rule 3 (a check misses a failure the review bar covers: "for a subtask lead and its worker, idle and running"). Shown by a run: in a scratch copy I changed the `thread_allows` guard in `crates/pi-remote-core/src/app.rs` to `thread.task_lead.is_some() || (thread.workflow_thread.is_some() && thread.status != ThreadStatus::Running)`, and `workflow_subtask_shows_a_workflow_pill_and_is_read_only` still passed. Test-only fix. No product code changes.
+  - In `crates/pi-remote-core/tests/task_threads.rs`, in `workflow_subtask_shows_a_workflow_pill_and_is_read_only`, right after the I1 block that ends with `shell.send(Event::Stop);` and `assert!(desktop.read(&shell).is_empty());`, and before `shell.send(Event::OpenThread { thread: "F".into() });`, add:
+    ```rust
+    let mut lead_running = change(2, 1);
+    lead_running.threads = vec![ThreadSummary {
+        status: ThreadStatus::Running,
+        task_threads: vec![
+            pill("S1", "Lead", ThreadStatus::Running, false),
+            pill("I1", "Implementer", ThreadStatus::Running, false),
+        ],
+        ..sub("S1", "F")
+    }];
+    shell.deliver(&mut desktop, &Message::StateChange(lead_running));
+    shell.send(Event::OpenThread {
+        thread: "S1".into(),
+    });
+    desktop.read(&shell);
+    assert_eq!(allows(&shell), [false; 4]);
+    assert_eq!(shell.view().thread.unwrap().read_only.unwrap().target, "F");
+    shell.send(Event::Steer {
+        text: "Use X".into(),
+    });
+    shell.send(Event::Queue {
+        text: "Then Y".into(),
+    });
+    shell.send(Event::Stop);
+    assert!(desktop.read(&shell).is_empty());
+    ```
+    With the mutation it fails at `assert_eq!(allows(&shell), [false; 4])` (left `[false, true, true, true]`). On the PR code it passes. I checked both in a scratch copy.
+  - Contract: the WHEN of "A subtask lead and its worker lead back to the workflow thread and cannot send" now adds "then a change makes S1 running, the user opens S1 and steers "Use X", queues "Then Y" and stops". Its THEN and `Verified by` command are the same. Commit this spec edit with the fix.
+  - Run `node scripts/check-cargo-test.mjs pi-remote-core task_threads workflow_subtask_shows_a_workflow_pill_and_is_read_only`, then `cargo test -p pi-remote-core --test task_threads`, then `pnpm check:rust`. Commit and push.

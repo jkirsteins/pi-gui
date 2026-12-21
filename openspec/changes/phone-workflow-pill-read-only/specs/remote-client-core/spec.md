@@ -7,7 +7,7 @@ When the open summary has `workflow_thread`, `pills` SHALL start with an unselec
 #### Scenario: A subtask lead and its worker lead back to the workflow thread and cannot send
 
 - **WHEN** the desktop sends a snapshot with a workflow thread F (idle, `workflow_threads`: F "Workflow" idle needing the user; S1 "TASK-9.1" idle), a subtask lead S1 (idle, `workflow_thread` F, `task_threads`: S1 "Lead" idle; I1 "Implementer" idle) and its implementer I1 (idle, `task_lead` S1, `workflow_thread` F), and a subtask lead S9 (idle, `workflow_thread` X, `task_threads`: S9 "Lead" idle) where the snapshot has no thread X
-- **AND** the user opens S1 and sends "Hi"; then opens I1 and sends "Hi"; then a change makes I1 running and the user steers "Use X", queues "Then Y" and stops
+- **AND** the user opens S1 and sends "Hi"; then opens I1 and sends "Hi"; then a change makes I1 running and the user steers "Use X", queues "Then Y" and stops; then a change makes S1 running, the user opens S1 and steers "Use X", queues "Then Y" and stops
 - **AND** the user then opens `read_only.target` with `OpenThread`
 - **THEN** with S1 open, the pill ids are F, S1, I1 with the labels "Workflow", "Lead", "Implementer", only "Lead" is selected, the "Workflow" pill has the mark `Waiting`, `selected_pill` is 1 and `first_waiting_pill` is 0
 - **AND** with I1 open, the pills are the same, only "Implementer" is selected and `selected_pill` is 2
