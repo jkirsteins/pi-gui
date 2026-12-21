@@ -753,3 +753,37 @@ fn unreachable_desktop_keeps_a_stale_read_only_view() {
         assert!(view.thread.unwrap().composer.can_send);
     }
 }
+
+#[test]
+fn a_snapshot_and_its_same_sequence_changes_give_the_whole_list() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            4,
+            vec![project("p1", "One")],
+            vec![thread("a", "p1", "Alpha", ThreadStatus::Idle)],
+            None,
+        ),
+    );
+    let mut rest = change(4, 4);
+    rest.threads = vec![
+        thread("b", "p1", "Beta", ThreadStatus::Idle),
+        thread("c", "p1", "Gamma", ThreadStatus::Idle),
+    ];
+    rest.projects = Some(vec![project("p1", "One"), project("p2", "Two")]);
+    rest.thread_order = Some(ids(&["c", "a", "b"]));
+    shell.deliver(&mut desktop, &Message::StateChange(rest));
+    let mut next = change(5, 4);
+    next.threads = vec![thread("d", "p2", "Delta", ThreadStatus::Idle)];
+    shell.deliver(&mut desktop, &Message::StateChange(next));
+    assert_eq!(
+        rows(&shell),
+        vec![
+            ("p1".into(), ids(&["c", "a", "b"])),
+            ("p2".into(), ids(&["d"]))
+        ]
+    );
+    assert!(desktop.read(&shell).is_empty());
+}

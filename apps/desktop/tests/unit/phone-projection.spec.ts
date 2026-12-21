@@ -18,11 +18,16 @@ import {
 } from "../../contracts/thread-groups";
 import type { WorkflowView } from "../../contracts/workflows";
 import { PhoneView } from "../../electron/remote/phone-view";
+import type {
+  Message,
+  Project,
+  ThreadSummary,
+} from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import {
   MAX_PLAINTEXT_BYTES,
   PROJECT_BUDGET_BYTES,
   messageBytes,
-  snapshotMessage,
+  snapshotMessages,
   projectCards,
   projectThreads,
   projectTranscript,
@@ -251,12 +256,10 @@ test("the projection lists projects and threads with the mvp fields", () => {
       .folders.slice(0, crowded.projects.length)
       .map((folder) => folder.id),
   );
-  const listedIds = new Set(crowded.projects.map((project) => project.id));
-  expect(crowded.threads.length).toBeGreaterThan(0);
-  expect(crowded.threads.every((thread) => listedIds.has(thread.project_id))).toBe(true);
-  expect(messageBytes(snapshotMessage(1, { ...crowded, cards: [], limits: [] }))).toBeLessThanOrEqual(
-    MAX_PLAINTEXT_BYTES,
-  );
+  expect(crowded.threads).toHaveLength(400);
+  for (const message of snapshotMessages(1, { ...crowded, cards: [], limits: [] })) {
+    expect(messageBytes(message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+  }
 
   const allRows = model.workspaceGroups.flatMap((group) => group.threads);
   for (const thread of threads) {
@@ -409,7 +412,6 @@ test("every message fits the plaintext limit", async () => {
   const snapshot = fake.sent[0]!.message;
   if (snapshot.type !== "state_snapshot") throw new Error("expected a snapshot");
   const { projects, threads, transcript } = snapshot.content;
-  expect(threads.length).toBeLessThanOrEqual(100);
   expect(bytes({ projects, threads })).toBeLessThanOrEqual(32768);
   for (const thread of threads) expect(Array.from(thread.title)).toHaveLength(120);
 
@@ -429,8 +431,9 @@ test("every message fits the plaintext limit", async () => {
   fake.transcripts.set("ws:t0", entriesOf("new"));
   fake.setState(stateOf(sessions, { revision: 2 }));
   await flush();
-  expect(fake.sent).toHaveLength(2);
-  const replaced = fake.sent[1]!.message;
+  const replaced = fake.sent
+    .map((sent) => sent.message)
+    .find((candidate) => "seq" in candidate.content && candidate.content.seq === 2)!;
   expect(replaced.type).toBe("state_snapshot");
   if (replaced.type !== "state_snapshot") throw new Error("expected a snapshot");
   expect(replaced.content.seq).toBe(2);
@@ -460,8 +463,11 @@ test("every message fits the plaintext limit", async () => {
   shortView.receive({ type: "subscribe", content: {} });
   const capped = shortFake.sent[0]!.message;
   if (capped.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(phoneAfter(shortFake.sent).threads.map((thread) => thread.id)).toEqual(
+    Array.from({ length: 150 }, (_, index) => `ws:t${index}`),
+  );
   expect(capped.content.threads.map((thread) => thread.id)).toEqual(
-    Array.from({ length: 100 }, (_, index) => `ws:t${index}`),
+    Array.from({ length: 150 }, (_, index) => `ws:t${index}`),
   );
   shortView.dispose();
 
@@ -1089,4 +1095,296 @@ test("a workflow with no started leads has only its own pill", () => {
   });
   const flow = projectThreads(state).threads.find((thread) => thread.id === "main:F");
   expect(flow?.workflow_threads?.map((pill) => pill.label)).toEqual(["Workflow"]);
+});
+
+type PhoneList = { seq: number; projects: Project[]; threads: ThreadSummary[] };
+
+function applyToPhone(phone: PhoneList, message: Message): void {
+  if (message.type === "state_snapshot") {
+    phone.seq = message.content.seq;
+    phone.projects = [...message.content.projects];
+    phone.threads = [...message.content.threads];
+    return;
+  }
+  if (message.type !== "state_change") return;
+  const change = message.content;
+  if (change.base !== phone.seq) throw new Error("base mismatch");
+  phone.seq = change.seq;
+  if (change.projects) phone.projects = [...change.projects];
+  for (const thread of change.threads ?? []) {
+    const at = phone.threads.findIndex((candidate) => candidate.id === thread.id);
+    if (at >= 0) phone.threads[at] = thread;
+    else phone.threads.push(thread);
+  }
+  const removed = new Set(change.removed_threads ?? []);
+  phone.threads = phone.threads.filter((thread) => !removed.has(thread.id));
+  if (change.thread_order) {
+    const byId = new Map(phone.threads.map((thread) => [thread.id, thread]));
+    const ordered = change.thread_order.flatMap((id) => byId.get(id) ?? []);
+    const named = new Set(change.thread_order);
+    phone.threads = [...ordered, ...phone.threads.filter((thread) => !named.has(thread.id))];
+  }
+}
+
+function phoneAfter(sent: readonly { message: Message }[]): PhoneList {
+  const phone: PhoneList = { seq: 0, projects: [], threads: [] };
+  for (const { message } of sent) applyToPhone(phone, message);
+  return phone;
+}
+
+const flushPromises = () => new Promise((resolve) => setImmediate(resolve));
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), "utf8");
+
+function expectEveryMessageFits(sent: readonly { message: Message }[]) {
+  for (const { message } of sent)
+    expect(messageBytes(message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+}
+
+function firstSnapshot(sent: readonly { message: Message }[]) {
+  const message = sent[0]!.message;
+  if (message.type !== "state_snapshot") throw new Error("expected a snapshot");
+  return message.content;
+}
+
+test("hidden workers do not crowd out an older top-level thread", async () => {
+  const title = "x".repeat(120);
+  const helpers = Array.from({ length: 120 }, (_, index) =>
+    session(`h${index}`, title, 1 + index / 1000),
+  );
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("/p", "p", [session("top", title, 10)], { usesOpenSpec: true }),
+      workspace("/p/wt", "wt", [session("lead", title, 0.5), ...helpers], {
+        kind: "worktree",
+        rootWorkspaceId: "/p",
+        usesOpenSpec: true,
+      }),
+    ],
+    workspaceOrder: ["/p"],
+    worktreesByWorkspace: {
+      "/p": [
+        {
+          id: "wt-record",
+          rootWorkspaceId: "/p",
+          linkedWorkspaceId: "/p/wt",
+          name: "wt",
+          path: "/tmp/wt",
+          status: "ready",
+          branchName: "wt",
+          updatedAt: iso(0),
+        } as WorktreeRecord,
+      ],
+    },
+    childThreadLinks: helpers.map((helper, index): ChildThreadLink => ({
+      id: `link${index}`,
+      parentWorkspaceId: "/p/wt",
+      parentSessionId: "lead",
+      childWorkspaceId: "/p/wt",
+      childSessionId: helper.id,
+      title: helper.id,
+      status: "complete",
+    })),
+  } as DesktopAppState;
+  const time = fakeClock();
+  const fake = fakeHost(state, time.at);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: {} });
+  await flushPromises();
+  const snapshot = firstSnapshot(fake.sent);
+  const ids = snapshot.threads.map((thread) => thread.id);
+  expect(ids).toContain("/p:top");
+  expect(ids).toContain("/p/wt:lead");
+  expect(snapshot.projects.map((project) => project.id)).toContain("/p");
+  const phone = phoneAfter(fake.sent);
+  expect(phone.threads.map((thread) => thread.id)).toEqual(
+    projectThreads(state).threads.map((thread) => thread.id),
+  );
+  expect(phone.threads).toHaveLength(122);
+  expectEveryMessageFits(fake.sent);
+  view.dispose();
+});
+
+test("empty projects do not crowd out a project with a thread", async () => {
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      ...Array.from({ length: 400 }, (_, index) =>
+        workspace(`/e${index}`, "\u{1F600}".repeat(120), []),
+      ),
+      workspace("/p", "p", [session("one", "One", 1)]),
+    ],
+    workspaceOrder: [...Array.from({ length: 400 }, (_, index) => `/e${index}`), "/p"],
+  } as DesktopAppState;
+  const time = fakeClock();
+  const fake = fakeHost(state, time.at);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: {} });
+  await flushPromises();
+  const snapshot = firstSnapshot(fake.sent);
+  expect(snapshot.projects.map((project) => project.id)).toContain("/p");
+  expect(snapshot.threads.map((thread) => thread.id)).toEqual(["/p:one"]);
+  const phone = phoneAfter(fake.sent);
+  const sidebar = buildThreadSidebarModel(state).folders.map((folder) => folder.id);
+  const ids = phone.projects.map((project) => project.id);
+  expect(ids).toContain("/p");
+  expect(ids).toEqual(sidebar.filter((id) => ids.includes(id)));
+  expect(jsonBytes(phone.projects)).toBeLessThanOrEqual(PROJECT_BUDGET_BYTES);
+  expectEveryMessageFits(fake.sent);
+  view.dispose();
+});
+
+test("the first list holds every top-level thread, with needs-you and running threads in the snapshot", async () => {
+  const title = "\u{1F600}".repeat(120);
+  const sessions = Array.from({ length: 200 }, (_, index) =>
+    fakeSession(`t${index}`, title, {
+      updatedAt: new Date(Date.UTC(2026, 8, 21, 12, 0, 200 - index)).toISOString(),
+      ...(index === 198 ? { status: "running" as const } : {}),
+    }),
+  );
+  const state = stateOf(sessions, {
+    sessionExtensionUiBySession: { "ws:t199": dialogs(select("ask")) },
+  });
+  const time = fakeClock();
+  const fake = fakeHost(state, time.at);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: {} });
+  await flushPromises();
+  const snapshot = firstSnapshot(fake.sent);
+  const ids = snapshot.threads.map((thread) => thread.id);
+  expect(ids).toContain("ws:t199");
+  expect(ids).toContain("ws:t198");
+  expect(ids).toEqual(
+    Array.from({ length: 200 }, (_, index) => `ws:t${index}`).filter((id) => ids.includes(id)),
+  );
+  expect(jsonBytes({ projects: snapshot.projects, threads: snapshot.threads })).toBeLessThanOrEqual(
+    32768,
+  );
+  expect(fake.sent.length).toBeGreaterThan(1);
+  for (const { message } of fake.sent.slice(1)) {
+    expect(message.type).toBe("state_change");
+    if (message.type !== "state_change") continue;
+    expect(message.content.seq).toBe(snapshot.seq);
+    expect(message.content.base).toBe(snapshot.seq);
+  }
+  expect(phoneAfter(fake.sent).threads.map((thread) => thread.id)).toEqual(
+    Array.from({ length: 200 }, (_, index) => `ws:t${index}`),
+  );
+  expectEveryMessageFits(fake.sent);
+  view.dispose();
+});
+
+test("a later change keeps every thread when rows grow or many rows come", async () => {
+  const title = "\u{1F600}".repeat(120);
+  const config = {
+    provider: "anthropic",
+    modelId: "claude-opus-5-5",
+    thinkingLevel: "high",
+  } as const;
+  const at = (index: number) => new Date(Date.UTC(2026, 8, 21, 12, 0, 1000 - index)).toISOString();
+  const old = (withConfig: boolean) =>
+    Array.from({ length: 60 }, (_, index) =>
+      fakeSession(`o${index}`, title, {
+        updatedAt: at(200 + index),
+        ...(withConfig ? { config } : {}),
+      }),
+    );
+  const time = fakeClock();
+  const fake = fakeHost(stateOf(old(false)), time.at);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: {} });
+  await flushPromises();
+  const firstCount = fake.sent.length;
+  const snapshot = firstSnapshot(fake.sent);
+  time.advanceTo(100);
+  const added = Array.from({ length: 150 }, (_, index) =>
+    fakeSession(`n${index}`, title, { updatedAt: at(index), config }),
+  );
+  fake.setState(stateOf([...added, ...old(true)], { revision: 2 }));
+  await flushPromises();
+  const second = fake.sent[firstCount]!.message;
+  expect(second.type).toBe("state_snapshot");
+  expect((second as { content: { seq: number } }).content.seq).toBe(snapshot.seq + 1);
+  for (const { message } of fake.sent.slice(firstCount + 1)) {
+    expect(message.type).toBe("state_change");
+    const content = (message as { content: { seq: number; base: number } }).content;
+    expect(content.seq).toBe(snapshot.seq + 1);
+    expect(content.base).toBe(snapshot.seq + 1);
+  }
+  const phone = phoneAfter(fake.sent);
+  expect(phone.threads.map((thread) => thread.id)).toEqual([
+    ...added.map((row) => `ws:${row.id}`),
+    ...old(true).map((row) => `ws:${row.id}`),
+  ]);
+  for (const thread of phone.threads) expect(thread.model).toBe("anthropic:claude-opus-5-5");
+  expectEveryMessageFits(fake.sent);
+  time.advanceTo(200);
+  const renamed = [...added, ...old(true)].map((row) =>
+    row.id === "o0" ? { ...row, title: "Renamed" } : row,
+  );
+  fake.setState(stateOf(renamed, { revision: 3 }));
+  await flushPromises();
+  const newest = fake.sent[fake.sent.length - 1]!.message;
+  expect(newest.type).toBe("state_change");
+  const tail = (newest as { content: { seq: number; base: number } }).content;
+  expect(tail.seq).toBe(snapshot.seq + 2);
+  expect(tail.base).toBe(snapshot.seq + 1);
+  expect(phoneAfter(fake.sent).threads.find((thread) => thread.id === "ws:o0")?.title).toBe(
+    "Renamed",
+  );
+  view.dispose();
+});
+
+test("a large row and the project list never share a message past the limit", () => {
+  const title = "\u{1F600}".repeat(120);
+  const helpers = Array.from({ length: 105 }, (_, index) => session(`h${index}`, title, 1));
+  const empties = Array.from({ length: 25 }, (_, index) => workspace(`/e${index}`, title, []));
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("/p", "p", []),
+      ...empties,
+      workspace("/p/wt", "wt", [session("lead", "Lead", 0), ...helpers], {
+        kind: "worktree",
+        rootWorkspaceId: "/p",
+        usesOpenSpec: true,
+      }),
+    ],
+    workspaceOrder: ["/p", ...empties.map((empty) => empty.id)],
+    worktreesByWorkspace: {
+      "/p": [
+        {
+          id: "wt-record",
+          rootWorkspaceId: "/p",
+          linkedWorkspaceId: "/p/wt",
+          name: "wt",
+          path: "/tmp/wt",
+          status: "ready",
+          branchName: "wt",
+          updatedAt: iso(0),
+        } as WorktreeRecord,
+      ],
+    },
+    childThreadLinks: helpers.map((helper): ChildThreadLink => ({
+      id: helper.id,
+      parentWorkspaceId: "/p/wt",
+      parentSessionId: "lead",
+      childWorkspaceId: "/p/wt",
+      childSessionId: helper.id,
+      title: helper.title,
+      status: "complete",
+    })),
+  } as DesktopAppState;
+  const list = projectThreads(state);
+  const lead = list.threads.find((thread) => thread.id === "/p/wt:lead")!;
+  expect(lead.task_threads).toHaveLength(106);
+  expect(
+    messageBytes({ type: "state_change", content: { seq: 1, base: 1, threads: [lead] } }),
+  ).toBeLessThan(MAX_PLAINTEXT_BYTES);
+  const messages = snapshotMessages(1, { ...list, cards: [], limits: [] });
+  for (const message of messages)
+    expect(messageBytes(message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+  const phone = phoneAfter(messages.map((message) => ({ message })));
+  expect(phone.threads.map((thread) => thread.id)).toEqual(list.threads.map((thread) => thread.id));
+  expect(phone.projects).toEqual(list.projects);
 });
