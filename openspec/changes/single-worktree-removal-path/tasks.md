@@ -22,5 +22,5 @@
 
 ## 4. Wrap-up
 
-- [ ] 4.1 Run every scenario's Verified by command, `pnpm --filter @pi-gui/desktop run test:core:worktrees`, the whole `apps/desktop/tests/core/worktree-cleanup.spec.ts`, and the baseline checks in `docs/ci-baseline.md`. Fix what fails.
-- [ ] 4.2 Review the diff for unused code and duplicate paths (for example leftover helpers from the deleted removal code). Commit and push.
+- [x] 4.1 Run every scenario's Verified by command, `pnpm --filter @pi-gui/desktop run test:core:worktrees`, the whole `apps/desktop/tests/core/worktree-cleanup.spec.ts`, and the baseline checks in `docs/ci-baseline.md`. Fix what fails.
+- [x] 4.2 Review the diff for unused code and duplicate paths (for example leftover helpers from the deleted removal code). Commit and push.
