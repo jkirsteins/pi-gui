@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { WorktreeCatalogEntry } from "@pi-gui/catalogs";
 import { parseShellCommand } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
@@ -10,7 +10,9 @@ import type {
   RemoveWorktreeInput,
   StartThreadInput,
 } from "../../contracts/desktop-state";
+import { canonicalAppPath } from "../platform/worktrees/app-worktree-roots";
 import {
+  confirmPathMissing,
   resolveWorktreeProjectRoot,
   type CreateWorktreeOptions,
 } from "../platform/worktrees/worktree-manager";
@@ -479,7 +481,7 @@ function buildWorktreeOptions(
   const suffix = shortUniqueSuffix();
   const baseLabel = preferredTitle ? clampSlug(slugify(preferredTitle), 18) : "wt";
   const folderName = `${baseLabel}-${suffix}`;
-  const repoName = clampSlug(slugify(basename(workspace.path) || "repo"), 20);
+  const repoName = repoFolderName(workspace.path);
   const displayName = preferredTitle || `Worktree ${suffix}`;
   return {
     path: join(store.worktreeRoot, repoName, folderName),
@@ -619,6 +621,43 @@ function sessionTitleForWorktree(
     .workspaces.find((workspace) => workspace.id === workspaceId)
     ?.sessions.find((session) => session.id === sessionId)
     ?.title.trim();
+}
+
+function repoFolderName(projectPath: string): string {
+  return clampSlug(slugify(basename(projectPath) || "repo"), 20);
+}
+
+/**
+ * Entries of worktrees removed before saved entries recorded their project: tie each one whose
+ * folder is gone to the one saved project whose name gives its `<repo folder>`. Nothing is deleted.
+ */
+export async function tieLeftoverWorktreeEntries(store: WorkspaceOwnerHost): Promise<void> {
+  const root = await canonicalAppPath(store.worktreeRoot);
+  const { workspaces } = await store.catalogStore.workspaces.listWorkspaces();
+  const partsUnderRoot = (path: string): string[] | undefined => {
+    const relativePath = relative(root, path);
+    if (relativePath === "" || relativePath.startsWith("..") || isAbsolute(relativePath)) {
+      return undefined;
+    }
+    return relativePath.split(sep);
+  };
+  const projectsByFolder = new Map<string, string[]>();
+  for (const workspace of workspaces) {
+    if (partsUnderRoot(workspace.path)) continue;
+    const folder = repoFolderName(workspace.path);
+    projectsByFolder.set(folder, [...(projectsByFolder.get(folder) ?? []), workspace.path]);
+  }
+  for (const entry of workspaces) {
+    if (entry.removedWorktreeOf) continue;
+    const parts = partsUnderRoot(entry.path);
+    if (parts?.length !== 2) continue;
+    const projects = projectsByFolder.get(parts[0]!);
+    if (projects?.length !== 1 || !(await confirmPathMissing(entry.path))) continue;
+    await store.catalogStore.workspaces.upsertWorkspace({
+      ...entry,
+      removedWorktreeOf: projects[0]!,
+    });
+  }
 }
 
 function slugify(value: string): string {

@@ -3714,6 +3714,9 @@ export class DesktopAppStore {
       const initialWorkspacePaths = this.initialWorkspacePaths
         .map((path) => path.trim())
         .filter(Boolean);
+      await this.workspaceOwner.tieLeftoverWorktreeEntries().catch((error: unknown) => {
+        console.warn("[app-store] tying leftover worktree entries failed", error);
+      });
       const knownWorkspaces = await this.driver.listWorkspaces();
       const workspacesToSync = new Map<string, string | undefined>();
 

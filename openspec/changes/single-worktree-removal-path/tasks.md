@@ -16,9 +16,9 @@
 
 ## 3. Startup pass for old leftovers
 
-- [ ] 3.1 Write the test "saved entries of worktrees removed before this change move under their project" in `apps/desktop/tests/core/worktree-cleanup.spec.ts`. Seed `catalogs.json` in the user data folder with paths built from `realpath(userDataDir)`. See it fail.
-- [ ] 3.2 Extract `repoFolderName`, export `canonicalAppPath`, add `tieLeftoverWorktreeEntries` and call it at startup (Decision 5).
-- [ ] 3.3 Run 3.1 until it passes. Commit and push.
+- [x] 3.1 Write the test "saved entries of worktrees removed before this change move under their project" in `apps/desktop/tests/core/worktree-cleanup.spec.ts`. Seed `catalogs.json` in the user data folder with paths built from `realpath(userDataDir)`. See it fail.
+- [x] 3.2 Extract `repoFolderName`, export `canonicalAppPath`, add `tieLeftoverWorktreeEntries` and call it at startup (Decision 5).
+- [x] 3.3 Run 3.1 until it passes. Commit and push.
 
 ## 4. Wrap-up
 

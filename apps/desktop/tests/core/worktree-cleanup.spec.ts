@@ -493,3 +493,123 @@ test("an archived owner's removed worktree stays under its project without the t
     await rig.close();
   }
 });
+
+test("saved entries of worktrees removed before this change move under their project", async () => {
+  test.setTimeout(180_000);
+  const userDataDir = await makeUserDataDir();
+  const project = await makeGitWorkspace("leftover-project");
+  const otherFolder = await makeGitWorkspace("user-added-folder");
+  const root = join(await realpath(userDataDir), "worktrees");
+  const entryPaths = {
+    a: join(root, "leftover-project", "wt-a-1111"),
+    b: join(root, "leftover-project", "wt-b-2222"),
+    c: join(root, "no-such-repo", "wt-c-3333"),
+  };
+  const now = new Date().toISOString();
+  const workspaceEntry = (path: string, displayName: string, sortOrder: number) => ({
+    workspaceId: path,
+    path,
+    displayName,
+    lastOpenedAt: now,
+    sortOrder,
+    pinned: false,
+  });
+  const sessionEntry = (workspaceId: string, sessionId: string, title: string) => ({
+    sessionRef: { workspaceId, sessionId },
+    workspaceId,
+    title,
+    updatedAt: now,
+    archivedAt: now,
+    status: "idle",
+  });
+  const sessions = [
+    sessionEntry(entryPaths.a, "session-a", "Leftover thread A"),
+    sessionEntry(entryPaths.b, "session-b", "Leftover thread B"),
+    sessionEntry(entryPaths.c, "session-c", "Unmatched thread C"),
+  ];
+  await writeFile(
+    join(userDataDir, "catalogs.json"),
+    `${JSON.stringify({
+      version: 2,
+      workspaces: [
+        workspaceEntry(project, "leftover-project", 0),
+        workspaceEntry(entryPaths.a, "Worktree A", 1),
+        workspaceEntry(entryPaths.b, "Worktree B", 2),
+        workspaceEntry(entryPaths.c, "Worktree C", 3),
+        workspaceEntry(otherFolder, "user-added-folder", 4),
+      ],
+      sessions,
+      worktrees: [],
+      sessionFiles: {},
+      stoppedReplies: {},
+      openQuestions: {},
+    })}\n`,
+  );
+  const otherThread = sessionEntry(otherFolder, "session-d", "User folder thread D");
+  const saved = JSON.parse(await readFile(join(userDataDir, "catalogs.json"), "utf8")) as {
+    sessions: unknown[];
+  };
+  saved.sessions.push(otherThread);
+  await writeFile(join(userDataDir, "catalogs.json"), `${JSON.stringify(saved)}\n`);
+
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [project],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    const root0 = await waitForWorkspaceByPath(window, project);
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        return [entryPaths.a, entryPaths.b].map((path) => {
+          const entry = state.workspaces.find((workspace) => workspace.path === path);
+          return {
+            kind: entry?.kind,
+            root: entry?.rootWorkspaceId,
+            removed: entry?.worktreeRemoved,
+            sessions: entry?.sessions.length,
+          };
+        });
+      })
+      .toEqual(
+        [entryPaths.a, entryPaths.b].map(() => ({
+          kind: "worktree",
+          root: root0.id,
+          removed: true,
+          sessions: 1,
+        })),
+      );
+    const state = await getDesktopState(window);
+    for (const path of [entryPaths.c, otherFolder]) {
+      const entry = state.workspaces.find((workspace) => workspace.path === path);
+      expect(entry?.kind).toBe("primary");
+      expect(entry?.worktreeRemoved).toBeUndefined();
+      expect(entry?.sessions).toHaveLength(1);
+    }
+    for (const path of [entryPaths.a, entryPaths.b]) {
+      const entry = state.workspaces.find((workspace) => workspace.path === path)!;
+      await expect(window.locator(`.workspace-group[data-workspace-id="${entry.id}"]`)).toHaveCount(
+        0,
+      );
+    }
+    const toggle = window.locator(".archived-thread-group__toggle").first();
+    await expect(toggle).toBeVisible();
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    for (const title of ["Leftover thread A", "Leftover thread B"]) {
+      await expect(
+        window.locator(".session-list--archived .session-row").filter({ hasText: title }),
+      ).toHaveCount(1);
+    }
+  } finally {
+    await harness.close();
+  }
+  const after = JSON.parse(await readFile(join(userDataDir, "catalogs.json"), "utf8")) as {
+    workspaces: Array<{ path: string; removedWorktreeOf?: string }>;
+    sessions: Array<{ archivedAt?: string }>;
+  };
+  expect(after.workspaces).toHaveLength(5);
+  expect(after.sessions.filter((session) => session.archivedAt)).toHaveLength(4);
+  const tied = after.workspaces.filter((entry) => entry.removedWorktreeOf).map((e) => e.path);
+  expect(tied.sort()).toEqual([entryPaths.a, entryPaths.b].sort());
+});
