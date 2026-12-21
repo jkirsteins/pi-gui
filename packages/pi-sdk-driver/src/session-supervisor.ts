@@ -156,6 +156,7 @@ import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { installStepEnd } from "./compat/pi-step-end.js";
 import { confirmTabs } from "./confirm-tabs.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
+import { createMcpAttentionExtension, type McpAttentionHost } from "./mcp-attention.js";
 import { createTranscriptIdentityExtension } from "./transcript-identity.js";
 import {
   createPlanLimitsExtension,
@@ -231,6 +232,8 @@ export interface PiSdkDriverOptions {
   ) => Promise<AgentSessionRuntime>;
   readonly agentDir?: string;
   readonly builtinExtensions?: readonly BuiltinExtension[];
+  /** Asks the app about a thread's MCP card, so a call naming a server that needs the user waits. */
+  readonly mcpAttention?: McpAttentionHost;
   /** Opens MCP sign-in pages; pi opens the platform browser when omitted. */
   readonly openUrl?: (url: string) => void;
   /** MCP servers the app adds to every session; read each time a session loads or reloads. */
@@ -487,6 +490,7 @@ export class SessionSupervisor {
   private readonly builtinExtensionsOverride: ReturnType<typeof builtinExtensionsOverride>;
   private readonly piAddons: readonly InlineExtension[];
   private readonly bundledMcp: InlineExtension | undefined;
+  private readonly mcpAttention: McpAttentionHost | undefined;
   private readonly additionalSkillPaths: readonly string[];
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
@@ -538,6 +542,7 @@ export class SessionSupervisor {
       options.isBuiltinExtensionEnabled ?? (() => true),
     );
     this.piAddons = piAddonExtensions(options.openUrl ? { openUrl: options.openUrl } : {});
+    this.mcpAttention = options.mcpAttention;
     this.bundledMcp = options.bundledMcpServers
       ? bundledMcpExtension(
           options.bundledMcpServers,
@@ -621,6 +626,15 @@ export class SessionSupervisor {
               },
             }),
           },
+          ...(this.mcpAttention
+            ? [
+                {
+                  name: "pi-gui-mcp-attention",
+                  hidden: true,
+                  factory: createMcpAttentionExtension({ workspace, host: this.mcpAttention }),
+                },
+              ]
+            : []),
           ...(this.onTurnCaptureBoundary
             ? [
                 {
@@ -4243,6 +4257,7 @@ export class SessionSupervisor {
       lastOpenedAt: nowIso(),
       sortOrder: current?.sortOrder ?? (await this.deriveWorkspaceSortOrder(workspace.workspaceId)),
       pinned: current?.pinned ?? false,
+      ...(current?.removedWorktreeOf ? { removedWorktreeOf: current.removedWorktreeOf } : {}),
     });
   }
 

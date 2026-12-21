@@ -25,7 +25,6 @@ import { ActionErrorAlert, ActionPendingIndicator } from "../../app/actions/acti
 import { useActionStatuses, usePendingKeys } from "../../app/actions/use-desktop-actions";
 import { useRenderSection } from "../../lib/lag-probe";
 import { useRenderCount } from "../../lib/render-counts";
-import type { McpOpenCard } from "./hooks/use-mcp-open-card";
 import { useTranslation } from "../../i18n";
 import type { ExtensionFlagValues, SessionUsageSnapshot } from "@pi-gui/session-driver";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
@@ -57,7 +56,6 @@ import { TaskPills, type TaskPillsProps } from "./task-pills";
 import type { ReadOnlyEntry, TaskThread } from "../../../contracts/task-threads";
 import { ExtensionNotices } from "../extensions/extension-notices";
 import { PendingQuestionCardAnswerOnPick } from "../extensions/question-card";
-import { McpComposerBlockedNotice } from "./mcp-card";
 import { ExtensionFlagsBadge } from "../threads/extension-flags-selector";
 import type { ExtensionDockModel } from "../extensions/extension-session-ui";
 
@@ -72,7 +70,6 @@ interface ComposerPanelProps {
   /** Flag values this thread's pi session started with. */
   readonly extensionFlags?: ExtensionFlagValues;
   /** The thread's MCP card has an open row, so a message cannot be sent yet. */
-  readonly mcp?: McpOpenCard;
   readonly activeSlashCommand?: ComposerSlashCommand;
   readonly activeSlashCommandMeta?: string;
   readonly composerDraft: string;
@@ -161,7 +158,6 @@ export function ComposerPanel({
   attachments,
   queuedMessages,
   editingQueuedMessageId,
-  mcp,
   provider,
   modelId,
   thinkingLevel,
@@ -216,19 +212,6 @@ export function ComposerPanel({
   useRenderSection("render:composer");
   useRenderCount("composer");
   const { t } = useTranslation();
-  const namesWhere = (needsSignIn: boolean) =>
-    (mcp?.openRows ?? [])
-      .filter((row) => (row.state === "needs-auth" || row.state === "signing-in") === needsSignIn)
-      .map((row) => row.name)
-      .join(", ");
-  const signInNames = namesWhere(true);
-  const failedNames = namesWhere(false);
-  const blockedTooltip = [
-    signInNames && t("mcpCard.blockedTooltipSignIn", { names: signInNames }),
-    failedNames && t("mcpCard.blockedTooltipFailed", { names: failedNames }),
-  ]
-    .filter(Boolean)
-    .join(" ");
   const hasComposerInput =
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;
   const hasSendInput = questionAnswer
@@ -436,7 +419,6 @@ export function ComposerPanel({
                         (primaryActionIsStop ? stopPending : !questionAnswer && sendPending) ||
                         undefined
                       }
-                      title={mcp?.sendBlocked && !primaryActionIsStop ? blockedTooltip : undefined}
                       className="button button--primary button--cta-icon"
                       data-testid="send"
                       type="button"
@@ -448,8 +430,7 @@ export function ComposerPanel({
                             ? !hasSendInput
                             : sendPending ||
                               !hasSendInput ||
-                              modelOnboarding.requiresModelSelection ||
-                              mcp?.sendBlocked)
+                              modelOnboarding.requiresModelSelection)
                       }
                       onClick={(event) => {
                         // The second click of a double click on Send can land on the Stop button.
@@ -471,9 +452,6 @@ export function ComposerPanel({
           <div className="composer__action-errors" data-testid="composer-action-errors">
             <ActionErrorAlert statuses={actionErrorStatuses} />
           </div>
-        ) : null}
-        {!readOnly && mcp?.sendBlocked ? (
-          <McpComposerBlockedNotice rows={mcp.openRows ?? []} onShowCard={mcp.showCard} />
         ) : null}
       </div>
       {preparingTaskDraft ? (

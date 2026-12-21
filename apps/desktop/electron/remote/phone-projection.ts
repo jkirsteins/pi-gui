@@ -39,7 +39,6 @@ import {
 
 export const MAX_PLAINTEXT_BYTES = 65519;
 export const PAGE_SIZE = 50;
-export const MAX_THREADS = 100;
 export const LIST_BUDGET_BYTES = 32768;
 export const PROJECT_BUDGET_BYTES = 16384;
 export const TITLE_MAX_CHARS = 120;
@@ -80,6 +79,10 @@ const THREAD_STATUS: Record<SessionStatus, ThreadStatus> = {
 
 export function messageBytes(message: Message): number {
   return Buffer.byteLength(JSON.stringify(message), "utf8");
+}
+
+function jsonBytes(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
 }
 
 function cutTitle(text: string): string {
@@ -183,13 +186,26 @@ export function projectThreads(
       ...(icon ? { icon } : {}),
     };
   });
-  const projects: Project[] = [];
-  for (const project of allProjects) {
-    const next = [...projects, project];
-    if (Buffer.byteLength(JSON.stringify(next), "utf8") > PROJECT_BUDGET_BYTES) break;
-    projects.push(project);
+  const folderIds = new Set(model.folders.map((folder) => folder.id));
+  const owners = new Set(
+    model.recencyOrder.flatMap((entry) => (folderIds.has(entry.folderId) ? [entry.folderId] : [])),
+  );
+  const picked = new Set<string>();
+  let projectBytes = 2;
+  let blocked = false;
+  for (const wantOwners of [true, false]) {
+    for (const project of allProjects) {
+      if (blocked || owners.has(project.id) !== wantOwners) continue;
+      const next = projectBytes + jsonBytes(project) + (picked.size > 0 ? 1 : 0);
+      if (next > PROJECT_BUDGET_BYTES) {
+        blocked = true;
+        continue;
+      }
+      projectBytes = next;
+      picked.add(project.id);
+    }
   }
-  const listed = new Set(projects.map((project) => project.id));
+  const projects = allProjects.filter((project) => picked.has(project.id));
   const entryByKey = new Map(
     model.recencyOrder.map((entry) => [
       sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.session.id }),
@@ -197,8 +213,7 @@ export function projectThreads(
     ]),
   );
   for (const entry of model.recencyOrder) {
-    if (threads.length >= MAX_THREADS) break;
-    if (!listed.has(entry.folderId)) continue;
+    if (!folderIds.has(entry.folderId)) continue;
     const config = entry.session.config;
     const split = splitStageTitle(entry.session.title);
     const ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id };
@@ -229,9 +244,6 @@ export function projectThreads(
         : {}),
       ...workflowFields(state, entry, entryByKey),
     };
-    const nextThreads = [...threads, summary];
-    const bytes = Buffer.byteLength(JSON.stringify({ projects, threads: nextThreads }), "utf8");
-    if (bytes > LIST_BUDGET_BYTES) break;
     threads.push(summary);
   }
   return { projects, threads };
@@ -391,23 +403,88 @@ function fitPage(
   }
 }
 
-export function snapshotMessage(seq: number, projection: PhoneProjection): Message {
+const hidden = (thread: ThreadSummary) => Boolean(thread.task_lead || thread.workflow_thread);
+const urgent = (thread: ThreadSummary) =>
+  thread.needs_you || thread.status === ThreadStatus.Running || Boolean(thread.rolled_up_running);
+const rankOf = (thread: ThreadSummary) => (hidden(thread) ? 2 : urgent(thread) ? 0 : 1);
+
+/** The snapshot, then changes on the same `seq` that carry the rows it left out. */
+export function snapshotMessages(seq: number, projection: PhoneProjection): Message[] {
   const { projects, threads, transcript, cards, limits } = projection;
+  const owning = new Set(threads.map((thread) => thread.project_id));
+  const snapshotProjects = projects.filter((project) => owning.has(project.id));
+  const sizes = threads.map(jsonBytes);
+  const ranked = threads
+    .map((_, index) => index)
+    .sort((a, b) => rankOf(threads[a]!) - rankOf(threads[b]!) || a - b);
+  const taken = new Set<number>();
+  let bytes = jsonBytes({ projects: snapshotProjects, threads: [] });
+  for (const index of ranked) {
+    const next = bytes + sizes[index]! + (taken.size > 0 ? 1 : 0);
+    if (next > LIST_BUDGET_BYTES) break;
+    bytes = next;
+    taken.add(index);
+  }
+  const inSnapshot = threads.filter((_, index) => taken.has(index));
   const base = {
     seq,
-    projects: [...projects],
-    threads: [...threads],
+    projects: snapshotProjects,
+    threads: inSnapshot,
     ...(cards.length > 0 ? { cards: [...cards] } : {}),
     ...(limits.length > 0 ? { limits: [...limits] } : {}),
   };
-  if (!transcript) {
-    return { type: "state_snapshot", content: base };
+  const snapshot: Message = !transcript
+    ? { type: "state_snapshot", content: base }
+    : fitPage(
+        transcript.entries,
+        Math.max(0, transcript.entries.length - PAGE_SIZE),
+        transcript.entries.length,
+        (start, entries) => ({
+          type: "state_snapshot",
+          content: { ...base, transcript: { thread: transcript.thread, start, entries } },
+        }),
+      );
+  const rest = threads.flatMap((thread, index) => (taken.has(index) ? [] : [index]));
+  const fullProjects = projects.length !== snapshotProjects.length;
+  const phoneOrder = [...inSnapshot, ...rest.map((index) => threads[index]!)];
+  const needsOrder = phoneOrder.some((thread, index) => thread.id !== threads[index]!.id);
+  if (rest.length === 0 && !fullProjects && !needsOrder) return [snapshot];
+
+  const shell = (extra: Partial<StateChange>): Message => ({
+    type: "state_change",
+    content: { seq, base: seq, ...extra },
+  });
+  const messages: Message[] = [snapshot];
+  if (fullProjects) messages.push(shell({ projects: [...projects] }));
+  let queue = [...rest];
+  const order = needsOrder ? threads.map((thread) => thread.id) : undefined;
+  const orderMessage = order ? shell({ thread_order: order }) : undefined;
+  const orderFits = orderMessage ? messageBytes(orderMessage) <= MAX_PLAINTEXT_BYTES : true;
+  while (queue.length > 0) {
+    const fixed = messageBytes(shell({ threads: [] }));
+    let used = fixed;
+    const batch: ThreadSummary[] = [];
+    while (queue.length > 0) {
+      const index = queue[0]!;
+      const add = sizes[index]! + (batch.length > 0 ? 1 : 0);
+      if (batch.length > 0 && used + add > MAX_PLAINTEXT_BYTES) break;
+      used += add;
+      batch.push(threads[index]!);
+      queue = queue.slice(1);
+    }
+    const last = queue.length === 0;
+    const extra: Partial<StateChange> = { threads: batch };
+    if (last && order && orderFits) {
+      const withOrder = shell({ ...extra, thread_order: order });
+      if (messageBytes(withOrder) <= MAX_PLAINTEXT_BYTES) {
+        messages.push(withOrder);
+        return messages;
+      }
+    }
+    messages.push(shell(extra));
   }
-  const end = transcript.entries.length;
-  return fitPage(transcript.entries, Math.max(0, end - PAGE_SIZE), end, (start, entries) => ({
-    type: "state_snapshot",
-    content: { ...base, transcript: { thread: transcript.thread, start, entries } },
-  }));
+  if (orderMessage) messages.push(orderMessage);
+  return messages;
 }
 
 /** The change as a message, or a snapshot with the same `seq` when the change is too large. */
@@ -416,9 +493,11 @@ export function changeMessage(
   base: number,
   change: PhoneChange,
   projection: PhoneProjection,
-): Message {
+): Message[] {
   const message: Message = { type: "state_change", content: { seq, base, ...change } };
-  return messageBytes(message) <= MAX_PLAINTEXT_BYTES ? message : snapshotMessage(seq, projection);
+  return messageBytes(message) <= MAX_PLAINTEXT_BYTES
+    ? [message]
+    : snapshotMessages(seq, projection);
 }
 
 /** The page just before `before`, or nothing when the request is not for the open thread. */

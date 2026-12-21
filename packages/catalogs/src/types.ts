@@ -9,6 +9,8 @@ export interface WorkspaceCatalogEntry {
   lastOpenedAt: string;
   sortOrder: number;
   pinned?: boolean;
+  /** Path of the project this folder was a worktree of, set once its folder was removed. */
+  removedWorktreeOf?: string;
 }
 
 export type WorktreeId = string;

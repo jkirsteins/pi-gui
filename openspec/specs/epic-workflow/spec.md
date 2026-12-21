@@ -533,6 +533,7 @@ A workflow thread's sidebar row SHALL show the subtitle "<merged> of <total> mer
 - **AND** after the user selects the "Epic workflow" row again, the Workflow tab is selected and `workflow-summary` reads "2 of 4 done", "1 needs you" and "1 running", and contains no "failed"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "the sidebar row shows workflow progress and updates live"`
 
+<<<<<<< HEAD
 ### Requirement: The read-only rule lives in one shared function
 
 `readOnlyEntryOf` in `apps/desktop/contracts/task-threads.ts` SHALL say whether a thread is read-only and which thread the user chats with instead. It SHALL return the workflow thread (kind "workflow") when the thread's top thread leads a node of a workflow, whatever its status. Else it SHALL return the task lead (kind "lead") for a task thread other than its lead. Else it SHALL return undefined. The composer SHALL take its task and workflow read-only decisions from it.
@@ -557,3 +558,20 @@ When a workflow subtask lead, or one of its workers or helpers, is selected, the
 - **AND** in those two states every enabled `button` inside `[data-testid="composer-read-only"]` is either the "Chat with Workflow" button or a `.context-meter__ring`
 - **AND** after each of the two clicks on "Chat with Workflow", `window.piApp.getState().selectedSessionId` is the workflow thread's session id, `[data-testid="composer-read-only"]` is gone, and `[data-testid="composer"]` is visible and editable
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a subtask lead and its worker are read-only, and chat with workflow returns"`
+=======
+### Requirement: A lead question's outcome is recorded in the workflow thread once
+
+When a lead question that was mirrored into the workflow thread ends with an answer, a cancel or a timeout, the workflow thread SHALL get exactly one outcome record for it. Any later outcome event for the same question SHALL write nothing, including the event that the workflow thread's own outcome copy fires. The question itself SHALL still be recorded once, and an open question that stays pending after its outcome SHALL NOT be recorded again.
+
+#### Scenario: A second outcome event for the same question writes nothing
+
+- **WHEN** the workflow owner has mirrored the lead questions "first" and "second" into the workflow thread "wf-1", then gets the outcome "closed" for "first" three times without waiting between the calls (once from the lead and twice more as echoes of the copy in "wf-1"), and then gets the outcome "closed" for "second" once
+- **THEN** `appendQuestionRecord` was called exactly four times, in this order, all for "wf-1": "first" asked, "second" asked, "first" closed, "second" closed
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-questions.spec.ts -g "a lead question's outcome is recorded once"`
+
+#### Scenario: The question and its first outcome are still recorded once
+
+- **WHEN** the workflow owner mirrors the lead question "first", gets its outcome "closed", and then mirrors again while "first" is still pending next to a new question "second"
+- **THEN** the writes are exactly: "first" asked, "first" closed, "second" asked, all for "wf-1"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-questions.spec.ts -g "a lead question still pending after its outcome is not recorded again"`
+>>>>>>> origin/jk

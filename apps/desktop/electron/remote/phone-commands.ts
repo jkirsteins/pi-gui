@@ -8,7 +8,6 @@ import type { TakeResult } from "./phone-uploads";
 
 export interface PhoneCommandHost {
   snapshot(): DesktopAppState;
-  sendBlock(sessionRef: SessionRef): string | undefined;
   submit(
     sessionRef: SessionRef,
     text: string,
@@ -104,8 +103,6 @@ export function handlePhoneCommand(
   if (text.trim() === "" && ids.length === 0) return commandResult(id, "The message is empty");
   if (/^[/!]/.test(text.trimStart()))
     return commandResult(id, "Commands cannot be sent from the phone");
-  const blocked = host.sendBlock(found.ref);
-  if (blocked) return commandResult(id, blocked);
   const deliverAs =
     action.type === "steer" ? "steer" : action.type === "queue" ? "followUp" : undefined;
   if (ids.length === 0) {

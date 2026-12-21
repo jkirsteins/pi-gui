@@ -297,6 +297,20 @@ impl Bridge {
                     self.revoke(key, &mut out);
                 }
             }
+            BridgeInput::Push { thread } => {
+                if self.authed
+                    && let Some(token) = self
+                        .saved
+                        .phone
+                        .as_ref()
+                        .and_then(|p| p.push_token.as_ref())
+                {
+                    self.send_control(
+                        &serde_json::json!({"type": "push", "token": token, "thread": thread}),
+                        &mut out,
+                    );
+                }
+            }
         }
         let json = saved_json(&self.saved);
         if json != self.reported_saved {
@@ -593,6 +607,10 @@ impl Bridge {
             Some(session) => match session.decrypt(bytes) {
                 Ok(message) => {
                     self.session_decrypted = true;
+                    if let Message::PushRegistration { token } = &message {
+                        self.keep_push_token(token);
+                        return;
+                    }
                     if self.session_device.is_some_and(|d| self.is_awaiting(&d)) {
                         if matches!(message, Message::Subscribe { .. }) {
                             self.held = Some(message);
@@ -632,6 +650,35 @@ impl Bridge {
             paired_at_ms: now,
             last_seen_ms: now,
             relay_id,
+            push_token: None,
         });
     }
+
+    /// Saves a valid token in the record of the session's phone, awaiting or confirmed.
+    fn keep_push_token(&mut self, token: &str) {
+        if !valid_push_token(token) {
+            return;
+        }
+        let Some(device) = self.session_device else {
+            return;
+        };
+        let text = BASE64URL_NOPAD.encode(&device.0);
+        for record in [&mut self.saved.awaiting, &mut self.saved.phone]
+            .into_iter()
+            .flatten()
+        {
+            if record.key == text {
+                record.push_token = Some(token.to_string());
+            }
+        }
+    }
+}
+
+/// An APNs device token: 64 to 200 lowercase hex digits, an even count.
+fn valid_push_token(token: &str) -> bool {
+    (64..=200).contains(&token.len())
+        && token.len().is_multiple_of(2)
+        && token
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }

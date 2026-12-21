@@ -77,6 +77,10 @@ pub struct Model {
     pub(crate) start_error: Option<String>,
     /// The version of the last session; kept when the session ends.
     pub(crate) peer_version: Option<u16>,
+    /// The latest APNs device token; sent on every new session.
+    pub(crate) push_token: Option<String>,
+    /// A tapped notification's thread that came while the core was starting.
+    pub(crate) tapped: Option<String>,
 }
 
 /// The Crux app of the phone.
@@ -182,6 +186,27 @@ impl Model {
                 }
                 Command::done()
             }
+        }
+    }
+
+    fn on_push_token(&mut self, token: String) -> Cmd {
+        self.push_token = Some(token.clone());
+        if self.demo.is_none() && self.session.is_some() {
+            self.transmit(Message::PushRegistration { token })
+                .unwrap_or_else(|_| Command::done())
+        } else {
+            Command::done()
+        }
+    }
+
+    fn on_notification_opened(&mut self, thread: String) -> Cmd {
+        if self.state == ConnectionView::Starting {
+            self.tapped = Some(thread);
+            Command::done()
+        } else if self.creds.is_some() && self.demo.is_none() {
+            self.open_thread(thread)
+        } else {
+            Command::done()
         }
     }
 
@@ -565,14 +590,20 @@ impl Model {
             Event::Loaded(value) if self.state == ConnectionView::Starting => {
                 if let Some(creds) = value.as_deref().and_then(Credentials::decode) {
                     self.creds = Some(creds);
+                    if let Some(thread) = self.tapped.take() {
+                        self.mirror.open_thread(Some(thread));
+                    }
                     self.state = ConnectionView::Connecting;
                     self.fresh_start = true;
                     self.connect()
                 } else {
+                    self.tapped = None;
                     self.state = ConnectionView::Unpaired;
                     Command::done()
                 }
             }
+            Event::PushToken { token } => self.on_push_token(token),
+            Event::NotificationOpened { thread } => self.on_notification_opened(thread),
             Event::Pair { code, name } => self.start_pairing(&code, name),
             Event::StartDemo => self.start_demo(),
             Event::DemoTick(generation) => self.on_demo_tick(generation),
