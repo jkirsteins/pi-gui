@@ -8,7 +8,7 @@ What main sends to the paired phone and accepts from it: one phone view per conn
 
 ### Requirement: The phone gets a snapshot for every subscribe and numbered changes after it
 
-Main SHALL serve one phone view per phone connection. Every `subscribe` SHALL be followed by a full `state_snapshot` built after it; subscribes that come while a push waits share one snapshot. Then main SHALL send `state_change` messages with only what changed. Each push's `seq` SHALL be one higher than the last, and a change's `base` SHALL be the `seq` before it. Pushes SHALL be batched like window pushes: at most one per 50 ms, none when nothing changed.
+Main SHALL serve one phone view per phone connection. Every `subscribe` SHALL get a `state_snapshot` built after it; subscribes that come while a push waits share one. Then main SHALL send `state_change` messages with only what changed. Each push's `seq` SHALL be one higher than the last, and a change's `base` SHALL be the `seq` before it; follow-up changes of a snapshot use its `seq` as `seq` and `base`. Pushes SHALL come at most once per 50 ms, none when nothing changed.
 
 #### Scenario: Every subscribe gets a snapshot, and changes are numbered and batched
 
@@ -34,7 +34,7 @@ Main SHALL serve one phone view per phone connection. Every `subscribe` SHALL be
 
 ### Requirement: The snapshot lists projects and threads with the MVP fields
 
-The projection SHALL come from `buildThreadSidebarModel(state)`. Each `recencyOrder` thread SHALL become a `ThreadSummary` (id `<workspaceId>:<sessionId>`, folder, title, stage, backlog task, status, `needs_you`). Projects SHALL be the folders in order while their JSON fits 16384 bytes, with `offers_worktree` (git), `offers_task_kind` (`showsTaskKindChoice` for a worktree) and `icon` (stored icon version). Nothing else SHALL be projected, except the task fields.
+The projection SHALL come from `buildThreadSidebarModel(state)`. Each `recencyOrder` thread SHALL become a `ThreadSummary` (id `<workspaceId>:<sessionId>`, folder, title, stage, backlog task, status, `needs_you`). Projects SHALL be the folders that own a thread, then the others, while their JSON fits 16384 bytes, in sidebar order, with `offers_worktree`, `offers_task_kind` and `icon`. Nothing else SHALL be projected, except the task fields.
 
 #### Scenario: The projection lists projects and threads with the MVP fields
 
@@ -47,7 +47,7 @@ The projection SHALL come from `buildThreadSidebarModel(state)`. Each `recencyOr
 - **AND** for every listed thread `needs_you` equals `threadIndicator(row) === "waiting"` for that thread's row, nested or not, in `buildThreadSidebarModel(state)`
 - **AND** `needs_you` is true for the thread with the card, for the parent of the child with the card and for the workflow thread, and false for the Done thread and for the lead thread
 - **WHEN** the projection is built from a state with 400 primary workspaces, each named with 120 four-byte characters and holding one thread
-- **THEN** the JSON of the projects is at most 16384 bytes, they are the first workspaces in sidebar order, every listed thread's project is listed, and the snapshot message is at most 65519 bytes as UTF-8 JSON
+- **THEN** the JSON of the projects is at most 16384 bytes, they are the first workspaces in sidebar order, all 400 threads are listed, and every message of the snapshot is at most 65519 bytes as UTF-8 JSON
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "the projection lists projects and threads with the mvp fields"`
 
 ### Requirement: The phone opens a thread and pages its transcript without changing any window
@@ -88,7 +88,7 @@ A `subscribe` with a listed `thread` SHALL open it on the phone: the snapshot ho
 
 ### Requirement: Every message to the phone fits the plaintext limit
 
-Every message main hands to the bridge for the phone SHALL be at most 65519 bytes as UTF-8 JSON. Titles SHALL be cut to 120 characters; the thread list to 100 threads and 32768 bytes with its projects; an entry text over 8192 bytes to a whole character ending with ` [trimmed]`; a card heading to 500 characters; card options and question labels to 200 characters; a card to 16384 bytes, keeping its first options. Pages SHALL shrink to fit; a change that does not fit SHALL go as a snapshot.
+Every message main hands to the bridge for the phone SHALL be at most 65519 bytes as UTF-8 JSON. Titles SHALL be cut to 120 characters; one snapshot message's projects and threads to 32768 bytes; an entry text over 8192 bytes to a whole character plus ` [trimmed]`; a card heading to 500 characters; options and labels to 200; a card to 16384 bytes, keeping its first options. Pages SHALL shrink to fit; a change that does not fit SHALL go as a snapshot.
 
 #### Scenario: Every message fits the plaintext limit
 
@@ -96,9 +96,9 @@ Every message main hands to the bridge for the phone SHALL be at most 65519 byte
 - **AND** a second phone view gets a state with 150 threads titled "T0" to "T149"
 - **AND** a third phone view opens a thread with an open choice whose title's first line, subtask title and 100 options are each 600 four-byte characters, and 60 question records answered with an option, whose option, subtask title and 10 tab labels are each 600 four-byte characters
 - **THEN** every listed title of the first view has 120 characters, and the JSON of its snapshot's projects and threads is at most 32768 bytes
-- **AND** the second view's snapshot lists exactly the 100 most recent threads
+- **AND** the second view's snapshot lists all 150 threads in recency order
 - **AND** every entry text is its source's first bytes up to 8192, ending on a whole character, followed by ` [trimmed]`
-- **AND** the message sent for the replaced entries is a `state_snapshot`
+- **AND** the first message sent for the replaced entries is a `state_snapshot`
 - **AND** the third view's card has a heading of 500 characters, options of 200 characters that are the first options in order, and JSON of at most 16384 bytes, and every outcome, subtask label and section label of its entries has 200 characters
 - **AND** every message each view hands to the sender is at most 65519 bytes as UTF-8 JSON
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "every message fits the plaintext limit"`
@@ -392,3 +392,41 @@ An `image_request` with a `project_icon` source SHALL be answered whether or not
 - **AND** the state still names V1 but P1's stored icon was replaced by another PNG of 100000 bytes before the read, and the phone asks for V1 from offset 0
 - **THEN** each gets `image_missing` with its thread, source, offset and attempt
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-icons.spec.ts -g "a project's icon is sent in pages and an svg icon goes as png"`
+
+### Requirement: The phone gets every listed thread, however many rows and projects there are
+
+The projection SHALL hold every unarchived sidebar row. A snapshot message SHALL hold the projects that own a row and, within 32768 bytes, visible needs-you or running rows first, then other visible rows, then hidden rows, listed in recency order. The other rows, the full projects and the order SHALL follow at once in `state_change` messages whose `seq` and `base` equal the snapshot's `seq`. A change too big for one message SHALL be sent the same way.
+
+#### Scenario: Hidden workers do not crowd out an older top-level thread
+
+- **WHEN** a phone view subscribes to a state with project `/p`, its old top-level thread `top`, and a task worktree `/p/wt` (`usesOpenSpec` true) with a lead and 120 newer helper threads linked to the lead in `childThreadLinks`, each titled with 120 characters
+- **THEN** the `state_snapshot` itself holds `/p:top`, `/p/wt:lead` and project `/p`
+- **AND** after the phone applies every message of the push, it holds all 122 rows in the sidebar's recency order
+- **AND** every message is at most 65519 bytes as UTF-8 JSON
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "hidden workers do not crowd out an older top-level thread"`
+
+#### Scenario: Empty projects do not crowd out a project with a thread
+
+- **WHEN** a phone view subscribes to a state with 400 primary workspaces that have no thread, each named with 120 characters, and then workspace `/p` with one thread, last in sidebar order
+- **THEN** the `state_snapshot` itself holds project `/p` and its thread
+- **AND** after the phone applies every message of the push, its projects are in sidebar order, include `/p`, and their JSON is at most 16384 bytes
+- **AND** every message is at most 65519 bytes as UTF-8 JSON
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "empty projects do not crowd out a project with a thread"`
+
+#### Scenario: The first list holds every top-level thread, with needs-you and running threads in the snapshot
+
+- **WHEN** a phone view subscribes to a state with 200 top-level threads titled with 120 four-byte characters, where the oldest has an open select card and the second oldest is running
+- **THEN** the `state_snapshot` holds the oldest and the second oldest thread, and its projects and threads are at most 32768 bytes of JSON
+- **AND** the messages after the snapshot in the same push are `state_change` messages whose `seq` and `base` equal the snapshot's `seq`
+- **AND** after the phone applies every message of the push, it holds all 200 threads in the sidebar's recency order
+- **AND** every message is at most 65519 bytes as UTF-8 JSON
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "the first list holds every top-level thread, with needs-you and running threads in the snapshot"`
+
+#### Scenario: A later change keeps every thread when rows grow or many rows come
+
+- **WHEN** a phone view is subscribed to a state with 60 top-level threads titled with 120 four-byte characters and no model
+- **AND** a later state gives every thread a model and a thinking level and adds 150 newer top-level threads with the same kind of title
+- **THEN** after the phone applies every message of both pushes, it holds all 210 threads in the sidebar's recency order, each with its model
+- **AND** the first message of the second push has `seq` one higher than the snapshot's `seq`
+- **AND** every message is at most 65519 bytes as UTF-8 JSON
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a later change keeps every thread when rows grow or many rows come"`
