@@ -298,6 +298,27 @@ test("a thread whose own reconnect fails after a sign-in shows the error, and ch
   expect(card().rows[0]!.state).toBe("connected");
 });
 
+test("a thread's hint reports a row whose own reconnect failed as failed to connect", async () => {
+  const { cards, state } = setUp({
+    w1: {
+      servers: [
+        { name: "srv", scope: "project", state: "needs-auth", toolCount: 0, usesOAuth: true },
+      ],
+    },
+  });
+  state.throwMessage = "connection closed";
+  state.replies.set("a", "throw");
+  cards.acceptWarning(sessionA, warning({ name: "srv", kind: "needs-auth" }), "start");
+  state.statuses.w1 = {
+    servers: [{ name: "srv", scope: "project", state: "connected", toolCount: 1, usesOAuth: true }],
+  };
+  cards.signInFinished({ workspaceId: "w1", scope: "project", name: "srv", connected: true });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const hint = await cards.hint(sessionA);
+  expect(hint).toContain("srv (failed to connect)");
+  expect(hint).not.toContain("needs sign-in");
+});
+
 test("a card is resolved once each row is connected or skipped", async () => {
   const { cards, state } = setUp({
     w1: {

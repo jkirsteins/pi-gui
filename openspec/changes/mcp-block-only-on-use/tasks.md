@@ -61,3 +61,10 @@
   - Test, in `packages/pi-sdk-driver/test/mcp-attention.test.mts`: `a non-search result turns request_mcp_server off once no open row is left`. With the fake `pi` and host: a `tool_search` result while the host gives a hint (the tool turns on); a `bash` result while the host still gives a hint (the tool stays on, the result is unchanged); a `bash` result after the host's hint became `undefined` (the tool is off, the result is unchanged); then a `bash` result counting host calls (no new `hint` call while the tool is off). Before the fix the third step fails: the tool stays active.
 
 Contract: unchanged. No scenario text or `Verified by` command changes. Both fixes add regression tests only. R1.1 also changes how a needs-sign-in row looks after its thread's own reconnect failed (failed with the error and Check again, instead of Connected). No scenario describes that case.
+
+## Review fix round 2
+
+- [x] R2.1 (Rule 1, reproduced with `node /tmp/pi-gui-pr202-r1.mjs`) After a sign-in whose thread reconnect then failed, the row shows `failed` (R1.1), but `McpThreadCards.hint` still builds the hint from `row.kind`, so the agent reads `srv (needs sign-in)`. The requirement says the hint gives each open server's state. Fix in `apps/desktop/electron/mcp/mcp-thread-cards.ts`, `hint`: build each entry's `kind` from the row's shown state, not `row.kind`: `const { state } = this.rowState(sessionRef, row);` and `kind: state === "failed" || state === "checking" ? "failed" : "needs-auth"` (`needs-auth` and `signing-in` stay "needs sign-in"). Change nothing else.
+  - Test, in `apps/desktop/tests/unit/mcp-thread-cards.spec.ts`: `a thread's hint reports a row whose own reconnect failed as failed to connect`. Set up `srv` as in the R1.1 test (needs-auth warning, folder status switched to `connected`, `signInFinished` with a `runCommand` that rejects with `connection closed`). Expect `await cards.hint(ref)` to contain `srv (failed to connect)` and not to contain `needs sign-in`. Before the fix it contains `srv (needs sign-in)`.
+
+Contract: unchanged. No scenario text or `Verified by` command changes; the fix adds a regression test only.

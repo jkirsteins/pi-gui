@@ -275,11 +275,17 @@ export class McpThreadCards {
     if (rows.length === 0) return undefined;
     const descriptions = await this.host.descriptions(sessionRef.workspaceId);
     return mcpAttentionHint(
-      rows.map((row) => ({
-        name: row.name,
-        kind: row.kind,
-        description: descriptions.get(row.name),
-      })),
+      rows.map((row) => {
+        const { state } = this.rowState(sessionRef, row);
+        return {
+          name: row.name,
+          kind:
+            state === "failed" || state === "checking"
+              ? ("failed" as const)
+              : ("needs-auth" as const),
+          description: descriptions.get(row.name),
+        };
+      }),
     );
   }
 
