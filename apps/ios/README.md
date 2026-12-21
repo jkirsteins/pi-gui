@@ -75,7 +75,7 @@ Known limit: `pre-commit` checks the working copy path before it writes the form
 
 Simulator builds are signed to run locally (`CODE_SIGN_IDENTITY=-`, no team). Unsigned builds cannot use the Keychain (error -34018). Nothing there registers an App ID or touches an Apple developer account.
 
-The `Pi` target is signed for team `FN5YR78T7X` (automatic signing, bundle id `me.kirsteins.pi`) with the App Attest entitlement `com.apple.developer.devicecheck.appattest-environment`. Debug sets it to `development` (`Pi/Pi.entitlements`), Release to `production` (`Pi/PiRelease.entitlements`). `PiUITests` has no team, so no build registers another App ID. `node apps/ios/scripts/ios.mjs signing` checks all of this. Only `record-app-attest` signs for a real device, and only `Pi`. Never run it for any device but the one you name with `--device`.
+The `Pi` target is signed for team `FN5YR78T7X` (automatic signing, bundle id `me.kirsteins.pi`) with two entitlements: App Attest (`com.apple.developer.devicecheck.appattest-environment`) and push (`aps-environment`). Debug sets both to `development` (`Pi/Pi.entitlements`), Release both to `production` (`Pi/PiRelease.entitlements`). The App ID `me.kirsteins.pi` has the Push Notifications capability, and Xcode Cloud's managed profile carries `aps-environment`, so no profile or certificate needs a manual change. `PiUITests` has no team, so no build registers another App ID. `node apps/ios/scripts/ios.mjs signing` checks all of this. Only `record-app-attest` signs for a real device, and only `Pi`. Never run it for any device but the one you name with `--device`.
 
 ## Pair the simulator
 
@@ -89,7 +89,7 @@ Saved simulator pairings from before this change have no key. Pair again.
 
 ## Debug seams
 
-Only in debug builds: `PI_TEST_SCAN_RESULT` replaces the camera's result, and `PI_TEST_SEAMS=1` shows a "Simulate network change" button that feeds the same handler as the real network monitor.
+Only in debug builds: `PI_TEST_SCAN_RESULT` replaces the camera's result, and `PI_TEST_SEAMS=1` keeps the notification permission prompt away and shows a "Simulate network change" button that feeds the same handler as the real network monitor.
 
 ## Markdown cost
 
@@ -159,6 +159,7 @@ What Xcode Cloud needs:
 | Xcode Cloud workflow (id in `xcode-cloud.json`) and its access to GitHub `jkirsteins/pi-gui`                      | App Store Connect                                                                         |
 | `Apple Development` certificate (Debug device builds, `record-app-attest`)                                        | The login keychain                                                                        |
 | App Attest environment                                                                                            | `Pi/Pi.entitlements` (Debug, development), `PiRelease.entitlements` (Release, production) |
+| Push (`aps-environment`): App ID capability Push Notifications; profile managed by Xcode Cloud                    | `Pi/Pi.entitlements` (Debug, development), `PiRelease.entitlements` (Release, production) |
 | Export compliance: `ITSAppUsesNonExemptEncryption` false, as in the user's other apps                             | `project.yml`                                                                             |
 | Privacy manifest (`C617.1` file timestamp reason)                                                                 | `Pi/PrivacyInfo.xcprivacy`                                                                |
 

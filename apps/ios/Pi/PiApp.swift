@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct PiApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var core: CoreShell
     @StateObject private var network: NetworkReporter
     @Environment(\.scenePhase) private var phase
@@ -14,7 +15,10 @@ struct PiApp: App {
 
     private var root: some View {
         RootView(core: core, network: network)
-            .onAppear { core.send(.start) }
+            .onAppear {
+                core.send(.start)
+                delegate.attach(core)
+            }
             .onChange(of: phase) { _, new in
                 if new == .active { core.send(.foreground) }
             }
