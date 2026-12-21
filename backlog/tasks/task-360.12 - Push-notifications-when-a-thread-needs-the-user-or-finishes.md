@@ -1,10 +1,10 @@
 ---
 id: TASK-360.12
 title: Push notifications when a thread needs the user or finishes
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:44Z'
-updated_date: '2026-12-18T09:24:34Z'
+updated_date: '2026-12-21T20:49:44Z'
 labels:
   - remote
   - ios
@@ -30,12 +30,12 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 After the user allows notifications, the phone registers its APNs token with the desktop over the encrypted channel, and revoking the phone removes its token
-- [ ] #2 When a card opens in a thread, or a thread finishes or fails, every paired phone with notifications on gets one push within 10 seconds, also while the app is closed
-- [ ] #3 The notification shows only generic text, without thread title or content, and tapping it opens the app on that thread
-- [ ] #4 Push requests are rate limited per room, and the relay keeps no device tokens after sending
-- [ ] #5 The APNs key is a Worker secret and never in the repository, and sandbox or production is selectable by configuration
-- [ ] #6 Focused tests cover the relay against a mocked APNs endpoint in the Workers runtime, the desktop's push requests in unit tests, and tap routing in cargo tests of the core. No simulator or live end-to-end runs
+- [x] #1 After the user allows notifications, the phone registers its APNs token with the desktop over the encrypted channel, and revoking the phone removes its token
+- [x] #2 The paired phone gets one push within 10 seconds, also while the app is closed, exactly when the desktop notification rules notify for a thread: a card opens or a run fails (normal finishes and worker threads never push; a lead waiting for merge pushes only through its merge card)
+- [x] #3 The notification shows only generic text, without thread title or content, and tapping it opens the app on that thread
+- [x] #4 Push requests are rate limited per room, and the relay keeps no device tokens after sending
+- [x] #5 The APNs key is a Worker secret and never in the repository, and sandbox or production is selectable by configuration
+- [x] #6 Focused tests cover the relay against a mocked APNs endpoint in the Workers runtime, the desktop's push requests in unit tests, and tap routing in cargo tests of the core. No simulator or live end-to-end runs
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -46,4 +46,6 @@ Decided by the user on 2026-12-14: agents deploy the relay through the Cloudflar
 Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
 
 Decided by the user on 2026-12-18: phone pushes follow exactly the desktop notification rules (spec desktop-notifications). Cards and failed runs push. A normal finish never pushes. Workers never push. A lead waiting for merge pushes only through its merge card. Criterion #2's 'or a thread finishes' is replaced by this rule.
+
+OpenSpec change: phone-push-notifications. Decided 2026-12-21: phone pushes follow exactly the desktop-notifications rules (cards and failed runs push; normal finishes and workers never push), reusing the desktop decision logic. The task deploys the relay through the Cloudflare MCP tools with the APNs key (from the login keychain) as a Worker secret, APNs environment production, and adds the iOS push entitlement.
 <!-- SECTION:NOTES:END -->

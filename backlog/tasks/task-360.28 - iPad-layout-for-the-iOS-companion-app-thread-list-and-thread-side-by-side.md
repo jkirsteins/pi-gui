@@ -1,10 +1,10 @@
 ---
 id: TASK-360.28
 title: 'iPad layout for the iOS companion app: thread list and thread side by side'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T22:24:43Z'
-updated_date: '2026-12-18T09:24:31Z'
+updated_date: '2026-12-18T19:13:55Z'
 labels:
   - ios
   - ipad
@@ -59,3 +59,9 @@ Decided by the user on 2026-12-17, for every future task in this epic: no end-to
 
 OpenSpec change: ios-ipad-split-layout
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #196: https://github.com/jkirsteins/pi-gui/pull/196
+<!-- SECTION:FINAL_SUMMARY:END -->
