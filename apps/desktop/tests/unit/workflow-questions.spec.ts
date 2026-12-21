@@ -244,6 +244,7 @@ test("a lead question's outcome is recorded once", async () => {
   const workflows = [workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1")])];
   const held: SessionExtensionDialogRecord[] = [
     { kind: "confirm", requestId: "first", title: "First", message: "m" },
+    { kind: "confirm", requestId: "second", title: "Second", message: "m" },
   ];
   const writes: [string, string, string][] = [];
   const host: WorkflowOwnerHost = {
@@ -273,12 +274,17 @@ test("a lead question's outcome is recorded once", async () => {
   const owner = createWorkflowOwner(host);
 
   await owner.mirrorLeadQuestions();
-  await owner.mirrorLeadOutcome("first", { type: "closed" });
-  await owner.mirrorLeadOutcome("first", { type: "closed" });
-  await owner.mirrorLeadOutcome("first", { type: "closed" });
+  await Promise.all([
+    owner.mirrorLeadOutcome("first", { type: "closed" }),
+    owner.mirrorLeadOutcome("first", { type: "closed" }),
+    owner.mirrorLeadOutcome("first", { type: "closed" }),
+  ]);
+  await owner.mirrorLeadOutcome("second", { type: "closed" });
 
   expect(writes).toEqual([
     ["wf-1", "first", "asked"],
+    ["wf-1", "second", "asked"],
     ["wf-1", "first", "closed"],
+    ["wf-1", "second", "closed"],
   ]);
 });
