@@ -1254,6 +1254,9 @@ test("the first list holds every top-level thread, with needs-you and running th
   const ids = snapshot.threads.map((thread) => thread.id);
   expect(ids).toContain("ws:t199");
   expect(ids).toContain("ws:t198");
+  expect(ids).toEqual(
+    Array.from({ length: 200 }, (_, index) => `ws:t${index}`).filter((id) => ids.includes(id)),
+  );
   expect(jsonBytes({ projects: snapshot.projects, threads: snapshot.threads })).toBeLessThanOrEqual(
     32768,
   );
@@ -1300,11 +1303,14 @@ test("a later change keeps every thread when rows grow or many rows come", async
   fake.setState(stateOf([...added, ...old(true)], { revision: 2 }));
   await flushPromises();
   const second = fake.sent[firstCount]!.message;
-  expect(
-    second.type === "state_snapshot"
-      ? second.content.seq
-      : (second as { content: { seq: number } }).content.seq,
-  ).toBe(snapshot.seq + 1);
+  expect(second.type).toBe("state_snapshot");
+  expect((second as { content: { seq: number } }).content.seq).toBe(snapshot.seq + 1);
+  for (const { message } of fake.sent.slice(firstCount + 1)) {
+    expect(message.type).toBe("state_change");
+    const content = (message as { content: { seq: number; base: number } }).content;
+    expect(content.seq).toBe(snapshot.seq + 1);
+    expect(content.base).toBe(snapshot.seq + 1);
+  }
   const phone = phoneAfter(fake.sent);
   expect(phone.threads.map((thread) => thread.id)).toEqual([
     ...added.map((row) => `ws:${row.id}`),
@@ -1312,5 +1318,73 @@ test("a later change keeps every thread when rows grow or many rows come", async
   ]);
   for (const thread of phone.threads) expect(thread.model).toBe("anthropic:claude-opus-5-5");
   expectEveryMessageFits(fake.sent);
+  time.advanceTo(200);
+  const renamed = [...added, ...old(true)].map((row) =>
+    row.id === "o0" ? { ...row, title: "Renamed" } : row,
+  );
+  fake.setState(stateOf(renamed, { revision: 3 }));
+  await flushPromises();
+  const newest = fake.sent[fake.sent.length - 1]!.message;
+  expect(newest.type).toBe("state_change");
+  const tail = (newest as { content: { seq: number; base: number } }).content;
+  expect(tail.seq).toBe(snapshot.seq + 2);
+  expect(tail.base).toBe(snapshot.seq + 1);
+  expect(phoneAfter(fake.sent).threads.find((thread) => thread.id === "ws:o0")?.title).toBe(
+    "Renamed",
+  );
   view.dispose();
+});
+
+test("a large row and the project list never share a message past the limit", () => {
+  const title = "\u{1F600}".repeat(120);
+  const helpers = Array.from({ length: 105 }, (_, index) => session(`h${index}`, title, 1));
+  const empties = Array.from({ length: 25 }, (_, index) => workspace(`/e${index}`, title, []));
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("/p", "p", []),
+      ...empties,
+      workspace("/p/wt", "wt", [session("lead", "Lead", 0), ...helpers], {
+        kind: "worktree",
+        rootWorkspaceId: "/p",
+        usesOpenSpec: true,
+      }),
+    ],
+    workspaceOrder: ["/p", ...empties.map((empty) => empty.id)],
+    worktreesByWorkspace: {
+      "/p": [
+        {
+          id: "wt-record",
+          rootWorkspaceId: "/p",
+          linkedWorkspaceId: "/p/wt",
+          name: "wt",
+          path: "/tmp/wt",
+          status: "ready",
+          branchName: "wt",
+          updatedAt: iso(0),
+        } as WorktreeRecord,
+      ],
+    },
+    childThreadLinks: helpers.map((helper): ChildThreadLink => ({
+      id: helper.id,
+      parentWorkspaceId: "/p/wt",
+      parentSessionId: "lead",
+      childWorkspaceId: "/p/wt",
+      childSessionId: helper.id,
+      title: helper.title,
+      status: "complete",
+    })),
+  } as DesktopAppState;
+  const list = projectThreads(state);
+  const lead = list.threads.find((thread) => thread.id === "/p/wt:lead")!;
+  expect(lead.task_threads).toHaveLength(106);
+  expect(
+    messageBytes({ type: "state_change", content: { seq: 1, base: 1, threads: [lead] } }),
+  ).toBeLessThan(MAX_PLAINTEXT_BYTES);
+  const messages = snapshotMessages(1, { ...list, cards: [], limits: [] });
+  for (const message of messages)
+    expect(messageBytes(message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+  const phone = phoneAfter(messages.map((message) => ({ message })));
+  expect(phone.threads.map((thread) => thread.id)).toEqual(list.threads.map((thread) => thread.id));
+  expect(phone.projects).toEqual(list.projects);
 });

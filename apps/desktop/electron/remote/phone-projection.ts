@@ -455,14 +455,13 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
     content: { seq, base: seq, ...extra },
   });
   const messages: Message[] = [snapshot];
-  let pendingProjects = fullProjects ? [...projects] : undefined;
+  if (fullProjects) messages.push(shell({ projects: [...projects] }));
   let queue = [...rest];
   const order = needsOrder ? threads.map((thread) => thread.id) : undefined;
   const orderMessage = order ? shell({ thread_order: order }) : undefined;
   const orderFits = orderMessage ? messageBytes(orderMessage) <= MAX_PLAINTEXT_BYTES : true;
-  while (queue.length > 0 || pendingProjects) {
-    const head = pendingProjects ? { projects: pendingProjects } : {};
-    const fixed = messageBytes(shell({ ...head, threads: [] }));
+  while (queue.length > 0) {
+    const fixed = messageBytes(shell({ threads: [] }));
     let used = fixed;
     const batch: ThreadSummary[] = [];
     while (queue.length > 0) {
@@ -473,12 +472,8 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
       batch.push(threads[index]!);
       queue = queue.slice(1);
     }
-    pendingProjects = undefined;
     const last = queue.length === 0;
-    const extra: Partial<StateChange> = {
-      ...head,
-      ...(batch.length > 0 ? { threads: batch } : {}),
-    };
+    const extra: Partial<StateChange> = { threads: batch };
     if (last && order && orderFits) {
       const withOrder = shell({ ...extra, thread_order: order });
       if (messageBytes(withOrder) <= MAX_PLAINTEXT_BYTES) {
