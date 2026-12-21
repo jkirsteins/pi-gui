@@ -23,7 +23,7 @@ import {
   projectThreads,
   projectTranscript,
   sectionMessage,
-  snapshotMessage,
+  snapshotMessages,
   type PhoneChange,
   type PhoneProjection,
 } from "./phone-projection";
@@ -149,12 +149,13 @@ export class PhoneView {
     this.scheduler = new PushScheduler<PhoneProjection, PhoneDiff>({
       ...clock,
       diff: diffProjection,
-      send: (push) =>
-        host.send(
+      send: (push) => {
+        const messages =
           push.kind === "full" || push.delta === RESEND_SNAPSHOT
-            ? snapshotMessage(push.seq, push.state)
-            : changeMessage(push.seq, push.baseSeq, push.delta, push.state),
-        ),
+            ? snapshotMessages(push.seq, push.state)
+            : changeMessage(push.seq, push.baseSeq, push.delta, push.state);
+        for (const message of messages) host.send(message);
+      },
     });
     this.uploads = new PhoneUploads({
       root: host.uploads.root,
