@@ -380,8 +380,8 @@ test("the composer sends while the card has an open row and a topic search gets 
   });
   const fixture = await setUp(
     {
-      oauth: { url: oauth.url, description: "OAuth test server." },
-      down: { url: `http://127.0.0.1:${deadPort}/mcp` },
+      oauth: { url: oauth.url, description: "OAuth test server.", exposure: "deferred" },
+      down: { url: `http://127.0.0.1:${deadPort}/mcp`, exposure: "deferred" },
     },
     { model },
   );

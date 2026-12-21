@@ -33,7 +33,11 @@ function setUp(statuses: Record<string, Partial<McpWorkspaceStatus>> = {}) {
   const published: string[] = [];
   const signIns: string[] = [];
   const refreshes: string[] = [];
-  const state = { statuses, replies: new Map<string, "ok" | "fail" | "throw">() };
+  const state = {
+    statuses,
+    replies: new Map<string, "ok" | "fail" | "throw">(),
+    descriptions: new Map<string, string>(),
+  };
   const holder: { cards?: McpThreadCards } = {};
   const host: McpThreadCardsHost = {
     status: (workspaceId) => {
@@ -65,6 +69,7 @@ function setUp(statuses: Record<string, Partial<McpWorkspaceStatus>> = {}) {
     publish: (sessionRef) => {
       published.push(sessionRef.sessionId);
     },
+    descriptions: async () => state.descriptions,
     now: () => "2026-01-01T00:00:00.000Z",
   };
   const sessions = new Map<string, McpSessionCards>();
@@ -225,6 +230,33 @@ test("a second warning joins the open card, and starts a new one after the card 
 function resolvedOf(cards: McpThreadCards, sessionRef: SessionRef): boolean | undefined {
   return cardsIn(cards.placeInto(sessionRef, [], true))[0]?.resolved;
 }
+
+test("a thread's hint lists only its open rows with their descriptions", async () => {
+  const { cards, state } = setUp();
+  state.descriptions.set("oauth", "First line.\nSecond line.");
+  cards.acceptWarning(
+    sessionA,
+    warning(
+      { name: "oauth", kind: "needs-auth" },
+      { name: "down", kind: "failed" },
+      { name: "gone", kind: "failed" },
+    ),
+    "start",
+  );
+  await cards.run(sessionA, "gone", "skip");
+  const hint = await cards.hint(sessionA);
+  expect(hint).toContain("- oauth (needs sign-in): First line.");
+  expect(hint).not.toContain("Second line");
+  expect(hint).toContain("- down (failed to connect)\n");
+  expect(hint).not.toContain("gone");
+  expect(hint).not.toContain("down (failed to connect):");
+  expect(hint).toContain("request_mcp_server");
+
+  await cards.run(sessionA, "oauth", "skip");
+  await cards.run(sessionA, "down", "skip");
+  expect(await cards.hint(sessionA)).toBeUndefined();
+  expect(await cards.hint(sessionB)).toBeUndefined();
+});
 
 test("a card is resolved once each row is connected or skipped", async () => {
   const { cards, state } = setUp({

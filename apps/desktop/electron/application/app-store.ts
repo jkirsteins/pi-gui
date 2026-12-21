@@ -34,6 +34,7 @@ import {
   pickWorkspaceIcon,
   refinePrompt,
   SessionLeasedError,
+  type McpUseRequest,
   type SharedMcpServer,
   type SharedMcpServerRequest,
   type SharedMcpServersLost,
@@ -586,6 +587,15 @@ export class DesktopAppStore {
         ...runtime.hostHandlers,
         // A session's shared MCP server: the hub address main gives, or a refusal, after which
         // the session runs the server as its own command.
+        "mcpUse.wait": ([request], { signal }) => {
+          const { sessionRef, toolName, input } = request as McpUseRequest;
+          return this.mcpCards.holdForUse(sessionRef, toolName, input, signal);
+        },
+        "mcpUse.hint": ([sessionRef]) => this.mcpCards.hint(sessionRef as SessionRef),
+        "mcpUse.request": ([request], { signal }) => {
+          const { sessionRef, server } = request as { sessionRef: SessionRef; server: string };
+          return this.mcpCards.holdForRequest(sessionRef, server, signal);
+        },
         "mcpHub.server": async ([request]) => {
           const address = this.sharedMcp?.sharedMcpServer(request as SharedMcpServerRequest);
           if (!address) throw new Error("pi-gui does not run this MCP server through its hub");
@@ -784,6 +794,7 @@ export class DesktopAppStore {
           await this.runExtensionCommand(sessionRef, command);
         },
         publish: (sessionRef) => this.publishSelectedTranscriptFor(sessionRef),
+        descriptions: (workspaceId) => this.mcpServerDescriptions(workspaceId),
         now: () => new Date().toISOString(),
       },
       this.sessionState.mcpCardsBySession,
@@ -3254,6 +3265,26 @@ export class DesktopAppStore {
           (server) => server.name,
         )
       : [];
+  }
+
+  /** The folder's MCP server descriptions; an `mcp.json` server replaces a bundled one of its namespace. */
+  private async mcpServerDescriptions(workspaceId: string): Promise<ReadonlyMap<string, string>> {
+    const descriptions = new Map<string, string>();
+    for (const server of this.bundledMcpServers) {
+      const description = (server.config as { description?: unknown }).description;
+      if (typeof description === "string" && description.trim()) {
+        descriptions.set(server.name, description.trim());
+      }
+    }
+    const ws = this.workspaceRefFromState(workspaceId);
+    if (!ws) return descriptions;
+    for (const server of (await this.driver.runtimeSupervisor.listMcpServers(ws)).servers) {
+      for (const name of [...descriptions.keys()]) {
+        if (mcpNamespace(name) === mcpNamespace(server.name)) descriptions.delete(name);
+      }
+      if (server.description) descriptions.set(server.name, server.description);
+    }
+    return descriptions;
   }
 
   /** Connects to the named bundled servers once from the folder, with pi's own MCP classes. */
