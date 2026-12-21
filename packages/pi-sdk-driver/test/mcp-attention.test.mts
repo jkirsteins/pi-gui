@@ -6,13 +6,24 @@ import {
   type McpAttentionHost,
 } from "../dist/mcp-attention.js";
 
-type Handler = (event: any, context: any) => unknown;
+type Handler = (event: unknown, context: unknown) => Promise<unknown> | unknown;
+interface FakeTool {
+  readonly name: string;
+  readonly defaultActive?: boolean;
+  execute(
+    id: string,
+    params: unknown,
+    signal: AbortSignal,
+    onUpdate: unknown,
+    context: unknown,
+  ): Promise<{ content: { text: string }[] }>;
+}
 
-function setUp(host: Partial<McpAttentionHost> = {}) {
+async function setUp(host: Partial<McpAttentionHost> = {}) {
   const handlers = new Map<string, Handler>();
-  const tools = new Map<string, any>();
+  const tools = new Map<string, FakeTool>();
   let active = ["tool_search", "codemode"];
-  const known = [
+  const known: { name: string; reachesTools?: (input: { code: string }) => unknown }[] = [
     { name: "tool_search", reachesTools: () => "all" },
     {
       name: "codemode",
@@ -25,7 +36,7 @@ function setUp(host: Partial<McpAttentionHost> = {}) {
   ];
   const pi = {
     on: (name: string, handler: Handler) => handlers.set(name, handler),
-    registerTool: (tool: any) => tools.set(tool.name, tool),
+    registerTool: (tool: FakeTool) => tools.set(tool.name, tool),
     getAllTools: () => known,
     getActiveTools: () => active,
     setActiveTools: (names: string[]) => {
@@ -38,7 +49,7 @@ function setUp(host: Partial<McpAttentionHost> = {}) {
     request: async () => ({ text: "ok", more: false }),
     ...host,
   };
-  createMcpAttentionExtension({
+  await createMcpAttentionExtension({
     workspace: { workspaceId: "w", path: "/w", displayName: "w" } as never,
     host: fullHost,
   })(pi as never);
@@ -52,17 +63,19 @@ function setUp(host: Partial<McpAttentionHost> = {}) {
     context,
     isActive: () => active.includes(REQUEST_MCP_SERVER_TOOL),
     result: (toolName: string, input: unknown) =>
-      handlers.get("tool_result")!(
-        { toolName, input, content: [{ type: "text", text: "found" }] },
-        context,
+      Promise.resolve(
+        handlers.get("tool_result")!(
+          { toolName, input, content: [{ type: "text", text: "found" }] },
+          context,
+        ),
       ) as Promise<{ content: { text: string }[] } | undefined>,
   };
 }
 
-test("the hint and the request tool appear only while a server needs attention", async () => {
+await test("the hint and the request tool appear only while a server needs attention", async () => {
   let hint: string | undefined;
-  const rig = setUp({ hint: async () => hint });
-  assert.equal(rig.tools.get(REQUEST_MCP_SERVER_TOOL).defaultActive, false);
+  const rig = await setUp({ hint: async () => hint });
+  assert.equal(rig.tools.get(REQUEST_MCP_SERVER_TOOL)?.defaultActive, false);
 
   assert.equal(await rig.result("tool_search", { query: "x" }), undefined);
   assert.equal(rig.isActive(), false);
@@ -75,7 +88,7 @@ test("the hint and the request tool appear only while a server needs attention",
   );
   assert.equal(rig.isActive(), true);
 
-  await rig.handlers.get("before_agent_start")!({}, rig.context);
+  await Promise.resolve(rig.handlers.get("before_agent_start")!({}, rig.context));
   assert.equal(rig.isActive(), false);
 
   const searching = await rig.result("codemode", { code: "return await searchTools('x')" });
@@ -85,7 +98,7 @@ test("the hint and the request tool appear only while a server needs attention",
   assert.equal(await rig.result("codemode", { code: "return await tools.read({})" }), undefined);
   assert.equal(rig.isActive(), true);
 
-  const request = rig.tools.get(REQUEST_MCP_SERVER_TOOL);
+  const request = rig.tools.get(REQUEST_MCP_SERVER_TOOL)!;
   const answer = await request.execute(
     "id",
     { server: "srv" },
@@ -97,16 +110,16 @@ test("the hint and the request tool appear only while a server needs attention",
   assert.equal(rig.isActive(), false);
 });
 
-test("a call that names no server runs, a held call gets the block text", async () => {
+await test("a call that names no server runs, a held call gets the block text", async () => {
   const seen: string[] = [];
-  const rig = setUp({
+  const rig = await setUp({
     wait: async (request) => {
       seen.push(request.toolName);
       return request.toolName === "mcp__srv__echo" ? { block: "not available" } : {};
     },
   });
   const call = (toolName: string) =>
-    rig.handlers.get("tool_call")!({ toolName, input: {} }, rig.context);
+    Promise.resolve(rig.handlers.get("tool_call")!({ toolName, input: {} }, rig.context));
   assert.equal(await call("bash"), undefined);
   assert.equal(await call("tool_search"), undefined);
   assert.deepEqual(await call("mcp__srv__echo"), { block: true, reason: "not available" });

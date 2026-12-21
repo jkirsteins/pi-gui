@@ -43,6 +43,6 @@
 
 ## 6. Finish
 
-- [ ] 6.1 Run every `Verified by` command in `specs/mcp-sign-in/spec.md` of this change, and the whole `mcp-thread-card.spec.ts`, `bundled-mcp-servers.spec.ts` and `mcp-sign-in.spec.ts` core specs.
-- [ ] 6.2 Run the repository checks of `docs/ci-baseline.md` that cover the changed packages (typecheck and lint of `apps/desktop` and `packages/pi-sdk-driver`).
-- [ ] 6.3 Review the diff for dead code left by the removed block (unused props, CSS, i18n keys, helpers) and delete it.
+- [x] 6.1 Run every `Verified by` command in `specs/mcp-sign-in/spec.md` of this change, and the whole `mcp-thread-card.spec.ts`, `bundled-mcp-servers.spec.ts` and `mcp-sign-in.spec.ts` core specs.
+- [x] 6.2 Run the repository checks of `docs/ci-baseline.md` that cover the changed packages (typecheck and lint of `apps/desktop` and `packages/pi-sdk-driver`).
+- [x] 6.3 Review the diff for dead code left by the removed block (unused props, CSS, i18n keys, helpers) and delete it.
