@@ -37,6 +37,7 @@ function setUp(statuses: Record<string, Partial<McpWorkspaceStatus>> = {}) {
     statuses,
     replies: new Map<string, "ok" | "fail" | "throw">(),
     descriptions: new Map<string, string>(),
+    throwMessage: "could not run it",
   };
   const holder: { cards?: McpThreadCards } = {};
   const host: McpThreadCardsHost = {
@@ -54,7 +55,7 @@ function setUp(statuses: Record<string, Partial<McpWorkspaceStatus>> = {}) {
     runCommand: async (sessionRef, command) => {
       commands.push(`${sessionRef.sessionId}:${command}`);
       const reply = state.replies.get(sessionRef.sessionId) ?? "ok";
-      if (reply === "throw") throw new Error("could not run it");
+      if (reply === "throw") throw new Error(state.throwMessage);
       // pi answers while the command runs, and the app's queue delivers it right after.
       const name = command.replace("/mcp reconnect ", "");
       queueMicrotask(() =>
@@ -256,6 +257,45 @@ test("a thread's hint lists only its open rows with their descriptions", async (
   await cards.run(sessionA, "down", "skip");
   expect(await cards.hint(sessionA)).toBeUndefined();
   expect(await cards.hint(sessionB)).toBeUndefined();
+});
+
+test("a thread whose own reconnect fails after a sign-in shows the error, and check again settles its hold", async () => {
+  const { cards, state } = setUp({
+    w1: {
+      servers: [
+        { name: "srv", scope: "project", state: "needs-auth", toolCount: 0, usesOAuth: true },
+      ],
+    },
+  });
+  state.throwMessage = "connection closed";
+  state.replies.set("a", "throw");
+  cards.acceptWarning(sessionA, warning({ name: "srv", kind: "needs-auth" }), "start");
+  let outcome: unknown = "pending";
+  const hold = cards
+    .holdForUse(sessionA, "tool_search", { query: "srv echo" }, new AbortController().signal)
+    .then((answer) => {
+      outcome = answer;
+    });
+  state.statuses.w1 = {
+    servers: [{ name: "srv", scope: "project", state: "connected", toolCount: 1, usesOAuth: true }],
+  };
+  cards.statusChanged({ workspaceId: "w1", checking: false, signIns: [] });
+  cards.signInFinished({ workspaceId: "w1", scope: "project", name: "srv", connected: true });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const card = () => cardsIn(cards.placeInto(sessionA, [], true))[0]!;
+  expect(card().rows[0]).toMatchObject({
+    state: "failed",
+    error: "connection closed",
+    holding: true,
+  });
+  expect(card().resolved).toBe(false);
+  expect(outcome).toBe("pending");
+
+  state.replies.set("a", "ok");
+  await cards.run(sessionA, "srv", "check-again");
+  await hold;
+  expect(outcome).toEqual({});
+  expect(card().rows[0]!.state).toBe("connected");
 });
 
 test("a card is resolved once each row is connected or skipped", async () => {

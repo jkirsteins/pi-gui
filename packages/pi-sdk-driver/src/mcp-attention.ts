@@ -118,7 +118,21 @@ export function createMcpAttentionExtension(options: {
 
     pi.on("tool_result", async (event, context) => {
       const tool = pi.getAllTools().find((candidate) => candidate.name === event.toolName);
-      if (tool?.reachesTools?.(event.input) !== "all") return undefined;
+      if (tool?.reachesTools?.(event.input) !== "all") {
+        if (
+          event.toolName !== REQUEST_MCP_SERVER_TOOL &&
+          pi.getActiveTools().includes(REQUEST_MCP_SERVER_TOOL)
+        ) {
+          let stillOpen: string | undefined = "open";
+          try {
+            stillOpen = await host.hint(refOf(context));
+          } catch {
+            stillOpen = "open";
+          }
+          if (!stillOpen) setRequestTool(false);
+        }
+        return undefined;
+      }
       let hint: string | undefined;
       try {
         hint = await host.hint(refOf(context));

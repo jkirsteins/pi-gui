@@ -141,7 +141,7 @@ function McpCardRow({
               {t("mcp.signIn")}
             </button>
           ) : null}
-          {row.kind === "failed" ? (
+          {row.state === "failed" || row.state === "checking" ? (
             <button
               className="button"
               disabled={!onAction || row.state === "checking"}

@@ -125,3 +125,27 @@ await test("a call that names no server runs, a held call gets the block text", 
   assert.deepEqual(await call("mcp__srv__echo"), { block: true, reason: "not available" });
   assert.deepEqual(seen, ["tool_search", "mcp__srv__echo"]);
 });
+
+await test("a non-search result turns request_mcp_server off once no open row is left", async () => {
+  let hint: string | undefined = "HINT";
+  let hintCalls = 0;
+  const rig = await setUp({
+    hint: async () => {
+      hintCalls += 1;
+      return hint;
+    },
+  });
+  await rig.result("tool_search", { query: "x" });
+  assert.equal(rig.isActive(), true);
+
+  assert.equal(await rig.result("bash", {}), undefined);
+  assert.equal(rig.isActive(), true);
+
+  hint = undefined;
+  assert.equal(await rig.result("bash", {}), undefined);
+  assert.equal(rig.isActive(), false);
+
+  const calls = hintCalls;
+  assert.equal(await rig.result("bash", {}), undefined);
+  assert.equal(hintCalls, calls);
+});

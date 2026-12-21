@@ -49,6 +49,8 @@ interface RowRecord {
   skipped: boolean;
   /** This thread's own pi session reconnected the server. */
   reconnected: boolean;
+  /** The last reconnect in this thread failed, whatever the folder's own probe says. */
+  reconnectFailed: boolean;
   checking: boolean;
   /** Why the last sign-in start or check did not work. */
   actionError?: string;
@@ -128,7 +130,7 @@ export class McpThreadCards {
     }
     for (const server of warning.servers) {
       const existing = card.rows.find((row) => row.name === server.name);
-      const fresh = { reconnected: false, checking: false };
+      const fresh = { reconnected: false, reconnectFailed: false, checking: false };
       if (existing) {
         Object.assign(existing, fresh, { kind: server.kind });
         delete existing.actionError;
@@ -301,7 +303,7 @@ export class McpThreadCards {
           if (
             this.rowState(session.ref, row).state === "connected" &&
             !row.checking &&
-            !row.actionError
+            !row.reconnectFailed
           ) {
             this.reconnectInBackground(session.ref, row);
           }
@@ -498,8 +500,13 @@ export class McpThreadCards {
     } finally {
       row.checking = false;
     }
-    if (result.ok) row.reconnected = true;
-    else row.actionError = result.message;
+    if (result.ok) {
+      row.reconnected = true;
+      row.reconnectFailed = false;
+    } else {
+      row.actionError = result.message;
+      row.reconnectFailed = true;
+    }
     this.changed(sessionRef);
     return result.ok;
   }
@@ -601,7 +608,13 @@ export class McpThreadCards {
     }
     const status = this.host.status(sessionRef.workspaceId);
     const server = this.serverStatus(sessionRef.workspaceId, row.name);
-    if (server?.state === "connected") return { ...base, state: "connected" };
+    if (server?.state === "connected") {
+      if (row.reconnectFailed && row.checking) return { ...base, state: "checking" };
+      if (row.reconnectFailed && !row.reconnected) {
+        return { ...base, state: "failed", ...(row.actionError ? { error: row.actionError } : {}) };
+      }
+      return { ...base, state: "connected" };
+    }
     const signIn = status?.signIns.find((candidate) => candidate.name === row.name);
     if (signIn) {
       return {
