@@ -1,0 +1,128 @@
+//! Tests for push notifications: the device token and tapped notifications.
+
+mod common;
+use common::*;
+use pi_remote_core::*;
+use pi_remote_protocol::*;
+
+fn registrations(messages: &[Message]) -> Vec<String> {
+    messages
+        .iter()
+        .filter_map(|m| match m {
+            Message::PushRegistration { token } => Some(token.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn subscribes(messages: &[Message]) -> Vec<Option<String>> {
+    messages
+        .iter()
+        .filter_map(|m| match m {
+            Message::Subscribe { thread } => Some(thread.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Pairs once and returns the stored credentials and the desktop that knows the phone.
+fn stored_pairing() -> (Vec<u8>, FakeDesktop) {
+    let mut desktop = FakeDesktop::new();
+    let shell = paired_online(&mut desktop);
+    (
+        shell.store.clone().expect("credentials are stored"),
+        desktop,
+    )
+}
+
+fn two_threads() -> Message {
+    snapshot(
+        1,
+        vec![project("w1", "P")],
+        vec![
+            thread("w1:s1", "w1", "One", ThreadStatus::Idle),
+            thread("w2:s2", "w1", "Two", ThreadStatus::Idle),
+        ],
+        None,
+    )
+}
+
+#[test]
+fn the_push_token_goes_to_the_desktop_on_every_session_and_never_in_the_demo() {
+    let t1 = "ab".repeat(32);
+    let t2 = "cd".repeat(32);
+    let (stored, mut desktop) = stored_pairing();
+
+    let mut shell = Shell::with_store(Some(stored));
+    shell.send(Event::Start);
+    shell.send(Event::PushToken { token: t1.clone() });
+    assert!(shell.log.binaries.is_empty(), "nothing before the session");
+    assert_eq!(shell.connect_and_handshake(&mut desktop), Ok(false));
+    let first = desktop.read(&shell);
+    assert_eq!(registrations(&first), vec![t1.clone()]);
+
+    shell.send(Event::PushToken { token: t2.clone() });
+    assert_eq!(registrations(&desktop.read(&shell)), vec![t2.clone()]);
+
+    shell.presence(false);
+    let mut restarted = desktop.restarted();
+    shell.presence(true);
+    assert_eq!(shell.handshake(&mut restarted), Ok(false));
+    assert_eq!(registrations(&restarted.read(&shell)), vec![t2.clone()]);
+
+    let mut demo = Shell::new();
+    demo.send(Event::Start);
+    demo.send(Event::StartDemo);
+    let before = (
+        demo.log.connects.len(),
+        demo.log.binaries.len(),
+        demo.log.texts.len(),
+        demo.log.closes.len(),
+    );
+    demo.send(Event::PushToken { token: t1 });
+    assert_eq!(
+        before,
+        (
+            demo.log.connects.len(),
+            demo.log.binaries.len(),
+            demo.log.texts.len(),
+            demo.log.closes.len(),
+        ),
+        "no socket operation in the demo"
+    );
+    assert_eq!(demo.view().connection, ConnectionView::Demo);
+}
+
+#[test]
+fn a_tap_opens_its_thread_on_a_cold_launch_and_while_another_thread_is_open() {
+    let (stored, mut desktop) = stored_pairing();
+
+    let mut shell = Shell::with_store(Some(stored));
+    shell.send(Event::NotificationOpened {
+        thread: "w1:s1".into(),
+    });
+    shell.send(Event::Start);
+    assert_eq!(shell.connect_and_handshake(&mut desktop), Ok(false));
+    let first = subscribes(&desktop.read(&shell));
+    assert_eq!(first.first(), Some(&Some("w1:s1".to_string())));
+    shell.deliver(&mut desktop, &two_threads());
+    assert_eq!(shell.view().thread.map(|t| t.id), Some("w1:s1".into()));
+
+    shell.send(Event::NotificationOpened {
+        thread: "w2:s2".into(),
+    });
+    assert_eq!(
+        subscribes(&desktop.read(&shell)),
+        vec![Some("w2:s2".to_string())]
+    );
+    assert_eq!(shell.view().thread.map(|t| t.id), Some("w2:s2".into()));
+
+    let mut unpaired = Shell::new();
+    unpaired.send(Event::NotificationOpened {
+        thread: "w1:s1".into(),
+    });
+    unpaired.send(Event::Start);
+    let view = unpaired.view();
+    assert_eq!(view.screen, ScreenView::Pairing { busy: false });
+    assert!(view.thread.is_none());
+}

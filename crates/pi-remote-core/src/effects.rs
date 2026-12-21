@@ -275,6 +275,16 @@ pub enum Event {
         /// The id of the attachment.
         id: u32,
     },
+    /// The shell got an APNs device token, as lowercase hex.
+    PushToken {
+        /// The token.
+        token: String,
+    },
+    /// The user tapped a notification for a thread.
+    NotificationOpened {
+        /// The thread.
+        thread: String,
+    },
     /// The shell's appearance changed.
     Appearance {
         /// Whether the dark theme is on.
