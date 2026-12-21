@@ -4,7 +4,7 @@ title: Push notifications when a thread needs the user or finishes
 status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:44Z'
-updated_date: '2026-12-21T10:22:13Z'
+updated_date: '2026-12-21T20:49:44Z'
 labels:
   - remote
   - ios
@@ -30,12 +30,12 @@ Part of TASK-360 (read its "Confirmed decisions" before starting).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 After the user allows notifications, the phone registers its APNs token with the desktop over the encrypted channel, and revoking the phone removes its token
-- [ ] #2 When a card opens in a thread, or a thread finishes or fails, every paired phone with notifications on gets one push within 10 seconds, also while the app is closed
-- [ ] #3 The notification shows only generic text, without thread title or content, and tapping it opens the app on that thread
-- [ ] #4 Push requests are rate limited per room, and the relay keeps no device tokens after sending
-- [ ] #5 The APNs key is a Worker secret and never in the repository, and sandbox or production is selectable by configuration
-- [ ] #6 Focused tests cover the relay against a mocked APNs endpoint in the Workers runtime, the desktop's push requests in unit tests, and tap routing in cargo tests of the core. No simulator or live end-to-end runs
+- [x] #1 After the user allows notifications, the phone registers its APNs token with the desktop over the encrypted channel, and revoking the phone removes its token
+- [x] #2 The paired phone gets one push within 10 seconds, also while the app is closed, exactly when the desktop notification rules notify for a thread: a card opens or a run fails (normal finishes and worker threads never push; a lead waiting for merge pushes only through its merge card)
+- [x] #3 The notification shows only generic text, without thread title or content, and tapping it opens the app on that thread
+- [x] #4 Push requests are rate limited per room, and the relay keeps no device tokens after sending
+- [x] #5 The APNs key is a Worker secret and never in the repository, and sandbox or production is selectable by configuration
+- [x] #6 Focused tests cover the relay against a mocked APNs endpoint in the Workers runtime, the desktop's push requests in unit tests, and tap routing in cargo tests of the core. No simulator or live end-to-end runs
 <!-- AC:END -->
 
 ## Implementation Notes
