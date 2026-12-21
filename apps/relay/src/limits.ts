@@ -5,6 +5,8 @@ export const PING_INTERVAL_MS = 5000;
 export const HEARTBEAT_TIMEOUT_MS = 15000;
 export const HEARTBEAT_CHECK_MS = 10000;
 export const ADMIT_MAX_MS = 300000;
+export const PUSH_BURST = 10;
+export const PUSH_REFILL_MS = 60000;
 
 export function admitExpiry(now: number, ms: number): number {
   if (!Number.isFinite(ms) || ms <= 0) return 0;

@@ -1,0 +1,138 @@
+// APNs pushes from the Worker: settings from secrets, one reused ES256 JWT, a fixed generic body.
+// The token and the thread id live only in local variables: never stored, never logged.
+
+import { BUNDLE_ID, TEAM_ID } from "./attest.ts";
+
+export interface ApnsSettings {
+  origin: string;
+  keyId: string;
+  keyDer: Uint8Array<ArrayBuffer>;
+}
+
+export interface ApnsEnv {
+  APNS_KEY?: string;
+  APNS_KEY_ID?: string;
+  APNS_ENVIRONMENT?: string;
+  APNS_ORIGIN?: string;
+}
+
+const ORIGINS: Record<string, string> = {
+  production: "https://api.push.apple.com",
+  sandbox: "https://api.sandbox.push.apple.com",
+};
+
+export const APNS_JWT_REUSE_MS = 1_800_000;
+
+export const PUSH_TITLE = "pi-gui";
+export const PUSH_BODY = "A thread needs your attention.";
+
+export function validPushToken(token: unknown): token is string {
+  return typeof token === "string" && /^(?:[0-9a-f]{2}){32,100}$/.test(token);
+}
+
+export function validThread(thread: unknown): thread is string {
+  return typeof thread === "string" && thread.length >= 1 && thread.length <= 200;
+}
+
+// `APNS_KEY` is the .p8 file's PEM text or just its base64 body.
+function decodeKey(text: string): Uint8Array<ArrayBuffer> | undefined {
+  const body = text
+    .split(/\r?\n/)
+    .filter((line) => !line.startsWith("-----"))
+    .join("")
+    .replace(/\s+/g, "");
+  if (body.length === 0) return undefined;
+  try {
+    return Uint8Array.from(atob(body), (char) => char.charCodeAt(0));
+  } catch {
+    return undefined;
+  }
+}
+
+export function apnsSettings(env: ApnsEnv): ApnsSettings | undefined {
+  const environment = env.APNS_ENVIRONMENT;
+  const base = environment ? ORIGINS[environment] : undefined;
+  if (!base || !env.APNS_KEY || !env.APNS_KEY_ID) return undefined;
+  const keyDer = decodeKey(env.APNS_KEY);
+  if (!keyDer) return undefined;
+  return { origin: env.APNS_ORIGIN || base, keyId: env.APNS_KEY_ID, keyDer };
+}
+
+const encoder = new TextEncoder();
+
+function base64url(bytes: Uint8Array | ArrayBuffer): string {
+  let binary = "";
+  for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+let cached: { keyId: string; jwt: string; madeAt: number } | undefined;
+
+async function providerJwt(settings: ApnsSettings): Promise<string> {
+  const now = Date.now();
+  if (cached && cached.keyId === settings.keyId && now - cached.madeAt < APNS_JWT_REUSE_MS) {
+    return cached.jwt;
+  }
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    settings.keyDer,
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign"],
+  );
+  const header = base64url(encoder.encode(JSON.stringify({ alg: "ES256", kid: settings.keyId })));
+  const claims = base64url(
+    encoder.encode(JSON.stringify({ iss: TEAM_ID, iat: Math.floor(now / 1000) })),
+  );
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" },
+    key,
+    encoder.encode(`${header}.${claims}`),
+  );
+  const jwt = `${header}.${claims}.${base64url(signature)}`;
+  cached = { keyId: settings.keyId, jwt, madeAt: now };
+  return jwt;
+}
+
+export interface PushOutcome {
+  status: number;
+  reason?: string;
+}
+
+export async function sendPush(
+  settings: ApnsSettings,
+  token: string,
+  thread: string,
+): Promise<PushOutcome> {
+  let response: Response;
+  try {
+    const jwt = await providerJwt(settings);
+    response = await fetch(`${settings.origin}/3/device/${token}`, {
+      method: "POST",
+      headers: {
+        authorization: `bearer ${jwt}`,
+        "apns-topic": BUNDLE_ID,
+        "apns-push-type": "alert",
+        "apns-priority": "10",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        aps: { alert: { title: PUSH_TITLE, body: PUSH_BODY }, sound: "default" },
+        thread,
+      }),
+    });
+  } catch {
+    return { status: 502, reason: "unreachable" };
+  }
+  let reason: string | undefined;
+  try {
+    const text = await response.text();
+    if (text) {
+      const parsed = JSON.parse(text) as { reason?: unknown };
+      if (typeof parsed.reason === "string") reason = parsed.reason;
+    }
+  } catch {
+    // no JSON body
+  }
+  return reason === undefined ? { status: response.status } : { status: response.status, reason };
+}

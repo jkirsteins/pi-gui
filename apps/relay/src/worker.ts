@@ -7,9 +7,12 @@ import {
   HEARTBEAT_CHECK_MS,
   HEARTBEAT_TIMEOUT_MS,
   MAX_FRAME_BYTES,
+  PUSH_BURST,
+  PUSH_REFILL_MS,
   RATE_BURST,
   RATE_PER_SECOND,
 } from "./limits.ts";
+import { apnsSettings, sendPush, validPushToken, validThread } from "./push.ts";
 
 interface Client {
   role: "desktop" | "phone";
@@ -30,6 +33,10 @@ interface Client {
 interface RelayVars {
   RELAY_MODE?: string;
   APP_ATTEST_TEST_ROOT?: string;
+  APNS_KEY?: string;
+  APNS_KEY_ID?: string;
+  APNS_ENVIRONMENT?: string;
+  APNS_ORIGIN?: string;
 }
 
 type PhoneRow = {
@@ -82,6 +89,10 @@ export default {
 
 export class Room extends DurableObject<Env> {
   private readonly buckets = new Map<string, { tokens: number; at: number }>();
+  // The room's push bucket, in memory like the message buckets: it refills when the object sleeps.
+  private readonly pushBucket = { tokens: PUSH_BURST, at: Date.now() };
+  // Pushes are answered in the order they came, one after another.
+  private pushChain: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -411,13 +422,25 @@ export class Room extends DurableObject<Env> {
   }
 
   private async control(ws: WebSocket, client: Client, text: string): Promise<void> {
-    let control: { type?: unknown; phone?: unknown; ms?: unknown };
+    let control: {
+      type?: unknown;
+      phone?: unknown;
+      ms?: unknown;
+      token?: unknown;
+      thread?: unknown;
+    };
     try {
       control = JSON.parse(text) as typeof control;
     } catch {
       return;
     }
     if (typeof control !== "object" || control === null) return;
+    if (control.type === "push") {
+      const { token, thread } = control;
+      this.pushChain = this.pushChain.then(() => this.push(ws, token, thread)).catch(() => {});
+      await this.pushChain;
+      return;
+    }
     const id = control.phone;
     if (typeof id !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(id)) return;
     if (control.type === "admit") {
@@ -439,6 +462,38 @@ export class Room extends DurableObject<Env> {
       const live = this.phone();
       if (live && this.attachment(live)!.phone === id) await this.closeClient(live, CLOSE.dropped);
     }
+  }
+
+  private spendPush(): boolean {
+    const now = Date.now();
+    const bucket = this.pushBucket;
+    const refill = Math.floor((now - bucket.at) / PUSH_REFILL_MS);
+    if (refill > 0) {
+      bucket.tokens = Math.min(PUSH_BURST, bucket.tokens + refill);
+      bucket.at = bucket.tokens === PUSH_BURST ? now : bucket.at + refill * PUSH_REFILL_MS;
+    }
+    if (bucket.tokens < 1) return false;
+    bucket.tokens -= 1;
+    return true;
+  }
+
+  private async push(ws: WebSocket, token: unknown, thread: unknown): Promise<void> {
+    const answer = (result: { status: number; reason?: string }) =>
+      this.send(ws, JSON.stringify({ type: "push-result", ...result }));
+    if (!validPushToken(token) || !validThread(thread)) {
+      answer({ status: 400, reason: "invalid" });
+      return;
+    }
+    if (!this.spendPush()) {
+      answer({ status: 429, reason: "rate limited" });
+      return;
+    }
+    const settings = apnsSettings(this.vars);
+    if (!settings) {
+      answer({ status: 503, reason: "not configured" });
+      return;
+    }
+    answer(await sendPush(settings, token, thread));
   }
 
   private async authenticate(
