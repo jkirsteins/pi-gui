@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-17T16:01:54Z'
-updated_date: '2026-12-21T14:25:47Z'
+updated_date: '2026-12-21T14:25:59Z'
 labels:
   - lifecycle
   - desktop
@@ -38,7 +38,5 @@ What: when a lead started by an epic workflow, or one of its workers or helpers,
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-2026-12-21: Picked up as OpenSpec change workflow-subtasks-read-only (Spec task).
-
 2026-12-21: Picked up as OpenSpec change workflow-subtasks-read-only (Spec task).
 <!-- SECTION:NOTES:END -->
