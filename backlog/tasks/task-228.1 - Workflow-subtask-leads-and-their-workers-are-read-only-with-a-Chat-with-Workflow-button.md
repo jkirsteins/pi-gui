@@ -3,9 +3,10 @@ id: TASK-228.1
 title: >-
   Workflow subtask leads and their workers are read-only, with a Chat with
   Workflow button
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T16:01:54Z'
+updated_date: '2026-12-21T12:21:27Z'
 labels:
   - lifecycle
   - desktop
@@ -33,3 +34,9 @@ What: when a lead started by an epic workflow, or one of its workers or helpers,
 - [ ] #3 Workflow threads and task leads outside a workflow keep an enabled composer
 - [ ] #4 The UI offers no way to unlock a read-only thread
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-21: Picked up as OpenSpec change workflow-subtasks-read-only (Spec task).
+<!-- SECTION:NOTES:END -->
