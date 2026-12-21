@@ -15,6 +15,7 @@ import {
   stubNextOpenDialog,
   writeProjectExtension,
   writeTextFile,
+  openStartupProblems,
 } from "../helpers/electron-app";
 import { appendMessagesToSessionFile, sessionFilePathFromCatalog } from "../helpers/session-file";
 
@@ -328,9 +329,10 @@ test("rejects malformed nested state without overwriting it and resumes after re
   const secondRun = await launchDesktop(userDataDir, { testMode: "background" });
   try {
     const window = await secondRun.firstWindow();
-    await expect(window.getByTestId("startup-diagnostics")).toContainText(
+    await expect(await openStartupProblems(window)).toContainText(
       /ui-state|compatibility/i,
     );
+    await window.keyboard.press("Escape");
     expect(await readFile(uiStatePath, "utf8")).toBe(malformedSnapshot);
     expect(await readFile(sessionFilePath, "utf8")).toContain(
       "valid catalog transcript survives malformed nested state",
@@ -494,9 +496,12 @@ test("preserves durable ui state when one startup workspace is unavailable", asy
         workspacePath: unavailableWorkspacePath,
       }),
     ]);
-    await expect(window.getByTestId("startup-diagnostics")).toContainText(
-      "unavailable-startup-workspace",
-    );
+    expect(
+      (await getDesktopState(window)).startupDiagnostics.some(
+        (item) =>
+          item.scope === "workspace" && item.workspacePath === unavailableWorkspacePath,
+      ),
+    ).toBe(true);
 
     const afterFailure = JSON.parse(await readFile(uiStatePath, "utf8")) as Record<string, unknown>;
     for (const key of [
@@ -558,9 +563,12 @@ test("preserves durable ui state when one startup workspace is unavailable", asy
     expect(state.selectedSessionId).toBe(unavailableSessionId);
     expect(state.composerDraft).toBe("draft survives unavailable workspace");
     expect(state.workspaces.some((entry) => entry.id === healthyWorkspaceId)).toBe(true);
-    await expect(window.getByTestId("startup-diagnostics")).toContainText(
-      "unavailable-startup-workspace",
-    );
+    expect(
+      (await getDesktopState(window)).startupDiagnostics.some(
+        (item) =>
+          item.scope === "workspace" && item.workspacePath === unavailableWorkspacePath,
+      ),
+    ).toBe(true);
 
     const proofDir = process.env.PI_APP_PERSISTENCE_PROOF_DIR?.trim();
     if (proofDir) {

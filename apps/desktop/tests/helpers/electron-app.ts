@@ -1319,6 +1319,12 @@ export async function writeTextFile(filePath: string, contents: string): Promise
   await writeFile(filePath, contents, "utf8");
 }
 
+export async function openStartupProblems(window: Page): Promise<Locator> {
+  await window.getByTestId("sidebar-startup-problems").click();
+  await expect(window.getByTestId("startup-problems-dialog")).toBeVisible();
+  return window.getByTestId("startup-problems-list");
+}
+
 export async function getDesktopState(window: Page): Promise<DesktopAppState> {
   const state = await window.evaluate(() => {
     const app = globalThis.window.piApp;
