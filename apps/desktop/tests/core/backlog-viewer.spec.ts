@@ -108,15 +108,17 @@ type EpicAppRun = (context: {
   harness: DesktopHarness;
   window: Page;
 }) => Promise<void>;
+type EpicAppExtra = (fixture: BacklogFixture) => Promise<void>;
 
 /**
  * Alpha plus TASK-1.1 (bug, To Do) and TASK-1.2 (Done) as subtasks of TASK-1. An optional
  * `extra` step runs after they are added and before launch.
  */
-async function withEpicApp(
-  ...args: [run: EpicAppRun] | [extra: (fixture: BacklogFixture) => Promise<void>, run: EpicAppRun]
-): Promise<void> {
-  const [extra, run] = args.length === 1 ? [undefined, args[0]] : args;
+async function withEpicApp(run: EpicAppRun): Promise<void>;
+async function withEpicApp(extra: EpicAppExtra, run: EpicAppRun): Promise<void>;
+async function withEpicApp(first: EpicAppRun | EpicAppExtra, second?: EpicAppRun): Promise<void> {
+  const extra = second ? (first as EpicAppExtra) : undefined;
+  const run = second ?? (first as EpicAppRun);
   const fixture = await createBacklogFixture();
   await addFixtureTask(fixture.alpha, "TASK-1.1", "Draft the welcome screen", {
     parentTaskId: "TASK-1",
