@@ -18,13 +18,19 @@ After the user replies to an `ask_user` card, the agent SHALL answer what they s
 
 #### Scenario: Every reply requires an answer before the next card
 
-- **WHEN** the user replies to the card "Which way?" in any of these ways: ticks the option "Lazy picker"; ticks "Lazy picker" and adds text; types text on the card with no option; or types a message after the card closed, in the same run or in a later one. Then the agent calls `ask_user` in the run that received the reply without `answer_to_reply`, or with it blank
+- **WHEN** the user replies to the card "Which way?" in any of these ways: ticks the option "Lazy picker"; ticks "Lazy picker" and adds text; ticks "Lazy picker" and then sends a message that waits until the run ends; types text on the card with no option; or types a message after the card closed, in the same run or in a later one. Then the agent calls `ask_user` in the run that received the reply without `answer_to_reply`, or with it blank
 - **THEN** in every case the tool shows no card and returns a refusal that tells the agent to answer in `answer_to_reply`, or in plain text and end its turn
 - **AND** the refusal does not contain "The user replied to your last question"
 - **AND** after a tick with no text, the refusal contains `the user picked "Lazy picker"`, the question "Which way?", "That pick is the whole reply." and "Nothing is missing."
-- **AND** after a tick with text, the refusal contains `the user picked "Lazy picker"`, the question "Which way?", "also typed a message, which is in the thread" and "Nothing is missing."
-- **AND** after text with no tick, the refusal contains the question "Which way?", "the user's message in the thread" and "Nothing is missing.", and it does not contain "picked"
+- **AND** after a tick with text, or a tick and then a message, the refusal contains `the user picked "Lazy picker"`, the question "Which way?", "also typed a message", "Nothing is missing." and "If the message is not in the thread yet, it reaches you when you end your turn."
+- **AND** after text with no tick, the refusal contains the question "Which way?", "got a reply: the user's message.", "Nothing is missing." and "If it is not in the thread yet, it reaches you when you end your turn.", and it does not contain "picked"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "every kind of reply to a card requires an answer before the next card"`
+
+#### Scenario: The refusal names the reply that armed it
+
+- **WHEN** the agent has two cards open at once, "First?" and "Second?", the user ticks "Lazy picker" on "First?" and then dismisses "Second?" with no text, and the agent calls `ask_user` again without `answer_to_reply`
+- **THEN** the tool shows no card, and the refusal contains `On your question "First?" the user picked "Lazy picker"` and "That pick is the whole reply.", and it does not contain "Second?"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "the refusal names the pick when a second open card is dismissed"`
 
 #### Scenario: The answer is shown first on the next card
 

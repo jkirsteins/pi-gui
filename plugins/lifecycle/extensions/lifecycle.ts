@@ -1481,7 +1481,7 @@ function lifecycle(
         askUser: true,
       } as ExtensionUIDialogOptions);
       if (!workflowLead()) {
-        lastCard = { question: question as string, option: answer, typedBefore };
+        if (replyRun !== runs) lastCard = { question: question as string, option: answer, typedBefore };
         if (answer !== undefined || typedInputs !== typedBefore) replyRun = runs;
         else replyAwaited = true;
       }

@@ -21,6 +21,8 @@ The refusal text is the constant `ANSWER_REPLY_FIRST` in `plugins/lifecycle/src/
 
 ### 1. A function replaces the constant
 
+Review fix round 1 in `tasks.md` replaces the text and the `lastCard` rule below. The fix round is in force where the two differ.
+
 In `plugins/lifecycle/src/ask.ts`, remove `ANSWER_REPLY_FIRST` and add:
 
 ```ts

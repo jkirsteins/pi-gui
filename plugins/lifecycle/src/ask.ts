@@ -39,11 +39,12 @@ export const ANSWER_FIRST_RULE =
 
 export function answerReplyFirst(question: string, option: string | undefined, typed: boolean): string {
   const q = oneLine(question);
+  const later = "it reaches you when you end your turn.";
   const reply =
     option === undefined
-      ? `Your question "${q}" got a reply: the user's message in the thread. That message is the whole reply. Nothing is missing.`
+      ? `Your question "${q}" got a reply: the user's message. That message is the whole reply. Nothing is missing. If it is not in the thread yet, ${later}`
       : typed
-        ? `On your question "${q}" the user picked "${option}" and also typed a message, which is in the thread. The pick and that message are the whole reply. Nothing is missing.`
+        ? `On your question "${q}" the user picked "${option}" and also typed a message. The pick and that message are the whole reply. Nothing is missing. If the message is not in the thread yet, ${later}`
         : `On your question "${q}" the user picked "${option}". That pick is the whole reply. Nothing is missing.`;
   return `${reply} Answer it before you ask again: put your answer in answer_to_reply, or answer in plain text in your reply and end your turn.`;
 }
