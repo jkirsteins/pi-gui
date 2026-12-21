@@ -129,13 +129,13 @@ test("reads of one folder run one at a time and a recent read can be skipped", a
   expect((await stale).servers?.[0]?.state).toBe("connected");
 });
 
-test("output that is not the list shows pi's last error line and no servers", async () => {
+test("output that is not the list shows pi's last error line", async () => {
   const { host, runs } = fakeHost();
   const owner = new McpStatusOwner(host, { staleAfterMs: 0 });
   const reading = owner.refresh("w", "check-again");
   runs[0]!.finish({ stdout: "", stderr: "boom\nreal reason\n", exitCode: 2 });
   const status = await reading;
-  expect(status.servers).toBeUndefined();
+  expect(status.servers).toEqual([]);
   expect(status.readError).toBe("real reason");
 });
 
@@ -462,6 +462,17 @@ test("bundled servers join the mcp.json servers, minus the names mcp.json define
       usesOAuth: false,
     },
   ]);
+});
+
+test("a failed mcp.json read keeps the bundled servers listed with the error", async () => {
+  const { host, runs } = fakeHost(["oauth"]);
+  const fake = fakeBundled([{ name: "vercel", enabled: true }]);
+  const owner = new McpStatusOwner({ ...host, bundled: fake.bundled }, { staleAfterMs: 0 });
+  const reading = owner.refresh("w", "check-again");
+  runs[0]!.finish({ stdout: "", stderr: "boom\nreal reason\n", exitCode: 2 });
+  const status = await reading;
+  expect(status.servers?.map((server) => server.name)).toEqual(["vercel"]);
+  expect(status.readError).toBe("real reason");
 });
 
 test("bundled servers are read when no mcp.json server is switched on", async () => {

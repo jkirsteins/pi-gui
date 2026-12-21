@@ -82,6 +82,7 @@
     "test:core:cross-project-thread-messages": "pnpm build && node scripts/run-core-spec.mjs apps/desktop/tests/core/cross-project-thread-messages.spec.ts",
     "test:core:bundled-skills": "pnpm build && node scripts/run-core-spec.mjs apps/desktop/tests/core/bundled-skills.spec.ts",
     "test:core:thread-message-delivery": "pnpm build && cross-env PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/thread-message-delivery.spec.ts",
+    "test:core:mcp-use-hold": "pnpm build && node scripts/run-core-spec.mjs apps/desktop/tests/core/mcp-use-hold.spec.ts",
     "test:core:mcp-thread-card": "pnpm build && cross-env PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/mcp-thread-card.spec.ts",
     "test:core:sidebar-child-activity": "pnpm build && cross-env PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/sidebar-child-activity.spec.ts",
     "test:core:child-completion-notice": "pnpm build && pnpm --dir ../.. exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/core/child-completion-notice.spec.ts",

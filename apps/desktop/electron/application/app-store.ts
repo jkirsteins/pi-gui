@@ -3267,16 +3267,34 @@ export class DesktopAppStore {
     names: readonly string[],
   ): Promise<readonly BundledMcpServerState[]> {
     const ws = this.requireWorkspaceRef(workspaceId);
-    const servers = await Promise.all(
+    const prepared = await Promise.all(
       this.bundledMcpServers
         .filter((server) => names.includes(server.name))
         .map(async (server) => {
-          // A server the hub runs is read from its saved answers, so this starts no copy.
-          const config = await this.sharedMcp?.statusConfig(server.name);
-          return config ? { ...server, config } : server;
+          try {
+            // A server the hub runs is read from its saved answers, so this starts no copy.
+            const config = await this.sharedMcp?.statusConfig(server.name);
+            return { server: config ? { ...server, config } : server };
+          } catch (error) {
+            return {
+              failed: {
+                name: server.name,
+                state: "failed",
+                toolCount: 0,
+                error: error instanceof Error ? error.message : String(error),
+                usesOAuth: false,
+              } satisfies BundledMcpServerState,
+            };
+          }
         }),
     );
-    return readBundledMcpStatus(servers, { cwd: ws.path });
+    const read = await readBundledMcpStatus(
+      prepared.flatMap((entry) => ("server" in entry ? [entry.server] : [])),
+      { cwd: ws.path },
+    );
+    return prepared.flatMap((entry) =>
+      "failed" in entry ? [entry.failed] : read.filter((state) => state.name === entry.server.name),
+    );
   }
 
   /** Signs in to a bundled server through the browser; open threads use it on their next turn. */

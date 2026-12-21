@@ -13,6 +13,8 @@ import {
   makeWorkspace,
   seedAgentDir,
   type DesktopHarness,
+  getDesktopState,
+  waitForTimelineLayout,
   type PiAppWindow,
 } from "../helpers/electron-app";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
@@ -181,6 +183,71 @@ async function storedAccessToken(agentDir: string, name: string): Promise<string
   const entry = Object.entries(stored).find(([key]) => key.startsWith(`mcp__${name}|`));
   return entry?.[1].tokens?.access_token;
 }
+
+test("sign in on a bundled server's card works while another bundled server cannot be read", async () => {
+  test.setTimeout(240_000);
+  const oauth = await startOAuthMcpServer();
+  const fixture = await setUp({
+    bundled: {
+      srv: { url: oauth.url, exposure: "deferred" },
+      pid: {
+        command: process.execPath,
+        args: [join(__dirname, "..", "helpers", "pid-mcp-server.mjs")],
+        scope: "app",
+      },
+    },
+  });
+  const harness = await fixture.launch();
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Card sign in thread");
+    const cardRow = window
+      .getByTestId("transcript")
+      .getByTestId("mcp-card")
+      .locator('[data-testid="mcp-card-row"][data-server-name="srv"]');
+    await expect(cardRow).toHaveAttribute("data-state", "needs-auth", { timeout: 30_000 });
+    const workspaceId = (await getDesktopState(window)).selectedWorkspaceId;
+    const hub = await harness.electronApp.evaluate(() => {
+      const hooks = (
+        globalThis as unknown as {
+          __PI_APP_TEST_HOOKS: { holdHubRestarts: () => void; mcpHub: () => { pid: number } };
+        }
+      ).__PI_APP_TEST_HOOKS;
+      hooks.holdHubRestarts();
+      return hooks.mcpHub();
+    });
+    process.kill(hub.pid, "SIGKILL");
+    await window.waitForTimeout(1_000);
+    const status = await window.evaluate(
+      (id) =>
+        (
+          globalThis as unknown as {
+            piApp: {
+              refreshMcpStatus: (
+                id: string,
+                reason: string,
+              ) => Promise<{
+                servers?: { name: string; state: string; error?: string }[];
+                readError?: string;
+              }>;
+            };
+          }
+        ).piApp.refreshMcpStatus(id, "folder-shown"),
+      workspaceId,
+    );
+    expect(status.servers?.find((server) => server.name === "srv")?.state).toBe("needs-auth");
+    const local = status.servers?.find((server) => server.name === "pid");
+    expect(local?.state).toBe("failed");
+    expect(local?.error).toBeTruthy();
+    await waitForTimelineLayout(window);
+    await cardRow.getByRole("button", { name: "Sign in" }).click();
+    await expect(cardRow).toHaveAttribute("data-state", "connected", { timeout: 60_000 });
+    await expect(cardRow).not.toContainText("pi has not listed MCP server");
+  } finally {
+    await harness.close();
+    await oauth.close();
+  }
+});
 
 test("a thread calls a bundled server tool without an mcp.json", async () => {
   test.setTimeout(240_000);

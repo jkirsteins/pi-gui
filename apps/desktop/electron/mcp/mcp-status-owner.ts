@@ -397,24 +397,28 @@ export class McpStatusOwner {
 
   private async performRead(workspaceId: string, entry: WorkspaceEntry): Promise<void> {
     entry.stale = false;
-    try {
-      const [configured, bundled] = await Promise.all([
-        this.readConfigured(workspaceId),
-        this.readBundled(workspaceId),
-      ]);
-      if ("readError" in configured) {
-        delete entry.servers;
-        entry.readError = configured.readError;
-        return;
-      }
-      delete entry.readError;
-      entry.servers = [...configured.servers, ...bundled];
-      for (const server of entry.servers) {
-        if (server.state === "connected") entry.actionErrors.delete(server.name);
-      }
-    } catch (error) {
-      delete entry.servers;
-      entry.readError = errorText(error);
+    const [configured, bundled] = await Promise.allSettled([
+      this.readConfigured(workspaceId),
+      this.readBundled(workspaceId),
+    ]);
+    const configuredServers =
+      configured.status === "fulfilled" && "servers" in configured.value
+        ? configured.value.servers
+        : [];
+    const bundledServers = bundled.status === "fulfilled" ? bundled.value : [];
+    entry.servers = [...configuredServers, ...bundledServers];
+    const readError =
+      configured.status === "rejected"
+        ? errorText(configured.reason)
+        : "readError" in configured.value
+          ? configured.value.readError
+          : bundled.status === "rejected"
+            ? errorText(bundled.reason)
+            : undefined;
+    if (readError === undefined) delete entry.readError;
+    else entry.readError = readError;
+    for (const server of entry.servers) {
+      if (server.state === "connected") entry.actionErrors.delete(server.name);
     }
   }
 
