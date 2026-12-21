@@ -909,6 +909,7 @@ test("a workflow lists its subtask leads as pills and rows flag rolled-up runnin
     [
       session("S1", "Subtask one", 4),
       session("I1", "Implementer one", 5, { status: "running" }),
+      session("H1", "Helper one", 6),
       session("S4", "Subtask four", 6, { archivedAt: iso(0) }),
     ],
     taskOpts,
@@ -964,6 +965,7 @@ test("a workflow lists its subtask leads as pills and rows flag rolled-up runnin
     childThreadLinks: [
       link("c", ["main", "F"], ["main", "C"]),
       link("i1", ["wt1", "S1"], ["wt1", "I1"], "implementer"),
+      link("h1", ["wt1", "S1"], ["wt1", "H1"]),
       link("d2", ["wt2", "S2"], ["wt2", "D2"], "designer"),
     ],
     workflows: [workflow],
@@ -972,8 +974,10 @@ test("a workflow lists its subtask leads as pills and rows flag rolled-up runnin
 
   const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
   const get = (id: string) => byId.get(id)!;
-  for (const id of ["wt1:S1", "wt2:S2"]) expect(get(id).workflow_thread, id).toBe("main:F");
-  for (const id of ["main:F", "main:C", "wt1:I1", "wt2:D2", "main:R"]) {
+  for (const id of ["wt1:S1", "wt2:S2", "wt1:I1", "wt2:D2", "wt1:H1"]) {
+    expect(get(id).workflow_thread, id).toBe("main:F");
+  }
+  for (const id of ["main:F", "main:C", "main:R"]) {
     expect(get(id), id).not.toHaveProperty("workflow_thread");
   }
   const flow = get("main:F");

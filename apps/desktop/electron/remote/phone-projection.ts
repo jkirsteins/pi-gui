@@ -26,7 +26,7 @@ import {
 } from "../../contracts/thread-groups";
 import type { TimelineTranscriptItem, TranscriptMessage } from "../../contracts/timeline-types";
 import { compareWorkflowNodes } from "../../contracts/workflow-order";
-import { taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
+import { readOnlyEntryOf, taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
 import { turnMarkerPositions } from "../../contracts/turn-markers";
 import { threadCards } from "../../contracts/workflow-cards";
 import {
@@ -114,7 +114,6 @@ const keyOfEntry = (entry: ThreadListEntry) =>
 function workflowFields(
   state: DesktopAppState,
   entry: ThreadListEntry,
-  entryByKey: ReadonlyMap<string, ThreadListEntry>,
 ): Pick<ThreadSummary, "workflow_thread" | "workflow_threads"> {
   const key = keyOfEntry(entry);
   const leadOf = (workflow: DesktopAppState["workflows"][number]) =>
@@ -130,16 +129,12 @@ function workflowFields(
           : [],
       ),
     );
-  const parent = entry.parentKey ? entryByKey.get(entry.parentKey) : undefined;
-  let threadPart: Pick<ThreadSummary, "workflow_thread"> = {};
-  if (parent?.isWorkflow) {
-    const workflow = state.workflows.find(
-      (candidate) =>
-        sessionKey({ workspaceId: candidate.workspaceId, sessionId: candidate.sessionId }) ===
-        keyOfEntry(parent),
-    );
-    if (workflow && leadOf(workflow).has(key)) threadPart = { workflow_thread: keyOfEntry(parent) };
-  }
+  const readOnly = readOnlyEntryOf(state, {
+    workspaceId: entry.workspaceId,
+    sessionId: entry.session.id,
+  });
+  const threadPart: Pick<ThreadSummary, "workflow_thread"> =
+    readOnly?.kind === "workflow" ? { workflow_thread: sessionKey(readOnly.thread) } : {};
   if (!entry.isWorkflow) return threadPart;
   const workflow = state.workflows.find(
     (candidate) =>
@@ -227,7 +222,7 @@ export function projectThreads(
             }),
           }
         : {}),
-      ...workflowFields(state, entry, entryByKey),
+      ...workflowFields(state, entry),
     };
     const nextThreads = [...threads, summary];
     const bytes = Buffer.byteLength(JSON.stringify({ projects, threads: nextThreads }), "utf8");
