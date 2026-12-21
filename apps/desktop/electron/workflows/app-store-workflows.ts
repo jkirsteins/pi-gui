@@ -216,7 +216,7 @@ export function createWorkflowOwner(
     }
   }
 
-  const mirrored = new Map<string, SessionRef>();
+  const mirrored = new Map<string, { thread: SessionRef; lead: SessionRef; outcome: boolean }>();
   let mirrors: Promise<void> = Promise.resolve();
   /** Every mirror write goes in call order, so an outcome never overtakes its question. */
   function mirror(ref: SessionRef, write: QuestionRecordWrite): Promise<void> {
@@ -239,7 +239,7 @@ export function createWorkflowOwner(
           const question = questionOf(dialog);
           if (!question) continue;
           const thread = threadOf(workflow);
-          mirrored.set(dialog.requestId, thread);
+          mirrored.set(dialog.requestId, { thread, lead, outcome: false });
           writes.push(
             mirror(thread, {
               requestId: dialog.requestId,
@@ -257,10 +257,22 @@ export function createWorkflowOwner(
   }
 
   /** Records how a mirrored lead question ended in the workflow thread. */
-  function mirrorLeadOutcome(requestId: string, outcome: QuestionRecordOutcome): Promise<void> {
-    const thread = mirrored.get(requestId);
-    if (!thread) return Promise.resolve();
-    return mirror(thread, { requestId, outcome });
+  function mirrorLeadOutcome(
+    source: SessionRef,
+    requestId: string,
+    outcome: QuestionRecordOutcome,
+  ): Promise<void> {
+    const entry = mirrored.get(requestId);
+    if (
+      !entry ||
+      entry.outcome ||
+      entry.lead.workspaceId !== source.workspaceId ||
+      entry.lead.sessionId !== source.sessionId
+    ) {
+      return Promise.resolve();
+    }
+    entry.outcome = true;
+    return mirror(entry.thread, { requestId, outcome });
   }
 
   async function answerQuestion(

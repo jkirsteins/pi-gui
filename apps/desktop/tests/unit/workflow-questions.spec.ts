@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { HostUiResponse, SessionRef } from "@pi-gui/session-driver";
+import type { HostUiResponse, QuestionRecordOutcome, SessionRef } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
 import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
 import {
@@ -229,7 +229,7 @@ test("a lead question still pending after its outcome is not recorded again", as
   const owner = createWorkflowOwner(host);
 
   await owner.mirrorLeadQuestions();
-  await owner.mirrorLeadOutcome("first", { type: "closed" });
+  await owner.mirrorLeadOutcome(ref("L1"), "first", { type: "closed" });
   held = [confirm("first", "First"), confirm("second", "Second")];
   await owner.mirrorLeadQuestions();
 
@@ -238,4 +238,56 @@ test("a lead question still pending after its outcome is not recorded again", as
     ["wf-1", "first", "closed"],
     ["wf-1", "second", "asked"],
   ]);
+});
+
+test("two answered lead questions are each recorded once", async () => {
+  const workflows = [workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1")])];
+  const confirm = (requestId: string): SessionExtensionDialogRecord => ({
+    kind: "confirm",
+    requestId,
+    title: `Card ${requestId}`,
+    message: "m",
+  });
+  const held = [confirm("a"), confirm("b")];
+  const writes: string[] = [];
+  let echoes = 0;
+  const outcomeText = (outcome: QuestionRecordOutcome) =>
+    outcome.type === "picked" ? `picked ${outcome.option}` : "closed";
+  const host: WorkflowOwnerHost = {
+    workflows: () => workflows,
+    saveWorkflows: async () => undefined,
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isArchiving: () => false,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
+    threadTitle: () => "Epic thread",
+    startLead: async () => {
+      throw new Error("not expected");
+    },
+    deliver: async () => undefined,
+    pendingDialogs: (of) => (of.sessionId === "L1" ? held : []),
+    appendQuestionRecord: async (to, write) => {
+      writes.push(
+        `${write.requestId} ${"outcome" in write ? outcomeText(write.outcome) : "asked"}`,
+      );
+      if ("outcome" in write && echoes++ < 30) {
+        void owner.mirrorLeadOutcome(to, write.requestId, write.outcome);
+      }
+    },
+    respond: async () => undefined,
+  };
+  const owner = createWorkflowOwner(host);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+  await owner.mirrorLeadQuestions();
+  await owner.mirrorLeadOutcome(ref("L1"), "a", { type: "closed" });
+  await owner.mirrorLeadOutcome(ref("X"), "b", { type: "picked", option: "Yes" });
+  await owner.mirrorLeadOutcome(ref("L1"), "b", { type: "closed" });
+  await settle();
+  await owner.mirrorLeadOutcome(ref("L1"), "a", { type: "closed" });
+  await settle();
+
+  expect(writes).toEqual(["a asked", "b asked", "a closed", "b closed"]);
 });

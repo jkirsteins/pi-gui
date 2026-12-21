@@ -5304,7 +5304,7 @@ export class DesktopAppStore {
       event.item.outcome
     ) {
       this.workflowOwner
-        .mirrorLeadOutcome(event.item.requestId, event.item.outcome)
+        .mirrorLeadOutcome(event.sessionRef, event.item.requestId, event.item.outcome)
         .catch((error: unknown) => {
           console.error("[app-store] mirrorLeadOutcome failed", error);
         });
