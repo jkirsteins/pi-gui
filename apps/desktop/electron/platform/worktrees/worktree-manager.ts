@@ -32,6 +32,17 @@ interface RemoveWorktreeOptions {
   readonly force?: boolean;
 }
 
+export interface RemoveAppWorktreeInput {
+  /** Path of the project workspace the worktree was made from. Git runs in its repository. */
+  readonly projectPath: string;
+  readonly path: string;
+  readonly branchName?: string;
+  /** true: double force and `branch -D`, whatever work is held. false: plain removal and `branch -d`. */
+  readonly force: boolean;
+  /** With force false: pass a single `--force` so a dirty worktree goes, but keep `branch -d`. */
+  readonly forceDirty?: boolean;
+}
+
 export interface DestroyCreatedWorktreeInput {
   readonly path: string;
   readonly branchName?: string;
@@ -187,7 +198,6 @@ export class GitWorktreeManager {
     worktreeId: string,
     options: RemoveWorktreeOptions = {},
   ): Promise<void> {
-    const repoRoot = await resolveRepositoryRoot(workspace.path);
     const resolvedId = await canonicalPath(worktreeId);
     const existing = await this.options.catalogStorage.worktrees.getWorktree(resolvedId);
     const targetPath = await canonicalPath(existing?.path ? existing.path : resolvedId);
@@ -201,26 +211,14 @@ export class GitWorktreeManager {
       throw new Error("Only worktrees created by pi-gui can be removed here.");
     }
 
-    try {
-      await runGit([
-        "-C",
-        repoRoot,
-        "worktree",
-        "remove",
-        ...(options.force ? ["--force"] : []),
-        targetPath,
-      ]);
-    } catch (error) {
-      const refreshed = await this.refreshWorktrees(workspace);
-      if (!refreshed.worktrees.some((entry) => entry.worktreeId === targetPath)) {
-        await deleteAppWorktreeBranch(repoRoot, existing?.branchName);
-        return;
-      }
-      throw error;
-    }
-
+    await this.removeAppWorktree({
+      projectPath: workspace.path,
+      path: targetPath,
+      branchName: existing?.branchName,
+      force: false,
+      forceDirty: options.force ?? false,
+    });
     await this.refreshWorktrees(workspace);
-    await deleteAppWorktreeBranch(repoRoot, existing?.branchName);
   }
 
   /**
@@ -236,40 +234,55 @@ export class GitWorktreeManager {
   }
 
   /**
-   * Removes a worktree pi-gui made for a thread whose owner was archived, and its local branch,
-   * whatever work it holds. Never touches a remote or a session file. Succeeds only when the
-   * folder and the branch are both gone; otherwise throws and leaves the branch alone.
+   * The one place that runs `git worktree remove`. Removes the folder and the `pi/*` branch, then
+   * records the project on the folder's saved entry so its threads stay under that project.
+   * `force` removes whatever work the worktree holds (`--force --force`, `branch -D`) and succeeds
+   * only when the folder and the branch are both gone; without it git refuses a dirty worktree and
+   * an unmerged branch is kept. Never touches a remote or a session file.
    */
-  async forceRemoveAppWorktree(input: {
-    readonly projectPath: string;
-    readonly path: string;
-    readonly branchName: string;
-  }): Promise<void> {
-    if (!input.branchName.startsWith("pi/")) {
-      throw new Error("Only pi/* branches can be removed here.");
-    }
+  async removeAppWorktree(input: RemoveAppWorktreeInput): Promise<void> {
     const targetPath = await canonicalPath(input.path);
     if (this.options.isAppWorktreePath && !(await this.options.isAppWorktreePath(targetPath))) {
       throw new Error("Only worktrees created by pi-gui can be removed here.");
     }
-    const repoRoot = await resolveRepositoryRoot(input.projectPath);
-    let removeError: unknown;
-    try {
-      await runGit(["-C", repoRoot, "worktree", "remove", "--force", "--force", targetPath]);
-    } catch (error) {
-      removeError = error;
+    const piBranch = input.branchName?.startsWith("pi/") ? input.branchName : undefined;
+    if (input.force && !piBranch) {
+      throw new Error("Only pi/* branches can be removed here.");
     }
-    if (removeError && !(await confirmPathMissing(targetPath))) {
-      throw removeError;
+    const repoRoot = await resolveRepositoryRoot(input.projectPath);
+    try {
+      await runGit([
+        "-C",
+        repoRoot,
+        "worktree",
+        "remove",
+        ...(input.force ? ["--force", "--force"] : input.forceDirty ? ["--force"] : []),
+        targetPath,
+      ]);
+    } catch (error) {
+      if (!(await confirmPathMissing(targetPath))) {
+        throw error;
+      }
     }
     await runGit(["-C", repoRoot, "worktree", "prune"]).catch(() => undefined);
-    await runGit(["-C", repoRoot, "branch", "-D", input.branchName]).catch(() => undefined);
+    if (piBranch) {
+      if (input.force) {
+        await runGit(["-C", repoRoot, "branch", "-D", piBranch]).catch(() => undefined);
+      } else {
+        await deleteAppWorktreeBranch(repoRoot, piBranch);
+      }
+    }
     if (!(await confirmPathMissing(targetPath))) {
       throw new Error(`Worktree folder ${targetPath} still exists.`);
     }
-    if (!(await confirmBranchMissing(repoRoot, input.branchName))) {
-      throw new Error(`Branch ${input.branchName} still exists.`);
+    if (input.force && piBranch && !(await confirmBranchMissing(repoRoot, piBranch))) {
+      throw new Error(`Branch ${piBranch} still exists.`);
     }
+    await this.tieRemovedWorktreeEntry(targetPath, input.projectPath);
+  }
+
+  private async tieRemovedWorktreeEntry(_path: string, _projectPath: string): Promise<void> {
+    // Filled in with the catalog field (task 2.2).
   }
 
   /**
@@ -282,24 +295,15 @@ export class GitWorktreeManager {
     workspace: WorkspaceRef,
     input: DestroyCreatedWorktreeInput,
   ): Promise<void> {
-    let repoRoot: string;
     try {
-      repoRoot = await resolveRepositoryRoot(workspace.path);
+      await this.removeAppWorktree({
+        projectPath: workspace.path,
+        path: input.path,
+        branchName: input.branchName,
+        force: true,
+      });
     } catch {
-      return;
-    }
-    const targetPath = await canonicalPath(input.path);
-    try {
-      await runGit(["-C", repoRoot, "worktree", "remove", "--force", targetPath]);
-    } catch {
-      // The worktree may not have been fully materialized; fall through to prune + branch cleanup.
-    }
-    if (input.branchName) {
-      try {
-        await runGit(["-C", repoRoot, "branch", "-D", input.branchName]);
-      } catch {
-        // Branch may never have been created; ignore.
-      }
+      // The worktree may not have been fully materialized; there is nothing more to roll back.
     }
     await this.refreshWorktrees(workspace).catch(() => undefined);
   }
@@ -344,10 +348,14 @@ export class GitWorktreeManager {
       }
 
       try {
-        // No `--force`: git refuses to remove a dirty worktree, protecting user work.
-        await runGit(["-C", repoRoot, "worktree", "remove", candidatePath]);
+        // No force: git refuses to remove a dirty worktree, protecting user work.
+        await this.removeAppWorktree({
+          projectPath: repoRoot,
+          path: candidatePath,
+          branchName,
+          force: false,
+        });
         removed.push(candidatePath);
-        await deleteAppWorktreeBranch(repoRoot, branchName);
       } catch (error) {
         skipped.push(candidatePath);
         console.warn(`pi-gui: kept orphaned worktree ${candidatePath}: ${errorMessage(error)}`);

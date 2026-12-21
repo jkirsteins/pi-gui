@@ -4385,10 +4385,11 @@ export class DesktopAppStore {
   private readonly transcriptsToReload = new Set<string>();
 
   private async removeTrackedWorktree(worktree: TrackedWorktree): Promise<void> {
-    await this.worktreeManager.forceRemoveAppWorktree({
+    await this.worktreeManager.removeAppWorktree({
       projectPath: worktree.projectPath,
       path: worktree.path,
       branchName: worktree.branchName,
+      force: true,
     });
     const project = this.state.workspaces.find((entry) => entry.path === worktree.projectPath);
     const projectRef = project ? this.workspaceRefFromState(project.id) : undefined;
