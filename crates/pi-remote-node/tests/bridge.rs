@@ -590,6 +590,7 @@ fn record(phone: &StaticKeypair, name: Option<&str>, at: u64) -> PhoneRecord {
         paired_at_ms: at,
         last_seen_ms: at,
         relay_id: None,
+        push_token: None,
     }
 }
 
@@ -1216,4 +1217,107 @@ fn a_new_bridge_drops_pending_pairing_secrets() {
         assert!(initiator.finish(&reply_of(&out)).is_err());
     }
     open_phone_session(&mut rig, &w, None, 51);
+}
+
+fn push_input(thread: &str) -> BridgeInput {
+    BridgeInput::Push {
+        thread: thread.into(),
+    }
+}
+
+fn pushes(outputs: &[BridgeOutput]) -> Vec<serde_json::Value> {
+    control_texts(outputs)
+        .into_iter()
+        .filter(|v| v["type"] == "push")
+        .collect()
+}
+
+fn holds_push_registration(outputs: &[BridgeOutput]) -> bool {
+    outputs.iter().any(|o| {
+        matches!(o, BridgeOutput::Received { message } if message.contains("push_registration"))
+    })
+}
+
+#[test]
+fn a_confirmed_phones_token_is_saved_and_pushed_and_revoke_forgets_it() {
+    let t1 = "ab".repeat(32);
+    let t2 = "0f".repeat(40);
+    let b = StaticKeypair::from_private([12; 32]);
+    let mut rig = Rig::new("wss://relay.test", None);
+    rig.sign_in();
+    let mut all = Vec::new();
+
+    let (mut session, out) = pair_phone(&mut rig, 1, &b, Some("B"), 7, 40);
+    all.extend(out);
+    let register = |session: &mut Session, token: &str| {
+        session
+            .encrypt(&Message::PushRegistration {
+                token: token.into(),
+            })
+            .unwrap()
+    };
+    let out = rig.binary(1, &register(&mut session, &t1));
+    let saved = saved_phones(&out);
+    all.extend(out);
+    assert_eq!(
+        saved
+            .awaiting
+            .as_ref()
+            .and_then(|p| p.push_token.as_deref()),
+        Some(t1.as_str())
+    );
+    let out = rig.feed(push_input("w1:s1"));
+    assert!(pushes(&out).is_empty(), "no push for an awaiting phone");
+    all.extend(out);
+
+    let out = rig.feed(BridgeInput::Confirm {
+        device: key_text(&b),
+    });
+    all.extend(out);
+    let out = rig.feed(push_input("w1:s1"));
+    assert_eq!(
+        pushes(&out),
+        vec![serde_json::json!({"type": "push", "token": t1, "thread": "w1:s1"})]
+    );
+    all.extend(out);
+
+    let out = rig.binary(1, &register(&mut session, "not-hex"));
+    if let Some(saved) = saved_of(&out) {
+        let saved: SavedPhones = serde_json::from_str(&saved).unwrap();
+        assert_ne!(
+            saved.phone.and_then(|p| p.push_token).as_deref(),
+            Some("not-hex"),
+            "an invalid token is not saved"
+        );
+    }
+    all.extend(out);
+    let out = rig.feed(push_input("w1:s1"));
+    assert_eq!(
+        pushes(&out),
+        vec![serde_json::json!({"type": "push", "token": t1, "thread": "w1:s1"})],
+        "an invalid token leaves T1 in place"
+    );
+    all.extend(out);
+    let out = rig.binary(1, &register(&mut session, &t2));
+    all.extend(out);
+    let out = rig.feed(push_input("w2:s2"));
+    assert_eq!(
+        pushes(&out),
+        vec![serde_json::json!({"type": "push", "token": t2, "thread": "w2:s2"})]
+    );
+    all.extend(out);
+    assert!(
+        !holds_push_registration(&all),
+        "push_registration reached main"
+    );
+
+    let revoke = rig.feed(BridgeInput::Revoke {
+        device: key_text(&b),
+    });
+    let after = rig.feed(push_input("w2:s2"));
+    assert!(pushes(&revoke).is_empty() && pushes(&after).is_empty());
+    let last = saved_of(&revoke).expect("revoke reports saved phones");
+    let saved: SavedPhones = serde_json::from_str(&last).unwrap();
+    assert!(saved.phone.is_none() && saved.awaiting.is_none());
+    assert!(!last.contains(&t1) && !last.contains(&t2));
 }

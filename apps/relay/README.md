@@ -11,7 +11,7 @@ Version 1 (the phone must prove itself, see below). URLs:
 
 The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 relay key (43 characters, `^[A-Za-z0-9_-]{43}$`). The phone id is the first 16 bytes of SHA-256(`pi-remote-phone-id-v1\n` followed by the 16-byte pairing secret) as unpadded base64url (22 characters). It is the same for every connection of one pairing. An older phone core may use 16 random bytes instead. Other paths get HTTP 404, and a request without `Upgrade: websocket` gets HTTP 426.
 
-**Frames.** Binary frames are data: one Noise message each, forwarded unchanged and with no header, in both directions. Text frames are control: the relay sends JSON objects with a `type` field, and clients send only `ping`, and from a desktop one `auth` message, then `admit` and `drop`, and from a phone one proof (below). Any other text from a desktop is ignored (it still counts toward the rate limit), except that a desktop's first message must be `auth`. A phone's first message must be a proof.
+**Frames.** Binary frames are data: one Noise message each, forwarded unchanged and with no header, in both directions. Text frames are control: the relay sends JSON objects with a `type` field, and clients send only `ping`, and from a desktop one `auth` message, then `admit`, `drop` and `push`, and from a phone one proof (below). Any other text from a desktop is ignored (it still counts toward the rate limit), except that a desktop's first message must be `auth`. A phone's first message must be a proof.
 
 **Heartbeat.** Every client sends the text `ping` as soon as its socket opens, and then every 5 seconds. The runtime answers `pong`, which clients ignore. The first `ping` matters: a socket that the relay closes before the client sent anything may not see the close code. A client with no `ping` for 15 seconds is closed with 4408.
 
@@ -24,7 +24,8 @@ The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 r
 5. On `ready` with `phone: true`, on each `phone-joined` and on each `phone-left`, the desktop drops its Noise session with the phone. The phone's next frame starts a new handshake.
 6. Desktop to relay, after `ready`: `{"type":"admit","phone":"<phone id>","ms":<n>}`. For `n` milliseconds, at most 300000 (`ADMIT_MAX_MS`), a phone with that id that connects replaces the connected phone, which is closed with 4403. An admit replaces the earlier one, and `ms` 0 or less ends it. The relay keeps it only in the desktop socket's attachment, never in storage. Text from a phone is never an admit.
 7. Desktop to relay: `{"type":"drop","phone":"<phone id>"}`. When the connected phone has that id, it is closed with 4410 and the desktop gets `phone-left`. The relay deletes the stored key of that phone id, whether or not it is connected, and ends the desktop's admit for that id, so the phone cannot prove itself again until a new admit and a new attestation. A drop for an id with no socket and no stored key does nothing.
-8. A desktop frame while no phone is connected is dropped. A new authenticated desktop replaces the old one, which is closed with 4409. A room has at most one desktop waiting for auth: a newer connection closes an older unauthenticated one with 4401.
+8. Desktop to relay: `{"type":"push","token":"<APNs device token, lowercase hex>","thread":"<thread id>"}`. The relay sends a notification with fixed generic text and the thread id to APNs (see [Push](#push)) and answers `{"type":"push-result","status":<n>}`, plus `"reason":"<text>"` when there is one: the APNs status and reason, `400` `invalid` for a token that is not 64 to 200 lowercase hex digits or a thread that is not 1 to 200 characters, `429` `rate limited` over the room's push limit, `503` `not configured` without APNs settings, and `502` `unreachable` when APNs cannot be reached. Pushes are answered in order. Text from a phone is never a push.
+9. A desktop frame while no phone is connected is dropped. A new authenticated desktop replaces the old one, which is closed with 4409. A room has at most one desktop waiting for auth: a newer connection closes an older unauthenticated one with 4401.
 
 **Phone connection.**
 
@@ -71,6 +72,8 @@ A phone holds the room while its app is connected. A new phone takes over the ro
 | `HEARTBEAT_TIMEOUT_MS` | 15000  | A client with no `ping` for this long is closed             |
 | `HEARTBEAT_CHECK_MS`   | 10000  | How often the relay checks while a desktop and phone are in |
 | `ADMIT_MAX_MS`         | 300000 | Longest time one admit lasts                                |
+| `PUSH_BURST`           | 10     | Pushes a room may send at once (token bucket size)          |
+| `PUSH_REFILL_MS`       | 60000  | Milliseconds that refill one push of the room's bucket      |
 
 The two rate rows count per attested device (its key) for a phone, and per socket for a desktop and for a phone that has not proven itself. A new socket of the same device goes on with the same bucket, so a reconnect does not refill it. A device has one live socket: a new socket of the same phone id replaces the old one.
 
@@ -105,7 +108,7 @@ The relay accepts a new phone only with an Apple App Attest attestation, and a p
 4. The SHA-256 of the leaf's public key equals `key`.
 5. `authData` names the app id `FN5YR78T7X.me.kirsteins.pi` (`APP_ID`), has counter 0, the environment `appattestdevelop` or `appattest` (the relay accepts both), and a credential id equal to `key`.
 
-The receipt is ignored. An assertion is checked the same way: the signature over `SHA-256(authenticatorData || SHA-256(client data))` verifies with the stored public key, `authenticatorData` names the app id, and its counter is above the stored counter. A fork of the app with another app id must change `APP_ID` in `src/attest.ts`.
+The receipt is ignored. An assertion is checked the same way: the signature over `SHA-256(authenticatorData || SHA-256(client data))` verifies with the stored public key, `authenticatorData` names the app id, and its counter is above the stored counter. A fork of the app with another app id must change `TEAM_ID` and `BUNDLE_ID` in `src/attest.ts`, which build `APP_ID`.
 
 **What a room stores.** One SQLite table `phone` with at most one row (`id` is always 1): the last attested phone's id, its key id, its 65-byte public key (NULL for a development key) and the last accepted assertion counter. An accepted attestation replaces the row at once, an accepted assertion raises the counter, and a `drop` for the phone id deletes the row. The relay stores no frame, no admit, no nonce, no rate bucket and no IP address.
 
@@ -125,6 +128,19 @@ pnpm --filter @pi-gui/relay run types   # after a wrangler.jsonc change
 
 The tests run the Worker in the local Workers runtime through `wrangler dev`. They need no login and never deploy.
 
+## Push
+
+On `push` from the authenticated desktop, the relay posts to `https://<APNs host>/3/device/<token>` with `apns-topic` `me.kirsteins.pi`, `apns-push-type` `alert`, `apns-priority` `10` and the body `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default"},"thread":"<thread id>"}`. The text is fixed: only the thread id comes from the request. The request is signed with an ES256 JWT (`kid` the key id, `iss` the team id `FN5YR78T7X`), reused for 30 minutes.
+
+Settings, all Worker secrets:
+
+- `APNS_KEY`: the APNs auth key, the `.p8` file's PEM text or its base64 body.
+- `APNS_KEY_ID`: its key id.
+- `APNS_ENVIRONMENT`: `production` (`api.push.apple.com`) or `sandbox` (`api.sandbox.push.apple.com`).
+- `APNS_ORIGIN`: replaces the APNs origin. Only tests set it.
+
+With a setting missing or invalid, push is off (`503`). The push limit belongs to the room and lives in memory, like the message buckets, so it refills when the room's Durable Object sleeps. The relay stores no token and no thread id, and logs neither.
+
 ## Deploy
 
 `pnpm relay:deploy` runs `wrangler deploy` in `apps/relay`. It creates the Worker `pi-relay`, the Durable Object namespace for `Room` (migration `v1`), and the custom domain `pi-relay.kirsteins.me` with its DNS record and certificate. There is no `workers.dev` URL.
@@ -139,7 +155,15 @@ On another Cloudflare account:
 4. `pnpm --filter @pi-gui/relay run types`
 5. `pnpm relay:deploy`
 
-A deployed relay runs in production mode. Do not set `RELAY_MODE` and do not add `vars` to the config. If you use another app id, change `APP_ID` in `src/attest.ts`. Then point the desktop's relay URL at the new host.
+To turn on push, set the three secrets (key id and environment are not secret, but secrets keep them out of the config):
+
+```sh
+pnpm --filter @pi-gui/relay exec wrangler secret put APNS_KEY < AuthKey_XXXXXXXXXX.p8
+echo XXXXXXXXXX | pnpm --filter @pi-gui/relay exec wrangler secret put APNS_KEY_ID
+echo production | pnpm --filter @pi-gui/relay exec wrangler secret put APNS_ENVIRONMENT
+```
+
+A deployed relay runs in production mode. Do not set `RELAY_MODE` and do not add `vars` to the config. If you use another app id, change `TEAM_ID` and `BUNDLE_ID` in `src/attest.ts`. Then point the desktop's relay URL at the new host.
 
 ## Deployed run
 
@@ -232,5 +256,51 @@ bypass refused
 test attestation refused
 unpaired phone refused
 desktop got no phone
+RELAY_SMOKE_OK
+```
+
+Update, 2026-12-21: the relay now sends a desktop's `push` to APNs (TASK-360.12). This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `63636e647085a7a74b3ffe48d1f532f40f9a997e9cf89fc83d6e58d5ab810644`.
+
+Steps:
+
+1. Set the Worker secrets `APNS_KEY` (the APNs auth key, read from the login keychain inside the one call that set it), `APNS_KEY_ID` and `APNS_ENVIRONMENT` (`production`, as TestFlight builds use) through the secrets API. Only the names are recorded here.
+2. Uploaded `worker.js` with the one `ROOM` binding, no vars, no migration and `keep_bindings: ["secret_text"]`.
+3. Read back: the secrets `APNS_ENVIRONMENT`, `APNS_KEY` and `APNS_KEY_ID` are still listed, `workers.dev` and preview URLs are off, and the custom domain `pi-relay.kirsteins.me` was not touched.
+
+Smoke run (after the update). `--push` sends a push with a random device token; APNs answers `BadDeviceToken` only after it accepted the JWT and the topic:
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20 --push
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
+push reached APNs
+RELAY_SMOKE_OK
+```
+
+Update, 2026-12-21 (review fixes): `apnsSettings` accepts only `production` or `sandbox` and turns push off for a key that does not import as a P-256 PKCS#8 key, and a full push bucket keeps no elapsed time. This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `df33eabc0111091fb00809ed2cba28058a450538c131286c478f4c1b45edf15d`. The upload had the one `ROOM` binding, no vars, no migration and `keep_bindings: ["secret_text"]`, so the secrets `APNS_ENVIRONMENT`, `APNS_KEY` and `APNS_KEY_ID` were kept and not set again. Read back after the upload: those three secrets and `ROOM` are the bindings, `workers.dev` and preview URLs are off, and the custom domain `pi-relay.kirsteins.me` was not touched.
+
+Smoke run (after the update):
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20 --push
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
+push reached APNs
 RELAY_SMOKE_OK
 ```

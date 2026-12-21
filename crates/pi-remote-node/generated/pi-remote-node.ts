@@ -24,6 +24,8 @@ export interface PhoneRecord {
 	last_seen_ms: number;
 	/** The phone's relay id, derived from its pairing secret. None for older records. */
 	relay_id?: string;
+	/** The phone's APNs device token, lowercase hex, when it sent one. */
+	push_token?: string;
 }
 
 /** An event for the bridge. */
@@ -84,6 +86,11 @@ export type BridgeInput =
 	| { type: "revoke", content: {
 	/** The key of the phone. */
 	device: string;
+}}
+	/** Ask the relay to push a notification for a thread to the confirmed phone. */
+	| { type: "push", content: {
+	/** The thread id. */
+	thread: string;
 }};
 
 /** What the bridge wants done. The first five are for the JS shell, the rest go to main. */
