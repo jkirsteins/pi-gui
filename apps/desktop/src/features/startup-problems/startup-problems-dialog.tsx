@@ -52,7 +52,10 @@ export function StartupProblemsDialog({
             </div>
           ))}
           {folders.length > 0 ? (
-            <div className="startup-problems__heading" data-testid="startup-problems-folders-heading">
+            <div
+              className="startup-problems__heading"
+              data-testid="startup-problems-folders-heading"
+            >
               {t("startupProblems.foldersHeading")}
             </div>
           ) : null}
