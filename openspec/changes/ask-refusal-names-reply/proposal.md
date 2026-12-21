@@ -8,8 +8,9 @@ In the epic workflow thread "Implement epic TASK-360" this happened three times 
 
 - The refusal names the reply it is about:
   - After a picked option, it quotes the question and the option, and says the pick is the whole reply and nothing is missing.
-  - After a picked option with typed text, it also says the typed message is in the thread.
-  - After typed text with no option (on the card, as a message after the card closed, or as a message after a dismiss), it says the reply is the user's message in the thread and nothing is missing.
+  - After a picked option with typed text, or a pick and then a message, it also says the user typed a message. The message may still wait until the run ends, so the refusal says: if it is not in the thread yet, it reaches the agent when it ends its turn.
+  - After typed text with no option (on the card, as a message after the card closed, or as a message after a dismiss), it says the reply is the user's message and nothing is missing. It also says the message reaches the agent when it ends its turn if it is not in the thread yet.
+  - When two cards are open at once, the refusal names the reply that armed the rule. A second card dismissed later does not replace it.
 - The refusal still tells the agent to answer in `answer_to_reply`, or in plain text and end its turn.
 - The refusal no longer opens with "The user replied to your last question".
 

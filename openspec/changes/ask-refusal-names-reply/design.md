@@ -21,18 +21,17 @@ The refusal text is the constant `ANSWER_REPLY_FIRST` in `plugins/lifecycle/src/
 
 ### 1. A function replaces the constant
 
-Review fix round 1 in `tasks.md` replaces the text and the `lastCard` rule below. The fix round is in force where the two differ.
-
 In `plugins/lifecycle/src/ask.ts`, remove `ANSWER_REPLY_FIRST` and add:
 
 ```ts
 export function answerReplyFirst(question: string, option: string | undefined, typed: boolean): string {
   const q = oneLine(question);
+  const later = "it reaches you when you end your turn.";
   const reply =
     option === undefined
-      ? `Your question "${q}" got a reply: the user's message in the thread. That message is the whole reply. Nothing is missing.`
+      ? `Your question "${q}" got a reply: the user's message. That message is the whole reply. Nothing is missing. If it is not in the thread yet, ${later}`
       : typed
-        ? `On your question "${q}" the user picked "${option}" and also typed a message, which is in the thread. The pick and that message are the whole reply. Nothing is missing.`
+        ? `On your question "${q}" the user picked "${option}" and also typed a message. The pick and that message are the whole reply. Nothing is missing. If the message is not in the thread yet, ${later}`
         : `On your question "${q}" the user picked "${option}". That pick is the whole reply. Nothing is missing.`;
   return `${reply} Answer it before you ask again: put your answer in answer_to_reply, or answer in plain text in your reply and end your turn.`;
 }
@@ -40,13 +39,17 @@ export function answerReplyFirst(question: string, option: string | undefined, t
 
 `option === undefined` means no pick. The rule only arms without a pick when a message was typed, so that case always points to the message.
 
+The typed message may not be in the model's context yet when the refusal fires. A follow-up message (`streamingBehavior: "followUp"`) fires the `input` hook at once, but pi delivers it only when the agent would stop. A steered message sent while parallel tool calls run also waits for the next turn. The extension cannot reliably tell when a queued message is delivered. So the text covers both states with "If the message is not in the thread yet, it reaches you when you end your turn." (Review fix round 1, finding 2.)
+
 ### 2. The tool remembers the last card
 
-In `lifecycle.ts`, next to `replyRun`, add `let lastCard: { question: string; option?: string; typedBefore: number } | undefined;`. After `ctx.ui.select` returns, and only when `!workflowLead()`, set `lastCard = { question: question as string, option: answer, typedBefore };` before the existing `replyRun` line. The refusal becomes `answerReplyFirst(lastCard.question, lastCard.option, typedInputs !== lastCard.typedBefore)`.
+In `lifecycle.ts`, next to `replyRun`, add `let lastCard: { question: string; option?: string; typedBefore: number } | undefined;`. After `ctx.ui.select` returns, and only when `!workflowLead()`, set `if (replyRun !== runs) lastCard = { question: question as string, option: answer, typedBefore };` before the existing `replyRun` line. The refusal becomes `answerReplyFirst(lastCard.question, lastCard.option, typedInputs !== lastCard.typedBefore)`.
 
 `typed` is computed when the refusal is built, not when the card closes. So a message the user sends after the pick, in the same run, is named too. This is the case from 12-21: a pick, then a phone message, then a refused card.
 
 A dismiss followed by a typed message has `option` undefined. The refusal points to the message, which is the reply in that case.
+
+Two `ask_user` calls from one assistant message run in parallel, so two cards can be open at once. The `replyRun !== runs` condition keeps the reply that armed the rule named: a second card that settles later in the same run, for example a dismiss, does not replace it (Review fix round 1, finding 1). If both open cards get a pick, the refusal names only the first pick. The second pick still reaches the agent as its own tool result. This is an accepted limit.
 
 `replyRun` is only set after a card closed, so `lastCard` is always set when the refusal fires. Use a non-null assertion; add no fallback.
 
@@ -56,11 +59,12 @@ A dismiss followed by a typed message has `option` undefined. The refusal points
 
 ## Spikes
 
-- A throwaway copy of `plugins/` in `/tmp/refspike` with Decisions 1 and 2 applied. A harness test ran all reply cases and the 12-21 repro (pick, then a steered message, then a new `ask_user`). Results: no card in any case. A pick alone gave "... picked "Lazy picker". That pick is the whole reply. Nothing is missing. ...". Pick with text on the card, and pick followed by a steered message, gave the "also typed a message, which is in the thread" text. Text on the card with no pick, a dismiss with a later message, a dismiss with a steered message, and a dismiss, a thread run and then a message all gave the "the user's message in the thread" text.
+- A throwaway copy of `plugins/` in `/tmp/refspike` with Decisions 1 and 2 applied. A harness test ran all reply cases and the 12-21 repro (pick, then a steered message, then a new `ask_user`). Results: no card in any case. A pick alone gave "... picked "Lazy picker". That pick is the whole reply. Nothing is missing. ...". Pick with text on the card, and pick followed by a steered message, gave the "also typed a message, which is in the thread" text. Text on the card with no pick, a dismiss with a later message, a dismiss with a steered message, and a dismiss, a thread run and then a message all gave the "the user's message in the thread" text. That was the first wording.
+- Review fix round 1, in `/tmp/rf1` and `/tmp/rf2`: at 435f1c5, a probe reproduced all three review findings. Then the whole fix round was applied to a scratch copy. The lifecycle-answer-first, ask and prompts tests passed (92 pass, 0 fail). Undoing each fix alone made its check fail (exit 1).
 
 ## Risks / Trade-offs
 
-- A message typed after a pick may be about something else, as on 12-21. The refusal still calls it part of the reply. This matches the rule, which already counts it, and it points the agent at a message it can see.
+- A message typed after a pick may be about something else, as on 12-21. The refusal still calls it part of the reply. This matches the rule, which already counts it, and it points the agent at a message it can see now or gets when it ends its turn.
 
 ## Review bar
 
