@@ -59,6 +59,7 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     setQueuedComposerEditState: () => undefined,
     persistComposerAttachments: async () => undefined,
     closePendingQuestions: async () => undefined,
+    closeQuestionsForStop: async () => undefined,
     recordUserMessageRecency: () => true,
     publishSelectedTranscriptFor: () => undefined,
     publishComposerAttachments: () => undefined,

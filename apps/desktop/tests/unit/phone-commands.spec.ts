@@ -25,6 +25,7 @@ function fakeConversation() {
     stop: async (ref) => {
       calls.push({ kind: "stop", ref });
     },
+    isSubThread: () => false,
     answerCard: async () => ({ ok: false, error: "unused" }),
   };
   return { host, calls };
@@ -38,13 +39,14 @@ test("a phone stop for a sub-thread is refused", async () => {
     snapshot: () =>
       stateOf([
         session("top", "Top", { status: "running" }),
-        session("sub", "Sub", { status: "running", subThread: true }),
+        session("sub", "Sub", { status: "running" }),
       ]),
     sendBlock: () => undefined,
     submit: async () => undefined,
     stop: async (r) => {
       calls.push(r);
     },
+    isSubThread: (r) => r.sessionId === "sub",
     answerCard: async () => ({ ok: false, error: "unused" }),
   };
   expect(handlePhoneCommand(command("1", "ws:sub", { type: "stop" }), host)).toEqual({
@@ -169,6 +171,7 @@ function cardConversation() {
     setQueuedComposerEditState: () => undefined,
     persistComposerAttachments: async () => undefined,
     closePendingQuestions: async () => undefined,
+    closeQuestionsForStop: async () => undefined,
     recordUserMessageRecency: () => true,
     publishSelectedTranscriptFor: () => undefined,
     publishComposerAttachments: () => undefined,

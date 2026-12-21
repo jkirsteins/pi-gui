@@ -96,6 +96,8 @@ interface ConversationOwnerHost {
   mcpSendBlock(sessionRef: SessionRef): string | undefined;
   runtimeAcceptsCommands(sessionRef: SessionRef): boolean;
   closePendingQuestions(sessionRef: SessionRef): Promise<void>;
+  /** Stop's question close: every open question of the thread, a workflow lead's too. */
+  closeQuestionsForStop(sessionRef: SessionRef): Promise<void>;
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
   emit(): DesktopAppState;
   withError(error: unknown): Promise<DesktopAppState>;
@@ -1328,7 +1330,7 @@ async function cancelCurrentRun(
     // A tool waiting on a question would keep the run alive, so Stop answers it with "no". The
     // abort goes out first, so the closed question cannot start another model request.
     const cancelled = store.driver.cancelCurrentRun(sessionRef);
-    await Promise.all([cancelled, store.closePendingQuestions(sessionRef)]);
+    await Promise.all([cancelled, store.closeQuestionsForStop(sessionRef)]);
     // The queued message-end event owns this clear, so a delayed host event queue
     // can still associate the partial live row with its persisted Pi entry.
     store.conversationState.sessionErrorsBySession.delete(sessionKey(sessionRef));

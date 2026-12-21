@@ -95,7 +95,6 @@ In `handlePhoneCommand`, before running a `stop`, return `result(id, "Stop works
 - A thread of the tree that runs while the Stop is under way can still call `create_child_thread` before its own cancel lands. That new child is not in the tree taken at the start, so it keeps running. The window is the time of one cancel; accepted.
 - A notice whose delivery began before the Stop, for a run that ended before it, is still delivered and can wake its parent. It reports a run the Stop did not end; accepted.
 - Stop while the tree is pausing: the top-level thread runs, so the composer shows Stop. The tree Stop cancels every run in the tree; the pause owner then counts each as cut off and Resume continues them. This is today's behaviour for the stopped thread, now for the whole tree. Not changed here.
-- A workflow lead's open question is relayed to the workflow thread, and `closePendingQuestions` leaves it, as Stop and `stop_child_thread` do today. The lead's run still ends.
 
 ## Review bar
 
@@ -113,6 +112,14 @@ The checks leave out (accepted risks):
 - The races in "Risks / Trade-offs": a child created during the Stop, and a notice already being delivered.
 - The look of the composer (icons, layout). Only button labels and presence are checked.
 - The iOS app. It shows Stop as before and gets the error result.
+
+## Review fix round 1 decisions
+
+- **Stop closes a lead's questions.** `closePendingQuestions` skips workflow leads, because a reply typed in a lead's composer must not close a question relayed to its workflow thread. Stop now uses its own store call, `closeQuestionsForStop`, with no lead skip. A tool that waits on `ctx.ui.select` with no signal otherwise keeps the lead's run alive and the tree Stop never ends. Only the tree Stop can reach a lead through Stop, because a lead is a sub-thread.
+- **The top's own waiting start is dropped.** `stopTop` withdraws the top's start at the turn gate before it cancels, as `stopBelow` does for the other threads.
+- **The phone asks main, not the row.** `refreshState` replaces the session rows before it awaits child hydration, and the marks return only at the next emit. So the phone handler calls `host.isSubThread(ref)`, which runs `isTopLevel` on main's thread links. The `subThread` mark still drives the composer.
+- **Abort first, then close questions** (implementer's change in `cancelCurrentRun` in `apps/desktop/electron/conversation/app-store-composer.ts`). The abort goes out before the closed question answers the tool, so the tool's return cannot start another model request. This also applies to plain Stop, `stop_child_thread` and task stand-down, which share that function. Kept: it removes a stray model request and changes nothing else that a user sees.
+- **The pause crash test expects no notice after `stop_child_thread`.** `stop_child_thread` forgets the notice by design, so the updated scenario's test checks that A gets no "stopped" notice. The scenario text did not mention a notice and is unchanged.
 
 ## Open Questions
 

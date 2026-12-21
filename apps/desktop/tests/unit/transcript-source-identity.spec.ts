@@ -85,6 +85,7 @@ test("Stop preserves the live identity while already-enqueued host events are de
     initialize: async () => undefined,
     driver: { cancelCurrentRun: async () => undefined },
     closePendingQuestions: async () => undefined,
+    closeQuestionsForStop: async () => undefined,
     conversationState: {
       activeAssistantMessageBySession: h.state.activeAssistantMessageBySession,
       sessionErrorsBySession: new Map(),

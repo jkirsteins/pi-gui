@@ -1424,6 +1424,7 @@ app
               submit: (sessionRef, text, deliverAs) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
+              isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
             },
           });

@@ -247,7 +247,7 @@ import {
 } from "../../contracts/workflows";
 import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
-import { subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
+import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
 import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
@@ -792,6 +792,8 @@ export class DesktopAppStore {
         this.isWorkflowLead(sessionRef)
           ? Promise.resolve()
           : this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
+      closeQuestionsForStop: (sessionRef) =>
+        this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
       withError: (error) => this.withError(error),
@@ -1972,6 +1974,10 @@ export class DesktopAppStore {
     return true;
   }
 
+  isSubThread(sessionRef: SessionRef): boolean {
+    return !isTopLevel(this.pauseTopology(), sessionRef);
+  }
+
   private pauseTopology(): PauseTopology {
     return { childLinks: this.state.orchestrationChildren, workflows: this.state.workflows };
   }
@@ -1981,10 +1987,11 @@ export class DesktopAppStore {
     if (!sessionRef || !this.sessionFromState(sessionRef)) {
       return this.emit();
     }
-    const outcome = await stopTree(
+    await stopTree(
       {
         topology: () => this.pauseTopology(),
         stopTop: async (ref) => {
+          this.turnGate.withdraw(sessionKey(ref));
           await this.conversationOwner.cancelCurrentRun(ref);
         },
         stopBelow: async (ref) => {
@@ -1993,7 +2000,6 @@ export class DesktopAppStore {
       },
       sessionRef,
     );
-    void outcome;
     return this.emit();
   }
 

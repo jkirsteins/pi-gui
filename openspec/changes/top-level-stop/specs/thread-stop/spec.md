@@ -27,17 +27,17 @@ The composer of a thread marked `subThread` SHALL show no "Stop run" button and 
 
 ### Requirement: The phone cannot stop a sub-thread
 
-The phone's `stop` command for a thread marked `subThread` SHALL get `ok` false with the error "Stop works only on a top-level thread." and SHALL NOT reach the conversation. A `stop` for a top-level thread SHALL work as before.
+The phone's `stop` command for a sub-thread SHALL get `ok` false with the error "Stop works only on a top-level thread." and SHALL NOT reach the conversation. The phone SHALL ask main's thread links whether the thread is a sub-thread, not the `subThread` mark of its snapshot row, because a refresh can replace the rows before the marks return. A `stop` for a top-level thread SHALL work as before.
 
 #### Scenario: A phone stop for a sub-thread is refused
 
-- **WHEN** the phone command handler, with a fake conversation that records calls, gets `stop` for a running thread marked `subThread` and then `stop` for a running top-level thread
+- **WHEN** the phone command handler, with a fake conversation that records calls and reports thread "sub" as a sub-thread, gets `stop` for the running thread "sub", whose snapshot row has no `subThread` mark, and then `stop` for a running top-level thread
 - **THEN** the first gets `ok` false with the error "Stop works only on a top-level thread.", the second gets `ok` true, and the fake records exactly one stop, for the top-level thread
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a phone stop for a sub-thread is refused"`
 
 ### Requirement: Stop on a top-level thread stops its whole tree
 
-Stop on a top-level thread, from the window or the phone, SHALL stop every thread of its pause tree (`pauseTreeOf`), workflow subtask leads and their workers included. The top-level thread SHALL be stopped as Stop does today. Every other thread of the tree SHALL get the steps of `stop_child_thread`: its parent's notice is forgotten, a waiting turn-gate start is dropped, and a run or queue it has is stopped as Stop does. No thread of the tree SHALL start a run because of the Stop.
+Stop on a top-level thread, from the window or the phone, SHALL stop every thread of its pause tree (`pauseTreeOf`), workflow subtask leads and their workers included. For every thread of the tree, a start waiting at the turn gate SHALL be dropped, its open questions SHALL be closed (a workflow lead's too), and its run and queue SHALL be stopped as Stop does. Every thread below the top SHALL also have its parent's notice forgotten. No thread of the tree SHALL start a run because of the Stop.
 
 #### Scenario: A stop on a workflow thread covers its leads and their workers, and a sub-thread's stop is refused
 
@@ -45,6 +45,20 @@ Stop on a top-level thread, from the window or the phone, SHALL stop every threa
 - **THEN** the host got `stopTop` once, for W, and `stopBelow` once each for L1, L2, D and G, and no call for X or Y
 - **AND** when the tree stop is then asked for L1, for D and for G, each is refused and the host records no call
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-stop.spec.ts -g "a stop on a workflow thread covers its leads and their workers"`
+
+#### Scenario: Stop on a top-level thread drops its own start waiting at the turn gate
+
+- **WHEN** the turn slot cap is 1, top-level thread A is running with a held reply, top-level thread B is idle, and `send_message_to_thread` from A to B with "Hello B 3" returns the status `waiting`, so B waits for a slot
+- **AND** the window calls `cancelCurrentRun` with B selected, and A's held reply is then released
+- **THEN** B has no turn wait right after the call, and for 3 seconds after A is idle the model gets no request whose messages hold "Hello B 3"
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/turn-gate.spec.ts -g "stop on a top-level thread drops its own start waiting at the turn gate"`
+
+#### Scenario: Stop on a workflow thread ends a lead that waits on a question
+
+- **WHEN** an epic workflow thread W has a running subtask lead L for TASK-1.2, and L's step runs the project tool `pick_store`, which waits on `ctx.ui.select("Which store?", ["Disk", "Memory"])` with no signal and no timeout, so W shows a question card "Which store?"
+- **AND** the window calls `cancelCurrentRun` with W selected
+- **THEN** L has the status `idle` within 15 seconds, and W shows no question card that contains "Which store?"
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "stop on a workflow thread ends a lead that waits on a question"`
 
 ### Requirement: A Stop wakes no thread of the tree
 
