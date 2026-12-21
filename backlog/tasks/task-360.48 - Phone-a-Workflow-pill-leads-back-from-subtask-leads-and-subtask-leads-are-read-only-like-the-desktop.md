@@ -3,9 +3,10 @@ id: TASK-360.48
 title: >-
   Phone: a Workflow pill leads back from subtask leads, and subtask leads are
   read-only like the desktop
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-21T11:50:39Z'
+updated_date: '2026-12-21T14:22:40Z'
 labels:
   - ios
   - remote
@@ -49,3 +50,9 @@ Related tasks: TASK-228.1, TASK-228.2, TASK-360.39, TASK-360.44
 - [ ] #3 Workflow threads and task leads outside a workflow keep a working composer on the phone, and the phone offers no way to unlock a read-only thread
 - [ ] #4 Focused cargo and desktop unit tests, plus at most one focused UI test per scenario on the reused simulator, cover every criterion above
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-21: Picked up as OpenSpec change phone-workflow-pill-read-only (Spec task).
+<!-- SECTION:NOTES:END -->
