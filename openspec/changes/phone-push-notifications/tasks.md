@@ -55,3 +55,30 @@
 
 - [x] 7.1 Review the diff for unneeded code, then run every `Verified by` command of this change once more.
 - [ ] 7.2 Update backlog task TASK-360.12: replace criterion #2 with the reworded criterion in design.md Decision 1, and check off the criteria the change meets.
+
+## Review fix round 1
+
+All three findings are accepted. No scenario text and no `Verified by` command changes, so the contract does not change. Each fix adds checks inside an existing test or adds a regression test.
+
+- [ ] R1.1 (finding 1, rule 2: a defect against the relay requirement "With a setting missing or invalid, `apnsSettings` SHALL return undefined"). Confirmed offline: `apnsSettings({APNS_KEY:"QUJD",APNS_KEY_ID:"K",APNS_ENVIRONMENT:"toString"})` returns an origin that is a function, and a one-byte key (`"QQ=="`) returns settings.
+  - In `apps/relay/src/push.ts`:
+    - Delete the `ORIGINS` object. In `apnsSettings`, set `const base = environment === "production" ? "https://api.push.apple.com" : environment === "sandbox" ? "https://api.sandbox.push.apple.com" : undefined;`.
+    - Make `apnsSettings` async: `export async function apnsSettings(env: ApnsEnv): Promise<ApnsSettings | undefined>`. After `decodeKey`, import the key once with `crypto.subtle.importKey("pkcs8", keyDer, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"])` inside `try`, and return undefined when it throws.
+    - Change `ApnsSettings` to `{ origin: string; keyId: string; key: CryptoKey }` (drop `keyDer`). `providerJwt` signs with `settings.key` and no longer calls `importKey`.
+  - In `apps/relay/src/worker.ts` `push`: `const settings = await apnsSettings(this.vars);`.
+  - In `apps/relay/test/push.test.mjs`, test "the environment setting picks the apns host and a missing setting turns push off": make it `async`, use `const origin = async (env) => (await apnsSettings(env))?.origin;` and `await` every call. Add two assertions: `APNS_ENVIRONMENT: "toString"` with the valid throwaway key gives undefined, and `APNS_KEY: "QQ=="` with `production` and key id `K` gives undefined. Both fail before the fix, because the current code returns settings for each.
+  - Run `node plugins/lifecycle/bin/check.mjs apps/relay/test/push.test.mjs "the environment setting picks the apns host and a missing setting turns push off"`, the other two push tests and `pnpm --filter @pi-gui/relay typecheck`.
+
+- [ ] R1.2 (finding 2, rule 2: a defect against the relay requirement "a burst of 10 pushes, refilled at one push per 60000 ms" and its scenario "The eleventh push of a room is refused"). Confirmed with a fake clock on a copy of `spendPush`: 10 spends at 59999 ms and one at 60000 ms are all accepted. A full bucket keeps the time that passed while it was full.
+  - Move the bucket logic into `apps/relay/src/limits.ts` as a pure function: `export function spendPushToken(bucket: { tokens: number; at: number }, now: number): boolean`. Body: `const refill = Math.floor((now - bucket.at) / PUSH_REFILL_MS); if (refill > 0) { bucket.tokens = Math.min(PUSH_BURST, bucket.tokens + refill); bucket.at += refill * PUSH_REFILL_MS; } if (bucket.tokens >= PUSH_BURST) bucket.at = now; if (bucket.tokens < 1) return false; bucket.tokens -= 1; return true;`. The line `if (bucket.tokens >= PUSH_BURST) bucket.at = now;` drops the time a full bucket would otherwise keep.
+  - In `apps/relay/src/worker.ts`, delete `spendPush` and call `spendPushToken(this.pushBucket, Date.now())`.
+  - Add the regression test "a full push bucket keeps no time" to `apps/relay/test/push.test.mjs`. It imports `spendPushToken`, `PUSH_BURST` and `PUSH_REFILL_MS` from `../src/limits.ts` and starts with `{ tokens: PUSH_BURST, at: 0 }`. It asserts: 10 spends at `PUSH_REFILL_MS - 1` succeed; a spend at `PUSH_REFILL_MS` fails; a spend at `2 * PUSH_REFILL_MS - 2` (one full interval after the burst) succeeds; one more at the same time fails. It fails before the fix, because the spend at `PUSH_REFILL_MS` succeeds.
+  - Run `node plugins/lifecycle/bin/check.mjs apps/relay/test/push.test.mjs "a full push bucket keeps no time"` and `node plugins/lifecycle/bin/check.mjs apps/relay/test/push.test.mjs "the eleventh push of a room is refused and another room still pushes"`.
+
+- [ ] R1.3 (finding 3, rule 3: the review bar covers "the token format check", and the reviewer showed the test passes with the guard in `keep_push_token` removed). In `crates/pi-remote-node/tests/bridge.rs`, test `a_confirmed_phones_token_is_saved_and_pushed_and_revoke_forgets_it`:
+  - Right after `rig.binary(1, &register(&mut session, "not-hex"))`, feed `push_input("w1:s1")` and assert that its pushes equal exactly `[{"type":"push","token":t1,"thread":"w1:s1"}]`. Also assert that the outputs of the `not-hex` frame report no saved phones whose `phone.push_token` is `"not-hex"` (use `saved_of`; it is fine when it reports nothing).
+  - Then continue with T2 as today.
+  - Before writing the fix, remove the `valid_push_token` guard in a scratch copy and check that the test now fails, then restore it. The product code does not change.
+  - Run `node scripts/check-cargo-test.mjs pi-remote-node bridge a_confirmed_phones_token_is_saved_and_pushed_and_revoke_forgets_it`.
+
+- [ ] R1.4 Commit the fixes with this section, push, and report.
