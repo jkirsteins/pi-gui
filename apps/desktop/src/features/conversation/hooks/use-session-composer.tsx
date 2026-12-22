@@ -258,6 +258,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
                   sessionTarget.sessionId,
                 ),
                 label: "Clearing draft...",
+                replacePending: true,
                 run: () => api.clearAnsweredComposerDraft(sessionTarget, sent),
               }).catch(logUnexpectedActionError);
             }
