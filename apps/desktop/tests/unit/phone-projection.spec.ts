@@ -915,6 +915,7 @@ test("a workflow lists its subtask leads as pills and rows flag rolled-up runnin
     [
       session("S1", "Subtask one", 4),
       session("I1", "Implementer one", 5, { status: "running" }),
+      session("H1", "Helper one", 6),
       session("S4", "Subtask four", 6, { archivedAt: iso(0) }),
     ],
     taskOpts,
@@ -970,6 +971,7 @@ test("a workflow lists its subtask leads as pills and rows flag rolled-up runnin
     childThreadLinks: [
       link("c", ["main", "F"], ["main", "C"]),
       link("i1", ["wt1", "S1"], ["wt1", "I1"], "implementer"),
+      link("h1", ["wt1", "S1"], ["wt1", "H1"]),
       link("d2", ["wt2", "S2"], ["wt2", "D2"], "designer"),
     ],
     workflows: [workflow],
@@ -978,8 +980,10 @@ test("a workflow lists its subtask leads as pills and rows flag rolled-up runnin
 
   const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
   const get = (id: string) => byId.get(id)!;
-  for (const id of ["wt1:S1", "wt2:S2"]) expect(get(id).workflow_thread, id).toBe("main:F");
-  for (const id of ["main:F", "main:C", "wt1:I1", "wt2:D2", "main:R"]) {
+  for (const id of ["wt1:S1", "wt2:S2", "wt1:I1", "wt2:D2", "wt1:H1"]) {
+    expect(get(id).workflow_thread, id).toBe("main:F");
+  }
+  for (const id of ["main:F", "main:C", "main:R"]) {
     expect(get(id), id).not.toHaveProperty("workflow_thread");
   }
   const flow = get("main:F");
@@ -1006,6 +1010,28 @@ test("a workflow lists its subtask leads as pills and rows flag rolled-up runnin
   const calmFlow = projectThreads(calm).threads.find((thread) => thread.id === "main:F")!;
   expect(calmFlow.needs_you).toBe(false);
   expect(calmFlow.rolled_up_running).toBe(true);
+  const pinned = {
+    ...state,
+    workspaces: state.workspaces.map((entry) =>
+      entry.id === "wt2"
+        ? {
+            ...entry,
+            sessions: entry.sessions.map((item) =>
+              item.id === "S2" ? { ...item, pinnedAt: iso(0) } : item,
+            ),
+          }
+        : entry,
+    ),
+  } as DesktopAppState;
+  const pinnedById = new Map(projectThreads(pinned).threads.map((thread) => [thread.id, thread]));
+  expect(pinnedById.get("wt2:S2")?.workflow_thread).toBe("main:F");
+  const pinnedFlow = pinnedById.get("main:F")!;
+  expect(pinnedFlow.workflow_threads?.map((entry) => entry.id)).toEqual([
+    "main:F",
+    "wt1:S1",
+    "wt2:S2",
+  ]);
+  expect(pinnedFlow.workflow_threads?.find((entry) => entry.id === "wt2:S2")?.needs_you).toBe(true);
 });
 
 function flowFixture(

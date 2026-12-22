@@ -58,7 +58,7 @@ private struct Parts {
             case "read-only":
                 readOnly = ReadOnlyView(
                     notice: "Subagents are read-only. The Lead Agent coordinates with them as necessary.",
-                    lead: "demo-1")
+                    button: "Chat with Lead", target: "demo-1")
             default:
                 break
             }

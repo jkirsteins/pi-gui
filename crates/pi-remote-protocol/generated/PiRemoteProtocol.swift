@@ -330,7 +330,7 @@ public struct ThreadSummary: Codable {
 	public let task_lead: String?
 	/// The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order.
 	public let task_threads: [TaskThread]?
-	/// The id of the workflow thread, when this thread is a subtask lead of an epic workflow.
+	/// The id of the workflow thread, when this thread is a subtask lead of an epic workflow or a worker or helper of one.
 	public let workflow_thread: String?
 	/// The pills of a workflow thread: its own pill first, then its subtask leads.
 	public let workflow_threads: [TaskThread]?
