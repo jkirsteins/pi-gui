@@ -15,6 +15,7 @@ import type { DesktopAppState, SessionRecord, SessionStatus } from "../../contra
 import { limitStatusLines } from "../../contracts/limit-status";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { showsTaskKindChoice } from "../../contracts/new-thread";
+import { linkedWorktreeOf } from "../../contracts/workspace-roots";
 import { iconVersionFromUrl } from "../../contracts/workspace-icon";
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
 import { splitStageTitle } from "../../contracts/stage-title";
@@ -184,6 +185,8 @@ export function projectThreads(
       ...(folder.isGitRepository ? { offers_worktree: true } : {}),
       ...(offersTaskKind ? { offers_task_kind: true } : {}),
       ...(icon ? { icon } : {}),
+      ...(folder.kind === "primary" ? { offers_run: true } : {}),
+      ...(linkedWorktreeOf(state, folder.id) ? { offers_remove_worktree: true } : {}),
     };
   });
   const folderIds = new Set(model.folders.map((folder) => folder.id));

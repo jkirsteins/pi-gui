@@ -203,9 +203,16 @@ test("the projection lists projects and threads with the mvp fields", () => {
   const { projects, threads } = projectThreads(state);
 
   expect(projects).toEqual([
-    { id: "p2", name: "P2", offers_worktree: true },
-    { id: "p1", name: "P1", offers_worktree: true, offers_task_kind: true, icon: "aaa-bbb" },
-    { id: "p3", name: "P3" },
+    { id: "p2", name: "P2", offers_worktree: true, offers_run: true },
+    {
+      id: "p1",
+      name: "P1",
+      offers_worktree: true,
+      offers_task_kind: true,
+      icon: "aaa-bbb",
+      offers_run: true,
+    },
+    { id: "p3", name: "P3", offers_run: true },
   ]);
   const byId = new Map(threads.map((thread) => [thread.id, thread]));
   expect(byId.get("wt:wt-thread")?.project_id).toBe("p1");
@@ -1387,4 +1394,38 @@ test("a large row and the project list never share a message past the limit", ()
   const phone = phoneAfter(messages.map((message) => ({ message })));
   expect(phone.threads.map((thread) => thread.id)).toEqual(list.threads.map((thread) => thread.id));
   expect(phone.projects).toEqual(list.projects);
+});
+
+test("projects say which header actions the sidebar offers", () => {
+  const p1 = workspace("P1", "P1", [session("t1", "One", 1)]);
+  const p1wt = workspace("P1-wt", "P1 feature", [session("t2", "Two", 2)], {
+    kind: "worktree",
+    rootWorkspaceId: "P1",
+  });
+  const w = workspace("W", "R feature", [session("t3", "Three", 3)], {
+    kind: "worktree",
+    rootWorkspaceId: "R",
+  });
+  const record = (id: string, root: string, linked: string): WorktreeRecord => ({
+    id,
+    rootWorkspaceId: root,
+    linkedWorkspaceId: linked,
+    name: id,
+    path: `/tmp/${id}`,
+    status: "ready",
+    updatedAt: iso(0),
+  });
+  const state: DesktopAppState = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [p1, p1wt, w],
+    workspaceOrder: ["P1"],
+    worktreesByWorkspace: { P1: [record("wt0", "P1", "P1-wt")], R: [record("wt1", "R", "W")] },
+  };
+  const { projects } = projectThreads(state);
+  expect(projects.map((project) => project.id)).toEqual(["P1", "W"]);
+  const [first, second] = projects;
+  expect(first?.offers_run).toBe(true);
+  expect(first?.offers_remove_worktree).toBeUndefined();
+  expect(second?.offers_remove_worktree).toBe(true);
+  expect(second?.offers_run).toBeUndefined();
 });
