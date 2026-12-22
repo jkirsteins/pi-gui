@@ -97,5 +97,5 @@ No contract change: the iOS scenario's text and its `Verified by` command stay a
     - those reasons replaced by the array `["CA92.10"]` (`-json '["CA92.10"]'`): exit 1;
     - the `UserDefaults` entry removed (`plutil -remove NSPrivacyAccessedAPITypes.1`): exit 1;
     - `NSPrivacyAccessedAPITypes` replaced by the string `x`: exit 1.
-    Name the test `the privacy manifest check needs each reason in an array`. Before the script change, the first two mutation cases exit 0, so the test fails. The index `1` is the `UserDefaults` entry's position in the checked-in file (after the file timestamp entry).
+      Name the test `the privacy manifest check needs each reason in an array`. Before the script change, the first two mutation cases exit 0, so the test fails. The index `1` is the `UserDefaults` entry's position in the checked-in file (after the file timestamp entry).
   - Run `node --test apps/ios/scripts/check-privacy-manifest.test.mjs`, then the `Verified by` command of `specs/ios-app/spec.md`.

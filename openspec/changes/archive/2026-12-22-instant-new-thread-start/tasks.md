@@ -69,6 +69,7 @@ The new runner order after the session exists is: set the pending auto title, st
 - [x] R1.4 Run the `Verified by` commands of all four `thread-setup` scenarios and the two phone scenarios in `specs/desktop-remote-api/spec.md` that are not carried, then the three new unit tests and the whole files `thread-start.spec.ts`, `thread-groups.spec.ts`, `phone-view.spec.ts` and `phone-commands.spec.ts`. One command at a time. Commit and push.
 
 Refuted:
+
 - Finding 4 (worktree left behind when `git worktree add` fails after it created the checkout): the Git behaviour is real. I reproduced it: with a `post-checkout` hook that exits 1, `git worktree add` exits 1 and the branch and the folder exist. But this PR did not introduce it. On `origin/jk`, `createThreadSession` installs `rollbackWorktree` only after `createWorktree` resolves (`app-store-worktree.ts` lines 126-127), and `forkThread` does the same (line 348). This PR only wrapped the same call in `step("worktree", ...)`. The order and the rollback did not change. Rule 2 applies only to defects this PR introduces, so this finding is not blocking here. It belongs in its own backlog task covering both start and fork.
 
 ## Review fix round 2

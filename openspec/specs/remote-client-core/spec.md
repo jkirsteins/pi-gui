@@ -755,9 +755,9 @@ While header actions are possible (online and fresh on version 5 or higher, not 
 
 - **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with P1 (icon "aaa", offers Run) and P2 (offers Remove worktree), each with one thread
 - **THEN** P1's menu offers Hide icon and Run and not Remove worktree, and P2's menu offers Remove worktree and neither Hide icon nor Run
-- **WHEN** the user renames P1 to "  " and to "P1", its current name
+- **WHEN** the user renames P1 to " " and to "P1", its current name
 - **THEN** the core sends nothing
-- **WHEN** the user renames P1 to "  New  ", then asks to detect P1's icon, then asks to detect P2's icon
+- **WHEN** the user renames P1 to " New ", then asks to detect P1's icon, then asks to detect P2's icon
 - **THEN** the core sends exactly two `project_command` messages: "c1" for P1 with `rename` "New", and "c2" for P2 with `detect_icon`
 - **AND** P1 and P2 are pending
 - **WHEN** the desktop answers "c1" with `ok` false and the error "Workspace name cannot be empty."
@@ -851,6 +851,7 @@ The run view SHALL show the run's header and its output as plain text: ANSI esca
 - **WHEN** the user closes the run view
 - **THEN** the core sends `watch_run` with no run, and no run view is open
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core runs the_run_view_shows_clean_live_output_stops_the_run_and_follows_it_after_a_reconnect`
+
 ### Requirement: Threads of an archived workflow are listed by their lead and read-only without a button
 
 A summary with `workflow_archived` and no `task_lead` SHALL be listed as a row. A summary with `workflow_archived` SHALL be read-only: the composer SHALL allow nothing, and `read_only` SHALL have the workflow notice and no button. `pills` SHALL have no "Workflow" pill for it. A summary with `workflow_thread` SHALL keep its existing behaviour: hidden from the list, a "Workflow" pill first, and the button "Chat with Workflow".
