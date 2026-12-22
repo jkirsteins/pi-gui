@@ -258,8 +258,8 @@ fn worker_is_read_only_and_chat_with_lead_opens_the_lead() {
     desktop.read(&shell);
     let read_only = shell.view().thread.unwrap().read_only.unwrap();
     assert_eq!(read_only.notice, NOTICE);
-    assert_eq!(read_only.button, "Chat with Lead");
-    assert_eq!(read_only.target, "L");
+    assert_eq!(read_only.button.as_ref().unwrap().label, "Chat with Lead");
+    assert_eq!(read_only.button.as_ref().unwrap().target, "L");
     assert_eq!(allows(&shell), [false; 4]);
     shell.send(Event::Send { text: "Hi".into() });
     assert!(desktop.read(&shell).is_empty());
@@ -281,7 +281,7 @@ fn worker_is_read_only_and_chat_with_lead_opens_the_lead() {
     assert!(desktop.read(&shell).is_empty());
 
     shell.send(Event::OpenThread {
-        thread: read_only.target,
+        thread: read_only.button.unwrap().target,
     });
     assert_eq!(
         desktop.read(&shell),
@@ -443,8 +443,8 @@ fn lead_that_runs_a_workflow_shows_both_lists_in_one_row() {
     assert_eq!(selected(&shell), ids(&["Designer"]));
     assert_eq!(indexes(&shell), (Some(1), Some(2), Some(4)));
     let read_only = shell.view().thread.unwrap().read_only.unwrap();
-    assert_eq!(read_only.button, "Chat with Lead");
-    assert_eq!(read_only.target, "L");
+    assert_eq!(read_only.button.as_ref().unwrap().label, "Chat with Lead");
+    assert_eq!(read_only.button.as_ref().unwrap().target, "L");
     assert!(!allows_send(&shell));
 
     shell.send(Event::OpenThread {
@@ -455,8 +455,11 @@ fn lead_that_runs_a_workflow_shows_both_lists_in_one_row() {
     assert_eq!(labels(&shell), ids(&["Workflow", "Lead", "Implementer"]));
     assert_eq!(selected(&shell), ids(&["Lead"]));
     let read_only = shell.view().thread.unwrap().read_only.unwrap();
-    assert_eq!(read_only.button, "Chat with Workflow");
-    assert_eq!(read_only.target, "L");
+    assert_eq!(
+        read_only.button.as_ref().unwrap().label,
+        "Chat with Workflow"
+    );
+    assert_eq!(read_only.button.as_ref().unwrap().target, "L");
     assert!(!allows_send(&shell));
 }
 
@@ -536,8 +539,11 @@ fn workflow_subtask_shows_a_workflow_pill_and_is_read_only() {
     assert_eq!((v.selected_pill, v.first_waiting_pill), (Some(1), Some(0)));
     let read_only = v.read_only.unwrap();
     assert_eq!(read_only.notice, WORKFLOW_NOTICE);
-    assert_eq!(read_only.button, "Chat with Workflow");
-    assert_eq!(read_only.target, "F");
+    assert_eq!(
+        read_only.button.as_ref().unwrap().label,
+        "Chat with Workflow"
+    );
+    assert_eq!(read_only.button.as_ref().unwrap().target, "F");
     assert_eq!(allows(&shell), [false; 4]);
     shell.send(Event::Send { text: "Hi".into() });
     assert!(desktop.read(&shell).is_empty());
@@ -557,8 +563,11 @@ fn workflow_subtask_shows_a_workflow_pill_and_is_read_only() {
     assert_eq!(shell.view().thread.unwrap().selected_pill, Some(2));
     let read_only = shell.view().thread.unwrap().read_only.unwrap();
     assert_eq!(read_only.notice, WORKFLOW_NOTICE);
-    assert_eq!(read_only.button, "Chat with Workflow");
-    assert_eq!(read_only.target, "F");
+    assert_eq!(
+        read_only.button.as_ref().unwrap().label,
+        "Chat with Workflow"
+    );
+    assert_eq!(read_only.button.as_ref().unwrap().target, "F");
     assert_eq!(allows(&shell), [false; 4]);
     shell.send(Event::Send { text: "Hi".into() });
     assert!(desktop.read(&shell).is_empty());
@@ -571,7 +580,18 @@ fn workflow_subtask_shows_a_workflow_pill_and_is_read_only() {
     }];
     shell.deliver(&mut desktop, &Message::StateChange(running));
     assert_eq!(allows(&shell), [false; 4]);
-    assert_eq!(shell.view().thread.unwrap().read_only.unwrap().target, "F");
+    assert_eq!(
+        shell
+            .view()
+            .thread
+            .unwrap()
+            .read_only
+            .unwrap()
+            .button
+            .unwrap()
+            .target,
+        "F"
+    );
     shell.send(Event::Steer {
         text: "Use X".into(),
     });
@@ -596,7 +616,18 @@ fn workflow_subtask_shows_a_workflow_pill_and_is_read_only() {
     });
     desktop.read(&shell);
     assert_eq!(allows(&shell), [false; 4]);
-    assert_eq!(shell.view().thread.unwrap().read_only.unwrap().target, "F");
+    assert_eq!(
+        shell
+            .view()
+            .thread
+            .unwrap()
+            .read_only
+            .unwrap()
+            .button
+            .unwrap()
+            .target,
+        "F"
+    );
     shell.send(Event::Steer {
         text: "Use X".into(),
     });
@@ -632,7 +663,79 @@ fn workflow_subtask_shows_a_workflow_pill_and_is_read_only() {
     );
     let v = shell.view().thread.unwrap();
     assert_eq!(v.pills[0].indicator, ThreadIndicatorView::None);
-    assert_eq!(v.read_only.unwrap().target, "X");
+    assert_eq!(v.read_only.unwrap().button.unwrap().target, "X");
+}
+
+#[test]
+fn lead_of_an_archived_workflow_is_listed_and_read_only_without_a_button() {
+    let archived = |extra: ThreadSummary| ThreadSummary {
+        workflow_archived: true,
+        ..extra
+    };
+    let allows = |shell: &Shell| {
+        let c = shell.view().thread.unwrap().composer;
+        [c.can_send, c.can_steer, c.can_queue, c.can_stop]
+    };
+    let (mut shell, mut desktop) = online(vec![
+        archived(lead(
+            "L1",
+            ThreadStatus::Idle,
+            vec![
+                pill("L1", "Lead", ThreadStatus::Idle, false),
+                pill("D1", "Designer", ThreadStatus::Idle, false),
+            ],
+        )),
+        ThreadSummary {
+            task_lead: Some("L1".into()),
+            ..archived(thread("D1", "p", "D1", ThreadStatus::Idle))
+        },
+        ThreadSummary {
+            workflow_threads: vec![
+                pill("G", "Workflow", ThreadStatus::Idle, false),
+                pill("L2", "TASK-9.1", ThreadStatus::Idle, false),
+            ],
+            ..thread("G", "p", "Workflow", ThreadStatus::Idle)
+        },
+        ThreadSummary {
+            workflow_thread: Some("G".into()),
+            task_threads: vec![pill("L2", "Lead", ThreadStatus::Idle, false)],
+            ..thread("L2", "p", "L2", ThreadStatus::Idle)
+        },
+    ]);
+    assert_eq!(row_ids(&shell), ids(&["L1", "G"]));
+
+    for open in ["L1", "D1"] {
+        shell.send(Event::OpenThread {
+            thread: open.into(),
+        });
+        desktop.read(&shell);
+        assert_eq!(labels(&shell), ids(&["Lead", "Designer"]), "{open}");
+        let read_only = shell.view().thread.unwrap().read_only.unwrap();
+        assert_eq!(read_only.notice, WORKFLOW_NOTICE, "{open}");
+        assert!(read_only.button.is_none(), "{open}");
+        assert_eq!(allows(&shell), [false; 4], "{open}");
+        shell.send(Event::Send { text: "Hi".into() });
+        shell.send(Event::Steer { text: "Hi".into() });
+        shell.send(Event::Queue { text: "Hi".into() });
+        shell.send(Event::Stop);
+        assert!(desktop.read(&shell).is_empty(), "{open}");
+    }
+
+    shell.send(Event::OpenThread {
+        thread: "L2".into(),
+    });
+    desktop.read(&shell);
+    assert_eq!(labels(&shell)[0], "Workflow");
+    let button = shell
+        .view()
+        .thread
+        .unwrap()
+        .read_only
+        .unwrap()
+        .button
+        .unwrap();
+    assert_eq!(button.label, "Chat with Workflow");
+    assert_eq!(button.target, "G");
 }
 
 #[test]

@@ -332,10 +332,13 @@ public struct ThreadSummary: Codable {
 	public let task_threads: [TaskThread]?
 	/// The id of the workflow thread, when this thread is a subtask lead of an epic workflow or a worker or helper of one.
 	public let workflow_thread: String?
+	/// True when this thread is a subtask lead of an epic workflow, or a worker or helper of one,
+	/// and the workflow thread is not on the phone because it is archived. Never set with `workflow_thread`.
+	public let workflow_archived: Bool?
 	/// The pills of a workflow thread: its own pill first, then its subtask leads.
 	public let workflow_threads: [TaskThread]?
 
-	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_threads: [TaskThread]?) {
+	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?) {
 		self.id = id
 		self.project_id = project_id
 		self.title = title
@@ -349,6 +352,7 @@ public struct ThreadSummary: Codable {
 		self.task_lead = task_lead
 		self.task_threads = task_threads
 		self.workflow_thread = workflow_thread
+		self.workflow_archived = workflow_archived
 		self.workflow_threads = workflow_threads
 	}
 }

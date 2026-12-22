@@ -118,14 +118,19 @@ function workflowFields(
   state: DesktopAppState,
   entry: ThreadListEntry,
   entryByKey: ReadonlyMap<string, ThreadListEntry>,
-): Pick<ThreadSummary, "workflow_thread" | "workflow_threads"> {
+): Pick<ThreadSummary, "workflow_thread" | "workflow_archived" | "workflow_threads"> {
   const key = keyOfEntry(entry);
   const readOnly = readOnlyEntryOf(state, {
     workspaceId: entry.workspaceId,
     sessionId: entry.session.id,
   });
-  const threadPart: Pick<ThreadSummary, "workflow_thread"> =
-    readOnly?.kind === "workflow" ? { workflow_thread: sessionKey(readOnly.thread) } : {};
+  const workflowKey = readOnly?.kind === "workflow" ? sessionKey(readOnly.thread) : undefined;
+  const threadPart: Pick<ThreadSummary, "workflow_thread" | "workflow_archived"> =
+    workflowKey === undefined
+      ? {}
+      : entryByKey.has(workflowKey)
+        ? { workflow_thread: workflowKey }
+        : { workflow_archived: true };
   if (!entry.isWorkflow) return threadPart;
   const workflow = state.workflows.find(
     (candidate) =>

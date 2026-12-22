@@ -1115,6 +1115,77 @@ test("a subtask lead that runs its own workflow keeps its workflow pills", () =>
   expect(pills?.map((pill) => pill.label)).toEqual(["Workflow", "TASK-9.1.1", "TASK-9.1.2"]);
 });
 
+test("a live lead of an archived workflow is a plain row marked workflow_archived", () => {
+  const crowd = "\u{1F600}".repeat(120);
+  const state = flowFixture(
+    [flowNode("TASK-9.1", 1, ["wt1", "L1"])],
+    { wt1: ["L1", "D1"], wt2: ["L2"] },
+    [
+      {
+        id: "w2",
+        workspaceId: "main",
+        sessionId: "G",
+        parentTask: "TASK-8",
+        parentTitle: "Other",
+        concurrency: 3,
+        nodes: [flowNode("TASK-8.1", 1, ["wt2", "L2"])],
+      },
+    ],
+  );
+  const main = state.workspaces.find((entry) => entry.id === "main")!;
+  const crowded = {
+    ...state,
+    workspaces: [
+      {
+        ...main,
+        sessions: [
+          { ...main.sessions[0]!, archivedAt: iso(0) },
+          session("G", "Run other epic", 1),
+          ...Array.from({ length: 300 }, (_, index) =>
+            session(`c${index}`, `${crowd} ${index}`, 10 + index),
+          ),
+        ],
+      },
+      ...state.workspaces.filter((entry) => entry.id !== "main"),
+    ],
+    childThreadLinks: [
+      {
+        id: "d1",
+        parentWorkspaceId: "wt1",
+        parentSessionId: "L1",
+        childWorkspaceId: "wt1",
+        childSessionId: "D1",
+        title: "D1",
+        status: "complete",
+        role: "designer",
+      },
+    ],
+  } as DesktopAppState;
+  const projection = projectThreads(crowded);
+  const byId = new Map(projection.threads.map((thread) => [thread.id, thread]));
+  expect(byId.has("main:F")).toBe(false);
+  const l1 = byId.get("wt1:L1")!;
+  expect(l1.workflow_archived).toBe(true);
+  expect(l1).not.toHaveProperty("workflow_thread");
+  expect(l1).not.toHaveProperty("task_lead");
+  const d1 = byId.get("wt1:D1")!;
+  expect(d1.workflow_archived).toBe(true);
+  expect(d1.task_lead).toBe("wt1:L1");
+  expect(d1).not.toHaveProperty("workflow_thread");
+  const l2 = byId.get("wt2:L2")!;
+  expect(l2.workflow_thread).toBe("main:G");
+  expect(l2).not.toHaveProperty("workflow_archived");
+
+  const [snapshot] = snapshotMessages(1, { ...projection, cards: [], limits: [] });
+  const sent = (snapshot as { content: { threads: ThreadSummary[] } }).content.threads.map(
+    (thread) => thread.id,
+  );
+  expect(sent.length).toBeLessThan(projection.threads.length);
+  expect(sent).toContain("wt1:L1");
+  expect(sent).not.toContain("wt1:D1");
+  expect(sent).not.toContain("wt2:L2");
+});
+
 test("a workflow with no started leads has only its own pill", () => {
   const state = flowFixture([flowNode("TASK-9.1", 1), flowNode("TASK-9.2", 2, ["wt1", "X4"])], {
     wt1: ["X4"],
