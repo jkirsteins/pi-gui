@@ -58,6 +58,8 @@ export const composerSendKey = (workspaceId: string, sessionId: string) =>
   `composer-send:${workspaceId}:${sessionId}`;
 export const composerStopKey = (workspaceId: string, sessionId: string) =>
   `composer-stop:${workspaceId}:${sessionId}`;
+export const composerClearAnsweredDraftKey = (workspaceId: string, sessionId: string) =>
+  `composer-clear-answered-draft:${workspaceId}:${sessionId}`;
 export const composerPickAttachmentsKey = (workspaceId: string, sessionId: string) =>
   `composer-pick-attachments:${workspaceId}:${sessionId}`;
 export const composerAddAttachmentsKey = (workspaceId: string, sessionId: string) =>

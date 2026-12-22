@@ -20,6 +20,7 @@ import {
 import type { ClipboardImageRead } from "../../../../contracts/composer-attachments";
 import {
   composerAddAttachmentsKey,
+  composerClearAnsweredDraftKey,
   composerPickAttachmentsKey,
   composerRemoveAttachmentKey,
   composerSendKey,
@@ -251,9 +252,14 @@ export function useSessionComposer(params: UseSessionComposerParams) {
             if (latestTargetRef.current && targetKey(latestTargetRef.current) === sendKey) {
               if (composerDraftRef.current === sent) setComposerDraft("");
             } else {
-              void api
-                .clearAnsweredComposerDraft(sessionTarget, sent)
-                .catch(logUnexpectedActionError);
+              void runStateAction({
+                key: composerClearAnsweredDraftKey(
+                  sessionTarget.workspaceId,
+                  sessionTarget.sessionId,
+                ),
+                label: "Clearing draft...",
+                run: () => api.clearAnsweredComposerDraft(sessionTarget, sent),
+              }).catch(logUnexpectedActionError);
             }
           } else {
             taken?.undo();

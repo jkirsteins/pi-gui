@@ -14,6 +14,7 @@ import {
   releaseMainIpc,
   seedAgentDir,
   selectSession,
+  dropFilesOnComposer,
   slowMainIpc,
   waitForMainIpcCalls,
   waitForMainIpcReplies,
@@ -21,7 +22,6 @@ import {
   writeProjectExtension,
 } from "../helpers/electron-app";
 import { dragSelect } from "../helpers/annotations";
-import { dropFilesOnComposer } from "../helpers/native-input";
 import { answerCard } from "../helpers/question-cards";
 
 const extensionSource = (logDir: string) => String.raw`
