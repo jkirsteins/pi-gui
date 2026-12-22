@@ -1,7 +1,7 @@
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { ComposerAttachment, NewThreadEnvironment, StartThreadInput } from "./desktop-state";
-import { TASK_KIND_FLAG } from "./extension-flags";
+import { EFFORT_PICKED_FLAG, MODEL_PICKED_FLAG, TASK_KIND_FLAG } from "./extension-flags";
 
 export type TaskKind = "spec" | "plan";
 
@@ -67,5 +67,16 @@ export function newThreadStartInput(choice: {
     modelId: choice.modelId,
     thinkingLevel: choice.thinkingLevel,
     ...(Object.keys(flags).length > 0 ? { extensionFlags: flags } : {}),
+  };
+}
+
+/** Marks the New thread pickers the user touched, the effort with its value; a default setting is not a pick. */
+export function pickerFlags(picked: {
+  readonly modelId: string | undefined;
+  readonly thinkingLevel: string | undefined;
+}): ExtensionFlagValues {
+  return {
+    ...(picked.modelId !== undefined ? { [MODEL_PICKED_FLAG]: true } : {}),
+    ...(picked.thinkingLevel !== undefined ? { [EFFORT_PICKED_FLAG]: picked.thinkingLevel } : {}),
   };
 }

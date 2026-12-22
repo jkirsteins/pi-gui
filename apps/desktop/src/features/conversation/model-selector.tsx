@@ -3,9 +3,9 @@ import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import {
   buildModelOptions,
   MODEL_OPTIONS_EMPTY_TITLE,
-  THINKING_OPTIONS,
   type ComposerModelOption,
 } from "./composer-commands";
+import { THINKING_OPTIONS } from "../../../contracts/model-options";
 
 interface ModelSelectorProps {
   readonly runtime: RuntimeSnapshot | undefined;
