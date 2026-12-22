@@ -27,16 +27,17 @@ fn overlapping_ranges_agree_on_the_highest_common_version() {
     assert_eq!(phone_session.version(), 3);
     assert_eq!(accepted.session.version(), 3);
 
-    assert_eq!(SUPPORTED_VERSIONS, range(1, 4));
+    assert_eq!(SUPPORTED_VERSIONS, range(1, 5));
     assert_eq!(NEW_THREAD_SINCE_VERSION, 4);
+    assert_eq!(NEW_THREAD_OPTIONS_SINCE_VERSION, 5);
     let (phone_session, desktop_session) = pair(
         &keypair(4),
         &desktop,
         &mut DeviceRegistry::new(),
         &secret(5),
     );
-    assert_eq!(phone_session.version(), 4);
-    assert_eq!(desktop_session.version(), 4);
+    assert_eq!(phone_session.version(), 5);
+    assert_eq!(desktop_session.version(), 5);
 
     let mut registry = DeviceRegistry::new();
     registry.add_pairing(secret(6), 61_000);
@@ -48,11 +49,11 @@ fn overlapping_ranges_agree_on_the_highest_common_version() {
         [7; 32],
     )
     .expect("initiate");
-    let response = respond(&desktop, range(1, 3), &mut registry, 1_000, [8; 32], &first);
+    let response = respond(&desktop, range(1, 4), &mut registry, 1_000, [8; 32], &first);
     let accepted = response.outcome.expect("accepted");
     let phone_session = init.finish(&response.reply.unwrap()).unwrap();
-    assert_eq!(phone_session.version(), 3);
-    assert_eq!(accepted.session.version(), 3);
+    assert_eq!(phone_session.version(), 4);
+    assert_eq!(accepted.session.version(), 4);
 }
 
 #[test]

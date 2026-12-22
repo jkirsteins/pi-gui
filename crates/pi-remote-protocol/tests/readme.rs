@@ -2,7 +2,7 @@
 
 use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 
-const PROJECTION_NAMES: [&str; 17] = [
+const PROJECTION_NAMES: [&str; 19] = [
     "subscribe",
     "state_snapshot",
     "state_change",
@@ -18,6 +18,8 @@ const PROJECTION_NAMES: [&str; 17] = [
     "upload_chunk",
     "upload_ack",
     "upload_result",
+    "new_thread_options_request",
+    "new_thread_options",
     "seq",
     "base",
 ];
@@ -90,12 +92,12 @@ fn readme_documents_the_protocol_and_threat_model() {
 
 #[test]
 fn readme_check_ignores_headings_inside_code_fences() {
-    let valid = "## Protocol\n\ntext\n\n### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss upload_start upload_chunk upload_ack upload_result command command_result seq base\n\n## Threat model\n\ntext\n\n### What the relay can see\n\ntext\n\n### What the relay cannot see\n\ntext\n";
+    let valid = "## Protocol\n\ntext\n\n### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss upload_start upload_chunk upload_ack upload_result new_thread_options_request new_thread_options command command_result seq base\n\n## Threat model\n\ntext\n\n### What the relay can see\n\ntext\n\n### What the relay cannot see\n\ntext\n";
     assert_eq!(check_readme(valid), Ok(()));
     assert!(check_readme(&valid.replace("base", "bas")).is_err());
     assert!(
         check_readme(&valid.replace(
-            "### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss upload_start upload_chunk upload_ack upload_result command command_result seq base\n\n",
+            "### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss upload_start upload_chunk upload_ack upload_result new_thread_options_request new_thread_options command command_result seq base\n\n",
             ""
         ))
         .is_err()

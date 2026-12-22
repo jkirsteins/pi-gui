@@ -206,6 +206,35 @@ public struct LimitLine: Codable {
 	}
 }
 
+/// A model the New thread picker offers.
+public struct ModelChoice: Codable {
+	/// The provider id.
+	public let provider: String
+	/// The model id.
+	public let model: String
+	/// The name shown in the picker.
+	public let label: String
+
+	public init(provider: String, model: String, label: String) {
+		self.provider = provider
+		self.model = model
+		self.label = label
+	}
+}
+
+/// A model, named by its provider and id.
+public struct ModelRef: Codable {
+	/// The provider id.
+	public let provider: String
+	/// The model id.
+	public let model: String
+
+	public init(provider: String, model: String) {
+		self.provider = provider
+		self.model = model
+	}
+}
+
 /// A project that groups threads.
 public struct Project: Codable {
 	/// The project id.
@@ -660,13 +689,54 @@ public struct MessageStartThreadInner: Codable {
 	public let kind: StartKind
 	/// The first message.
 	public let text: String
+	/// The picked model. Needs protocol version 5.
+	public let model: ModelRef?
+	/// The picked thinking level. Needs protocol version 5.
+	public let thinking_level: String?
+	/// The ids of the uploads to attach. Needs protocol version 5.
+	public let attachments: [String]?
 
-	public init(id: String, project: String, environment: StartEnvironment, kind: StartKind, text: String) {
+	public init(id: String, project: String, environment: StartEnvironment, kind: StartKind, text: String, model: ModelRef?, thinking_level: String?, attachments: [String]?) {
 		self.id = id
 		self.project = project
 		self.environment = environment
 		self.kind = kind
 		self.text = text
+		self.model = model
+		self.thinking_level = thinking_level
+		self.attachments = attachments
+	}
+}
+
+/// Generated type representing the anonymous struct variant `NewThreadOptionsRequest` of the `Message` Rust enum
+public struct MessageNewThreadOptionsRequestInner: Codable {
+	/// The project id.
+	public let project: String
+
+	public init(project: String) {
+		self.project = project
+	}
+}
+
+/// Generated type representing the anonymous struct variant `NewThreadOptions` of the `Message` Rust enum
+public struct MessageNewThreadOptionsInner: Codable {
+	/// The project id.
+	public let project: String
+	/// The models the New thread picker offers.
+	public let models: [ModelChoice]?
+	/// The model a start without a pick uses.
+	public let default_model: ModelRef?
+	/// The thinking levels the picker offers.
+	public let thinking_levels: [String]?
+	/// The thinking level a start without a pick uses.
+	public let default_thinking_level: String?
+
+	public init(project: String, models: [ModelChoice]?, default_model: ModelRef?, thinking_levels: [String]?, default_thinking_level: String?) {
+		self.project = project
+		self.models = models
+		self.default_model = default_model
+		self.thinking_levels = thinking_levels
+		self.default_thinking_level = default_thinking_level
 	}
 }
 
@@ -724,8 +794,8 @@ public struct MessageUploadStartInner: Codable {
 	public let upload: String
 	/// The id of the command the attachment belongs to.
 	public let command: String
-	/// The thread the attachment is for.
-	public let thread: String
+	/// The thread the attachment is for; none for the attachments of a `start_thread`, whose id is the command.
+	public let thread: String?
 	/// The kind of the attachment.
 	public let kind: UploadKind
 	/// The name of the attachment.
@@ -733,7 +803,7 @@ public struct MessageUploadStartInner: Codable {
 	/// The size of the attachment in bytes.
 	public let size: UInt32
 
-	public init(upload: String, command: String, thread: String, kind: UploadKind, name: String, size: UInt32) {
+	public init(upload: String, command: String, thread: String?, kind: UploadKind, name: String, size: UInt32) {
 		self.upload = upload
 		self.command = command
 		self.thread = thread
@@ -811,6 +881,10 @@ public enum Message: Codable {
 	case commandResult(MessageCommandResultInner)
 	/// Starts a new thread. Needs protocol version 4.
 	case startThread(MessageStartThreadInner)
+	/// Asks for a project's New thread options. Needs protocol version 5.
+	case newThreadOptionsRequest(MessageNewThreadOptionsRequestInner)
+	/// A project's New thread options. Needs protocol version 5.
+	case newThreadOptions(MessageNewThreadOptionsInner)
 	/// Registers the phone for push notifications.
 	case pushRegistration(MessagePushRegistrationInner)
 	/// Asks for a page of an image. Needs protocol version 2.
@@ -840,6 +914,8 @@ public enum Message: Codable {
 			command,
 			commandResult = "command_result",
 			startThread = "start_thread",
+			newThreadOptionsRequest = "new_thread_options_request",
+			newThreadOptions = "new_thread_options",
 			pushRegistration = "push_registration",
 			imageRequest = "image_request",
 			imagePage = "image_page",
@@ -911,6 +987,16 @@ public enum Message: Codable {
 			case .startThread:
 				if let content = try? container.decode(MessageStartThreadInner.self, forKey: .content) {
 					self = .startThread(content)
+					return
+				}
+			case .newThreadOptionsRequest:
+				if let content = try? container.decode(MessageNewThreadOptionsRequestInner.self, forKey: .content) {
+					self = .newThreadOptionsRequest(content)
+					return
+				}
+			case .newThreadOptions:
+				if let content = try? container.decode(MessageNewThreadOptionsInner.self, forKey: .content) {
+					self = .newThreadOptions(content)
 					return
 				}
 			case .pushRegistration:
@@ -993,6 +1079,12 @@ public enum Message: Codable {
 			try container.encode(content, forKey: .content)
 		case .startThread(let content):
 			try container.encode(CodingKeys.startThread, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .newThreadOptionsRequest(let content):
+			try container.encode(CodingKeys.newThreadOptionsRequest, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .newThreadOptions(let content):
+			try container.encode(CodingKeys.newThreadOptions, forKey: .type)
 			try container.encode(content, forKey: .content)
 		case .pushRegistration(let content):
 			try container.encode(CodingKeys.pushRegistration, forKey: .type)

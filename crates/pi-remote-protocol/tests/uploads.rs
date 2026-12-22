@@ -26,7 +26,7 @@ fn upload_messages_have_the_documented_json_and_the_largest_chunk_fits_one_frame
         &Message::UploadStart {
             upload: "c1-0".into(),
             command: "c1".into(),
-            thread: "t".into(),
+            thread: Some("t".into()),
             kind: UploadKind::Image,
             name: "a.png".into(),
             size: 100_000,

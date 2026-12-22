@@ -96,6 +96,24 @@ export interface LimitLine {
 	detail: string;
 }
 
+/** A model the New thread picker offers. */
+export interface ModelChoice {
+	/** The provider id. */
+	provider: string;
+	/** The model id. */
+	model: string;
+	/** The name shown in the picker. */
+	label: string;
+}
+
+/** A model, named by its provider and id. */
+export interface ModelRef {
+	/** The provider id. */
+	provider: string;
+	/** The model id. */
+	model: string;
+}
+
 /** A project that groups threads. */
 export interface Project {
 	/** The project id. */
@@ -367,6 +385,30 @@ export type Message =
 	kind: StartKind;
 	/** The first message. */
 	text: string;
+	/** The picked model. Needs protocol version 5. */
+	model?: ModelRef;
+	/** The picked thinking level. Needs protocol version 5. */
+	thinking_level?: string;
+	/** The ids of the uploads to attach. Needs protocol version 5. */
+	attachments?: string[];
+}}
+	/** Asks for a project's New thread options. Needs protocol version 5. */
+	| { type: "new_thread_options_request", content: {
+	/** The project id. */
+	project: string;
+}}
+	/** A project's New thread options. Needs protocol version 5. */
+	| { type: "new_thread_options", content: {
+	/** The project id. */
+	project: string;
+	/** The models the New thread picker offers. */
+	models?: ModelChoice[];
+	/** The model a start without a pick uses. */
+	default_model?: ModelRef;
+	/** The thinking levels the picker offers. */
+	thinking_levels?: string[];
+	/** The thinking level a start without a pick uses. */
+	default_thinking_level?: string;
 }}
 	/** Registers the phone for push notifications. */
 	| { type: "push_registration", content: {
@@ -403,8 +445,8 @@ export type Message =
 	upload: string;
 	/** The id of the command the attachment belongs to. */
 	command: string;
-	/** The thread the attachment is for. */
-	thread: string;
+	/** The thread the attachment is for; none for the attachments of a `start_thread`, whose id is the command. */
+	thread?: string;
 	/** The kind of the attachment. */
 	kind: UploadKind;
 	/** The name of the attachment. */
