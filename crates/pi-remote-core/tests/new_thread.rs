@@ -53,6 +53,7 @@ fn result(id: &str, error: Option<&str>, thread: Option<&str>) -> Message {
         ok: error.is_none(),
         error: error.map(str::to_owned),
         thread: thread.map(str::to_owned),
+        run: None,
     }
 }
 

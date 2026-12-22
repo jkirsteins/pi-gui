@@ -214,6 +214,8 @@ impl DemoHost {
                     offers_worktree: true,
                     offers_task_kind: true,
                     icon: Some("demo".into()),
+                    offers_run: false,
+                    offers_remove_worktree: false,
                 },
                 Project {
                     id: "demo-website".into(),
@@ -221,6 +223,8 @@ impl DemoHost {
                     offers_worktree: false,
                     offers_task_kind: false,
                     icon: None,
+                    offers_run: false,
+                    offers_remove_worktree: false,
                 },
             ],
             threads: vec![
@@ -774,6 +778,7 @@ impl DemoHost {
                 ok: false,
                 error: Some(error.to_owned()),
                 thread: None,
+                run: None,
             }]
         };
         if !self.projects.iter().any(|p| p.id == project) {
@@ -807,6 +812,7 @@ impl DemoHost {
                 ok: true,
                 error: None,
                 thread: Some(thread_id),
+                run: None,
             },
         ]
     }
@@ -822,6 +828,7 @@ impl DemoHost {
                 ok: false,
                 error: Some(error.to_owned()),
                 thread: None,
+                run: None,
             }]
         };
         let card_open = self.card_open;
@@ -973,6 +980,7 @@ impl DemoHost {
                 ok: true,
                 error: None,
                 thread: None,
+                run: None,
             },
             change,
         ]

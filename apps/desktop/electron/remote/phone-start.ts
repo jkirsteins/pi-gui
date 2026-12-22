@@ -65,7 +65,7 @@ export function handlePhoneStart(
     plan: start.kind === "plan",
   });
   return host.startThread(input).then(
-    (ref) => commandResult(id, undefined, sessionKey(ref)),
+    (ref) => commandResult(id, undefined, { thread: sessionKey(ref) }),
     (error: unknown) => {
       console.error("[phone] start failed", error);
       return commandResult(
