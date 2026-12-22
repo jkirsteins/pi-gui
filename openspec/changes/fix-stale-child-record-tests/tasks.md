@@ -62,7 +62,7 @@ Rule for every test edit: keep every `expect` and its expected value. Change onl
 
 ## 5. Question-card tests
 
-- [ ] 5.1 `apps/desktop/tests/core/runtime-process.spec.ts`:
+- [x] 5.1 `apps/desktop/tests/core/runtime-process.spec.ts`:
   - In "pi-gui's built-in tools are offered and answered in a thread's runtime process", replace the click on `getByRole("button", { name: "first option" })` with `await answerCard(rig.window, "first option");`.
   - In "an extension's question in the runtime process is answered in the window" and "the first message after a crash shows the tool's question", replace the click on the "blue" button with `await answerCard(rig.window, "blue");`.
   - In "an agent's forced git command asks the user and runs only after Allow once":

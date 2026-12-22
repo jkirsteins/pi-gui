@@ -274,7 +274,7 @@ test("pi-gui's built-in tools are offered and answered in a thread's runtime pro
   try {
     await createNamedThread(rig.window, "Built-in thread");
     await send(rig.window, "ask me");
-    await rig.window.getByRole("button", { name: "first option" }).click();
+    await answerCard(rig.window, "first option");
     await expect(reply(rig.window, "first option")).toBeVisible();
     const offered = rig.model.requests.find((request) => request.toolNames.includes("ask_user"));
     expect(offered?.toolNames).toEqual(
@@ -1036,7 +1036,7 @@ test("an extension's question in the runtime process is answered in the window",
   try {
     await createNamedThread(rig.window, "Question A");
     await send(rig.window, "tool pick_color");
-    await rig.window.getByRole("button", { name: "blue" }).click();
+    await answerCard(rig.window, "blue");
     await expect(reply(rig.window, "result: blue")).toBeVisible();
   } finally {
     await tearDown(rig);
@@ -1051,7 +1051,7 @@ test("the first message after a crash shows the tool's question", async () => {
     await send(rig.window, "tool crash_runtime");
     await expect(status(rig.window)).toContainText("pi stopped unexpectedly");
     await send(rig.window, "tool pick_color");
-    await rig.window.getByRole("button", { name: "blue", exact: true }).click();
+    await answerCard(rig.window, "blue");
     await expect(reply(rig.window, "result: blue")).toBeVisible();
   } finally {
     await tearDown(rig);
@@ -2191,9 +2191,10 @@ test("an agent's forced git command asks the user and runs only after Allow once
       `tool bash ${JSON.stringify({ command: "git add -f a.md && echo staged-a" })}`,
     );
     const card = rig.window.locator("[data-question-card]");
+    const body = rig.window.getByTestId("question-record-body").last();
     await expect(card).toContainText("Allow a forced git command?");
-    await expect(card).toContainText("git add -f a.md && echo staged-a");
-    await expect(card).toContainText(rig.workspacePath);
+    await expect(body).toContainText("git add -f a.md && echo staged-a");
+    await expect(body).toContainText(rig.workspacePath);
     expect(staged(rig.workspacePath)).toBe("");
     await expect(card.getByRole("checkbox", { name: "Refuse" })).toBeVisible();
     await expect(card.getByRole("checkbox", { name: "Allow once" })).toBeVisible();
@@ -2201,7 +2202,8 @@ test("an agent's forced git command asks the user and runs only after Allow once
     await expect(reply(rig.window, "staged-a").first()).toBeVisible();
     expect(staged(rig.workspacePath)).toBe("a.md\n");
     await send(rig.window, `tool bash ${JSON.stringify({ command: "git add --force b.md" })}`);
-    await expect(card).toContainText("git add --force b.md");
+    await expect(card).toContainText("Allow a forced git command?");
+    await expect(body).toContainText("git add --force b.md");
     expect(staged(rig.workspacePath)).toBe("a.md\n");
   } finally {
     await tearDown(rig);
