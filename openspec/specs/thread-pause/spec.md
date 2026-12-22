@@ -170,7 +170,7 @@ The app SHALL save the waiting messages of every thread of a pausing or paused t
 #### Scenario: A crash during a pause keeps the queue and Resume delivers it once
 
 - **WHEN** thread A has a child C made by `create_child_thread`, which runs in A's runtime process, C's model reply with one tool call is held, A's step runs the project extension tool `crash_on_signal`, and the test runs `send_message_to_thread` from another thread B to C with "held C 4", which returns the status `queued`
-- **AND** the user clicks "Stop run" in C's thread, C becomes idle, and then the user clicks "Pause" in A's header, after which C's row has `data-sidebar-indicator="user-paused"` at once and, with C selected, its header shows "Paused" and A's title as a link
+- **AND** the test runs `stop_child_thread` from A for C with the reason "test stop 4", C becomes idle, and then the user clicks "Pause" in A's header, after which C's row has `data-sidebar-indicator="user-paused"` at once and, with C selected, its header shows "Paused" and A's title as a link
 - **AND** C shows "Paused" while A still pauses, the test runs `send_message_to_thread` from B to C with "queued C 5", the user sends "queued 9" in A's composer, and the test then lets the tool abort A's runtime process
 - **THEN** A and C show "Paused", A's view shows exactly one `queued-composer-message` row, which reads "queued 9", C's view shows no `queued-composer-message` row, and neither composer holds "held C 4", "queued C 5" or "queued 9"
 - **AND** after the user clicks "Resume", A's next request holds "Interrupted: the pi runtime stopped unexpectedly" and "Paused: the current step was stopped before it finished." exactly once each, and A's requests hold "queued 9" exactly once

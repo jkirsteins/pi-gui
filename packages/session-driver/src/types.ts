@@ -167,6 +167,8 @@ export interface SessionMessageInput {
 }
 
 export interface CreateSessionOptions {
+  /** The new session's id, when the caller needs it before the session exists. */
+  readonly sessionId?: string;
   readonly title?: string;
   readonly initialModel?: SessionModelSelection;
   readonly initialThinkingLevel?: string;

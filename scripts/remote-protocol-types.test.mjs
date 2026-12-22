@@ -138,6 +138,7 @@ test("a copy with quoted keys counts as a copy", () => {
   const text = `interface Copy {
     "seq": number; 'base': number; projects?: unknown; threads?: unknown;
     removed_threads?: string[]; thread_order?: string[]; transcript?: unknown;
+    cards?: unknown; limits?: unknown;
   }`;
   const source = ts.createSourceFile("fixture.ts", text, ts.ScriptTarget.Latest, true);
   const shapes = shapesOf(source);

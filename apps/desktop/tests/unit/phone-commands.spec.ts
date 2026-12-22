@@ -34,12 +34,121 @@ function fakeConversation() {
     stop: async (ref) => {
       calls.push({ kind: "stop", ref });
     },
+    isSubThread: () => false,
     answerCard: async () => ({ ok: false, error: "unused" }),
   };
   return { host, calls };
 }
 
 const ref = (sessionId: string) => ({ workspaceId: "ws", sessionId });
+
+test("a phone message to a read-only thread is refused, a card answer is not", async () => {
+  const submitted: string[] = [];
+  const answered: string[] = [];
+  const host: PhoneCommandHost = {
+    snapshot: () =>
+      stateOf(
+        [
+          session("F", "Flow", { archivedAt: "2026-09-21T13:00:00.000Z" }),
+          session("L1", "Lead"),
+          session("D1", "Designer"),
+          session("P", "Plain"),
+        ],
+        {
+          workflows: [
+            {
+              id: "w",
+              workspaceId: "ws",
+              sessionId: "F",
+              parentTask: "TASK-9",
+              parentTitle: "Epic",
+              concurrency: 3,
+              nodes: [
+                {
+                  taskId: "TASK-9.1",
+                  title: "One",
+                  ordinal: 1,
+                  waitsOn: [],
+                  status: "running",
+                  lead: { workspaceId: "ws", sessionId: "L1" },
+                },
+              ],
+            },
+          ],
+          childThreadLinks: [
+            {
+              id: "d1",
+              parentWorkspaceId: "ws",
+              parentSessionId: "L1",
+              childWorkspaceId: "ws",
+              childSessionId: "D1",
+              title: "D1",
+              status: "complete",
+              role: "designer",
+            },
+          ],
+        },
+      ),
+    takeAttachments: async () => ({ error: "unused" }),
+    submit: async (r) => {
+      submitted.push(r.sessionId);
+    },
+    stop: async () => undefined,
+    isSubThread: () => false,
+    answerCard: async (r) => {
+      answered.push(r.sessionId);
+      return { ok: true };
+    },
+  };
+  const send = async (id: string, thread: string, action: unknown) =>
+    handlePhoneCommand({ id, thread: `ws:${thread}`, action }, host);
+  const text = (type: "send" | "steer" | "queue", value: string) => ({
+    type,
+    content: { text: value },
+  });
+  const refused = (id: string) => ({
+    type: "command_result",
+    content: { id, ok: false, error: "This thread is read-only." },
+  });
+  expect(await send("c1", "L1", text("send", "Hi"))).toEqual(refused("c1"));
+  expect(await send("c2", "L1", text("steer", "Use X"))).toEqual(refused("c2"));
+  expect(await send("c3", "D1", text("queue", "Then Y"))).toEqual(refused("c3"));
+  expect(await send("c4", "P", text("send", "Hi"))).toEqual({
+    type: "command_result",
+    content: { id: "c4", ok: true },
+  });
+  expect(
+    await send("c5", "D1", { type: "answer", content: { card: "r1", option: 0 } }),
+  ).toEqual({ type: "command_result", content: { id: "c5", ok: true } });
+  expect(submitted).toEqual(["P"]);
+  expect(answered).toEqual(["D1"]);
+});
+
+test("a phone stop for a sub-thread is refused", async () => {
+  const calls: SessionRef[] = [];
+  const host: PhoneCommandHost = {
+    snapshot: () =>
+      stateOf([
+        session("top", "Top", { status: "running" }),
+        session("sub", "Sub", { status: "running" }),
+      ]),
+    sendBlock: () => undefined,
+    submit: async () => undefined,
+    stop: async (r) => {
+      calls.push(r);
+    },
+    isSubThread: (r) => r.sessionId === "sub",
+    answerCard: async () => ({ ok: false, error: "unused" }),
+  };
+  expect(handlePhoneCommand(command("1", "ws:sub", { type: "stop" }), host)).toEqual({
+    type: "command_result",
+    content: { id: "1", ok: false, error: "Stop works only on a top-level thread." },
+  });
+  expect(handlePhoneCommand(command("2", "ws:top", { type: "stop" }), host)).toMatchObject({
+    content: { id: "2", ok: true },
+  });
+  expect(calls).toEqual([ref("top")]);
+});
 const command = (id: unknown, thread: unknown, action: unknown) => ({ id, thread, action });
 const text = (type: string, value: unknown) => ({ type, content: { text: value } });
 
@@ -154,6 +263,7 @@ function cardConversation() {
     setQueuedComposerEditState: () => undefined,
     persistComposerAttachments: async () => undefined,
     closePendingQuestions: async () => undefined,
+    closeQuestionsForStop: async () => undefined,
     recordUserMessageRecency: () => true,
     publishSelectedTranscriptFor: () => undefined,
     publishComposerAttachments: () => undefined,
@@ -469,4 +579,33 @@ test("a phone message with attachments takes the window's path", async () => {
   expect(onPhone.driverCalls).toHaveLength(callCount);
   await uploads.dispose();
   await fs.rm(dir, { recursive: true, force: true });
+});
+
+test("a command to a starting thread is refused", () => {
+  const calls: unknown[] = [];
+  const start = {
+    id: "ws:s1",
+    workspaceId: "ws",
+    sessionId: "s1",
+    rootWorkspaceId: "ws",
+    environment: "local" as const,
+    prompt: "Hi",
+    createdAt: "2026-09-21T12:00:00.000Z",
+    status: "running" as const,
+    steps: [],
+  };
+  const host: PhoneCommandHost = {
+    snapshot: () => stateOf([session("s1", "New thread")], { threadStarts: [start] }),
+    takeAttachments: async () => ({ error: "unused" }),
+    submit: async (...args) => {
+      calls.push(args);
+    },
+    stop: async () => undefined,
+    answerCard: async () => ({ ok: false, error: "unused" }),
+  };
+  expect(handlePhoneCommand(command("1", "ws:s1", text("send", "hi")), host)).toEqual({
+    type: "command_result",
+    content: { id: "1", ok: false, error: "The thread is still being set up" },
+  });
+  expect(calls).toEqual([]);
 });

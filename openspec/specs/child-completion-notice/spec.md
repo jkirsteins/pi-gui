@@ -57,7 +57,7 @@ If the child sends a message to its parent with `send_message_to_thread` after t
 
 ### Requirement: The notice says how the run ended
 
-The notice's status SHALL be `completed` when the run ended with a normal reply, `failed` when it ended with an error, `stopped` when the user stopped it, `interrupted` when the app quit before the run ended, and `incomplete` otherwise.
+The notice's status SHALL be `completed` when the run ended with a normal reply, `failed` when it ended with an error, `stopped` when its run was cancelled while the notice was still owed (a Stop on its top-level thread and `stop_child_thread` forget the notice instead, so they send none), `interrupted` when the app quit before the run ended, and `incomplete` otherwise.
 
 #### Scenario: A failed worker run is reported as failed
 
@@ -67,7 +67,7 @@ The notice's status SHALL be `completed` when the run ended with a normal reply,
 
 #### Scenario: A stopped worker run is reported as stopped
 
-- **WHEN** a child's run, started by `create_child_thread`, is waiting on a model server that never answers, and the user stops the child's run
+- **WHEN** a child's run, started by `create_child_thread`, is waiting on a model server that never answers, and the window calls `setChildSupervisionLoop` with the child's `childThreadId` (its `create_child_thread` result id) and the gate `stop`
 - **THEN** the parent receives exactly one notice and it contains `Status: stopped`
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:child-completion-notice --grep "a stopped worker run is reported as stopped"`
 

@@ -14,7 +14,7 @@ export const WORKER_ROLE_LABELS: Readonly<Record<WorkerRole, string>> = {
   babysitter: "PR Babysitter",
 };
 
-export interface TaskThread {
+export interface TaskThreadEntry {
   readonly workspaceId: string;
   readonly sessionId: string;
   readonly role: TaskThreadRole;
@@ -100,7 +100,7 @@ export function readOnlyEntryOf(
 export function taskThreadsOf(
   input: TaskThreadsInput,
   ref: SessionRef,
-): readonly TaskThread[] | undefined {
+): readonly TaskThreadEntry[] | undefined {
   const lead = taskLeadOf(input, ref);
   if (!lead) return undefined;
   const sessionOf = (workspaceId: string, sessionId: string) =>
@@ -136,7 +136,11 @@ export function taskThreadsOf(
     if (!session) return false;
     return !session.archivedAt || keyOf(link.childWorkspaceId, link.childSessionId) === selectedKey;
   });
-  const entry = (link: (typeof live)[number], role: TaskThreadRole, label: string): TaskThread => ({
+  const entry = (
+    link: (typeof live)[number],
+    role: TaskThreadRole,
+    label: string,
+  ): TaskThreadEntry => ({
     workspaceId: link.childWorkspaceId,
     sessionId: link.childSessionId,
     role,

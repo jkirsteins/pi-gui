@@ -299,6 +299,11 @@ impl Mirror {
                 id: project.id.clone(),
                 name: project.name.clone(),
                 icon: None,
+                folded: false,
+                active: 0,
+                menu: None,
+                pending: false,
+                error: None,
                 threads: self
                     .threads
                     .iter()
@@ -346,14 +351,25 @@ impl Mirror {
                 }
             }
         }
-        pills
+        let workflow = open.workflow_thread.as_deref().map(|id| PillView {
+            id: id.to_owned(),
+            label: "Workflow".to_owned(),
+            selected: false,
+            indicator: self
+                .threads
+                .iter()
+                .find(|t| t.id == id)
+                .and_then(|t| t.workflow_threads.iter().find(|p| p.id == id))
+                .map_or(ThreadIndicatorView::None, pill_indicator),
+        });
+        workflow
             .into_iter()
-            .map(|pill| PillView {
+            .chain(pills.into_iter().map(|pill| PillView {
                 id: pill.id.clone(),
                 label: pill.label.clone(),
                 selected: pill.id == open.id,
                 indicator: pill_indicator(pill),
-            })
+            }))
             .collect()
     }
 

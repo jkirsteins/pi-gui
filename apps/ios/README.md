@@ -172,7 +172,7 @@ What Xcode Cloud needs:
 | App Attest environment                                                                                            | `Pi/Pi.entitlements` (Debug, development), `PiRelease.entitlements` (Release, production) |
 | Push (`aps-environment`): App ID capability Push Notifications; profile managed by Xcode Cloud                    | `Pi/Pi.entitlements` (Debug, development), `PiRelease.entitlements` (Release, production) |
 | Export compliance: `ITSAppUsesNonExemptEncryption` false, as in the user's other apps                             | `project.yml`                                                                             |
-| Privacy manifest (`C617.1` file timestamp reason)                                                                 | `Pi/PrivacyInfo.xcprivacy`                                                                |
+| Privacy manifest (`C617.1` file timestamps, `CA92.1` app-only UserDefaults preferences)                           | `Pi/PrivacyInfo.xcprivacy`                                                                |
 
 Upload errors show at `/v1/apps/6848133447/buildUploads`. The "Internal" beta group has access to every build.
 

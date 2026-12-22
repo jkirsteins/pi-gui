@@ -199,7 +199,14 @@ export function useSessionComposer(params: UseSessionComposerParams) {
 
   const stopCurrentRun = () => {
     const sessionTarget = target();
-    if (!api || !sessionTarget || selectedSession?.status !== "running") return;
+    if (
+      !api ||
+      !sessionTarget ||
+      selectedSession?.status !== "running" ||
+      selectedSession.subThread
+    ) {
+      return;
+    }
     void runStateAction({
       key: composerStopKey(sessionTarget.workspaceId, sessionTarget.sessionId),
       label: "Stopping...",

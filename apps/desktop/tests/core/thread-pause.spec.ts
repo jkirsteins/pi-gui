@@ -37,7 +37,7 @@ const PAUSING = "Pausing - finishing current step";
 const INTERRUPTED = "Interrupted: the pi runtime stopped unexpectedly";
 
 type Reply = ScriptedReply | Promise<ScriptedReply>;
-type Script = (request: ScriptedChatRequest) => Reply | undefined;
+type ChatScript = (request: ScriptedChatRequest) => Reply | undefined;
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;
@@ -82,7 +82,7 @@ interface Rig {
 }
 
 interface RigOptions {
-  readonly reply: Script;
+  readonly reply: ChatScript;
   readonly userDataDir?: string;
   readonly workspacePath?: string;
   readonly agentDir?: string;
@@ -802,8 +802,7 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
       message: "held C 4",
     });
     expect(held.details?.status).toBe("queued");
-    await select(rig, c);
-    await rig.window.getByRole("button", { name: "Stop run", exact: true }).click();
+    await tool(rig, "stop_child_thread", a, { thread_id: threadId(c), reason: "test stop 4" });
     hold.resolve();
     await expect.poll(async () => (await sessionOf(rig, c))?.status).toBe("idle");
 
@@ -844,9 +843,9 @@ test("a crash during a pause keeps the queue and Resume delivers it once", async
     const resumedA = requestsOf(rig, "Ask A").find((r) => countOf(r, CUT) > 0)!;
     expect(countOf(resumedA, INTERRUPTED)).toBe(1);
     expect(countOf(resumedA, CUT)).toBe(1);
-    // C's stopped run was reported to A while A ran; the notice waited out of sight.
+    // stop_child_thread forgot the notice, so A hears nothing of C's stopped run.
     expect(userMessages(resumedA).some((message) => message.includes("Status: stopped"))).toBe(
-      true,
+      false,
     );
     await expect
       .poll(() => requestsOf(rig, "Ask A").some((r) => countOf(r, "queued 9") === 1))

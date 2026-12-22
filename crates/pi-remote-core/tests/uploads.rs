@@ -318,6 +318,7 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
             ok: true,
             error: None,
             thread: None,
+            run: None,
         },
     );
     let view = composer(&shell);

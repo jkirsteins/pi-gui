@@ -109,6 +109,8 @@ type WorkspaceOwner = Pick<
   | "detectWorkspaceIcon"
   | "reorderWorkspaces"
   | "removeWorktree"
+  | "selectThreadStart"
+  | "dismissThreadStart"
   | "getWorkspacePath"
   | "getWorkspaceRecords"
 >;
@@ -564,6 +566,14 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.selectScriptRun, (event, rawRunId: unknown) => {
     const runId = expectNonEmptyString(rawRunId, "runId");
     return run(event, () => owners.scriptRuns.selectScriptRun(runId));
+  });
+  ipcMain.handle(desktopIpc.selectThreadStart, (event, rawStartId: unknown) => {
+    const startId = expectNonEmptyString(rawStartId, "startId");
+    return run(event, () => owners.workspace.selectThreadStart(startId));
+  });
+  ipcMain.handle(desktopIpc.dismissThreadStart, (event, rawStartId: unknown) => {
+    const startId = expectNonEmptyString(rawStartId, "startId");
+    return run(event, () => owners.workspace.dismissThreadStart(startId));
   });
   ipcMain.handle(
     desktopIpc.setProjectScriptPinned,

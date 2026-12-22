@@ -257,6 +257,7 @@ impl Model {
             self.composer_error = Some(NOT_CONFIRMED.into());
         }
         self.commands.clear();
+        self.end_project_commands();
     }
 
     /// The socket is gone or given up: wait, then try again (or stop after a one-try).
@@ -496,6 +497,7 @@ impl Model {
                 if let Ok(send) = self.transmit(Message::Subscribe { thread }) {
                     cmds.push(send);
                 }
+                cmds.extend(self.rewatch_run());
                 Command::all(cmds)
             }
             Err(InitiatorError::Incompatible(i)) => {
