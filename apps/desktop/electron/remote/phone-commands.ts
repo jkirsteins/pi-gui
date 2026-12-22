@@ -89,7 +89,8 @@ export function handlePhoneCommand(
 
   const { action } = command;
   if (action.type === "stop") {
-    if (host.isSubThread(found.ref)) return result(id, "Stop works only on a top-level thread.");
+    if (host.isSubThread(found.ref))
+      return commandResult(id, "Stop works only on a top-level thread.");
     run(() => host.stop(found.ref));
     return commandResult(id);
   }
