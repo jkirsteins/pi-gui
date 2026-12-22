@@ -16,9 +16,9 @@
 
 ## 3. The phone projection marks threads of an archived workflow
 
-- [ ] 3.1 In `crates/pi-remote-protocol/src/envelope.rs`, add `workflow_archived` to `ThreadSummary` as in design Decision 3. Regenerate with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`. Add `workflow_archived: false` wherever a `ThreadSummary` literal lists every field (`cargo build` shows where).
-- [ ] 3.2 Write the test "a live lead of an archived workflow is a plain row marked workflow_archived" in `apps/desktop/tests/unit/phone-projection.spec.ts` first, with the state from the spec, using the existing helpers of that file. For the ranking part, call `snapshotMessages` with enough threads that the list budget splits them, as existing tests of that file do, and assert L1 comes before D1 and L2 in the order the phone gets them. It fails before the change because L1 has `workflow_thread`. Then change `workflowFields` in `apps/desktop/electron/remote/phone-projection.ts` as in Decision 3.
-- [ ] 3.3 Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts`. Commit and push.
+- [x] 3.1 In `crates/pi-remote-protocol/src/envelope.rs`, add `workflow_archived` to `ThreadSummary` as in design Decision 3. Regenerate with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`. Add `workflow_archived: false` wherever a `ThreadSummary` literal lists every field (`cargo build` shows where).
+- [x] 3.2 Write the test "a live lead of an archived workflow is a plain row marked workflow_archived" in `apps/desktop/tests/unit/phone-projection.spec.ts` first, with the state from the spec, using the existing helpers of that file. For the ranking part, call `snapshotMessages` with enough threads that the list budget splits them, as existing tests of that file do, and assert L1 comes before D1 and L2 in the order the phone gets them. It fails before the change because L1 has `workflow_thread`. Then change `workflowFields` in `apps/desktop/electron/remote/phone-projection.ts` as in Decision 3.
+- [x] 3.3 Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts`. Commit and push.
 
 ## 4. The core lists the lead and shows read-only without a button
 

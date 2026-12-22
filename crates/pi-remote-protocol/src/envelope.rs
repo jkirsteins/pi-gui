@@ -136,6 +136,10 @@ pub struct ThreadSummary {
     /// The id of the workflow thread, when this thread is a subtask lead of an epic workflow or a worker or helper of one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow_thread: Option<String>,
+    /// True when this thread is a subtask lead of an epic workflow, or a worker or helper of one,
+    /// and the workflow thread is not on the phone because it is archived. Never set with `workflow_thread`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub workflow_archived: bool,
     /// The pills of a workflow thread: its own pill first, then its subtask leads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workflow_threads: Vec<TaskThread>,
