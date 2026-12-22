@@ -124,6 +124,12 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
       startScriptRun: async () => "run-fake",
       stopScriptRun: async () => undefined,
     },
+    runs: {
+      snapshot: () => current,
+      subscribe: () => () => undefined,
+      runOutput: async (runId) => ({ runId, text: "", end: 0 }),
+      subscribeToOutput: () => () => undefined,
+    },
     commands: {
       snapshot: () => current,
       submit: async (ref, text, deliverAs) => {

@@ -15,6 +15,7 @@ import {
   handlePhoneScriptsRequest,
   type PhoneProjectHost,
 } from "./phone-projects";
+import { PhoneRunWatch, type PhoneRunHost } from "./phone-run-watch";
 import { handlePhoneStart, type PhoneStartHost } from "./phone-start";
 import { PhoneUploads, type ImageSize } from "./phone-uploads";
 import {
@@ -48,6 +49,7 @@ export interface PhoneViewHost {
   readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
   readonly start: PhoneStartHost;
   readonly projects: PhoneProjectHost;
+  readonly runs: PhoneRunHost;
   readProjectIcon(
     workspaceId: string,
   ): Promise<{ readonly bytes: Buffer; readonly contentType: string } | undefined>;
@@ -139,6 +141,7 @@ export class PhoneView {
   private lastProjection: PhoneProjection | undefined;
   private refreshId = 0;
   private readonly uploads: PhoneUploads;
+  private readonly runWatch: PhoneRunWatch;
   private disposed = false;
   private limitTimer: unknown;
   private readonly wallNow: () => number;
@@ -170,6 +173,11 @@ export class PhoneView {
       send: (message) => {
         if (!this.disposed) host.send(message);
       },
+    });
+    this.runWatch = new PhoneRunWatch(host.runs, (message) => host.send(message), {
+      now: clock.now ?? (() => performance.now()),
+      setTimer: this.setTimer,
+      clearTimer: this.clearTimer,
     });
     this.unsubscribers = [
       host.subscribe(() => this.refresh()),
@@ -261,6 +269,11 @@ export class PhoneView {
       case "project_command":
         this.answer(handlePhoneProjectCommand(message.content, this.host.projects));
         return;
+      case "watch_run": {
+        const run = (message.content as { run?: unknown } | undefined)?.run;
+        this.runWatch.watch(typeof run === "string" ? run : undefined);
+        return;
+      }
       case "scripts_request":
         this.answer(handlePhoneScriptsRequest(message.content, this.host.projects));
         return;
@@ -284,6 +297,7 @@ export class PhoneView {
   dispose(): void {
     this.disposed = true;
     this.stopLimitTimer();
+    this.runWatch.dispose();
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.scheduler.dispose();
     this.uploads

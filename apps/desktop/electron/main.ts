@@ -1450,6 +1450,12 @@ app
               startScriptRun: (id, script) => store.startScriptRunFromPhone(id, script),
               stopScriptRun: (runId) => store.stopScriptRun(runId),
             },
+            runs: {
+              snapshot: () => store.snapshot(),
+              subscribe: (listener) => store.subscribe(listener),
+              runOutput: (runId) => store.getScriptRunOutput(runId),
+              subscribeToOutput: (listener) => store.subscribeToScriptRunOutput(listener),
+            },
           });
         },
         disconnected: () => {
