@@ -760,3 +760,71 @@ fn new_thread_picks_survive_a_disconnect_and_reset_on_project_change_or_older_de
     let _ = reconnect(&mut shell, &old, 6);
     assert_eq!(picks(&shell), (None, None));
 }
+
+#[test]
+fn an_older_desktop_refuses_new_thread_drafts_with_a_reason() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &two_projects());
+    shell.send(Event::NewThreadProject {
+        project: "P1".into(),
+    });
+    attach_new(&mut shell, AttachKind::File, "n.txt", 5);
+    let mut old = reconnect(&mut shell, &desktop, 5);
+
+    shell.send(start_event("P1", false, false, "Hi"));
+    assert!(starts(&mut old, &shell).is_empty());
+    let view = shell.view().new_thread;
+    assert_eq!(
+        view.error.as_deref(),
+        Some(
+            "This desktop cannot take attachments for a new thread. Update pi-gui on the desktop, or remove the attachments to start."
+        )
+    );
+    assert!(!view.pending);
+    assert_eq!(attached(&shell), ["n.txt"]);
+
+    let id = shell.view().new_thread.attachments[0].id;
+    shell.send(Event::RemoveNewThreadAttachment { id });
+    shell.send(start_event("P1", false, false, "Hi"));
+    assert_eq!(
+        starts(&mut old, &shell),
+        vec![start_message(
+            "c1",
+            "P1",
+            StartEnvironment::Local,
+            StartKind::Spec,
+            "Hi"
+        )]
+    );
+}
+
+#[test]
+fn a_project_chosen_while_resyncing_gets_its_options_after_the_snapshot() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &two_projects());
+    shell.send(Event::NewThreadProject {
+        project: "P1".into(),
+    });
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &options("P1"));
+
+    shell.closed(1006);
+    shell.advance(500);
+    let mut next = desktop.restarted();
+    assert_eq!(shell.connect_and_handshake(&mut next), Ok(false));
+    next.read(&shell);
+    shell.send(Event::NewThreadProject {
+        project: "P2".into(),
+    });
+    assert!(options_requests(&mut next, &shell).is_empty());
+
+    shell.deliver(&mut next, &two_projects());
+    assert_eq!(options_requests(&mut next, &shell), vec!["P2"]);
+    shell.deliver(&mut next, &options("P2"));
+    assert_eq!(shell.view().new_thread.models.len(), 2);
+
+    shell.deliver(&mut next, &two_projects());
+    assert!(options_requests(&mut next, &shell).is_empty());
+}

@@ -119,3 +119,31 @@ Bring the branch up to date by merging, never by rebasing or force-pushing. The 
   - `apps/desktop/tests/unit/phone-uploads.spec.ts`: no change.
 - [x] V6.4 Run every `Verified by` command of the four delta specs, the three protocol checks named in task 1.2, `cargo test -p pi-remote-protocol -p pi-remote-core`, the whole `phone-start.spec.ts`, `phone-uploads.spec.ts`, `phone-commands.spec.ts` and `ipc-request-validation.spec.ts`, `pnpm check:ios`, the two focused iOS UI tests of task 5.2, and `pnpm check`. Commit the merge and the fixes, and push.
 - [ ] V6.5 Archive the change again as the last commit (`openspec archive phone-new-thread-attachments-models`), and check that the synced `openspec/specs/remote-protocol/spec.md` says versions 1 to 6 and keeps jk's version 5 text. Push.
+
+## v6 review fix round 1
+
+No scenario text and no `Verified by` command changes. Both fixes are code fixes in `crates/pi-remote-core`, each with a new regression test. The reviewer's NOTE about the header-action test's v5 fixture is not planned here; the lead files it as a backlog task.
+
+- [x] W1.1 (finding 1, accepted, rule 1: the reviewer's failing test `review_v5_send_with_a_retained_draft_does_not_silently_stop`) Say why a start with attachments cannot go to an older desktop, instead of doing nothing.
+  - `crates/pi-remote-core/src/app.rs`: add `const NEW_THREAD_ATTACH_UNSUPPORTED: &str = "This desktop cannot take attachments for a new thread. Update pi-gui on the desktop, or remove the attachments to start.";`.
+  - In `start_thread`, split the first guard. Keep `!self.can_start() || self.starting.is_some() || (text.trim().is_empty() && !attaching) || (attaching && self.uploads.running())` -> `return Command::done();`. Then add: `if attaching && !self.can_attach_to_new_thread() { self.start_error = Some(NEW_THREAD_ATTACH_UNSUPPORTED.into()); return Command::done(); }`. The drafts stay in the New thread part, so the user can remove them with the chips' remove buttons and then start with text alone. Nothing else changes; the sheet already shows `start_error` as `new-thread-error`.
+  - Test: add `an_older_desktop_refuses_new_thread_drafts_with_a_reason` to `crates/pi-remote-core/tests/new_thread.rs`.
+    - Pair on the crate's range (v6) with `two_projects()`, send `NewThreadProject` "P1", and add the file "n.txt" with `attach_new`.
+    - Reconnect to a desktop with `VersionRange { min: 1, max: 5 }` (`shell.closed(1006)`, `shell.advance(500)`, `desktop.restarted()`, `connect_and_handshake`, `read`) and deliver `two_projects()`.
+    - Send `start_event("P1", false, false, "Hi")` with no picks. Expect no `start_thread`, `new_thread.error` equal to `NEW_THREAD_ATTACH_UNSUPPORTED`'s text, `pending` false, and "n.txt" still listed.
+    - Send `RemoveNewThreadAttachment` for its id and start again with "Hi". Expect one `start_thread` with text "Hi", no model, no thinking level and no attachments.
+    - Before the fix, the first start sets no error, so the test fails.
+- [x] W1.2 (finding 2, accepted, rule 1: the reviewer's failing test `review_project_chosen_during_v6_resync_gets_options`) Ask for the chosen project's options once the session is fresh, if they were never asked for.
+  - `crates/pi-remote-core/src/app.rs`: add `new_thread_options_asked: Option<String>` to `Model`. This is the project of the request that is waiting for its answer.
+    - `choose_new_thread_project` sets it to `Some(project)` when it transmits the request, and to `None` when it does not.
+    - Storing a `new_thread_options` answer for the chosen project sets it to `None`.
+    - `connection.rs` `on_reply` sets it to `None` for every new session, next to the round 2 pick reset.
+  - New `fn ask_new_thread_options(&mut self) -> Cmd`. When `self.offers_new_thread_options()`, `self.new_thread_project` is `Some(project)`, `self.new_thread_options` is `None` and `self.new_thread_options_asked` is `None`, it transmits `NewThreadOptionsRequest { project }`, sets `new_thread_options_asked`, and returns the send. Otherwise it returns `Command::done()`. `choose_new_thread_project` keeps its own request as it is.
+  - In `handle_message`, the `Message::StateSnapshot` arm: after a snapshot is applied, return `restart.and(self.auto_sections()).and(self.ask_new_thread_options())`.
+  - Test: add `a_project_chosen_while_resyncing_gets_its_options_after_the_snapshot` to `crates/pi-remote-core/tests/new_thread.rs`.
+    - Pair on v6 with `two_projects()`, send `NewThreadProject` "P1", and deliver `options("P1")`.
+    - Reconnect to a v6 desktop (`restarted()` and `connect_and_handshake`, with no snapshot yet), and send `NewThreadProject` "P2". Expect no `new_thread_options_request` while the mirror is stale.
+    - Deliver `two_projects()`. Expect exactly one `new_thread_options_request` for "P2". Deliver `options("P2")` and expect the New thread part to list its models.
+    - Deliver a second `two_projects()` snapshot. Expect no further request.
+    - Before the fix, no request for "P2" is ever sent, so the test fails.
+- [x] W1.3 Run both new tests, both `Verified by` commands of `specs/remote-client-core/spec.md`, `cargo test -p pi-remote-core`, `pnpm check:ios` and `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadAttachmentsModelAndThinking`. Commit and push.

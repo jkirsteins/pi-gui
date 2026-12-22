@@ -22,6 +22,8 @@ use pi_remote_protocol::{
     StartEnvironment, StartKind, StateChange, ThreadAction, ThreadStatus,
 };
 
+const NEW_THREAD_ATTACH_UNSUPPORTED: &str = "This desktop cannot take attachments for a new thread. Update pi-gui on the desktop, or remove the attachments to start.";
+
 const READ_ONLY_NOTICE: &str =
     "Subagents are read-only. The Lead Agent coordinates with them as necessary.";
 
@@ -86,6 +88,8 @@ pub struct Model {
     pub(crate) new_thread_project: Option<String>,
     /// The New thread options of that project, once the desktop sent them.
     pub(crate) new_thread_options: Option<NewThreadOptions>,
+    /// The project of the options request that waits for its answer.
+    pub(crate) new_thread_options_asked: Option<String>,
     /// The model the user picked on the New thread sheet: provider and model id.
     pub(crate) new_thread_pick_choice: Option<(String, String)>,
     /// The thinking level the user picked on the New thread sheet.
@@ -170,9 +174,27 @@ impl Model {
         self.new_thread_pick_choice = None;
         self.new_thread_picked_thinking = None;
         self.new_thread_project = Some(project.clone());
+        self.new_thread_options_asked = None;
         if !self.offers_new_thread_options() {
             return Command::done();
         }
+        self.new_thread_options_asked = Some(project.clone());
+        self.transmit(Message::NewThreadOptionsRequest { project })
+            .unwrap_or_else(|_| Command::done())
+    }
+
+    /// Asks for the chosen project's options when none were asked for yet, such as after a resync.
+    fn ask_new_thread_options(&mut self) -> Cmd {
+        let Some(project) = self.new_thread_project.clone() else {
+            return Command::done();
+        };
+        if !self.offers_new_thread_options()
+            || self.new_thread_options.is_some()
+            || self.new_thread_options_asked.is_some()
+        {
+            return Command::done();
+        }
+        self.new_thread_options_asked = Some(project.clone());
         self.transmit(Message::NewThreadOptionsRequest { project })
             .unwrap_or_else(|_| Command::done())
     }
@@ -266,8 +288,12 @@ impl Model {
         if !self.can_start()
             || self.starting.is_some()
             || (text.trim().is_empty() && !attaching)
-            || (attaching && (!self.can_attach_to_new_thread() || self.uploads.running()))
+            || (attaching && self.uploads.running())
         {
+            return Command::done();
+        }
+        if attaching && !self.can_attach_to_new_thread() {
+            self.start_error = Some(NEW_THREAD_ATTACH_UNSUPPORTED.into());
             return Command::done();
         }
         let Some(project) = self.mirror.projects.iter().find(|p| p.id == project) else {
@@ -402,7 +428,9 @@ impl Model {
                     return Command::done();
                 }
                 let restart = self.restart_image();
-                return restart.and(self.auto_sections());
+                return restart
+                    .and(self.auto_sections())
+                    .and(self.ask_new_thread_options());
             }
             Message::StateChange(change) => {
                 let resync = self.on_change(change);
@@ -438,6 +466,7 @@ impl Model {
                     thinking_levels,
                     default_thinking_level,
                 });
+                self.new_thread_options_asked = None;
             }
             Message::UploadAck { upload, received } => {
                 return self.on_upload_ack(&upload, received);
