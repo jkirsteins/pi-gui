@@ -1,0 +1,69 @@
+name: Fork CI
+
+on:
+  pull_request:
+    branches:
+      - jk
+  push:
+    branches:
+      - jk
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pnpm-check:
+    name: pnpm check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+
+  lifecycle-tests:
+    name: lifecycle tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The plugin needs Node 24; the action policy keeps setup-node on 22.
+      - run: npx -y node@24 --test "test/**/*.test.ts"
+        working-directory: plugins/lifecycle
+
+  openspec-validate:
+    name: openspec validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npx -y @fission-ai/openspec@2.3.0 validate --all --no-interactive
+
+  ios-lint:
+    name: ios lint
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node apps/ios/scripts/ios.mjs lint
