@@ -6,8 +6,8 @@ use pi_remote_node::{
     Bridge, BridgeConfig, BridgeInput, BridgeOutput, Env, PhoneRecord, RelayStatus, SavedPhones,
 };
 use pi_remote_protocol::{
-    DeviceRegistry, Initiator, Message, PairingPayload, PairingSecret, SUPPORTED_VERSIONS, Session,
-    StateSnapshot, StaticKeypair, initiate, initiate_with_name, respond,
+    DeviceRegistry, Initiator, Message, Notice, PairingPayload, PairingSecret, SUPPORTED_VERSIONS,
+    Session, StateSnapshot, StaticKeypair, initiate, initiate_with_name, open_notice, respond,
 };
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -1222,7 +1222,30 @@ fn a_new_bridge_drops_pending_pairing_secrets() {
 fn push_input(thread: &str) -> BridgeInput {
     BridgeInput::Push {
         thread: thread.into(),
+        title: "Fix login".into(),
+        body: "Approve the design?".into(),
     }
+}
+
+/// The `push` texts' `sealed` values must open for `thread` with the phone's key.
+fn assert_sealed(push: &serde_json::Value, phone: &StaticKeypair, thread: &str, token: &str) {
+    let object = push.as_object().expect("a push is an object");
+    let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["sealed", "thread", "token", "type"]);
+    assert_eq!(push["type"], "push");
+    assert_eq!(push["token"], token);
+    assert_eq!(push["thread"], thread);
+    let text = push.to_string();
+    assert!(!text.contains("Fix login") && !text.contains("Approve the design?"));
+    let desktop = StaticKeypair::from_private(NOISE_KEY).public;
+    assert_eq!(
+        open_notice(phone, &desktop, thread, push["sealed"].as_str().unwrap()),
+        Some(Notice {
+            title: "Fix login".into(),
+            body: "Approve the design?".into()
+        })
+    );
 }
 
 fn pushes(outputs: &[BridgeOutput]) -> Vec<serde_json::Value> {
@@ -1275,10 +1298,9 @@ fn a_confirmed_phones_token_is_saved_and_pushed_and_revoke_forgets_it() {
     });
     all.extend(out);
     let out = rig.feed(push_input("w1:s1"));
-    assert_eq!(
-        pushes(&out),
-        vec![serde_json::json!({"type": "push", "token": t1, "thread": "w1:s1"})]
-    );
+    let sent = pushes(&out);
+    assert_eq!(sent.len(), 1);
+    assert_sealed(&sent[0], &b, "w1:s1", &t1);
     all.extend(out);
 
     let out = rig.binary(1, &register(&mut session, "not-hex"));
@@ -1292,19 +1314,16 @@ fn a_confirmed_phones_token_is_saved_and_pushed_and_revoke_forgets_it() {
     }
     all.extend(out);
     let out = rig.feed(push_input("w1:s1"));
-    assert_eq!(
-        pushes(&out),
-        vec![serde_json::json!({"type": "push", "token": t1, "thread": "w1:s1"})],
-        "an invalid token leaves T1 in place"
-    );
+    let sent = pushes(&out);
+    assert_eq!(sent.len(), 1, "an invalid token leaves T1 in place");
+    assert_sealed(&sent[0], &b, "w1:s1", &t1);
     all.extend(out);
     let out = rig.binary(1, &register(&mut session, &t2));
     all.extend(out);
     let out = rig.feed(push_input("w2:s2"));
-    assert_eq!(
-        pushes(&out),
-        vec![serde_json::json!({"type": "push", "token": t2, "thread": "w2:s2"})]
-    );
+    let sent = pushes(&out);
+    assert_eq!(sent.len(), 1);
+    assert_sealed(&sent[0], &b, "w2:s2", &t2);
     all.extend(out);
     assert!(
         !holds_push_registration(&all),
