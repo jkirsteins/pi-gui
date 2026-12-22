@@ -2491,6 +2491,8 @@ export class DesktopAppStore {
   }
 
   private async handOverThreadStart(id: string, ref: SessionRef): Promise<void> {
+    // A start no window shows has no selected-thread refresh to subscribe it, so its events would be lost.
+    await this.ensureSessionSubscription(ref);
     await this.threadStartHandOver?.(id, ref);
   }
 
