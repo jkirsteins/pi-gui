@@ -704,7 +704,7 @@ test("start thread fills in new thread without sending", async () => {
     const countThreads = async () =>
       (await getDesktopState(window)).workspaces.find((entry) => entry.id === alpha.id)?.sessions
         .length;
-    const before = await countThreads();
+    await expect.poll(countThreads).toBe(1);
     await openBacklogOn(window, "alpha");
     await taskRow(window, "TASK-1").click();
     await detail(window).getByRole("button", { name: "Start thread" }).click();
@@ -713,7 +713,7 @@ test("start thread fills in new thread without sending", async () => {
     await expect(window.getByLabel("New thread prompt")).toHaveValue(
       "Pick up TASK-1: Write the onboarding copy",
     );
-    expect(await countThreads()).toBe(before);
+    expect(await countThreads()).toBe(1);
   });
 });
 
