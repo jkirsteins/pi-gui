@@ -475,8 +475,7 @@ test("a parent and its child message each other with the origin header", async (
     const child = listed(await tool(s.harness, parent, "list_threads", {})).find(
       (t) => t.relationship === "child",
     )!;
-    const before = await getDesktopState(s.window);
-    const record = before.orchestrationChildren[0]!;
+    const record = (await getDesktopState(s.window)).childThreadLinks[0]!;
     const childRef = { workspaceId: record.childWorkspaceId, sessionId: record.childSessionId };
     const sent = await tool(s.harness, parent, "send_message_to_thread", {
       thread_id: child.threadId,

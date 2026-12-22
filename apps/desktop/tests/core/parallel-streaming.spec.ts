@@ -7,6 +7,7 @@ import {
   emitTestSessionEvent,
   emitTestSessionEvents,
   getDesktopState,
+  getMainChildRecords,
   getSelectedTranscript,
   launchDesktop,
   makeUserDataDir,
@@ -80,13 +81,11 @@ test("24 parallel children keep drafts and final states without per-token full-s
   });
   try {
     const window = await harness.firstWindow();
-    await expect
-      .poll(async () => (await getDesktopState(window)).orchestrationChildren.length)
-      .toBe(24);
+    await expect.poll(async () => (await getDesktopState(window)).childThreadLinks.length).toBe(24);
     // The startup scan runs in the background; the workers' saved transcripts load after it.
     await expect
       .poll(async () =>
-        (await getDesktopState(window)).orchestrationChildren.every((child) =>
+        (await getMainChildRecords(harness)).every((child) =>
           child.transcript.some((message) => message.text.includes("Initial worker output")),
         ),
       )
@@ -147,8 +146,7 @@ test("24 parallel children keep drafts and final states without per-token full-s
     );
     await expect
       .poll(async () => {
-        const state = await getDesktopState(window);
-        return state.orchestrationChildren.every((child) =>
+        return (await getMainChildRecords(harness)).every((child) =>
           child.transcript.some((message) => message.text.includes("片段39")),
         );
       })
@@ -183,9 +181,7 @@ test("24 parallel children keep drafts and final states without per-token full-s
     });
     await expect
       .poll(async () =>
-        (await getDesktopState(window)).orchestrationChildren
-          .slice(0, 2)
-          .map((child) => child.status),
+        (await getDesktopState(window)).childThreadLinks.slice(0, 2).map((child) => child.status),
       )
       .toEqual(["complete", "failed"]);
     const active = snapshots[10]!;

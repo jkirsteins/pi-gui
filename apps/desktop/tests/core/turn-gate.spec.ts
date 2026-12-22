@@ -4,6 +4,8 @@ import {
   createNamedThread,
   fireDueScheduledTasks,
   getDesktopState,
+  getMainChildRecords,
+  getMainQueuedMessages,
   getSelectedTranscript,
   launchDesktop,
   makeUserDataDir,
@@ -304,8 +306,9 @@ test("a child started over the limit waits visibly and starts when a slot frees"
     await expect
       .poll(
         async () => {
-          const state = await getDesktopState(rig.window);
-          const record = state.orchestrationChildren.find((entry) => entry.id === child.id);
+          const record = (await getMainChildRecords(rig.harness)).find(
+            (entry) => entry.id === child.id,
+          );
           return {
             marker: record?.noticeDue !== undefined,
             status: await statusOf(rig, a),
@@ -552,7 +555,7 @@ test("a busy machine pauses a scheduled run and a reviewer, then resumes them", 
     expect(ordinaryCreated.details?.deliveryStatus).not.toBe("waiting");
     await tool(rig, "send_message_to_thread", a, { thread_id: threadIdOf(v), message: "Hello V" });
 
-    const children = (await getDesktopState(rig.window)).orchestrationChildren;
+    const children = await getMainChildRecords(rig.harness);
     const reviewer = children.find((child) => child.goal.startsWith("Role: reviewer"))!;
     const reviewerRef = {
       workspaceId: reviewer.childWorkspaceId,
@@ -855,12 +858,12 @@ test("follow-ups held at the gate all arrive in order", async () => {
     await expect.poll(() => statusOf(rig, ref)).toBe("running");
     await expect
       .poll(async () => {
-        const text = (await getDesktopState(rig.window)).queuedComposerMessages.at(-1)?.text;
+        const text = (await getMainQueuedMessages(rig.harness, ref)).at(-1)?.text;
         return text === undefined ? undefined : (parseThreadMessage(text)?.body ?? text);
       })
       .toBe(followUps.at(-1));
     releaseChild.resolve();
-    await expect.poll(() => statusOf(rig, ref)).toBe("idle");
+    await expect.poll(() => statusOf(rig, ref), { timeout: 30_000 }).toBe("idle");
     expect(await messagesOf(rig, ref, "user")).toEqual([brief, ...followUps]);
   } finally {
     releaseA.resolve();

@@ -5,6 +5,7 @@ import type { SessionRef } from "@pi-gui/session-driver";
 import {
   createNamedThread,
   getDesktopState,
+  getMainChildRecords,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
@@ -114,7 +115,7 @@ test("create_child_thread returns after a slow worker starts, before its turn co
     expect(result.details).toMatchObject({ deliveryStatus: "running", prompt });
     // The worker's model request reached the server and is still unanswered.
     await expect.poll(() => server.pendingRequestCount()).toBeGreaterThan(0);
-    const child = (await getDesktopState(window)).orchestrationChildren.find(
+    const child = (await getMainChildRecords(harness)).find(
       (entry) => entry.sourceToolCallId === "create-child-start-ack",
     );
     expect(child?.status).toBe("running");
@@ -228,8 +229,7 @@ test("create_child_thread surfaces deterministic initial-prompt delivery failure
       }),
     ).rejects.toThrow(/API key|authentication|credential/i);
 
-    const state = await getDesktopState(window);
-    const matchingChildren = state.orchestrationChildren.filter(
+    const matchingChildren = (await getMainChildRecords(harness)).filter(
       (entry) => entry.sourceToolCallId === "create-child-delivery-failure",
     );
     expect(matchingChildren).toHaveLength(1);
@@ -252,7 +252,7 @@ test("create_child_thread surfaces deterministic initial-prompt delivery failure
       }),
     ).rejects.toThrow(/API key|authentication|credential/i);
     expect(
-      (await getDesktopState(window)).orchestrationChildren.filter(
+      (await getMainChildRecords(harness)).filter(
         (entry) => entry.sourceToolCallId === "create-child-delivery-failure",
       ),
     ).toHaveLength(1);

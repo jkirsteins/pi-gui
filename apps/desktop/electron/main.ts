@@ -1529,6 +1529,8 @@ app
           emitSessionEventsInOnePublish: (events: readonly SessionDriverEvent[]) =>
             store.emitTestSessionEvents(events),
           runtimeProcesses: () => store.runtimeProcesses(),
+          orchestrationChildren: () => store.snapshot().orchestrationChildren,
+          queuedMessages: (sessionRef: SessionRef) => store.getQueuedComposerMessages(sessionRef),
           feedTurnLoad: (perCore: number, atMs: number) => store.feedTurnLoad(perCore, atMs),
           childNoticesSettled: () => store.childNoticesSettled(),
           scriptRunNotificationsSettled: () =>

@@ -209,7 +209,7 @@ test("children nest under their parent; the archive tool archives idle own child
     });
     expect(repeat.details?.archived).toEqual([]);
     const before = await getDesktopState(window);
-    expect(before.orchestrationChildren).toHaveLength(4);
+    expect(before.childThreadLinks).toHaveLength(4);
     expect(
       before.workspaces
         .flatMap((ws) => ws.sessions)
@@ -257,7 +257,7 @@ test("children nest under their parent; the archive tool archives idle own child
       await expect(window.getByTestId("composer")).toHaveValue(other.draft);
       expect(await getSelectedTranscript(window)).toEqual(other.history);
     }
-    expect((await getDesktopState(window)).orchestrationChildren).toHaveLength(4);
+    expect((await getDesktopState(window)).childThreadLinks).toHaveLength(4);
   } finally {
     await harness.close();
   }

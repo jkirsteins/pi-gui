@@ -2802,3 +2802,39 @@ export async function openExtensionsViaPalette(window: Page): Promise<void> {
   await runPaletteAction(window, "Extensions");
   await expect(window.getByTestId("extensions-surface")).toBeVisible();
 }
+
+/** Test mode: main's full child records, which the window no longer receives. */
+export async function getMainChildRecords(
+  harness: DesktopHarness,
+): Promise<DesktopAppState["orchestrationChildren"]> {
+  await harness.firstWindow();
+  return harness.electronApp.evaluate(() => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: {
+          orchestrationChildren?: () => DesktopAppState["orchestrationChildren"];
+        };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.orchestrationChildren) throw new Error("Child-record hook is unavailable");
+    return hooks.orchestrationChildren();
+  });
+}
+
+/** Test mode: main's whole queue of a thread, thread messages included. */
+export async function getMainQueuedMessages(
+  harness: DesktopHarness,
+  sessionRef: SessionRef,
+): Promise<DesktopAppState["queuedComposerMessages"]> {
+  return harness.electronApp.evaluate((_, ref) => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: {
+          queuedMessages?: (ref: SessionRef) => DesktopAppState["queuedComposerMessages"];
+        };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.queuedMessages) throw new Error("Queue hook is unavailable");
+    return hooks.queuedMessages(ref);
+  }, sessionRef);
+}

@@ -300,7 +300,7 @@ test("a lead and its child thread share one runtime process and another thread h
     await runTool(rig, "Other thread", "report_pid");
     const pids = await toolPids(rig);
     const state = await getDesktopState(rig.window);
-    const child = state.orchestrationChildren[0]!;
+    const child = state.childThreadLinks[0]!;
     const leadPid = pids.get(await sessionIdOf(rig.window, "Lead thread"));
     expect(pids.get(child.childSessionId)).toBe(leadPid);
     expect(pids.get(await sessionIdOf(rig.window, "Other thread"))).not.toBe(leadPid);
@@ -364,7 +364,7 @@ async function selectById(window: Page, sessionId: string): Promise<void> {
 
 async function sessionChildren(window: Page) {
   const state = await getDesktopState(window);
-  return state.orchestrationChildren.map((child) => ({
+  return state.childThreadLinks.map((child) => ({
     id: child.childSessionId,
     title: child.title,
   }));
@@ -945,7 +945,7 @@ test("a thread starts a child thread and a scheduled task from its runtime proce
     );
     await expect(reply(rig.window, "result:").last()).toBeVisible();
     await expect
-      .poll(async () => (await getDesktopState(rig.window)).orchestrationChildren.length)
+      .poll(async () => (await getDesktopState(rig.window)).childThreadLinks.length)
       .toBe(1);
     await send(
       rig.window,
@@ -959,7 +959,7 @@ test("a thread starts a child thread and a scheduled task from its runtime proce
     const state = await getDesktopState(rig.window);
     const task = state.scheduledTasks.find((entry) => entry.title === "Runtime task")!;
     expect(task.originSessionId).toBe(await sessionIdOf(rig.window, "Starter"));
-    const child = state.orchestrationChildren[0]!;
+    const child = state.childThreadLinks[0]!;
     expect(child.parentSessionId).toBe(await sessionIdOf(rig.window, "Starter"));
   } finally {
     await tearDown(rig);

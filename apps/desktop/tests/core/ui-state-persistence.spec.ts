@@ -6,6 +6,7 @@ import type { LagSummaryRecord } from "../../electron/diagnostics/lag-probe-form
 import {
   createNamedThread,
   getDesktopState,
+  getMainChildRecords,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
@@ -213,7 +214,9 @@ test("drafts, settings and child changes survive a quit right after the change",
     await expect(window.getByTestId("composer")).toHaveValue("draft survives restart");
     const state = await getDesktopState(window);
     expect(state.sidebarCollapsed).toBe(true);
-    expect(state.orchestrationChildren.map((entry) => entry.title)).toEqual(["Renamed child"]);
+    expect((await getMainChildRecords(secondRun)).map((entry) => entry.title)).toEqual([
+      "Renamed child",
+    ]);
   } finally {
     await secondRun.close();
   }
@@ -329,8 +332,9 @@ test("children in an older ui-state file move into the child store", async () =>
     await window.getByRole("button", { name: "Expand children of Migration parent" }).click();
     await window.locator(".session-row", { hasText: "Child B" }).click();
     await expect(window.getByTestId("composer")).toHaveValue("legacy draft");
-    const state = await getDesktopState(window);
-    const goals = Object.fromEntries(state.orchestrationChildren.map((c) => [c.id, c.goal]));
+    const goals = Object.fromEntries(
+      (await getMainChildRecords(secondRun)).map((c) => [c.id, c.goal]),
+    );
     expect(goals).toEqual({
       "child-a": "Stored goal",
       "child-b": "Goal B",

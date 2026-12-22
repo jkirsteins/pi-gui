@@ -94,7 +94,7 @@ test("a child thread reads its parent session id, also after a restart", async (
       sessionRef: parent,
       params: { prompt: "Role: implementer | Effort: medium | Task: demo\nDo the work." },
     });
-    const child = (await getDesktopState(window)).orchestrationChildren[0]!;
+    const child = (await getDesktopState(window)).childThreadLinks[0]!;
     expect(child.parentSessionId).toBe(parent.sessionId);
 
     await expect
