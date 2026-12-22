@@ -22,7 +22,7 @@ Main SHALL check each `project_command` with a validator in `request-validation.
 - **AND** it gets, for P1, `rename` with the name "New name", `hide_icon`, `detect_icon` and `remove`, and for W `remove_worktree`
 - **THEN** each gets one `command_result` with its id and `ok` true
 - **AND** the fake records, in order, `renameWorkspace("P1", "New name")`, `hideWorkspaceIcon("P1")`, `detectWorkspaceIcon("P1")`, `removeWorkspace("P1")` and `removeWorktree({ workspaceId: "R", worktreeId: "wt1" })`, each inside `runAction`
-- **WHEN** the fake's `renameWorkspace` calls `recordActionError("Workspace name cannot be empty.")` and returns the state, and the handler gets `rename` " " for P1
+- **WHEN** the fake's `renameWorkspace` calls `recordActionError("Workspace name cannot be empty.")` and returns the state, and the handler gets `rename` `"  "` for P1
 - **AND** the fake's `removeWorkspace` rejects with the error "disk full", and the handler gets `remove` for P1
 - **THEN** they get `ok` false with the errors "Workspace name cannot be empty." and "disk full"
 - **WHEN** it gets `hide_icon` for the unknown project "nope", `remove_worktree` for P1, `rename` for P1 with a number as the name, the action type `open_folder` for P1, a `hide_icon` with no project, a `hide_icon` for "nope" with an id of 128 four-byte characters, a command with no id, and one with an id of 129 characters

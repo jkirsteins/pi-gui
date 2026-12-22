@@ -42,9 +42,9 @@ While header actions are possible (online and fresh on version 5 or higher, not 
 
 - **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with P1 (icon "aaa", offers Run) and P2 (offers Remove worktree), each with one thread
 - **THEN** P1's menu offers Hide icon and Run and not Remove worktree, and P2's menu offers Remove worktree and neither Hide icon nor Run
-- **WHEN** the user renames P1 to " " and to "P1", its current name
+- **WHEN** the user renames P1 to `"  "` and to "P1", its current name
 - **THEN** the core sends nothing
-- **WHEN** the user renames P1 to " New ", then asks to detect P1's icon, then asks to detect P2's icon
+- **WHEN** the user renames P1 to `"  New  "`, then asks to detect P1's icon, then asks to detect P2's icon
 - **THEN** the core sends exactly two `project_command` messages: "c1" for P1 with `rename` "New", and "c2" for P2 with `detect_icon`
 - **AND** P1 and P2 are pending
 - **WHEN** the desktop answers "c1" with `ok` false and the error "Workspace name cannot be empty."
