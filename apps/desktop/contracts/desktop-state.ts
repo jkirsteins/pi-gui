@@ -190,6 +190,8 @@ export interface SessionRecord {
   };
   /** Set on a top-level thread whose tree has running work and is not paused: Pause shows. */
   readonly pauseAvailable?: true;
+  /** Set on a thread that is not top-level (`isTopLevel` in thread-pause/pause-tree.ts): no Stop. */
+  readonly subThread?: true;
 }
 
 /**
