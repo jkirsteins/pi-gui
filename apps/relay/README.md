@@ -304,3 +304,23 @@ desktop got no phone
 push reached APNs
 RELAY_SMOKE_OK
 ```
+
+Update, 2026-12-22: the relay forwards a desktop's `sealed` notice to APNs with `mutable-content` (phone notification fixes). This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `dc7794289295630435050ce7d3ee36af3698148f9c65b8dba1c42ceef0a4458c`. The upload had the one `ROOM` binding, no vars, no migration and `keep_bindings: ["secret_text"]`, so the secrets `APNS_ENVIRONMENT`, `APNS_KEY` and `APNS_KEY_ID` were kept and not set again. Read back after the upload: those three secrets and `ROOM` are the bindings, `workers.dev` and preview URLs are off, and the custom domain `pi-relay.kirsteins.me` was not touched.
+
+Smoke run (after the update):
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20 --push
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
+push reached APNs
+RELAY_SMOKE_OK
+```
