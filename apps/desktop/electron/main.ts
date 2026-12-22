@@ -1437,6 +1437,19 @@ app
               snapshot: () => store.snapshot(),
               startThread: (input) => store.startThreadFromPhone(input),
             },
+            projects: {
+              snapshot: () => store.snapshot(),
+              runAction: (action) =>
+                withActionErrorScope(() => windowOwner.runStateAction(undefined, action)),
+              renameWorkspace: (id, name) => store.renameWorkspace(id, name),
+              hideWorkspaceIcon: (id) => store.hideWorkspaceIcon(id),
+              detectWorkspaceIcon: (id) => store.detectWorkspaceIcon(id),
+              removeWorkspace: (id) => store.removeWorkspace(id),
+              removeWorktree: (input) => store.removeWorktree(input),
+              listProjectScripts: (id) => store.listProjectScripts(id),
+              startScriptRun: (id, script) => store.startScriptRunFromPhone(id, script),
+              stopScriptRun: (runId) => store.stopScriptRun(runId),
+            },
           });
         },
         disconnected: () => {

@@ -10,6 +10,11 @@ import { PushScheduler, type PushSchedulerOptions } from "../windows/push-schedu
 import { openQuestionIds } from "./phone-questions";
 import { imageMessage, projectIconMessage } from "./phone-images";
 import { handlePhoneCommand, type PhoneCommandHost } from "./phone-commands";
+import {
+  handlePhoneProjectCommand,
+  handlePhoneScriptsRequest,
+  type PhoneProjectHost,
+} from "./phone-projects";
 import { handlePhoneStart, type PhoneStartHost } from "./phone-start";
 import { PhoneUploads, type ImageSize } from "./phone-uploads";
 import {
@@ -42,6 +47,7 @@ export interface PhoneViewHost {
   };
   readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
   readonly start: PhoneStartHost;
+  readonly projects: PhoneProjectHost;
   readProjectIcon(
     workspaceId: string,
   ): Promise<{ readonly bytes: Buffer; readonly contentType: string } | undefined>;
@@ -252,8 +258,26 @@ export class PhoneView {
         }
         return;
       }
+      case "project_command":
+        this.answer(handlePhoneProjectCommand(message.content, this.host.projects));
+        return;
+      case "scripts_request":
+        this.answer(handlePhoneScriptsRequest(message.content, this.host.projects));
+        return;
       default:
         return;
+    }
+  }
+
+  private answer(result: Message | Promise<Message> | undefined): void {
+    if (result instanceof Promise) {
+      result
+        .then((answer) => {
+          if (!this.disposed) this.host.send(answer);
+        })
+        .catch((error: unknown) => console.error("[phone] project answer failed", error));
+    } else if (result) {
+      this.host.send(result);
     }
   }
 

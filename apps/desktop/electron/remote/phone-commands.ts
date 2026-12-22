@@ -38,12 +38,21 @@ export function phoneSubmitOptions(deliverAs: "steer" | "followUp" | undefined) 
 export const MAX_COMMAND_ID_CHARS = 128;
 export const ERROR_MAX_CHARS = 1000;
 
-export function commandResult(id: string, error?: string, thread?: string): Message {
+export function commandResult(
+  id: string,
+  error?: string,
+  extra: { readonly thread?: string; readonly run?: string } = {},
+): Message {
   return {
     type: "command_result",
     content:
       error === undefined
-        ? { id, ok: true, ...(thread !== undefined ? { thread } : {}) }
+        ? {
+            id,
+            ok: true,
+            ...(extra.thread !== undefined ? { thread: extra.thread } : {}),
+            ...(extra.run !== undefined ? { run: extra.run } : {}),
+          }
         : { id, ok: false, error: cutChars(error, ERROR_MAX_CHARS) },
   };
 }

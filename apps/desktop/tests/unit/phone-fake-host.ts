@@ -107,6 +107,23 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
       snapshot: () => current,
       startThread: async () => ({ workspaceId: "ws", sessionId: "started" }),
     },
+    projects: {
+      snapshot: () => current,
+      runAction: (action) => action(),
+      renameWorkspace: async () => current,
+      hideWorkspaceIcon: async () => current,
+      detectWorkspaceIcon: async () => current,
+      removeWorkspace: async () => current,
+      removeWorktree: async () => current,
+      listProjectScripts: async (workspaceId) => ({
+        workspaceId,
+        folderName: "",
+        groups: [],
+        pinnedScriptIds: [],
+      }),
+      startScriptRun: async () => "run-fake",
+      stopScriptRun: async () => undefined,
+    },
     commands: {
       snapshot: () => current,
       submit: async (ref, text, deliverAs) => {

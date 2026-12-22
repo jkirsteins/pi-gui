@@ -758,3 +758,41 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
       throw new TypeError("Unknown action");
   }
 }
+
+export type PhoneProjectCommandInput = Extract<Message, { type: "project_command" }>["content"];
+
+export function expectPhoneProjectCommand(value: unknown): PhoneProjectCommandInput {
+  const record = expectRecord(value, "project_command");
+  const id = expectString(record.id, "project_command.id");
+  if (id === "") throw new TypeError("project_command.id must not be empty");
+  const base = { id, project: expectNonEmptyString(record.project, "project") };
+  const action = expectRecord(record.action, "project_command.action");
+  const content = () => expectRecord(action.content, "project_command.action.content");
+  switch (action.type) {
+    case "rename":
+      return {
+        ...base,
+        action: { type: "rename", content: { name: expectString(content().name, "name") } },
+      };
+    case "hide_icon":
+    case "detect_icon":
+    case "remove_worktree":
+    case "remove":
+      return { ...base, action: { type: action.type } };
+    case "run_script":
+      return {
+        ...base,
+        action: {
+          type: "run_script",
+          content: { script: expectNonEmptyString(content().script, "script") },
+        },
+      };
+    case "stop_run":
+      return {
+        ...base,
+        action: { type: "stop_run", content: { run: expectNonEmptyString(content().run, "run") } },
+      };
+    default:
+      throw new TypeError("Unknown action");
+  }
+}
