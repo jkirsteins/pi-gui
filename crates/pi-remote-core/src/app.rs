@@ -300,6 +300,7 @@ impl Model {
                 ok,
                 error,
                 thread,
+                ..
             } => {
                 if self.starting.as_deref() == Some(id.as_str()) {
                     self.starting = None;

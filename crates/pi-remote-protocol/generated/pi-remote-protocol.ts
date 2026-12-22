@@ -108,6 +108,10 @@ export interface Project {
 	offers_task_kind?: boolean;
 	/** The id of the project's stored icon. */
 	icon?: string;
+	/** Whether the project header has a Run button. */
+	offers_run?: boolean;
+	/** Whether the project header offers Remove worktree. */
+	offers_remove_worktree?: boolean;
 }
 
 /** What a question record holds besides its heading, which is the entry text. */
@@ -120,6 +124,70 @@ export interface QuestionEntry {
 	outcome?: string;
 	/** The labels of the sections of the record; an empty label is the unnamed section. */
 	sections?: string[];
+}
+
+/** The state of a script run. */
+export enum RunState {
+	/** The run is going. */
+	Running = "running",
+	/** The run ended with exit code 0. */
+	Succeeded = "succeeded",
+	/** The run ended with an error. */
+	Failed = "failed",
+	/** The run was stopped. */
+	Stopped = "stopped",
+}
+
+/** The header of a watched run and its new output. */
+export interface RunOutput {
+	/** The run id. */
+	run: string;
+	/** The script name. */
+	name: string;
+	/** The command line of the run. */
+	command: string;
+	/** The state of the run. */
+	state: RunState;
+	/** The desktop's end label, for example "Exit code 3" or "Stopped (app quit)". */
+	ended?: string;
+	/** Output text, with its ANSI escape codes. */
+	text: string;
+	/** True when `text` replaces all output the phone holds; false when it follows it. */
+	replace: boolean;
+}
+
+/** One script of a project. */
+export interface Script {
+	/** The script id. */
+	id: string;
+	/** The script name. */
+	name: string;
+	/** The command the script runs. */
+	command: string;
+	/** The id of the script's active run, when it runs. */
+	run?: string;
+}
+
+/** The scripts of one source: `package.json`, a package name, or `Makefile`. */
+export interface ScriptGroup {
+	/** The source of the scripts. */
+	label: string;
+	/** The scripts of the source. */
+	scripts: Script[];
+}
+
+/** A project's scripts, or why they cannot be listed. */
+export interface ScriptList {
+	/** The project id. */
+	project: string;
+	/** The project folder's name; empty with an error. */
+	folder: string;
+	/** The branch of the folder, when it has one. */
+	branch?: string;
+	/** The script groups, in order. */
+	groups?: ScriptGroup[];
+	/** Why the scripts cannot be listed. */
+	error?: string;
 }
 
 /** A page of one section of a question record. */
@@ -354,6 +422,8 @@ export type Message =
 	error?: string;
 	/** The thread a start created. */
 	thread?: string;
+	/** The run a `run_script` started. */
+	run?: string;
 }}
 	/** Starts a new thread. Needs protocol version 4. */
 	| { type: "start_thread", content: {
@@ -367,6 +437,34 @@ export type Message =
 	kind: StartKind;
 	/** The first message. */
 	text: string;
+}}
+	/** A header action for a project. Needs protocol version 5. */
+	| { type: "project_command", content: {
+	/** The id that ties the result to the command. */
+	id: string;
+	/** The project the command is for. */
+	project: string;
+	/** What to do. */
+	action: ProjectAction;
+}}
+	/** Asks for a project's scripts. Needs protocol version 5. */
+	| { type: "scripts_request", content: {
+	/** The project id. */
+	project: string;
+}}
+	/** A project's scripts. */
+	| { type: "scripts", content: ScriptList }
+	/** Chooses the one run whose output the phone follows, or none. */
+	| { type: "watch_run", content: {
+	/** The run to follow, or none to follow no run. */
+	run?: string;
+}}
+	/** The header of a watched run and its new output. */
+	| { type: "run_output", content: RunOutput }
+	/** Says that a watched run does not exist. */
+	| { type: "run_missing", content: {
+	/** The run id. */
+	run: string;
 }}
 	/** Registers the phone for push notifications. */
 	| { type: "push_registration", content: {
@@ -436,6 +534,32 @@ export type Message =
 	ok: boolean;
 	/** Why the upload was refused. */
 	error?: string;
+}};
+
+/** What the phone asks a project header to do. Needs protocol version 5. */
+export type ProjectAction = 
+	/** Rename the project. */
+	| { type: "rename", content: {
+	/** The new name. */
+	name: string;
+}}
+	/** Hide the project's icon. */
+	| { type: "hide_icon", content?: undefined }
+	/** Detect the project's icon again. */
+	| { type: "detect_icon", content?: undefined }
+	/** Remove the project's worktree. */
+	| { type: "remove_worktree", content?: undefined }
+	/** Remove the project. */
+	| { type: "remove", content?: undefined }
+	/** Start a script of the project. */
+	| { type: "run_script", content: {
+	/** The id of the script. */
+	script: string;
+}}
+	/** Stop a run of the project. */
+	| { type: "stop_run", content: {
+	/** The id of the run. */
+	run: string;
 }};
 
 /** Where a new thread runs. */

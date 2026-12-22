@@ -218,13 +218,19 @@ public struct Project: Codable {
 	public let offers_task_kind: Bool?
 	/// The id of the project's stored icon.
 	public let icon: String?
+	/// Whether the project header has a Run button.
+	public let offers_run: Bool?
+	/// Whether the project header offers Remove worktree.
+	public let offers_remove_worktree: Bool?
 
-	public init(id: String, name: String, offers_worktree: Bool?, offers_task_kind: Bool?, icon: String?) {
+	public init(id: String, name: String, offers_worktree: Bool?, offers_task_kind: Bool?, icon: String?, offers_run: Bool?, offers_remove_worktree: Bool?) {
 		self.id = id
 		self.name = name
 		self.offers_worktree = offers_worktree
 		self.offers_task_kind = offers_task_kind
 		self.icon = icon
+		self.offers_run = offers_run
+		self.offers_remove_worktree = offers_remove_worktree
 	}
 }
 
@@ -244,6 +250,100 @@ public struct QuestionEntry: Codable {
 		self.subtask = subtask
 		self.outcome = outcome
 		self.sections = sections
+	}
+}
+
+/// The state of a script run.
+public enum RunState: String, Codable {
+	/// The run is going.
+	case running
+	/// The run ended with exit code 0.
+	case succeeded
+	/// The run ended with an error.
+	case failed
+	/// The run was stopped.
+	case stopped
+}
+
+/// The header of a watched run and its new output.
+public struct RunOutput: Codable {
+	/// The run id.
+	public let run: String
+	/// The script name.
+	public let name: String
+	/// The command line of the run.
+	public let command: String
+	/// The state of the run.
+	public let state: RunState
+	/// The desktop's end label, for example "Exit code 3" or "Stopped (app quit)".
+	public let ended: String?
+	/// Output text, with its ANSI escape codes.
+	public let text: String
+	/// True when `text` replaces all output the phone holds; false when it follows it.
+	public let replace: Bool
+
+	public init(run: String, name: String, command: String, state: RunState, ended: String?, text: String, replace: Bool) {
+		self.run = run
+		self.name = name
+		self.command = command
+		self.state = state
+		self.ended = ended
+		self.text = text
+		self.replace = replace
+	}
+}
+
+/// One script of a project.
+public struct Script: Codable {
+	/// The script id.
+	public let id: String
+	/// The script name.
+	public let name: String
+	/// The command the script runs.
+	public let command: String
+	/// The id of the script's active run, when it runs.
+	public let run: String?
+
+	public init(id: String, name: String, command: String, run: String?) {
+		self.id = id
+		self.name = name
+		self.command = command
+		self.run = run
+	}
+}
+
+/// The scripts of one source: `package.json`, a package name, or `Makefile`.
+public struct ScriptGroup: Codable {
+	/// The source of the scripts.
+	public let label: String
+	/// The scripts of the source.
+	public let scripts: [Script]
+
+	public init(label: String, scripts: [Script]) {
+		self.label = label
+		self.scripts = scripts
+	}
+}
+
+/// A project's scripts, or why they cannot be listed.
+public struct ScriptList: Codable {
+	/// The project id.
+	public let project: String
+	/// The project folder's name; empty with an error.
+	public let folder: String
+	/// The branch of the folder, when it has one.
+	public let branch: String?
+	/// The script groups, in order.
+	public let groups: [ScriptGroup]?
+	/// Why the scripts cannot be listed.
+	public let error: String?
+
+	public init(project: String, folder: String, branch: String?, groups: [ScriptGroup]?, error: String?) {
+		self.project = project
+		self.folder = folder
+		self.branch = branch
+		self.groups = groups
+		self.error = error
 	}
 }
 
@@ -639,12 +739,15 @@ public struct MessageCommandResultInner: Codable {
 	public let error: String?
 	/// The thread a start created.
 	public let thread: String?
+	/// The run a `run_script` started.
+	public let run: String?
 
-	public init(id: String, ok: Bool, error: String?, thread: String?) {
+	public init(id: String, ok: Bool, error: String?, thread: String?, run: String?) {
 		self.id = id
 		self.ok = ok
 		self.error = error
 		self.thread = thread
+		self.run = run
 	}
 }
 
@@ -667,6 +770,52 @@ public struct MessageStartThreadInner: Codable {
 		self.environment = environment
 		self.kind = kind
 		self.text = text
+	}
+}
+
+/// Generated type representing the anonymous struct variant `ProjectCommand` of the `Message` Rust enum
+public struct MessageProjectCommandInner: Codable {
+	/// The id that ties the result to the command.
+	public let id: String
+	/// The project the command is for.
+	public let project: String
+	/// What to do.
+	public let action: ProjectAction
+
+	public init(id: String, project: String, action: ProjectAction) {
+		self.id = id
+		self.project = project
+		self.action = action
+	}
+}
+
+/// Generated type representing the anonymous struct variant `ScriptsRequest` of the `Message` Rust enum
+public struct MessageScriptsRequestInner: Codable {
+	/// The project id.
+	public let project: String
+
+	public init(project: String) {
+		self.project = project
+	}
+}
+
+/// Generated type representing the anonymous struct variant `WatchRun` of the `Message` Rust enum
+public struct MessageWatchRunInner: Codable {
+	/// The run to follow, or none to follow no run.
+	public let run: String?
+
+	public init(run: String?) {
+		self.run = run
+	}
+}
+
+/// Generated type representing the anonymous struct variant `RunMissing` of the `Message` Rust enum
+public struct MessageRunMissingInner: Codable {
+	/// The run id.
+	public let run: String
+
+	public init(run: String) {
+		self.run = run
 	}
 }
 
@@ -811,6 +960,18 @@ public enum Message: Codable {
 	case commandResult(MessageCommandResultInner)
 	/// Starts a new thread. Needs protocol version 4.
 	case startThread(MessageStartThreadInner)
+	/// A header action for a project. Needs protocol version 5.
+	case projectCommand(MessageProjectCommandInner)
+	/// Asks for a project's scripts. Needs protocol version 5.
+	case scriptsRequest(MessageScriptsRequestInner)
+	/// A project's scripts.
+	case scripts(ScriptList)
+	/// Chooses the one run whose output the phone follows, or none.
+	case watchRun(MessageWatchRunInner)
+	/// The header of a watched run and its new output.
+	case runOutput(RunOutput)
+	/// Says that a watched run does not exist.
+	case runMissing(MessageRunMissingInner)
 	/// Registers the phone for push notifications.
 	case pushRegistration(MessagePushRegistrationInner)
 	/// Asks for a page of an image. Needs protocol version 2.
@@ -840,6 +1001,12 @@ public enum Message: Codable {
 			command,
 			commandResult = "command_result",
 			startThread = "start_thread",
+			projectCommand = "project_command",
+			scriptsRequest = "scripts_request",
+			scripts,
+			watchRun = "watch_run",
+			runOutput = "run_output",
+			runMissing = "run_missing",
 			pushRegistration = "push_registration",
 			imageRequest = "image_request",
 			imagePage = "image_page",
@@ -911,6 +1078,36 @@ public enum Message: Codable {
 			case .startThread:
 				if let content = try? container.decode(MessageStartThreadInner.self, forKey: .content) {
 					self = .startThread(content)
+					return
+				}
+			case .projectCommand:
+				if let content = try? container.decode(MessageProjectCommandInner.self, forKey: .content) {
+					self = .projectCommand(content)
+					return
+				}
+			case .scriptsRequest:
+				if let content = try? container.decode(MessageScriptsRequestInner.self, forKey: .content) {
+					self = .scriptsRequest(content)
+					return
+				}
+			case .scripts:
+				if let content = try? container.decode(ScriptList.self, forKey: .content) {
+					self = .scripts(content)
+					return
+				}
+			case .watchRun:
+				if let content = try? container.decode(MessageWatchRunInner.self, forKey: .content) {
+					self = .watchRun(content)
+					return
+				}
+			case .runOutput:
+				if let content = try? container.decode(RunOutput.self, forKey: .content) {
+					self = .runOutput(content)
+					return
+				}
+			case .runMissing:
+				if let content = try? container.decode(MessageRunMissingInner.self, forKey: .content) {
+					self = .runMissing(content)
 					return
 				}
 			case .pushRegistration:
@@ -994,6 +1191,24 @@ public enum Message: Codable {
 		case .startThread(let content):
 			try container.encode(CodingKeys.startThread, forKey: .type)
 			try container.encode(content, forKey: .content)
+		case .projectCommand(let content):
+			try container.encode(CodingKeys.projectCommand, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .scriptsRequest(let content):
+			try container.encode(CodingKeys.scriptsRequest, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .scripts(let content):
+			try container.encode(CodingKeys.scripts, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .watchRun(let content):
+			try container.encode(CodingKeys.watchRun, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .runOutput(let content):
+			try container.encode(CodingKeys.runOutput, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .runMissing(let content):
+			try container.encode(CodingKeys.runMissing, forKey: .type)
+			try container.encode(content, forKey: .content)
 		case .pushRegistration(let content):
 			try container.encode(CodingKeys.pushRegistration, forKey: .type)
 			try container.encode(content, forKey: .content)
@@ -1017,6 +1232,127 @@ public enum Message: Codable {
 			try container.encode(content, forKey: .content)
 		case .uploadResult(let content):
 			try container.encode(CodingKeys.uploadResult, forKey: .type)
+			try container.encode(content, forKey: .content)
+		}
+	}
+}
+
+
+/// Generated type representing the anonymous struct variant `Rename` of the `ProjectAction` Rust enum
+public struct ProjectActionRenameInner: Codable {
+	/// The new name.
+	public let name: String
+
+	public init(name: String) {
+		self.name = name
+	}
+}
+
+/// Generated type representing the anonymous struct variant `RunScript` of the `ProjectAction` Rust enum
+public struct ProjectActionRunScriptInner: Codable {
+	/// The id of the script.
+	public let script: String
+
+	public init(script: String) {
+		self.script = script
+	}
+}
+
+/// Generated type representing the anonymous struct variant `StopRun` of the `ProjectAction` Rust enum
+public struct ProjectActionStopRunInner: Codable {
+	/// The id of the run.
+	public let run: String
+
+	public init(run: String) {
+		self.run = run
+	}
+}
+/// What the phone asks a project header to do. Needs protocol version 5.
+public enum ProjectAction: Codable {
+	/// Rename the project.
+	case rename(ProjectActionRenameInner)
+	/// Hide the project's icon.
+	case hideIcon
+	/// Detect the project's icon again.
+	case detectIcon
+	/// Remove the project's worktree.
+	case removeWorktree
+	/// Remove the project.
+	case remove
+	/// Start a script of the project.
+	case runScript(ProjectActionRunScriptInner)
+	/// Stop a run of the project.
+	case stopRun(ProjectActionStopRunInner)
+
+	enum CodingKeys: String, CodingKey, Codable {
+		case rename,
+			hideIcon = "hide_icon",
+			detectIcon = "detect_icon",
+			removeWorktree = "remove_worktree",
+			remove,
+			runScript = "run_script",
+			stopRun = "stop_run"
+	}
+
+	private enum ContainerCodingKeys: String, CodingKey {
+		case type, content
+	}
+
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: ContainerCodingKeys.self)
+		if let type = try? container.decode(CodingKeys.self, forKey: .type) {
+			switch type {
+			case .rename:
+				if let content = try? container.decode(ProjectActionRenameInner.self, forKey: .content) {
+					self = .rename(content)
+					return
+				}
+			case .hideIcon:
+				self = .hideIcon
+				return
+			case .detectIcon:
+				self = .detectIcon
+				return
+			case .removeWorktree:
+				self = .removeWorktree
+				return
+			case .remove:
+				self = .remove
+				return
+			case .runScript:
+				if let content = try? container.decode(ProjectActionRunScriptInner.self, forKey: .content) {
+					self = .runScript(content)
+					return
+				}
+			case .stopRun:
+				if let content = try? container.decode(ProjectActionStopRunInner.self, forKey: .content) {
+					self = .stopRun(content)
+					return
+				}
+			}
+		}
+		throw DecodingError.typeMismatch(ProjectAction.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ProjectAction"))
+	}
+
+	public func encode(to encoder: Encoder) throws {
+		var container = encoder.container(keyedBy: ContainerCodingKeys.self)
+		switch self {
+		case .rename(let content):
+			try container.encode(CodingKeys.rename, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .hideIcon:
+			try container.encode(CodingKeys.hideIcon, forKey: .type)
+		case .detectIcon:
+			try container.encode(CodingKeys.detectIcon, forKey: .type)
+		case .removeWorktree:
+			try container.encode(CodingKeys.removeWorktree, forKey: .type)
+		case .remove:
+			try container.encode(CodingKeys.remove, forKey: .type)
+		case .runScript(let content):
+			try container.encode(CodingKeys.runScript, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .stopRun(let content):
+			try container.encode(CodingKeys.stopRun, forKey: .type)
 			try container.encode(content, forKey: .content)
 		}
 	}
