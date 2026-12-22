@@ -3,10 +3,10 @@ id: TASK-281.24
 title: >-
   New thread: the app freezes between Send and the thread appearing (spare
   runtime process, title generation out of main)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T15:20:45Z'
-updated_date: '2026-12-13T17:45:27Z'
+updated_date: '2026-12-21T21:56:45Z'
 labels:
   - desktop
   - performance
@@ -81,4 +81,6 @@ Fix direction: run title generation in the thread's runtime process (where the m
 Acceptance criteria of TASK-281.34:
 - [ ] #1 Starting a thread runs no title-generation work on Electron main, shown by a lag probe recording with no title-generation stall in main
 - [ ] #2 Thread titles are still generated as before, including the fallback when the model call fails
+
+OpenSpec change: instant-new-thread-start. Scope (user, 2026-12-21): new thread registers and opens at once on phone and desktop, setup steps shown inline in the thread, first message sent after setup, failed setup shows its error in the thread, plus a per-step timing measurement for Local and Worktree. Out of scope here: AC #2 (window stays responsive during a held start). Trigger: worktree thread start from the phone takes about 30 s before the sheet closes.
 <!-- SECTION:NOTES:END -->

@@ -323,17 +323,18 @@ A task's workers and helpers SHALL carry `task_lead`. A task's lead SHALL carry 
 
 ### Requirement: The projection marks workflow subtask leads, lists a workflow's pills and flags rolled-up running
 
-A started subtask lead that the sidebar nests under its workflow thread SHALL carry `workflow_thread`. The workflow thread SHALL carry `workflow_threads`: its own pill "Workflow", then one pill per nested subtask lead in node order, labelled with the node's task id, with the marks of its nested sidebar row. Every summary SHALL carry `rolled_up_running` when `runningSource` of its row is "rolled-up".
+A thread SHALL carry `workflow_thread`, the workflow thread's key, exactly when `readOnlyEntryOf` returns kind "workflow" for it. A workflow thread SHALL carry `workflow_threads`: its own "Workflow" pill, then one pill per unarchived started subtask lead, pinned or not, in node order, labelled with the task id, with its row's marks. A summary SHALL carry `rolled_up_running` when its row's `runningSource` is "rolled-up".
 
 #### Scenario: A workflow lists its subtask leads as pills and rows flag rolled-up running
 
-- **WHEN** the projection is built from a state with a primary workspace holding a workflow thread F with a workflow record whose nodes are TASK-9.2 (ordinal 2, lead S2), TASK-9.1 (ordinal 1, lead S1), TASK-9.3 (no lead) and TASK-9.4 (lead S4, archived); a plain child thread C of F (no role); S1 and S2 in worktree workspaces that use OpenSpec; S1 idle with an implementer I1 (role implementer) that runs; S2 idle with a designer D2 that has an open select card; and a thread R that runs itself
-- **THEN** S1 and S2 have `workflow_thread` equal to F's id, and F, C, I1, D2 and R have none
+- **WHEN** the projection is built from a state with a primary workspace holding a workflow thread F with a workflow record whose nodes are TASK-9.2 (ordinal 2, lead S2), TASK-9.1 (ordinal 1, lead S1), TASK-9.3 (no lead) and TASK-9.4 (lead S4, archived); a plain child thread C of F (no role); S1 and S2 in worktree workspaces that use OpenSpec; S1 idle with an implementer I1 (role implementer) that runs and a helper H1 (child link from S1, no role) that is idle; S2 idle with a designer D2 that has an open select card; and a thread R that runs itself
+- **THEN** S1, S2, I1, D2 and H1 have `workflow_thread` equal to F's id, and F, C and R have none
 - **AND** F's `workflow_threads` ids and labels are, in order: F "Workflow", S1 "TASK-9.1", S2 "TASK-9.2", and S4 has no pill
 - **AND** the pill of S1 has status "idle" and `rolled_up_running` true, the pill of S2 has `needs_you` true, and the pill of F has `rolled_up_running` false and `needs_you` false
 - **AND** `rolled_up_running` is true for S1, and false for R, I1, S2, D2 and C
 - **AND** F has `needs_you` true and `rolled_up_running` false, because a waiting mark wins over a running one, as in the sidebar
 - **AND** in the same state without D2's card, F has `needs_you` false and `rolled_up_running` true
+- **AND** in the same state with S2 pinned, S2 still has `workflow_thread` F, and F's `workflow_threads` ids are still F, S1, S2, with S2's pill `needs_you` true
 - **AND** S1 still has `task_threads` with I1, and I1 has `task_lead` S1
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a workflow lists its subtask leads as pills and rows flag rolled-up running"`
 
@@ -416,6 +417,7 @@ The projection SHALL hold every unarchived sidebar row. A snapshot message SHALL
 - **AND** every message is at most 65519 bytes as UTF-8 JSON
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a later change keeps every thread when rows grow or many rows come"`
 
+<<<<<<< HEAD
 ### Requirement: A phone start follows its setup and keeps every window where it is
 
 A phone start SHALL run like a window start, but it SHALL NOT select the thread or change any window's view, project or composer draft. The phone SHALL follow the setup under the thread id of the answer. The thread SHALL be listed as running at once, and its transcript SHALL show the prompt and the setup steps. Once setup ends, the same id SHALL carry the real thread's transcript without a new `subscribe`.
@@ -441,3 +443,26 @@ The phone view SHALL list each starting thread under its start id, with its proj
 - **THEN** its thread list has that id with `project_id` P1, title "New thread" and status `failed`
 - **AND** its transcript is a user entry "Hi", a tool entry "Checking extension flags" with `tool.failed` false, and a tool entry whose text starts with "Creating worktree" and contains "worktree add failed", with `tool.failed` true, and no entry is streaming
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a starting thread whose worktree step failed is listed as failed with the error in its transcript"`
+=======
+### Requirement: Threads of an archived workflow are marked, not sent as workflow subtasks
+
+For a thread that the desktop makes read-only for a workflow (`readOnlyEntryOf` kind "workflow"), the phone projection SHALL set `workflow_thread` only when that workflow thread is in the projected thread list. When the workflow thread is archived, the projection SHALL instead set `workflow_archived: true` and SHALL leave `workflow_thread` unset. A subtask lead of an archived workflow SHALL then be ranked like a thread with no task fields.
+
+#### Scenario: A live lead of an archived workflow is a plain row marked workflow_archived
+
+- **WHEN** the desktop state has an archived workflow thread F with a live subtask lead L1 and L1's live designer D1, and a live workflow thread G with a live subtask lead L2
+- **THEN** L1's summary has `workflow_archived: true`, no `workflow_thread` and no `task_lead`; D1's summary has `workflow_archived: true`, `task_lead` L1 and no `workflow_thread`; L2's summary has `workflow_thread` G and no `workflow_archived`; and no summary for F is sent
+- **AND** in the snapshot messages for a list budget that fits only some rows, L1 is ranked with the plain threads, before D1 and L2
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a live lead of an archived workflow is a plain row marked workflow_archived"`
+
+### Requirement: The desktop refuses phone messages to read-only threads
+
+The desktop SHALL refuse a phone `send`, `steer` or `queue` command for a thread that the desktop makes read-only (`readOnlyEntryOf` is set), with the error "This thread is read-only.", and SHALL not submit it. Card answers and dismissals for such a thread SHALL keep their existing path. This holds for phone builds that do not know `workflow_archived`.
+
+#### Scenario: A phone message to a read-only thread is refused, a card answer is not
+
+- **WHEN** the desktop state has an archived workflow thread F with a live subtask lead L1, L1's designer D1, and a plain thread P, and the phone sends `send` "Hi" for L1, `steer` "Use X" for L1, `queue` "Then Y" for D1, `send` "Hi" for P, and `answer` for an open card on D1
+- **THEN** the three commands for L1 and D1 get `command_result` with ok false and the error "This thread is read-only.", and none of them is submitted
+- **AND** the message for P is submitted, and the answer for D1's card goes to `answerCard`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a phone message to a read-only thread is refused, a card answer is not"`
+>>>>>>> origin/jk

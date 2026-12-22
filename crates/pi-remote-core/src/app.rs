@@ -10,7 +10,8 @@ use crate::mirror::{ChangeOutcome, Mirror, status_view};
 use crate::uploads::Uploads;
 use crate::view::{
     CardView, ComposerView, ConnectionView, NewThreadProjectView, NewThreadView, PairingError,
-    PillView, ReadOnlyView, ScreenView, ThreadIndicatorView, ThreadView, ViewModel, banner,
+    PillView, ReadOnlyButton, ReadOnlyView, ScreenView, ThreadIndicatorView, ThreadView, ViewModel,
+    banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
@@ -20,6 +21,9 @@ use pi_remote_protocol::{
 
 const READ_ONLY_NOTICE: &str =
     "Subagents are read-only. The Lead Agent coordinates with them as necessary.";
+
+const WORKFLOW_READ_ONLY_NOTICE: &str =
+    "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.";
 
 pub(crate) type Cmd = Command<Effect, Event>;
 
@@ -237,7 +241,13 @@ impl Model {
 
     fn thread_allows(&self) -> [bool; 4] {
         match self.mirror.open_summary() {
-            Some(thread) if thread.task_lead.is_some() => [false; 4],
+            Some(thread)
+                if thread.task_lead.is_some()
+                    || thread.workflow_thread.is_some()
+                    || thread.workflow_archived =>
+            {
+                [false; 4]
+            }
             Some(thread) if !self.stale() => match thread.status {
                 ThreadStatus::Running if self.mirror.cards.is_empty() => [false, true, true, true],
                 ThreadStatus::Running => [!self.shown_card_pending(), false, false, true],
@@ -741,10 +751,7 @@ impl App for RemoteCore {
                         .then(|| model.uploads.upload_view())
                         .flatten(),
                 },
-                read_only: summary.task_lead.as_ref().map(|lead| ReadOnlyView {
-                    notice: READ_ONLY_NOTICE.into(),
-                    lead: lead.clone(),
-                }),
+                read_only: read_only_of(summary),
                 images: model.images.view(),
                 card: model.mirror.cards.first().map(|card| CardView {
                     id: card.id.clone(),
@@ -789,5 +796,33 @@ impl App for RemoteCore {
             icons: model.images.icons(),
             thread,
         }
+    }
+}
+
+fn read_only_of(summary: &pi_remote_protocol::ThreadSummary) -> Option<ReadOnlyView> {
+    let button = |label: &str, target: &String| {
+        Some(ReadOnlyButton {
+            label: label.into(),
+            target: target.clone(),
+        })
+    };
+    match (
+        &summary.workflow_thread,
+        summary.workflow_archived,
+        &summary.task_lead,
+    ) {
+        (Some(flow), _, _) => Some(ReadOnlyView {
+            notice: WORKFLOW_READ_ONLY_NOTICE.into(),
+            button: button("Chat with Workflow", flow),
+        }),
+        (None, true, _) => Some(ReadOnlyView {
+            notice: WORKFLOW_READ_ONLY_NOTICE.into(),
+            button: None,
+        }),
+        (None, false, Some(lead)) => Some(ReadOnlyView {
+            notice: READ_ONLY_NOTICE.into(),
+            button: button("Chat with Lead", lead),
+        }),
+        (None, false, None) => None,
     }
 }

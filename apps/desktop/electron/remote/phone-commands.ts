@@ -1,6 +1,7 @@
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { ComposerAttachment, DesktopAppState } from "../../contracts/desktop-state";
+import { readOnlyEntryOf } from "../../contracts/task-threads";
 import { expectPhoneCommand } from "../ipc/request-validation";
 import { findSessionByKey } from "./phone-projection";
 import { cutChars } from "./phone-questions";
@@ -16,6 +17,8 @@ export interface PhoneCommandHost {
   ): Promise<unknown>;
   takeAttachments(command: string, thread: string, ids: readonly string[]): Promise<TakeResult>;
   stop(sessionRef: SessionRef): Promise<unknown>;
+  /** True when main's thread links make this thread a sub-thread (not top-level). */
+  isSubThread(sessionRef: SessionRef): boolean;
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
 }
 
@@ -82,6 +85,7 @@ export function handlePhoneCommand(
 
   const { action } = command;
   if (action.type === "stop") {
+    if (host.isSubThread(found.ref)) return commandResult(id, "Stop works only on a top-level thread.");
     run(() => host.stop(found.ref));
     return commandResult(id);
   }
@@ -101,6 +105,9 @@ export function handlePhoneCommand(
         return commandResult(id, error instanceof Error ? error.message : "The answer failed.");
       },
     );
+  }
+  if (readOnlyEntryOf(host.snapshot(), found.ref)) {
+    return commandResult(id, "This thread is read-only.");
   }
   const text = action.content.text;
   const ids = action.content.attachments ?? [];

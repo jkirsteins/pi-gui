@@ -217,7 +217,8 @@ export function ComposerPanel({
   const hasSendInput = questionAnswer
     ? questionAnswer.ticked || hasComposerInput
     : hasComposerInput;
-  const primaryActionIsStop = selectedSession.status === "running" && !hasSendInput;
+  const primaryActionIsStop =
+    !selectedSession.subThread && selectedSession.status === "running" && !hasSendInput;
 
   const sendKey = composerSendKey(workspaceId, selectedSession.id);
   const stopKey = composerStopKey(workspaceId, selectedSession.id);
@@ -459,7 +460,7 @@ export function ComposerPanel({
           <p className="composer__hint" role="status" data-testid="composer-prepare-task-status">
             Preparing task… Your current draft is saved before opening it.
           </p>
-          {selectedSession.status === "running" ? (
+          {selectedSession.status === "running" && !selectedSession.subThread ? (
             <button
               aria-label="Stop run"
               className="button button--primary button--cta-icon"

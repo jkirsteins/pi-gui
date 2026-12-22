@@ -38,6 +38,51 @@ export function descendantThreads(
   return found;
 }
 
+type WorkflowTreeState = {
+  readonly workflows?: readonly {
+    readonly workspaceId: string;
+    readonly sessionId: string;
+    readonly nodes: readonly { readonly lead?: WorkspaceSessionTarget }[];
+  }[];
+  readonly childThreadLinks?: readonly ThreadLink[];
+};
+
+function workflowGroups(
+  state: WorkflowTreeState,
+  target: WorkspaceSessionTarget,
+): { lead: WorkspaceSessionTarget; workers: WorkspaceSessionTarget[] }[] {
+  const links = state.childThreadLinks ?? [];
+  return (state.workflows ?? [])
+    .filter(
+      (workflow) =>
+        workflow.workspaceId === target.workspaceId && workflow.sessionId === target.sessionId,
+    )
+    .flatMap((workflow) => workflow.nodes.flatMap((node) => (node.lead ? [node.lead] : [])))
+    .map((lead) => {
+      const head = { workspaceId: lead.workspaceId, sessionId: lead.sessionId };
+      return { lead: head, workers: descendantThreads(links, head) };
+    });
+}
+
+/** A workflow thread's subtask leads, each followed by its descendants. Empty when `target` runs no workflow. */
+export function workflowTreeOf(
+  state: WorkflowTreeState,
+  target: WorkspaceSessionTarget,
+): WorkspaceSessionTarget[] {
+  return workflowGroups(state, target).flatMap((group) => [group.lead, ...group.workers]);
+}
+
+/** The same threads in archive order: each lead's workers (last started first), then the lead. */
+export function workflowArchiveOrderOf(
+  state: WorkflowTreeState,
+  target: WorkspaceSessionTarget,
+): WorkspaceSessionTarget[] {
+  return workflowGroups(state, target).flatMap((group) => [
+    ...[...group.workers].reverse(),
+    group.lead,
+  ]);
+}
+
 /**
  * Where the window goes after the user archives a thread and its descendants. If the thread on
  * screen was one of them, show the New thread screen for that project instead of jumping to
