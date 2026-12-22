@@ -47,6 +47,7 @@ export const workspaceActionKeys = (
   ...(worktreeId ? [worktreeRemoveKey(worktreeId)] : []),
 ];
 
+export const threadStartKey = (startId: string) => `thread-start:${startId}`;
 export const scriptRunKey = (runId: string) => `script-run:${runId}`;
 export const projectScriptKey = (workspaceId: string, scriptId: string) =>
   `project-script:${workspaceId}:${scriptId}`;

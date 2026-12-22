@@ -427,3 +427,60 @@ test("limit lines are projected and kept current", () => {
   expect(fake.sent).toHaveLength(count);
   view.dispose();
 });
+
+test("a starting thread whose worktree step failed is listed as failed with the error in its transcript", async () => {
+  const time = fakeClock();
+  const base = stateOf([]);
+  const start = {
+    id: "P1:uuid-1",
+    workspaceId: "P1",
+    sessionId: "uuid-1",
+    rootWorkspaceId: "P1",
+    environment: "worktree" as const,
+    prompt: "Hi",
+    createdAt: "2026-09-21T12:00:00.000Z",
+    status: "failed" as const,
+    error: "worktree add failed",
+    steps: [
+      {
+        id: "flags" as const,
+        state: "done" as const,
+        startedAt: "2026-09-21T12:00:00.000Z",
+        durationMs: 1,
+      },
+      {
+        id: "worktree" as const,
+        state: "failed" as const,
+        startedAt: "2026-09-21T12:00:00.000Z",
+        durationMs: 2,
+      },
+    ],
+  };
+  const fake = fakeHost(
+    {
+      ...base,
+      workspaces: [{ ...base.workspaces[0]!, id: "P1" }],
+      workspaceOrder: ["P1"],
+      threadStarts: [start],
+    },
+    time.at,
+  );
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "P1:uuid-1" } });
+  await flush();
+  const snapshot = fake.sent[0]!.message;
+  if (snapshot.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(snapshot.content.threads).toEqual([
+    { id: "P1:uuid-1", project_id: "P1", title: "New thread", status: "failed", needs_you: false },
+  ]);
+  const entries = snapshot.content.transcript?.entries ?? [];
+  expect(snapshot.content.transcript?.thread).toBe("P1:uuid-1");
+  expect(entries.map((entry) => entry.text)).toEqual([
+    "Hi",
+    "Checking extension flags",
+    "Creating worktree: worktree add failed",
+  ]);
+  expect(entries.slice(1).map((entry) => entry.tool?.failed)).toEqual([false, true]);
+  expect(entries.some((entry) => entry.streaming)).toBe(false);
+  view.dispose();
+});

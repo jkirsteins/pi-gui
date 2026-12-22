@@ -14,6 +14,7 @@ import {
   sessionLastInteractedAt,
   type RecencyBucketId,
 } from "./thread-recency";
+import { THREAD_START_TITLE, type ThreadStartRecord } from "./thread-start";
 import { scriptRunActivityAt, type ScriptRunRecord } from "./project-runs";
 import { threadCards } from "./workflow-cards";
 import { splitStageTitle } from "./stage-title";
@@ -109,8 +110,16 @@ export interface ScriptRunListEntry {
   readonly run: ScriptRunRecord;
 }
 
+export interface ThreadStartListEntry {
+  readonly kind: "start";
+  readonly folderId: string;
+  readonly start: ThreadStartRecord;
+}
+
 export type SidebarListRow =
-  { readonly kind: "thread"; readonly entry: ThreadListEntry } | ScriptRunListEntry;
+  | { readonly kind: "thread"; readonly entry: ThreadListEntry }
+  | ScriptRunListEntry
+  | ThreadStartListEntry;
 
 export interface FolderActivity {
   readonly waiting: boolean;
@@ -140,16 +149,19 @@ export interface WorkspaceThreadGroup {
 }
 
 export function sidebarRowKey(row: SidebarListRow): string {
+  if (row.kind === "start") return `start:${row.start.id}`;
   return row.kind === "run" ? `run:${row.run.id}` : sessionThreadKey(row.entry);
 }
 
 function rowActivityAt(row: SidebarListRow): string {
+  if (row.kind === "start") return row.start.createdAt;
   return row.kind === "run"
     ? scriptRunActivityAt(row.run)
     : sessionLastInteractedAt(row.entry.session);
 }
 
 function rowTitle(row: SidebarListRow): string {
+  if (row.kind === "start") return THREAD_START_TITLE;
   return row.kind === "run" ? row.run.scriptName : row.entry.session.title;
 }
 
@@ -285,8 +297,25 @@ export function buildThreadSidebarModel(
   const archivedRuns = runEntries
     .filter((entry) => Boolean(entry.run.archivedAt))
     .sort((left, right) => compareRows(left, right));
-  const rowsOf = (threads: readonly ThreadListEntry[], runs: readonly ScriptRunListEntry[]) =>
-    [...threads.map((entry): SidebarListRow => ({ kind: "thread", entry })), ...runs].sort(
+  const startEntries = state.threadStarts
+    .filter(
+      (start) =>
+        folderIds.has(start.rootWorkspaceId) &&
+        !entries.some(
+          (entry) =>
+            entry.workspaceId === start.workspaceId && entry.session.id === start.sessionId,
+        ),
+    )
+    .map((start): ThreadStartListEntry => ({
+      kind: "start",
+      folderId: start.rootWorkspaceId,
+      start,
+    }));
+  const rowsOf = (
+    threads: readonly ThreadListEntry[],
+    others: readonly (ScriptRunListEntry | ThreadStartListEntry)[],
+  ) =>
+    [...threads.map((entry): SidebarListRow => ({ kind: "thread", entry })), ...others].sort(
       compareRows,
     );
 
@@ -294,7 +323,7 @@ export function buildThreadSidebarModel(
   const bucketOf = recencyBucketer(nowMs);
   const historyByBucket = new Map<
     RecencyBucketId,
-    { threads: ThreadListEntry[]; runs: ScriptRunListEntry[] }
+    { threads: ThreadListEntry[]; runs: (ScriptRunListEntry | ThreadStartListEntry)[] }
   >();
   const bucketHolder = (bucket: RecencyBucketId) => {
     let holder = historyByBucket.get(bucket);
@@ -310,6 +339,9 @@ export function buildThreadSidebarModel(
   for (const entry of liveRuns) {
     bucketHolder(bucketOf(scriptRunActivityAt(entry.run))).runs.push(entry);
   }
+  for (const entry of startEntries) {
+    bucketHolder(bucketOf(entry.start.createdAt)).runs.push(entry);
+  }
 
   return {
     folders,
@@ -320,7 +352,7 @@ export function buildThreadSidebarModel(
         threads,
         rows: rowsOf(
           threads,
-          liveRuns.filter((entry) => entry.folderId === workspace.id),
+          [...liveRuns, ...startEntries].filter((entry) => entry.folderId === workspace.id),
         ),
       };
     }),

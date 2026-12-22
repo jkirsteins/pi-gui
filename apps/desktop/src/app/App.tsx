@@ -64,6 +64,7 @@ import {
 } from "../../contracts/thread-groups";
 import { Sidebar, useExpandedThreads } from "../features/threads/sidebar";
 import { ScriptRunSurface } from "../features/project-runs/run-view";
+import { ThreadStartSurface } from "../features/threads/thread-start-surface";
 import { ThreadSwitcher } from "../features/threads/thread-switcher";
 import {
   loadThreadSwitcherOrder,
@@ -831,10 +832,7 @@ export default function App() {
   const filesWorktree = filesWorkspace
     ? linkedWorktreeByWorkspaceId.get(filesWorkspace.id)
     : undefined;
-  const mainClassName = [
-    "main",
-    sidePanelVisible ? "main--with-side-panel" : "",
-  ]
+  const mainClassName = ["main", sidePanelVisible ? "main--with-side-panel" : ""]
     .filter(Boolean)
     .join(" ");
   const handleTrySkill = (command: string) => {
@@ -968,6 +966,7 @@ export default function App() {
         <Sidebar
           activeView={snapshot.activeView}
           selectedRunId={snapshot.selectedRunId}
+          selectedStartId={snapshot.selectedStartId}
           scriptRuns={snapshot.scriptRuns}
           startupDiagnostics={snapshot.startupDiagnostics}
           {...task.sidebar}
@@ -1068,6 +1067,8 @@ export default function App() {
             backlog.view
           ) : snapshot.activeView === "run" ? (
             <ScriptRunSurface snapshot={snapshot} api={api} runStateAction={runStateAction} />
+          ) : snapshot.activeView === "thread-start" ? (
+            <ThreadStartSurface snapshot={snapshot} api={api} runStateAction={runStateAction} />
           ) : snapshot.activeView === "scheduled" ? (
             <ScheduledTasksView
               tasks={snapshot.scheduledTasks}

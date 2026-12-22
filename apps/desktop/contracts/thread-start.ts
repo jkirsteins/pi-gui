@@ -1,5 +1,8 @@
 import type { NewThreadEnvironment } from "./desktop-state";
 
+/** The title of a starting thread, the same one its real thread has until its auto title. */
+export const THREAD_START_TITLE = "New thread";
+
 export type ThreadStartStepId = "flags" | "worktree" | "load" | "session" | "publish";
 
 export const THREAD_START_STEP_LABELS: Record<ThreadStartStepId, string> = {

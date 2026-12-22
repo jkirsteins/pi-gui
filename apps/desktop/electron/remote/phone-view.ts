@@ -24,6 +24,7 @@ import {
   projectTranscript,
   sectionMessage,
   snapshotMessages,
+  threadStartTranscript,
   type PhoneChange,
   type PhoneProjection,
 } from "./phone-projection";
@@ -129,7 +130,7 @@ export class PhoneView {
   private readonly scheduler: PushScheduler<PhoneProjection, PhoneDiff>;
   private readonly unsubscribers: (() => void)[];
   private subscribed = false;
-  private open: SessionRef | undefined;
+  private openKey: string | undefined;
   private lastProjection: PhoneProjection | undefined;
   private refreshId = 0;
   private readonly uploads: PhoneUploads;
@@ -175,9 +176,12 @@ export class PhoneView {
     switch (message.type) {
       case "subscribe": {
         const thread = (message.content as { thread?: unknown } | undefined)?.thread;
-        this.open =
-          typeof thread === "string"
-            ? findSessionByKey(this.host.snapshot(), thread)?.ref
+        const state = this.host.snapshot();
+        this.openKey =
+          typeof thread === "string" &&
+          (findSessionByKey(state, thread) ||
+            state.threadStarts.some((start) => start.id === thread))
+            ? thread
             : undefined;
         this.subscribed = true;
         this.lastProjection = undefined;
@@ -298,14 +302,36 @@ export class PhoneView {
     const list = projectThreads(state);
     const limits = projectLimits(state, this.wallNow());
     this.keepLimitsCurrent(limits.length > 0);
-    const open = this.open;
-    const thread = open ? sessionKey(open) : undefined;
+    const thread = this.openKey;
     const listed: ThreadSummary | undefined = list.threads.find((entry) => entry.id === thread);
-    const session = open && listed ? findSessionByKey(state, listed.id)?.session : undefined;
-    if (!open || !thread || !session) {
+    const found = thread && listed ? findSessionByKey(state, thread) : undefined;
+    const start =
+      thread && listed && !found
+        ? state.threadStarts.find((entry) => entry.id === thread)
+        : undefined;
+    if (thread && start) {
+      this.push({
+        ...list,
+        cards: [],
+        limits,
+        transcript: {
+          thread,
+          entries: projectTranscript(
+            threadStartTranscript(start),
+            start.status === "running" ? "running" : "failed",
+          ),
+          questions: new Map(),
+          attachments: new Map(),
+        },
+      });
+      return;
+    }
+    if (!thread || !found) {
       this.push({ ...list, cards: [], limits });
       return;
     }
+    const open = found.ref;
+    const session = found.session;
     const cards = projectCards(state, open);
     const openIds = openQuestionIds(state, open);
     this.host

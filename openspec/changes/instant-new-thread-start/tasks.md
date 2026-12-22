@@ -15,9 +15,9 @@
 ## 2. Desktop (Decisions 4 to 6)
 
 - [ ] 2.1 In `apps/desktop/tests/core/new-thread-start.spec.ts`, write "a held worktree start opens at once with its steps, then the thread opens and gets its reply" and "a worktree start that cannot create its worktree shows the error in the thread until dismissed", replacing the two tests named in design.md Decision 9. See them fail.
-- [ ] 2.2 Add `showThreadStart`, `selectThreadStart`, `dismissThreadStart`, `openStartedThread`, `setThreadStartHandOver`, the projection rule and the saved-view rule in `app-store.ts`; `windowsShowingThreadStart` and `selectedStartId` in `window-owner.ts`; the hand-over hook in `main.ts`; the two IPC channels with validation and preload entries (Decision 4).
-- [ ] 2.3 Add the `start` sidebar row kind in `contracts/thread-groups.ts` and `ThreadStartRow` (Decision 5), and `ThreadStartSurface` in `App.tsx` (Decision 6).
-- [ ] 2.4 Update `startThreadFromSurface` in `apps/desktop/tests/helpers/electron-app.ts` (Decision 9).
+- [x] 2.2 Add `showThreadStart`, `selectThreadStart`, `dismissThreadStart`, `openStartedThread`, `setThreadStartHandOver`, the projection rule and the saved-view rule in `app-store.ts`; `windowsShowingThreadStart` and `selectedStartId` in `window-owner.ts`; the hand-over hook in `main.ts`; the two IPC channels with validation and preload entries (Decision 4).
+- [x] 2.3 Add the `start` sidebar row kind in `contracts/thread-groups.ts` and `ThreadStartRow` (Decision 5), and `ThreadStartSurface` in `App.tsx` (Decision 6).
+- [x] 2.4 Update `startThreadFromSurface` in `apps/desktop/tests/helpers/electron-app.ts` (Decision 9).
 - [ ] 2.5 Run the 2.1 checks.
 
 ## 3. Measurement
@@ -26,9 +26,9 @@
 
 ## 4. Phone (Decision 7)
 
-- [ ] 4.1 In `apps/desktop/tests/unit/phone-view.spec.ts`, write "a starting thread whose worktree step failed is listed as failed with the error in its transcript". See it fail.
+- [x] 4.1 In `apps/desktop/tests/unit/phone-view.spec.ts`, write "a starting thread whose worktree step failed is listed as failed with the error in its transcript". See it fail.
 - [ ] 4.2 In `apps/desktop/tests/core/remote-api.spec.ts`, give `launchPhoneApp` an `envOverrides` option and write "a phone start answers while pi is held, shows its setup, then gets its reply under the same id". See it fail.
-- [ ] 4.3 Change `projectThreads`, add `threadStartTranscript` in `phone-projection.ts`, and keep the subscribed key in `PhoneView` (Decision 7). Run the 4.1 and 4.2 checks.
+- [x] 4.3 Change `projectThreads`, add `threadStartTranscript` in `phone-projection.ts`, and keep the subscribed key in `PhoneView` (Decision 7). Run the 4.1 and 4.2 checks.
 - [x] 4.4 In `apps/desktop/tests/unit/phone-start.spec.ts`, change the rejected host's error to "Unknown workspace: P1" and delete "a phone start keeps the window where it is and a failed start removes its worktree". Run the `Verified by` commands of both phone start scenarios in `specs/desktop-remote-api/spec.md`.
 
 ## 5. Regression and close
