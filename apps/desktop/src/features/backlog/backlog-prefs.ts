@@ -1,7 +1,10 @@
 import {
   BACKLOG_GROUPINGS,
   BACKLOG_SORTS,
+  NO_FILTERS,
+  type BacklogFilters,
   type BacklogGrouping,
+  type BacklogReadiness,
   type BacklogSort,
 } from "./backlog-view-model";
 
@@ -12,6 +15,7 @@ export interface BacklogPrefs {
   readonly sort: BacklogSort;
   readonly grouping: BacklogGrouping;
   readonly showDone: boolean;
+  readonly filters: BacklogFilters;
 }
 
 const STORAGE_KEY = "pi-gui.backlog.prefs";
@@ -21,7 +25,29 @@ export const DEFAULT_BACKLOG_PREFS: BacklogPrefs = {
   sort: "manual",
   grouping: "status",
   showDone: false,
+  filters: NO_FILTERS,
 };
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
+function loadFilters(value: unknown): BacklogFilters {
+  if (!value || typeof value !== "object") return NO_FILTERS;
+  const raw = value as Record<string, unknown>;
+  return {
+    epics: raw.epics === true,
+    types: strings(raw.types),
+    priorities: strings(raw.priorities),
+    labels: strings(raw.labels),
+    milestones: strings(raw.milestones),
+    readiness: strings(raw.readiness).filter(
+      (entry): entry is BacklogReadiness => entry === "ready" || entry === "blocked",
+    ),
+  };
+}
 
 export function loadBacklogPrefs(): BacklogPrefs {
   try {
@@ -39,6 +65,7 @@ export function loadBacklogPrefs(): BacklogPrefs {
         ? (raw.grouping as BacklogGrouping)
         : DEFAULT_BACKLOG_PREFS.grouping,
       showDone: raw.showDone === true,
+      filters: loadFilters(raw.filters),
     };
   } catch {
     return DEFAULT_BACKLOG_PREFS;
