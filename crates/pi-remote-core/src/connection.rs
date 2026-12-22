@@ -245,12 +245,12 @@ impl Model {
 
     pub(crate) fn session_end(&mut self) {
         self.session = None;
+        self.abort_upload(NOT_SENT);
         if self.starting.take().is_some() {
             self.start_error = Some(NOT_CONFIRMED.into());
         }
         self.handshake = None;
         self.mirror.end_session();
-        self.abort_upload(NOT_SENT);
         if let Some(open) = self.mirror.open.clone()
             && self.commands.iter().any(|c| c.open == open)
         {

@@ -20,11 +20,20 @@ pub(crate) struct Draft {
     bytes: Vec<u8>,
 }
 
+/// What a running upload sends once the last attachment is there.
+pub(crate) enum Target {
+    Thread {
+        thread: String,
+        action: ThreadAction,
+    },
+    /// The `start_thread` message, without the upload ids.
+    Start { message: Message },
+}
+
 /// A send that uploads its attachments before it sends the message.
 pub(crate) struct Outgoing {
-    thread: String,
+    target: Target,
     command: String,
-    action: ThreadAction,
     drafts: Vec<Draft>,
     index: usize,
     started: bool,
@@ -48,6 +57,7 @@ impl Outgoing {
 #[derive(Default)]
 pub(crate) struct Uploads {
     drafts: Vec<Draft>,
+    new_thread_drafts: Vec<Draft>,
     next_id: u32,
     outgoing: Option<Outgoing>,
     generation: u32,
@@ -55,16 +65,23 @@ pub(crate) struct Uploads {
 
 impl Uploads {
     pub fn view(&self) -> Vec<ComposerAttachmentView> {
-        self.drafts
-            .iter()
-            .map(|draft| ComposerAttachmentView {
-                id: draft.id,
-                kind: draft.kind,
-                name: draft.name.clone(),
-                size: size_of(draft),
-                key: (draft.kind == AttachKind::Image).then(|| draft_key(draft.id)),
-            })
-            .collect()
+        draft_views(&self.drafts)
+    }
+
+    pub fn new_thread_view(&self) -> Vec<ComposerAttachmentView> {
+        draft_views(&self.new_thread_drafts)
+    }
+
+    pub fn has_new_thread_drafts(&self) -> bool {
+        !self.new_thread_drafts.is_empty()
+    }
+
+    /// The upload of a running thread start, when there is one.
+    pub fn start_upload_view(&self) -> Option<UploadView> {
+        match self.outgoing.as_ref()?.target {
+            Target::Start { .. } => self.upload_view(),
+            Target::Thread { .. } => None,
+        }
     }
 
     pub fn clear_drafts(&mut self) {
@@ -72,9 +89,10 @@ impl Uploads {
     }
 
     pub fn sending_from(&self, thread: Option<&str>) -> bool {
-        self.outgoing
-            .as_ref()
-            .is_some_and(|out| thread == Some(out.thread.as_str()))
+        self.outgoing.as_ref().is_some_and(|out| match &out.target {
+            Target::Thread { thread: from, .. } => thread == Some(from.as_str()),
+            Target::Start { .. } => false,
+        })
     }
 
     /// Whether another send is running and this composer has attachments.
@@ -98,6 +116,19 @@ impl Uploads {
             percent: u32::try_from(percent.min(100)).unwrap_or(100),
         })
     }
+}
+
+fn draft_views(drafts: &[Draft]) -> Vec<ComposerAttachmentView> {
+    drafts
+        .iter()
+        .map(|draft| ComposerAttachmentView {
+            id: draft.id,
+            kind: draft.kind,
+            name: draft.name.clone(),
+            size: size_of(draft),
+            key: (draft.kind == AttachKind::Image).then(|| draft_key(draft.id)),
+        })
+        .collect()
 }
 
 fn size_of(draft: &Draft) -> u32 {
@@ -174,16 +205,65 @@ impl Model {
         Command::done()
     }
 
-    /// Starts uploading the drafts; the message follows the last upload.
-    pub(crate) fn start_upload(&mut self, thread: String, action: ThreadAction) -> Cmd {
+    pub(crate) fn attach_to_new_thread(
+        &mut self,
+        kind: AttachKind,
+        name: String,
+        bytes: Vec<u8>,
+    ) -> Cmd {
+        if !self.can_attach_to_new_thread() {
+            return Command::done();
+        }
+        if bytes.len() > MAX_UPLOAD_BYTES as usize {
+            self.start_error = Some(format!("{name} is larger than 25 MB."));
+            return Command::done();
+        }
+        self.uploads.next_id += 1;
+        let id = self.uploads.next_id;
+        self.start_error = None;
+        let image = (kind == AttachKind::Image).then(|| bytes.clone());
+        self.uploads.new_thread_drafts.push(Draft {
+            id,
+            kind,
+            name,
+            bytes,
+        });
+        match image {
+            Some(bytes) => Command::notify_shell(ImageOperation {
+                key: draft_key(id),
+                bytes,
+            })
+            .into(),
+            None => Command::done(),
+        }
+    }
+
+    pub(crate) fn remove_new_thread_attachment(&mut self, id: u32) -> Cmd {
+        self.uploads
+            .new_thread_drafts
+            .retain(|draft| draft.id != id);
+        Command::done()
+    }
+
+    /// Takes the New thread attachments and starts uploading them; the message follows the last upload.
+    pub(crate) fn start_thread_upload(&mut self, message: Message) -> Cmd {
+        let drafts = std::mem::take(&mut self.uploads.new_thread_drafts);
+        self.start_upload(Target::Start { message }, drafts)
+    }
+
+    /// Starts uploading the composer's drafts; the message follows the last upload.
+    pub(crate) fn start_send_upload(&mut self, thread: String, action: ThreadAction) -> Cmd {
         let drafts = std::mem::take(&mut self.uploads.drafts);
+        self.start_upload(Target::Thread { thread, action }, drafts)
+    }
+
+    fn start_upload(&mut self, target: Target, drafts: Vec<Draft>) -> Cmd {
         let total_bytes = drafts.iter().map(|draft| u64::from(size_of(draft))).sum();
         self.command_counter += 1;
         self.composer_error = None;
         self.uploads.outgoing = Some(Outgoing {
-            thread,
+            target,
             command: format!("c{}", self.command_counter),
-            action,
             drafts,
             index: 0,
             started: false,
@@ -225,7 +305,10 @@ impl Model {
             Message::UploadStart {
                 upload,
                 command: out.command.clone(),
-                thread: Some(out.thread.clone()),
+                thread: match &out.target {
+                    Target::Thread { thread, .. } => Some(thread.clone()),
+                    Target::Start { .. } => None,
+                },
                 kind: match draft.kind {
                     AttachKind::Image => UploadKind::Image,
                     AttachKind::File => UploadKind::File,
@@ -304,16 +387,25 @@ impl Model {
             return Command::done();
         };
         self.uploads.generation += 1;
-        let ids = (0..out.drafts.len())
+        let ids: Vec<String> = (0..out.drafts.len())
             .map(|index| format!("{}-{index}", out.command))
             .collect();
-        let outcome = self.dispatch_command(
-            &out.command,
-            out.thread.clone(),
-            out.thread.clone(),
-            None,
-            with_attachments(out.action.clone(), ids),
-        );
+        let outcome = match &out.target {
+            Target::Thread { thread, action } => self.dispatch_command(
+                &out.command,
+                thread.clone(),
+                thread.clone(),
+                None,
+                with_attachments(action.clone(), ids),
+            ),
+            Target::Start { message } => {
+                let mut message = message.clone();
+                if let Message::StartThread { attachments, .. } = &mut message {
+                    *attachments = ids;
+                }
+                self.transmit(message)
+            }
+        };
         match outcome {
             Ok(send) => send.and(self.resume_images()),
             Err(error) => {
@@ -334,11 +426,22 @@ impl Model {
             return;
         };
         self.uploads.generation += 1;
-        if self.mirror.open.as_deref() == Some(out.thread.as_str()) {
-            self.composer_error = Some(message.to_owned());
-            let mut drafts = out.drafts;
-            drafts.append(&mut self.uploads.drafts);
-            self.uploads.drafts = drafts;
+        match out.target {
+            Target::Thread { thread, .. } => {
+                if self.mirror.open.as_deref() == Some(thread.as_str()) {
+                    self.composer_error = Some(message.to_owned());
+                    let mut drafts = out.drafts;
+                    drafts.append(&mut self.uploads.drafts);
+                    self.uploads.drafts = drafts;
+                }
+            }
+            Target::Start { .. } => {
+                self.start_error = Some(message.to_owned());
+                self.starting = None;
+                let mut drafts = out.drafts;
+                drafts.append(&mut self.uploads.new_thread_drafts);
+                self.uploads.new_thread_drafts = drafts;
+            }
         }
     }
 

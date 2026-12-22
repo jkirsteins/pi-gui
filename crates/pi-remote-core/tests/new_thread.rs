@@ -28,6 +28,9 @@ fn start_event(project: &str, worktree: bool, plan: bool, text: &str) -> Event {
         worktree,
         plan,
         text: text.into(),
+        provider: None,
+        model: None,
+        thinking_level: None,
     }
 }
 
@@ -369,4 +372,298 @@ fn project_icons_load_in_pages_and_survive_thread_switches() {
         icon_state(&shell, "icon:P1:aaa"),
         Some(ImageStateView::Failed { .. })
     ));
+}
+
+fn options(project: &str) -> Message {
+    let model = |id: &str, label: &str| ModelChoice {
+        provider: "anthropic".into(),
+        model: id.into(),
+        label: label.into(),
+    };
+    Message::NewThreadOptions {
+        project: project.into(),
+        models: vec![model("claude-x", "Claude X"), model("claude-b", "Claude B")],
+        default_model: Some(ModelRef {
+            provider: "anthropic".into(),
+            model: "claude-x".into(),
+        }),
+        thinking_levels: vec!["low".into(), "high".into()],
+        default_thinking_level: Some("high".into()),
+    }
+}
+
+fn options_requests(desktop: &mut FakeDesktop, shell: &Shell) -> Vec<String> {
+    desktop
+        .read(shell)
+        .into_iter()
+        .filter_map(|m| match m {
+            Message::NewThreadOptionsRequest { project } => Some(project),
+            _ => None,
+        })
+        .collect()
+}
+
+fn two_projects() -> Message {
+    snapshot(
+        1,
+        vec![
+            offering("P1", true, true, None),
+            offering("P2", true, false, None),
+        ],
+        vec![thread("P1:t", "P1", "Old", ThreadStatus::Idle)],
+        None,
+    )
+}
+
+#[test]
+fn new_thread_options_follow_the_chosen_project() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &two_projects());
+    desktop.read(&shell);
+    assert!(shell.view().new_thread.models.is_empty());
+
+    shell.send(Event::NewThreadProject {
+        project: "P1".into(),
+    });
+    assert_eq!(options_requests(&mut desktop, &shell), vec!["P1"]);
+    shell.deliver(&mut desktop, &options("P1"));
+    let view = shell.view().new_thread;
+    let listed: Vec<_> = view
+        .models
+        .iter()
+        .map(|m| (m.model.as_str(), m.label.as_str(), m.default))
+        .collect();
+    assert_eq!(
+        listed,
+        vec![
+            ("claude-x", "Claude X", true),
+            ("claude-b", "Claude B", false)
+        ]
+    );
+    assert_eq!(view.thinking_levels, vec!["low", "high"]);
+    assert_eq!(view.default_thinking_level.as_deref(), Some("high"));
+    assert!(view.can_attach);
+
+    shell.send(Event::NewThreadProject {
+        project: "P2".into(),
+    });
+    assert_eq!(options_requests(&mut desktop, &shell), vec!["P2"]);
+    shell.deliver(&mut desktop, &options("P1"));
+    let view = shell.view().new_thread;
+    assert!(view.models.is_empty() && view.thinking_levels.is_empty());
+    assert!(view.default_thinking_level.is_none());
+
+    let mut old = FakeDesktop::new();
+    old.versions = VersionRange { min: 1, max: 4 };
+    let mut shell = paired_online(&mut old);
+    shell.deliver(&mut old, &two_projects());
+    old.read(&shell);
+    shell.send(Event::NewThreadProject {
+        project: "P1".into(),
+    });
+    assert!(options_requests(&mut old, &shell).is_empty());
+    let view = shell.view().new_thread;
+    assert!(view.models.is_empty() && view.thinking_levels.is_empty() && !view.can_attach);
+}
+
+fn attached(shell: &Shell) -> Vec<String> {
+    shell
+        .view()
+        .new_thread
+        .attachments
+        .into_iter()
+        .map(|a| a.name)
+        .collect()
+}
+
+fn paced(shell: &mut Shell, desktop: &mut FakeDesktop) -> Vec<Message> {
+    shell.advance(50);
+    desktop.read(shell)
+}
+
+fn upload_ok(shell: &mut Shell, desktop: &mut FakeDesktop, upload: &str) {
+    shell.deliver(
+        desktop,
+        &Message::UploadResult {
+            upload: upload.into(),
+            ok: true,
+            error: None,
+        },
+    );
+}
+
+fn attach_new(shell: &mut Shell, kind: AttachKind, name: &str, len: usize) {
+    shell.send(Event::AttachToNewThread {
+        kind,
+        name: name.into(),
+        bytes: vec![7; len],
+    });
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
+#[test]
+fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &two_projects());
+    shell.send(Event::OpenThread {
+        thread: "P1:t".into(),
+    });
+    shell.send(Event::NewThreadProject {
+        project: "P1".into(),
+    });
+    desktop.read(&shell);
+    attach_new(&mut shell, AttachKind::Image, "a.png", 3);
+    attach_new(&mut shell, AttachKind::File, "n.txt", 60_000);
+    attach_new(&mut shell, AttachKind::File, "x.txt", 5);
+    shell.send(Event::RemoveNewThreadAttachment { id: 3 });
+    assert_eq!(attached(&shell), ["a.png", "n.txt"]);
+    assert!(
+        shell
+            .view()
+            .thread
+            .expect("a thread is open")
+            .composer
+            .attachments
+            .is_empty()
+    );
+
+    let pick = Event::StartThread {
+        project: "P1".into(),
+        worktree: false,
+        plan: false,
+        text: String::new(),
+        provider: Some("anthropic".into()),
+        model: Some("claude-b".into()),
+        thinking_level: Some("low".into()),
+    };
+    shell.send(pick.clone());
+    let first = paced(&mut shell, &mut desktop);
+    assert_eq!(
+        first,
+        vec![Message::UploadStart {
+            upload: "c1-0".into(),
+            command: "c1".into(),
+            thread: None,
+            kind: UploadKind::Image,
+            name: "a.png".into(),
+            size: 3,
+        }]
+    );
+    assert_eq!(
+        paced(&mut shell, &mut desktop),
+        vec![Message::UploadChunk {
+            upload: "c1-0".into(),
+            offset: 0,
+            data: data_encoding::BASE64.encode(&[7; 3]),
+        }]
+    );
+    let view = shell.view().new_thread;
+    assert!(view.pending);
+    let upload = view.upload.expect("an upload runs");
+    assert_eq!((upload.current, upload.count), (1, 2));
+
+    upload_ok(&mut shell, &mut desktop, "c1-0");
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        seen.extend(paced(&mut shell, &mut desktop));
+        if seen
+            .iter()
+            .filter(|m| matches!(m, Message::UploadChunk { .. }))
+            .count()
+            == 2
+        {
+            break;
+        }
+    }
+    assert!(
+        matches!(&seen[0], Message::UploadStart { upload, thread: None, kind: UploadKind::File, .. } if upload == "c1-1")
+    );
+    assert_eq!(seen.len(), 3);
+    assert!(starts(&mut desktop, &shell).is_empty());
+    upload_ok(&mut shell, &mut desktop, "c1-1");
+    assert_eq!(
+        starts(&mut desktop, &shell),
+        vec![Message::StartThread {
+            id: "c1".into(),
+            project: "P1".into(),
+            environment: StartEnvironment::Local,
+            kind: StartKind::Spec,
+            text: String::new(),
+            model: Some(ModelRef {
+                provider: "anthropic".into(),
+                model: "claude-b".into()
+            }),
+            thinking_level: Some("low".into()),
+            attachments: vec!["c1-0".into(), "c1-1".into()],
+        }]
+    );
+    shell.deliver(&mut desktop, &result("c1", None, Some("P1:s9")));
+    let mut added = change(2, 1);
+    added.threads = vec![thread("P1:s9", "P1", "Build it", ThreadStatus::Idle)];
+    shell.deliver(&mut desktop, &Message::StateChange(added));
+    let view = shell.view();
+    assert_eq!(view.thread.expect("the new thread is open").id, "P1:s9");
+    assert!(view.new_thread.attachments.is_empty() && view.new_thread.upload.is_none());
+    assert!(!view.new_thread.pending);
+
+    attach_new(&mut shell, AttachKind::File, "big.txt", 10);
+    shell.send(pick.clone());
+    desktop.read(&shell);
+    paced(&mut shell, &mut desktop);
+    shell.deliver(
+        &mut desktop,
+        &Message::UploadResult {
+            upload: "c2-0".into(),
+            ok: false,
+            error: Some("big.txt: File is larger than 25 MB.".into()),
+        },
+    );
+    assert!(starts(&mut desktop, &shell).is_empty());
+    let view = shell.view().new_thread;
+    assert!(!view.pending);
+    assert_eq!(
+        view.error.as_deref(),
+        Some("big.txt: File is larger than 25 MB.")
+    );
+    assert_eq!(attached(&shell), ["big.txt"]);
+
+    shell.send(pick);
+    desktop.read(&shell);
+    shell.closed(1006);
+    let view = shell.view().new_thread;
+    assert!(!view.pending);
+    assert_eq!(
+        view.error.as_deref(),
+        Some("Not sent: the connection was lost.")
+    );
+    assert_eq!(attached(&shell), ["big.txt"]);
+
+    let mut old = FakeDesktop::new();
+    old.versions = VersionRange { min: 1, max: 4 };
+    let mut shell = paired_online(&mut old);
+    shell.deliver(&mut old, &two_projects());
+    shell.send(Event::StartThread {
+        project: "P1".into(),
+        worktree: false,
+        plan: false,
+        text: "Hi".into(),
+        provider: Some("anthropic".into()),
+        model: Some("claude-b".into()),
+        thinking_level: Some("low".into()),
+    });
+    assert_eq!(
+        starts(&mut old, &shell),
+        vec![start_message(
+            "c1",
+            "P1",
+            StartEnvironment::Local,
+            StartKind::Spec,
+            "Hi"
+        )]
+    );
 }

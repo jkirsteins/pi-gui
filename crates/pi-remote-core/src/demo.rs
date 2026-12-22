@@ -1,7 +1,7 @@
 use pi_remote_protocol::{
-    Card, CardClose, EntryKind, ImagePage, ImageSource, Message, Project, QuestionEntry,
-    SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadStatus, ThreadSummary,
-    ToolCall, TranscriptEntry, TranscriptPage,
+    Card, CardClose, EntryKind, ImagePage, ImageSource, Message, ModelChoice, ModelRef, Project,
+    QuestionEntry, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadStatus,
+    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
 };
 use std::sync::OnceLock;
 
@@ -478,8 +478,20 @@ impl DemoHost {
             } => Self::section_page(&thread, &question, section, offset),
             Message::Command { id, thread, action } => self.command(id, &thread, action),
             Message::StartThread {
-                id, project, text, ..
-            } => self.start_thread(id, &project, &text),
+                id,
+                project,
+                text,
+                model,
+                thinking_level,
+                ..
+            } => self.start_thread(id, &project, &text, model, thinking_level),
+            Message::NewThreadOptionsRequest { project } => self
+                .projects
+                .iter()
+                .any(|p| p.id == project)
+                .then(|| Self::new_thread_options(project))
+                .into_iter()
+                .collect(),
             Message::ImageRequest {
                 thread,
                 image,
@@ -736,7 +748,37 @@ impl DemoHost {
         })
     }
 
-    fn start_thread(&mut self, id: String, project: &str, text: &str) -> Vec<Message> {
+    fn new_thread_options(project: String) -> Message {
+        let model = |id: &str, label: &str| ModelChoice {
+            provider: "claude-bridge".into(),
+            model: id.into(),
+            label: label.into(),
+        };
+        Message::NewThreadOptions {
+            project,
+            models: vec![
+                model("claude-opus-5-5", "Claude Opus 5.5"),
+                model("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+            ],
+            default_model: Some(ModelRef {
+                provider: "claude-bridge".into(),
+                model: "claude-opus-5-5".into(),
+            }),
+            thinking_levels: ["low", "medium", "high", "xhigh", "max"]
+                .map(str::to_owned)
+                .to_vec(),
+            default_thinking_level: Some("medium".into()),
+        }
+    }
+
+    fn start_thread(
+        &mut self,
+        id: String,
+        project: &str,
+        text: &str,
+        model: Option<ModelRef>,
+        thinking_level: Option<String>,
+    ) -> Vec<Message> {
         let refuse = |error: &str| {
             vec![Message::CommandResult {
                 id: id.clone(),
@@ -754,7 +796,7 @@ impl DemoHost {
         self.started += 1;
         let thread_id = format!("demo-new-{}", self.started);
         let title = text.lines().next().unwrap_or_default().trim();
-        let summary = summary(
+        let mut summary = summary(
             &thread_id,
             project,
             title,
@@ -763,6 +805,12 @@ impl DemoHost {
             None,
             false,
         );
+        if let Some(model) = model {
+            summary.model = Some(format!("{}:{}", model.provider, model.model));
+        }
+        if let Some(level) = thinking_level {
+            summary.thinking_level = Some(level);
+        }
         self.threads.push(DemoThread {
             summary: summary.clone(),
             entries: vec![entry(0, EntryKind::User, text)],
