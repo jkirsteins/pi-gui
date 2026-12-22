@@ -288,12 +288,13 @@ await test("a removed view leaves no pending removal behind", async () => {
     }),
   );
   await publish([broken]);
-  await activateById(generation, idOf(broken.id));
+  const brokenId = idOf(broken.id);
+  await activateById(generation, brokenId);
   await publish([]);
   await sleep(20);
   assert.equal(pendingRemovals(), 1);
   await assert.rejects(
-    handlers["views.dispose"]!([generation, idOf(broken.id)], new AbortController().signal),
+    handlers["views.dispose"]!([generation, brokenId], new AbortController().signal),
     /fixture disposal failed/,
   );
   assert.equal(pendingRemovals(), 0);
