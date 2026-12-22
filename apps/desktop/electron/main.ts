@@ -1342,6 +1342,11 @@ app
       },
     });
     store.setViewedThreads(() => windowOwner.visibleSelectedThreads());
+    store.setThreadStartHandOver(async (id, ref) => {
+      for (const window of windowOwner.windowsShowingThreadStart(id)) {
+        await windowOwner.runStateAction(window, () => store.openStartedThread(id, ref));
+      }
+    });
     endStore();
     await store.initialize();
     milestone("store-ready");
@@ -1437,6 +1442,25 @@ app
             start: {
               snapshot: () => store.snapshot(),
               startThread: (input) => store.startThreadFromPhone(input),
+            },
+            projects: {
+              snapshot: () => store.snapshot(),
+              runAction: (action) =>
+                withActionErrorScope(() => windowOwner.runStateAction(undefined, action)),
+              renameWorkspace: (id, name) => store.renameWorkspace(id, name),
+              hideWorkspaceIcon: (id) => store.hideWorkspaceIcon(id),
+              detectWorkspaceIcon: (id) => store.detectWorkspaceIcon(id),
+              removeWorkspace: (id) => store.removeWorkspace(id),
+              removeWorktree: (input) => store.removeWorktree(input),
+              listProjectScripts: (id) => store.listProjectScripts(id),
+              startScriptRun: (id, script) => store.startScriptRunFromPhone(id, script),
+              stopScriptRun: (runId) => store.stopScriptRun(runId),
+            },
+            runs: {
+              snapshot: () => store.snapshot(),
+              subscribe: (listener) => store.subscribe(listener),
+              runOutput: (runId) => store.getScriptRunOutput(runId),
+              subscribeToOutput: (listener) => store.subscribeToScriptRunOutput(listener),
             },
           });
         },

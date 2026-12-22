@@ -1250,3 +1250,27 @@ test("each kind of thread gets its read-only entry", () => {
   expect(entry("main", "P")).toBeUndefined();
   expect(entry("main", "PC")).toBeUndefined();
 });
+
+test("a starting thread hides its session in the sidebar until the start ends", () => {
+  const start = {
+    id: "P1:s1",
+    workspaceId: "P1",
+    sessionId: "s1",
+    rootWorkspaceId: "P1",
+    environment: "local" as const,
+    prompt: "Hi",
+    createdAt: "2026-09-21T12:00:00.000Z",
+    status: "running" as const,
+    steps: [],
+  };
+  const base = [
+    workspace("P1", "proj", [session("s1", "New thread", { updatedAt: isoDaysAgo(0) })]),
+  ];
+  const model = buildThreadSidebarModel(state(base, { threadStarts: [start] }), nowMs);
+  const rows = model.workspaceGroups.find((group) => group.workspace.id === "P1")!.rows;
+  expect(rows.map((row) => row.kind)).toEqual(["start"]);
+  expect(model.recencyOrder.some((entry) => entry.session.id === "s1")).toBe(false);
+  const ended = buildThreadSidebarModel(state(base, { threadStarts: [] }), nowMs);
+  const endedRows = ended.workspaceGroups.find((group) => group.workspace.id === "P1")!.rows;
+  expect(endedRows.map((row) => row.kind)).toEqual(["thread"]);
+});

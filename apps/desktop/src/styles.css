@@ -2,6 +2,7 @@
 @import "./styles/base.css";
 @import "./styles/sidebar.css";
 @import "./styles/project-runs.css";
+@import "./styles/thread-start.css";
 @import "./styles/actions.css";
 @import "./styles/topbar.css";
 @import "./styles/task-summary.css";

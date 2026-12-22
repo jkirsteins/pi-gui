@@ -1,0 +1,70 @@
+.thread-start {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px;
+  overflow: auto;
+}
+
+.thread-start__title {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text-strong);
+}
+
+.thread-start__prompt {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 8px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-muted);
+  white-space: pre-wrap;
+}
+
+.thread-start__steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.thread-start__step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.thread-start__step[data-state="failed"] {
+  color: var(--status-error);
+}
+
+.thread-start__step-time {
+  margin-left: auto;
+  color: var(--muted-soft);
+}
+
+.thread-start__failure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.thread-start__error {
+  color: var(--status-error);
+  white-space: pre-wrap;
+}
+
+.thread-start__dismiss {
+  padding: 3px 10px;
+  border-radius: var(--radius-lg);
+  color: var(--text-strong);
+  background: var(--surface-muted);
+  font-size: 12px;
+}
