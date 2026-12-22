@@ -35,7 +35,7 @@ function setup() {
     },
     notifyMain: () => undefined,
   } as never;
-  const { observer, handlers } = createRuntimeViewHost(services);
+  const { observer, handlers, pendingRemovals } = createRuntimeViewHost(services);
 
   let release: () => void = () => undefined;
   const declare = (
@@ -84,6 +84,7 @@ function setup() {
   return {
     observer,
     handlers,
+    pendingRemovals,
     changes,
     disposed,
     declare,
@@ -236,4 +237,61 @@ await test("re-registering the same declaration object gives it a new id and a w
   await Promise.resolve(handlers["views.connect"]!(["c2", "g1", id2], signal));
   await collect();
   assert.deepEqual(disposed, ["view-a"]);
+});
+
+await test("a removed view leaves no pending removal behind", async () => {
+  const { observer, pendingRemovals, activateById, changes } = setup();
+  const target = targetOf("t1");
+  const generation = "g1";
+  const publish = (list: DesktopViewDeclaration[]) =>
+    observer.onChanged({ target, generation, extensions: [], declarations: list });
+  const view = (
+    id: string,
+    backend: () => ReturnType<typeof defineFacet>,
+  ): DesktopViewDeclaration => ({
+    id,
+    title: id,
+    source: `test:${id}`,
+    frontend: "frontend.html",
+    backend,
+  });
+  const idOf = (id: string): string => {
+    const found = changes.at(-1)?.declarations.find((entry) => entry.id === id);
+    assert.ok(found, `declaration ${id} was published`);
+    return found.declarationId;
+  };
+
+  for (let n = 0; n < 10; n += 1) {
+    const failing = view(`failing-${n}`, () =>
+      defineFacet({
+        id: `failing-backend-${n}`,
+        setup() {
+          throw new Error("fixture activation failed");
+        },
+      }),
+    );
+    await publish([failing]);
+    await assert.rejects(activateById(generation, idOf(failing.id)), /fixture activation failed/);
+    await publish([]);
+  }
+  await sleep(20);
+  assert.equal(pendingRemovals(), 0);
+
+  const broken = view("broken-disposal", () =>
+    defineFacet({
+      id: "broken-disposal-backend",
+      setup(env) {
+        env.own(() => {
+          throw new Error("fixture disposal failed");
+        });
+      },
+    }),
+  );
+  await publish([broken]);
+  await activateById(generation, idOf(broken.id));
+  await publish([]);
+  await sleep(20);
+  assert.equal(pendingRemovals(), 1);
+  await observer.onInvalidated({ target, generation });
+  assert.equal(pendingRemovals(), 0);
 });

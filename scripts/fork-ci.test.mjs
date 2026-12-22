@@ -29,8 +29,20 @@ const gh = (...args) => {
 const ghJson = (...args) => JSON.parse(gh(...args));
 
 test("the fork CI workflow runs four checks on pull requests into jk and pushes to jk", () => {
-  const { on, jobs } = workflow();
+  const { on, jobs, concurrency } = workflow();
   assert.deepEqual(on, { pull_request: { branches: ["jk"] }, push: { branches: ["jk"] } });
+  assert.deepEqual(concurrency, {
+    group: "fork-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+  });
+  for (const [jobId, job] of Object.entries(jobs)) {
+    for (const key of ["if", "continue-on-error"]) {
+      assert.equal(key in job, false, `${jobId} has ${key}`);
+      job.steps.forEach((step, index) => {
+        assert.equal(key in step, false, `${jobId} step ${index} has ${key}`);
+      });
+    }
+  }
   assert.deepEqual(Object.keys(jobs), [
     "pnpm-check",
     "lifecycle-tests",

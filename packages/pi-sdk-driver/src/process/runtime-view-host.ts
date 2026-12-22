@@ -38,6 +38,7 @@ function messageOf(error: unknown): string {
 export function createRuntimeViewHost(services: RuntimeHostServices): {
   observer: PiDesktopExtensionObserver;
   handlers: Record<string, RuntimeRequestHandler>;
+  pendingRemovals: () => number;
 } {
   const generations = new Map<
     string,
@@ -69,6 +70,9 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
 
   const releaseGeneration = (generation: string): void => {
     generations.delete(generation);
+    for (const key of [...removedDisposals.keys()]) {
+      if (key.startsWith(`${generation}:`)) removedDisposals.delete(key);
+    }
     void disposeGeneration(generation).catch(() => undefined);
   };
 
@@ -98,7 +102,12 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
         if (!hosts.has(key)) continue;
         const disposal = disposeHost(key);
         removedDisposals.set(key, disposal);
-        disposal.catch(() => undefined);
+        disposal.then(
+          () => {
+            if (removedDisposals.get(key) === disposal) removedDisposals.delete(key);
+          },
+          () => undefined,
+        );
       }
       generations.set(runtime.generation, { target: runtime.target, declarations: current });
       const payload: WireDesktopExtensionRuntime = {
@@ -180,5 +189,5 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
     },
   };
 
-  return { observer, handlers };
+  return { observer, handlers, pendingRemovals: () => removedDisposals.size };
 }
