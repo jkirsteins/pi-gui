@@ -180,8 +180,10 @@ struct ReadOnlyBox: View {
                 .foregroundStyle(Theme.Palette.muted)
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("read-only-notice")
-            Button("Chat with Lead") {
-                core.send(.openThread(thread: readOnly.lead))
+            Button {
+                core.send(.openThread(thread: readOnly.target))
+            } label: {
+                Text(verbatim: readOnly.button)
             }
             .buttonStyle(.bordered)
             .accessibilityIdentifier("chat-with-lead")

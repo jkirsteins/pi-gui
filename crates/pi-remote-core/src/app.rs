@@ -21,6 +21,9 @@ use pi_remote_protocol::{
 const READ_ONLY_NOTICE: &str =
     "Subagents are read-only. The Lead Agent coordinates with them as necessary.";
 
+const WORKFLOW_READ_ONLY_NOTICE: &str =
+    "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.";
+
 pub(crate) type Cmd = Command<Effect, Event>;
 
 /// A command sent and not answered yet.
@@ -237,7 +240,9 @@ impl Model {
 
     fn thread_allows(&self) -> [bool; 4] {
         match self.mirror.open_summary() {
-            Some(thread) if thread.task_lead.is_some() => [false; 4],
+            Some(thread) if thread.task_lead.is_some() || thread.workflow_thread.is_some() => {
+                [false; 4]
+            }
             Some(thread) if !self.stale() => match thread.status {
                 ThreadStatus::Running if self.mirror.cards.is_empty() => [false, true, true, true],
                 ThreadStatus::Running => [!self.shown_card_pending(), false, false, true],
@@ -741,10 +746,19 @@ impl App for RemoteCore {
                         .then(|| model.uploads.upload_view())
                         .flatten(),
                 },
-                read_only: summary.task_lead.as_ref().map(|lead| ReadOnlyView {
-                    notice: READ_ONLY_NOTICE.into(),
-                    lead: lead.clone(),
-                }),
+                read_only: match (&summary.workflow_thread, &summary.task_lead) {
+                    (Some(flow), _) => Some(ReadOnlyView {
+                        notice: WORKFLOW_READ_ONLY_NOTICE.into(),
+                        button: "Chat with Workflow".into(),
+                        target: flow.clone(),
+                    }),
+                    (None, Some(lead)) => Some(ReadOnlyView {
+                        notice: READ_ONLY_NOTICE.into(),
+                        button: "Chat with Lead".into(),
+                        target: lead.clone(),
+                    }),
+                    (None, None) => None,
+                },
                 images: model.images.view(),
                 card: model.mirror.cards.first().map(|card| CardView {
                     id: card.id.clone(),
