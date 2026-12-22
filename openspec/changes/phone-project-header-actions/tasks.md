@@ -45,3 +45,38 @@
 ## 8. Close
 
 - [x] 8.1 Review the diff for unused code, duplicate paths and copies of generated protocol types. Run every `Verified by` command of the four delta specs once more, then `cargo test --workspace`, `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-*.spec.ts`, and both TypeScript checks.
+
+## Review fix round 1
+
+The designer edited the contract for findings 1, 2 and 4: `specs/ios-app/spec.md` (requirement and scenario, new check), `specs/desktop-remote-api/spec.md` (the run watcher requirement and scenario), `specs/remote-client-core/spec.md` (the header menu requirement, and the Run menu and run view scenarios), and `design.md` (decisions 4 and 7 and spike S11). Commit these edits with the fixes below. Scenario names stay the same except the iOS one; every `Verified by` test name stays the same.
+
+- [x] R1.1 (finding 1, accepted, rule 2: reachable trigger, broken App Store Connect rule, the TestFlight upload is refused) Declare the `UserDefaults` use in the privacy manifest.
+  - Create `apps/ios/scripts/check-privacy-manifest.mjs`. It runs `plutil -convert json -o - <manifest>` with the manifest at `path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "Pi", "PrivacyInfo.xcprivacy")` and parses the JSON. It exits 1 with a message naming what is missing unless `NSPrivacyAccessedAPITypes` has an entry whose `NSPrivacyAccessedAPIType` is `NSPrivacyAccessedAPICategoryUserDefaults` and whose `NSPrivacyAccessedAPITypeReasons` includes `CA92.1`, and an entry for `NSPrivacyAccessedAPICategoryFileTimestamp` with `C617.1`. On success it prints `ok: the privacy manifest declares UserDefaults (CA92.1) and file timestamps (C617.1)`.
+  - Run it before the next step and see it exit 1 (the designer checked the same rule against today's manifest: exit 1).
+  - In `apps/ios/Pi/PrivacyInfo.xcprivacy`, add a second dict to `NSPrivacyAccessedAPITypes` after the file timestamp one: `NSPrivacyAccessedAPIType` = `NSPrivacyAccessedAPICategoryUserDefaults`, `NSPrivacyAccessedAPITypeReasons` = `["CA92.1"]`. Keep tabs as in the file.
+  - In `apps/ios/README.md`, change the privacy manifest row to name both reasons: `C617.1` file timestamps and `CA92.1` app-only UserDefaults preferences.
+  - Run the `Verified by` command of `specs/ios-app/spec.md` and `node apps/ios/scripts/ios.mjs guardrails`.
+
+- [x] R1.2 (finding 2, accepted, rule 1: the reviewer's test shows two `run_output` frames 100 ms apart after a watch change, against "each `run_output` SHALL wait until 250 ms after the last one") Pace across watches in `apps/desktop/electron/remote/phone-run-watch.ts`.
+  - Update `a watched run's output reaches the phone once, paced and within the limit` in `apps/desktop/tests/unit/phone-run-watch.spec.ts` to the scenario as now written: the state also has the running run "run-c" of "serve"; the new step at 1150 ms (watch "run-c", read resolves at once with "c\n" and end 2) expects nothing from 1150 to 1349 ms and one `run_output` for "run-c" with "c\n" and `replace` true at 1350 ms; the watch of no run moves to 1400 ms and the chunk (for "run-c") to 1500 ms. Run it and see it fail: the "run-c" message goes at 1150 ms.
+  - Remove `lastSentAt` from `Watching`. Add `private lastSentAt: number | undefined` to `PhoneRunWatch`; `transmit` sets it, `schedule` reads it, and nothing resets it (not `watch`, not `end`).
+  - Add `replaceNext: boolean` to `Watching`, false at creation.
+  - Rewrite `firstOutput`: after the record check, set `watching.held = undefined`, `watching.pending = snapshot.text`, `watching.replaceNext = true`, `watching.sent = snapshot.end`; call `this.schedule(watching)`; then run each held chunk through `this.take(watching, chunk)`. This order sends the snapshot alone when it is due at once (the 10 ms and 260 ms steps stay as they are), and joins held chunks into the replace message when it must wait.
+  - In `flush`: when `watching.replaceNext` is true, set it to false and send `replace` true with `fittingEnd(header, text)`. Otherwise keep the current fit-or-replace logic.
+  - Run the `Verified by` command, `apps/desktop/tests/unit/phone-view.spec.ts`, and `pnpm --dir apps/desktop exec tsc -p tsconfig.electron.json --noEmit`.
+
+- [x] R1.3 (finding 4, accepted, rule 2: start a script in P1, close its menu and open P3's before the refusal; `show_origin_error` writes to whichever menu or run view is open, so P3's menu shows P1's error, breaking "a refusal SHALL show where the action was taken") Show each answer only where it belongs, in `crates/pi-remote-core/src/header.rs`.
+  - Update `the_run_menu_lists_scripts_starts_one_and_opens_its_run` and `the_run_view_shows_clean_live_output_stops_the_run_and_follows_it_after_a_reconnect` in `crates/pi-remote-core/tests/runs.rs` to the scenarios as now written: the snapshot adds P3 (offers Run, one thread); the Run menu test ends with the two new steps (refusal, then connection loss, each while P3's menu is open: P3's menu has no error, P1's `ProjectView.error` has the text); the run view test gets the "run-c" step and the Show of "run-a" again after the first "Unknown run". See both fail.
+  - Add `pub run: Option<String>` to `PendingProjectCommand`. `send_project_command` sets it to `Some(run)` for `ProjectAction::StopRun { run }` and to `None` otherwise.
+  - Replace `show_origin_error(project, origin, error)` with `fn show_answer_error(&mut self, pending: &PendingProjectCommand, error: String)`:
+    - `Origin::RunMenu`: when `self.run_menu` is some and its `project == pending.project`, set its `error`;
+    - `Origin::RunView`: when `self.run` is some and `pending.run.as_deref() == Some(open.id.as_str())`, set its `error`;
+    - otherwise, and for `Origin::Header`, insert the error into `self.header.errors` for `pending.project`.
+  - Give `clear_origin_error` the same matching: it takes `(project, origin, run: Option<&str>)` and clears the Run menu's or run view's error only when that menu is the project's or that run view is the run; for `Header` it removes the header error as today. `send_project_command` passes the stop's run.
+  - Use `show_answer_error` in both `on_project_result` and `end_project_commands`. Leave the `starts_run` success path as it is.
+  - Run both `Verified by` commands, `cargo test -p pi-remote-core` and `pnpm check:rust`.
+
+- Refuted, finding 3 (`header.rs:63`, header actions stay enabled between a base mismatch and the resync snapshot). It meets no blocking rule. Rule 2 needs a broken invariant and a material consequence, and neither holds:
+  - The contract's "fresh" is the existing stale rule of remote-client-core ("While the desktop is unreachable the last view stays visible, stale and read-only": stale means not online with a snapshot of the current session). `can_header` uses `!self.stale()`, as the composer does (`thread_allows` in `app.rs`), so the code matches the contract.
+  - Every header action is checked by the desktop against its current state (`handlePhoneProjectCommand`: "Unknown project", "This project has no worktree to remove", "Unknown run"), and project ids do not change. So an action from a list one push old does what the user chose, or is refused with an error. The list is always at least one push old anyway.
+  - A gap only makes the resync window one round trip long. Making a gap stale is a change to the shared stale rule for all of the phone, not part of this change; a backlog task can propose it.

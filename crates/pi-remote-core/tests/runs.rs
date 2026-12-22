@@ -7,18 +7,19 @@ use pi_remote_protocol::*;
 
 fn online_with_scripts(desktop: &mut FakeDesktop) -> Shell {
     let mut shell = paired_online(desktop);
-    let p1 = Project {
+    let runs = |id: &str| Project {
         offers_run: true,
-        ..project("P1", "P1")
+        ..project(id, id)
     };
     shell.deliver(
         desktop,
         &snapshot(
             1,
-            vec![p1, project("P2", "P2")],
+            vec![runs("P1"), project("P2", "P2"), runs("P3")],
             vec![
                 thread("t1", "P1", "One", ThreadStatus::Idle),
                 thread("t2", "P2", "Two", ThreadStatus::Idle),
+                thread("t3", "P3", "Three", ThreadStatus::Idle),
             ],
             None,
         ),
@@ -229,8 +230,47 @@ fn the_run_menu_lists_scripts_starts_one_and_opens_its_run() {
             run: Some("run-a".into())
         }]
     );
+
+    // An answer shows on the project's header once its Run menu is gone, not on another menu.
+    for lost in [false, true] {
+        shell.send(Event::CloseRun);
+        shell.send(Event::OpenRunMenu {
+            project: "P1".into(),
+        });
+        shell.send(Event::RunScript {
+            project: "P1".into(),
+            script: "root:build".into(),
+        });
+        shell.send(Event::CloseRunMenu);
+        open_menu(&mut shell, "P3");
+        let id = desktop
+            .read(&shell)
+            .into_iter()
+            .find_map(|m| match m {
+                Message::ProjectCommand { id, .. } => Some(id),
+                _ => None,
+            })
+            .expect("a run command");
+        let expected = if lost {
+            shell.closed(1006);
+            "Not confirmed: the connection was lost."
+        } else {
+            shell.deliver(
+                &mut desktop,
+                &answer(&id, Some("build is already running in pi-gui"), None),
+            );
+            "build is already running in pi-gui"
+        };
+        assert_eq!(shell.view().run_menu.expect("a menu").error, None);
+        let p1 = shell.view().projects.into_iter().find(|p| p.id == "P1");
+        assert_eq!(p1.expect("P1").error.as_deref(), Some(expected));
+        if !lost {
+            shell.send(Event::CloseRunMenu);
+        }
+    }
 }
 
+#[allow(clippy::too_many_lines, reason = "one scenario, read top to bottom")]
 #[test]
 fn the_run_view_shows_clean_live_output_stops_the_run_and_follows_it_after_a_reconnect() {
     let mut desktop = FakeDesktop::new();
@@ -301,6 +341,43 @@ fn the_run_view_shows_clean_live_output_stops_the_run_and_follows_it_after_a_rec
     let run = shell.view().run.expect("a run view");
     assert_eq!(run.error.as_deref(), Some("Unknown run"));
     assert!(!run.pending);
+
+    shell.send(Event::StopOpenRun);
+    shell.send(Event::ShowRun {
+        project: "P1".into(),
+        run: "run-c".into(),
+    });
+    shell.deliver(&mut desktop, &answer("c2", Some("Unknown run"), None));
+    let run = shell.view().run.expect("a run view");
+    assert_eq!((run.id.as_str(), run.error.clone()), ("run-c", None));
+    let p1 = shell.view().projects.into_iter().find(|p| p.id == "P1");
+    assert_eq!(p1.expect("P1").error.as_deref(), Some("Unknown run"));
+    assert_eq!(
+        desktop.read(&shell),
+        vec![
+            project_command(
+                "c2",
+                "P1",
+                ProjectAction::StopRun {
+                    run: "run-a".into()
+                }
+            ),
+            Message::WatchRun {
+                run: Some("run-c".into())
+            }
+        ]
+    );
+    shell.send(Event::ShowRun {
+        project: "P1".into(),
+        run: "run-a".into(),
+    });
+    assert_eq!(shell.view().run.expect("a run view").id, "run-a");
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::WatchRun {
+            run: Some("run-a".into())
+        }]
+    );
 
     shell.deliver(
         &mut desktop,

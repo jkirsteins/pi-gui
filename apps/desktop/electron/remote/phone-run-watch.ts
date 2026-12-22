@@ -79,7 +79,7 @@ interface Watching {
   sent: number;
   pending: string;
   lastHeader: string | undefined;
-  lastSentAt: number | undefined;
+  replaceNext: boolean;
   headerChanged: boolean;
   timer: unknown;
 }
@@ -88,6 +88,7 @@ interface Watching {
 export class PhoneRunWatch {
   private current: Watching | undefined;
   private disposed = false;
+  private lastSentAt: number | undefined;
 
   constructor(
     private readonly host: PhoneRunHost,
@@ -109,7 +110,7 @@ export class PhoneRunWatch {
       sent: 0,
       pending: "",
       lastHeader: undefined,
-      lastSentAt: undefined,
+      replaceNext: false,
       headerChanged: false,
       timer: undefined,
     };
@@ -159,9 +160,10 @@ export class PhoneRunWatch {
     }
     const held = watching.held ?? [];
     watching.held = undefined;
-    const header = headerOf(record);
-    this.transmit(watching, header, fittingEnd(header, snapshot.text), true);
+    watching.pending = snapshot.text;
+    watching.replaceNext = true;
     watching.sent = snapshot.end;
+    this.schedule(watching);
     for (const chunk of held) this.take(watching, chunk);
   }
 
@@ -193,7 +195,7 @@ export class PhoneRunWatch {
 
   private schedule(watching: Watching): void {
     if (watching.held || watching.timer !== undefined) return;
-    const due = (watching.lastSentAt ?? -Infinity) + RUN_OUTPUT_INTERVAL_MS;
+    const due = (this.lastSentAt ?? -Infinity) + RUN_OUTPUT_INTERVAL_MS;
     const wait = due - this.clock.now();
     if (wait <= 0) {
       this.flush(watching);
@@ -214,7 +216,10 @@ export class PhoneRunWatch {
     const header = headerOf(record);
     const text = watching.pending;
     watching.pending = "";
-    if (messageBytes(outputMessage(header, text, false)) <= MAX_PLAINTEXT_BYTES) {
+    if (watching.replaceNext) {
+      watching.replaceNext = false;
+      this.transmit(watching, header, fittingEnd(header, text), true);
+    } else if (messageBytes(outputMessage(header, text, false)) <= MAX_PLAINTEXT_BYTES) {
       this.transmit(watching, header, text, false);
     } else {
       this.transmit(watching, header, fittingEnd(header, text), true);
@@ -224,7 +229,7 @@ export class PhoneRunWatch {
   private transmit(watching: Watching, header: Header, text: string, replace: boolean): void {
     watching.lastHeader = JSON.stringify(header);
     watching.headerChanged = false;
-    watching.lastSentAt = this.clock.now();
+    this.lastSentAt = this.clock.now();
     this.send(outputMessage(header, text, replace));
   }
 }

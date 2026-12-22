@@ -51,11 +51,11 @@ A `scripts_request` SHALL get one `scripts` answer: for a primary project, the f
 
 ### Requirement: The phone follows one run's output, paced under the relay's frame limit
 
-A `watch_run` SHALL get the run's header and the end of its output that fits, then its new output, each piece once. Each `run_output` SHALL wait until 250 ms after the last one. New output that does not fit SHALL replace the phone's output with its end. A header change SHALL be sent. An unknown run SHALL get `run_missing`. A new watch, a watch of no run and the end of the view SHALL end the watch. Every message SHALL be at most 65519 bytes as UTF-8 JSON.
+A `watch_run` SHALL get the run's header and the end of its output that fits, then its new output, each piece once. Each `run_output` SHALL wait until 250 ms after the last one, also when the watch changed. New output that does not fit SHALL replace the phone's output with its end. A header change SHALL be sent. An unknown run SHALL get `run_missing`. A new watch, a watch of no run and the end of the view SHALL end the watch. Every message SHALL be at most 65519 bytes as UTF-8 JSON.
 
 #### Scenario: A watched run's output reaches the phone once, paced and within the limit
 
-- **WHEN** a run watcher with a fake clock and a fake host has the running run "run-a" of the script "dev" with argv `["pnpm", "run", "dev"]` in its state, and the phone sends `watch_run` "run-a" at 0 ms
+- **WHEN** a run watcher with a fake clock and a fake host has the running run "run-a" of the script "dev" with argv `["pnpm", "run", "dev"]` and the running run "run-c" of the script "serve" in its state, and the phone sends `watch_run` "run-a" at 0 ms
 - **AND** the host holds the output read until 10 ms; at 5 ms the chunks `{ runId: "run-a", start: 0, data: "line 1\nline 2\n" }` and `{ runId: "run-b", start: 0, data: "other" }` arrive; and the read then resolves with the text "line 1\n" and the end 7
 - **THEN** nothing is sent before 10 ms, and at 10 ms one `run_output` is sent with run "run-a", name "dev", command "pnpm run dev", state `running`, no end label, text "line 1\n" and `replace` true
 - **AND** nothing is sent between 11 ms and 259 ms, and at 260 ms one `run_output` is sent with the text "line 2\n" and `replace` false
@@ -65,8 +65,10 @@ A `watch_run` SHALL get the run's header and the end of its output that fits, th
 - **THEN** at 760 ms one `run_output` is sent with `replace` true whose text ends with "END"
 - **WHEN** at 1100 ms the run's record becomes failed with exit code 3 and the state is emitted
 - **THEN** at 1100 ms one `run_output` is sent with state `failed`, the end label "Exit code 3", text "" and `replace` false
-- **WHEN** the phone sends `watch_run` with no run at 1200 ms and a chunk for "run-a" arrives at 1300 ms
-- **THEN** nothing is sent between 1200 ms and 2000 ms
+- **WHEN** the phone sends `watch_run` "run-c" at 1150 ms and its read resolves at once with the text "c\n" and the end 2
+- **THEN** nothing is sent between 1150 ms and 1349 ms, and at 1350 ms one `run_output` is sent for "run-c" with the text "c\n" and `replace` true
+- **WHEN** the phone sends `watch_run` with no run at 1400 ms and a chunk for "run-c" arrives at 1500 ms
+- **THEN** nothing is sent between 1400 ms and 2000 ms
 - **WHEN** the phone sends `watch_run` "gone" at 2000 ms
 - **THEN** one `run_missing` for "gone" is sent at 2000 ms
 - **WHEN** the phone sends `watch_run` "run-a" again, the read resolves, a chunk arrives, and the watcher is disposed before the next send is due

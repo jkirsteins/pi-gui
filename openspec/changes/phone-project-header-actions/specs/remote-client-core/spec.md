@@ -36,7 +36,7 @@ The New thread part SHALL have the project the sheet opens with. `OpenNewThread`
 
 ### Requirement: The header menu sends one project command at a time and shows the desktop's answer
 
-While header actions are possible (online and fresh on version 5 or higher, not the demo), each project SHALL have a menu with only the actions it offers. Each action SHALL send one `project_command`; Remove and Remove worktree only after a confirmation. A project SHALL have at most one pending command. A refusal SHALL show where the action was taken. A lost session SHALL end pending commands as not confirmed. Otherwise header actions SHALL send nothing.
+While header actions are possible (online and fresh on version 5 or higher, not the demo), each project SHALL have a menu with only its actions. Each action SHALL send one `project_command`; removes only once confirmed. A project SHALL have at most one pending command. A refusal or lost session SHALL show where the action was taken, or on the project's header once that Run menu or run view is gone. Otherwise header actions SHALL send nothing.
 
 #### Scenario: Header actions send one command per project and show the desktop's answer
 
@@ -81,7 +81,7 @@ Opening the Run menu of a project that offers Run SHALL send `scripts_request` a
 
 #### Scenario: The Run menu lists scripts, starts one and opens its run
 
-- **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with P1 (offers Run) and P2 (no Run), each with one thread
+- **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with P1 (offers Run), P2 (no Run) and P3 (offers Run), each with one thread
 - **AND** the user opens P2's Run menu
 - **THEN** the core sends nothing and no Run menu shows
 - **WHEN** the user opens P1's Run menu
@@ -103,6 +103,10 @@ Opening the Run menu of a project that offers Run SHALL send `scripts_request` a
 - **THEN** the message is "Scripts can only run in a project folder"
 - **WHEN** the user taps Show on "run-a" of P1
 - **THEN** no Run menu shows, the run view of "run-a" is open, and the core sends `watch_run` "run-a"
+- **WHEN** the user closes the run view, opens P1's Run menu, runs "root:build", closes the menu and opens P3's Run menu, and the desktop then answers the run with `ok` false and the error "build is already running in pi-gui"
+- **THEN** P3's Run menu shows no error, and P1's header shows "build is already running in pi-gui"
+- **WHEN** the user closes P3's Run menu, opens P1's Run menu, runs "root:build", closes the menu and opens P3's Run menu, and the connection is lost before the answer
+- **THEN** P3's Run menu shows no error, and P1's header shows "Not confirmed: the connection was lost."
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core runs the_run_menu_lists_scripts_starts_one_and_opens_its_run`
 
 ### Requirement: The run view shows the run's live output as plain text and stops the run
@@ -121,6 +125,10 @@ The run view SHALL show the run's header and its output as plain text: ANSI esca
 - **THEN** the core sends exactly one `project_command` for P1 with `stop_run` "run-a", and the run view is pending and cannot stop
 - **WHEN** the desktop answers `ok` false with the error "Unknown run"
 - **THEN** the run view shows "Unknown run" and is not pending
+- **WHEN** the user stops the run again, taps Show on the run "run-c" of P1 before the answer, and the desktop answers `ok` false with the error "Unknown run"
+- **THEN** the run view of "run-c" is open and shows no error, P1's header shows "Unknown run", and the core sent `watch_run` "run-c"
+- **WHEN** the user taps Show on "run-a" of P1 again
+- **THEN** the run view of "run-a" is open and the core sends `watch_run` "run-a"
 - **WHEN** the desktop sends `run_output` for "run-a" with state `failed`, the end label "Exit code 3", `replace` false and the text ""
 - **THEN** the run view shows the state failed and "Exit code 3", cannot stop, and a stop sends nothing
 - **WHEN** the connection is lost and the core reconnects to a desktop of version 5

@@ -20,11 +20,19 @@ const running: ScriptRunRecord = {
   state: "running",
 };
 
+const serve: ScriptRunRecord = {
+  ...running,
+  id: "run-c",
+  scriptId: "root:serve",
+  scriptName: "serve",
+  argv: ["pnpm", "run", "serve"],
+};
+
 type Output = Extract<Message, { type: "run_output" }>["content"];
 
 test("a watched run's output reaches the phone once, paced and within the limit", async () => {
   const time = fakeClock();
-  let state: DesktopAppState = { ...createEmptyDesktopAppState(), scriptRuns: [running] };
+  let state: DesktopAppState = { ...createEmptyDesktopAppState(), scriptRuns: [running, serve] };
   const stateListeners: ((next: DesktopAppState) => void)[] = [];
   const chunkListeners: ((chunk: ScriptRunOutputChunk) => void)[] = [];
   let release: ((snapshot: ScriptRunOutputSnapshot) => void) | undefined;
@@ -108,7 +116,10 @@ test("a watched run's output reaches the phone once, paced and within the limit"
   time.advanceTo(1100);
   state = {
     ...state,
-    scriptRuns: [{ ...running, state: "failed", exitCode: 3, endedAt: "2026-01-01T00:01:00.000Z" }],
+    scriptRuns: [
+      { ...running, state: "failed", exitCode: 3, endedAt: "2026-01-01T00:01:00.000Z" },
+      serve,
+    ],
   };
   for (const listener of [...stateListeners]) listener(state);
   time.advanceTo(1100);
@@ -118,25 +129,38 @@ test("a watched run's output reaches the phone once, paced and within the limit"
     content: { state: "failed", ended: "Exit code 3", text: "", replace: false },
   });
 
-  time.advanceTo(1200);
-  watch.watch(undefined);
-  time.advanceTo(1300);
-  chunk("run-a", 200019, "late");
-  time.advanceTo(2000);
+  time.advanceTo(1150);
+  watch.watch("run-c");
+  release!({ runId: "run-c", text: "c\n", end: 2 });
+  await settle();
+  time.advanceTo(1349);
   expect(sent).toHaveLength(5);
+  time.advanceTo(1350);
+  expect(sent).toHaveLength(6);
+  expect(outputs()[5]).toMatchObject({
+    at: 1350,
+    content: { run: "run-c", text: "c\n", replace: true },
+  });
+
+  time.advanceTo(1400);
+  watch.watch(undefined);
+  time.advanceTo(1500);
+  chunk("run-c", 2, "late");
+  time.advanceTo(2000);
+  expect(sent).toHaveLength(6);
 
   watch.watch("gone");
-  expect(sent).toHaveLength(6);
-  expect(sent[5]).toEqual({ at: 2000, message: { type: "run_missing", content: { run: "gone" } } });
+  expect(sent).toHaveLength(7);
+  expect(sent[6]).toEqual({ at: 2000, message: { type: "run_missing", content: { run: "gone" } } });
 
   watch.watch("run-a");
   release!({ runId: "run-a", text: "again", end: 5 });
   await settle();
-  expect(sent).toHaveLength(7);
+  expect(sent).toHaveLength(8);
   chunk("run-a", 5, "more");
   watch.dispose();
   time.advanceTo(3000);
-  expect(sent).toHaveLength(7);
+  expect(sent).toHaveLength(8);
   expect(outputs().at(-1)!.content).toMatchObject({ text: "again", replace: true });
 
   for (const entry of sent) {
