@@ -881,10 +881,6 @@ async function archiveIdleChild(
     const reason = busyTreeMemberReason(store, member);
     if (reason) throw new Error(reason);
   }
-  if (tree.length === 0) {
-    await store.archiveIdleSession(ref);
-    return;
-  }
   store.beginArchiving(ref);
   try {
     for (const member of tree) await store.archiveIdleSession(member);
