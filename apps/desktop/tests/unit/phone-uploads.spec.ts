@@ -272,19 +272,17 @@ test("dispose waits for a file that is still being written", async () => {
 });
 
 test("dropping a command ends its upload that is still arriving or being written", async () => {
-  const interrupted = (upload: string) => ({
-    upload,
-    ok: false,
-    error: "a.txt: The upload was interrupted. Send again.",
-  });
+  const interrupted = [
+    { upload: "c7-0", ok: false, error: "a.png: The upload was interrupted. Send again." },
+  ];
+  const image = png(10);
   const first = await rig();
-  first.uploads.start({ upload: "c7-0", command: "c7", kind: "file", name: "a.txt", size: 10 });
-  first.uploads.chunk({ upload: "c7-0", offset: 0, data: Buffer.alloc(5, 1).toString("base64") });
+  first.uploads.start({ upload: "c7-0", command: "c7", kind: "image", name: "a.png", size: 10 });
+  first.uploads.chunk({ upload: "c7-0", offset: 0, data: image.subarray(0, 5).toString("base64") });
   first.uploads.drop("c7");
-  expect(first.results()).toEqual([interrupted("c7-0")]);
-  first.uploads.chunk({ upload: "c7-0", offset: 5, data: Buffer.alloc(5, 1).toString("base64") });
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(first.results()).toEqual([interrupted("c7-0")]);
+  expect(first.results()).toEqual(interrupted);
+  first.uploads.chunk({ upload: "c7-0", offset: 5, data: image.subarray(5).toString("base64") });
+  expect(first.results()).toEqual(interrupted);
   await fs.rm(first.dir, { recursive: true, force: true });
 
   let open!: () => void;

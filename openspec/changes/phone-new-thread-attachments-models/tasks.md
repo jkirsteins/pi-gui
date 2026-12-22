@@ -84,3 +84,16 @@ No scenario text and no `Verified by` command changes. The fixes below are code 
   - Run the new test, `cargo test -p pi-remote-core`, `pnpm check:ios`, `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadAttachmentsModelAndThinking` (it still picks Sonnet and "high" and checks the new thread's chips, now through the core) and `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadSheetAndProjectIcons`.
 
 - [x] R2.3 Commit and push.
+
+## Review fix round 3
+
+No scenario text and no `Verified by` command changes. This round fixes one test and changes no product code.
+
+- [x] R3.1 (finding accepted, rule 5: `apps/desktop/tests/AGENTS.md` line 30, "Do not race product calls against wall-clock deadlines". Part 1 of the round-2 test uses 20 ms of silence as proof that the late chunk was ignored, but a file upload completes asynchronously.) In `apps/desktop/tests/unit/phone-uploads.spec.ts`, test `dropping a command ends its upload that is still arriving or being written`, change only part 1 (the "c7" case):
+  - Upload an image instead of a file: `const image = png(10);`, then `start({ upload: "c7-0", command: "c7", kind: "image", name: "a.png", size: 10 })`, then a chunk of `image.subarray(0, 5)` at offset 0.
+  - Call `drop("c7")`. Expect exactly one result: `{ upload: "c7-0", ok: false, error: "a.png: The upload was interrupted. Send again." }`. The `interrupted` helper takes the name as a second argument, or part 1 writes the object inline.
+  - Send the chunk `image.subarray(5)` at offset 5. Delete the `setTimeout(resolve, 20)` line. Assert `expect(first.results()).toEqual([...the one interrupted result])` right after `chunk()` returns.
+  - Why no wait is needed: for an image, `chunk()` calls `track()` -> `complete()` when the last byte arrives. The image branch of `complete()` (`checkImage`, `held.push`, `succeed`) has no `await`, so a regression that accepts the late chunk sends its `ok` true result before `chunk()` returns, and the assertion right after the call sees it.
+  - Proof that the test catches it: in a scratch copy, change the line that R2.1 added to `drop()` so it calls `this.fail(this.receiving.upload, this.receiving.name, UPLOAD_INTERRUPTED)` but keeps `this.receiving`. The assertion right after `drop()` still passes, and the assertion after the last chunk must fail with an extra `ok` true result. Restore the line.
+  - Leave part 2 (the gated "c8" file write) unchanged.
+  - Run the test, the whole `phone-uploads.spec.ts`, and the three `Verified by` commands of `specs/desktop-remote-api/spec.md`. Commit and push.
