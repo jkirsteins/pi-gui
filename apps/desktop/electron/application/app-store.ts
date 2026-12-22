@@ -4499,13 +4499,16 @@ export class DesktopAppStore {
     sessionRef: SessionRef,
     options: { readonly refreshCommands?: boolean } = {},
   ): Promise<SessionSnapshot | undefined> {
-    if (this.transcriptsToReload.delete(sessionKey(sessionRef))) {
+    const opening = !this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef));
+    if (
+      this.transcriptsToReload.delete(sessionKey(sessionRef)) ||
+      (opening && !this.inRemovedWorktree(sessionRef))
+    ) {
       this.sessionState.loadedTranscriptKeys.delete(sessionKey(sessionRef));
     }
     await this.ensureTranscriptLoaded(sessionRef);
     if (this.inRemovedWorktree(sessionRef)) return undefined;
     let snapshot: SessionSnapshot | undefined;
-    const opening = !this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef));
     if (opening) {
       snapshot = await this.driver.openSession(sessionRef);
       this.updateSessionConfig(sessionRef, snapshot.config);

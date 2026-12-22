@@ -399,6 +399,7 @@ interface ManagedSessionRecord {
   pendingHostUiRequests: Map<
     string,
     {
+      request: Extract<SessionDriverEvent, { type: "hostUiRequest" }>["request"];
       resolve: (response: HostUiResponse) => void;
       reject: (error: Error) => void;
     }
@@ -2471,6 +2472,11 @@ export class SessionSupervisor {
     record.listeners.add(listener);
     void Promise.resolve(listener(sessionUpdatedEvent(record))).catch(() => {});
     this.replayExtensionUiState(record, listener);
+    for (const { request } of record.pendingHostUiRequests.values()) {
+      void Promise.resolve(
+        listener({ type: "hostUiRequest", sessionRef: record.ref, timestamp: nowIso(), request }),
+      ).catch(() => {});
+    }
     for (const request of record.undeliveredNotices.splice(0)) {
       void Promise.resolve(
         listener({ type: "hostUiRequest", sessionRef: record.ref, timestamp: nowIso(), request }),
@@ -3101,6 +3107,7 @@ export class SessionSupervisor {
         }
 
         record.pendingHostUiRequests.set(requestId, {
+          request,
           resolve: (response) => {
             cleanup();
             resolve(parseResponse(response));
