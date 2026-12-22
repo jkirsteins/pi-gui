@@ -119,11 +119,16 @@ async function startThread(
   prompt?: string,
   rootWorkspaceId = rig.root.id,
 ): Promise<{ ref: SessionRef; state: DesktopAppState }> {
-  const state = await rig.window.evaluate((input) => globalThis.window.piApp.startThread(input), {
+  await rig.window.evaluate((input) => globalThis.window.piApp.startThread(input), {
     rootWorkspaceId,
     environment,
     ...(prompt ? { prompt } : {}),
   });
+  // Main answers at once with the starting thread; the real thread opens when setup ends.
+  await expect
+    .poll(async () => (await getDesktopState(rig.window)).activeView, { timeout: 30_000 })
+    .toBe("threads");
+  const state = await getDesktopState(rig.window);
   return {
     ref: { workspaceId: state.selectedWorkspaceId, sessionId: state.selectedSessionId },
     state,
