@@ -1,19 +1,61 @@
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import type { DesktopAppState, StartThreadInput } from "../../contracts/desktop-state";
+import type {
+  ComposerAttachment,
+  DesktopAppState,
+  StartThreadInput,
+} from "../../contracts/desktop-state";
+import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import {
   newThreadDefaults,
   newThreadStartInput,
+  pickerFlags,
   showsTaskKindChoice,
 } from "../../contracts/new-thread";
 import { buildThreadSidebarModel } from "../../contracts/thread-groups";
 import { expectPhoneStartThread } from "../ipc/request-validation";
 import { MAX_COMMAND_ID_CHARS, commandResult } from "./phone-commands";
+import { MAX_PLAINTEXT_BYTES, messageBytes } from "./phone-projection";
+import { cutChars } from "./phone-questions";
+import type { TakeResult } from "./phone-uploads";
+
+const MODEL_LABEL_MAX_CHARS = 120;
 
 export interface PhoneStartHost {
   snapshot(): DesktopAppState;
   startThread(input: StartThreadInput): Promise<SessionRef>;
+  takeAttachments(command: string, project: string, ids: readonly string[]): Promise<TakeResult>;
+  dropAttachments(command: string): void;
+}
+
+/** A project's New thread options as the desktop New thread picker lists them. */
+export function newThreadOptionsMessage(raw: unknown, state: DesktopAppState): Message | undefined {
+  const project = (raw as { project?: unknown } | null | undefined)?.project;
+  if (typeof project !== "string" || project === "") return undefined;
+  const folder = buildThreadSidebarModel(state).folders.find((entry) => entry.id === project);
+  if (!folder) return undefined;
+  const runtime = getEffectiveModelRuntime(state, folder);
+  const defaults = newThreadDefaults(runtime);
+  const models = pickerModels(runtime).map((model) => ({
+    provider: model.providerId,
+    model: model.modelId,
+    label: cutChars(model.label, MODEL_LABEL_MAX_CHARS),
+  }));
+  const message = (): Message => ({
+    type: "new_thread_options",
+    content: {
+      project,
+      ...(models.length > 0 ? { models } : {}),
+      ...(defaults.provider && defaults.modelId
+        ? { default_model: { provider: defaults.provider, model: defaults.modelId } }
+        : {}),
+      thinking_levels: THINKING_OPTIONS.map((option) => option.value),
+      ...(defaults.thinkingLevel ? { default_thinking_level: defaults.thinkingLevel } : {}),
+    },
+  });
+  while (messageBytes(message()) > MAX_PLAINTEXT_BYTES && models.length > 0) models.pop();
+  return message();
 }
 
 /** Checks one `start_thread` like the New thread screen would, then starts the thread. */
@@ -29,49 +71,79 @@ export function handlePhoneStart(
   try {
     start = expectPhoneStartThread(raw);
   } catch (error) {
+    host.dropAttachments(id);
     return commandResult(id, error instanceof TypeError ? error.message : "Invalid start");
   }
+  const refuse = (error: string): Message => {
+    host.dropAttachments(id);
+    return commandResult(id, error);
+  };
   const state = host.snapshot();
   const folder = buildThreadSidebarModel(state).folders.find((entry) => entry.id === start.project);
-  if (!folder) return commandResult(id, "Unknown project");
+  if (!folder) return refuse("Unknown project");
   const { environment, text } = start;
-  if (text.trim() === "") return commandResult(id, "The message is empty");
+  const attachmentIds = start.attachments ?? [];
+  if (text.trim() === "" && attachmentIds.length === 0) return refuse("The message is empty");
   if (/^[/!]/.test(text.trimStart())) {
-    return commandResult(id, "Commands cannot be sent from the phone");
+    return refuse("Commands cannot be sent from the phone");
   }
   if (environment === "worktree" && !folder.isGitRepository) {
-    return commandResult(id, "This project is not a git repository, so it has no worktree");
+    return refuse("This project is not a git repository, so it has no worktree");
   }
   const runtime = getEffectiveModelRuntime(state, folder);
   if (
     start.kind === "plan" &&
     !showsTaskKindChoice({ environment, usesOpenSpec: folder.usesOpenSpec, runtime })
   ) {
-    return commandResult(
-      id,
+    return refuse(
       "Plan is offered only for a worktree thread of an OpenSpec project with the lifecycle on",
     );
   }
+  const picked = start.model;
+  if (
+    picked &&
+    !pickerModels(runtime).some(
+      (model) => model.providerId === picked.provider && model.modelId === picked.model,
+    )
+  ) {
+    return refuse("This model is not enabled on the desktop.");
+  }
+  const thinkingLevel = start.thinking_level;
+  if (thinkingLevel !== undefined && !THINKING_OPTIONS.some((o) => o.value === thinkingLevel)) {
+    return refuse("Unknown thinking level.");
+  }
   const defaults = newThreadDefaults(runtime);
-  const input = newThreadStartInput({
-    rootWorkspaceId: folder.id,
-    environment,
-    prompt: text,
-    attachments: [],
-    provider: defaults.provider,
-    modelId: defaults.modelId,
-    thinkingLevel: defaults.thinkingLevel,
-    flags: state.extensionFlagsByWorkspace[folder.id] ?? {},
-    plan: start.kind === "plan",
-  });
-  return host.startThread(input).then(
-    (ref) => commandResult(id, undefined, sessionKey(ref)),
-    (error: unknown) => {
-      console.error("[phone] start failed", error);
-      return commandResult(
-        id,
-        error instanceof Error ? error.message : "The thread did not start.",
-      );
-    },
-  );
+  const launch = async (): Promise<Message> => {
+    let attachments: readonly ComposerAttachment[] = [];
+    if (attachmentIds.length > 0) {
+      const taken = await host.takeAttachments(id, folder.id, attachmentIds);
+      if ("error" in taken) return commandResult(id, taken.error);
+      attachments = taken.attachments;
+    }
+    const input = newThreadStartInput({
+      rootWorkspaceId: folder.id,
+      environment,
+      prompt: text,
+      attachments,
+      provider: picked?.provider ?? defaults.provider,
+      modelId: picked?.model ?? defaults.modelId,
+      thinkingLevel: thinkingLevel ?? defaults.thinkingLevel,
+      flags: {
+        ...(state.extensionFlagsByWorkspace[folder.id] ?? {}),
+        ...pickerFlags({ modelId: picked?.model, thinkingLevel }),
+      },
+      plan: start.kind === "plan",
+    });
+    return host.startThread(input).then(
+      (ref) => commandResult(id, undefined, sessionKey(ref)),
+      (error: unknown) => {
+        console.error("[phone] start failed", error);
+        return commandResult(
+          id,
+          error instanceof Error ? error.message : "The thread did not start.",
+        );
+      },
+    );
+  };
+  return launch();
 }

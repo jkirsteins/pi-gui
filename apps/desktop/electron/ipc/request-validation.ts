@@ -689,12 +689,29 @@ export function expectPhoneStartThread(value: unknown): PhoneStartInput {
   }
   const kind = record.kind;
   if (kind !== "spec" && kind !== "plan") throw new TypeError("kind must be spec or plan");
+  const model = record.model;
+  let picked: PhoneStartInput["model"];
+  if (model !== undefined) {
+    const entry = expectRecord(model, "model");
+    picked = {
+      provider: expectNonEmptyString(entry.provider, "model.provider"),
+      model: expectNonEmptyString(entry.model, "model.model"),
+    };
+  }
+  const thinkingLevel =
+    record.thinking_level === undefined
+      ? undefined
+      : expectString(record.thinking_level, "thinking_level");
+  const attachments = expectPhoneAttachmentIds(record.attachments);
   return {
     id,
     project: expectNonEmptyString(record.project, "project"),
     environment: environment as PhoneStartInput["environment"],
     kind: kind as PhoneStartInput["kind"],
     text: expectString(record.text, "text"),
+    ...(picked ? { model: picked } : {}),
+    ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),
+    ...(attachments.length > 0 ? { attachments } : {}),
   };
 }
 

@@ -51,7 +51,7 @@ export type TakeResult =
 interface Receiving {
   readonly upload: string;
   readonly command: string;
-  readonly thread: string;
+  readonly thread: string | undefined;
   readonly kind: "image" | "file";
   readonly name: string;
   readonly size: number;
@@ -64,7 +64,7 @@ interface Receiving {
 interface Held {
   readonly upload: string;
   readonly command: string;
-  readonly thread: string;
+  readonly thread: string | undefined;
   readonly name: string;
   readonly size: number;
   readonly image?: ComposerImageAttachment;
@@ -118,15 +118,14 @@ export class PhoneUploads {
     if (typeof upload !== "string" || !UPLOAD_ID.test(upload)) return;
     const name = typeof record.name === "string" ? safeUploadName(record.name) : "attachment";
     const command = record.command;
-    const thread = record.thread;
+    const thread = record.thread === null ? undefined : record.thread;
     const kind = record.kind;
     const size = record.size;
     if (
       typeof command !== "string" ||
       command === "" ||
       Array.from(command).length > 128 ||
-      typeof thread !== "string" ||
-      thread === "" ||
+      (thread !== undefined && (typeof thread !== "string" || thread === "")) ||
       (kind !== "image" && kind !== "file") ||
       typeof record.name !== "string" ||
       typeof size !== "number" ||
@@ -137,11 +136,13 @@ export class PhoneUploads {
       this.fail(upload, name, "Invalid upload");
       return;
     }
-    if (this.held.length > 0 && this.held[0]!.command !== command) this.dropHeld();
+    if (this.held.length > 0 && this.held[0]!.command !== command) this.drop();
     this.receiving = undefined;
-    const found = findSessionByKey(this.options.snapshot(), thread);
-    if (!found) return this.fail(upload, name, "Unknown thread");
-    if (found.session.archivedAt) return this.fail(upload, name, "The thread is archived");
+    if (thread !== undefined) {
+      const found = findSessionByKey(this.options.snapshot(), thread as string);
+      if (!found) return this.fail(upload, name, "Unknown thread");
+      if (found.session.archivedAt) return this.fail(upload, name, "The thread is archived");
+    }
     if (kind === "image") {
       const heldBytes = totalComposerImageBytes(this.heldImages());
       const limit =
@@ -153,7 +154,7 @@ export class PhoneUploads {
     const receiving: Receiving = {
       upload,
       command,
-      thread,
+      thread: thread as string | undefined,
       kind,
       name,
       size,
@@ -197,12 +198,36 @@ export class PhoneUploads {
     }
   }
 
-  async take(command: string, thread: string, ids: readonly string[]): Promise<TakeResult> {
+  take(command: string, thread: string, ids: readonly string[]): Promise<TakeResult> {
+    return this.takeInto(
+      command,
+      thread,
+      ids,
+      path.join(this.options.root, threadFolderName(thread)),
+    );
+  }
+
+  /** Takes the uploads of a `start_thread`, which name no thread. */
+  takeForStart(command: string, project: string, ids: readonly string[]): Promise<TakeResult> {
+    return this.takeInto(
+      command,
+      undefined,
+      ids,
+      path.join(this.options.root, "new-thread", threadFolderName(project)),
+    );
+  }
+
+  private async takeInto(
+    command: string,
+    thread: string | undefined,
+    ids: readonly string[],
+    folder: string,
+  ): Promise<TakeResult> {
     const entries: Held[] = [];
     for (const id of ids) {
       const entry = this.held.find((held) => held.upload === id);
       if (!entry || entry.command !== command || entry.thread !== thread) {
-        this.dropHeld(command);
+        this.drop(command);
         return { error: ATTACHMENT_MISSING };
       }
       entries.push(entry);
@@ -211,7 +236,6 @@ export class PhoneUploads {
     this.held = this.held.filter((held) => held.command !== command);
     const linked: string[] = [];
     try {
-      const folder = path.join(this.options.root, threadFolderName(thread));
       if (entries.some((entry) => entry.waiting)) await fs.mkdir(folder, { recursive: true });
       const attachments: ComposerAttachment[] = [];
       for (const entry of entries) {
@@ -285,7 +309,7 @@ export class PhoneUploads {
     return this.held.flatMap((entry) => (entry.image ? [entry.image] : []));
   }
 
-  private dropHeld(command?: string): void {
+  drop(command?: string): void {
     const dropped = this.held.filter((entry) => command === undefined || entry.command === command);
     this.held = this.held.filter((entry) => !dropped.includes(entry));
     Promise.all(dropped.map((entry) => this.discard(entry))).catch(ignore);

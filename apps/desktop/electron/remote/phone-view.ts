@@ -10,7 +10,7 @@ import { PushScheduler, type PushSchedulerOptions } from "../windows/push-schedu
 import { openQuestionIds } from "./phone-questions";
 import { imageMessage, projectIconMessage } from "./phone-images";
 import { handlePhoneCommand, type PhoneCommandHost } from "./phone-commands";
-import { handlePhoneStart, type PhoneStartHost } from "./phone-start";
+import { handlePhoneStart, newThreadOptionsMessage, type PhoneStartHost } from "./phone-start";
 import { PhoneUploads, type ImageSize } from "./phone-uploads";
 import {
   changeMessage,
@@ -41,7 +41,7 @@ export interface PhoneViewHost {
     readonly measure: (bytes: Buffer) => ImageSize | undefined;
   };
   readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
-  readonly start: PhoneStartHost;
+  readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
   readProjectIcon(
     workspaceId: string,
   ): Promise<{ readonly bytes: Buffer; readonly contentType: string } | undefined>;
@@ -239,8 +239,18 @@ export class PhoneView {
         }
         return;
       }
+      case "new_thread_options_request": {
+        const answer = newThreadOptionsMessage(message.content, this.host.snapshot());
+        if (answer) this.host.send(answer);
+        return;
+      }
       case "start_thread": {
-        const result = handlePhoneStart(message.content, this.host.start);
+        const result = handlePhoneStart(message.content, {
+          ...this.host.start,
+          takeAttachments: (command, project, ids) =>
+            this.uploads.takeForStart(command, project, ids),
+          dropAttachments: (command) => this.uploads.drop(command),
+        });
         if (result instanceof Promise) {
           result
             .then((answer) => {
