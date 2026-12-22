@@ -164,7 +164,10 @@ impl Model {
     }
 
     fn new_thread_view(&self) -> NewThreadView {
-        let options = self.new_thread_options.as_ref();
+        let options = self
+            .new_thread_options
+            .as_ref()
+            .filter(|_| self.offers_new_thread_options());
         NewThreadView {
             can_attach: self.can_attach_to_new_thread(),
             attachments: self.uploads.new_thread_view(),

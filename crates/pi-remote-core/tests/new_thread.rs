@@ -667,3 +667,27 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
         )]
     );
 }
+
+#[test]
+fn a_v4_reconnect_hides_earlier_new_thread_options() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &two_projects());
+    shell.send(Event::NewThreadProject {
+        project: "P1".into(),
+    });
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &options("P1"));
+    assert_eq!(shell.view().new_thread.models.len(), 2);
+
+    shell.closed(1006);
+    shell.advance(500);
+    let mut old = desktop.restarted();
+    old.versions = VersionRange { min: 1, max: 4 };
+    assert_eq!(shell.connect_and_handshake(&mut old), Ok(false));
+    old.read(&shell);
+    shell.deliver(&mut old, &two_projects());
+    let view = shell.view().new_thread;
+    assert!(view.models.is_empty() && view.thinking_levels.is_empty());
+    assert!(view.default_thinking_level.is_none() && !view.can_attach);
+}

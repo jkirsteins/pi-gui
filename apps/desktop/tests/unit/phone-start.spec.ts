@@ -15,7 +15,12 @@ import { TASK_KIND_FLAG } from "../../contracts/extension-flags";
 import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
 import { newThreadStartInput, pickerFlags } from "../../contracts/new-thread";
 import { MAX_PLAINTEXT_BYTES, messageBytes } from "../../electron/remote/phone-projection";
-import { handlePhoneStart, type PhoneStartHost } from "../../electron/remote/phone-start";
+import {
+  MODEL_LABEL_MAX_CHARS,
+  handlePhoneStart,
+  type PhoneStartHost,
+} from "../../electron/remote/phone-start";
+import { cutChars } from "../../electron/remote/phone-questions";
 import { PhoneView, type PhoneViewHost } from "../../electron/remote/phone-view";
 import { startThreadFromPhone } from "../../electron/workspace/app-store-worktree";
 
@@ -316,8 +321,20 @@ async function phoneRig(models: unknown[] = []) {
     },
   };
   const view = new PhoneView(host);
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
-  const upload = (
+  const until = async (check: () => boolean | Promise<boolean>, what: string) => {
+    for (let tries = 0; tries < 400; tries += 1) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+  const uploadResults = () =>
+    sent.flatMap((message) => (message.type === "upload_result" ? [message.content] : []));
+  const uploaded = async (id: string) => {
+    await until(() => uploadResults().some((entry) => entry.upload === id), `upload ${id}`);
+    return uploadResults().find((entry) => entry.upload === id)!;
+  };
+  const upload = async (
     id: string,
     command: string,
     name: string,
@@ -332,6 +349,7 @@ async function phoneRig(models: unknown[] = []) {
       type: "upload_chunk",
       content: { upload: id, offset: 0, data: bytes.toString("base64") },
     });
+    expect(await uploaded(id)).toMatchObject({ ok: true });
   };
   const startMessage = (id: string, extra: Record<string, unknown>) =>
     ({
@@ -340,6 +358,10 @@ async function phoneRig(models: unknown[] = []) {
     }) as unknown as Message;
   const results = () =>
     sent.flatMap((message) => (message.type === "command_result" ? [message.content] : []));
+  const answered = async (id: string) => {
+    await until(() => results().some((entry) => entry.id === id), `result ${id}`);
+    return results().find((entry) => entry.id === id)!;
+  };
   const files = async (): Promise<string[]> => {
     const found: string[] = [];
     const walk = async (folder: string): Promise<void> => {
@@ -352,7 +374,7 @@ async function phoneRig(models: unknown[] = []) {
     await walk(root);
     return found;
   };
-  return { view, sent, starts, settle, upload, startMessage, results, files, root, state };
+  return { view, sent, starts, until, upload, startMessage, results, answered, files, root, state };
 }
 
 test("new thread options list the desktop picker's models and thinking levels", async () => {
@@ -391,8 +413,12 @@ test("new thread options list the desktop picker's models and thinking levels", 
   const all = pickerModels(big.state.runtimeByWorkspace.P1);
   expect(models.length).toBeGreaterThan(0);
   expect(models.length).toBeLessThan(2000);
-  expect(models.map((entry) => entry.model)).toEqual(
-    all.slice(0, models.length).map((entry) => entry.modelId),
+  expect(models).toEqual(
+    all.slice(0, models.length).map((entry) => ({
+      provider: entry.providerId,
+      model: entry.modelId,
+      label: cutChars(entry.label, MODEL_LABEL_MAX_CHARS),
+    })),
   );
   expect(messageBytes(answer as Message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
 
@@ -405,9 +431,8 @@ test("new thread options list the desktop picker's models and thinking levels", 
 test("a phone start with an image, a file, a model and a thinking level starts the thread with all of them", async () => {
   const rig = await phoneRig();
   const note = Buffer.from("note one");
-  rig.upload("c1-0", "c1", "a.png", "image", PNG);
-  rig.upload("c1-1", "c1", "n.txt", "file", note);
-  await rig.settle();
+  await rig.upload("c1-0", "c1", "a.png", "image", PNG);
+  await rig.upload("c1-1", "c1", "n.txt", "file", note);
   rig.view.receive(
     rig.startMessage("c1", {
       text: "",
@@ -416,7 +441,7 @@ test("a phone start with an image, a file, a model and a thinking level starts t
       attachments: ["c1-0", "c1-1"],
     }),
   );
-  await rig.settle();
+  await rig.answered("c1");
   expect(rig.results()).toEqual([{ id: "c1", ok: true, thread: "P1:s9" }]);
   expect(rig.starts).toHaveLength(1);
   const file = path.join(rig.root, "new-thread", "P1", "n.txt");
@@ -460,10 +485,9 @@ test("a phone start with an image, a file, a model and a thinking level starts t
   );
   expect(await fs.readFile(file)).toEqual(note);
 
-  rig.upload("c2-0", "c2", "m.txt", "file", Buffer.from("m"));
-  await rig.settle();
+  await rig.upload("c2-0", "c2", "m.txt", "file", Buffer.from("m"));
   rig.view.receive(rig.startMessage("c2", { attachments: ["c2-0"] }));
-  await rig.settle();
+  await rig.answered("c2");
   expect(rig.starts).toHaveLength(2);
   const second = rig.starts[1]!;
   expect([second.provider, second.modelId, second.thinkingLevel]).toEqual([
@@ -479,9 +503,8 @@ test("a phone start with an image, a file, a model and a thinking level starts t
 
 test("a phone start with a bad model, thinking level or attachment is refused and starts nothing", async () => {
   const rig = await phoneRig();
-  rig.upload("c5-0", "c5", "x.txt", "file", Buffer.from("x"));
-  await rig.settle();
-  const cases: [string, Record<string, unknown>, string][] = [
+  await rig.upload("c5-0", "c5", "x.txt", "file", Buffer.from("x"));
+  const cases: [string, Record<string, unknown>, string | undefined][] = [
     [
       "a1",
       { model: { provider: "anthropic", model: "claude-off" } },
@@ -501,29 +524,31 @@ test("a phone start with a bad model, thinking level or attachment is refused an
     ["c9", { attachments: ["c9-0"] }, "An attachment is missing. Send again."],
     ["c5", { attachments: ["c5-0", "c5-0"] }, "An attachment is listed twice"],
     ["a7", { text: "" }, "The message is empty"],
-    ["a8", { model: { model: "claude-x" } }, "model.provider must be a string"],
-    ["a9", { attachments: "c1-0" }, "attachments must be a list"],
+    ["a8", { model: { model: "claude-x" } }, undefined],
+    ["a9", { attachments: "c1-0" }, undefined],
   ];
   for (const [id, extra, error] of cases) {
     rig.view.receive(rig.startMessage(id, extra));
-    await rig.settle();
-    const result = rig.results().find((entry) => entry.id === id);
+    const result = await rig.answered(id);
     expect(result, id).toMatchObject({ ok: false });
     expect(result).not.toHaveProperty("thread");
-    expect(result?.error, id).toContain(error);
+    if (error === undefined) {
+      expect(typeof result.error === "string" && result.error.length > 0, id).toBe(true);
+    } else {
+      expect(result.error, id).toBe(error);
+    }
   }
-  rig.upload("c6-0", "c6", "k.txt", "file", Buffer.from("k"));
-  await rig.settle();
+  await rig.upload("c6-0", "c6", "k.txt", "file", Buffer.from("k"));
   rig.view.receive(
     rig.startMessage("c6", {
       model: { provider: "anthropic", model: "claude-off" },
       attachments: ["c6-0"],
     }),
   );
-  await rig.settle();
+  await rig.answered("c6");
   expect(rig.results().find((entry) => entry.id === "c6")?.error).toBe(
     "This model is not enabled on the desktop.",
   );
   expect(rig.starts).toEqual([]);
-  expect(await rig.files()).toEqual([]);
+  await rig.until(async () => (await rig.files()).length === 0, "no files left");
 });

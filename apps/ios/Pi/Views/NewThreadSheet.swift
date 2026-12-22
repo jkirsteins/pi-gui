@@ -80,6 +80,12 @@ struct NewThreadSheet: View {
         .onAppear {
             if projectId == nil { projectId = newThread.projects.first?.id }
         }
+        .onChange(of: newThread.models.isEmpty) { _, empty in
+            if empty { model = nil }
+        }
+        .onChange(of: newThread.thinkingLevels.isEmpty) { _, empty in
+            if empty { level = nil }
+        }
         .onChange(of: projectId) { _, id in
             model = nil
             level = nil

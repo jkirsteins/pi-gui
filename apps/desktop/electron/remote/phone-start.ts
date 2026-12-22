@@ -20,7 +20,7 @@ import { MAX_PLAINTEXT_BYTES, messageBytes } from "./phone-projection";
 import { cutChars } from "./phone-questions";
 import type { TakeResult } from "./phone-uploads";
 
-const MODEL_LABEL_MAX_CHARS = 120;
+export const MODEL_LABEL_MAX_CHARS = 120;
 
 export interface PhoneStartHost {
   snapshot(): DesktopAppState;
