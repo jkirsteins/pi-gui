@@ -562,6 +562,7 @@ The shell's effect switch in `CoreShell.perform` SHALL name every case of the co
 - **AND** `apps/ios/Pi/Shell/CoreShell.swift` has no `default:` in the switch of `perform`
 - **AND** `apps/ios/Pi/PrivacyInfo.xcprivacy` lists, in `NSPrivacyAccessedAPITypes`, the type `NSPrivacyAccessedAPICategoryUserDefaults` with the reason `CA92.1`, and keeps its file timestamp entry
 - **Verified by:** `node apps/ios/scripts/ios.mjs build && ! awk '/func perform\(_ effect: Effect/,/^    }$/' apps/ios/Pi/Shell/CoreShell.swift | grep -q 'default:' && node apps/ios/scripts/check-privacy-manifest.mjs`
+
 ### Requirement: The read-only box shows a button only when the core gives one
 
 The thread screen's read-only box SHALL show the core's notice. It SHALL show the "Chat with ..." button only when `read_only.button` is set, with its label, and a tap SHALL open its target.
@@ -571,3 +572,24 @@ The thread screen's read-only box SHALL show the core's notice. It SHALL show th
 - **WHEN** the demo app shows the thread list and the user taps the row "Write the migration guide"
 - **THEN** the thread opens, the read-only notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary." is shown, there is no `chat-with-lead` button and no message field, and the pill row shows "Lead" and "Designer" with no "Workflow" pill
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testArchivedWorkflowLeadIsListedAndReadOnly`
+
+### Requirement: The window content does not depend on the main actor
+
+The closure that `PiApp.body` passes to `WindowGroup` SHALL not be isolated to the main actor, so SwiftUI may run it on any thread. Main-actor work SHALL run in view actions that SwiftUI calls on the main thread. Swift's runtime isolation checks SHALL stay on.
+
+#### Scenario: The closure passed to WindowGroup carries no main-actor runtime check
+
+- **WHEN** `node apps/ios/scripts/ios.mjs build` has built the app, and the test disassembles every object file of the `Pi` target with `xcrun objdump -d -r` and demangles the output with `xcrun swift-demangle --simplified`
+- **THEN** at least one function of the app (not of `WindowGroup` itself) calls a `WindowGroup.init(` initializer
+- **AND** the closures that those functions pass to it are found: every relocation target of those functions whose name contains `closure #`, `partial apply` or `thunk for` and that the scanned objects define, and, repeated, the same kind of targets of each found function; at least one found name contains `closure #`
+- **AND** no found function refers to `swift_task_isCurrentExecutor` or `swift_task_reportUnexpectedExecutor`
+- **AND** at least one function of the `Pi` target refers to `swift_task_isCurrentExecutor`, which shows that the scan sees the check
+- **Verified by:** `node apps/ios/scripts/ios.mjs build && node --test apps/ios/scripts/scene-isolation.test.mjs`
+
+#### Scenario: Long typing in the New thread sheet does not stop the app
+
+- **WHEN** the app runs the demo, the user taps `new-thread`, picks the project `new-thread-project-demo-pi-gui` and taps `new-thread-field`
+- **AND** the user types "hello world " 50 times
+- **THEN** after every round the app's state is running in the foreground
+- **AND** at the end `new-thread-field` exists and `new-thread-send` is enabled
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadSheetTypingDoesNotCrash`
