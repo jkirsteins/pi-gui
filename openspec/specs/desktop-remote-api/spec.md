@@ -417,7 +417,6 @@ The projection SHALL hold every unarchived sidebar row. A snapshot message SHALL
 - **AND** every message is at most 65519 bytes as UTF-8 JSON
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a later change keeps every thread when rows grow or many rows come"`
 
-<<<<<<< HEAD
 ### Requirement: A phone start follows its setup and keeps every window where it is
 
 A phone start SHALL run like a window start, but it SHALL NOT select the thread or change any window's view, project or composer draft. The phone SHALL follow the setup under the thread id of the answer. The thread SHALL be listed as running at once, and its transcript SHALL show the prompt and the setup steps. Once setup ends, the same id SHALL carry the real thread's transcript without a new `subscribe`.
@@ -443,7 +442,7 @@ The phone view SHALL list each starting thread under its start id, with its proj
 - **THEN** its thread list has that id with `project_id` P1, title "New thread" and status `failed`
 - **AND** its transcript is a user entry "Hi", a tool entry "Checking extension flags" with `tool.failed` false, and a tool entry whose text starts with "Creating worktree" and contains "worktree add failed", with `tool.failed` true, and no entry is streaming
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a starting thread whose worktree step failed is listed as failed with the error in its transcript"`
-=======
+
 ### Requirement: Threads of an archived workflow are marked, not sent as workflow subtasks
 
 For a thread that the desktop makes read-only for a workflow (`readOnlyEntryOf` kind "workflow"), the phone projection SHALL set `workflow_thread` only when that workflow thread is in the projected thread list. When the workflow thread is archived, the projection SHALL instead set `workflow_archived: true` and SHALL leave `workflow_thread` unset. A subtask lead of an archived workflow SHALL then be ranked like a thread with no task fields.
@@ -465,4 +464,3 @@ The desktop SHALL refuse a phone `send`, `steer` or `queue` command for a thread
 - **THEN** the three commands for L1 and D1 get `command_result` with ok false and the error "This thread is read-only.", and none of them is submitted
 - **AND** the message for P is submitted, and the answer for D1's card goes to `answerCard`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a phone message to a read-only thread is refused, a card answer is not"`
->>>>>>> origin/jk
