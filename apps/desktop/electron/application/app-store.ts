@@ -6526,6 +6526,14 @@ export class DesktopAppStore {
     return this.orchestrationOwner.childNoticesSettled();
   }
 
+  /** Test hook: main stops listening to the thread, then the runtime runs a message main never hears. */
+  sendUnheardForTest(sessionRef: SessionRef, text: string): void {
+    const key = sessionKey(sessionRef);
+    this.sessionState.sessionSubscriptions.get(key)?.();
+    this.sessionState.sessionSubscriptions.delete(key);
+    void this.driver.sendUserMessage(sessionRef, { text }).catch((error: unknown) => console.error(error));
+  }
+
   sessionEventsReceivedForTest(sessionRef: SessionRef): number {
     return this.sessionEventsReceived.get(sessionKey(sessionRef)) ?? 0;
   }
