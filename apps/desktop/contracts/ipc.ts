@@ -273,6 +273,8 @@ export const desktopIpc = {
   stopScriptRun: "pi-gui:stop-script-run",
   setScriptRunArchived: "pi-gui:set-script-run-archived",
   selectScriptRun: "pi-gui:select-script-run",
+  selectThreadStart: "pi-gui:select-thread-start",
+  dismissThreadStart: "pi-gui:dismiss-thread-start",
   setProjectScriptPinned: "pi-gui:set-project-script-pinned",
   getScriptRunOutput: "pi-gui:get-script-run-output",
   scriptRunOutput: "pi-gui:script-run-output",
@@ -947,6 +949,8 @@ export interface PiDesktopApi {
   stopScriptRun(runId: string): Promise<DesktopAppState>;
   setScriptRunArchived(runId: string, archived: boolean): Promise<DesktopAppState>;
   selectScriptRun(runId: string): Promise<DesktopAppState>;
+  selectThreadStart(startId: string): Promise<DesktopAppState>;
+  dismissThreadStart(startId: string): Promise<DesktopAppState>;
   setProjectScriptPinned(
     workspaceId: string,
     scriptId: string,

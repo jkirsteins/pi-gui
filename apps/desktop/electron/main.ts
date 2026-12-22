@@ -1342,6 +1342,11 @@ app
       },
     });
     store.setViewedThreads(() => windowOwner.visibleSelectedThreads());
+    store.setThreadStartHandOver(async (id, ref) => {
+      for (const window of windowOwner.windowsShowingThreadStart(id)) {
+        await windowOwner.runStateAction(window, () => store.openStartedThread(ref));
+      }
+    });
     endStore();
     await store.initialize();
     milestone("store-ready");

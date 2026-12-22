@@ -19,6 +19,7 @@ interface WindowViewState {
   readonly selectedSessionId: string;
   readonly activeView: AppView;
   readonly selectedRunId: string;
+  readonly selectedStartId: string;
   readonly sidebarCollapsed: boolean;
 }
 
@@ -59,6 +60,7 @@ function viewFromState(state: DesktopAppState): WindowViewState {
     selectedSessionId: state.selectedSessionId,
     activeView: state.activeView,
     selectedRunId: state.selectedRunId,
+    selectedStartId: state.selectedStartId,
     sidebarCollapsed: state.sidebarCollapsed,
   };
 }
@@ -281,6 +283,18 @@ export class WindowOwner {
       }
     }
     return keys;
+  }
+
+  /** Windows whose view shows the starting thread. */
+  windowsShowingThreadStart(startId: string): BrowserWindow[] {
+    return [...this.windows].filter((window) => {
+      const view = this.views.get(window.webContents.id);
+      return (
+        canPublishToWindow(window) &&
+        view?.activeView === "thread-start" &&
+        view.selectedStartId === startId
+      );
+    });
   }
 
   windowShowingSession(sessionRef: SessionRef): BrowserWindow | null {

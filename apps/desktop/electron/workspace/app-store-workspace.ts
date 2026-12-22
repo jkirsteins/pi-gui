@@ -28,6 +28,7 @@ import type { GitWorktreeManager } from "../platform/worktrees/worktree-manager"
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
 import type { PendingAutoTitle } from "../conversation/session-state-map";
 import * as worktree from "./app-store-worktree";
+import type { ThreadStartRecord } from "../../contracts/thread-start";
 import type { ResolvedExtensionFlags } from "./extension-flags";
 
 export interface WorkspaceStateView {
@@ -71,6 +72,13 @@ export interface WorkspaceOwnerHost {
     hide(workspaceId: string): Promise<void>;
   };
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
+  /** Adds or replaces a starting thread. */
+  putThreadStart(record: ThreadStartRecord): void;
+  removeThreadStart(id: string): void;
+  /** Opens the real thread in each window that shows the starting thread. */
+  handOverThreadStart(id: string, ref: SessionRef): Promise<void>;
+  /** Selects the starting thread in the calling window. */
+  showThreadStart(id: string): Promise<DesktopAppState>;
   emit(): DesktopAppState;
   /** Records a worktree made together with its owner thread. */
   recordWorktree(entry: {

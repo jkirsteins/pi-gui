@@ -1,4 +1,5 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import type { ThreadStartRecord } from "../../contracts/thread-start";
 import { ProviderLimitTracker } from "../conversation/provider-limits";
 import type { ProviderLimitStatus } from "../../contracts/limit-status";
 import { shareEqualRuntimeParts } from "./runtime-sharing";
@@ -555,6 +556,7 @@ export class DesktopAppStore {
   private readonly loadMonitor: LoadMonitor;
   private readonly turnRefs = new Map<string, SessionRef>();
   private viewedThreads: () => ReadonlySet<string> = () => new Set();
+  private threadStartHandOver: ((id: string, ref: SessionRef) => Promise<void>) | undefined;
   private projectedTurnWait = false;
 
   constructor(options: DesktopAppStoreOptions) {
@@ -973,6 +975,10 @@ export class DesktopAppStore {
       },
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
+      putThreadStart: (record) => this.putThreadStart(record),
+      removeThreadStart: (id) => this.removeThreadStart(id),
+      handOverThreadStart: (id, ref) => this.handOverThreadStart(id, ref),
+      showThreadStart: (id) => this.showThreadStart(id),
       recordWorktree: (entry) => this.worktreeTracker.record(entry),
       retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
@@ -1418,6 +1424,11 @@ export class DesktopAppStore {
       this.composerDraftSyncTarget?.sessionId === selectedSessionId;
     const activeView = view.activeView ?? state.activeView;
     const selectedRunId = view.selectedRunId ?? state.selectedRunId;
+    const requestedStartId = view.selectedStartId ?? state.selectedStartId;
+    const startShown =
+      activeView !== "thread-start" ||
+      state.threadStarts.some((start) => start.id === requestedStartId);
+    const selectedStartId = startShown ? requestedStartId : "";
     const sidebarCollapsed = view.sidebarCollapsed ?? state.sidebarCollapsed;
 
     // No structuredClone: state is written immutably everywhere (every mutation
@@ -1429,8 +1440,9 @@ export class DesktopAppStore {
       ...state,
       selectedWorkspaceId,
       selectedSessionId,
-      activeView,
+      activeView: startShown ? activeView : "new-thread",
       selectedRunId,
+      selectedStartId,
       sidebarCollapsed,
       composerDraft: this.resolveComposerDraft(selectedWorkspaceId, selectedSessionId),
       composerDraftSyncSource: selectionChanged
@@ -2396,6 +2408,90 @@ export class DesktopAppStore {
       revision: this.state.revision + 1,
     };
     return this.emit();
+  }
+
+  /** Adds or replaces a starting thread, newest first. */
+  putThreadStart(record: ThreadStartRecord): void {
+    const others = this.state.threadStarts.filter((start) => start.id !== record.id);
+    const known = others.length !== this.state.threadStarts.length;
+    this.state = {
+      ...this.state,
+      threadStarts: known
+        ? this.state.threadStarts.map((start) => (start.id === record.id ? record : start))
+        : [record, ...others],
+      revision: this.state.revision + 1,
+    };
+    this.emit();
+  }
+
+  removeThreadStart(id: string): void {
+    if (!this.state.threadStarts.some((start) => start.id === id)) return;
+    this.state = {
+      ...this.state,
+      threadStarts: this.state.threadStarts.filter((start) => start.id !== id),
+      revision: this.state.revision + 1,
+    };
+    this.emit();
+  }
+
+  async showThreadStart(id: string): Promise<DesktopAppState> {
+    this.state = {
+      ...this.state,
+      activeView: "thread-start",
+      selectedStartId: id,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    return this.emit();
+  }
+
+  async selectThreadStart(id: string): Promise<DesktopAppState> {
+    await this.initialize();
+    if (!this.state.threadStarts.some((start) => start.id === id)) {
+      throw new Error(`Unknown thread start: ${id}`);
+    }
+    return this.showThreadStart(id);
+  }
+
+  async dismissThreadStart(id: string): Promise<DesktopAppState> {
+    await this.initialize();
+    const start = this.state.threadStarts.find((entry) => entry.id === id);
+    if (!start) throw new Error(`Unknown thread start: ${id}`);
+    if (start.status === "running") {
+      throw new Error("A thread that is still being set up cannot be dismissed");
+    }
+    const shown = this.state.activeView === "thread-start" && this.state.selectedStartId === id;
+    this.state = {
+      ...this.state,
+      threadStarts: this.state.threadStarts.filter((entry) => entry.id !== id),
+      ...(shown ? { activeView: "new-thread" as const, selectedStartId: "" } : {}),
+      revision: this.state.revision + 1,
+    };
+    return this.emit();
+  }
+
+  /** Shows the real thread in the calling window, as a finished start does. */
+  async openStartedThread(ref: SessionRef): Promise<DesktopAppState> {
+    this.state = {
+      ...this.state,
+      selectedWorkspaceId: ref.workspaceId,
+      selectedSessionId: ref.sessionId,
+    };
+    return this.refreshState({
+      selectedWorkspaceId: ref.workspaceId,
+      selectedSessionId: ref.sessionId,
+      composerDraft: "",
+      clearLastError: true,
+      activeView: "threads",
+    });
+  }
+
+  setThreadStartHandOver(handOver: (id: string, ref: SessionRef) => Promise<void>): void {
+    this.threadStartHandOver = handOver;
+  }
+
+  private async handOverThreadStart(id: string, ref: SessionRef): Promise<void> {
+    await this.threadStartHandOver?.(id, ref);
   }
 
   /* ── View / UI state ───────────────────────────────────── */
@@ -6059,7 +6155,9 @@ export class DesktopAppStore {
       selectedSessionId: this.state.selectedSessionId || undefined,
       // Older builds reject a saved view they do not know, so the Backlog view is not saved.
       activeView:
-        this.state.activeView === "backlog" || this.state.activeView === "run"
+        this.state.activeView === "backlog" ||
+        this.state.activeView === "run" ||
+        this.state.activeView === "thread-start"
           ? "threads"
           : this.state.activeView,
       composerDraft: this.state.composerDraft || undefined,

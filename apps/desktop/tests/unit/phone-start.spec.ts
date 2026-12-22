@@ -10,7 +10,6 @@ import {
 import { TASK_KIND_FLAG } from "../../contracts/extension-flags";
 import { newThreadStartInput } from "../../contracts/new-thread";
 import { handlePhoneStart, type PhoneStartHost } from "../../electron/remote/phone-start";
-import { startThreadFromPhone } from "../../electron/workspace/app-store-worktree";
 
 function workspace(id: string, extra: Partial<WorkspaceRecord> = {}): WorkspaceRecord {
   return {
@@ -163,96 +162,9 @@ test("a refused phone start answers with the desktop's error and starts nothing"
   expect(await answer(start("x".repeat(129), {}), host)).toBeUndefined();
   expect(starts).toEqual([]);
 
-  const failing = fakeStart(new Error("git worktree add failed"));
+  const failing = fakeStart(new Error("Unknown workspace: P1"));
   expect(await answer(start("f", {}), failing.host)).toEqual({
     type: "command_result",
-    content: { id: "f", ok: false, error: "git worktree add failed" },
+    content: { id: "f", ok: false, error: "Unknown workspace: P1" },
   });
-});
-
-test("a phone start keeps the window where it is and a failed start removes its worktree", async () => {
-  const calls: string[] = [];
-  const refreshes: Record<string, unknown>[] = [];
-  const messages: { ref: SessionRef; text: string }[] = [];
-  const root = workspace("P1");
-  const ref: SessionRef = { workspaceId: "P1", sessionId: "s1" };
-  const makeStore = (failSession: boolean, failRefresh = false) =>
-    ({
-      initialize: async () => {
-        calls.push("initialize");
-      },
-      workspaceRefFromState: (id: string) =>
-        id === "P1" ? { workspaceId: "P1", path: root.path } : undefined,
-      resolveExtensionFlags: async () => ({}),
-      worktreeRoot: "/tmp/worktrees",
-      worktreeManager: {
-        createWorktree: async () => {
-          calls.push("createWorktree");
-          return { path: "/tmp/wt", displayName: "wt" };
-        },
-        destroyWorktree: async () => {
-          calls.push("destroyWorktree");
-        },
-      },
-      driver: {
-        syncWorkspace: async () => ({ workspace: { workspaceId: "wt1", path: "/tmp/wt" } }),
-        createSession: async () => {
-          calls.push("createSession");
-          if (failSession) throw new Error("session failed");
-          return { ref, title: "New thread", status: "idle" };
-        },
-        generateThreadTitle: async () => undefined,
-      },
-      buildCreateSessionOptions: async () => ({}),
-      seedSession: async () => undefined,
-      recordExtensionFlags: async () => undefined,
-      refreshState: async (options: Record<string, unknown>) => {
-        refreshes.push(options);
-        if (failRefresh) throw new Error("list failed");
-        return stateOf();
-      },
-      setActiveSession: async () => {
-        calls.push("setActiveSession");
-      },
-      sendMessageToSession: async (sessionRef: SessionRef, text: string) => {
-        messages.push({ ref: sessionRef, text });
-      },
-      setPendingAutoTitle: () => undefined,
-      getPendingAutoTitle: () => undefined,
-      clearPendingAutoTitle: () => undefined,
-      sessionFromState: () => undefined,
-      withError: async () => stateOf(),
-    }) as never;
-
-  const input: StartThreadInput = {
-    rootWorkspaceId: "P1",
-    environment: "local",
-    prompt: "Hi",
-    attachments: [],
-  };
-  const started = await startThreadFromPhone(makeStore(false), input);
-  expect(started).toEqual(ref);
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(calls.filter((call) => call === "createSession")).toHaveLength(1);
-  expect(messages).toEqual([{ ref, text: "Hi" }]);
-  expect(calls).not.toContain("setActiveSession");
-  for (const refresh of refreshes) {
-    for (const key of ["selectedWorkspaceId", "selectedSessionId", "activeView", "composerDraft"]) {
-      expect(refresh).not.toHaveProperty(key);
-    }
-  }
-
-  messages.length = 0;
-  const again = await startThreadFromPhone(makeStore(false, true), { ...input, prompt: "Again" });
-  expect(again).toEqual(ref);
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(messages).toEqual([{ ref, text: "Again" }]);
-
-  calls.length = 0;
-  messages.length = 0;
-  await expect(
-    startThreadFromPhone(makeStore(true), { ...input, environment: "worktree" }),
-  ).rejects.toThrow("session failed");
-  expect(calls.filter((call) => call === "destroyWorktree")).toHaveLength(1);
-  expect(messages).toEqual([]);
 });

@@ -20,6 +20,7 @@ import type { TranscriptMessage } from "./timeline-types";
 import type { ScheduledTaskRecord } from "./scheduled-tasks";
 import type { ScriptRunRecord } from "./project-runs";
 import type { ProviderLimitStatus } from "./limit-status";
+import type { ThreadStartRecord } from "./thread-start";
 export type {
   CreateScheduledTaskInput,
   ScheduledTaskFilter,
@@ -31,7 +32,15 @@ export type {
 } from "./scheduled-tasks";
 
 export type AppView =
-  "threads" | "run" | "new-thread" | "scheduled" | "backlog" | "skills" | "extensions" | "settings";
+  | "threads"
+  | "run"
+  | "thread-start"
+  | "new-thread"
+  | "scheduled"
+  | "backlog"
+  | "skills"
+  | "extensions"
+  | "settings";
 export type WorkspaceKind = "primary" | "worktree";
 export type WorktreeStatus = "ready" | "missing" | "error";
 export type NewThreadEnvironment = "local" | "worktree";
@@ -645,6 +654,10 @@ export interface DesktopAppState {
   readonly scriptRuns: readonly ScriptRunRecord[];
   /** The run the run view shows; empty when none. */
   readonly selectedRunId: string;
+  /** Threads being set up, newest first. In memory only. */
+  readonly threadStarts: readonly ThreadStartRecord[];
+  /** The starting thread the thread-start view shows; empty when none. */
+  readonly selectedStartId: string;
   readonly workflows: readonly WorkflowView[];
   /** Running totals of the worktrees pi-gui made with a thread and removed after archive. */
   readonly worktreeTotals: { readonly created: number; readonly removed: number };
@@ -720,6 +733,8 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     scheduledTasks: [],
     scriptRuns: [],
     selectedRunId: "",
+    threadStarts: [],
+    selectedStartId: "",
     workflows: [],
     worktreeTotals: { created: 0, removed: 0 },
     notificationPreferences: {
@@ -760,6 +775,7 @@ export interface DesktopAppViewState {
   readonly selectedSessionId?: string;
   readonly activeView?: AppView;
   readonly selectedRunId?: string;
+  readonly selectedStartId?: string;
   readonly sidebarCollapsed?: boolean;
 }
 

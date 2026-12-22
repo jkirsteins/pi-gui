@@ -371,6 +371,10 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<DesktopAppState>,
   selectScriptRun: (runId: string) =>
     ipcRenderer.invoke(desktopIpc.selectScriptRun, runId) as Promise<DesktopAppState>,
+  selectThreadStart: (startId: string) =>
+    ipcRenderer.invoke(desktopIpc.selectThreadStart, startId) as Promise<DesktopAppState>,
+  dismissThreadStart: (startId: string) =>
+    ipcRenderer.invoke(desktopIpc.dismissThreadStart, startId) as Promise<DesktopAppState>,
   setProjectScriptPinned: (workspaceId: string, scriptId: string, pinned: boolean) =>
     ipcRenderer.invoke(
       desktopIpc.setProjectScriptPinned,

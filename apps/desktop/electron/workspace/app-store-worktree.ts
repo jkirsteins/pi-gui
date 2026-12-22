@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { realpath } from "node:fs/promises";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { mkdir, realpath } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { performance } from "node:perf_hooks";
 import type { WorktreeCatalogEntry } from "@pi-gui/catalogs";
-import { parseShellCommand } from "@pi-gui/session-driver";
+import { parseShellCommand, sessionKey } from "@pi-gui/session-driver";
 import type { ExtensionFlagValues, SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
 import type {
   DesktopAppState,
@@ -10,6 +11,7 @@ import type {
   RemoveWorktreeInput,
   StartThreadInput,
 } from "../../contracts/desktop-state";
+import type { ThreadStartRecord, ThreadStartStepId } from "../../contracts/thread-start";
 import { canonicalAppPath } from "../platform/worktrees/app-worktree-roots";
 import {
   confirmPathMissing,
@@ -95,6 +97,12 @@ interface ThreadSessionInput extends Omit<StartThreadInput, "attachments"> {
   readonly sessionTitle?: string;
   /** Flags the app sets itself. They reach pi and the saved session flags, never the project's remembered choices. */
   readonly appFlags?: ExtensionFlagValues;
+  /** The pi session's id, chosen before setup. */
+  readonly sessionId?: string;
+  /** The planned worktree; its path is the thread's workspace id. */
+  readonly worktreeOptions?: CreateWorktreeOptions;
+  /** Runs one named part of the setup. Without it the part just runs. */
+  readonly step?: <T>(id: ThreadStartStepId, work: () => Promise<T>) => Promise<T>;
 }
 
 /** Creates the thread's worktree (for the Worktree environment) and its pi session. Selection is untouched. */
@@ -103,31 +111,39 @@ async function createThreadSession(
   rootWorkspace: WorkspaceRef,
   input: ThreadSessionInput,
 ) {
+  const step = input.step ?? ((_id, work) => work());
   // Checked against the folder the user chose the flags in; a new worktree has the
   // same committed extensions.
-  const extensionFlags = await store.resolveExtensionFlags(
-    input.rootWorkspaceId,
-    input.extensionFlags,
+  const extensionFlags = await step("flags", () =>
+    store.resolveExtensionFlags(input.rootWorkspaceId, input.extensionFlags),
   );
   let targetWorkspace = rootWorkspace;
   let rollbackWorktree: (() => Promise<void>) | undefined;
   const worktreeOptions =
     input.environment === "worktree"
-      ? buildWorktreeOptions(
+      ? (input.worktreeOptions ??
+        buildWorktreeOptions(
           store,
           rootWorkspace,
           undefined,
           undefined,
           input.prompt,
           input.startPoint,
-        )
+        ))
       : undefined;
   if (worktreeOptions) {
-    const created = await store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions);
+    const created = await step("worktree", () =>
+      store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions),
+    );
     rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
     try {
-      const synced = await store.driver.syncWorkspace(created.path, created.displayName);
-      targetWorkspace = synced.workspace;
+      await step("load", async () => {
+        const synced = await store.driver.syncWorkspace(created.path, created.displayName);
+        if (input.worktreeOptions && synced.workspace.workspaceId !== input.worktreeOptions.path) {
+          throw new Error("The worktree's path changed while it was created");
+        }
+        targetWorkspace = synced.workspace;
+      });
     } catch (error) {
       await rollbackWorktree();
       throw error;
@@ -137,45 +153,48 @@ async function createThreadSession(
   let session: Awaited<ReturnType<typeof store.driver.createSession>>;
   let initialModel: { provider: string; modelId: string } | undefined;
   let initialThinkingLevel: string | undefined;
-  try {
-    const createOptions =
-      (await store.buildCreateSessionOptions(targetWorkspace.workspaceId)) ?? {};
-    initialModel =
-      input.provider && input.modelId
-        ? { provider: input.provider, modelId: input.modelId }
-        : createOptions.initialModel;
-    initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
-    session = await store.driver.createSession(targetWorkspace, {
-      ...createOptions,
-      title: input.sessionTitle ?? NEW_THREAD_PLACEHOLDER_TITLE,
-      ...(initialModel ? { initialModel } : {}),
-      ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
-      extensionFlagValues: { ...extensionFlags.applied, ...input.appFlags },
-    });
-  } catch (error) {
-    if (rollbackWorktree) {
-      await rollbackWorktree();
+  await step("session", async () => {
+    try {
+      const createOptions =
+        (await store.buildCreateSessionOptions(targetWorkspace.workspaceId)) ?? {};
+      initialModel =
+        input.provider && input.modelId
+          ? { provider: input.provider, modelId: input.modelId }
+          : createOptions.initialModel;
+      initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
+      session = await store.driver.createSession(targetWorkspace, {
+        ...createOptions,
+        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        title: input.sessionTitle ?? NEW_THREAD_PLACEHOLDER_TITLE,
+        ...(initialModel ? { initialModel } : {}),
+        ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
+        extensionFlagValues: { ...extensionFlags.applied, ...input.appFlags },
+      });
+    } catch (error) {
+      if (rollbackWorktree) {
+        await rollbackWorktree();
+      }
+      throw error;
     }
-    throw error;
-  }
-  if (worktreeOptions) {
-    await store.recordWorktree({
-      path: targetWorkspace.path,
-      branchName: worktreeOptions.branchName!,
-      projectPath: rootWorkspace.path,
-      owner: session.ref,
-    });
-  }
-  store.seedSession(session);
-  // Only a start that chose flags (New thread) replaces the workspace's defaults.
-  store.recordExtensionFlags(
-    session.ref,
-    { ...extensionFlags.applied, ...input.appFlags },
-    input.extensionFlags === undefined
-      ? undefined
-      : { workspaceId: input.rootWorkspaceId, chosen: extensionFlags.chosen },
-  );
-  return { session, targetWorkspace, initialModel, initialThinkingLevel };
+    if (worktreeOptions) {
+      await store.recordWorktree({
+        path: targetWorkspace.path,
+        branchName: worktreeOptions.branchName!,
+        projectPath: rootWorkspace.path,
+        owner: session.ref,
+      });
+    }
+    store.seedSession(session);
+    // Only a start that chose flags (New thread) replaces the workspace's defaults.
+    store.recordExtensionFlags(
+      session.ref,
+      { ...extensionFlags.applied, ...input.appFlags },
+      input.extensionFlags === undefined
+        ? undefined
+        : { workspaceId: input.rootWorkspaceId, chosen: extensionFlags.chosen },
+    );
+  });
+  return { session: session!, targetWorkspace, initialModel, initialThinkingLevel };
 }
 
 /** Starts a thread in a new worktree branched from `startPoint` (HEAD by default), or locally, without selecting it. */
@@ -208,84 +227,173 @@ export async function startWorktreeThread(
   return { ref: session.ref, path: targetWorkspace.path };
 }
 
-/** Creates the thread, publishes it, sends the first message and starts the auto title. */
-async function launchThread<T>(
+/**
+ * Registers a starting thread and returns at once. Setup runs in `done`, which never rejects:
+ * a failure stays in the record.
+ */
+export async function beginThreadStart(
+  store: WorkspaceOwnerHost,
+  input: StartThreadInput,
+): Promise<{ readonly record: ThreadStartRecord; readonly done: Promise<void> }> {
+  await store.initialize();
+  const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
+  if (!rootWorkspace) throw new Error(`Unknown workspace: ${input.rootWorkspaceId}`);
+  const begunAt = performance.now();
+  const sessionId = randomUUID();
+  const worktreeOptions =
+    input.environment === "worktree"
+      ? await planWorktreeOptions(store, rootWorkspace, input.prompt)
+      : undefined;
+  const workspaceId = worktreeOptions?.path ?? rootWorkspace.workspaceId;
+  const initial: ThreadStartRecord = {
+    id: sessionKey({ workspaceId, sessionId }),
+    workspaceId,
+    sessionId,
+    rootWorkspaceId: input.rootWorkspaceId,
+    environment: input.environment,
+    prompt: input.prompt?.trim() ?? "",
+    createdAt: new Date().toISOString(),
+    status: "running",
+    steps: [],
+  };
+  let record = initial;
+  const put = (next: ThreadStartRecord) => {
+    record = next;
+    store.putThreadStart(record);
+  };
+  put(record);
+
+  const step = async <T>(id: ThreadStartStepId, work: () => Promise<T>): Promise<T> => {
+    const startedAt = performance.now();
+    put({
+      ...record,
+      steps: [...record.steps, { id, state: "running", startedAt: new Date().toISOString() }],
+    });
+    const finish = (state: "done" | "failed") => {
+      const durationMs = Math.round(performance.now() - startedAt);
+      put({
+        ...record,
+        steps: record.steps.map((entry, index) =>
+          index === record.steps.length - 1 ? { ...entry, state, durationMs } : entry,
+        ),
+      });
+    };
+    try {
+      const result = await work();
+      finish("done");
+      return result;
+    } catch (error) {
+      finish("failed");
+      throw error;
+    }
+  };
+
+  const logEnd = (outcome: "done" | "failed") => {
+    console.info(
+      `[thread-start] ${JSON.stringify({
+        environment: record.environment,
+        outcome,
+        totalMs: Math.ceil(performance.now() - begunAt),
+        steps: record.steps.map((entry) => ({ id: entry.id, ms: entry.durationMs })),
+      })}`,
+    );
+  };
+
+  const run = async (): Promise<void> => {
+    let created: Awaited<ReturnType<typeof createThreadSession>>;
+    try {
+      created = await createThreadSession(store, rootWorkspace, {
+        ...input,
+        sessionId,
+        ...(worktreeOptions ? { worktreeOptions } : {}),
+        step,
+      });
+    } catch (error) {
+      put({
+        ...record,
+        status: "failed",
+        error: error instanceof Error ? error.message : String(error),
+      });
+      logEnd("failed");
+      return;
+    }
+    const { session, targetWorkspace, initialModel, initialThinkingLevel } = created;
+    const prompt = input.prompt?.trim() ?? "";
+    const attachments = input.attachments ?? [];
+    const autoTitleAbortController = new AbortController();
+    const pendingAutoTitle = {
+      requestToken: randomUUID(),
+      cancel: () => autoTitleAbortController.abort(),
+    };
+    store.setPendingAutoTitle(session.ref, pendingAutoTitle);
+
+    await step("publish", () =>
+      store
+        .refreshState({ refreshWorktrees: input.environment === "worktree" })
+        .catch((error: unknown) => {
+          console.error("[app-store-worktree] refresh after a start failed", error);
+        }),
+    );
+    await store.handOverThreadStart(record.id, session.ref).catch((error: unknown) => {
+      console.error("[app-store-worktree] hand-over of a started thread failed", error);
+    });
+    store.removeThreadStart(record.id);
+    logEnd("done");
+
+    // Fire message in background: assistantDelta events flow through
+    // handleSessionEvent -> emit() and update React while on the thread view
+    if (prompt || attachments.length > 0) {
+      void store
+        .sendMessageToSession(session.ref, prompt, attachments, {
+          rollbackOptimisticMessageOnError: false,
+        })
+        .catch((error) => {
+          void store.withError(error).catch((error: unknown) => {
+            console.error("[app-store-worktree] withError failed", error);
+          });
+        });
+    }
+    // A shell command says nothing the model could title the thread from.
+    if (prompt && !parseShellCommand(prompt)) {
+      void generateAndApplyAutoTitle(store, session.ref, targetWorkspace, {
+        prompt,
+        requestToken: pendingAutoTitle.requestToken,
+        signal: autoTitleAbortController.signal,
+        ...(initialModel ? { model: initialModel } : {}),
+        ...(initialThinkingLevel ? { thinkingLevel: initialThinkingLevel } : {}),
+      }).catch((error: unknown) => {
+        console.error("[app-store-worktree] generateAndApplyAutoTitle failed", error);
+      });
+    } else {
+      store.clearPendingAutoTitle(session.ref);
+    }
+  };
+
+  const done = run().catch((error: unknown) => {
+    console.error("[app-store-worktree] thread start failed unexpectedly", error);
+  });
+  return { record: initial, done };
+}
+
+/** The worktree's options with its path made canonical, so the path is also the workspace id. */
+async function planWorktreeOptions(
   store: WorkspaceOwnerHost,
   rootWorkspace: WorkspaceRef,
-  input: StartThreadInput,
-  publish: (ref: SessionRef) => Promise<T>,
-): Promise<T> {
-  const { session, targetWorkspace, initialModel, initialThinkingLevel } =
-    await createThreadSession(store, rootWorkspace, input);
-  const prompt = input.prompt?.trim() ?? "";
-  const attachments = input.attachments ?? [];
-  const autoTitleAbortController = new AbortController();
-  const pendingAutoTitle = {
-    requestToken: randomUUID(),
-    cancel: () => autoTitleAbortController.abort(),
-  };
-  store.setPendingAutoTitle(session.ref, pendingAutoTitle);
-
-  const published = await publish(session.ref);
-
-  // Fire message in background — assistantDelta events flow through
-  // handleSessionEvent → emit() and update React while on the thread view
-  if (prompt || attachments.length > 0) {
-    void store
-      .sendMessageToSession(session.ref, prompt, attachments, {
-        rollbackOptimisticMessageOnError: false,
-      })
-      .catch((error) => {
-        void store.withError(error).catch((error: unknown) => {
-          console.error("[app-store-worktree] withError failed", error);
-        });
-      });
-  }
-  // A shell command says nothing the model could title the thread from.
-  if (prompt && !parseShellCommand(prompt)) {
-    void generateAndApplyAutoTitle(store, session.ref, targetWorkspace, {
-      prompt,
-      requestToken: pendingAutoTitle.requestToken,
-      signal: autoTitleAbortController.signal,
-      ...(initialModel ? { model: initialModel } : {}),
-      ...(initialThinkingLevel ? { thinkingLevel: initialThinkingLevel } : {}),
-    }).catch((error: unknown) => {
-      console.error("[app-store-worktree] generateAndApplyAutoTitle failed", error);
-    });
-  } else {
-    store.clearPendingAutoTitle(session.ref);
-  }
-
-  return published;
+  prompt: string | undefined,
+): Promise<CreateWorktreeOptions> {
+  const options = buildWorktreeOptions(store, rootWorkspace, undefined, undefined, prompt);
+  await mkdir(dirname(options.path), { recursive: true });
+  return { ...options, path: join(await realpath(dirname(options.path)), basename(options.path)) };
 }
 
 export async function startThread(
   store: WorkspaceOwnerHost,
   input: StartThreadInput,
 ): Promise<DesktopAppState> {
-  await store.initialize();
-  const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
-  if (!rootWorkspace) {
-    return store.withError(`Unknown workspace: ${input.rootWorkspaceId}`);
-  }
-
-  return store.withErrorHandling(() =>
-    launchThread(store, rootWorkspace, input, async (ref) => {
-      // Navigate to thread view immediately so streaming deltas render live.
-      // Set selection eagerly so that any subscription replay events
-      // (fired by ensureSessionReady inside refreshState) read the new
-      // session ID instead of the stale one.
-      store.setActiveSession(ref);
-      return store.refreshState({
-        selectedWorkspaceId: ref.workspaceId,
-        selectedSessionId: ref.sessionId,
-        composerDraft: "",
-        clearLastError: true,
-        refreshWorktrees: input.environment === "worktree",
-        activeView: "threads",
-      });
-    }),
-  );
+  return store.withErrorHandling(async () => {
+    const { record } = await beginThreadStart(store, input);
+    return store.showThreadStart(record.id);
+  });
 }
 
 /** Starts a thread for the phone: the same start as the New thread screen, without selecting it in any window. */
@@ -293,17 +401,8 @@ export async function startThreadFromPhone(
   store: WorkspaceOwnerHost,
   input: StartThreadInput,
 ): Promise<SessionRef> {
-  await store.initialize();
-  const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
-  if (!rootWorkspace) throw new Error(`Unknown workspace: ${input.rootWorkspaceId}`);
-  return launchThread(store, rootWorkspace, input, async (ref) => {
-    await store
-      .refreshState({ refreshWorktrees: input.environment === "worktree" })
-      .catch((error: unknown) => {
-        console.error("[app-store-worktree] refresh after a phone start failed", error);
-      });
-    return ref;
-  });
+  const { record } = await beginThreadStart(store, input);
+  return { workspaceId: record.workspaceId, sessionId: record.sessionId };
 }
 
 export async function forkThread(
