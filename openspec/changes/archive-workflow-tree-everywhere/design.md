@@ -120,6 +120,12 @@ The workflow notice for a worker of an archived workflow matches the desktop's n
 
 `ReadOnlyBox` in `apps/ios/Pi/Views/TaskPillRow.swift` shows the button only when `readOnly.button` is set, with its `label` and `target`. The button keeps the identifier `chat-with-lead`. The `read-only` test seam in `ThreadScreen.swift` builds the new shape.
 
+### 6. The desktop refuses phone messages to read-only threads
+
+An older phone core ignores `workflow_archived`. It would show a lead of an archived workflow as writable. No main-process refusal exists yet (TASK-228.2 is To Do). So `handlePhoneCommand` in `apps/desktop/electron/remote/phone-commands.ts` refuses `send`, `steer` and `queue` when `readOnlyEntryOf(host.snapshot(), ref)` is set, with "This thread is read-only.". The check runs after the `answer` / `dismiss` block, so card answers and dismissals still work. Stop keeps its own rule. Version gating was rejected: the projection is one for all phones and does not know each phone's negotiated version.
+
+The same file had a pre-existing bug: the stop refusal for a sub-thread called `result` instead of `commandResult`. It threw a `ReferenceError`, and the existing test "a phone stop for a sub-thread is refused" failed. The PR fixes that one word.
+
 ## Spikes and checked assumptions
 
 All checked by reading the code on `jk` and PR #206's branch (`origin/pi/task-360-48-phone-5a6a1d`):

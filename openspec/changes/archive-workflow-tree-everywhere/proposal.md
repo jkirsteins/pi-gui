@@ -8,6 +8,8 @@ An epic workflow thread can be archived while its subtask leads are still live. 
 - The phone projection marks a thread of a workflow whose workflow thread is not on the phone (archived) with a new optional field `workflow_archived`, instead of `workflow_thread`. Such a lead is then a normal top-level row on the phone, as in the desktop sidebar.
 - The phone core keeps those threads read-only with the workflow notice, but shows no "Chat with Workflow" button and no Workflow pill. `ReadOnlyView` gets an optional button.
 - The iOS read-only box hides the button when there is none.
+- The desktop refuses a phone `send`, `steer` or `queue` command for a read-only thread with "This thread is read-only.". Card answers, dismissals and stop keep working. This keeps the read-only rule for older phone builds that ignore `workflow_archived`.
+- A one-word bug fix in `apps/desktop/electron/remote/phone-commands.ts`: the phone stop refusal for a sub-thread called `result` instead of `commandResult`. It threw a `ReferenceError`, so the existing test "a phone stop for a sub-thread is refused" failed.
 
 Not changing: unarchiving, the read-only rule of TASK-228.1, the desktop sidebar, the other archive paths (they already archive the tree), and live leads left over from the past (they are shown, not archived automatically).
 
@@ -27,7 +29,7 @@ None.
 ## Impact
 
 - `apps/desktop/electron/workspace/archive-family.ts`, `app-store-workspace.ts`, `orchestration/app-store-orchestration.ts`, `application/app-store.ts`.
-- `apps/desktop/electron/remote/phone-projection.ts`.
+- `apps/desktop/electron/remote/phone-projection.ts`, `apps/desktop/electron/remote/phone-commands.ts`.
 - `crates/pi-remote-protocol/src/envelope.rs` and its generated TypeScript and Swift types.
 - `crates/pi-remote-core/src/app.rs`, `view.rs`, `demo.rs`.
 - `apps/ios/Pi/Views/TaskPillRow.swift`, `ThreadScreen.swift`, `apps/ios/PiUITests/DemoTests+Pills.swift`.
