@@ -4,16 +4,15 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const manifest = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "Pi",
-  "PrivacyInfo.xcprivacy",
-);
+const manifest =
+  process.argv[2] ??
+  path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "Pi", "PrivacyInfo.xcprivacy");
 const json = JSON.parse(
   execFileSync("plutil", ["-convert", "json", "-o", "-", manifest], { encoding: "utf8" }),
 );
-const declared = json.NSPrivacyAccessedAPITypes ?? [];
+const declared = Array.isArray(json.NSPrivacyAccessedAPITypes)
+  ? json.NSPrivacyAccessedAPITypes
+  : [];
 const required = [
   ["NSPrivacyAccessedAPICategoryUserDefaults", "CA92.1"],
   ["NSPrivacyAccessedAPICategoryFileTimestamp", "C617.1"],
@@ -23,7 +22,8 @@ const missing = required.filter(
     !declared.some(
       (entry) =>
         entry.NSPrivacyAccessedAPIType === type &&
-        (entry.NSPrivacyAccessedAPITypeReasons ?? []).includes(reason),
+        Array.isArray(entry.NSPrivacyAccessedAPITypeReasons) &&
+        entry.NSPrivacyAccessedAPITypeReasons.some((candidate) => candidate === reason),
     ),
 );
 if (missing.length > 0) {

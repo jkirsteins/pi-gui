@@ -80,3 +80,22 @@ The designer edited the contract for findings 1, 2 and 4: `specs/ios-app/spec.md
   - The contract's "fresh" is the existing stale rule of remote-client-core ("While the desktop is unreachable the last view stays visible, stale and read-only": stale means not online with a snapshot of the current session). `can_header` uses `!self.stale()`, as the composer does (`thread_allows` in `app.rs`), so the code matches the contract.
   - Every header action is checked by the desktop against its current state (`handlePhoneProjectCommand`: "Unknown project", "This project has no worktree to remove", "Unknown run"), and project ids do not change. So an action from a list one push old does what the user chose, or is refused with an error. The list is always at least one push old anyway.
   - A gap only makes the resync window one round trip long. Making a gap stale is a change to the shared stale rule for all of the phone, not part of this change; a backlog task can propose it.
+
+## Review fix round 2
+
+No contract change: the iOS scenario's text and its `Verified by` command stay as they are. The fix makes the check match what the scenario already says ("lists ... the reason `CA92.1`").
+
+- [x] R2.1 (finding: `apps/ios/scripts/check-privacy-manifest.mjs:26` accepts a scalar reason; accepted, rule 3: the review bar covers the manifest's `UserDefaults` declaration, and the designer reproduced the miss: with `NSPrivacyAccessedAPITypeReasons` set to the string `"CA92.1"` by `plutil -replace ... -string CA92.1` on a copy, the check exits 0, because `String.prototype.includes` matches substrings. Apple's format needs an array of reason strings, and the same bug also accepts a string such as `"CA92.10"`) Make the check require arrays.
+  - Change `check-privacy-manifest.mjs`:
+    - The manifest path is `process.argv[2]` when given, else the current default path.
+    - `NSPrivacyAccessedAPITypes` must be an array; anything else counts as declaring nothing.
+    - An entry matches only when `Array.isArray(entry.NSPrivacyAccessedAPITypeReasons)` is true and the array has an element equal (`===`) to the reason. Replace the `?? []` and `.includes` on line 26 with this test.
+    - The messages and exit codes stay as they are.
+  - Create `apps/ios/scripts/check-privacy-manifest.test.mjs` with `node:test`. It writes manifests into a temp folder from `fs.mkdtempSync(path.join(os.tmpdir(), "privacy-"))` by copying `apps/ios/Pi/PrivacyInfo.xcprivacy` and editing the copy with `plutil`. It runs the script on each with `spawnSync(process.execPath, [script, file])`, and asserts:
+    - the checked-in manifest: exit 0;
+    - the `UserDefaults` reasons replaced by the string `CA92.1` (`plutil -replace NSPrivacyAccessedAPITypes.1.NSPrivacyAccessedAPITypeReasons -string CA92.1`): exit 1;
+    - those reasons replaced by the array `["CA92.10"]` (`-json '["CA92.10"]'`): exit 1;
+    - the `UserDefaults` entry removed (`plutil -remove NSPrivacyAccessedAPITypes.1`): exit 1;
+    - `NSPrivacyAccessedAPITypes` replaced by the string `x`: exit 1.
+    Name the test `the privacy manifest check needs each reason in an array`. Before the script change, the first two mutation cases exit 0, so the test fails. The index `1` is the `UserDefaults` entry's position in the checked-in file (after the file timestamp entry).
+  - Run `node --test apps/ios/scripts/check-privacy-manifest.test.mjs`, then the `Verified by` command of `specs/ios-app/spec.md`.
