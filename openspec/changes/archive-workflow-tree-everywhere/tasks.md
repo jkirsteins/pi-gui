@@ -22,10 +22,10 @@
 
 ## 4. The core lists the lead and shows read-only without a button
 
-- [ ] 4.1 Write `lead_of_an_archived_workflow_is_listed_and_read_only_without_a_button` in `crates/pi-remote-core/tests/task_threads.rs` first, with the snapshot and steps from the spec, using that file's helpers (`online`, `row_ids`, `labels`). It fails before 4.2 because L1's composer allows send.
-- [ ] 4.2 In `crates/pi-remote-core/src/view.rs` and `app.rs`, make the changes of design Decision 4. Update every use of `ReadOnlyView` in the crate's tests to the new shape.
-- [ ] 4.3 Add the demo threads `demo-15` and `demo-16` of Decision 4 to `crates/pi-remote-core/src/demo.rs`, after `demo-14`.
-- [ ] 4.4 Run `cargo test -p pi-remote-core` and `cargo test -p pi-remote-protocol`. Commit and push.
+- [x] 4.1 Write `lead_of_an_archived_workflow_is_listed_and_read_only_without_a_button` in `crates/pi-remote-core/tests/task_threads.rs` first, with the snapshot and steps from the spec, using that file's helpers (`online`, `row_ids`, `labels`). It fails before 4.2 because L1's composer allows send.
+- [x] 4.2 In `crates/pi-remote-core/src/view.rs` and `app.rs`, make the changes of design Decision 4. Update every use of `ReadOnlyView` in the crate's tests to the new shape.
+- [x] 4.3 Add the demo threads `demo-15` and `demo-16` of Decision 4 to `crates/pi-remote-core/src/demo.rs`, after `demo-14`.
+- [x] 4.4 Run `cargo test -p pi-remote-core` and `cargo test -p pi-remote-protocol`. Commit and push.
 
 ## 5. iOS shows no button when there is none
 
