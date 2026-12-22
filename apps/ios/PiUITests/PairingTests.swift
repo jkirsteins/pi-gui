@@ -50,6 +50,12 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
         XCTAssertNotEqual(banner.label, "Not paired")
         XCTAssertFalse(app.textFields["Pairing code"].exists, "the app stays paired")
+
+        // An empty value forgets the pairing, so the next test starts unpaired.
+        app.terminate()
+        app.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = ""
+        app.launch()
+        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 20)
     }
 
     func testFailedRandomnessDoesNotPair() {
