@@ -24,7 +24,7 @@ The task state SHALL hold `stageEnteredAt`, the time the current stage started, 
 
 ### Requirement: The progress line states the task's facts
 
-`progressLine` SHALL build one line of parts joined with ` | `, leaving out a part whose fact is unknown: `Stage: <label> <time in stage>`; the scenarios part (Spec tasks in build or later only); `Last commit <age> ago`; `Gate tries <n>`; `Quiet <age>`, the time since the newest of stage start, gate try, ledger run and last commit; and the repeat-failure part. A duration SHALL read `<m>m` under an hour, `<h>h <mm>m` under a day, else `<d>d <h>h`. Quiet time SHALL carry no warning words.
+`progressLine` SHALL build one line of parts joined with `|`, leaving out a part whose fact is unknown: `Stage: <label> <time in stage>`; the scenarios part (Spec tasks in build or later only); `Last commit <age> ago`; `Gate tries <n>`; `Quiet <age>`, the time since the newest of stage start, gate try, ledger run and last commit; and the repeat-failure part. A duration SHALL read `<m>m` under an hour, `<h>h <mm>m` under a day, else `<d>d <h>h`. Quiet time SHALL carry no warning words.
 
 #### Scenario: The progress line shows time in stage, scenarios, last commit, gate tries and quiet time
 

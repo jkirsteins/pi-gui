@@ -47,7 +47,7 @@ The core SHALL parse the text of a user or assistant entry as CommonMark with Gi
 #### Scenario: Inline styles become span flags
 
 - **WHEN** `markdown::render` gets the paragraph ``Some **bold**, *italic*, ~~gone~~ and `code`.``
-- **THEN** the paragraph's spans are `Some ` plain, `bold` bold, `, ` plain, `italic` italic, `, ` plain, `gone` strikethrough, ` and ` plain, `code` code, and `.` plain
+- **THEN** the paragraph's spans are `Some ` plain, `bold` bold, `, ` plain, `italic` italic, `, ` plain, `gone` strikethrough, `and` plain, `code` code, and `.` plain
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_inline_styles`
 
 #### Scenario: Only http and https links stay links
@@ -96,7 +96,6 @@ The core SHALL parse the text of a user or assistant entry as CommonMark with Gi
 - **WHEN** `markdown::render` gets the paragraph `Before ![A shot](/tmp/a%20b.png) after`, the paragraph `![Logo](https://x.example/l.png)`, the paragraph `![](C:\img\c.png)`, a list item `item ![F](file:///tmp/f.png)`, a table whose one cell is `![T](/tmp/t.png)`, the paragraph `text <b> more` and the HTML block `<div>block</div>`
 - **THEN** the blocks are, in order: a paragraph `Before `; an image block with key `file:/tmp/a%20b.png`, alt `A shot` and source `/tmp/a b.png`; a paragraph ` after`; a paragraph with the plain span `Logo ` and the code span `https://x.example/l.png`; an image block with key `file:C:\img\c.png`, empty alt and source `C:\img\c.png`; a list item `item `; an image block with key `file:file:///tmp/f.png`, alt `F` and source `file:///tmp/f.png`; a table whose cell has the plain span `T ` and the code span `/tmp/t.png`; and two paragraphs, each with one plain span holding the source text `text <b> more` and `<div>block</div>`
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_images_become_blocks_or_fallback_and_html_shows_source`
-
 
 ### Requirement: The core loads the images the shell shows, one at a time and page by page
 

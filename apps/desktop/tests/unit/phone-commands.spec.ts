@@ -117,9 +117,10 @@ test("a phone message to a read-only thread is refused, a card answer is not", a
     type: "command_result",
     content: { id: "c4", ok: true },
   });
-  expect(
-    await send("c5", "D1", { type: "answer", content: { card: "r1", option: 0 } }),
-  ).toEqual({ type: "command_result", content: { id: "c5", ok: true } });
+  expect(await send("c5", "D1", { type: "answer", content: { card: "r1", option: 0 } })).toEqual({
+    type: "command_result",
+    content: { id: "c5", ok: true },
+  });
   expect(submitted).toEqual(["P"]);
   expect(answered).toEqual(["D1"]);
 });

@@ -36,7 +36,7 @@ Main SHALL check each `start_thread` with a validator in `request-validation.ts`
 #### Scenario: A refused phone start answers with the desktop's error and starts nothing
 
 - **WHEN** the phone start handler gets a state with P1 (git, OpenSpec, lifecycle flag registered), P2 (git, no OpenSpec) and P3 (not git)
-- **AND** it gets `start_thread` for the unknown project "nope", for P1 with the texts "" and "  ", "/compact" and "!ls", for P3 with environment `worktree`, for P1 with environment `local` and kind `plan`, for P2 with environment `worktree` and kind `plan`, with the environment "cloud", with a number as text, with no project, and one with an id of 129 characters
+- **AND** it gets `start_thread` for the unknown project "nope", for P1 with the texts "" and " ", "/compact" and "!ls", for P3 with environment `worktree`, for P1 with environment `local` and kind `plan`, for P2 with environment `worktree` and kind `plan`, with the environment "cloud", with a number as text, with no project, and one with an id of 129 characters
 - **THEN** each one except the last gets one `command_result` with its id, `ok` false, a non-empty `error` and no `thread`, and the errors are "Unknown project", "The message is empty" (twice), "Commands cannot be sent from the phone" (twice), "This project is not a git repository, so it has no worktree", and "Plan is offered only for a worktree thread of an OpenSpec project with the lifecycle on" (twice) for the named cases
 - **AND** the one with the 129-character id gets no answer, and the fake records no start
 - **WHEN** a valid start for P1 reaches a host whose start rejects with the error "git worktree add failed"

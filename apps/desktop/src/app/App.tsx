@@ -831,10 +831,7 @@ export default function App() {
   const filesWorktree = filesWorkspace
     ? linkedWorktreeByWorkspaceId.get(filesWorkspace.id)
     : undefined;
-  const mainClassName = [
-    "main",
-    sidePanelVisible ? "main--with-side-panel" : "",
-  ]
+  const mainClassName = ["main", sidePanelVisible ? "main--with-side-panel" : ""]
     .filter(Boolean)
     .join(" ");
   const handleTrySkill = (command: string) => {

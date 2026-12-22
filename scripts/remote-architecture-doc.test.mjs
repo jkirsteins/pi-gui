@@ -155,7 +155,9 @@ test("the decisions and the layout are recorded and linked", () => {
 });
 
 // SHA-256 of PRE_NAME_FIRST_MESSAGE in crates/pi-remote-protocol/tests/pairing.rs: a Noise test vector from fixed test keys, no access.
-const ALLOWED_TEST_HEX = new Set(["968f0a29c613800c8ffa482f19643bd50ce364ae65199f1806c7ad550fed6201"]);
+const ALLOWED_TEST_HEX = new Set([
+  "968f0a29c613800c8ffa482f19643bd50ce364ae65199f1806c7ad550fed6201",
+]);
 
 function findSecrets(files) {
   const offenders = [];
@@ -163,7 +165,9 @@ function findSecrets(files) {
     if (file.endsWith(".p8")) offenders.push(`${file}: .p8 file name`);
     if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)) offenders.push(`${file}: PEM private key`);
     const hexRuns = text.match(/[0-9A-Fa-f]{100,}/g) ?? [];
-    if (hexRuns.some((run) => !ALLOWED_TEST_HEX.has(createHash("sha256").update(run).digest("hex")))) {
+    if (
+      hexRuns.some((run) => !ALLOWED_TEST_HEX.has(createHash("sha256").update(run).digest("hex")))
+    ) {
       offenders.push(`${file}: 100 or more hex digits`);
     }
     if (/PUSH_BEARER["']?\s*[=:]\s*["']?[A-Za-z0-9+/_-]{16,}/.test(text)) {
