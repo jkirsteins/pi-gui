@@ -30,16 +30,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         buffer.send(PushRouting.tokenEvent(deviceToken))
     }
 
+    // Not `async`: its thunk calls UIKit's completion handler off the main thread, which aborts the app.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         // `Event` is not Sendable, so only the thread id crosses to the main actor.
-        let userInfo = response.notification.request.content.userInfo
-        guard let thread = userInfo["thread"] as? String else { return }
-        await MainActor.run {
-            if let event = PushRouting.tapEvent(userInfo: ["thread": thread]) { buffer.send(event) }
+        if let thread = response.notification.request.content.userInfo["thread"] as? String {
+            Task { @MainActor in
+                if let event = PushRouting.tapEvent(userInfo: ["thread": thread]) { buffer.send(event) }
+            }
         }
+        completionHandler()
     }
 
     @MainActor func attach(_ core: CoreShell) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | prune-simulators | generate | testflight | testflight-status. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | simulator | prune-simulators | generate | testflight | testflight-status. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -232,7 +232,11 @@ async function signing() {
     if (json.status !== 0) fail(`${file} is not a property list: ${json.stderr}`);
     const parsed = JSON.parse(json.stdout);
     const found = JSON.stringify(
-      Object.fromEntries(Object.keys(parsed).sort().map((key) => [key, parsed[key]])),
+      Object.fromEntries(
+        Object.keys(parsed)
+          .sort()
+          .map((key) => [key, parsed[key]]),
+      ),
     );
     const wanted = JSON.stringify({
       "aps-environment": environment,
@@ -240,7 +244,9 @@ async function signing() {
     });
     if (found !== wanted) fail(`${file} holds ${found}, expected ${wanted}.`);
   }
-  process.stdout.write("ok: only Pi signs, with team FN5YR78T7X and the App Attest and push entitlements\n");
+  process.stdout.write(
+    "ok: only Pi signs, with team FN5YR78T7X and the App Attest and push entitlements\n",
+  );
 }
 
 const bundleId = "me.kirsteins.pi";
@@ -511,18 +517,33 @@ function newestRuntime() {
   return usable[0];
 }
 
-function newestPhone() {
-  const runtime = newestRuntime();
+function runtimeFor(version) {
+  if (!version) return newestRuntime();
+  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" });
+  const found = JSON.parse(stdout).runtimes.find(
+    (r) =>
+      r.isAvailable &&
+      r.platform === "iOS" &&
+      (r.version === version || r.version.startsWith(`${version}.`)),
+  );
+  if (!found) fail(`No iOS ${version} simulator runtime is installed.`);
+  return found;
+}
+
+function newestPhone(version) {
+  const runtime = runtimeFor(version);
   const phone = runtime?.supportedDeviceTypes.find((d) => d.productFamily === "iPhone");
   if (!runtime || !phone) fail("No iOS runtime with an iPhone device type is installed.");
   return { runtime: runtime.identifier, deviceType: phone.identifier };
 }
 
 function parseTestArgs(argv) {
-  const options = { noBuild: false, only: null, testEnv: {} };
+  const options = { noBuild: false, only: null, runtime: null, testEnv: {} };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--no-build") options.noBuild = true;
     else if (argv[i] === "--only") options.only = argv[++i];
+    else if (argv[i] === "--runtime")
+      options.runtime = argv[++i] ?? fail("--runtime needs a version");
     else if (argv[i] === "--env") {
       const [name, ...rest] = (argv[++i] ?? "").split("=");
       if (!name) fail("--env needs NAME=VALUE");
@@ -532,7 +553,9 @@ function parseTestArgs(argv) {
   return options;
 }
 
-const simulatorName = `pi-ios-test ${repoRoot}`;
+function simulatorNameFor(runtime) {
+  return runtime ? `pi-ios-test@${runtime} ${repoRoot}` : `pi-ios-test ${repoRoot}`;
+}
 let simulatorHooks = false;
 
 function installSimulatorHooks() {
@@ -554,11 +577,12 @@ function listDevices() {
 }
 
 // Finds this worktree's simulator by name, or creates it, and boots it when it is not booted.
-async function ensureSimulator() {
+async function ensureSimulator(runtimeVersion = null) {
+  const simulatorName = simulatorNameFor(runtimeVersion);
   let device = listDevices().find((d) => d.name === simulatorName && d.isAvailable !== false);
   let udid = device?.udid;
   if (!udid) {
-    const { runtime, deviceType } = newestPhone();
+    const { runtime, deviceType } = newestPhone(runtimeVersion);
     const created = spawnSync("xcrun", ["simctl", "create", simulatorName, deviceType, runtime], {
       encoding: "utf8",
     });
@@ -581,9 +605,9 @@ async function resetApp(udid) {
 }
 
 // Runs the UI tests on the worktree's simulator, which stays for the next run. Resolves with the exit code.
-async function runOnSimulator({ only, testEnv }) {
+async function runOnSimulator({ only, runtime, testEnv }) {
   installSimulatorHooks();
-  const udid = await ensureSimulator();
+  const udid = await ensureSimulator(runtime);
   await resetApp(udid);
   const result = await run(
     "xcodebuild",
@@ -626,11 +650,12 @@ async function runOnSimulator({ only, testEnv }) {
 
 // Deletes the test simulators of worktrees that no longer exist.
 async function pruneSimulators() {
-  const prefix = "pi-ios-test /";
+  const pattern = /^pi-ios-test(?:@[0-9.]+)? (\/.*)$/;
   let failed = false;
   for (const device of listDevices()) {
-    if (!device.name.startsWith(prefix)) continue;
-    if (fs.existsSync(device.name.slice("pi-ios-test ".length))) continue;
+    const match = pattern.exec(device.name);
+    if (!match) continue;
+    if (fs.existsSync(match[1])) continue;
     spawnSync("xcrun", ["simctl", "shutdown", device.udid]);
     const deleted = spawnSync("xcrun", ["simctl", "delete", device.udid]);
     if (deleted.status === 0) process.stdout.write(`deleted ${device.name}\n`);
@@ -643,9 +668,19 @@ async function pruneSimulators() {
 }
 
 async function test(argv) {
-  const { noBuild, only, testEnv } = parseTestArgs(argv);
+  const { noBuild, only, runtime, testEnv } = parseTestArgs(argv);
   if (!noBuild) await build();
-  process.exit(await runOnSimulator({ only, testEnv }));
+  process.exit(await runOnSimulator({ only, runtime, testEnv }));
+}
+
+// Makes sure the simulator exists and is booted, and prints its UDID.
+async function simulator(argv) {
+  let runtime = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--runtime") runtime = argv[++i] ?? fail("--runtime needs a version");
+    else fail(`Unknown option ${argv[i]}`);
+  }
+  process.stdout.write(`${await ensureSimulator(runtime)}\n`);
 }
 
 const ascAppId = "6848133447";
@@ -932,13 +967,14 @@ async function main() {
   else if (command === "guardrails") await guardrails();
   else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
+  else if (command === "simulator") await simulator(rest);
   else if (command === "prune-simulators") await pruneSimulators();
   else if (command === "generate") await generate();
   else if (command === "testflight") await testflight();
   else if (command === "testflight-status") await testflightStatus();
   else
     fail(
-      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]... | prune-simulators | generate | testflight | testflight-status",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--env NAME=VALUE]... | simulator [--runtime <version>] | prune-simulators | generate | testflight | testflight-status",
     );
 }
 
