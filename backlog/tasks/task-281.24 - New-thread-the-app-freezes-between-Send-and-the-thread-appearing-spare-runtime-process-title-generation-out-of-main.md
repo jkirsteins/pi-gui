@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T15:20:45Z'
-updated_date: '2026-12-21T21:56:45Z'
+updated_date: '2026-12-22T06:14:50Z'
 labels:
   - desktop
   - performance
@@ -83,4 +83,6 @@ Acceptance criteria of TASK-281.34:
 - [ ] #2 Thread titles are still generated as before, including the fallback when the model call fails
 
 OpenSpec change: instant-new-thread-start. Scope (user, 2026-12-21): new thread registers and opens at once on phone and desktop, setup steps shown inline in the thread, first message sent after setup, failed setup shows its error in the thread, plus a per-step timing measurement for Local and Worktree. Out of scope here: AC #2 (window stays responsive during a held start). Trigger: worktree thread start from the phone takes about 30 s before the sheet closes.
+
+Implementation note (instant-new-thread-start, core test `a local and a worktree start record the time of each step`, machine under heavy load): Local start: total 933 ms (flags 0, session 904, publish 20). Worktree start: total 1094 ms (flags 0, worktree 152, load 22, session 810, publish 60). Scripted model and a small git repo; the real 30 s shows in the step rows and the [thread-start] log line.
 <!-- SECTION:NOTES:END -->
