@@ -240,7 +240,7 @@ await test("re-registering the same declaration object gives it a new id and a w
 });
 
 await test("a removed view leaves no pending removal behind", async () => {
-  const { observer, pendingRemovals, activateById, changes } = setup();
+  const { observer, handlers, pendingRemovals, activateById, changes } = setup();
   const target = targetOf("t1");
   const generation = "g1";
   const publish = (list: DesktopViewDeclaration[]) =>
@@ -292,6 +292,55 @@ await test("a removed view leaves no pending removal behind", async () => {
   await publish([]);
   await sleep(20);
   assert.equal(pendingRemovals(), 1);
+  await assert.rejects(
+    handlers["views.dispose"]!([generation, idOf(broken.id)], new AbortController().signal),
+    /fixture disposal failed/,
+  );
+  assert.equal(pendingRemovals(), 0);
+});
+
+await test("a disposal error survives an invalidation until main collects it", async () => {
+  const { observer, handlers, pendingRemovals, activateById, changes } = setup();
+  const target = targetOf("t1");
+  const generation = "g1";
+  let started!: () => void;
+  const startedPromise = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const declaration: DesktopViewDeclaration = {
+    id: "late",
+    title: "late",
+    source: "test:late",
+    frontend: "frontend.html",
+    backend: () =>
+      defineFacet({
+        id: "late-backend",
+        setup(env) {
+          env.onActivate(() => {
+            started();
+            return gate;
+          });
+          env.own(() => {
+            throw new Error("fixture disposal failed");
+          });
+        },
+      }),
+  };
+  await observer.onChanged({ target, generation, extensions: [], declarations: [declaration] });
+  const id = changes.at(-1)!.declarations.find((entry) => entry.id === "late")!.declarationId;
+  const activation = activateById(generation, id);
+  await startedPromise;
+  await observer.onChanged({ target, generation, extensions: [], declarations: [] });
   await observer.onInvalidated({ target, generation });
+  open();
+  await activation;
+  await assert.rejects(
+    handlers["views.dispose"]!([generation, id], new AbortController().signal),
+    /fixture disposal failed/,
+  );
   assert.equal(pendingRemovals(), 0);
 });

@@ -70,9 +70,6 @@ export function createRuntimeViewHost(services: RuntimeHostServices): {
 
   const releaseGeneration = (generation: string): void => {
     generations.delete(generation);
-    for (const key of [...removedDisposals.keys()]) {
-      if (key.startsWith(`${generation}:`)) removedDisposals.delete(key);
-    }
     void disposeGeneration(generation).catch(() => undefined);
   };
 
