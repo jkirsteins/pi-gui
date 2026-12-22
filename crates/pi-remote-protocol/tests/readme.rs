@@ -1,5 +1,6 @@
 //! Tests that the protocol README matches the protocol.
 
+use pi_remote_protocol::SUPPORTED_VERSIONS;
 use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 
 const PROJECTION_NAMES: [&str; 17] = [
@@ -125,4 +126,57 @@ fn readme_check_ignores_headings_inside_code_fences() {
     ] {
         assert!(check_readme(&text).is_err(), "{name} was accepted");
     }
+}
+
+fn check_policy(readme: &str) -> Result<(), String> {
+    let sections = sections(readme);
+    let (_, _, text) = sections
+        .iter()
+        .find(|(l, t, _)| *l == HeadingLevel::H3 && t == "Compatibility policy")
+        .ok_or("missing Compatibility policy")?;
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let range = format!(
+        "versions {} to {}",
+        SUPPORTED_VERSIONS.min, SUPPORTED_VERSIONS.max
+    );
+    for needle in [
+        "SUPPORTED_VERSIONS",
+        range.as_str(),
+        "every older protocol version",
+        "backward compatible",
+        "earlier release of both the app and the desktop",
+    ] {
+        if !text.contains(needle) {
+            return Err(format!("policy lacks {needle}"));
+        }
+    }
+    if readme.contains("version 1 only") {
+        return Err("stale version 1 only".into());
+    }
+    let start = readme
+        .find("## Threat model")
+        .ok_or("missing Threat model")?;
+    let rest = &readme[start + 1..];
+    let end = rest.find("\n## ").unwrap_or(rest.len());
+    if !rest[..end].contains("](../../docs/remote-threat-model.md)") {
+        return Err("no threat model link".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn readme_states_the_compatibility_policy_and_the_supported_range() {
+    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md"))
+        .expect("README.md is readable");
+    assert_eq!(check_policy(&readme), Ok(()));
+    let range = format!(
+        "versions {} to {}",
+        SUPPORTED_VERSIONS.min, SUPPORTED_VERSIONS.max
+    );
+    assert!(check_policy(&readme.replace(&range, "versions 1 to 3")).is_err());
+    assert!(check_policy(&readme.replace("### Compatibility policy", "")).is_err());
+    assert!(
+        check_policy(&readme.replace("../../docs/remote-threat-model.md", "../../docs/other.md"))
+            .is_err()
+    );
 }
