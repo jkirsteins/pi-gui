@@ -225,7 +225,7 @@ impl Model {
             Message::UploadStart {
                 upload,
                 command: out.command.clone(),
-                thread: out.thread.clone(),
+                thread: Some(out.thread.clone()),
                 kind: match draft.kind {
                     AttachKind::Image => UploadKind::Image,
                     AttachKind::File => UploadKind::File,

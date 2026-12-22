@@ -173,6 +173,9 @@ impl Model {
                 StartKind::Spec
             },
             text,
+            model: None,
+            thinking_level: None,
+            attachments: Vec::new(),
         });
         match result {
             Ok(send) => {

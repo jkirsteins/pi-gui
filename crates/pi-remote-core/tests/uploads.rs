@@ -239,7 +239,7 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
         vec![Message::UploadStart {
             upload: "c1-0".into(),
             command: "c1".into(),
-            thread: "t".into(),
+            thread: Some("t".into()),
             kind: UploadKind::Image,
             name: "a.png".into(),
             size: 100_000
@@ -282,7 +282,7 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
         vec![Message::UploadStart {
             upload: "c1-1".into(),
             command: "c1".into(),
-            thread: "t".into(),
+            thread: Some("t".into()),
             kind: UploadKind::File,
             name: "notes.txt".into(),
             size: 10

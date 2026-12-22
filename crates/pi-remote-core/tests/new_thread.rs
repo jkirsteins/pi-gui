@@ -44,6 +44,9 @@ fn start_message(
         environment,
         kind,
         text: text.into(),
+        model: None,
+        thinking_level: None,
+        attachments: Vec::new(),
     }
 }
 
