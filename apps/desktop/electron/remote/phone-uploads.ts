@@ -312,6 +312,9 @@ export class PhoneUploads {
   drop(command?: string): void {
     const dropped = this.held.filter((entry) => command === undefined || entry.command === command);
     this.held = this.held.filter((entry) => !dropped.includes(entry));
+    if (command !== undefined && this.receiving?.command === command) {
+      this.interrupt(this.receiving);
+    }
     Promise.all(dropped.map((entry) => this.discard(entry))).catch(ignore);
   }
 

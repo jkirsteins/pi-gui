@@ -232,6 +232,18 @@ pub enum Event {
         /// The project id.
         project: String,
     },
+    /// The user picked a model for the New thread sheet; both none means Default.
+    PickNewThreadModel {
+        /// The provider id.
+        provider: Option<String>,
+        /// The model id.
+        model: Option<String>,
+    },
+    /// The user picked a thinking level for the New thread sheet; none means Default.
+    PickNewThreadThinking {
+        /// The level.
+        level: Option<String>,
+    },
     /// The user picked a file or image for the New thread sheet.
     AttachToNewThread {
         /// Whether it is an image or a file.

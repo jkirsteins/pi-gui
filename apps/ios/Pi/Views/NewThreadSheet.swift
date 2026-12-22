@@ -9,8 +9,6 @@ struct NewThreadSheet: View {
     @State private var worktree = true
     @State private var plan = false
     @State private var text = ""
-    @State private var model: NewThreadModelView?
-    @State private var level: String?
 
     private var newThread: NewThreadView {
         #if DEBUG
@@ -80,15 +78,7 @@ struct NewThreadSheet: View {
         .onAppear {
             if projectId == nil { projectId = newThread.projects.first?.id }
         }
-        .onChange(of: newThread.models.isEmpty) { _, empty in
-            if empty { model = nil }
-        }
-        .onChange(of: newThread.thinkingLevels.isEmpty) { _, empty in
-            if empty { level = nil }
-        }
         .onChange(of: projectId) { _, id in
-            model = nil
-            level = nil
             if let id { core.send(.newThreadProject(project: id)) }
         }
         .onChange(of: core.view.thread != nil) { _, open in
@@ -174,24 +164,30 @@ struct NewThreadSheet: View {
             if !newThread.models.isEmpty {
                 let fallback = newThread.models.first { $0.isDefault }
                 Menu {
-                    Button(fallback.map { "Default (\($0.label))" } ?? "Default") { model = nil }
+                    Button(fallback.map { "Default (\($0.label))" } ?? "Default") {
+                        core.send(.pickNewThreadModel(provider: nil, model: nil))
+                    }
                     ForEach(newThread.models, id: \.model) { entry in
-                        Button(entry.label) { model = entry }
+                        Button(entry.label) {
+                            core.send(.pickNewThreadModel(provider: entry.provider, model: entry.model))
+                        }
                     }
                 } label: {
-                    pickerLabel(model?.label ?? fallback.map { "Default (\($0.label))" } ?? "Default")
+                    pickerLabel(newThread.pickedModel?.label ?? fallback.map { "Default (\($0.label))" } ?? "Default")
                 }
                 .accessibilityIdentifier("new-thread-model")
             }
             if !newThread.thinkingLevels.isEmpty {
                 let fallback = newThread.defaultThinkingLevel
                 Menu {
-                    Button(fallback.map { "Default (\($0))" } ?? "Default") { level = nil }
+                    Button(fallback.map { "Default (\($0))" } ?? "Default") {
+                        core.send(.pickNewThreadThinking(level: nil))
+                    }
                     ForEach(newThread.thinkingLevels, id: \.self) { entry in
-                        Button(entry) { level = entry }
+                        Button(entry) { core.send(.pickNewThreadThinking(level: entry)) }
                     }
                 } label: {
-                    pickerLabel(level ?? fallback.map { "Default (\($0))" } ?? "Default")
+                    pickerLabel(newThread.pickedThinkingLevel ?? fallback.map { "Default (\($0))" } ?? "Default")
                 }
                 .accessibilityIdentifier("new-thread-thinking")
             }
@@ -228,6 +224,7 @@ struct NewThreadSheet: View {
         core.send(
             .startThread(
                 project: project.id, worktree: worktree && project.worktree, plan: plan, text: text,
-                provider: model?.provider, model: model?.model, thinkingLevel: level))
+                provider: newThread.pickedModel?.provider, model: newThread.pickedModel?.model,
+                thinkingLevel: newThread.pickedThinkingLevel))
     }
 }

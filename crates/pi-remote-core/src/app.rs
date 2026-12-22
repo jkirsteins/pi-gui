@@ -81,6 +81,10 @@ pub struct Model {
     pub(crate) new_thread_project: Option<String>,
     /// The New thread options of that project, once the desktop sent them.
     pub(crate) new_thread_options: Option<NewThreadOptions>,
+    /// The model the user picked on the New thread sheet: provider and model id.
+    pub(crate) new_thread_pick_choice: Option<(String, String)>,
+    /// The thinking level the user picked on the New thread sheet.
+    pub(crate) new_thread_picked_thinking: Option<String>,
     /// The version of the last session; kept when the session ends.
     pub(crate) peer_version: Option<u16>,
     /// The latest APNs device token; sent on every new session.
@@ -155,6 +159,8 @@ impl Model {
 
     fn choose_new_thread_project(&mut self, project: String) -> Cmd {
         self.new_thread_options = None;
+        self.new_thread_pick_choice = None;
+        self.new_thread_picked_thinking = None;
         self.new_thread_project = Some(project.clone());
         if !self.offers_new_thread_options() {
             return Command::done();
@@ -168,29 +174,45 @@ impl Model {
             .new_thread_options
             .as_ref()
             .filter(|_| self.offers_new_thread_options());
+        let models: Vec<NewThreadModelView> = options
+            .map(|options| {
+                options
+                    .models
+                    .iter()
+                    .map(|model| NewThreadModelView {
+                        provider: model.provider.clone(),
+                        model: model.model.clone(),
+                        label: model.label.clone(),
+                        is_default: options.default_model.as_ref().is_some_and(|default| {
+                            default.provider == model.provider && default.model == model.model
+                        }),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let thinking_levels: Vec<String> = options
+            .map(|options| options.thinking_levels.clone())
+            .unwrap_or_default();
         NewThreadView {
             can_attach: self.can_attach_to_new_thread(),
             attachments: self.uploads.new_thread_view(),
             upload: self.uploads.start_upload_view(),
-            models: options
-                .map(|options| {
-                    options
-                        .models
-                        .iter()
-                        .map(|model| NewThreadModelView {
-                            provider: model.provider.clone(),
-                            model: model.model.clone(),
-                            label: model.label.clone(),
-                            is_default: options.default_model.as_ref().is_some_and(|default| {
-                                default.provider == model.provider && default.model == model.model
-                            }),
+            picked_model: models
+                .iter()
+                .find(|model| {
+                    self.new_thread_pick_choice
+                        .as_ref()
+                        .is_some_and(|(provider, id)| {
+                            *provider == model.provider && *id == model.model
                         })
-                        .collect()
                 })
-                .unwrap_or_default(),
-            thinking_levels: options
-                .map(|options| options.thinking_levels.clone())
-                .unwrap_or_default(),
+                .cloned(),
+            models,
+            picked_thinking_level: self
+                .new_thread_picked_thinking
+                .clone()
+                .filter(|level| thinking_levels.contains(level)),
+            thinking_levels,
             default_thinking_level: options
                 .and_then(|options| options.default_thinking_level.clone()),
             available: self.can_start(),
@@ -759,6 +781,14 @@ impl Model {
                 thinking_level,
             ),
             Event::NewThreadProject { project } => self.choose_new_thread_project(project),
+            Event::PickNewThreadModel { provider, model } => {
+                self.new_thread_pick_choice = provider.zip(model);
+                Command::done()
+            }
+            Event::PickNewThreadThinking { level } => {
+                self.new_thread_picked_thinking = level;
+                Command::done()
+            }
             Event::AttachToNewThread { kind, name, bytes } => {
                 self.attach_to_new_thread(kind, name, bytes)
             }

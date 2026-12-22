@@ -464,6 +464,10 @@ impl Model {
         match initiator.finish(bytes) {
             Ok(session) => {
                 self.peer_version = Some(session.version());
+                if session.version() < pi_remote_protocol::NEW_THREAD_OPTIONS_SINCE_VERSION {
+                    self.new_thread_pick_choice = None;
+                    self.new_thread_picked_thinking = None;
+                }
                 self.session = Some(session);
                 self.state = ConnectionView::Online;
                 self.failed = 0;

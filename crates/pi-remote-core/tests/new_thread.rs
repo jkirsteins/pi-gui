@@ -691,3 +691,71 @@ fn a_v4_reconnect_hides_earlier_new_thread_options() {
     assert!(view.models.is_empty() && view.thinking_levels.is_empty());
     assert!(view.default_thinking_level.is_none() && !view.can_attach);
 }
+
+fn pick_both(shell: &mut Shell) {
+    shell.send(Event::PickNewThreadModel {
+        provider: Some("anthropic".into()),
+        model: Some("claude-b".into()),
+    });
+    shell.send(Event::PickNewThreadThinking {
+        level: Some("low".into()),
+    });
+}
+
+fn picks(shell: &Shell) -> (Option<String>, Option<String>) {
+    let view = shell.view().new_thread;
+    (
+        view.picked_model.map(|m| m.model),
+        view.picked_thinking_level,
+    )
+}
+
+fn reconnect(shell: &mut Shell, desktop: &FakeDesktop, max: u16) -> FakeDesktop {
+    shell.closed(1006);
+    shell.advance(500);
+    let mut next = desktop.restarted();
+    next.versions = VersionRange { min: 1, max };
+    assert_eq!(shell.connect_and_handshake(&mut next), Ok(false));
+    next.read(shell);
+    shell.deliver(&mut next, &two_projects());
+    next
+}
+
+#[test]
+fn new_thread_picks_survive_a_disconnect_and_reset_on_project_change_or_v4() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &two_projects());
+    shell.send(Event::NewThreadProject {
+        project: "P1".into(),
+    });
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &options("P1"));
+    pick_both(&mut shell);
+    assert_eq!(picks(&shell), (Some("claude-b".into()), Some("low".into())));
+
+    shell.closed(1006);
+    assert_eq!(picks(&shell), (None, None));
+    shell.advance(500);
+    let mut again = desktop.restarted();
+    assert_eq!(shell.connect_and_handshake(&mut again), Ok(false));
+    again.read(&shell);
+    shell.deliver(&mut again, &two_projects());
+    assert_eq!(picks(&shell), (Some("claude-b".into()), Some("low".into())));
+
+    shell.send(Event::NewThreadProject {
+        project: "P2".into(),
+    });
+    shell.send(Event::NewThreadProject {
+        project: "P1".into(),
+    });
+    again.read(&shell);
+    shell.deliver(&mut again, &options("P1"));
+    assert_eq!(picks(&shell), (None, None));
+
+    pick_both(&mut shell);
+    assert_eq!(picks(&shell), (Some("claude-b".into()), Some("low".into())));
+    let old = reconnect(&mut shell, &again, 4);
+    let _ = reconnect(&mut shell, &old, 5);
+    assert_eq!(picks(&shell), (None, None));
+}

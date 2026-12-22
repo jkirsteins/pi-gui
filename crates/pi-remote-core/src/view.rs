@@ -191,8 +191,12 @@ pub struct NewThreadView {
     pub upload: Option<UploadView>,
     /// The models of the chosen project.
     pub models: Vec<NewThreadModelView>,
+    /// The model the user picked, when the shown models hold it.
+    pub picked_model: Option<NewThreadModelView>,
     /// The thinking levels of the chosen project.
     pub thinking_levels: Vec<String>,
+    /// The thinking level the user picked, when the shown levels hold it.
+    pub picked_thinking_level: Option<String>,
     /// The thinking level a start without a pick uses.
     pub default_thinking_level: Option<String>,
 }
