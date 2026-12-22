@@ -1,10 +1,10 @@
 import type { ThreadIndicator } from "../../../contracts/thread-groups";
 import { ModelMarkBadge } from "../threads/model-mark-glyph";
 import type { ModelMark } from "../threads/model-mark";
-import type { TaskThread } from "../../../contracts/task-threads";
+import type { TaskThreadEntry } from "../../../contracts/task-threads";
 
 export interface TaskPillsProps {
-  readonly threads: readonly TaskThread[];
+  readonly threads: readonly TaskThreadEntry[];
   readonly selected: { readonly workspaceId: string; readonly sessionId: string };
   /** The status mark of each thread, by `workspaceId:sessionId`. */
   readonly indicators: ReadonlyMap<string, ThreadIndicator>;

@@ -29,7 +29,7 @@ process.env.PI_APP_REAL_AUTH ??= "0";
 process.env.PI_APP_TEST_MODE ??= "background";
 
 type Reply = ScriptedReply | Promise<ScriptedReply>;
-type Script = (request: ScriptedChatRequest) => Reply | undefined;
+type ChatScript = (request: ScriptedChatRequest) => Reply | undefined;
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;
@@ -66,7 +66,7 @@ interface Rig {
 }
 
 interface RigOptions {
-  readonly reply: Script;
+  readonly reply: ChatScript;
   readonly userDataDir?: string;
   readonly workspacePath?: string;
   readonly agentDir?: string;

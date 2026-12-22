@@ -14,7 +14,21 @@ const env = {
   ...process.env,
   PATH: `${path.join(homedir(), ".cargo", "bin")}${path.delimiter}${process.env.PATH ?? ""}`,
 };
-const args = ["test", "--locked", "-p", pkg, "--test", target, "--", "--exact", name];
+// Test targets that cargo builds only with a feature.
+const TARGET_FEATURES = { "pi-remote-core/typegen": "facet_typegen" };
+const feature = TARGET_FEATURES[`${pkg}/${target}`];
+const args = [
+  "test",
+  "--locked",
+  "-p",
+  pkg,
+  ...(feature ? ["--features", feature] : []),
+  "--test",
+  target,
+  "--",
+  "--exact",
+  name,
+];
 const result = spawnSync("cargo", args, { cwd: process.cwd(), env, encoding: "utf8" });
 
 if (result.status === 0 && result.stdout.includes("test result: ok. 1 passed;")) {
