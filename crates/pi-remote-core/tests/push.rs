@@ -126,3 +126,75 @@ fn a_tap_opens_its_thread_on_a_cold_launch_and_while_another_thread_is_open() {
     assert_eq!(view.screen, ScreenView::Pairing { busy: false });
     assert!(view.thread.is_none());
 }
+
+#[test]
+fn a_sealed_notice_matches_the_phone_fixture() {
+    use data_encoding::{BASE64, BASE64URL_NOPAD};
+
+    let mut desktop = FakeDesktop::new();
+    let shell = paired_online(&mut desktop);
+    let stored = shell.store.clone().expect("credentials are stored");
+    let phone_public = desktop.device.expect("the desktop knows the phone");
+    let notice = Notice {
+        title: "Fix login".into(),
+        body: "Approve the design?".into(),
+    };
+    let sealed = seal_notice(&desktop.keypair, &phone_public, "w1:s1", &notice, [1; 12]);
+    let expected = serde_json::json!({
+        "pairing": BASE64.encode(&stored),
+        "thread": "w1:s1",
+        "sealed": sealed,
+        "title": "Fix login",
+        "body": "Approve the design?",
+    });
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/ios/PiUITests/Fixtures/sealed-notice.json"
+    );
+    let fixture: serde_json::Value = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(serde_json::Value::Null);
+    assert_eq!(
+        fixture,
+        expected,
+        "write this to the fixture:\n{}",
+        serde_json::to_string_pretty(&expected).unwrap()
+    );
+
+    let credentials: serde_json::Value = serde_json::from_slice(&stored).unwrap();
+    let private: [u8; 32] = BASE64URL_NOPAD
+        .decode(credentials["phone_key"].as_str().unwrap().as_bytes())
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let phone = StaticKeypair::from_private(private);
+    assert_eq!(phone.public, phone_public);
+    assert_eq!(
+        open_notice(&phone, &desktop.keypair.public, "w1:s1", &sealed),
+        Some(notice)
+    );
+    assert_eq!(
+        open_notice(&phone, &desktop.keypair.public, "w2:s2", &sealed),
+        None
+    );
+    let other = StaticKeypair::from_private([3; 32]);
+    assert_eq!(
+        open_notice(&other, &desktop.keypair.public, "w1:s1", &sealed),
+        None
+    );
+
+    let long = Notice {
+        title: "é".repeat(100),
+        body: "a".repeat(300),
+    };
+    let cut = open_notice(
+        &phone,
+        &desktop.keypair.public,
+        "w1:s1",
+        &seal_notice(&desktop.keypair, &phone_public, "w1:s1", &long, [2; 12]),
+    )
+    .expect("a cut notice opens");
+    assert_eq!(cut.title, format!("{}...", "é".repeat(77)));
+    assert_eq!(cut.body, format!("{}...", "a".repeat(237)));
+}
