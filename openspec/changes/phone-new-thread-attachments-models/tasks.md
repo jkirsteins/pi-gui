@@ -97,3 +97,25 @@ No scenario text and no `Verified by` command changes. This round fixes one test
   - Proof that the test catches it: in a scratch copy, change the line that R2.1 added to `drop()` so it calls `this.fail(this.receiving.upload, this.receiving.name, UPLOAD_INTERRUPTED)` but keeps `this.receiving`. The assertion right after `drop()` still passes, and the assertion after the last chunk must fail with an extra `ok` true result. Restore the line.
   - Leave part 2 (the gated "c8" file write) unchanged.
   - Run the test, the whole `phone-uploads.spec.ts`, and the three `Verified by` commands of `specs/desktop-remote-api/spec.md`. Commit and push.
+
+## Rebase onto protocol v6
+
+Bring the branch up to date by merging, never by rebasing or force-pushing. The contract now uses version 6 (design.md, decisions 1 and 1a). The change folder is back at `openspec/changes/phone-new-thread-attachments-models/`, and `openspec/specs/` is back to its state before the archive commit `825955f1`. So the main specs take `jk`'s text in the merge with no conflict.
+
+- [ ] V6.1 Commit the restored change folder and the four restored main specs (`openspec/specs/{remote-protocol,desktop-remote-api,remote-client-core,ios-app}/spec.md`) as "Unarchive phone-new-thread-attachments-models for protocol v6". Push.
+- [ ] V6.2 Run `git fetch origin jk && git merge origin/jk`. Resolve the conflicts so that both sides' behaviour stays:
+  - `crates/pi-remote-protocol/src/lib.rs`: keep `PROJECT_ACTIONS_SINCE_VERSION = 5`. Set `SUPPORTED_VERSIONS` to `{ min: 1, max: 6 }` and `NEW_THREAD_OPTIONS_SINCE_VERSION` to 6, with doc lines saying version 6. Keep both sides' exports.
+  - `crates/pi-remote-protocol/src/envelope.rs`: keep jk's version 5 messages and fields, and change this change's doc notes from "Needs protocol version 5." to "Needs protocol version 6.".
+  - `README.md`, and the name list in `tests/readme.rs`: keep both sides' message names, and give this change's messages version 6.
+  - `tests/versions.rs`, `overlapping_ranges_agree_on_the_highest_common_version`: write it to the modified scenario in `specs/remote-protocol/spec.md`. The crate's range is 1 to 6. A phone with that range and a desktop with 1 to 5 report 5, and with a desktop of 1 to 4 they report 4. It also asserts the three constants.
+  - Generated bindings (`crates/pi-remote-protocol/generated/`, the core's Swift types): do not merge them by hand. Take either side, then regenerate with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated` and the core's typegen.
+  - `crates/pi-remote-core/src/app.rs` and `view.rs`: keep jk's `OpenNewThread`, `self.header.new_thread_project` and `NewThreadView.project`, next to this change's `new_thread_project`, options, picks and attachments. Every version check of this change uses `NEW_THREAD_OPTIONS_SINCE_VERSION`, not a literal.
+  - `apps/ios/Pi/Views/NewThreadSheet.swift`: keep jk's start project (`projectId = newThread.project ?? newThread.projects.first?.id`) and this change's controls. The `.onChange(of: projectId)` that sends `.newThreadProject(project:)` stays.
+  - `apps/desktop/electron/remote/phone-start.ts`: keep jk's start flow and `commandResult(id, undefined, { thread: ... })`, with decision 3's checks, `takeAttachments`, `dropAttachments` and picks. `phone-view.ts`: keep both sides' message routes.
+  - `apps/desktop/tests/unit/phone-start.spec.ts`: keep jk's version of its tests (jk removed the `startThreadFromPhone` test) and this change's three tests.
+- [ ] V6.3 Update the version numbers in this change's tests to the reworded scenarios:
+  - `crates/pi-remote-protocol/tests/new_thread.rs`: no version literal changes.
+  - `crates/pi-remote-core/tests/new_thread.rs`: in `new_thread_options_follow_the_chosen_project` and `a_start_with_attachments_uploads_them_and_then_starts_with_the_picks`, the sessions of "version 5" become version 6 (the crate's own range), and the older-peer sessions become `VersionRange { min: 1, max: 5 }` instead of `max: 4`. In the regression tests from rounds 1 and 2, the older desktop also becomes `max: 5`. Rename `a_v4_reconnect_hides_earlier_new_thread_options` to `an_older_desktop_on_reconnect_hides_earlier_new_thread_options`, and `new_thread_picks_survive_a_disconnect_and_reset_on_project_change_or_v4` to `new_thread_picks_survive_a_disconnect_and_reset_on_project_change_or_older_desktop`.
+  - `apps/desktop/tests/unit/phone-uploads.spec.ts`: no change.
+- [ ] V6.4 Run every `Verified by` command of the four delta specs, the three protocol checks named in task 1.2, `cargo test -p pi-remote-protocol -p pi-remote-core`, the whole `phone-start.spec.ts`, `phone-uploads.spec.ts`, `phone-commands.spec.ts` and `ipc-request-validation.spec.ts`, `pnpm check:ios`, the two focused iOS UI tests of task 5.2, and `pnpm check`. Commit the merge and the fixes, and push.
+- [ ] V6.5 Archive the change again as the last commit (`openspec archive phone-new-thread-attachments-models`), and check that the synced `openspec/specs/remote-protocol/spec.md` says versions 1 to 6 and keeps jk's version 5 text. Push.

@@ -25,9 +25,11 @@ Today:
 
 ## Decisions
 
-### 1. Protocol version 5
+### 1. Protocol version 6
 
-`crates/pi-remote-protocol/src/lib.rs`: `SUPPORTED_VERSIONS` becomes `{ min: 1, max: 5 }`. Add `pub const NEW_THREAD_OPTIONS_SINCE_VERSION: u16 = 5;` with the doc line "The first protocol version that has New thread options, start picks and start uploads." Export the new types.
+Version 5 is taken: the change `phone-project-header-actions` (pull request #215, merged into `jk` first) added project header actions, script lists and run output with `PROJECT_ACTIONS_SINCE_VERSION = 5`. This change takes the next number.
+
+`crates/pi-remote-protocol/src/lib.rs`: `SUPPORTED_VERSIONS` becomes `{ min: 1, max: 6 }`. Add `pub const NEW_THREAD_OPTIONS_SINCE_VERSION: u16 = 6;` with the doc line "The first protocol version that has New thread options, start picks and start uploads." Export the new types.
 
 `src/envelope.rs`:
 
@@ -44,9 +46,9 @@ Both get `#[typeshare]` and `#[derive(Serialize, Deserialize, Debug, Clone, Part
 New `Message` variants, after `StartThread`:
 
 ```rust
-/// Asks for a project's New thread options. Needs protocol version 5.
+/// Asks for a project's New thread options. Needs protocol version 6.
 NewThreadOptionsRequest { project: String },
-/// A project's New thread options. Needs protocol version 5.
+/// A project's New thread options. Needs protocol version 6.
 NewThreadOptions {
     project: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")] models: Vec<ModelChoice>,
@@ -56,7 +58,7 @@ NewThreadOptions {
 },
 ```
 
-`StartThread` gets, after `text`: `model: Option<ModelRef>`, `thinking_level: Option<String>` and `attachments: Vec<String>`, each with `#[serde(default, skip_serializing_if = ...)]` and the doc note "Needs protocol version 5."
+`StartThread` gets, after `text`: `model: Option<ModelRef>`, `thinking_level: Option<String>` and `attachments: Vec<String>`, each with `#[serde(default, skip_serializing_if = ...)]` and the doc note "Needs protocol version 6."
 
 `UploadStart.thread` becomes `Option<String>` with `#[serde(default, skip_serializing_if = "Option::is_none")]` and the doc "The thread the attachment is for; none for the attachments of a `start_thread`, whose id is the command." `Subscribe.thread` is already an optional field in an enum variant, so typeshare generates `thread?: string` in TypeScript and `thread: String?` in Swift.
 
@@ -72,7 +74,15 @@ The five documented JSON strings, in this order:
 
 The test `new_thread_options_and_start_uploads_have_the_documented_json` goes in `tests/new_thread.rs`. Update `tests/versions.rs` to the modified scenario. Regenerate with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`. Add the two new message names to `README.md` (the `readme` test lists the names it checks; add them to its list too).
 
-Compatibility: a version 4 phone never sends the new fields. A version 5 phone sends them only when the session is version 5 or higher. A version 4 desktop never gets them.
+Compatibility: a version 5 or older phone never sends the new fields. A version 6 phone sends them only when the session is version 6 or higher. A version 5 or older desktop never gets them.
+
+### 1a. What `jk` added since this change was first built
+
+Read on `origin/jk` (2026-12-22). None of it changes a scenario of this change except the version numbers:
+
+- Version 5, project header actions (`phone-project-header-actions`): new messages and `Project` fields, and `PROJECT_ACTIONS_SINCE_VERSION = 5`. This change's messages and fields do not overlap them.
+- `Event::OpenNewThread { project }` and `NewThreadView.project` ("+" opens the sheet with its project chosen). The sheet starts on `newThread.project ?? newThread.projects.first?.id`. This change's `NewThreadProject` event still comes from the sheet on appear and on every project change, so the first one names that project. jk keeps its field in `self.header.new_thread_project`; this change's `Model.new_thread_project` (the project whose options are shown) is a separate field and stays.
+- Instant start (TASK-281.24): main registers a phone start and answers before setup runs, then sends the first message with `input.attachments` when setup ends (`app-store-worktree.ts`). `PhoneStartHost.startThread(input): Promise<SessionRef>` keeps its shape, so decision 3 holds. `commandResult` now takes `{ thread }` as its third argument.
 
 ### 2. The shared picker lists and the options answer
 
@@ -152,7 +162,7 @@ The test fixture for the options scenario names the models so that `pickerModels
 
 `view.rs`, `NewThreadView` gets:
 
-- `can_attach: bool`: online, fresh and version 5 or higher. False in the demo (the demo has no uploads).
+- `can_attach: bool`: online, fresh and version 6 or higher. False in the demo (the demo has no uploads).
 - `attachments: Vec<ComposerAttachmentView>` and `upload: Option<UploadView>`.
 - `models: Vec<NewThreadModelView>` with `NewThreadModelView { provider: String, model: String, label: String, default: bool }`.
 - `thinking_levels: Vec<String>` and `default_thinking_level: Option<String>`.
@@ -213,14 +223,16 @@ The UI test `testNewThreadAttachmentsModelAndThinking` goes in `apps/ios/PiUITes
 - Ran `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts` in the primary checkout: 3 passed. This worktree has no `node_modules`; the implementer runs `pnpm install` first.
 - iOS: Xcode 27.0 and iPhone 17 simulators are installed, and the existing focused test command form `node apps/ios/scripts/ios.mjs test --only ...` is used by the current `ios-app` spec. Ran `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadSheetAndProjectIcons` in this worktree: the first, cold run (about 10 minutes with the Rust build) failed with "Lost connection to the application"; the second run passed in 36 seconds. So the focused iOS UI test runs headless here, and a cold first run can flake once.
 
+- Applied the deltas on top of `jk`'s main specs in a throwaway copy (`git archive origin/jk openspec`, then `openspec archive phone-new-thread-attachments-models --yes`): 6 requirements added and 1 modified, with no error. The synced protocol spec says versions 1 to 6 and keeps jk's version 5 requirement.
+
 ## Review bar
 
 The checks prove:
 
-- The protocol JSON of every new message and field, and that version 4 JSON is unchanged.
+- The protocol JSON of every new message and field, and that older JSON is unchanged.
 - The desktop options answer: the models and levels match the desktop picker functions, the size cap, and no answer for a bad request.
 - The desktop start: the exact start input with attachments, picks, defaults and picker flags, files saved under `new-thread/<project>`, and each refusal with its text, with no start and no file left.
-- The core: the options request per project, the separate drafts, the upload order and ids with no thread, the `start_thread` with picks and ids, refused and lost uploads, and version 4 behaviour.
+- The core: the options request per project, the separate drafts, the upload order and ids with no thread, the `start_thread` with picks and ids, refused and lost uploads, and the behaviour below version 6.
 - The iOS sheet: the attach button, chips, Send with no text, both pickers with their defaults, and that the picks reach a demo thread.
 
 They leave out (accepted risk):
