@@ -57,4 +57,4 @@ Main SHALL check each `start_thread` in `request-validation.ts` and answer each 
 
 **Reason**: A phone start now answers before setup runs, so `startThreadFromPhone` no longer returns after the session exists, and its failure no longer rejects.
 
-**Migration**: "A phone start follows its setup and keeps every window where it is" keeps the rule that no window is selected or changed. The `thread-setup` requirement "Setup ends cleanly whichever step fails" covers the worktree rollback and the success after a failed refresh.
+**Migration**: "A phone start follows its setup and keeps every window where it is" keeps the rule that no window is selected or changed. The `thread-setup` requirement "Setup ends cleanly whichever step fails" covers the worktree rollback and a failed "Opening thread" refresh.

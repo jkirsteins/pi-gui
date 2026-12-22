@@ -2,7 +2,7 @@
 
 ### Requirement: A started thread opens at once and shows its setup inline
 
-A desktop start SHALL register the thread before any setup step, and main SHALL answer at once. The window SHALL show the starting thread, selected in the sidebar as "New thread" under its project. Its view SHALL show the prompt and the steps in order, running ones in progress and finished ones with their time. Its row SHALL reopen the view. When setup ends, each window showing it SHALL show the real thread, which sends the first message once and gets its auto title.
+A desktop start SHALL register the thread before any setup step, and main SHALL answer at once. The window SHALL show the starting thread, selected in the sidebar as "New thread" under its project. Its view SHALL show the prompt and the steps in order, running ones in progress and finished ones with their time. Its row SHALL reopen the view. When setup ends, main SHALL send the first message once and start the auto title, and then each window showing it SHALL show the real thread.
 
 #### Scenario: A held Worktree start opens at once with its steps, then the thread opens and gets its reply
 
