@@ -2167,12 +2167,14 @@ export async function startThreadFromSurface(
   const startView = window.getByTestId("thread-start");
   // A registered click shows the start as pending, shows the starting thread, opens the thread, or shows why it failed.
   await expect(
-    pending.or(startView).or(composer).or(startError),
+    pending.or(startView).or(composer).or(startError).first(),
     "The Start thread click did not register: the button never showed the start as pending",
   ).toBeVisible();
   const failedStart = startView.locator('[role="alert"]');
   try {
-    await expect(composer.or(startError).or(failedStart)).toBeVisible({ timeout: 15_000 });
+    await expect(composer.or(startError).or(failedStart).first()).toBeVisible({
+      timeout: 15_000,
+    });
   } catch (error) {
     if (await pending.isVisible()) {
       throw new Error(
