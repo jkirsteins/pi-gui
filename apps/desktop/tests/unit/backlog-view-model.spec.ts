@@ -9,6 +9,7 @@ import {
   applyFilters,
   filterOptions,
   subtaskProgress,
+  typeChoiceLabels,
   filterTasks,
   groupTasks,
   isBlocked,
@@ -259,6 +260,17 @@ test("a custom type named no type gets its own group", () => {
   expect(groups.map((group) => group.label)).toEqual(["Bug", "No type", "No type"]);
   expect(groups.map((group) => ids(group.tasks))).toEqual([["TASK-3"], ["TASK-1"], ["TASK-2"]]);
   expect(new Set(groups.map((group) => group.key)).size).toBe(3);
+});
+
+test("type filter labels never collide with each other or with epic", () => {
+  expect(typeChoiceLabels(["bug", "Bug", "epic", "epic (type)", "feature"])).toEqual([
+    "Bug",
+    "Bug (type)",
+    "Epic (type)",
+    "Epic (type) (type)",
+    "Feature",
+  ]);
+  expect(typeChoiceLabels(["bug", "feature"])).toEqual(["Bug", "Feature"]);
 });
 
 test("search matches id title and label", () => {

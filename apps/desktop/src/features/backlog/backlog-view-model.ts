@@ -164,6 +164,17 @@ export function titleCase(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
+/** Menu labels for type values, in the same order: title-cased, never "Epic" (the epic filter) and never the same twice. */
+export function typeChoiceLabels(types: readonly string[]): string[] {
+  const used = new Set<string>(["Epic"]);
+  return types.map((type) => {
+    let label = titleCase(type);
+    while (used.has(label)) label += " (type)";
+    used.add(label);
+    return label;
+  });
+}
+
 function sameId(left: string, right: string): boolean {
   return left.toLowerCase() === right.toLowerCase();
 }

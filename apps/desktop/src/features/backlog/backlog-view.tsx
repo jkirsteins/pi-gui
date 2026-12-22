@@ -36,6 +36,7 @@ import {
   subtaskProgress,
   threadsByTaskId,
   titleCase,
+  typeChoiceLabels,
   type BacklogFilters,
   type BacklogGroup,
   type BacklogReadiness,
@@ -273,6 +274,7 @@ function filterChoices(
   filters: BacklogFilters,
   options: ReturnType<typeof filterOptions>,
 ): FilterChoice[] {
+  const typeLabels = typeChoiceLabels(options.types);
   return [
     {
       key: "type-flag:epic",
@@ -281,10 +283,10 @@ function filterChoices(
       active: filters.epics,
       toggle: (current) => ({ ...current, epics: !current.epics }),
     },
-    ...options.types.map((value) => ({
+    ...options.types.map((value, index) => ({
       key: `Type:${value}`,
       group: "Type" as const,
-      label: titleCase(value) === "Epic" ? "Epic (type)" : titleCase(value),
+      label: typeLabels[index]!,
       active: filters.types.includes(value),
       toggle: (current: BacklogFilters) => ({ ...current, types: toggled(current.types, value) }),
     })),
