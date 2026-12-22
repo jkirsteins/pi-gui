@@ -2383,6 +2383,15 @@ export class DesktopAppStore {
   }
 
   async startScriptRun(workspaceId: string, scriptId: string): Promise<DesktopAppState> {
+    await this.launchScriptRun(workspaceId, scriptId);
+    return copyStateSharingChildren(this.state);
+  }
+
+  async startScriptRunFromPhone(workspaceId: string, scriptId: string): Promise<string> {
+    return (await this.launchScriptRun(workspaceId, scriptId)).id;
+  }
+
+  private async launchScriptRun(workspaceId: string, scriptId: string): Promise<ScriptRunRecord> {
     await this.initialize();
     const workspace = this.primaryWorkspace(workspaceId);
     const groups = await discoverProjectScripts(workspace.path);
@@ -2390,8 +2399,7 @@ export class DesktopAppStore {
     if (!script) {
       throw new Error(`Unknown script: ${scriptId}`);
     }
-    await this.scriptRuns.start(workspaceId, workspace.path, script);
-    return copyStateSharingChildren(this.state);
+    return this.scriptRuns.start(workspaceId, workspace.path, script);
   }
 
   async stopScriptRun(runId: string): Promise<DesktopAppState> {

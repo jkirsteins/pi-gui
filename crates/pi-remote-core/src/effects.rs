@@ -95,6 +95,36 @@ impl Operation for StoreOperation {
     type Output = StoreOutput;
 }
 
+/// A request to the phone's local preference store, which is not the secure store.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum PrefsOperation {
+    /// Read the stored preferences.
+    Load,
+    /// Store the preferences.
+    Save {
+        /// The value.
+        value: Vec<u8>,
+    },
+}
+
+/// The preference store's answer.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum PrefsOutput {
+    /// The stored preferences, if any.
+    Loaded {
+        /// The value, when there is one.
+        value: Option<Vec<u8>>,
+    },
+    /// The save finished.
+    Done,
+}
+
+impl Operation for PrefsOperation {
+    type Output = PrefsOutput;
+}
+
 /// A request for random bytes.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct RandomOperation {
@@ -184,6 +214,20 @@ pub enum AttachKind {
     File,
 }
 
+/// An action of a project header's menu that needs no further input.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum HeaderAction {
+    /// Hide the project's icon.
+    HideIcon,
+    /// Detect the project's icon again.
+    DetectIcon,
+    /// Remove the project's worktree; asks first.
+    RemoveWorktree,
+    /// Remove the project; asks first.
+    Remove,
+}
+
 /// The events the shell sends to the core.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
 #[repr(C)]
@@ -221,6 +265,66 @@ pub enum Event {
         /// The first message.
         text: String,
     },
+    /// The user opened the New thread sheet, from a project's "+" or the toolbar.
+    OpenNewThread {
+        /// The project the sheet starts on, or none for the first.
+        project: Option<String>,
+    },
+    /// The user folded or unfolded a project.
+    ToggleProject {
+        /// The project id.
+        project: String,
+    },
+    /// The user renamed a project.
+    RenameProject {
+        /// The project id.
+        project: String,
+        /// The new name.
+        name: String,
+    },
+    /// The user chose an action of a project header's menu.
+    ProjectAction {
+        /// The project id.
+        project: String,
+        /// The action.
+        action: HeaderAction,
+    },
+    /// The user confirmed the open confirmation.
+    ConfirmProjectAction,
+    /// The user cancelled the open confirmation.
+    CancelProjectAction,
+    /// The user opened a project's Run menu.
+    OpenRunMenu {
+        /// The project id.
+        project: String,
+    },
+    /// The user closed the Run menu.
+    CloseRunMenu,
+    /// The user started a script from the Run menu.
+    RunScript {
+        /// The project id.
+        project: String,
+        /// The script id.
+        script: String,
+    },
+    /// The user opened a running script's output.
+    ShowRun {
+        /// The project id.
+        project: String,
+        /// The run id.
+        run: String,
+    },
+    /// The user stopped a run from the Run menu.
+    StopRun {
+        /// The project id.
+        project: String,
+        /// The run id.
+        run: String,
+    },
+    /// The user stopped the run whose output is open.
+    StopOpenRun,
+    /// The user closed the run output.
+    CloseRun,
     /// The user asked for older entries.
     LoadOlder,
     /// The user sent text to the thread.
@@ -298,6 +402,14 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     StoreDone,
+    /// The preference store returned its value.
+    #[serde(skip)]
+    #[facet(skip)]
+    PrefsLoaded(Option<Vec<u8>>),
+    /// The preference store finished a save.
+    #[serde(skip)]
+    #[facet(skip)]
+    PrefsDone,
     /// The shell returned random bytes for a new phone key.
     #[serde(skip)]
     #[facet(skip)]

@@ -53,7 +53,7 @@ import type {
 import { ContextMeter } from "./context-meter";
 import { ModelSelector } from "./model-selector";
 import { TaskPills, type TaskPillsProps } from "./task-pills";
-import type { ReadOnlyEntry, TaskThread } from "../../../contracts/task-threads";
+import type { ReadOnlyEntry, TaskThreadEntry } from "../../../contracts/task-threads";
 import { ExtensionNotices } from "../extensions/extension-notices";
 import { PendingQuestionCardAnswerOnPick } from "../extensions/question-card";
 import { ExtensionFlagsBadge } from "../threads/extension-flags-selector";
@@ -128,7 +128,7 @@ interface ComposerPanelProps {
   readonly extensionNotices?: readonly SessionExtensionNoticeRecord[];
   readonly annotations: TranscriptAnnotations;
   /** Set in a task thread: the pill row, with the lead first. */
-  readonly taskThreads?: readonly TaskThread[];
+  readonly taskThreads?: readonly TaskThreadEntry[];
   /** Set when the thread is read-only: the thread to chat with instead. */
   readonly readOnlyEntry?: ReadOnlyEntry;
   /** The thread's worktree was removed after its owner was archived. */

@@ -28,6 +28,7 @@ fn new_thread_messages_have_the_documented_json_and_older_json_is_unchanged() {
             ok: true,
             error: None,
             thread: Some("w:s".into()),
+            run: None,
         },
         r#"{"type":"command_result","content":{"id":"c1","ok":true,"thread":"w:s"}}"#,
     );
@@ -38,6 +39,8 @@ fn new_thread_messages_have_the_documented_json_and_older_json_is_unchanged() {
             offers_worktree: true,
             offers_task_kind: true,
             icon: Some("abc".into()),
+            offers_run: false,
+            offers_remove_worktree: false,
         },
         r#"{"id":"p","name":"P","offers_worktree":true,"offers_task_kind":true,"icon":"abc"}"#,
     );
@@ -60,6 +63,8 @@ fn new_thread_messages_have_the_documented_json_and_older_json_is_unchanged() {
             offers_worktree: false,
             offers_task_kind: false,
             icon: None,
+            offers_run: false,
+            offers_remove_worktree: false,
         },
         r#"{"id":"p","name":"P"}"#,
     );
@@ -69,6 +74,7 @@ fn new_thread_messages_have_the_documented_json_and_older_json_is_unchanged() {
             ok: false,
             error: Some("No".into()),
             thread: None,
+            run: None,
         },
         r#"{"type":"command_result","content":{"id":"c1","ok":false,"error":"No"}}"#,
     );
