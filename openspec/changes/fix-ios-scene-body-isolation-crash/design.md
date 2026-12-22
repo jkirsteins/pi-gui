@@ -153,6 +153,8 @@ Passing `phase` from `PiApp` into `PiWindow` as a plain value was rejected. Then
 
 ### 5. The deterministic check reads the compiled object files
 
+Revised in review fix round 1 (see `tasks.md`): the scan no longer picks closures by the name `in PiApp.body.getter`. It finds the functions that call a `WindowGroup.init(` initializer and follows the closures they pass, as the scenario says. The text below is the first version.
+
 New file `apps/ios/scripts/scene-isolation.test.mjs`, one `node:test` test named `no closure in PiApp.body carries the main-actor runtime check`:
 
 - Object folder: `target/ios/Build/Intermediates.noindex/Pi.build/Debug-iphonesimulator/Pi.build/Objects-normal/arm64` under the repository root, as `ios.mjs build` leaves it. Fail with a clear message when the folder has no `.o` file.
