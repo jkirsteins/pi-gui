@@ -3,10 +3,10 @@ id: TASK-281.24
 title: >-
   New thread: the app freezes between Send and the thread appearing (spare
   runtime process, title generation out of main)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T15:20:45Z'
-updated_date: '2026-12-22T06:20:16Z'
+updated_date: '2026-12-22T13:32:41Z'
 labels:
   - desktop
   - performance
@@ -88,3 +88,9 @@ Implementation note (instant-new-thread-start, core test `a local and a worktree
 
 2026-12-22: AC #4 reworded to the approved design of instant-new-thread-start (design Decision 8): a failed start stays as a failed thread with the error, dismissable, instead of being removed. Retry/Edit/message box filed as TASK-450.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #213: https://github.com/jkirsteins/pi-gui/pull/213
+<!-- SECTION:FINAL_SUMMARY:END -->
