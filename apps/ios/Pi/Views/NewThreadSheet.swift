@@ -57,7 +57,7 @@ struct NewThreadSheet: View {
             }
         }
         .onAppear {
-            if projectId == nil { projectId = newThread.projects.first?.id }
+            if projectId == nil { projectId = newThread.project ?? newThread.projects.first?.id }
         }
         .onChange(of: core.view.thread != nil) { _, open in
             if open { dismiss() }
