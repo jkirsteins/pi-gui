@@ -150,6 +150,8 @@ async function setup(
     /** TASK-1.1 Done, TASK-1.2 to 1.4, "TASK-1.4 waits on TASK-1.3", one card in TASK-1.2's lead. */
     readonly progress?: boolean;
     readonly twice?: boolean;
+    /** TASK-1.2's lead opens a "Which store?" question before its first step and waits for it. */
+    readonly storeTool?: boolean;
     /** TASK-1.2's lead asks a question; the workflow agent answers it once this resolves. */
     readonly questionGate?: Promise<void>;
     readonly notificationLogPath?: string;
@@ -193,6 +195,18 @@ async function setup(
       options.askCards === "mixed"
         ? mixedCardsSource(cardLog)
         : askCardsSource(cardLog, options.progress === true),
+    );
+  if (options.storeTool)
+    await writeProjectExtension(
+      project,
+      "pick-store.ts",
+      `export default function pickStore(pi) {
+  pi.on("before_agent_start", async (event, ctx) => {
+    const prompt = event.prompt ?? event.message?.content ?? "";
+    if (prompt.includes("Work on backlog task TASK-1.2")) await ctx.ui.select("Which store?", ["Disk", "Memory"]);
+  });
+}
+`,
     );
   await git(project, "add", "-A");
   await git(project, "commit", "-q", "-m", "epic project");
@@ -1009,6 +1023,51 @@ test("a lead's question is answered through the workflow thread", async () => {
   } finally {
     release();
     await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("stop on a workflow thread ends a lead that waits on a question", async () => {
+  test.setTimeout(180_000);
+  const s = await setup({ storeTool: true });
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    await expect
+      .poll(async () => {
+        const lead = leadOf(await getDesktopState(s.window), "TASK-1.2");
+        return lead
+          ? (await getDesktopState(s.window)).workspaces
+              .flatMap((workspace) => workspace.sessions)
+              .find((session) => session.id === lead.sessionId)?.status
+          : undefined;
+      })
+      .toBe("running");
+    await s.window.evaluate(async (target) => {
+      await globalThis.window.piApp?.selectSession(target);
+    }, workflowRef);
+    await expect(s.window.locator("[data-question-card]")).toContainText("Which store?", {
+      timeout: 60_000,
+    });
+    await s.window.evaluate(() => {
+      globalThis.window.piApp?.cancelCurrentRun().catch(() => undefined);
+    });
+    await expect
+      .poll(
+        async () => {
+          const state = await getDesktopState(s.window);
+          const lead = leadOf(state, "TASK-1.2");
+          return state.workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((session) => session.id === lead?.sessionId)?.status;
+        },
+        { timeout: 15_000 },
+      )
+      .toBe("idle");
+    await expect(
+      s.window.locator("[data-question-card]").filter({ hasText: "Which store?" }),
+    ).toHaveCount(0);
+  } finally {
+    await s.harness.close().catch(() => undefined);
     await s.server.close();
   }
 });

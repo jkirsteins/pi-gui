@@ -321,18 +321,6 @@ Moving the composer actions to the shared lifecycle SHALL NOT change what they d
 - **THEN** they all pass
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-draft-sync.spec.ts apps/desktop/tests/core/composer-draft-flush.spec.ts apps/desktop/tests/core/composer-controls.spec.ts apps/desktop/tests/core/composer-attachments-while-running.spec.ts apps/desktop/tests/core/composer-drag-drop.spec.ts apps/desktop/tests/core/composer-image-limits.spec.ts apps/desktop/tests/core/composer-shell-commands.spec.ts apps/desktop/tests/core/attach-image.spec.ts apps/desktop/tests/core/clipboard-paste.spec.ts apps/desktop/tests/core/queued-messages.spec.ts apps/desktop/tests/core/question-card-reply.spec.ts apps/desktop/tests/core/stop-running-prompt.spec.ts apps/desktop/tests/core/transcript-annotations.spec.ts apps/desktop/tests/core/slash-command-attachments.spec.ts apps/desktop/tests/core/model-change-keeps-draft.spec.ts`
 
-### Requirement: Starting a thread shows its progress until the thread opens
-
-From the click on Start thread until the new thread opens, the New thread surface SHALL show that the start is in progress. The Start thread button SHALL be disabled, SHALL have `aria-busy="true"`, and SHALL be named "Starting thread...". The prompt SHALL keep its text until the thread opens. This SHALL hold however long main takes to start the thread, including while pi is still starting.
-
-#### Scenario: A start held while pi starts shows its progress, then the thread opens
-
-- **GIVEN** the app starts with every pi runtime held before it reports ready (`PI_APP_TEST_RUNTIME_START_GATE`), and the user has typed a prompt on the New thread surface
-- **WHEN** the user clicks Start thread
-- **THEN** the button named "Starting thread..." is disabled and has `aria-busy="true"`, and the prompt still holds the typed text
-- **AND** after the runtimes are released, the thread opens: the conversation composer is visible and no button is named "Starting thread..."
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts -g "a start held while pi starts shows its progress, then the thread opens"`
-
 ### Requirement: The optimistic pin patch is stable across snapshots
 
 The pin patch SHALL pick its provisional `pinnedAt` once, when the patch is created. Applying the same patch to any snapshot SHALL give the same provisional `pinnedAt`.

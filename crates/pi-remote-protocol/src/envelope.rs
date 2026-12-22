@@ -67,6 +67,10 @@ pub struct ModelChoice {
 }
 
 /// A project that groups threads.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is its own optional wire field"
+)]
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Project {
@@ -83,6 +87,12 @@ pub struct Project {
     /// The id of the project's stored icon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Whether the project header has a Run button.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offers_run: bool,
+    /// Whether the project header offers Remove worktree.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offers_remove_worktree: bool,
 }
 
 /// Where a new thread runs.
@@ -155,9 +165,13 @@ pub struct ThreadSummary {
     /// The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub task_threads: Vec<TaskThread>,
-    /// The id of the workflow thread, when this thread is a subtask lead of an epic workflow.
+    /// The id of the workflow thread, when this thread is a subtask lead of an epic workflow or a worker or helper of one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow_thread: Option<String>,
+    /// True when this thread is a subtask lead of an epic workflow, or a worker or helper of one,
+    /// and the workflow thread is not on the phone because it is archived. Never set with `workflow_thread`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub workflow_archived: bool,
     /// The pills of a workflow thread: its own pill first, then its subtask leads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workflow_threads: Vec<TaskThread>,
@@ -495,6 +509,116 @@ pub enum ThreadAction {
     },
 }
 
+/// What the phone asks a project header to do. Needs protocol version 5.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", content = "content", rename_all = "snake_case")]
+pub enum ProjectAction {
+    /// Rename the project.
+    Rename {
+        /// The new name.
+        name: String,
+    },
+    /// Hide the project's icon.
+    HideIcon,
+    /// Detect the project's icon again.
+    DetectIcon,
+    /// Remove the project's worktree.
+    RemoveWorktree,
+    /// Remove the project.
+    Remove,
+    /// Start a script of the project.
+    RunScript {
+        /// The id of the script.
+        script: String,
+    },
+    /// Stop a run of the project.
+    StopRun {
+        /// The id of the run.
+        run: String,
+    },
+}
+
+/// One script of a project.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Script {
+    /// The script id.
+    pub id: String,
+    /// The script name.
+    pub name: String,
+    /// The command the script runs.
+    pub command: String,
+    /// The id of the script's active run, when it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+}
+
+/// The scripts of one source: `package.json`, a package name, or `Makefile`.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ScriptGroup {
+    /// The source of the scripts.
+    pub label: String,
+    /// The scripts of the source.
+    pub scripts: Vec<Script>,
+}
+
+/// A project's scripts, or why they cannot be listed.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ScriptList {
+    /// The project id.
+    pub project: String,
+    /// The project folder's name; empty with an error.
+    pub folder: String,
+    /// The branch of the folder, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The script groups, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<ScriptGroup>,
+    /// Why the scripts cannot be listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// The state of a script run.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    /// The run is going.
+    Running,
+    /// The run ended with exit code 0.
+    Succeeded,
+    /// The run ended with an error.
+    Failed,
+    /// The run was stopped.
+    Stopped,
+}
+
+/// The header of a watched run and its new output.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct RunOutput {
+    /// The run id.
+    pub run: String,
+    /// The script name.
+    pub name: String,
+    /// The command line of the run.
+    pub command: String,
+    /// The state of the run.
+    pub state: RunState,
+    /// The desktop's end label, for example "Exit code 3" or "Stopped (app quit)".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<String>,
+    /// Output text, with its ANSI escape codes.
+    pub text: String,
+    /// True when `text` replaces all output the phone holds; false when it follows it.
+    pub replace: bool,
+}
+
 /// A message sent through an open session.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -558,6 +682,9 @@ pub enum Message {
         /// The thread a start created.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thread: Option<String>,
+        /// The run a `run_script` started.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<String>,
     },
     /// Starts a new thread. Needs protocol version 4.
     StartThread {
@@ -571,22 +698,22 @@ pub enum Message {
         kind: StartKind,
         /// The first message.
         text: String,
-        /// The picked model. Needs protocol version 5.
+        /// The picked model. Needs protocol version 6.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<ModelRef>,
-        /// The picked thinking level. Needs protocol version 5.
+        /// The picked thinking level. Needs protocol version 6.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thinking_level: Option<String>,
-        /// The ids of the uploads to attach. Needs protocol version 5.
+        /// The ids of the uploads to attach. Needs protocol version 6.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<String>,
     },
-    /// Asks for a project's New thread options. Needs protocol version 5.
+    /// Asks for a project's New thread options. Needs protocol version 6.
     NewThreadOptionsRequest {
         /// The project id.
         project: String,
     },
-    /// A project's New thread options. Needs protocol version 5.
+    /// A project's New thread options. Needs protocol version 6.
     NewThreadOptions {
         /// The project id.
         project: String,
@@ -602,6 +729,35 @@ pub enum Message {
         /// The thinking level a start without a pick uses.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         default_thinking_level: Option<String>,
+    },
+    /// A header action for a project. Needs protocol version 5.
+    ProjectCommand {
+        /// The id that ties the result to the command.
+        id: String,
+        /// The project the command is for.
+        project: String,
+        /// What to do.
+        action: ProjectAction,
+    },
+    /// Asks for a project's scripts. Needs protocol version 5.
+    ScriptsRequest {
+        /// The project id.
+        project: String,
+    },
+    /// A project's scripts.
+    Scripts(ScriptList),
+    /// Chooses the one run whose output the phone follows, or none.
+    WatchRun {
+        /// The run to follow, or none to follow no run.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<String>,
+    },
+    /// The header of a watched run and its new output.
+    RunOutput(RunOutput),
+    /// Says that a watched run does not exist.
+    RunMissing {
+        /// The run id.
+        run: String,
     },
     /// Registers the phone for push notifications.
     PushRegistration {

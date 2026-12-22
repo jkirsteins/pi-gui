@@ -6,8 +6,8 @@
 )]
 
 use crate::effects::{
-    AttestOperation, ImageOperation, RandomOperation, SocketOperation, StoreOperation,
-    TimerOperation,
+    AttestOperation, ImageOperation, PrefsOperation, RandomOperation, SocketOperation,
+    StoreOperation, TimerOperation,
 };
 use crux_core::{macros::effect, render::RenderOperation};
 
@@ -21,6 +21,8 @@ pub enum Effect {
     Socket(SocketOperation),
     /// Do a secure store operation.
     Store(StoreOperation),
+    /// Do a preference store operation.
+    Prefs(PrefsOperation),
     /// Get random bytes.
     Random(RandomOperation),
     /// Start a timer.

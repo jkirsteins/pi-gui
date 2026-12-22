@@ -12,9 +12,15 @@ import {
   type TranscriptEntry,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState, SessionRecord, SessionStatus } from "../../contracts/desktop-state";
+import {
+  THREAD_START_STEP_LABELS,
+  THREAD_START_TITLE,
+  type ThreadStartRecord,
+} from "../../contracts/thread-start";
 import { limitStatusLines } from "../../contracts/limit-status";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { showsTaskKindChoice } from "../../contracts/new-thread";
+import { linkedWorktreeOf } from "../../contracts/workspace-roots";
 import { iconVersionFromUrl } from "../../contracts/workspace-icon";
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
 import { splitStageTitle } from "../../contracts/stage-title";
@@ -26,7 +32,7 @@ import {
 } from "../../contracts/thread-groups";
 import type { TimelineTranscriptItem, TranscriptMessage } from "../../contracts/timeline-types";
 import { compareWorkflowNodes } from "../../contracts/workflow-order";
-import { taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
+import { readOnlyEntryOf, taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
 import { turnMarkerPositions } from "../../contracts/turn-markers";
 import { threadCards } from "../../contracts/workflow-cards";
 import {
@@ -118,42 +124,33 @@ function workflowFields(
   state: DesktopAppState,
   entry: ThreadListEntry,
   entryByKey: ReadonlyMap<string, ThreadListEntry>,
-): Pick<ThreadSummary, "workflow_thread" | "workflow_threads"> {
+): Pick<ThreadSummary, "workflow_thread" | "workflow_archived" | "workflow_threads"> {
   const key = keyOfEntry(entry);
-  const leadOf = (workflow: DesktopAppState["workflows"][number]) =>
-    new Map(
-      workflow.nodes.flatMap((node) =>
-        node.lead
-          ? [
-              [
-                sessionKey({ workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId }),
-                node,
-              ] as const,
-            ]
-          : [],
-      ),
-    );
-  const parent = entry.parentKey ? entryByKey.get(entry.parentKey) : undefined;
-  let threadPart: Pick<ThreadSummary, "workflow_thread"> = {};
-  if (parent?.isWorkflow) {
-    const workflow = state.workflows.find(
-      (candidate) =>
-        sessionKey({ workspaceId: candidate.workspaceId, sessionId: candidate.sessionId }) ===
-        keyOfEntry(parent),
-    );
-    if (workflow && leadOf(workflow).has(key)) threadPart = { workflow_thread: keyOfEntry(parent) };
-  }
+  const readOnly = readOnlyEntryOf(state, {
+    workspaceId: entry.workspaceId,
+    sessionId: entry.session.id,
+  });
+  const workflowKey = readOnly?.kind === "workflow" ? sessionKey(readOnly.thread) : undefined;
+  const threadPart: Pick<ThreadSummary, "workflow_thread" | "workflow_archived"> =
+    workflowKey === undefined
+      ? {}
+      : entryByKey.has(workflowKey)
+        ? { workflow_thread: workflowKey }
+        : { workflow_archived: true };
   if (!entry.isWorkflow) return threadPart;
   const workflow = state.workflows.find(
     (candidate) =>
       sessionKey({ workspaceId: candidate.workspaceId, sessionId: candidate.sessionId }) === key,
   );
   if (!workflow) return threadPart;
-  const nodes = leadOf(workflow);
-  const pills = (entry.children ?? [])
-    .flatMap((child) => {
-      const node = nodes.get(keyOfEntry(child));
-      return node ? [{ child, node }] : [];
+  const pills = workflow.nodes
+    .flatMap((node) => {
+      const child = node.lead
+        ? entryByKey.get(
+            sessionKey({ workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId }),
+          )
+        : undefined;
+      return child ? [{ child, node }] : [];
     })
     .sort((a, b) => compareWorkflowNodes(a.node, b.node))
     .map(({ child, node }): TaskThread => ({
@@ -184,6 +181,8 @@ export function projectThreads(
       ...(folder.isGitRepository ? { offers_worktree: true } : {}),
       ...(offersTaskKind ? { offers_task_kind: true } : {}),
       ...(icon ? { icon } : {}),
+      ...(folder.kind === "primary" ? { offers_run: true } : {}),
+      ...(linkedWorktreeOf(state, folder.id) ? { offers_remove_worktree: true } : {}),
     };
   });
   const folderIds = new Set(model.folders.map((folder) => folder.id));
@@ -212,6 +211,16 @@ export function projectThreads(
       entry,
     ]),
   );
+  for (const start of state.threadStarts) {
+    if (!picked.has(start.rootWorkspaceId)) continue;
+    threads.push({
+      id: start.id,
+      project_id: start.rootWorkspaceId,
+      title: THREAD_START_TITLE,
+      status: start.status === "running" ? ThreadStatus.Running : ThreadStatus.Failed,
+      needs_you: false,
+    });
+  }
   for (const entry of model.recencyOrder) {
     if (!folderIds.has(entry.folderId)) continue;
     const config = entry.session.config;
@@ -247,6 +256,32 @@ export function projectThreads(
     threads.push(summary);
   }
   return { projects, threads };
+}
+
+/** What a starting thread shows: the prompt, then one tool row per setup step. */
+export function threadStartTranscript(start: ThreadStartRecord): TimelineTranscriptItem[] {
+  const items: TimelineTranscriptItem[] = [
+    {
+      kind: "message",
+      id: `${start.id}:prompt`,
+      role: "user",
+      text: start.prompt,
+      createdAt: start.createdAt,
+    },
+  ];
+  for (const step of start.steps) {
+    const label = THREAD_START_STEP_LABELS[step.id];
+    items.push({
+      kind: "tool",
+      id: `${start.id}:${step.id}`,
+      callId: `${start.id}:${step.id}`,
+      toolName: "setup",
+      status: step.state === "running" ? "running" : step.state === "done" ? "success" : "error",
+      label: step.state === "failed" && start.error ? `${label}: ${start.error}` : label,
+      createdAt: step.startedAt,
+    });
+  }
+  return items;
 }
 
 /** The first question card of the thread's view, as the window draws it. */

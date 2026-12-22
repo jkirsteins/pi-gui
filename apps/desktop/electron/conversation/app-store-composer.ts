@@ -94,6 +94,8 @@ interface ConversationOwnerHost {
   answerQuickQuestion(sessionRef: SessionRef, response: HostUiResponse): Promise<DesktopAppState>;
   runtimeAcceptsCommands(sessionRef: SessionRef): boolean;
   closePendingQuestions(sessionRef: SessionRef): Promise<void>;
+  /** Stop's question close: every open question of the thread, a workflow lead's too. */
+  closeQuestionsForStop(sessionRef: SessionRef): Promise<void>;
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
   emit(): DesktopAppState;
   withError(error: unknown): Promise<DesktopAppState>;
@@ -1316,9 +1318,10 @@ async function cancelCurrentRun(
   }
 
   try {
-    // A tool waiting on a question would keep the run alive, so Stop answers it with "no".
-    await store.closePendingQuestions(sessionRef);
-    await store.driver.cancelCurrentRun(sessionRef);
+    // A tool waiting on a question would keep the run alive, so Stop answers it with "no". The
+    // abort goes out first, so the closed question cannot start another model request.
+    const cancelled = store.driver.cancelCurrentRun(sessionRef);
+    await Promise.all([cancelled, store.closeQuestionsForStop(sessionRef)]);
     // The queued message-end event owns this clear, so a delayed host event queue
     // can still associate the partial live row with its persisted Pi entry.
     store.conversationState.sessionErrorsBySession.delete(sessionKey(sessionRef));
@@ -1477,6 +1480,8 @@ async function sendMessageToSession(
     /** The text is never run as a shell or extension command. */
     readonly literal?: boolean;
     readonly sentFrom?: "phone";
+    /** Called once the message is handed to the driver, before the driver's answer. */
+    readonly onDispatched?: () => void;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -1524,13 +1529,15 @@ async function sendMessageToSession(
     await store.persistComposerAttachments(key, attachments);
   }
   try {
-    await store.driver.sendUserMessage(sessionRef, {
+    const sending = store.driver.sendUserMessage(sessionRef, {
       text,
       attachments: shell ? [] : toSessionAttachments(attachments),
       ...(options.restoresArchived === true ? { restoresArchived: true } : {}),
       ...(options.literal === true ? { literal: true } : {}),
       ...(options.sentFrom ? { sentFrom: options.sentFrom } : {}),
     });
+    options.onDispatched?.();
+    await sending;
   } catch (error) {
     if (rollbackOptimisticMessageOnError && optimisticMessageId) {
       const transcript = store.conversationState.transcriptCache.get(key) ?? [];

@@ -59,6 +59,7 @@ fn result(id: &str, error: Option<&str>, thread: Option<&str>) -> Message {
         ok: error.is_none(),
         error: error.map(str::to_owned),
         thread: thread.map(str::to_owned),
+        run: None,
     }
 }
 
@@ -455,7 +456,7 @@ fn new_thread_options_follow_the_chosen_project() {
     assert!(view.default_thinking_level.is_none());
 
     let mut old = FakeDesktop::new();
-    old.versions = VersionRange { min: 1, max: 4 };
+    old.versions = VersionRange { min: 1, max: 5 };
     let mut shell = paired_online(&mut old);
     shell.deliver(&mut old, &two_projects());
     old.read(&shell);
@@ -644,7 +645,7 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
     assert_eq!(attached(&shell), ["big.txt"]);
 
     let mut old = FakeDesktop::new();
-    old.versions = VersionRange { min: 1, max: 4 };
+    old.versions = VersionRange { min: 1, max: 5 };
     let mut shell = paired_online(&mut old);
     shell.deliver(&mut old, &two_projects());
     shell.send(Event::StartThread {
@@ -669,7 +670,7 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
 }
 
 #[test]
-fn a_v4_reconnect_hides_earlier_new_thread_options() {
+fn an_older_desktop_on_reconnect_hides_earlier_new_thread_options() {
     let mut desktop = FakeDesktop::new();
     let mut shell = paired_online(&mut desktop);
     shell.deliver(&mut desktop, &two_projects());
@@ -683,7 +684,7 @@ fn a_v4_reconnect_hides_earlier_new_thread_options() {
     shell.closed(1006);
     shell.advance(500);
     let mut old = desktop.restarted();
-    old.versions = VersionRange { min: 1, max: 4 };
+    old.versions = VersionRange { min: 1, max: 5 };
     assert_eq!(shell.connect_and_handshake(&mut old), Ok(false));
     old.read(&shell);
     shell.deliver(&mut old, &two_projects());
@@ -722,7 +723,7 @@ fn reconnect(shell: &mut Shell, desktop: &FakeDesktop, max: u16) -> FakeDesktop 
 }
 
 #[test]
-fn new_thread_picks_survive_a_disconnect_and_reset_on_project_change_or_v4() {
+fn new_thread_picks_survive_a_disconnect_and_reset_on_project_change_or_older_desktop() {
     let mut desktop = FakeDesktop::new();
     let mut shell = paired_online(&mut desktop);
     shell.deliver(&mut desktop, &two_projects());
@@ -755,7 +756,7 @@ fn new_thread_picks_survive_a_disconnect_and_reset_on_project_change_or_v4() {
 
     pick_both(&mut shell);
     assert_eq!(picks(&shell), (Some("claude-b".into()), Some("low".into())));
-    let old = reconnect(&mut shell, &again, 4);
-    let _ = reconnect(&mut shell, &old, 5);
+    let old = reconnect(&mut shell, &again, 5);
+    let _ = reconnect(&mut shell, &old, 6);
     assert_eq!(picks(&shell), (None, None));
 }

@@ -76,7 +76,7 @@ struct NewThreadSheet: View {
             }
         }
         .onAppear {
-            if projectId == nil { projectId = newThread.projects.first?.id }
+            if projectId == nil { projectId = newThread.project ?? newThread.projects.first?.id }
         }
         .onChange(of: projectId) { _, id in
             if let id { core.send(.newThreadProject(project: id)) }

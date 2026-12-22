@@ -1,6 +1,7 @@
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { ComposerAttachment, DesktopAppState } from "../../contracts/desktop-state";
+import { readOnlyEntryOf } from "../../contracts/task-threads";
 import { expectPhoneCommand } from "../ipc/request-validation";
 import { findSessionByKey } from "./phone-projection";
 import { cutChars } from "./phone-questions";
@@ -16,6 +17,8 @@ export interface PhoneCommandHost {
   ): Promise<unknown>;
   takeAttachments(command: string, thread: string, ids: readonly string[]): Promise<TakeResult>;
   stop(sessionRef: SessionRef): Promise<unknown>;
+  /** True when main's thread links make this thread a sub-thread (not top-level). */
+  isSubThread(sessionRef: SessionRef): boolean;
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
 }
 
@@ -38,12 +41,21 @@ export function phoneSubmitOptions(deliverAs: "steer" | "followUp" | undefined) 
 export const MAX_COMMAND_ID_CHARS = 128;
 export const ERROR_MAX_CHARS = 1000;
 
-export function commandResult(id: string, error?: string, thread?: string): Message {
+export function commandResult(
+  id: string,
+  error?: string,
+  extra: { readonly thread?: string; readonly run?: string } = {},
+): Message {
   return {
     type: "command_result",
     content:
       error === undefined
-        ? { id, ok: true, ...(thread !== undefined ? { thread } : {}) }
+        ? {
+            id,
+            ok: true,
+            ...(extra.thread !== undefined ? { thread: extra.thread } : {}),
+            ...(extra.run !== undefined ? { run: extra.run } : {}),
+          }
         : { id, ok: false, error: cutChars(error, ERROR_MAX_CHARS) },
   };
 }
@@ -72,12 +84,18 @@ export function handlePhoneCommand(
   } catch (error) {
     return commandResult(id, error instanceof TypeError ? error.message : "Invalid command");
   }
-  const found = findSessionByKey(host.snapshot(), command.thread);
+  const state = host.snapshot();
+  if (state.threadStarts.some((start) => start.id === command.thread)) {
+    return commandResult(id, "The thread is still being set up");
+  }
+  const found = findSessionByKey(state, command.thread);
   if (!found) return commandResult(id, "Unknown thread");
   if (found.session.archivedAt) return commandResult(id, "The thread is archived");
 
   const { action } = command;
   if (action.type === "stop") {
+    if (host.isSubThread(found.ref))
+      return commandResult(id, "Stop works only on a top-level thread.");
     run(() => host.stop(found.ref));
     return commandResult(id);
   }
@@ -97,6 +115,9 @@ export function handlePhoneCommand(
         return commandResult(id, error instanceof Error ? error.message : "The answer failed.");
       },
     );
+  }
+  if (readOnlyEntryOf(host.snapshot(), found.ref)) {
+    return commandResult(id, "This thread is read-only.");
   }
   const text = action.content.text;
   const ids = action.content.attachments ?? [];

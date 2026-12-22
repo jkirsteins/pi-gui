@@ -3,20 +3,115 @@ import SwiftUI
 
 struct ProjectHeaderView: View {
     let project: ProjectView
+    @ObservedObject var core: CoreShell
+    let newThread: () -> Void
+    @State private var renaming = false
+    @State private var newName = ""
 
     var body: some View {
-        HStack(spacing: Theme.Space.sm) {
-            ProjectIcon(key: project.icon, identifier: "list-icon-\(project.id)")
-            Text(verbatim: project.name)
-                .font(Theme.Font.projectName)
-                .foregroundStyle(Theme.Palette.mutedStrong)
-                .lineLimit(1)
-                .accessibilityLabel(project.name)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("project-\(project.id)")
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            HStack(spacing: Theme.Space.sm) {
+                Button {
+                    core.send(.toggleProject(project: project.id))
+                } label: {
+                    HStack(spacing: Theme.Space.sm) {
+                        Image(systemName: project.folded ? "chevron.right" : "chevron.down")
+                            .font(Theme.Font.meta)
+                            .foregroundStyle(Theme.Palette.muted)
+                            .accessibilityHidden(true)
+                        ProjectIcon(key: project.icon, identifier: "list-icon-\(project.id)")
+                        Text(verbatim: project.name)
+                            .font(Theme.Font.projectName)
+                            .foregroundStyle(Theme.Palette.mutedStrong)
+                            .lineLimit(1)
+                            .accessibilityLabel(project.name)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("project-\(project.id)")
+                        if project.folded && project.active > 0 {
+                            Text(verbatim: "\(project.active)")
+                                .font(Theme.Font.meta)
+                                .foregroundStyle(Theme.Palette.accent)
+                                .accessibilityIdentifier("project-active-\(project.id)")
+                        }
+                    }
+                    .frame(minHeight: Theme.Touch.target)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("project-fold-\(project.id)")
+                Spacer(minLength: 0)
+                controls
+            }
+            if let error = project.error {
+                Text(verbatim: error)
+                    .font(Theme.Font.meta)
+                    .foregroundStyle(Theme.Palette.error)
+                    .accessibilityIdentifier("project-error-\(project.id)")
+            }
         }
         .accessibilityElement(children: .contain)
+        .alert("Edit name", isPresented: $renaming) {
+            TextField("Name", text: $newName)
+            Button("Save") {
+                core.send(.renameProject(project: project.id, name: newName))
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder
+    private var controls: some View {
+        if project.pending {
+            ProgressView().accessibilityIdentifier("project-pending-\(project.id)")
+        }
+        if let menu = project.menu, menu.run {
+            Button {
+                core.send(.openRunMenu(project: project.id))
+            } label: {
+                Image(systemName: "play")
+            }
+            .minTouchTarget()
+            .accessibilityLabel("Run")
+            .accessibilityIdentifier("project-run-\(project.id)")
+        }
+        if core.view.newThread.available {
+            Button {
+                core.send(.openNewThread(project: project.id))
+                newThread()
+            } label: {
+                Image(systemName: "plus")
+            }
+            .minTouchTarget()
+            .accessibilityLabel("New thread in \(project.name)")
+            .accessibilityIdentifier("project-new-thread-\(project.id)")
+        }
+        if let menu = project.menu {
+            Menu {
+                Button("Edit name") {
+                    newName = project.name
+                    renaming = true
+                }
+                if menu.hideIcon {
+                    Button("Hide icon") { core.send(.projectAction(project: project.id, action: .hideIcon)) }
+                }
+                Button("Detect icon again") {
+                    core.send(.projectAction(project: project.id, action: .detectIcon))
+                }
+                if menu.removeWorktree {
+                    Button("Remove worktree", role: .destructive) {
+                        core.send(.projectAction(project: project.id, action: .removeWorktree))
+                    }
+                }
+                Button("Remove", role: .destructive) {
+                    core.send(.projectAction(project: project.id, action: .remove))
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .minTouchTarget()
+            .accessibilityLabel("More")
+            .accessibilityIdentifier("project-menu-\(project.id)")
+        }
     }
 }
 

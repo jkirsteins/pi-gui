@@ -33,7 +33,7 @@ process.env.PI_APP_TEST_MODE ??= "background";
 const NOTICE = "[Worker run ended]";
 
 type Reply = ScriptedReply | Promise<ScriptedReply>;
-type Script = (request: ScriptedChatRequest) => Reply | undefined;
+type ChatScript = (request: ScriptedChatRequest) => Reply | undefined;
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;
@@ -68,7 +68,7 @@ interface Rig {
 }
 
 async function startRig(
-  script: Script,
+  script: ChatScript,
   options: { extension?: string; settings?: Partial<TurnSlotSettings> } = {},
 ): Promise<Rig> {
   const server = await startScriptedOpenAiServer((request) => {
@@ -491,6 +491,50 @@ test("resume anyway starts a waiting thread at once", async () => {
     await expect(rig.window.getByTestId("turn-wait")).toHaveCount(0);
     await expect(rig.window.locator('[data-sidebar-indicator="slot"]')).toHaveCount(0);
     expect(await turnWaitOf(rig, b)).toBeUndefined();
+  } finally {
+    releaseA.resolve();
+    await rig.close();
+  }
+});
+
+test("stop on a top-level thread drops its own start waiting at the turn gate", async () => {
+  test.setTimeout(120_000);
+  const releaseA = deferred();
+  const rig = await startRig(
+    (request) => {
+      if (request.messages.some((message) => message.content.includes("Hello B 3"))) {
+        return { text: "Unexpected B run" };
+      }
+      if (firstUser(request) === "Ask A") return held(releaseA.promise, "Reply A");
+      return undefined;
+    },
+    { settings: { cap: 1 } },
+  );
+  try {
+    const a = await newThread(rig, "Thread A");
+    const b = await newThread(rig, "Thread B");
+
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => statusOf(rig, a)).toBe("running");
+    const sent = await tool(rig, "send_message_to_thread", a, {
+      thread_id: threadIdOf(b),
+      message: "Hello B 3",
+    });
+    expect(sent.details?.status).toBe("waiting");
+    await expect.poll(() => turnWaitOf(rig, b)).toBe("slot");
+
+    await select(rig, b);
+    await rig.window.evaluate(() => globalThis.window.piApp?.cancelCurrentRun());
+    await expect.poll(() => turnWaitOf(rig, b)).toBeUndefined();
+
+    releaseA.resolve();
+    await expect.poll(() => statusOf(rig, a)).toBe("idle");
+    await rig.window.waitForTimeout(3_000);
+    expect(
+      rig.server.requests.some((request) =>
+        request.messages.some((message) => message.content.includes("Hello B 3")),
+      ),
+    ).toBe(false);
   } finally {
     releaseA.resolve();
     await rig.close();
