@@ -35,6 +35,11 @@ struct RootView: View {
                 Button("Simulate network change") { network.pathUpdated() }
                     .font(Theme.Font.badge)
                     .accessibilityIdentifier("test-network-change")
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Text(verbatim: Keychain.storedGroup() ?? "none")
+                        .font(Theme.Font.badge)
+                        .accessibilityIdentifier("test-pairing-group")
+                }
             }
         #endif
     }

@@ -23,7 +23,7 @@ test("device family: the app target is for iPhone and iPad in every orientation"
   assert.match(yml, /^\s+TARGETED_DEVICE_FAMILY: "1,2"$/m);
   const temp = fs.mkdtempSync(path.join(tmpdir(), "ipad-layout-"));
   try {
-    for (const name of ["project.yml", "Pi", "PiUITests"]) {
+    for (const name of ["project.yml", "Pi", "PiNotifications", "PiUITests"]) {
       fs.cpSync(path.join(iosDir, name), path.join(temp, name), { recursive: true });
     }
     for (const pkg of ["PiRemoteCore", "PiRemoteTypes"]) {

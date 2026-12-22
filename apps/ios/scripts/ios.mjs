@@ -75,7 +75,9 @@ async function must(command, args, options) {
 function swiftWarningPattern(projectDir) {
   const dirs = new Set([projectDir, fs.realpathSync(projectDir)]);
   const escaped = [...dirs].map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`^(?:${escaped.join("|")})/(?:Pi|PiUITests)/.+\\.swift:\\d+:\\d+: warning:`);
+  return new RegExp(
+    `^(?:${escaped.join("|")})/(?:Pi|PiNotifications|PiUITests)/.+\\.swift:\\d+:\\d+: warning:`,
+  );
 }
 
 // Generates the Xcode project and builds the app and its UI tests for the simulator.
@@ -198,54 +200,77 @@ async function signing() {
     );
     return (key) => output.match(new RegExp(`^\\s+${key} = (.*)$`, "m"))?.[1] ?? "";
   };
+  const shared = "$(AppIdentifierPrefix)me.kirsteins.pi.shared";
   const expected = {
     Pi: {
       DEVELOPMENT_TEAM: "FN5YR78T7X",
       CODE_SIGN_STYLE: "Automatic",
       PRODUCT_BUNDLE_IDENTIFIER: "me.kirsteins.pi",
     },
+    PiNotifications: {
+      DEVELOPMENT_TEAM: "FN5YR78T7X",
+      CODE_SIGN_STYLE: "Automatic",
+      PRODUCT_BUNDLE_IDENTIFIER: "me.kirsteins.pi.notifications",
+    },
     PiUITests: { DEVELOPMENT_TEAM: "" },
   };
-  const entitlementFiles = { Debug: "Pi/Pi.entitlements", Release: "Pi/PiRelease.entitlements" };
+  const entitlementFiles = {
+    Pi: { Debug: "Pi/Pi.entitlements", Release: "Pi/PiRelease.entitlements" },
+    PiNotifications: {
+      Debug: "PiNotifications/PiNotifications.entitlements",
+      Release: "PiNotifications/PiNotifications.entitlements",
+    },
+  };
   for (const [target, values] of Object.entries(expected)) {
     for (const configuration of ["Debug", "Release"]) {
       const read = await settings(target, configuration);
-      const wantedValues =
-        target === "Pi"
-          ? { ...values, CODE_SIGN_ENTITLEMENTS: entitlementFiles[configuration] }
-          : values;
+      const file = entitlementFiles[target]?.[configuration];
+      const wantedValues = file ? { ...values, CODE_SIGN_ENTITLEMENTS: file } : values;
       for (const [key, value] of Object.entries(wantedValues)) {
         if (read(key) !== value)
           fail(`${target} ${configuration}: ${key} is "${read(key)}", expected "${value}".`);
       }
     }
   }
-  for (const [file, environment] of [
-    ["Pi.entitlements", "development"],
-    ["PiRelease.entitlements", "production"],
+  for (const [file, wanted] of [
+    [
+      "Pi/Pi.entitlements",
+      {
+        "aps-environment": "development",
+        "com.apple.developer.devicecheck.appattest-environment": "development",
+        "keychain-access-groups": [shared],
+      },
+    ],
+    [
+      "Pi/PiRelease.entitlements",
+      {
+        "aps-environment": "production",
+        "com.apple.developer.devicecheck.appattest-environment": "production",
+        "keychain-access-groups": [shared],
+      },
+    ],
+    ["PiNotifications/PiNotifications.entitlements", { "keychain-access-groups": [shared] }],
   ]) {
-    const entitlements = path.join(iosDir, "Pi", file);
-    if (!fs.existsSync(entitlements)) fail(`apps/ios/Pi/${file} does not exist.`);
+    const entitlements = path.join(iosDir, file);
+    if (!fs.existsSync(entitlements)) fail(`apps/ios/${file} does not exist.`);
     const json = spawnSync("plutil", ["-convert", "json", "-o", "-", entitlements], {
       encoding: "utf8",
     });
     if (json.status !== 0) fail(`${file} is not a property list: ${json.stderr}`);
     const parsed = JSON.parse(json.stdout);
-    const found = JSON.stringify(
-      Object.fromEntries(
-        Object.keys(parsed)
-          .sort()
-          .map((key) => [key, parsed[key]]),
-      ),
-    );
-    const wanted = JSON.stringify({
-      "aps-environment": environment,
-      "com.apple.developer.devicecheck.appattest-environment": environment,
-    });
-    if (found !== wanted) fail(`${file} holds ${found}, expected ${wanted}.`);
+    const sorted = (object) =>
+      JSON.stringify(
+        Object.fromEntries(
+          Object.keys(object)
+            .sort()
+            .map((key) => [key, object[key]]),
+        ),
+      );
+    if (sorted(parsed) !== sorted(wanted))
+      fail(`${file} holds ${sorted(parsed)}, expected ${sorted(wanted)}.`);
   }
   process.stdout.write(
-    "ok: only Pi signs, with team FN5YR78T7X and the App Attest and push entitlements\n",
+    "ok: Pi and PiNotifications sign with team FN5YR78T7X and the shared keychain group, and Pi has the App Attest and push entitlements\n",
   );
 }
 
@@ -417,7 +442,7 @@ async function guardrails() {
     SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES",
     GCC_TREAT_WARNINGS_AS_ERRORS: "YES",
   };
-  for (const target of ["Pi", "PiUITests"]) {
+  for (const target of ["Pi", "PiNotifications", "PiUITests"]) {
     for (const configuration of ["Debug", "Release"]) {
       const { output } = await must(
         "xcodebuild",
@@ -439,11 +464,11 @@ async function guardrails() {
       }
     }
   }
-  process.stdout.write("ok: the build settings of both targets and both configurations\n");
+  process.stdout.write("ok: the build settings of the three targets and both configurations\n");
 
   const temp = fs.mkdtempSync(path.join(tmpdir(), "pi-ios-guardrails-"));
   try {
-    for (const name of ["project.yml", "Pi", "PiUITests"]) {
+    for (const name of ["project.yml", "Pi", "PiNotifications", "PiUITests"]) {
       fs.cpSync(path.join(iosDir, name), path.join(temp, name), { recursive: true });
     }
     fs.symlinkSync(path.join(iosDir, "generated"), path.join(temp, "generated"));
@@ -451,6 +476,7 @@ async function guardrails() {
     const unused = "func guardrailProbe() { let unused = 1 }\n";
     const probes = [
       ["Pi", unused],
+      ["PiNotifications", unused],
       ["PiUITests", unused],
       ["PiUITests", "import XCTest\nfunc guardrailProbe() { _ = XCUIApplication() }\n"],
     ];
@@ -481,7 +507,7 @@ async function lint(appFolder) {
   const { swiftlint, swiftFormat } = await ensureSwiftTools();
   process.stdout.write(`SwiftLint ${swiftlintVersion} (${swiftlint})\n`);
   process.stdout.write(`swift-format ${swiftFormatVersion} (${swiftFormat})\n`);
-  const sources = [path.join(folder, "Pi"), path.join(folder, "PiUITests")];
+  const sources = ["Pi", "PiNotifications", "PiUITests"].map((name) => path.join(folder, name));
   const lintResult = await run(swiftlint, [
     "lint",
     "--strict",
