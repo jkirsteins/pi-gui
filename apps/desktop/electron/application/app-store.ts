@@ -555,6 +555,7 @@ export class DesktopAppStore {
   private readonly turnGate: TurnGate;
   private readonly loadMonitor: LoadMonitor;
   private readonly turnRefs = new Map<string, SessionRef>();
+  private readonly finishedThreadStartIds = new Set<string>();
   private viewedThreads: () => ReadonlySet<string> = () => new Set();
   private threadStartHandOver: ((id: string, ref: SessionRef) => Promise<void>) | undefined;
   private projectedTurnWait = false;
@@ -2423,6 +2424,7 @@ export class DesktopAppStore {
     if ((view.activeView ?? state.activeView) !== "thread-start") return view;
     const startId = view.selectedStartId ?? state.selectedStartId;
     if (state.threadStarts.some((start) => start.id === startId)) return view;
+    if (!this.finishedThreadStartIds.has(startId)) return view;
     for (const workspace of state.workspaces) {
       for (const session of workspace.sessions) {
         if (`${workspace.id}:${session.id}` === startId) {
@@ -2454,6 +2456,7 @@ export class DesktopAppStore {
   }
 
   removeThreadStart(id: string): void {
+    this.finishedThreadStartIds.add(id);
     if (!this.state.threadStarts.some((start) => start.id === id)) return;
     this.state = {
       ...this.state,

@@ -66,9 +66,15 @@ async function makeHost(options: { failSession?: boolean; failRefresh?: boolean 
     getPendingAutoTitle: () => undefined,
     clearPendingAutoTitle: () => undefined,
     sessionFromState: () => undefined,
-    sendMessageToSession: async (ref: SessionRef, text: string) => {
+    sendMessageToSession: async (
+      ref: SessionRef,
+      text: string,
+      _attachments: unknown,
+      options?: { onDispatched?: () => void },
+    ) => {
       events.push(`send:${text}:${starts.has(startId)}`);
       messages.push({ ref, text });
+      options?.onDispatched?.();
     },
     putThreadStart: (record: ThreadStartRecord) => {
       startId ||= record.id;
@@ -185,4 +191,89 @@ test("a hand-over changes only a window that still shows its start", async () =>
     ["select", ref],
     ["hydrate", ref],
   ]);
+});
+
+test("a window on a dismissed failed start goes to New thread, and one on a finished start opens its thread", async () => {
+  const prototype = await storePrototype();
+  const view = { activeView: "thread-start", selectedStartId: "P1:s1" };
+  const state = { threadStarts: [], workspaces: [{ id: "P1", sessions: [{ id: "s1" }] }] };
+  expect(
+    await prototype.viewAfterEndedStart!.call(
+      { finishedThreadStartIds: new Set<string>() },
+      view,
+      state,
+    ),
+  ).toEqual(view);
+  expect(
+    await prototype.viewAfterEndedStart!.call(
+      { finishedThreadStartIds: new Set(["P1:s1"]) },
+      view,
+      state,
+    ),
+  ).toEqual({
+    activeView: "threads",
+    selectedStartId: "",
+    selectedWorkspaceId: "P1",
+    selectedSessionId: "s1",
+  });
+});
+
+test("a start stays listed until its first message reaches the driver", async () => {
+  const { createConversationOwner } = (await createJiti(__filename).import(
+    join(__dirname, "../../electron/conversation/app-store-composer.ts"),
+  )) as {
+    createConversationOwner: (store: never) => {
+      sendMessageToSession: (...args: unknown[]) => Promise<void>;
+    };
+  };
+  const rig = await makeHost({});
+  let release!: () => void;
+  const disk = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let diskEntered = false;
+  let sendDone: Promise<void> | undefined;
+  const dispatched: string[] = [];
+  const owner = createConversationOwner({
+    conversationState: {
+      loadedTranscriptKeys: { has: () => true },
+      transcriptCache: new Map(),
+      sessionErrorsBySession: new Map(),
+      composerDraftsBySession: new Map(),
+      composerAttachmentsBySession: new Map(),
+    },
+    sessionFromState: () => undefined,
+    recordUserMessageRecency: () => undefined,
+    publishSelectedTranscriptFor: () => undefined,
+    persistComposerAttachments: async () => {
+      diskEntered = true;
+      await disk;
+    },
+    driver: {
+      sendUserMessage: async () => {
+        dispatched.push("Go");
+      },
+    },
+  } as never);
+  Object.assign(rig.host as object, {
+    sendMessageToSession: (...args: unknown[]) => {
+      sendDone = owner.sendMessageToSession(...args);
+      return sendDone;
+    },
+  });
+  const started = await beginThreadStart(rig.host, input({ prompt: "Go" }));
+  try {
+    await expect.poll(() => diskEntered).toBe(true);
+    await Promise.race([started.done, new Promise<void>((resolve) => setImmediate(resolve))]);
+    expect(dispatched).toEqual([]);
+    expect(rig.starts.has(started.record.id)).toBe(true);
+    expect(rig.handOvers).toEqual([]);
+  } finally {
+    release();
+    await sendDone;
+    await started.done;
+  }
+  expect(dispatched).toEqual(["Go"]);
+  expect(rig.handOvers).toHaveLength(1);
+  expect(rig.starts.has(started.record.id)).toBe(false);
 });

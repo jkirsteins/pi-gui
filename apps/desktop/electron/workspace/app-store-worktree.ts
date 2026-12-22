@@ -346,15 +346,19 @@ export async function beginThreadStart(
     // Fire message in background: assistantDelta events flow through
     // handleSessionEvent -> emit() and update React while on the thread view
     if (prompt || attachments.length > 0) {
-      void store
-        .sendMessageToSession(session.ref, prompt, attachments, {
-          rollbackOptimisticMessageOnError: false,
-        })
-        .catch((error) => {
-          void store.withError(error).catch((error: unknown) => {
-            console.error("[app-store-worktree] withError failed", error);
+      await new Promise<void>((dispatched) => {
+        void store
+          .sendMessageToSession(session.ref, prompt, attachments, {
+            rollbackOptimisticMessageOnError: false,
+            onDispatched: dispatched,
+          })
+          .catch((error) => {
+            dispatched();
+            void store.withError(error).catch((error: unknown) => {
+              console.error("[app-store-worktree] withError failed", error);
+            });
           });
-        });
+      });
     }
     // A shell command says nothing the model could title the thread from.
     if (prompt && !parseShellCommand(prompt)) {
