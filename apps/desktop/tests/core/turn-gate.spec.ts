@@ -33,7 +33,7 @@ process.env.PI_APP_TEST_MODE ??= "background";
 const NOTICE = "[Worker run ended]";
 
 type Reply = ScriptedReply | Promise<ScriptedReply>;
-type Script = (request: ScriptedChatRequest) => Reply | undefined;
+type ChatScript = (request: ScriptedChatRequest) => Reply | undefined;
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;
@@ -68,7 +68,7 @@ interface Rig {
 }
 
 async function startRig(
-  script: Script,
+  script: ChatScript,
   options: { extension?: string; settings?: Partial<TurnSlotSettings> } = {},
 ): Promise<Rig> {
   const server = await startScriptedOpenAiServer((request) => {
