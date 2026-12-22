@@ -380,6 +380,7 @@ pub fn thread(id: &str, project: &str, title: &str, status: ThreadStatus) -> Thr
         task_threads: Vec::new(),
         rolled_up_running: false,
         workflow_thread: None,
+        workflow_archived: false,
         workflow_threads: Vec::new(),
     }
 }

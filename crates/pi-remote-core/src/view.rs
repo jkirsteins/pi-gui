@@ -312,8 +312,15 @@ pub struct PillView {
 pub struct ReadOnlyView {
     /// The notice to show.
     pub notice: String,
-    /// The button's label: "Chat with Workflow" or "Chat with Lead".
-    pub button: String,
+    /// The button under the notice, if its thread is on the phone.
+    pub button: Option<ReadOnlyButton>,
+}
+
+/// The button of a read-only thread's notice.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ReadOnlyButton {
+    /// "Chat with Workflow" or "Chat with Lead".
+    pub label: String,
     /// The thread the button opens with `Event::OpenThread`.
     pub target: String,
 }

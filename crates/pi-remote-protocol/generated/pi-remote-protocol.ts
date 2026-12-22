@@ -190,6 +190,11 @@ export interface ThreadSummary {
 	task_threads?: TaskThread[];
 	/** The id of the workflow thread, when this thread is a subtask lead of an epic workflow or a worker or helper of one. */
 	workflow_thread?: string;
+	/**
+	 * True when this thread is a subtask lead of an epic workflow, or a worker or helper of one,
+	 * and the workflow thread is not on the phone because it is archived. Never set with `workflow_thread`.
+	 */
+	workflow_archived?: boolean;
 	/** The pills of a workflow thread: its own pill first, then its subtask leads. */
 	workflow_threads?: TaskThread[];
 }

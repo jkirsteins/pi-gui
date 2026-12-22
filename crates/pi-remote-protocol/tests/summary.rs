@@ -17,6 +17,7 @@ fn summary() -> ThreadSummary {
         task_threads: Vec::new(),
         rolled_up_running: false,
         workflow_thread: None,
+        workflow_archived: false,
         workflow_threads: Vec::new(),
     }
 }
