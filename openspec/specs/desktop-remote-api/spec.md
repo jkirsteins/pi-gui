@@ -340,7 +340,7 @@ A thread SHALL carry `workflow_thread`, the workflow thread's key, exactly when 
 
 ### Requirement: The phone starts a thread through the desktop's New thread path
 
-Main SHALL check each `start_thread` with a validator in `request-validation.ts` and answer each whose id has 1 to 128 characters with one `command_result`. A valid start SHALL build its input with `newThreadStartInput`, as the desktop New thread screen does, start the thread and answer `ok` true with its id as `thread`. A start the window would refuse, an invalid shape and a failed start SHALL answer `ok` false with the desktop's error and start nothing.
+Main SHALL check each `start_thread` in `request-validation.ts` and answer each whose id has 1 to 128 characters with one `command_result`. A valid start SHALL build its input with `newThreadStartInput`, register the thread, and answer `ok` true with its id as `thread` before setup runs. A refused start, an invalid shape and a start main cannot register SHALL answer `ok` false with the error and start nothing. A later setup failure SHALL show in the thread.
 
 #### Scenario: A valid phone start builds the New thread input and answers with the thread id
 
@@ -357,24 +357,9 @@ Main SHALL check each `start_thread` with a validator in `request-validation.ts`
 - **AND** it gets `start_thread` for the unknown project "nope", for P1 with the texts "" and "  ", "/compact" and "!ls", for P3 with environment `worktree`, for P1 with environment `local` and kind `plan`, for P2 with environment `worktree` and kind `plan`, with the environment "cloud", with a number as text, with no project, and one with an id of 129 characters
 - **THEN** each one except the last gets one `command_result` with its id, `ok` false, a non-empty `error` and no `thread`, and the errors are "Unknown project", "The message is empty" (twice), "Commands cannot be sent from the phone" (twice), "This project is not a git repository, so it has no worktree", and "Plan is offered only for a worktree thread of an OpenSpec project with the lifecycle on" (twice) for the named cases
 - **AND** the one with the 129-character id gets no answer, and the fake records no start
-- **WHEN** a valid start for P1 reaches a host whose start rejects with the error "git worktree add failed"
-- **THEN** it gets `ok` false with the error "git worktree add failed" and no `thread`
+- **WHEN** a valid start for P1 reaches a host whose start rejects with the error "Unknown workspace: P1"
+- **THEN** it gets `ok` false with the error "Unknown workspace: P1" and no `thread`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a refused phone start answers with the desktop's error and starts nothing"`
-
-### Requirement: A phone start keeps every window where it is
-
-A phone start SHALL create the thread, send its first message and start its auto title like a window start. It SHALL NOT select the thread or set any window's view, project or composer draft. A window with a thread selected SHALL keep it and never jump to the new thread. A window with no thread selected in that project may show the new thread, like any thread that appears there. Once the session exists it SHALL succeed; an earlier failure SHALL remove its worktree.
-
-#### Scenario: A phone start keeps the window where it is and a failed start removes its worktree
-
-- **WHEN** `startThreadFromPhone` runs with a fake workspace host that records every call, for project P1 with environment `local` and prompt "Hi"
-- **THEN** it returns the new session's ref, the fake records one session created and one message "Hi" sent to that session
-- **AND** the fake records no `setActiveSession` call, and every `refreshState` call it records has no `selectedWorkspaceId`, `selectedSessionId`, `activeView` or `composerDraft`
-- **WHEN** it runs again for P1 with environment `local` and prompt "Again" while the fake's `refreshState` rejects with the error "list failed"
-- **THEN** it returns the new session's ref and the fake records the message "Again" sent to that session
-- **WHEN** it runs for P1 with environment `worktree` and the fake's session creation rejects with the error "session failed"
-- **THEN** it rejects with "session failed", the fake records one `destroyWorktree` for the worktree it created, and no message is sent
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a phone start keeps the window where it is and a failed start removes its worktree"`
 
 ### Requirement: The desktop sends a project's icon in pages
 
@@ -431,6 +416,32 @@ The projection SHALL hold every unarchived sidebar row. A snapshot message SHALL
 - **AND** the first message of the second push has `seq` one higher than the snapshot's `seq`
 - **AND** every message is at most 65519 bytes as UTF-8 JSON
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a later change keeps every thread when rows grow or many rows come"`
+
+### Requirement: A phone start follows its setup and keeps every window where it is
+
+A phone start SHALL run like a window start, but it SHALL NOT select the thread or change any window's view, project or composer draft. The phone SHALL follow the setup under the thread id of the answer. The thread SHALL be listed as running at once, and its transcript SHALL show the prompt and the setup steps. Once setup ends, the same id SHALL carry the real thread's transcript without a new `subscribe`.
+
+#### Scenario: A phone start answers while pi is held, shows its setup, then gets its reply under the same id
+
+- **WHEN** the desktop app runs with a scripted model that answers "Scripted reply", the window shows the thread "Alpha", and a paired test phone has sent `subscribe` with no thread
+- **AND** the test creates the runtime start gate file (`PI_APP_TEST_RUNTIME_START_GATE`), and the phone sends `start_thread` for the project with environment `local`, kind `spec` and text "Say hello"
+- **THEN** while the gate file exists, the phone gets a `command_result` with `ok` true and a thread id T, and a state message that lists T with title "New thread" and status `running`
+- **AND** after the phone sends `subscribe` for T, while the gate file exists, its transcript for T is a user entry "Say hello" followed by tool entries whose last one has the text "Starting pi" and is streaming
+- **WHEN** the test removes the gate file
+- **THEN** without another `subscribe`, the phone gets transcript changes for T until T's transcript has an assistant entry "Scripted reply", and T is listed with status `idle`
+- **AND** at each of these points the window shows "Alpha" in its header and has the same selected session id as before the start
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a phone start answers while pi is held, shows its setup, then gets its reply under the same id"`
+
+### Requirement: A failed setup shows on the phone
+
+The phone view SHALL list each starting thread under its start id, with its project, the title "New thread", and the status `running` while setup runs or `failed` after a step failed. A phone subscribed to a starting thread SHALL get as its transcript a user entry with the prompt, then one tool entry per setup step in the order the steps started. A running step SHALL be streaming. A failed step SHALL have `tool.failed` true and a text that contains the error.
+
+#### Scenario: A starting thread whose worktree step failed is listed as failed with the error in its transcript
+
+- **WHEN** a phone view with a fake host is subscribed to the id of a starting thread of project P1 with the prompt "Hi", whose step "Checking extension flags" is done and whose step "Creating worktree" failed with the error "worktree add failed"
+- **THEN** its thread list has that id with `project_id` P1, title "New thread" and status `failed`
+- **AND** its transcript is a user entry "Hi", a tool entry "Checking extension flags" with `tool.failed` false, and a tool entry whose text starts with "Creating worktree" and contains "worktree add failed", with `tool.failed` true, and no entry is streaming
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a starting thread whose worktree step failed is listed as failed with the error in its transcript"`
 
 ### Requirement: Threads of an archived workflow are marked, not sent as workflow subtasks
 

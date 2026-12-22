@@ -580,3 +580,32 @@ test("a phone message with attachments takes the window's path", async () => {
   await uploads.dispose();
   await fs.rm(dir, { recursive: true, force: true });
 });
+
+test("a command to a starting thread is refused", () => {
+  const calls: unknown[] = [];
+  const start = {
+    id: "ws:s1",
+    workspaceId: "ws",
+    sessionId: "s1",
+    rootWorkspaceId: "ws",
+    environment: "local" as const,
+    prompt: "Hi",
+    createdAt: "2026-09-21T12:00:00.000Z",
+    status: "running" as const,
+    steps: [],
+  };
+  const host: PhoneCommandHost = {
+    snapshot: () => stateOf([session("s1", "New thread")], { threadStarts: [start] }),
+    takeAttachments: async () => ({ error: "unused" }),
+    submit: async (...args) => {
+      calls.push(args);
+    },
+    stop: async () => undefined,
+    answerCard: async () => ({ ok: false, error: "unused" }),
+  };
+  expect(handlePhoneCommand(command("1", "ws:s1", text("send", "hi")), host)).toEqual({
+    type: "command_result",
+    content: { id: "1", ok: false, error: "The thread is still being set up" },
+  });
+  expect(calls).toEqual([]);
+});
