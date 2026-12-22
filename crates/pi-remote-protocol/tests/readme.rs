@@ -103,7 +103,8 @@ fn readme_check_ignores_headings_inside_code_fences() {
         .is_err()
     );
     assert!(
-        check_readme(&valid.replace("upload_result command ", "upload_result request ")).is_err()
+        check_readme(&valid.replace("new_thread_options command ", "new_thread_options request "))
+            .is_err()
     );
     let hide = |before: &str, after: &str| {
         valid.replace(
