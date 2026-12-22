@@ -207,7 +207,7 @@ pub struct NewThreadModelView {
     /// The name shown in the picker.
     pub label: String,
     /// Whether a start without a pick uses it.
-    pub default: bool,
+    pub is_default: bool,
 }
 
 /// One transcript entry.

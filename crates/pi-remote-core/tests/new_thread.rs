@@ -432,7 +432,7 @@ fn new_thread_options_follow_the_chosen_project() {
     let listed: Vec<_> = view
         .models
         .iter()
-        .map(|m| (m.model.as_str(), m.label.as_str(), m.default))
+        .map(|m| (m.model.as_str(), m.label.as_str(), m.is_default))
         .collect();
     assert_eq!(
         listed,

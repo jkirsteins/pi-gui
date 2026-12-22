@@ -9,8 +9,24 @@ struct NewThreadSheet: View {
     @State private var worktree = true
     @State private var plan = false
     @State private var text = ""
+    @State private var model: NewThreadModelView?
+    @State private var level: String?
 
-    private var newThread: NewThreadView { core.view.newThread }
+    private var newThread: NewThreadView {
+        #if DEBUG
+            var view = core.view.newThread
+            if (ProcessInfo.processInfo.environment["PI_TEST_NEW_THREAD"] ?? "").contains("attachments") {
+                view.canAttach = true
+                view.attachments = [
+                    ComposerAttachmentView(id: 1, kind: .image, name: "photo.jpg", size: 1000, key: "draft:1"),
+                    ComposerAttachmentView(id: 2, kind: .file, name: "notes.txt", size: 2048, key: nil),
+                ]
+            }
+            return view
+        #else
+            return core.view.newThread
+        #endif
+    }
 
     private var project: NewThreadProjectView? {
         newThread.projects.first { $0.id == projectId }
@@ -18,7 +34,7 @@ struct NewThreadSheet: View {
 
     private var canSend: Bool {
         project != nil && newThread.available && !newThread.pending
-            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !newThread.attachments.isEmpty)
     }
 
     var body: some View {
@@ -28,6 +44,11 @@ struct NewThreadSheet: View {
                     projectList
                     choices
                     field
+                    attachmentsRow
+                    pickers
+                    if let upload = newThread.upload {
+                        uploadProgress(upload)
+                    }
                     if let error = newThread.error {
                         Text(verbatim: error)
                             .font(Theme.Font.meta)
@@ -58,6 +79,11 @@ struct NewThreadSheet: View {
         }
         .onAppear {
             if projectId == nil { projectId = newThread.projects.first?.id }
+        }
+        .onChange(of: projectId) { _, id in
+            model = nil
+            level = nil
+            if let id { core.send(.newThreadProject(project: id)) }
         }
         .onChange(of: core.view.thread != nil) { _, open in
             if open { dismiss() }
@@ -119,10 +145,83 @@ struct NewThreadSheet: View {
             .accessibilityIdentifier("new-thread-field")
     }
 
+    private var attachmentsRow: some View {
+        HStack(alignment: .top, spacing: Theme.Space.sm) {
+            AttachMenu(identifier: "new-thread-attach", enabled: newThread.canAttach && !newThread.pending) { picked in
+                core.send(
+                    .attachToNewThread(
+                        kind: picked.kind == .image ? .image : .file, name: picked.name,
+                        bytes: [UInt8](picked.bytes)))
+            }
+            if !newThread.attachments.isEmpty {
+                ComposerAttachments(core: core, attachments: newThread.attachments) {
+                    core.send(.removeNewThreadAttachment(id: $0))
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private var pickers: some View {
+        HStack(spacing: Theme.Space.sm) {
+            if !newThread.models.isEmpty {
+                let fallback = newThread.models.first { $0.isDefault }
+                Menu {
+                    Button(fallback.map { "Default (\($0.label))" } ?? "Default") { model = nil }
+                    ForEach(newThread.models, id: \.model) { entry in
+                        Button(entry.label) { model = entry }
+                    }
+                } label: {
+                    pickerLabel(model?.label ?? fallback.map { "Default (\($0.label))" } ?? "Default")
+                }
+                .accessibilityIdentifier("new-thread-model")
+            }
+            if !newThread.thinkingLevels.isEmpty {
+                let fallback = newThread.defaultThinkingLevel
+                Menu {
+                    Button(fallback.map { "Default (\($0))" } ?? "Default") { level = nil }
+                    ForEach(newThread.thinkingLevels, id: \.self) { entry in
+                        Button(entry) { level = entry }
+                    }
+                } label: {
+                    pickerLabel(level ?? fallback.map { "Default (\($0))" } ?? "Default")
+                }
+                .accessibilityIdentifier("new-thread-thinking")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func pickerLabel(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(Theme.Font.badge)
+            .foregroundStyle(Theme.Palette.mutedStrong)
+            .lineLimit(1)
+            .padding(.horizontal, Theme.Space.sm)
+            .frame(minHeight: Theme.Touch.target)
+            .background(Capsule().fill(Theme.Palette.surfaceMuted))
+            .overlay(Capsule().stroke(Theme.Palette.line, lineWidth: 1))
+    }
+
+    private func uploadProgress(_ upload: UploadView) -> some View {
+        HStack(spacing: Theme.Space.xs) {
+            ProgressView().controlSize(.small)
+            Text(verbatim: "Uploading \(upload.current) of \(upload.count) - \(upload.percent)%")
+                .font(Theme.Font.meta)
+                .foregroundStyle(Theme.Palette.muted)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Uploading \(upload.current) of \(upload.count) - \(upload.percent)%")
+        .accessibilityIdentifier("new-thread-upload")
+    }
+
     private func send() {
         guard let project else { return }
         core.send(
             .startThread(
-                project: project.id, worktree: worktree && project.worktree, plan: plan, text: text))
+                project: project.id, worktree: worktree && project.worktree, plan: plan, text: text,
+                provider: model?.provider, model: model?.model, thinkingLevel: level))
     }
 }

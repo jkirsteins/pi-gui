@@ -52,12 +52,16 @@ final class CoreShell: ObservableObject {
         }
     }
 
+    /// Publishes the view only when it changed, so an open menu is not rebuilt on every demo tick.
+    private func publishView() {
+        guard let model = try? ViewModel.bincodeDeserialize(input: [UInt8](core.view())), model != view else { return }
+        view = model
+    }
+
     private func perform(_ effect: Effect, id: UInt32) {
         switch effect {
         case .render:
-            if let model = try? ViewModel.bincodeDeserialize(input: [UInt8](core.view())) {
-                view = model
-            }
+            publishView()
         case .timer(let operation):
             Task {
                 try? await Task.sleep(for: .milliseconds(operation.ms))

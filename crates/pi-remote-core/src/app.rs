@@ -178,7 +178,7 @@ impl Model {
                             provider: model.provider.clone(),
                             model: model.model.clone(),
                             label: model.label.clone(),
-                            default: options.default_model.as_ref().is_some_and(|default| {
+                            is_default: options.default_model.as_ref().is_some_and(|default| {
                                 default.provider == model.provider && default.model == model.model
                             }),
                         })

@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 struct ComposerAttachments: View {
     @ObservedObject var core: CoreShell
     let attachments: [ComposerAttachmentView]
+    let onRemove: (UInt32) -> Void
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -25,7 +26,7 @@ struct ComposerAttachments: View {
 
     private func removeButton(_ attachment: ComposerAttachmentView) -> some View {
         Button {
-            core.send(.removeAttachment(id: attachment.id))
+            onRemove(attachment.id)
         } label: {
             Image(systemName: "xmark.circle.fill")
                 .symbolRenderingMode(.palette)
@@ -87,9 +88,9 @@ struct ComposerAttachments: View {
 
 /// The attach button and the pickers its menu opens.
 struct AttachMenu: View {
-    @ObservedObject var core: CoreShell
-    let thread: String
+    let identifier: String
     let enabled: Bool
+    let onPick: (PickedAttachment) -> Void
     @State private var photos: [PhotosPickerItem] = []
     @State private var choosingPhotos = false
     @State private var choosingFiles = false
@@ -109,52 +110,42 @@ struct AttachMenu: View {
         }
         .disabled(!enabled)
         .accessibilityLabel("Attach files")
-        .accessibilityIdentifier("composer-attach")
+        .accessibilityIdentifier(identifier)
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, matching: .images)
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }
             photos = []
-            let thread = thread
-            Task { await addPhotos(items, thread: thread) }
+            Task { await addPhotos(items) }
         }
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) {
             result in
             guard case .success(let urls) = result else { return }
-            let thread = thread
-            Task { await addFiles(urls, thread: thread) }
+            Task { await addFiles(urls) }
         }
         .fullScreenCover(isPresented: $takingPhoto) {
-            let thread = thread
             CameraPicker { image in
-                if let picked = AttachmentReader.cameraShot(image) { add(picked, thread: thread) }
+                if let picked = AttachmentReader.cameraShot(image) { onPick(picked) }
             }
             .ignoresSafeArea()
         }
     }
 
-    private func add(_ picked: PickedAttachment, thread: String) {
-        core.send(
-            .attach(
-                thread: thread, kind: picked.kind == .image ? .image : .file, name: picked.name,
-                bytes: [UInt8](picked.bytes)))
-    }
-
-    private func addPhotos(_ items: [PhotosPickerItem], thread: String) async {
+    private func addPhotos(_ items: [PhotosPickerItem]) async {
         for item in items {
             guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
             let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-            if let picked = AttachmentReader.image(data: data, name: "Photo.\(ext)") { add(picked, thread: thread) }
+            if let picked = AttachmentReader.image(data: data, name: "Photo.\(ext)") { onPick(picked) }
         }
     }
 
-    private func addFiles(_ urls: [URL], thread: String) async {
+    private func addFiles(_ urls: [URL]) async {
         for url in urls {
             let picked = await Task.detached { () -> PickedAttachment? in
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
                 return try? AttachmentReader.file(at: url)
             }.value
-            if let picked { add(picked, thread: thread) }
+            if let picked { onPick(picked) }
         }
     }
 }
