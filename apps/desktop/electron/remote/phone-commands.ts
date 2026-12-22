@@ -84,7 +84,11 @@ export function handlePhoneCommand(
   } catch (error) {
     return commandResult(id, error instanceof TypeError ? error.message : "Invalid command");
   }
-  const found = findSessionByKey(host.snapshot(), command.thread);
+  const state = host.snapshot();
+  if (state.threadStarts.some((start) => start.id === command.thread)) {
+    return commandResult(id, "The thread is still being set up");
+  }
+  const found = findSessionByKey(state, command.thread);
   if (!found) return commandResult(id, "Unknown thread");
   if (found.session.archivedAt) return commandResult(id, "The thread is archived");
 

@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T15:20:45Z'
-updated_date: '2026-12-21T21:56:45Z'
+updated_date: '2026-12-22T06:20:16Z'
 labels:
   - desktop
   - performance
@@ -51,7 +51,7 @@ To do:
 - [ ] #1 A recorded measurement names the time per step from Send to the thread showing, for a Local and a Worktree thread
 - [ ] #2 During a held new-thread start, switching threads and opening Settings happen at once, checked by a core test with the slow-main or start-gate hook
 - [ ] #3 The new thread appears in the sidebar and opens immediately after Send, with a visible starting state, checked by a core test
-- [ ] #4 A failed start removes the placeholder thread and shows the error
+- [ ] #4 A failed start keeps the starting thread, marked failed, with its steps and the error shown in it, until the user dismisses it
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -83,4 +83,8 @@ Acceptance criteria of TASK-281.34:
 - [ ] #2 Thread titles are still generated as before, including the fallback when the model call fails
 
 OpenSpec change: instant-new-thread-start. Scope (user, 2026-12-21): new thread registers and opens at once on phone and desktop, setup steps shown inline in the thread, first message sent after setup, failed setup shows its error in the thread, plus a per-step timing measurement for Local and Worktree. Out of scope here: AC #2 (window stays responsive during a held start). Trigger: worktree thread start from the phone takes about 30 s before the sheet closes.
+
+Implementation note (instant-new-thread-start, core test `a local and a worktree start record the time of each step`, machine under heavy load): Local start: total 933 ms (flags 0, session 904, publish 20). Worktree start: total 1094 ms (flags 0, worktree 152, load 22, session 810, publish 60). Scripted model and a small git repo; the real 30 s shows in the step rows and the [thread-start] log line.
+
+2026-12-22: AC #4 reworded to the approved design of instant-new-thread-start (design Decision 8): a failed start stays as a failed thread with the error, dismissable, instead of being removed. Retry/Edit/message box filed as TASK-450.
 <!-- SECTION:NOTES:END -->
