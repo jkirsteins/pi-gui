@@ -17,6 +17,7 @@ pub struct Log {
     pub binaries: Vec<Vec<u8>>,
     pub closes: Vec<u32>,
     pub stores: Vec<StoreOperation>,
+    pub prefs: Vec<PrefsOperation>,
     pub timers: Vec<u32>,
     pub randoms: Vec<(u32, Vec<u8>)>,
     pub attests: Vec<AttestOperation>,
@@ -40,6 +41,8 @@ pub struct Shell {
     pub empty_random: bool,
     pub jitter: VecDeque<u32>,
     pub store: Option<Vec<u8>>,
+    /// The preference bytes the phone keeps.
+    pub prefs: Option<Vec<u8>>,
     pub log: Log,
     pub defer_writes: bool,
     pub writes: Vec<Request<StoreOperation>>,
@@ -64,6 +67,7 @@ impl Shell {
             empty_random: false,
             jitter: VecDeque::new(),
             store,
+            prefs: None,
             log: Log::default(),
             defer_writes: false,
             writes: Vec::new(),
@@ -208,6 +212,20 @@ impl Shell {
                         }
                     };
                     self.log.stores.push(operation);
+                    queue.extend(self.core.resolve(&mut request, output).expect("resolves"));
+                }
+                Effect::Prefs(mut request) => {
+                    let operation = request.operation.clone();
+                    let output = match &operation {
+                        PrefsOperation::Load => PrefsOutput::Loaded {
+                            value: self.prefs.clone(),
+                        },
+                        PrefsOperation::Save { value } => {
+                            self.prefs = Some(value.clone());
+                            PrefsOutput::Done
+                        }
+                    };
+                    self.log.prefs.push(operation);
                     queue.extend(self.core.resolve(&mut request, output).expect("resolves"));
                 }
                 Effect::Random(mut request) => {

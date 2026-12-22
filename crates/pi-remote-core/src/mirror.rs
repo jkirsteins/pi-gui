@@ -299,6 +299,11 @@ impl Mirror {
                 id: project.id.clone(),
                 name: project.name.clone(),
                 icon: None,
+                folded: false,
+                active: 0,
+                menu: None,
+                pending: false,
+                error: None,
                 threads: self
                     .threads
                     .iter()

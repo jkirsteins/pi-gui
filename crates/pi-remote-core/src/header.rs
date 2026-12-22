@@ -1,0 +1,322 @@
+//! The project header: folding, the "+" choice, the header menu and its commands.
+
+use crate::app::{Cmd, Model};
+use crate::connection::NOT_CONFIRMED;
+use crate::effects::{Event, HeaderAction, PrefsOperation, PrefsOutput};
+use crate::view::{ConfirmView, ProjectMenuView, ProjectView, ThreadIndicatorView};
+use crux_core::Command;
+use pi_remote_protocol::{Message, PROJECT_ACTIONS_SINCE_VERSION, Project, ProjectAction};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+/// Where a project command was taken, and so where its answer shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Origin {
+    Header,
+    RunMenu,
+    RunView,
+}
+
+/// A project command sent and not answered yet.
+pub(crate) struct PendingProjectCommand {
+    pub id: String,
+    pub project: String,
+    pub origin: Origin,
+    pub starts_run: bool,
+}
+
+/// A question asked before a header action.
+pub(crate) struct Confirm {
+    pub project: String,
+    pub action: HeaderAction,
+    pub title: String,
+    pub button: String,
+}
+
+/// The phone's own preferences, kept through the shell's preference store.
+#[derive(Serialize, Deserialize, Default)]
+struct Prefs {
+    #[serde(default)]
+    folded: BTreeSet<String>,
+}
+
+/// The state of the project headers.
+#[derive(Default)]
+pub(crate) struct Header {
+    pub folded: BTreeSet<String>,
+    pub new_thread_project: Option<String>,
+    pub pending: Vec<PendingProjectCommand>,
+    pub errors: std::collections::BTreeMap<String, String>,
+    pub confirm: Option<Confirm>,
+}
+
+impl Header {
+    pub(crate) fn is_pending(&self, project: &str) -> bool {
+        self.pending.iter().any(|c| c.project == project)
+    }
+}
+
+impl Model {
+    /// Whether header actions are possible: online, fresh and on a desktop that has them.
+    pub(crate) fn can_header(&self) -> bool {
+        self.state == crate::view::ConnectionView::Online
+            && !self.stale()
+            && self.peer_version >= Some(PROJECT_ACTIONS_SINCE_VERSION)
+    }
+
+    /// A project the phone's list shows: it has at least one thread.
+    fn listed_project(&self, id: &str) -> Option<&Project> {
+        self.mirror
+            .projects
+            .iter()
+            .find(|p| p.id == id)
+            .filter(|p| self.mirror.threads.iter().any(|t| t.project_id == p.id))
+    }
+
+    pub(crate) fn project_views(&self) -> Vec<ProjectView> {
+        let can = self.can_header();
+        self.mirror
+            .projects_view()
+            .into_iter()
+            .map(|mut view| {
+                let project = self.mirror.projects.iter().find(|p| p.id == view.id);
+                view.icon = project.and_then(|p| self.icon_key(p));
+                view.folded = self.header.folded.contains(&view.id);
+                if view.folded {
+                    view.active = u32::try_from(
+                        view.threads
+                            .iter()
+                            .filter(|t| {
+                                matches!(
+                                    t.indicator,
+                                    ThreadIndicatorView::Waiting
+                                        | ThreadIndicatorView::Running
+                                        | ThreadIndicatorView::RunningRolledUp
+                                )
+                            })
+                            .count(),
+                    )
+                    .unwrap_or(u32::MAX);
+                    view.threads.clear();
+                }
+                view.menu = project.filter(|_| can).map(|p| ProjectMenuView {
+                    hide_icon: p.icon.is_some(),
+                    remove_worktree: p.offers_remove_worktree,
+                    run: p.offers_run,
+                });
+                view.pending = self.header.is_pending(&view.id);
+                view.error = self.header.errors.get(&view.id).cloned();
+                view
+            })
+            .collect()
+    }
+
+    pub(crate) fn confirm_view(&self) -> Option<ConfirmView> {
+        self.header.confirm.as_ref().map(|c| ConfirmView {
+            project: c.project.clone(),
+            title: c.title.clone(),
+            button: c.button.clone(),
+        })
+    }
+
+    pub(crate) fn load_prefs() -> Cmd {
+        Command::request_from_shell(PrefsOperation::Load).then_send(|output| {
+            Event::PrefsLoaded(match output {
+                PrefsOutput::Loaded { value } => value,
+                PrefsOutput::Done => None,
+            })
+        })
+    }
+
+    pub(crate) fn on_prefs_loaded(&mut self, value: Option<Vec<u8>>) -> Cmd {
+        self.header.folded = value
+            .and_then(|bytes| serde_json::from_slice::<Prefs>(&bytes).ok())
+            .map(|prefs| prefs.folded)
+            .unwrap_or_default();
+        Command::done()
+    }
+
+    pub(crate) fn toggle_project(&mut self, project: String) -> Cmd {
+        if self.listed_project(&project).is_none() {
+            return Command::done();
+        }
+        if !self.header.folded.remove(&project) {
+            self.header.folded.insert(project);
+        }
+        let prefs = Prefs {
+            folded: self.header.folded.clone(),
+        };
+        let Ok(value) = serde_json::to_vec(&prefs) else {
+            return Command::done();
+        };
+        Command::request_from_shell(PrefsOperation::Save { value }).then_send(|_| Event::PrefsDone)
+    }
+
+    pub(crate) fn rename_project(&mut self, project: &str, name: &str) -> Cmd {
+        let name = name.trim();
+        let current = self.listed_project(project).map(|p| p.name.as_str());
+        if name.is_empty() || current.is_none_or(|current| current == name) {
+            return Command::done();
+        }
+        let action = ProjectAction::Rename {
+            name: name.to_owned(),
+        };
+        self.send_project_command(project, action, Origin::Header)
+    }
+
+    pub(crate) fn header_action(&mut self, project: &str, action: HeaderAction) -> Cmd {
+        if !self.can_header() {
+            return Command::done();
+        }
+        let Some(listed) = self.listed_project(project) else {
+            return Command::done();
+        };
+        let name = listed.name.clone();
+        let offered = match action {
+            HeaderAction::HideIcon => listed.icon.is_some(),
+            HeaderAction::RemoveWorktree => listed.offers_remove_worktree,
+            HeaderAction::DetectIcon | HeaderAction::Remove => true,
+        };
+        if !offered {
+            return Command::done();
+        }
+        let (title, button) = match action {
+            HeaderAction::Remove => (
+                format!("Remove {name} from pi-gui? This will not delete any files."),
+                "Remove",
+            ),
+            HeaderAction::RemoveWorktree => (
+                format!("Remove worktree {name}? This removes the git worktree from disk."),
+                "Remove worktree",
+            ),
+            HeaderAction::HideIcon => {
+                return self.send_project_command(project, ProjectAction::HideIcon, Origin::Header);
+            }
+            HeaderAction::DetectIcon => {
+                return self.send_project_command(
+                    project,
+                    ProjectAction::DetectIcon,
+                    Origin::Header,
+                );
+            }
+        };
+        self.header.confirm = Some(Confirm {
+            project: project.to_owned(),
+            action,
+            title,
+            button: button.to_owned(),
+        });
+        Command::done()
+    }
+
+    pub(crate) fn confirm_project_action(&mut self) -> Cmd {
+        let Some(confirm) = self.header.confirm.take() else {
+            return Command::done();
+        };
+        let action = match confirm.action {
+            HeaderAction::RemoveWorktree => ProjectAction::RemoveWorktree,
+            HeaderAction::Remove => ProjectAction::Remove,
+            HeaderAction::HideIcon => ProjectAction::HideIcon,
+            HeaderAction::DetectIcon => ProjectAction::DetectIcon,
+        };
+        self.send_project_command(&confirm.project, action, Origin::Header)
+    }
+
+    /// Sends one project command, unless the project has one pending or header actions are not possible.
+    pub(crate) fn send_project_command(
+        &mut self,
+        project: &str,
+        action: ProjectAction,
+        origin: Origin,
+    ) -> Cmd {
+        if !self.can_header() || self.header.is_pending(project) {
+            return Command::done();
+        }
+        let id = format!("c{}", self.command_counter + 1);
+        let starts_run = matches!(action, ProjectAction::RunScript { .. });
+        let result = self.transmit(Message::ProjectCommand {
+            id: id.clone(),
+            project: project.to_owned(),
+            action,
+        });
+        let Ok(send) = result else {
+            return Command::done();
+        };
+        self.command_counter += 1;
+        self.clear_origin_error(project, origin);
+        self.header.pending.push(PendingProjectCommand {
+            id,
+            project: project.to_owned(),
+            origin,
+            starts_run,
+        });
+        send
+    }
+
+    fn clear_origin_error(&mut self, project: &str, origin: Origin) {
+        match origin {
+            Origin::Header => {
+                self.header.errors.remove(project);
+            }
+            Origin::RunMenu => {
+                if let Some(menu) = self.run_menu.as_mut() {
+                    menu.error = None;
+                }
+            }
+            Origin::RunView => {
+                if let Some(run) = self.run.as_mut() {
+                    run.error = None;
+                }
+            }
+        }
+    }
+
+    fn show_origin_error(&mut self, project: &str, origin: Origin, error: String) {
+        match origin {
+            Origin::Header => {
+                self.header.errors.insert(project.to_owned(), error);
+            }
+            Origin::RunMenu => {
+                if let Some(menu) = self.run_menu.as_mut() {
+                    menu.error = Some(error);
+                }
+            }
+            Origin::RunView => {
+                if let Some(run) = self.run.as_mut() {
+                    run.error = Some(error);
+                }
+            }
+        }
+    }
+
+    /// Takes the answer of a project command; `None` when the id is not one.
+    pub(crate) fn on_project_result(
+        &mut self,
+        id: &str,
+        ok: bool,
+        error: Option<String>,
+        run: Option<String>,
+    ) -> Option<Cmd> {
+        let at = self.header.pending.iter().position(|c| c.id == id)?;
+        let pending = self.header.pending.remove(at);
+        if !ok {
+            let error = error.unwrap_or_else(|| "The desktop refused the command.".to_owned());
+            self.show_origin_error(&pending.project, pending.origin, error);
+            return Some(Command::done());
+        }
+        if pending.starts_run
+            && pending.origin == Origin::RunMenu
+            && let Some(run) = run
+        {
+            return Some(self.open_run(&pending.project, run));
+        }
+        Some(Command::done())
+    }
+
+    /// Ends every pending project command as not confirmed.
+    pub(crate) fn end_project_commands(&mut self) {
+        for pending in std::mem::take(&mut self.header.pending) {
+            self.show_origin_error(&pending.project, pending.origin, NOT_CONFIRMED.into());
+        }
+    }
+}

@@ -4,9 +4,11 @@ use crate::demo::DemoHost;
 use crate::effects::{
     Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput, TimerOperation,
 };
+use crate::header::Header;
 use crate::images::Images;
 use crate::mirror::SectionAsk;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
+use crate::runs::{OpenRun, RunMenu};
 use crate::uploads::Uploads;
 use crate::view::{
     CardView, ComposerView, ConnectionView, NewThreadProjectView, NewThreadView, PairingError,
@@ -81,6 +83,9 @@ pub struct Model {
     pub(crate) push_token: Option<String>,
     /// A tapped notification's thread that came while the core was starting.
     pub(crate) tapped: Option<String>,
+    pub(crate) header: Header,
+    pub(crate) run_menu: Option<RunMenu>,
+    pub(crate) run: Option<OpenRun>,
 }
 
 /// The Crux app of the phone.
@@ -144,6 +149,13 @@ impl Model {
                 .collect(),
             pending: self.starting.is_some(),
             error: self.start_error.clone(),
+            project: self
+                .header
+                .new_thread_project
+                .iter()
+                .find(|id| self.mirror.projects.iter().any(|p| &p.id == *id))
+                .cloned()
+                .or_else(|| self.mirror.projects.first().map(|p| p.id.clone())),
         }
     }
 
@@ -295,13 +307,19 @@ impl Model {
             Message::UploadResult { upload, ok, error } => {
                 return self.on_upload_result(&upload, ok, error);
             }
+            Message::Scripts(list) => self.on_scripts(list),
+            Message::RunOutput(output) => self.on_run_output(output),
+            Message::RunMissing { run } => self.on_run_missing(&run),
             Message::CommandResult {
                 id,
                 ok,
                 error,
                 thread,
-                ..
+                run,
             } => {
+                if let Some(cmd) = self.on_project_result(&id, ok, error.clone(), run) {
+                    return cmd;
+                }
                 if self.starting.as_deref() == Some(id.as_str()) {
                     self.starting = None;
                     return match (ok, thread) {
@@ -578,16 +596,19 @@ impl Model {
         Command::done()
     }
 
+    fn load_stores() -> Cmd {
+        let load = Command::request_from_shell(StoreOperation::Load).then_send(|output| {
+            Event::Loaded(match output {
+                StoreOutput::Loaded { value } => value,
+                StoreOutput::Done => None,
+            })
+        });
+        load.and(Self::load_prefs())
+    }
+
     fn handle(&mut self, event: Event) -> Cmd {
         match event {
-            Event::Start if self.state == ConnectionView::Starting => {
-                Command::request_from_shell(StoreOperation::Load).then_send(|output| {
-                    Event::Loaded(match output {
-                        StoreOutput::Loaded { value } => value,
-                        StoreOutput::Done => None,
-                    })
-                })
-            }
+            Event::Start if self.state == ConnectionView::Starting => Self::load_stores(),
             Event::Loaded(value) if self.state == ConnectionView::Starting => {
                 if let Some(creds) = value.as_deref().and_then(Credentials::decode) {
                     self.creds = Some(creds);
@@ -677,6 +698,35 @@ impl Model {
             }),
             Event::Stop => self.act(ThreadAction::Stop),
             Event::StoreDone => self.on_store_done(),
+            other => self.handle_project(other),
+        }
+    }
+
+    fn handle_project(&mut self, event: Event) -> Cmd {
+        match event {
+            Event::PrefsLoaded(value) => self.on_prefs_loaded(value),
+            Event::OpenNewThread { project } => {
+                self.header.new_thread_project = project;
+                Command::done()
+            }
+            Event::ToggleProject { project } => self.toggle_project(project),
+            Event::RenameProject { project, name } => self.rename_project(&project, &name),
+            Event::ProjectAction { project, action } => self.header_action(&project, action),
+            Event::ConfirmProjectAction => self.confirm_project_action(),
+            Event::CancelProjectAction => {
+                self.header.confirm = None;
+                Command::done()
+            }
+            Event::OpenRunMenu { project } => self.open_run_menu(project),
+            Event::CloseRunMenu => {
+                self.run_menu = None;
+                Command::done()
+            }
+            Event::RunScript { project, script } => self.run_script(&project, script),
+            Event::ShowRun { project, run } => self.show_run(&project, run),
+            Event::StopRun { project, run } => self.stop_run(&project, run),
+            Event::StopOpenRun => self.stop_open_run(),
+            Event::CloseRun => self.close_run(),
             _ => Command::done(),
         }
     }
@@ -691,7 +741,7 @@ impl App for RemoteCore {
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
         let quiet = matches!(
             event,
-            Event::HeartbeatDue(_) | Event::StoreDone | Event::UploadTick(_)
+            Event::HeartbeatDue(_) | Event::StoreDone | Event::PrefsDone | Event::UploadTick(_)
         );
         let command = model.handle(event);
         model.mirror.refresh_blocks();
@@ -772,23 +822,13 @@ impl App for RemoteCore {
             stale,
             screen: model.screen(),
             banner: banner(&model.state, stale, &model.mirror.limits),
-            projects: model
-                .mirror
-                .projects_view()
-                .into_iter()
-                .map(|mut project| {
-                    project.icon = model
-                        .mirror
-                        .projects
-                        .iter()
-                        .find(|p| p.id == project.id)
-                        .and_then(|p| model.icon_key(p));
-                    project
-                })
-                .collect(),
+            projects: model.project_views(),
             new_thread: model.new_thread_view(),
             icons: model.images.icons(),
             thread,
+            confirm: model.confirm_view(),
+            run_menu: model.run_menu_view(),
+            run: model.run_view(),
         }
     }
 }

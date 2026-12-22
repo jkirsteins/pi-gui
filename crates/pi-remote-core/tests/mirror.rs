@@ -696,7 +696,8 @@ fn unreachable_desktop_keeps_a_stale_read_only_view() {
         );
         shell.send(Event::Send { text: "Hi".into() });
         assert!(shell.view().thread.unwrap().composer.pending);
-        let before = shell.view();
+        let mut before = shell.view();
+        before.projects.iter_mut().for_each(|p| p.menu = None);
         desktop.read(&shell);
 
         if offline {
