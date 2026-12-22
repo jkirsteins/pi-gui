@@ -3,8 +3,8 @@ import SwiftUI
 @main
 struct PiApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var core: CoreShell
-    @State private var network: NetworkReporter
+    @StateObject private var core: CoreShell
+    @StateObject private var network: NetworkReporter
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -18,8 +18,8 @@ struct PiApp: App {
             }
         #endif
         let shell = CoreShell()
-        _core = State(initialValue: shell)
-        _network = State(initialValue: NetworkReporter { shell.send(.networkChanged) })
+        _core = StateObject(wrappedValue: shell)
+        _network = StateObject(wrappedValue: NetworkReporter { shell.send(.networkChanged) })
     }
 
     private var root: some View {

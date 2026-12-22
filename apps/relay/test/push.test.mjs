@@ -170,6 +170,14 @@ test("a desktop push reaches apns as a signed request with generic text and noth
     for (const file of filesUnder(relay.persistDir)) {
       const content = readFileSync(file);
       assert.equal(content.indexOf(Buffer.from(sealed)), -1, `sealed text in ${file}`);
+      assert.equal(
+        content.indexOf(Buffer.from(sealed, "base64url")),
+        -1,
+        `sealed bytes in ${file}`,
+      );
+      for (const thread of ["w1:s1", "w2:s2"]) {
+        assert.equal(content.indexOf(Buffer.from(thread)), -1, `thread id ${thread} in ${file}`);
+      }
       for (const token of [t1, t2]) {
         assert.equal(content.indexOf(Buffer.from(token)), -1, `token text in ${file}`);
         assert.equal(content.indexOf(Buffer.from(token, "hex")), -1, `token bytes in ${file}`);

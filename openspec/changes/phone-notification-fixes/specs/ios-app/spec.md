@@ -36,10 +36,10 @@ The app SHALL keep the pairing in the keychain group it shares with the notifica
 
 #### Scenario: A pairing saved by an older build moves into the shared group and the app stays paired
 
-- **WHEN** a debug build launches with `PI_TEST_SEAMS=1` and `PI_TEST_LEGACY_PAIRING` set to the standard base64 `pairing` value of `apps/ios/PiUITests/Fixtures/sealed-notice.json`, so that before the core starts the app saves those bytes as its pairing in the app's own keychain group, where builds without the shared group saved it
+- **WHEN** a debug build launches on an iOS 26.3 simulator with `PI_TEST_SEAMS=1` and `PI_TEST_LEGACY_PAIRING` set to the standard base64 `pairing` value of `apps/ios/PiUITests/Fixtures/sealed-notice.json`, so that before the core starts the app saves those bytes as its pairing in the app's own keychain group, where builds without the shared group saved it
 - **THEN** within 20 seconds the debug label `test-pairing-group`, which shows the keychain group of the stored pairing, ends with `me.kirsteins.pi.shared`
 - **AND** the app shows the thread list, not the pairing screen: the banner does not say "Not paired" and no "Pairing code" field shows
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PairingTests/testOlderPairingMovesToTheSharedGroup`
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --runtime 26.3 --only PiUITests/PairingTests/testOlderPairingMovesToTheSharedGroup`
 
 ### Requirement: The New thread field stays above the keyboard
 
@@ -47,10 +47,10 @@ While the user types in the New thread field and the field grows, the sheet SHAL
 
 #### Scenario: The field grows above the keyboard while the user types many lines
 
-- **WHEN** the demo runs with the text size Accessibility Large, the user opens New thread, taps the field and types "line 1" to "line 10", each followed by a new line
+- **WHEN** the demo runs on an iOS 26.3 simulator with the text size Accessibility Large, the user opens New thread, taps the field and types "line 1" to "line 10", each followed by a new line
 - **THEN** after each line from the third to the ninth, the field's height on screen is greater than after the line before
 - **AND** after the tenth line, the field's bottom edge is at or above the keyboard's top edge
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadFieldStaysAboveTheKeyboard`
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --runtime 26.3 --only PiUITests/DemoTests/testNewThreadFieldStaysAboveTheKeyboard`
 
 ## MODIFIED Requirements
 
