@@ -34,12 +34,39 @@ function fakeConversation() {
     stop: async (ref) => {
       calls.push({ kind: "stop", ref });
     },
+    isSubThread: () => false,
     answerCard: async () => ({ ok: false, error: "unused" }),
   };
   return { host, calls };
 }
 
 const ref = (sessionId: string) => ({ workspaceId: "ws", sessionId });
+
+test("a phone stop for a sub-thread is refused", async () => {
+  const calls: SessionRef[] = [];
+  const host: PhoneCommandHost = {
+    snapshot: () =>
+      stateOf([
+        session("top", "Top", { status: "running" }),
+        session("sub", "Sub", { status: "running" }),
+      ]),
+    sendBlock: () => undefined,
+    submit: async () => undefined,
+    stop: async (r) => {
+      calls.push(r);
+    },
+    isSubThread: (r) => r.sessionId === "sub",
+    answerCard: async () => ({ ok: false, error: "unused" }),
+  };
+  expect(handlePhoneCommand(command("1", "ws:sub", { type: "stop" }), host)).toEqual({
+    type: "command_result",
+    content: { id: "1", ok: false, error: "Stop works only on a top-level thread." },
+  });
+  expect(handlePhoneCommand(command("2", "ws:top", { type: "stop" }), host)).toMatchObject({
+    content: { id: "2", ok: true },
+  });
+  expect(calls).toEqual([ref("top")]);
+});
 const command = (id: unknown, thread: unknown, action: unknown) => ({ id, thread, action });
 const text = (type: string, value: unknown) => ({ type, content: { text: value } });
 
@@ -154,6 +181,7 @@ function cardConversation() {
     setQueuedComposerEditState: () => undefined,
     persistComposerAttachments: async () => undefined,
     closePendingQuestions: async () => undefined,
+    closeQuestionsForStop: async () => undefined,
     recordUserMessageRecency: () => true,
     publishSelectedTranscriptFor: () => undefined,
     publishComposerAttachments: () => undefined,
