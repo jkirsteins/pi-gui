@@ -217,7 +217,7 @@ import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { WorktreeTracker, type TrackedWorktree } from "../platform/worktrees/worktree-tracking";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
-import { descendantThreads } from "../workspace/archive-family";
+import { descendantThreads, workflowArchiveOrderOf } from "../workspace/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -1022,6 +1022,9 @@ export class DesktopAppStore {
       archiveIdleSession: async (ref) => {
         await this.workspaceOwner.archiveIdleSession(ref);
       },
+      workflowArchiveOrderOf: (ref) => workflowArchiveOrderOf(this.state, ref),
+      beginArchiving: (ref) => void this.archivingThreads.add(sessionKey(ref)),
+      endArchiving: (ref) => void this.archivingThreads.delete(sessionKey(ref)),
       stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
       appendThreadNote: (ref, text) => this.appendStopNote(ref, text),
       isHeldByPause: (ref) => this.threadPauses.isListed(ref),

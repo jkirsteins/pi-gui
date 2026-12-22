@@ -23,7 +23,7 @@ import type {
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
-import { descendantThreads, selectionAfterArchivingFamily } from "./archive-family";
+import { descendantThreads, selectionAfterArchivingFamily, workflowTreeOf } from "./archive-family";
 import type { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
 import type { PendingAutoTitle } from "../conversation/session-state-map";
@@ -397,16 +397,9 @@ async function archiveSession(
           ?.sessions.some((session) => session.id === thread.sessionId && !session.archivedAt) ??
         false;
       // An epic workflow thread's subtask leads and their workers go too, so each lead's worktree is removed.
-      const links = before.childThreadLinks ?? [];
-      const leads = (before.workflows ?? [])
-        .filter(
-          (workflow) =>
-            workflow.workspaceId === target.workspaceId && workflow.sessionId === target.sessionId,
-        )
-        .flatMap((workflow) => workflow.nodes.flatMap((node) => (node.lead ? [node.lead] : [])));
       const children = [
-        ...descendantThreads(links, target),
-        ...leads.flatMap((lead) => [lead, ...descendantThreads(links, lead)]),
+        ...descendantThreads(before.childThreadLinks ?? [], target),
+        ...workflowTreeOf(before, target),
       ].filter(isOpen);
       await archiveThreads(store, [...children.reverse(), target], target);
       const targetWorkspace = before.workspaces.find(
