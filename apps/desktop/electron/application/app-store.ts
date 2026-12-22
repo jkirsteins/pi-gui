@@ -979,6 +979,7 @@ export class DesktopAppStore {
       removeThreadStart: (id) => this.removeThreadStart(id),
       handOverThreadStart: (id, ref) => this.handOverThreadStart(id, ref),
       showThreadStart: (id) => this.showThreadStart(id),
+      ensureSessionSubscription: (ref) => this.ensureSessionSubscription(ref),
       recordWorktree: (entry) => this.worktreeTracker.record(entry),
       retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
@@ -1388,11 +1389,12 @@ export class DesktopAppStore {
   }
 
   projectStateForView(
-    view: DesktopAppViewState,
+    shownView: DesktopAppViewState,
     viewerRendererId: number | undefined,
     state: DesktopAppState = this.state,
     previousView?: DesktopAppViewState,
   ): DesktopAppState {
+    const view = this.viewAfterEndedStart(shownView, state);
     const selectedWorkspaceId = this.resolveViewWorkspaceId(view.selectedWorkspaceId, state);
     const selectedSessionId = this.resolveViewSessionId(
       selectedWorkspaceId,
@@ -2410,6 +2412,33 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  /**
+   * A window still on a start that ended (the hand-over did not list it yet) shows the thread
+   * the start became: a start's id is its thread's id.
+   */
+  private viewAfterEndedStart(
+    view: DesktopAppViewState,
+    state: DesktopAppState,
+  ): DesktopAppViewState {
+    if ((view.activeView ?? state.activeView) !== "thread-start") return view;
+    const startId = view.selectedStartId ?? state.selectedStartId;
+    if (state.threadStarts.some((start) => start.id === startId)) return view;
+    for (const workspace of state.workspaces) {
+      for (const session of workspace.sessions) {
+        if (`${workspace.id}:${session.id}` === startId) {
+          return {
+            ...view,
+            activeView: "threads",
+            selectedWorkspaceId: workspace.id,
+            selectedSessionId: session.id,
+            selectedStartId: "",
+          };
+        }
+      }
+    }
+    return view;
+  }
+
   /** Adds or replaces a starting thread, newest first. */
   putThreadStart(record: ThreadStartRecord): void {
     const others = this.state.threadStarts.filter((start) => start.id !== record.id);
@@ -2471,19 +2500,19 @@ export class DesktopAppStore {
   }
 
   /** Shows the real thread in the calling window, as a finished start does. */
-  async openStartedThread(ref: SessionRef): Promise<DesktopAppState> {
-    this.state = {
-      ...this.state,
-      selectedWorkspaceId: ref.workspaceId,
-      selectedSessionId: ref.sessionId,
-    };
-    return this.refreshState({
-      selectedWorkspaceId: ref.workspaceId,
-      selectedSessionId: ref.sessionId,
-      composerDraft: "",
-      clearLastError: true,
-      activeView: "threads",
-    });
+  async openStartedThread(id: string, ref: SessionRef): Promise<DesktopAppState> {
+    await this.initialize();
+    // The window's view is applied before its action runs, so this is the view as it is now.
+    if (
+      this.state.activeView !== "thread-start" ||
+      this.state.selectedStartId !== id ||
+      !this.sessionFromState(ref)
+    ) {
+      return copyStateSharingChildren(this.state);
+    }
+    this.applyFastSessionSelection(ref);
+    this.startSelectedSessionHydration(ref);
+    return copyStateSharingChildren(this.state);
   }
 
   setThreadStartHandOver(handOver: (id: string, ref: SessionRef) => Promise<void>): void {
@@ -2491,8 +2520,6 @@ export class DesktopAppStore {
   }
 
   private async handOverThreadStart(id: string, ref: SessionRef): Promise<void> {
-    // A start no window shows has no selected-thread refresh to subscribe it, so its events would be lost.
-    await this.ensureSessionSubscription(ref);
     await this.threadStartHandOver?.(id, ref);
   }
 

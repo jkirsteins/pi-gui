@@ -77,6 +77,7 @@ export interface WorkspaceOwnerHost {
   removeThreadStart(id: string): void;
   /** Opens the real thread in each window that shows the starting thread. */
   handOverThreadStart(id: string, ref: SessionRef): Promise<void>;
+  ensureSessionSubscription(sessionRef: SessionRef): Promise<void>;
   /** Selects the starting thread in the calling window. */
   showThreadStart(id: string): Promise<DesktopAppState>;
   emit(): DesktopAppState;

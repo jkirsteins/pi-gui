@@ -32,16 +32,20 @@ When a setup step fails, the starting thread SHALL stay listed and SHALL be mark
 
 ### Requirement: Setup ends cleanly whichever step fails
 
-The pi session SHALL be created with the start's session id, so the thread keeps the start's id. A failure before the session exists SHALL remove the start's worktree, send nothing, hand over to no window, and leave the start failed with the error on the failed step. Once the session exists, the start SHALL succeed: a failed "Opening thread" refresh SHALL only be logged, and the start SHALL still be handed over, removed from the list and send its first message once.
+The pi session SHALL be created with the start's session id, so the thread keeps the start's id. A failed step SHALL leave the start failed with the error on that step, send nothing and hand over to no window. A failure before the session exists SHALL also remove the start's worktree. A failed "Opening thread" step SHALL keep the created session. A start whose steps all succeed SHALL send its first message once while it is still listed, then hand over, then leave the list.
 
-#### Scenario: A failed pi session removes the worktree, and a failed refresh still opens the thread
+#### Scenario: A failed step leaves the start failed and cleans up, and a finished start sends before it hands over
 
-- **WHEN** the start runner runs with a fake workspace host that records every call, for a Worktree start of project P1 with the prompt "Hi", and the fake's session creation rejects with the error "session failed"
+- **WHEN** the start runner runs with a fake workspace host that records every call in order, for a Worktree start of project P1 with the prompt "Hi", and the fake's session creation rejects with the error "session failed"
 - **THEN** the start's record has status `failed` and error "session failed"; its steps are `flags`, `worktree` and `load` with state `done`, then `session` with state `failed`, and each has a `durationMs` of 0 or more
-- **AND** the fake records one `destroyWorktree` for the worktree it created, no message sent and no hand-over, and the record is still in the start list
+- **AND** the fake records exactly one `destroyWorktree`, whose path is the start's `workspaceId` and whose branch name is the one `createWorktree` got; it records no message sent and no hand-over; and the record is still in the start list
 - **WHEN** the runner runs for a Local start of P1 with the prompt "Again" while the fake's `refreshState` rejects with the error "list failed"
-- **THEN** the fake's `createSession` got the start's session id, the hand-over got the start's id and a ref whose `sessionKey` equals that id, the record is no longer in the start list, and the fake records the message "Again" sent once to that ref
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-start.spec.ts -g "a failed pi session removes the worktree, and a failed refresh still opens the thread"`
+- **THEN** the fake records exactly one `refreshState` call; the record has status `failed` and error "list failed", and its steps are `flags` and `session` with state `done`, then `publish` with state `failed`; the fake records no message sent and no hand-over; and the record is still in the start list
+- **WHEN** the runner runs for a Local start of P1 with the prompt "Go" and every call of the fake succeeds
+- **THEN** the fake's `createSession` got the start's session id
+- **AND** the fake records, in this order: one `refreshState`, the message "Go" sent once to a ref whose `sessionKey` equals the start's id, the hand-over with the start's id and that ref, and the start's removal from the list
+- **AND** the start was still in the start list when the message was sent
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-start.spec.ts -g "a failed step leaves the start failed and cleans up, and a finished start sends before it hands over"`
 
 ### Requirement: The time of each setup step is recorded
 

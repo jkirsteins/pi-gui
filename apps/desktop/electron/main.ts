@@ -1344,7 +1344,7 @@ app
     store.setViewedThreads(() => windowOwner.visibleSelectedThreads());
     store.setThreadStartHandOver(async (id, ref) => {
       for (const window of windowOwner.windowsShowingThreadStart(id)) {
-        await windowOwner.runStateAction(window, () => store.openStartedThread(ref));
+        await windowOwner.runStateAction(window, () => store.openStartedThread(id, ref));
       }
     });
     endStore();

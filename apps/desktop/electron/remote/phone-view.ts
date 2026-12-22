@@ -304,11 +304,9 @@ export class PhoneView {
     this.keepLimitsCurrent(limits.length > 0);
     const thread = this.openKey;
     const listed: ThreadSummary | undefined = list.threads.find((entry) => entry.id === thread);
-    const found = thread && listed ? findSessionByKey(state, thread) : undefined;
     const start =
-      thread && listed && !found
-        ? state.threadStarts.find((entry) => entry.id === thread)
-        : undefined;
+      thread && listed ? state.threadStarts.find((entry) => entry.id === thread) : undefined;
+    const found = thread && listed && !start ? findSessionByKey(state, thread) : undefined;
     if (thread && start) {
       this.push({
         ...list,

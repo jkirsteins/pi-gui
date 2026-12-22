@@ -484,3 +484,30 @@ test("a starting thread whose worktree step failed is listed as failed with the 
   expect(entries.some((entry) => entry.streaming)).toBe(false);
   view.dispose();
 });
+
+test("a start hides its session on the phone until it ends", async () => {
+  const time = fakeClock();
+  const start = {
+    id: "ws:s1",
+    workspaceId: "ws",
+    sessionId: "s1",
+    rootWorkspaceId: "ws",
+    environment: "local" as const,
+    prompt: "Hi",
+    createdAt: "2026-09-21T12:00:00.000Z",
+    status: "running" as const,
+    steps: [],
+  };
+  const fake = fakeHost(stateOf([session("s1", "New thread")], { threadStarts: [start] }), time.at);
+  fake.transcripts.set("ws:s1", [userRow("from the session")]);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:s1" } });
+  await flush();
+  const snapshot = fake.sent[0]!.message;
+  if (snapshot.type !== "state_snapshot") throw new Error("expected a snapshot");
+  const listed = snapshot.content.threads.filter((thread) => thread.id === "ws:s1");
+  expect(listed).toHaveLength(1);
+  expect(listed[0]).toMatchObject({ title: "New thread", status: "running" });
+  expect(snapshot.content.transcript?.entries[0]).toMatchObject({ kind: "user", text: "Hi" });
+  view.dispose();
+});

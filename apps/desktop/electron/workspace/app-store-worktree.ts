@@ -327,18 +327,21 @@ export async function beginThreadStart(
     };
     store.setPendingAutoTitle(session.ref, pendingAutoTitle);
 
-    await step("publish", () =>
-      store
-        .refreshState({ refreshWorktrees: input.environment === "worktree" })
-        .catch((error: unknown) => {
-          console.error("[app-store-worktree] refresh after a start failed", error);
-        }),
-    );
-    await store.handOverThreadStart(record.id, session.ref).catch((error: unknown) => {
-      console.error("[app-store-worktree] hand-over of a started thread failed", error);
-    });
-    store.removeThreadStart(record.id);
-    logEnd("done");
+    try {
+      await step("publish", async () => {
+        await store.ensureSessionSubscription(session.ref);
+        await store.refreshState({ refreshWorktrees: input.environment === "worktree" });
+      });
+    } catch (error) {
+      put({
+        ...record,
+        status: "failed",
+        error: error instanceof Error ? error.message : String(error),
+      });
+      store.clearPendingAutoTitle(session.ref);
+      logEnd("failed");
+      return;
+    }
 
     // Fire message in background: assistantDelta events flow through
     // handleSessionEvent -> emit() and update React while on the thread view
@@ -367,6 +370,12 @@ export async function beginThreadStart(
     } else {
       store.clearPendingAutoTitle(session.ref);
     }
+
+    await store.handOverThreadStart(record.id, session.ref).catch((error: unknown) => {
+      console.error("[app-store-worktree] hand-over of a started thread failed", error);
+    });
+    store.removeThreadStart(record.id);
+    logEnd("done");
   };
 
   const done = run().catch((error: unknown) => {

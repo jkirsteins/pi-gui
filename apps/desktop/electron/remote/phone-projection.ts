@@ -219,7 +219,6 @@ export function projectThreads(
   );
   for (const start of state.threadStarts) {
     if (!picked.has(start.rootWorkspaceId)) continue;
-    if (findSessionByKey(state, start.id)) continue;
     threads.push({
       id: start.id,
       project_id: start.rootWorkspaceId,

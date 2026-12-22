@@ -231,33 +231,37 @@ export function buildThreadSidebarModel(
         : [],
     ),
   );
+  // While a start exists, its session shows only as the start.
+  const startKeys = new Set(state.threadStarts.map((start) => start.id));
   const entries = nestThreads(
-    collectThreadEntries(state).map((entry) => {
-      const key = `${entry.workspaceId}:${entry.session.id}`;
-      const cards = threadCards(state, {
-        workspaceId: entry.workspaceId,
-        sessionId: entry.session.id,
-      });
-      const awaiting = cards.length > 0;
-      // The row answers for its own thread, so another thread's card never counts as its quick answer.
-      const quickAnswer = cards.every((card) => card.owner.sessionId === entry.session.id)
-        ? quickAnswerDialog(cards.map((card) => card.dialog))
-        : undefined;
-      const lead = taskLeadOf(state, {
-        workspaceId: entry.workspaceId,
-        sessionId: entry.session.id,
-      });
-      const taskMember = lead !== undefined && `${lead.workspaceId}:${lead.sessionId}` !== key;
-      return {
-        ...entry,
-        ...(taskMember ? { taskMember: true as const } : {}),
-        ...(awaiting ? { awaitingAnswer: true } : {}),
-        ...(quickAnswer ? { quickAnswer } : {}),
-        ...(workflowKeys.has(key)
-          ? { isWorkflow: true, workflowProgress: progressByKey.get(key) }
-          : {}),
-      };
-    }),
+    collectThreadEntries(state)
+      .filter((entry) => !startKeys.has(`${entry.workspaceId}:${entry.session.id}`))
+      .map((entry) => {
+        const key = `${entry.workspaceId}:${entry.session.id}`;
+        const cards = threadCards(state, {
+          workspaceId: entry.workspaceId,
+          sessionId: entry.session.id,
+        });
+        const awaiting = cards.length > 0;
+        // The row answers for its own thread, so another thread's card never counts as its quick answer.
+        const quickAnswer = cards.every((card) => card.owner.sessionId === entry.session.id)
+          ? quickAnswerDialog(cards.map((card) => card.dialog))
+          : undefined;
+        const lead = taskLeadOf(state, {
+          workspaceId: entry.workspaceId,
+          sessionId: entry.session.id,
+        });
+        const taskMember = lead !== undefined && `${lead.workspaceId}:${lead.sessionId}` !== key;
+        return {
+          ...entry,
+          ...(taskMember ? { taskMember: true as const } : {}),
+          ...(awaiting ? { awaitingAnswer: true } : {}),
+          ...(quickAnswer ? { quickAnswer } : {}),
+          ...(workflowKeys.has(key)
+            ? { isWorkflow: true, workflowProgress: progressByKey.get(key) }
+            : {}),
+        };
+      }),
     [...state.childThreadLinks, ...workflowLinks],
     previous
       ? new Map(
@@ -298,14 +302,7 @@ export function buildThreadSidebarModel(
     .filter((entry) => Boolean(entry.run.archivedAt))
     .sort((left, right) => compareRows(left, right));
   const startEntries = state.threadStarts
-    .filter(
-      (start) =>
-        folderIds.has(start.rootWorkspaceId) &&
-        !entries.some(
-          (entry) =>
-            entry.workspaceId === start.workspaceId && entry.session.id === start.sessionId,
-        ),
-    )
+    .filter((start) => folderIds.has(start.rootWorkspaceId))
     .map((start): ThreadStartListEntry => ({
       kind: "start",
       folderId: start.rootWorkspaceId,
