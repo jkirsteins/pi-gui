@@ -55,7 +55,7 @@ test("the fork CI workflow runs four checks on pull requests into jk and pushes 
   );
   assert.deepEqual(
     Object.values(jobs).map((job) => job["runs-on"]),
-    ["ubuntu-latest", "ubuntu-latest", "ubuntu-latest", "macos-latest"],
+    ["ubuntu-latest", "ubuntu-latest", "ubuntu-latest", "ubuntu-24.04"],
   );
   const version = JSON.parse(
     readFileSync(join(root, "apps/desktop/bundled-tools/package.json"), "utf8"),

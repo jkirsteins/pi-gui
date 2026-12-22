@@ -44,13 +44,14 @@ The new file is `.github/workflows/fork-ci.yml`, named `Fork CI`. It runs on `pu
 | `pnpm-check`        | `pnpm check`          | `ubuntu-latest` | `pnpm/action-setup@v6`; `actions/setup-node@v7` with `node-version: 22` and `cache: pnpm`; `pnpm install --frozen-lockfile`; `pnpm check` |
 | `lifecycle-tests`   | `lifecycle tests`     | `ubuntu-latest` | the same setup and install; then `npx -y node@24 --test "test/**/*.test.ts"` with `working-directory: plugins/lifecycle`                  |
 | `openspec-validate` | `openspec validate`   | `ubuntu-latest` | `actions/setup-node@v7` with `node-version: 22` and no cache; `npx -y @fission-ai/openspec@2.3.0 validate --all --no-interactive`         |
-| `ios-lint`          | `ios lint`            | `macos-latest`  | `actions/setup-node@v7` with `node-version: 22` and no cache; `node apps/ios/scripts/ios.mjs lint`                                        |
+| `ios-lint`          | `ios lint`            | `ubuntu-24.04`  | `actions/setup-node@v7` with `node-version: 22` and no cache; `node apps/ios/scripts/ios.mjs lint`                                        |
 
 Timeouts: 30 minutes for `pnpm check` and `ios lint`, 20 for `lifecycle tests`, 10 for `openspec validate`.
 
 - **Node 24 for the plugin tests.** The policy forces setup-node to Node 22. On Node 22.24 one plugin test fails ("an independent check that times out or is stopped fails"). So the job installs on Node 22 and runs the tests with `npx -y node@24`. This uses only `run` steps, which the policy does not inspect. The plugin tests need the root install, because they import `esbuild` and `marked` from the hoisted root `node_modules`.
 - **OpenSpec version.** CI uses 2.3.0, the version in `apps/desktop/bundled-tools/package.json`. It does not use the newest version. A test checks that the two stay equal. Normal mode is used, because `--strict` fails on 43 old warnings.
 - **No cache for the iOS tools.** The job builds swift-format 604.0.0 from source on every run.
+- **iOS lint on Ubuntu (contract change in review).** The job first ran on `macos-latest`. The fork's macOS runners often never started ("The job was not acquired by Runner of type hosted", then cancelled after about 15 minutes). On three heads, the job needed 2, 5 and 8 attempts, and the ruleset requires the check. So the job moves to `ubuntu-24.04`. See "iOS lint on Linux" below.
 
 ### Baseline fixes
 
@@ -122,6 +123,32 @@ The fixed tree ran as `jk` and as a pull request into `jk` in the spike reposito
 
 Locally on macOS, the fixed `pnpm check` exits 0 in about 12 minutes, and the 477 plugin tests pass with no global git identity. The two negative cases also failed as expected: a change without a scenario makes `openspec validate --all` exit 1, and badly formatted Swift makes `ios.mjs lint <folder>` exit 1.
 
+### iOS lint on Linux
+
+Spikes ran on real runners in `jkirsteins/pi-gui-ruleset-spike`, at this branch's head 732be3b80. A comparison script ran the same commands on macOS (this Mac, with the pinned tools) and on the runner:
+
+- `swiftlint version`
+- `swiftlint rules` with `apps/ios/.swiftlint.yml`, both the enabled list and the full list
+- the strict lint of `Pi` and `PiUITests`
+- the same lint with `--enable-all-rules`, as a sorted list of (file, line, column, rule, severity)
+- both tools on a file `struct   Bad{let value:Int=1}`
+- `swift-format lint`, and the SHA-256 of `swift-format format` over all 36 Swift files
+
+Results:
+
+| Runner and SwiftLint binary                                                                                                  | Result                                                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ubuntu-latest` (Ubuntu 26.04), `swiftlint` from `swiftlint_linux_amd64.zip`                                                 | Does not start: `libxml2.so.2` is missing; the image has only `libxml2.so.16`, also after `apt-get install libxml2`                                                                                                                                                              |
+| `ubuntu-latest`, `swiftlint-static` from the same zip                                                                        | Runs, but skips the enabled rule `statement_position` ("requires SourceKit and SourceKit access is prohibited"), and with all rules on 7 SourceKit rules; setting `LINUX_SOURCEKIT_LIB_PATH` does not help. This weakens the check, so it is rejected                            |
+| `ubuntu-latest`, the image `ghcr.io/realm/swiftlint@sha256:f47e083201e47a136cda5ae847595bfe00226c444ca226fa74fa5dc648a9b057` | Same as macOS in every output, but needs a Docker wrapper with path mounts. Rejected as more complex than the next row                                                                                                                                                           |
+| `ubuntu-24.04`, `swiftlint` from `swiftlint_linux_amd64.zip` (SHA-256 `caeed6f4...059d`)                                     | Same as macOS in every output: same version, same enabled and full rule lists, the strict lint passes, `--enable-all-rules` gives the same 2971 findings, the bad file fails with the same `colon` finding, and no rule is skipped. It finds the toolchain's SourceKit by itself |
+
+- **Swift toolchain.** Both Ubuntu images have Swift 6.4.3 at `/usr/share/swift`, with `libsourcekitdInProc.so`. No install step is needed.
+- **swift-format.** 604.0.0 builds with `swift build` from `apps/ios/tools/pi-ios-tools`. The cold build took 313 s on `ubuntu-24.04` and 424 s on `ubuntu-latest`. Its lint results, and the SHA-256 of its formatting output over all 36 files, equal the macOS ones.
+- **The guard.** SwiftLint only warns when it skips a rule. So `ios.mjs lint` fails when the output has "Skipping enabled rule". A machine without SourceKit then cannot pass with fewer rules.
+- **The pin.** The Linux x64 zip is pinned by the SHA-256 measured from the release asset, like the macOS zip. The Linux arm64 zip (SHA-256 `9ffa52f4...05f8`) was not run, so it is not pinned. On arm64 Linux the script fails with "SwiftLint is not pinned for linux-arm64".
+- **Why `ubuntu-24.04` and not `ubuntu-latest`.** GitHub will retire the 24.04 image some day. The job then fails to start instead of passing with fewer rules, and the skip guard catches a runner without SourceKit.
+
 ## Review bar
 
 The scenario checks prove:
@@ -132,6 +159,7 @@ The scenario checks prove:
 - The six upstream workflows are disabled and the fork workflow is active.
 - The ruleset has the four checks, the strict policy and the admin bypass.
 - Lint finishes, the named guard tests pass, and a removed view's disposal error reaches the owner.
+- The SwiftLint pin and the tools folder follow the platform, and a SwiftLint run that skips a rule fails the iOS lint.
 - The existing scenarios "Formatting check passes", "Entrypoint guard passes", "pnpm check passes" and "Finished child can be archived after a restart" cover the other fixes.
 
 They leave out, as accepted risks:
@@ -140,10 +168,11 @@ They leave out, as accepted risks:
 - The `pnpm check` and `lifecycle tests` jobs on Linux, other than through the pull request's own checks.
 - Flaky tests that did not fail in the spike runs.
 - Whether a direct push to `jk` starts the workflow. That is GitHub's trigger behaviour, and the trigger is checked in the file.
+- That Linux SwiftLint gives the same findings as macOS SwiftLint. The spike compared them once, on every output. Afterwards, the skip guard and the pull request's `ios lint` check on `ubuntu-24.04` cover it, but a rule that runs differently on Linux without being skipped would not be caught.
 
 ## Risks / Trade-offs
 
-- **Cost of every push to `jk`.** Each push to `jk`, including each backlog commit, runs all four jobs. The macOS job takes about 8 minutes cold. Minutes are free for a public repository, but the runs queue.
+- **Cost of every push to `jk`.** Each push to `jk`, including each backlog commit, runs all four jobs. The iOS job takes about 5 to 6 minutes cold, mostly to build swift-format. Minutes are free for a public repository, but the runs queue.
 - **Formatting is now enforced.** `pnpm format:check` covers OpenSpec files, so every future change must run `pnpm format` before it is pushed. 47 of today's 70 unformatted files came from OpenSpec changes.
 - **Flaky tests.** One plugin test failed once on a runner because of timing. Other timing-sensitive tests may fail now and then, and a red required check blocks the merge until a rerun.
 - **Upstream syncs.** The baseline fixes touch files that also exist upstream. A later merge from upstream can conflict there. The new workflow and test file exist only on the fork.
@@ -151,7 +180,7 @@ They leave out, as accepted risks:
 
 ## Size
 
-The change has 11 new scenarios and 1 changed scenario. It stays one change. The ruleset requires `pnpm check`, so the fork CI cannot merge before the baseline is green, and a green baseline without CI would rot again, as it did after the `repo-checks` requirements were first written. The baseline fixes are small and mostly mechanical.
+The change has 13 new scenarios and 1 changed scenario. Two of the new ones came with the move of iOS lint to Ubuntu. It stays one change. The ruleset requires `pnpm check`, so the fork CI cannot merge before the baseline is green, and a green baseline without CI would rot again, as it did after the `repo-checks` requirements were first written. The baseline fixes are small and mostly mechanical.
 
 ## Open Questions
 

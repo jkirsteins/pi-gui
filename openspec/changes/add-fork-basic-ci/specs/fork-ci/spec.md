@@ -7,7 +7,7 @@ The repository SHALL have one fork-only workflow, `.github/workflows/fork-ci.yml
 - `pnpm check`: `pnpm check` on Ubuntu with Node 22.
 - `lifecycle tests`: the plugin tests in `plugins/lifecycle` on Ubuntu with Node 24.
 - `openspec validate`: `openspec validate --all` on Ubuntu, with the OpenSpec version the app bundles.
-- `ios lint`: `node apps/ios/scripts/ios.mjs lint` on macOS.
+- `ios lint`: `node apps/ios/scripts/ios.mjs lint` on `ubuntu-24.04`.
 
 #### Scenario: The workflow has the triggers, the jobs and the pinned OpenSpec version
 
