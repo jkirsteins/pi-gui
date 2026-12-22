@@ -112,3 +112,20 @@ test("the readme documents the protocol, the limits, App Attest, self-hosting an
   );
   assert.ok(doc.includes("](../apps/relay/README.md)"));
 });
+
+test("the readme records a load test run of 100 rooms", () => {
+  const section = read("README.md")
+    .split(/^## /m)
+    .slice(1)
+    .find((body) => body.split("\n", 1)[0].trim() === "Load test");
+  assert.ok(section, "missing section Load test");
+  assert.match(section, /\d{4}-\d{2}-\d{2}/);
+  const blocks = [...section.matchAll(/^```[a-z]*\n([\s\S]*?)^```$/gm)].map((m) => m[1]);
+  const command = blocks.findIndex((block) => block.includes("node apps/relay/test/load.test.mjs"));
+  assert.ok(command >= 0 && command + 1 < blocks.length, "no output block after the command");
+  const lines = blocks[command + 1].split("\n");
+  assert.ok(
+    lines.some((line) => line.startsWith("RELAY_LOAD_OK rooms=100 ")),
+    "the recorded output has no RELAY_LOAD_OK line for 100 rooms",
+  );
+});
