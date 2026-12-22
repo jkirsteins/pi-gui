@@ -18,8 +18,20 @@ const bodyFor = (thread) =>
     aps: { alert: { title: "pi-gui", body: "A thread needs your attention." }, sound: "default" },
     thread,
   });
-const push = (desktop, token, thread) =>
-  desktop.send(JSON.stringify({ type: "push", token, thread }));
+const sealedBodyFor = (thread, sealed) =>
+  JSON.stringify({
+    aps: {
+      alert: { title: "pi-gui", body: "A thread needs your attention." },
+      sound: "default",
+      "mutable-content": 1,
+    },
+    thread,
+    sealed,
+  });
+const push = (desktop, token, thread, sealed) =>
+  desktop.send(
+    JSON.stringify({ type: "push", token, thread, ...(sealed === undefined ? {} : { sealed }) }),
+  );
 
 // A local APNs stand-in. `answers` maps a device token to { status, reason }; others get 200.
 function startMockApns(answers = new Map()) {
@@ -99,16 +111,21 @@ test("a desktop push reaches apns as a signed request with generic text and noth
     assert.deepEqual(await desktop.nextJson(), { type: "phone-joined" });
     assert.deepEqual(await phone.nextJson(), { type: "presence", desktop: "online" });
 
+    const sealed = randomBytes(300).toString("base64url").slice(0, 400);
     push(desktop, t1, "w1:s1");
-    push(desktop, t1, "w1:s1");
+    push(desktop, t1, "w1:s1", sealed);
     push(desktop, t2, "w2:s2");
     push(desktop, "xyz", "w1:s1");
+    push(desktop, t1, "w1:s1", "a+b");
+    push(desktop, t1, "w1:s1", "A".repeat(3001));
     phone.send(JSON.stringify({ type: "push", token: t1, thread: "w1:s1" }));
 
-    assert.deepEqual(await results(desktop, 4), [
+    assert.deepEqual(await results(desktop, 6), [
       { type: "push-result", status: 200 },
       { type: "push-result", status: 200 },
       { type: "push-result", status: 400, reason: "BadDeviceToken" },
+      { type: "push-result", status: 400, reason: "invalid" },
+      { type: "push-result", status: 400, reason: "invalid" },
       { type: "push-result", status: 400, reason: "invalid" },
     ]);
     await sleep(500);
@@ -143,7 +160,7 @@ test("a desktop push reaches apns as a signed request with generic text and noth
       "the JWT signature verifies",
     );
     assert.equal(mock.requests[0].body, bodyFor("w1:s1"));
-    assert.equal(mock.requests[1].body, bodyFor("w1:s1"));
+    assert.equal(mock.requests[1].body, sealedBodyFor("w1:s1", sealed));
     assert.equal(mock.requests[2].body, bodyFor("w2:s2"));
 
     desktop.close();
@@ -152,13 +169,14 @@ test("a desktop push reaches apns as a signed request with generic text and noth
     stopped = true;
     for (const file of filesUnder(relay.persistDir)) {
       const content = readFileSync(file);
+      assert.equal(content.indexOf(Buffer.from(sealed)), -1, `sealed text in ${file}`);
       for (const token of [t1, t2]) {
         assert.equal(content.indexOf(Buffer.from(token)), -1, `token text in ${file}`);
         assert.equal(content.indexOf(Buffer.from(token, "hex")), -1, `token bytes in ${file}`);
       }
     }
     const output = relay.output();
-    for (const secret of [t1, t2, "w1:s1", "w2:s2"]) {
+    for (const secret of [t1, t2, sealed, "w1:s1", "w2:s2"]) {
       assert.equal(output.includes(secret), false, `${secret} in the runtime output`);
     }
   } finally {
