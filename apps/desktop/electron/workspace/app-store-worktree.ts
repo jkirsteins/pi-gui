@@ -297,6 +297,7 @@ export async function startThreadFromPhone(
   const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
   if (!rootWorkspace) throw new Error(`Unknown workspace: ${input.rootWorkspaceId}`);
   return launchThread(store, rootWorkspace, input, async (ref) => {
+    await store.ensureSessionReady(ref);
     await store
       .refreshState({ refreshWorktrees: input.environment === "worktree" })
       .catch((error: unknown) => {

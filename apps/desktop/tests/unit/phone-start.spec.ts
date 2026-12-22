@@ -205,6 +205,7 @@ test("a phone start keeps the window where it is and a failed start removes its 
       },
       buildCreateSessionOptions: async () => ({}),
       seedSession: async () => undefined,
+      ensureSessionReady: async () => undefined,
       recordExtensionFlags: async () => undefined,
       refreshState: async (options: Record<string, unknown>) => {
         refreshes.push(options);
