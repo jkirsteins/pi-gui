@@ -16,6 +16,8 @@ export interface PhoneCommandHost {
   ): Promise<unknown>;
   takeAttachments(command: string, thread: string, ids: readonly string[]): Promise<TakeResult>;
   stop(sessionRef: SessionRef): Promise<unknown>;
+  /** True when main's thread links make this thread a sub-thread (not top-level). */
+  isSubThread(sessionRef: SessionRef): boolean;
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
 }
 
@@ -87,6 +89,7 @@ export function handlePhoneCommand(
 
   const { action } = command;
   if (action.type === "stop") {
+    if (host.isSubThread(found.ref)) return result(id, "Stop works only on a top-level thread.");
     run(() => host.stop(found.ref));
     return commandResult(id);
   }

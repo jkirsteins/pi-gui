@@ -3,10 +3,10 @@ id: TASK-360.48
 title: >-
   Phone: a Workflow pill leads back from subtask leads, and subtask leads are
   read-only like the desktop
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-21T11:50:39Z'
-updated_date: '2026-12-21T14:22:40Z'
+updated_date: '2026-12-22T03:43:38Z'
 labels:
   - ios
   - remote
@@ -45,10 +45,10 @@ Related tasks: TASK-228.1, TASK-228.2, TASK-360.39, TASK-360.44
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 On the phone, every workflow subtask lead and each of its workers shows a Workflow pill first in its pill row, and tapping it opens the workflow thread
-- [ ] #2 On the phone, a workflow subtask lead and its workers show a read-only notice with a Chat with Workflow button that opens the workflow thread, matching TASK-228.1 on the desktop, and their composer cannot send
-- [ ] #3 Workflow threads and task leads outside a workflow keep a working composer on the phone, and the phone offers no way to unlock a read-only thread
-- [ ] #4 Focused cargo and desktop unit tests, plus at most one focused UI test per scenario on the reused simulator, cover every criterion above
+- [x] #1 On the phone, every workflow subtask lead and each of its workers shows a Workflow pill first in its pill row, and tapping it opens the workflow thread
+- [x] #2 On the phone, a workflow subtask lead and its workers show a read-only notice with a Chat with Workflow button that opens the workflow thread, matching TASK-228.1 on the desktop, and their composer cannot send
+- [x] #3 Workflow threads and task leads outside a workflow keep a working composer on the phone, and the phone offers no way to unlock a read-only thread
+- [x] #4 Focused cargo and desktop unit tests, plus at most one focused UI test per scenario on the reused simulator, cover every criterion above
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -56,3 +56,9 @@ Related tasks: TASK-228.1, TASK-228.2, TASK-360.39, TASK-360.44
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-21: Picked up as OpenSpec change phone-workflow-pill-read-only (Spec task).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #206 merged into jk. On the phone, workflow subtask leads and their workers/helpers show a Workflow pill first in the pill row (opens the workflow thread) and are read-only with the desktop's notice and a Chat with Workflow button (reusing TASK-228.1's readOnlyEntryOf in the desktop projection). Workflow threads and task leads outside a workflow stay writable; no unlock. Review fixes: pinned subtask leads keep their workflow pill; running subtask leads cannot steer, queue or stop.
+<!-- SECTION:FINAL_SUMMARY:END -->

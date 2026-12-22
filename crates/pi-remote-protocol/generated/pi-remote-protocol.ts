@@ -256,7 +256,7 @@ export interface ThreadSummary {
 	task_lead?: string;
 	/** The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order. */
 	task_threads?: TaskThread[];
-	/** The id of the workflow thread, when this thread is a subtask lead of an epic workflow. */
+	/** The id of the workflow thread, when this thread is a subtask lead of an epic workflow or a worker or helper of one. */
 	workflow_thread?: string;
 	/** The pills of a workflow thread: its own pill first, then its subtask leads. */
 	workflow_threads?: TaskThread[];

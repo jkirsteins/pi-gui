@@ -27,7 +27,7 @@ import {
 } from "../../contracts/thread-groups";
 import type { TimelineTranscriptItem, TranscriptMessage } from "../../contracts/timeline-types";
 import { compareWorkflowNodes } from "../../contracts/workflow-order";
-import { taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
+import { readOnlyEntryOf, taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
 import { turnMarkerPositions } from "../../contracts/turn-markers";
 import { threadCards } from "../../contracts/workflow-cards";
 import {
@@ -121,40 +121,26 @@ function workflowFields(
   entryByKey: ReadonlyMap<string, ThreadListEntry>,
 ): Pick<ThreadSummary, "workflow_thread" | "workflow_threads"> {
   const key = keyOfEntry(entry);
-  const leadOf = (workflow: DesktopAppState["workflows"][number]) =>
-    new Map(
-      workflow.nodes.flatMap((node) =>
-        node.lead
-          ? [
-              [
-                sessionKey({ workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId }),
-                node,
-              ] as const,
-            ]
-          : [],
-      ),
-    );
-  const parent = entry.parentKey ? entryByKey.get(entry.parentKey) : undefined;
-  let threadPart: Pick<ThreadSummary, "workflow_thread"> = {};
-  if (parent?.isWorkflow) {
-    const workflow = state.workflows.find(
-      (candidate) =>
-        sessionKey({ workspaceId: candidate.workspaceId, sessionId: candidate.sessionId }) ===
-        keyOfEntry(parent),
-    );
-    if (workflow && leadOf(workflow).has(key)) threadPart = { workflow_thread: keyOfEntry(parent) };
-  }
+  const readOnly = readOnlyEntryOf(state, {
+    workspaceId: entry.workspaceId,
+    sessionId: entry.session.id,
+  });
+  const threadPart: Pick<ThreadSummary, "workflow_thread"> =
+    readOnly?.kind === "workflow" ? { workflow_thread: sessionKey(readOnly.thread) } : {};
   if (!entry.isWorkflow) return threadPart;
   const workflow = state.workflows.find(
     (candidate) =>
       sessionKey({ workspaceId: candidate.workspaceId, sessionId: candidate.sessionId }) === key,
   );
   if (!workflow) return threadPart;
-  const nodes = leadOf(workflow);
-  const pills = (entry.children ?? [])
-    .flatMap((child) => {
-      const node = nodes.get(keyOfEntry(child));
-      return node ? [{ child, node }] : [];
+  const pills = workflow.nodes
+    .flatMap((node) => {
+      const child = node.lead
+        ? entryByKey.get(
+            sessionKey({ workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId }),
+          )
+        : undefined;
+      return child ? [{ child, node }] : [];
     })
     .sort((a, b) => compareWorkflowNodes(a.node, b.node))
     .map(({ child, node }): TaskThread => ({

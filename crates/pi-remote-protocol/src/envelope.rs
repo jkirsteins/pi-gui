@@ -143,7 +143,7 @@ pub struct ThreadSummary {
     /// The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub task_threads: Vec<TaskThread>,
-    /// The id of the workflow thread, when this thread is a subtask lead of an epic workflow.
+    /// The id of the workflow thread, when this thread is a subtask lead of an epic workflow or a worker or helper of one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow_thread: Option<String>,
     /// The pills of a workflow thread: its own pill first, then its subtask leads.

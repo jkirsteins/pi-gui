@@ -201,7 +201,6 @@ export interface OrchestrationOwner {
   handleChildSessionEvent(event: SessionDriverEvent): void;
   /** At startup, reports runs the parent started that the app quit before they ended. */
   reportInterruptedChildRuns(): Promise<void>;
-  cancelChildRunsForParent(parentRef: SessionRef): Promise<void>;
   /**
    * Forgets the completion notice owed for a child thread, for a stop whose parent needs no
    * report: the parent asked for it, or is being archived or finished with it.
@@ -257,7 +256,6 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
     reconcileDueSupervisionLoops: () => reconcileDueSupervisionLoops(store),
     handleChildSessionEvent: (event) => handleChildSessionEvent(store, event),
     reportInterruptedChildRuns: () => reportInterruptedChildRuns(store),
-    cancelChildRunsForParent: (parentRef) => cancelChildRunsForParent(store, parentRef),
     dropChildNotice: (childRef) => dropChildNotice(store, childRef),
     childNoticesSettled,
     sendChildThreadFollowUp: (input) => sendChildThreadFollowUp(store, input),
@@ -643,25 +641,6 @@ async function cancelChildRun(
   // A start still waiting at the turn gate is not in the driver, so it is dropped here.
   store.withdrawTurnStart(childSessionRef(child));
   await store.driver.cancelCurrentRun(childSessionRef(child)).catch(() => undefined);
-}
-
-/**
- * Cancel the active runs of every child owned by a parent session. Call this
- * when the parent's own run is cancelled so children don't keep running
- * unsupervised. Best-effort per child.
- */
-async function cancelChildRunsForParent(
-  store: OrchestrationOwnerHost,
-  parentRef: SessionRef,
-): Promise<void> {
-  const children = store
-    .orchestrationState()
-    .orchestrationChildren.filter(
-      (child) =>
-        child.parentWorkspaceId === parentRef.workspaceId &&
-        child.parentSessionId === parentRef.sessionId,
-    );
-  await Promise.all(children.map((child) => cancelChildRun(store, child)));
 }
 
 async function dropChildNotice(store: OrchestrationOwnerHost, childRef: SessionRef): Promise<void> {
