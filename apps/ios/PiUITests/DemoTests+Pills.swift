@@ -49,6 +49,28 @@ extension DemoTests {
         XCTAssertTrue(designer.waitForNonExistence(timeout: 10))
     }
 
+    func testArchivedWorkflowLeadIsListedAndReadOnly() {
+        let app = launchDemo()
+        let title = app.element("thread-demo-15-title")
+        var swipes = 0
+        while !title.isHittable, swipes < 3 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        title.tap()
+        let notice = app.element("read-only-notice")
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertEqual(
+            notice.label,
+            "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.")
+        XCTAssertFalse(app.element("chat-with-lead").exists)
+        XCTAssertFalse(app.element("composer-field").exists)
+        XCTAssertEqual(app.element("pill-demo-15").label, "Lead")
+        XCTAssertEqual(app.element("pill-demo-16").label, "Designer")
+        XCTAssertFalse(app.buttons["Workflow"].exists)
+    }
+
     func checkWorkflowPillRow(flow: XCUIElement, pills: [XCUIElement]) {
         let all = [flow] + pills
         for pill in all { XCTAssertTrue(pill.waitForExistence(timeout: 10)) }

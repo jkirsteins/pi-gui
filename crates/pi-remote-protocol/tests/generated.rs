@@ -142,6 +142,7 @@ fn thread_summaries_carry_task_fields_and_read_without_them() {
         task_lead: None,
         task_threads: Vec::new(),
         workflow_thread: None,
+        workflow_archived: false,
         workflow_threads: Vec::new(),
     };
 
@@ -184,6 +185,7 @@ fn thread_summaries_carry_task_fields_and_read_without_them() {
     let flow = ThreadSummary {
         rolled_up_running: true,
         workflow_thread: Some("w:flow".into()),
+        workflow_archived: false,
         workflow_threads: vec![
             TaskThread {
                 id: "w:flow".into(),

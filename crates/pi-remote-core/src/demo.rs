@@ -89,6 +89,7 @@ fn summary(
         task_threads: Vec::new(),
         rolled_up_running: false,
         workflow_thread: None,
+        workflow_archived: false,
         workflow_threads: Vec::new(),
     }
 }
@@ -331,6 +332,7 @@ impl DemoHost {
                         backlog_task: Some("TASK-30.1".into()),
                         rolled_up_running: true,
                         workflow_thread: Some("demo-8".into()),
+                        workflow_archived: false,
                         task_threads: vec![
                             task_thread("demo-5", "Lead", ThreadStatus::Idle, false),
                             task_thread("demo-6", "Designer", ThreadStatus::Idle, false),
@@ -345,6 +347,7 @@ impl DemoHost {
                     ThreadSummary {
                         task_lead: Some("demo-5".into()),
                         workflow_thread: Some("demo-8".into()),
+                        workflow_archived: false,
                         ..task_summary("demo-6", "Designer: Add a pricing page")
                     },
                     history(4),
@@ -355,6 +358,7 @@ impl DemoHost {
                         status: ThreadStatus::Running,
                         task_lead: Some("demo-5".into()),
                         workflow_thread: Some("demo-8".into()),
+                        workflow_archived: false,
                         ..task_summary("demo-7", "Implementer: Add a pricing page")
                     },
                     history(4),
@@ -431,6 +435,7 @@ impl DemoHost {
                     ThreadSummary {
                         backlog_task: Some("TASK-40.1".into()),
                         workflow_thread: Some("demo-12".into()),
+                        workflow_archived: false,
                         task_threads: vec![task_thread(
                             "demo-14",
                             "Lead",
@@ -438,6 +443,30 @@ impl DemoHost {
                             false,
                         )],
                         ..task_summary("demo-14", "Write the docs home page")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        project_id: "demo-pi-gui".into(),
+                        backlog_task: Some("TASK-50.1".into()),
+                        workflow_archived: true,
+                        task_threads: vec![
+                            task_thread("demo-15", "Lead", ThreadStatus::Idle, false),
+                            task_thread("demo-16", "Designer", ThreadStatus::Idle, false),
+                        ],
+                        ..task_summary("demo-15", "Write the migration guide")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        project_id: "demo-pi-gui".into(),
+                        task_lead: Some("demo-15".into()),
+                        workflow_archived: true,
+                        ..task_summary("demo-16", "Designer: Write the migration guide")
                     },
                     history(4),
                     None,
