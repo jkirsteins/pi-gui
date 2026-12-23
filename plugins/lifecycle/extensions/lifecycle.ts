@@ -276,7 +276,10 @@ function lifecycle(
   let replyRun: number | undefined;
   let lastCard: { question: string; option?: string; typedBefore: number } | undefined;
   let awaitedQuestion = "";
-  const armReply = (run: number, card: { question: string; option?: string; typedBefore: number }) => {
+  const armReply = (
+    run: number,
+    card: { question: string; option?: string; typedBefore: number },
+  ) => {
     if (replyRun !== run) lastCard = card;
     replyRun = run;
   };
@@ -1468,7 +1471,11 @@ function lifecycle(
         typeof answer_to_reply === "string" && answer_to_reply.trim() ? answer_to_reply : undefined;
       if (!workflowLead() && replyRun === runs && answerToReply === undefined)
         return text(
-          answerReplyFirst(lastCard!.question, lastCard!.option, typedInputs !== lastCard!.typedBefore),
+          answerReplyFirst(
+            lastCard!.question,
+            lastCard!.option,
+            typedInputs !== lastCard!.typedBefore,
+          ),
         );
       const error = askError(question, context, options);
       if (error) return text(error);

@@ -56,8 +56,14 @@ Both files live in the task folder (`taskDir(root)`, which is out of git through
 New module `plugins/lifecycle/src/model-switch.ts`:
 
 ```ts
-export interface ModelRef { provider: string; modelId: string }
-export interface PendingSwitch { model: string; reason: string }
+export interface ModelRef {
+  provider: string;
+  modelId: string;
+}
+export interface PendingSwitch {
+  model: string;
+  reason: string;
+}
 /** "provider/model-id", split at the first "/". Undefined when either part is empty. */
 export function parseModelRef(text: string): ModelRef | undefined;
 export function readPendingSwitch(root: string, sessionId: string): PendingSwitch | undefined;

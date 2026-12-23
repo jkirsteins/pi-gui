@@ -44,15 +44,14 @@
     - Delete the `leadOf` helper and the line `const nodes = leadOf(workflow);`.
     - Replace the start of the `pills` chain (`(entry.children ?? []).flatMap((child) => { const node = nodes.get(keyOfEntry(child)); return node ? [{ child, node }] : []; })`) with:
       ```ts
-      const pills = workflow.nodes
-        .flatMap((node) => {
-          const child = node.lead
-            ? entryByKey.get(
-                sessionKey({ workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId }),
-              )
-            : undefined;
-          return child ? [{ child, node }] : [];
-        })
+      const pills = workflow.nodes.flatMap((node) => {
+        const child = node.lead
+          ? entryByKey.get(
+              sessionKey({ workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId }),
+            )
+          : undefined;
+        return child ? [{ child, node }] : [];
+      });
       ```
       Keep the `.sort(...)` and `.map(...)` after it unchanged.
   - Test: in `apps/desktop/tests/unit/phone-projection.spec.ts`, at the end of "a workflow lists its subtask leads as pills and rows flag rolled-up running", after `expect(calmFlow.rolled_up_running).toBe(true);`, add:
@@ -78,7 +77,9 @@
       "wt1:S1",
       "wt2:S2",
     ]);
-    expect(pinnedFlow.workflow_threads?.find((entry) => entry.id === "wt2:S2")?.needs_you).toBe(true);
+    expect(pinnedFlow.workflow_threads?.find((entry) => entry.id === "wt2:S2")?.needs_you).toBe(
+      true,
+    );
     ```
     It fails on the PR code (the pills miss "wt2:S2") and passes with the fix. I checked both in a scratch copy. All 16 tests in the file passed with the fix.
   - Contract: the requirement "The projection marks workflow subtask leads, lists a workflow's pills and flags rolled-up running" now says "one pill per started subtask lead whose thread is not archived, pinned or not", and its scenario has the new pinned step. Its `Verified by` command is the same. Commit these spec edits with the fix.

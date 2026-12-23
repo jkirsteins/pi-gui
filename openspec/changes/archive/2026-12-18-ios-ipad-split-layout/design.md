@@ -118,7 +118,11 @@ const iosDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function must(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, encoding: "utf8" });
-  assert.equal(result.status, 0, `${command} ${args.join(" ")}\n${result.stdout}\n${result.stderr}`);
+  assert.equal(
+    result.status,
+    0,
+    `${command} ${args.join(" ")}\n${result.stdout}\n${result.stderr}`,
+  );
   return result.stdout;
 }
 
@@ -138,7 +142,9 @@ test("device family: the app target is for iPhone and iPad in every orientation"
     const lines = pbx.split("\n").filter((line) => line.includes("TARGETED_DEVICE_FAMILY"));
     assert.ok(lines.length >= 2, "the generated project has no TARGETED_DEVICE_FAMILY");
     for (const line of lines) {
-      const value = line.match(/^\s*"?TARGETED_DEVICE_FAMILY(?:\[[^\]]*\])*"?\s*=\s*"?([^";]*)"?;\s*$/)?.[1];
+      const value = line.match(
+        /^\s*"?TARGETED_DEVICE_FAMILY(?:\[[^\]]*\])*"?\s*=\s*"?([^";]*)"?;\s*$/,
+      )?.[1];
       assert.equal(value, "1,2", `not iPhone and iPad: ${line.trim()}`);
     }
     const plist = JSON.parse(
@@ -155,7 +161,11 @@ test("device family: the app target is for iPhone and iPad in every orientation"
       assert.deepEqual([...plist["UISupportedInterfaceOrientations~ipad"]].sort(), all);
     }
     assert.ok("UILaunchScreen" in plist, "the Info.plist has no UILaunchScreen");
-    assert.notEqual(plist.UIRequiresFullScreen, true, "UIRequiresFullScreen blocks iPad multitasking");
+    assert.notEqual(
+      plist.UIRequiresFullScreen,
+      true,
+      "UIRequiresFullScreen blocks iPad multitasking",
+    );
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
@@ -224,7 +234,11 @@ test("root view: the split shows the open thread with fresh state per thread, th
     /isPresented: Binding\(\s*get: \{ core\.view\.thread != nil \},\s*set: \{ if !\$0 \{ core\.send\(\.closeThread\) \} \}\s*\)/,
   );
   const list = swiftSource("Views", "ThreadListView.swift");
-  assert.equal(list.match(/\.openThread\(/g)?.length, 1, "ThreadListView sends openThread from one place only");
+  assert.equal(
+    list.match(/\.openThread\(/g)?.length,
+    1,
+    "ThreadListView sends openThread from one place only",
+  );
   assert.match(
     list,
     /ThreadRowView\(thread: thread\) \{\s*if core\.view\.thread\?\.id != thread\.id \{ core\.send\(\.openThread\(thread: thread\.id\)\) \}\s*\}/,
