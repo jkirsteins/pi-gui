@@ -126,6 +126,7 @@ fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: b
         status,
         needs_you: false,
         rolled_up_running,
+        provider: None,
     }
 }
 
