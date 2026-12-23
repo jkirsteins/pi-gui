@@ -270,3 +270,55 @@ test("dispose waits for a file that is still being written", async () => {
   expect(await files(".incoming")).toEqual([]);
   await fs.rm(dir, { recursive: true, force: true });
 });
+
+test("dropping a command ends its upload that is still arriving or being written", async () => {
+  const interrupted = [
+    { upload: "c7-0", ok: false, error: "a.png: The upload was interrupted. Send again." },
+  ];
+  const image = png(10);
+  const first = await rig();
+  first.uploads.start({ upload: "c7-0", command: "c7", kind: "image", name: "a.png", size: 10 });
+  first.uploads.chunk({ upload: "c7-0", offset: 0, data: image.subarray(0, 5).toString("base64") });
+  first.uploads.drop("c7");
+  expect(first.results()).toEqual(interrupted);
+  first.uploads.chunk({ upload: "c7-0", offset: 5, data: image.subarray(5).toString("base64") });
+  expect(first.results()).toEqual(interrupted);
+  await fs.rm(first.dir, { recursive: true, force: true });
+
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  let called!: () => void;
+  const writing = new Promise<void>((resolve) => {
+    called = resolve;
+  });
+  let written!: () => void;
+  const wrote = new Promise<void>((resolve) => {
+    written = resolve;
+  });
+  const second = await rig(async (file, bytes) => {
+    called();
+    await gate;
+    await fs.writeFile(file, bytes, { flag: "wx" });
+    written();
+  });
+  second.uploads.start({ upload: "c8-0", command: "c8", kind: "file", name: "b.txt", size: 3 });
+  second.uploads.chunk({ upload: "c8-0", offset: 0, data: Buffer.alloc(3, 2).toString("base64") });
+  await writing;
+  second.uploads.drop("c8");
+  open();
+  await wrote;
+  for (let tries = 0; tries < 400; tries += 1) {
+    if ((await second.files(".incoming")).length === 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  expect(await second.files(".incoming")).toEqual([]);
+  expect(second.results()).toEqual([
+    { upload: "c8-0", ok: false, error: "b.txt: The upload was interrupted. Send again." },
+  ]);
+  expect(await second.uploads.takeForStart("c8", "P1", ["c8-0"])).toEqual({
+    error: "An attachment is missing. Send again.",
+  });
+  await fs.rm(second.dir, { recursive: true, force: true });
+});

@@ -303,6 +303,35 @@ pub struct NewThreadView {
     pub error: Option<String>,
     /// The project the sheet starts on.
     pub project: Option<String>,
+    /// Whether the user can add attachments.
+    pub can_attach: bool,
+    /// The attachments waiting to be sent, in order.
+    pub attachments: Vec<ComposerAttachmentView>,
+    /// The upload of a running start, when there is one.
+    pub upload: Option<UploadView>,
+    /// The models of the chosen project.
+    pub models: Vec<NewThreadModelView>,
+    /// The model the user picked, when the shown models hold it.
+    pub picked_model: Option<NewThreadModelView>,
+    /// The thinking levels of the chosen project.
+    pub thinking_levels: Vec<String>,
+    /// The thinking level the user picked, when the shown levels hold it.
+    pub picked_thinking_level: Option<String>,
+    /// The thinking level a start without a pick uses.
+    pub default_thinking_level: Option<String>,
+}
+
+/// A model the New thread sheet offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NewThreadModelView {
+    /// The provider id.
+    pub provider: String,
+    /// The model id.
+    pub model: String,
+    /// The name shown in the picker.
+    pub label: String,
+    /// Whether a start without a pick uses it.
+    pub is_default: bool,
 }
 
 /// One transcript entry.
