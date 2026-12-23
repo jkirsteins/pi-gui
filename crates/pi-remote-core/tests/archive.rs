@@ -1,0 +1,183 @@
+//! Tests for archiving a thread from the phone's list.
+
+mod common;
+use common::*;
+use pi_remote_core::*;
+use pi_remote_protocol::*;
+
+fn staged(id: &str, title: &str, stage: Option<&str>) -> ThreadSummary {
+    let mut summary = thread(id, "P1", title, ThreadStatus::Idle);
+    summary.stage = stage.map(str::to_owned);
+    summary
+}
+
+fn archive_snapshot() -> Message {
+    snapshot(
+        1,
+        vec![project("P1", "P1")],
+        vec![
+            staged("D", "Ship it", Some("done")),
+            staged("M", "Merged one", Some("merged")),
+            staged("X", "Closed one", Some("closed")),
+            staged("B", "Build it", Some("build")),
+            staged("N", "Plain chat", None),
+        ],
+        None,
+    )
+}
+
+fn online(desktop: &mut FakeDesktop) -> Shell {
+    let mut shell = paired_online(desktop);
+    shell.deliver(desktop, &archive_snapshot());
+    desktop.read(&shell);
+    shell
+}
+
+fn archive(shell: &mut Shell, thread: &str) {
+    shell.send(Event::ArchiveThread {
+        thread: thread.into(),
+    });
+}
+
+fn rows(shell: &Shell) -> Vec<ThreadRow> {
+    shell
+        .view()
+        .projects
+        .into_iter()
+        .flat_map(|p| p.threads)
+        .collect()
+}
+
+fn row(shell: &Shell, id: &str) -> Option<ThreadRow> {
+    rows(shell).into_iter().find(|t| t.id == id)
+}
+
+fn archive_targets(messages: &[Message]) -> Vec<String> {
+    messages
+        .iter()
+        .map(|m| match m {
+            Message::Command {
+                thread,
+                action: ThreadAction::Archive,
+                ..
+            } => thread.clone(),
+            other => panic!("not an archive command: {other:?}"),
+        })
+        .collect()
+}
+
+fn project_error(shell: &Shell) -> Option<String> {
+    shell.view().projects[0].error.clone()
+}
+
+#[test]
+fn a_finished_thread_archives_at_once_and_one_not_done_asks_first() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = online(&mut desktop);
+
+    for id in ["D", "M", "X"] {
+        archive(&mut shell, id);
+    }
+    assert_eq!(archive_targets(&desktop.read(&shell)), ["D", "M", "X"]);
+    assert!(shell.view().confirm.is_none());
+
+    archive(&mut shell, "B");
+    assert!(desktop.read(&shell).is_empty());
+    assert_eq!(
+        shell.view().confirm,
+        Some(ConfirmView {
+            title: "Archive \"Build it\"? It is not done.".into(),
+            button: "Archive".into()
+        })
+    );
+    shell.send(Event::CancelConfirm);
+    assert!(shell.view().confirm.is_none());
+    assert!(desktop.read(&shell).is_empty());
+
+    archive(&mut shell, "N");
+    assert_eq!(
+        shell.view().confirm.map(|c| c.title),
+        Some("Archive \"Plain chat\"? It is not done.".into())
+    );
+    shell.send(Event::ConfirmAction);
+    assert!(shell.view().confirm.is_none());
+    let sent = desktop.read(&shell);
+    assert_eq!(archive_targets(&sent), ["N"]);
+    let Message::Command { id, .. } = &sent[0] else {
+        unreachable!()
+    };
+
+    shell.deliver(
+        &mut desktop,
+        &Message::CommandResult {
+            id: id.clone(),
+            ok: false,
+            error: Some("Disk full".into()),
+            thread: None,
+            run: None,
+        },
+    );
+    assert_eq!(project_error(&shell).as_deref(), Some("Disk full"));
+    assert!(row(&shell, "N").is_some_and(|r| r.can_archive));
+
+    let mut removal = change(2, 1);
+    removal.removed_threads = vec!["D".into()];
+    shell.deliver(&mut desktop, &Message::StateChange(removal));
+    assert!(row(&shell, "D").is_none());
+}
+
+fn all_rows(shell: &Shell, can: bool) {
+    let rows = rows(shell);
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|r| r.can_archive == can));
+}
+
+#[test]
+fn archive_is_offered_only_on_a_fresh_online_version_7_desktop_or_the_demo() {
+    let mut old = FakeDesktop::new();
+    old.versions = VersionRange { min: 1, max: 6 };
+    let mut v6 = online(&mut old);
+    assert_eq!(old.session.as_ref().map(Session::version), Some(6));
+    all_rows(&v6, false);
+    archive(&mut v6, "D");
+    assert!(old.read(&v6).is_empty());
+
+    let mut desktop = FakeDesktop::new();
+    let mut stale = online(&mut desktop);
+    stale.closed(1006);
+    stale.advance(500);
+    assert_eq!(stale.connect_and_handshake(&mut desktop), Ok(false));
+    assert!(stale.view().stale);
+    desktop.read(&stale);
+    all_rows(&stale, false);
+    archive(&mut stale, "D");
+    assert!(desktop.read(&stale).is_empty());
+
+    let mut desktop = FakeDesktop::new();
+    let mut offline = online(&mut desktop);
+    offline.presence(false);
+    all_rows(&offline, false);
+    archive(&mut offline, "D");
+    assert!(desktop.read(&offline).is_empty());
+
+    let mut desktop = FakeDesktop::new();
+    let mut shell = online(&mut desktop);
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(7));
+    all_rows(&shell, true);
+    archive(&mut shell, "D");
+    assert_eq!(archive_targets(&desktop.read(&shell)), ["D"]);
+    assert!(row(&shell, "D").is_some_and(|r| !r.can_archive));
+    archive(&mut shell, "D");
+    assert!(desktop.read(&shell).is_empty());
+
+    shell.closed(1006);
+    assert_eq!(
+        project_error(&shell).as_deref(),
+        Some("Not confirmed: the connection was lost.")
+    );
+
+    let mut demo = Shell::new();
+    demo.send(Event::Start);
+    demo.send(Event::StartDemo);
+    all_rows(&demo, true);
+}

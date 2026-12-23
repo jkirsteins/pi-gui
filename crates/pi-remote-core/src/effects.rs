@@ -327,9 +327,14 @@ pub enum Event {
         action: HeaderAction,
     },
     /// The user confirmed the open confirmation.
-    ConfirmProjectAction,
+    ConfirmAction,
     /// The user cancelled the open confirmation.
-    CancelProjectAction,
+    CancelConfirm,
+    /// The user asked to archive a thread from the list.
+    ArchiveThread {
+        /// The thread id.
+        thread: String,
+    },
     /// The user opened a project's Run menu.
     OpenRunMenu {
         /// The project id.

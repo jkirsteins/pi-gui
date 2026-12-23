@@ -663,7 +663,9 @@ export type ThreadAction =
 	| { type: "dismiss", content: {
 	/** The request id of the card. */
 	card: string;
-}};
+}}
+	/** Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 7. */
+	| { type: "archive", content?: undefined };
 
 /** The kind of an uploaded attachment. */
 export enum UploadKind {

@@ -142,6 +142,8 @@ pub struct ThreadRow {
     pub backlog_task: Option<String>,
     /// Whether needs you.
     pub needs_you: bool,
+    /// Whether the row offers Archive now.
+    pub can_archive: bool,
 }
 
 /// A project and its threads.
@@ -181,8 +183,6 @@ pub struct ProjectMenuView {
 /// A question the phone asks before a header action.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ConfirmView {
-    /// The project id.
-    pub project: String,
     /// The question.
     pub title: String,
     /// The label of the destructive button.

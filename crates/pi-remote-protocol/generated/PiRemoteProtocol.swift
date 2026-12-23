@@ -1549,6 +1549,8 @@ public enum ThreadAction: Codable {
 	case answer(ThreadActionAnswerInner)
 	/// Dismiss a choice or cancel a confirmation.
 	case dismiss(ThreadActionDismissInner)
+	/// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 7.
+	case archive
 
 	enum CodingKeys: String, CodingKey, Codable {
 		case send,
@@ -1556,7 +1558,8 @@ public enum ThreadAction: Codable {
 			queue,
 			stop,
 			answer,
-			dismiss
+			dismiss,
+			archive
 	}
 
 	private enum ContainerCodingKeys: String, CodingKey {
@@ -1595,6 +1598,9 @@ public enum ThreadAction: Codable {
 					self = .dismiss(content)
 					return
 				}
+			case .archive:
+				self = .archive
+				return
 			}
 		}
 		throw DecodingError.typeMismatch(ThreadAction.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ThreadAction"))
@@ -1620,6 +1626,8 @@ public enum ThreadAction: Codable {
 		case .dismiss(let content):
 			try container.encode(CodingKeys.dismiss, forKey: .type)
 			try container.encode(content, forKey: .content)
+		case .archive:
+			try container.encode(CodingKeys.archive, forKey: .type)
 		}
 	}
 }

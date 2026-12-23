@@ -320,6 +320,7 @@ impl Mirror {
                         indicator: indicator(t),
                         backlog_task: t.backlog_task.clone(),
                         needs_you: t.needs_you,
+                        can_archive: false,
                     })
                     .collect(),
             })

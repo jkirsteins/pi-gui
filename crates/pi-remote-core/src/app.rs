@@ -101,6 +101,7 @@ pub struct Model {
     /// A tapped notification's thread that came while the core was starting.
     pub(crate) tapped: Option<String>,
     pub(crate) header: Header,
+    pub(crate) archiving: Vec<crate::archive::PendingArchive>,
     pub(crate) run_menu: Option<RunMenu>,
     pub(crate) run: Option<OpenRun>,
 }
@@ -487,6 +488,9 @@ impl Model {
                 if let Some(cmd) = self.on_project_result(&id, ok, error.clone(), run) {
                     return cmd;
                 }
+                if self.on_archive_result(&id, ok, error.clone()) {
+                    return Command::done();
+                }
                 if self.starting.as_deref() == Some(id.as_str()) {
                     self.starting = None;
                     return match (ok, thread) {
@@ -674,7 +678,9 @@ impl Model {
             ThreadAction::Steer { text, .. } => (steer, Some(text)),
             ThreadAction::Queue { text, .. } => (queue, Some(text)),
             ThreadAction::Stop => (stop, None),
-            ThreadAction::Answer { .. } | ThreadAction::Dismiss { .. } => (false, None),
+            ThreadAction::Answer { .. } | ThreadAction::Dismiss { .. } | ThreadAction::Archive => {
+                (false, None)
+            }
         };
         let attaching = text.is_some() && !self.uploads.view().is_empty();
         let blank = text.is_some_and(|t| t.trim().is_empty()) && !attaching;
@@ -904,8 +910,9 @@ impl Model {
             Event::ToggleProject { project } => self.toggle_project(project),
             Event::RenameProject { project, name } => self.rename_project(&project, &name),
             Event::ProjectAction { project, action } => self.header_action(&project, action),
-            Event::ConfirmProjectAction => self.confirm_project_action(),
-            Event::CancelProjectAction => {
+            Event::ConfirmAction => self.confirm_action(),
+            Event::ArchiveThread { thread } => self.archive_thread(&thread),
+            Event::CancelConfirm => {
                 self.header.confirm = None;
                 Command::done()
             }

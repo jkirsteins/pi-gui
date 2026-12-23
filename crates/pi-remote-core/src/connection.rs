@@ -258,6 +258,7 @@ impl Model {
         }
         self.commands.clear();
         self.end_project_commands();
+        self.end_archives();
     }
 
     /// The socket is gone or given up: wait, then try again (or stop after a one-try).
