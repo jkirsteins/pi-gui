@@ -139,6 +139,15 @@ impl Shell {
         self.now = target;
     }
 
+    /// The app is suspended for `ms`: no timer fires and no event arrives. On resume every overdue timer fires at once, in deadline order.
+    pub fn suspend(&mut self, ms: u64) {
+        self.now += ms;
+        for timer in &mut self.timers {
+            timer.deadline = timer.deadline.max(self.now);
+        }
+        self.advance(0);
+    }
+
     /// Delivers the desktop's answer to the phone's last frame and returns what the desktop decided.
     pub fn handshake(&mut self, desktop: &mut FakeDesktop) -> Result<bool, Refusal> {
         let first = self.log.binaries.last().expect("a handshake frame").clone();

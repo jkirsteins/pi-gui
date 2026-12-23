@@ -128,6 +128,20 @@ pnpm --filter @pi-gui/relay run types   # after a wrangler.jsonc change
 
 The tests run the Worker in the local Workers runtime through `wrangler dev`. They need no login and never deploy.
 
+## Load test
+
+`apps/relay/test/load.test.mjs` starts one local relay in the Workers runtime and pairs 100 rooms in parallel. In every room it sends 40 frames of 1000 bytes each way and checks that each frame arrives in its own room, in order and unchanged. Then it checks the limits: in a third of the rooms the phone sends a frame over `MAX_FRAME_BYTES` and is closed with 4413, and in another third the phone sends 200 small frames at once and is closed with 4429 after the burst got through. In the last third, the control rooms, both sides stay connected and exchange 40 more frames.
+
+Run on 2026-12-22 on an Apple M1 Max (10 cores) with wrangler 4.173.1:
+
+```sh
+node apps/relay/test/load.test.mjs
+```
+
+```text
+RELAY_LOAD_OK rooms=100 pair_ms=2272 forward_ms=1394 limits_ms=584 control_ms=450
+```
+
 ## Push
 
 On `push` from the authenticated desktop, the relay posts to `https://<APNs host>/3/device/<token>` with `apns-topic` `me.kirsteins.pi`, `apns-push-type` `alert`, `apns-priority` `10` and the body `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default"},"thread":"<thread id>"}`. With `sealed`, the body is `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default","mutable-content":1},"thread":"<thread id>","sealed":"<sealed>"}`, and the phone's notification extension opens `sealed`. The visible text is fixed: only the thread id and `sealed` come from the request. The request is signed with an ES256 JWT (`kid` the key id, `iss` the team id `FN5YR78T7X`), reused for 30 minutes.

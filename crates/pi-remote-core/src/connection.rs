@@ -516,7 +516,11 @@ impl Model {
                         max: u32::from(i.remote.max),
                     },
                 };
-                self.close_socket()
+                if self.creds.is_some() {
+                    Command::done()
+                } else {
+                    self.close_socket()
+                }
             }
             Err(InitiatorError::Refused) => self.refused(),
             Err(InitiatorError::Handshake) => self.drop_socket(),
