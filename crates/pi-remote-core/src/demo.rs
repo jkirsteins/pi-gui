@@ -794,6 +794,11 @@ impl DemoHost {
             models: vec![
                 model("claude-opus-5-5", "Claude Opus 5.5"),
                 model("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+                ModelChoice {
+                    provider: "anthropic".into(),
+                    model: "claude-sonnet-5-5".into(),
+                    label: "Anthropic: Claude Sonnet 5.5".into(),
+                },
             ],
             default_model: Some(ModelRef {
                 provider: "claude-bridge".into(),
