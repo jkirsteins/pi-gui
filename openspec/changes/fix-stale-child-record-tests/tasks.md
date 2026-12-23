@@ -75,13 +75,13 @@ Rule for every test edit: keep every `expect` and its expected value. Change onl
 
 ## 6. Stop leaves no older "running" update after idle
 
-- [ ] 6.1 Copy `/tmp/fscrt-stop-test.mts` to `packages/pi-sdk-driver/test/stop-after-lagging-events.test.mts` unchanged. It is `queue-after-settle.test.mts`'s setup with three changes:
+- [x] 6.1 Copy `/tmp/fscrt-stop-test.mts` to `packages/pi-sdk-driver/test/stop-after-lagging-events.test.mts` unchanged. It is `queue-after-settle.test.mts`'s setup with three changes:
   - the fake model ends its stream with an `"aborted"` error when the abort signal fires;
   - it sets `modelStarted` when a model call begins;
   - its listener holds the first "running" `sessionUpdated` after `modelStarted`.
 
   Its one test is "a stopped run's earlier updates never reach the app after its idle update". Before 6.2, run the child-thread-control driver scenario check and confirm that it fails with "running" updates after "idle".
-- [ ] 6.2 `packages/pi-sdk-driver/src/session-supervisor.ts`, `cancelCurrentRun`, at its end: replace `await this.persistSnapshot(record);` and `await this.emit(record, sessionUpdatedEvent(record));` with:
+- [x] 6.2 `packages/pi-sdk-driver/src/session-supervisor.ts`, `cancelCurrentRun`, at its end: replace `await this.persistSnapshot(record);` and `await this.emit(record, sessionUpdatedEvent(record));` with:
 
   ```ts
   // Updates the stopped run queued before this point still say "running". The idle update

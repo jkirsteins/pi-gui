@@ -2207,8 +2207,11 @@ export class SessionSupervisor {
     }
     record.runningRunId = undefined;
     record.status = "idle";
-    await this.persistSnapshot(record);
-    await this.emit(record, sessionUpdatedEvent(record));
+    // Updates the stopped run queued before this point still say "running". The idle update
+    // goes after them, and Stop returns only once it is sent, so main never sees the stopped
+    // thread running again.
+    this.queueDriverEvents(record, [sessionUpdatedEvent(record)]);
+    await record.eventQueue;
     this.whenIdle(record);
   }
 
