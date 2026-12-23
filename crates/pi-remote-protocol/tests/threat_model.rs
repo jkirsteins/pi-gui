@@ -28,26 +28,43 @@ fn references(line: &str) -> Vec<(String, String)> {
     found
 }
 
+fn defines_test(text: &str, path: &str, name: &str) -> Result<(), String> {
+    let extension = Path::new(path).extension().and_then(|e| e.to_str());
+    let found = match extension {
+        Some("rs") => {
+            let lines: Vec<&str> = text.lines().collect();
+            let signature = format!("fn {name}(");
+            lines.iter().enumerate().any(|(i, line)| {
+                line.trim_start().starts_with(&signature)
+                    && lines[..i]
+                        .iter()
+                        .rev()
+                        .take_while(|above| !above.starts_with('}'))
+                        .any(|above| above.trim() == "#[test]")
+            })
+        }
+        Some("mjs") => {
+            let quoted = format!("\"{name}\"");
+            text.match_indices(&quoted).any(|(at, _)| {
+                text[..at]
+                    .trim_end()
+                    .strip_suffix("test(")
+                    .is_some_and(|before| before.is_empty() || before.ends_with('\n'))
+            })
+        }
+        _ => return Err(format!("{path} is not a .rs or .mjs file")),
+    };
+    if found {
+        Ok(())
+    } else {
+        Err(format!("{path} has no test {name}"))
+    }
+}
+
 fn test_exists(root: &Path, path: &str, name: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(root.join(path))
         .map_err(|_| format!("{path} is not a readable file"))?;
-    let extension = Path::new(path).extension().and_then(|e| e.to_str());
-    if extension == Some("rs") {
-        if text.contains(&format!("fn {name}(")) {
-            return Ok(());
-        }
-    } else if extension == Some("mjs") {
-        let quoted = format!("\"{name}\"");
-        let found = text
-            .match_indices(&quoted)
-            .any(|(at, _)| text[..at].trim_end().ends_with("test("));
-        if found {
-            return Ok(());
-        }
-    } else {
-        return Err(format!("{path} is not a .rs or .mjs file"));
-    }
-    Err(format!("{path} has no test {name}"))
+    defines_test(&text, path, name)
 }
 
 fn check(doc: &str, root: &Path) -> Result<(), String> {
@@ -66,6 +83,7 @@ fn check(doc: &str, root: &Path) -> Result<(), String> {
         if fence {
             continue;
         }
+        refs.extend(references(line));
         if let Some(title) = line.strip_prefix("## ") {
             title.trim().clone_into(&mut section);
             subsection.clear();
@@ -78,7 +96,6 @@ fn check(doc: &str, root: &Path) -> Result<(), String> {
                 return Err(format!("a mitigation names no test: {line}"));
             }
             items.push((section.clone(), found.len()));
-            refs.extend(found);
         } else if section == "Relay operator" && subsection == "Residual risks" {
             relay_risks.push_str(line);
         }
@@ -137,4 +154,33 @@ fn the_threat_model_links_every_mitigation_to_an_existing_test() {
         .map_or(doc.len(), |at| start + 3 + at + 1);
     let without = format!("{}{}", &doc[..start], &doc[end..]);
     assert!(check(&without, root).is_err());
+
+    let risk = doc.replacen(
+        "### Residual risks\n\n",
+        "### Residual risks\n\n- A residual risk. Test: `crates/no-such-file.rs` `no_such_test`\n",
+        1,
+    );
+    assert!(risk != doc);
+    assert!(check(&risk, root).is_err());
+
+    for (text, path, name, ok) in [
+        ("// fn gone() {}\nfn other() {}\n", "x.rs", "gone", false),
+        ("#[test]\nfn here() {}\n", "x.rs", "here", true),
+        (
+            "#[test]\n#[allow(\n    clippy::too_many_lines,\n    reason = \"r\"\n)]\nfn here() {}\n",
+            "x.rs",
+            "here",
+            true,
+        ),
+        ("fn helper() {}\n", "x.rs", "helper", false),
+        ("// test(\"gone\", () => {});\n", "x.mjs", "gone", false),
+        (
+            "test(\n  \"here\",\n  async () => {},\n);\n",
+            "x.mjs",
+            "here",
+            true,
+        ),
+    ] {
+        assert_eq!(defines_test(text, path, name).is_ok(), ok, "{text}");
+    }
 }
