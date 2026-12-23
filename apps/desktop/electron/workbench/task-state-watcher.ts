@@ -1,13 +1,16 @@
-import { existsSync, watch, type FSWatcher } from "node:fs";
+import { existsSync, statSync, watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
 import { OLD_TASK_DIR, TASK_DIR } from "../../../../plugins/lifecycle/src/state";
 
 const COALESCE_MS = 50;
+const RECHECK_MS = 500;
 
 interface Entry {
   readonly root: string;
   /** The task folder this entry watches, relative to the root. */
   readonly rel: string;
+  /** Size and time of the state file when last seen, to notice a write whose event was lost. */
+  signature?: string;
   watcher?: FSWatcher;
   folder?: string;
   timer?: ReturnType<typeof setTimeout>;
@@ -28,6 +31,7 @@ function chain(root: string, rel: string): string[] {
 export class TaskStateWatcher {
   private readonly entries = new Map<string, Entry>();
   private disposed = false;
+  private recheck: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly onChange: (root: string) => void) {}
 
@@ -50,10 +54,41 @@ export class TaskStateWatcher {
       }
       if (!entry.watcher) this.attach(key, entry);
     }
+    if (this.entries.size > 0 && !this.recheck) {
+      // Folder events can be lost when several folders appear at once, so a watch above the task folder is checked again.
+      this.recheck = setInterval(() => this.moveDown(), RECHECK_MS);
+      this.recheck.unref();
+    } else if (this.entries.size === 0 && this.recheck) {
+      clearInterval(this.recheck);
+      this.recheck = undefined;
+    }
+  }
+
+  private moveDown(): void {
+    for (const [key, entry] of this.entries) {
+      const taskFolder = chain(entry.root, entry.rel).at(-1)!;
+      if (entry.folder === taskFolder && entry.watcher) {
+        if (this.signatureOf(taskFolder) !== entry.signature) this.schedule(key, entry);
+        continue;
+      }
+      this.attach(key, entry);
+      if (entry.folder === taskFolder) this.schedule(key, entry);
+    }
+  }
+
+  private signatureOf(taskFolder: string): string | undefined {
+    try {
+      const stat = statSync(join(taskFolder, "state.json"));
+      return `${stat.size}:${stat.mtimeMs}`;
+    } catch {
+      return undefined;
+    }
   }
 
   dispose(): void {
     this.disposed = true;
+    if (this.recheck) clearInterval(this.recheck);
+    this.recheck = undefined;
     for (const entry of this.entries.values()) this.close(entry);
     this.entries.clear();
   }
@@ -103,6 +138,7 @@ export class TaskStateWatcher {
     if (entry.timer) return;
     entry.timer = setTimeout(() => {
       entry.timer = undefined;
+      entry.signature = this.signatureOf(chain(entry.root, entry.rel).at(-1)!);
       if (!this.disposed && this.entries.get(key) === entry) this.onChange(entry.root);
     }, COALESCE_MS);
   }
