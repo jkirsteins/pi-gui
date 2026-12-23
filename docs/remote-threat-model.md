@@ -17,7 +17,8 @@ Who: whoever runs the relay, or someone who broke into it. It can read, drop, de
 - A replayed first handshake message does not count as a connected phone. Test: `crates/pi-remote-node/tests/bridge.rs` `a_replayed_handshake_does_not_count_as_a_connected_phone`.
 - A replayed pairing message is refused, because its secret is used up. Test: `crates/pi-remote-protocol/tests/pairing.rs` `pairing_secret_is_refused_after_one_use_or_expiry`.
 - The relay cannot change the version ranges to force an older version. Test: `crates/pi-remote-protocol/tests/versions.rs` `a_relay_cannot_change_the_version_ranges`.
-- A push carries fixed text and the thread id only, and the relay stores and logs no token or thread. Test: `apps/relay/test/push.test.mjs` `a desktop push reaches apns as a signed request with generic text and nothing is stored or logged`.
+- A push that the relay sends to APNs has fixed visible text, the thread id and, when the desktop sealed one, a notice sealed to the phone's key. The relay stores and logs no token, thread or notice. Test: `apps/relay/test/push.test.mjs` `a desktop push reaches apns as a signed request with generic text and nothing is stored or logged`.
+- The relay sees a notice only sealed: the desktop seals the title and body to the phone's key, the push text holds neither in plain text, and the phone's key opens it. Test: `crates/pi-remote-node/tests/bridge.rs` `a_confirmed_phones_token_is_saved_and_pushed_and_revoke_forgets_it`.
 - The relay stores only the App Attest key of the room's last attested phone. Test: `apps/relay/test/relay.test.mjs` `the relay stores only the last attested phone's key and drop deletes it`.
 
 ### Residual risks
@@ -59,10 +60,10 @@ Who: someone who holds the user's phone.
 - A revoked key stays refused, even with a new valid pairing secret. Test: `crates/pi-remote-protocol/tests/pairing.rs` `unknown_or_revoked_device_is_refused`.
 - A revoked phone deletes its saved credentials and stops retrying. Test: `crates/pi-remote-core/tests/pairing.rs` `ending_answers_stop_retrying`.
 - Credentials copied off the phone do not work elsewhere: the relay needs an assertion by the App Attest key, which stays in the phone's Secure Enclave. Test: `apps/relay/test/relay.test.mjs` `missing, invalid, replayed and unpaired proofs are refused with their own reasons`.
-- A locked phone shows no thread content in a notification. Test: `apps/relay/test/push.test.mjs` `a desktop push reaches apns as a signed request with generic text and nothing is stored or logged`.
 
 ### Residual risks
 
+- A notification can show a thread's title and question on the lock screen. The notification extension opens the sealed notice with the stored pairing and replaces the generic text. What a locked phone shows follows the iOS notification preview setting. When the notice does not open, the notification shows only the generic text. No automated test checks what the lock screen shows.
 - Anyone who can unlock the phone can drive the desktop until the user revokes it, because the app has no lock of its own.
 - The keys are stored in the Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (`apps/ios/Pi/Shell/Keychain.swift`). No automated test checks this.
 - The phone keeps showing its last view while offline.

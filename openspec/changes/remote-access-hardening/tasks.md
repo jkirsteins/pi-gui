@@ -44,7 +44,8 @@
 
 Every finding below is accepted. No scenario text and no `Verified by` command changes: each fix makes a check match what its scenario already says, or corrects the threat model document. Run each named `Verified by` command after its fix, and commit and push after each task.
 
-- [ ] R1.1 (Rule 3, `crates/pi-remote-core/tests/versions.rs`) The scenario says the view keeps the thread list, but the test checks only T's transcript. In `a_paired_phone_shows_update_needed_both_ways_and_recovers_by_itself`, right after `assert!(view.stale);`, add:
+- [x] R1.1 (Rule 3, `crates/pi-remote-core/tests/versions.rs`) The scenario says the view keeps the thread list, but the test checks only T's transcript. In `a_paired_phone_shows_update_needed_both_ways_and_recovers_by_itself`, right after `assert!(view.stale);`, add:
+
   ```rust
   assert_eq!(view.projects.len(), 1);
   assert_eq!(view.projects[0].id, "p");
@@ -52,9 +53,10 @@ Every finding below is accepted. No scenario text and no `Verified by` command c
   assert_eq!(view.projects[0].threads[0].id, "t");
   assert_eq!(view.projects[0].threads[0].title, "T");
   ```
+
   Proof: in a scratch copy outside the worktree, make the view return an empty project list while the state is incompatible (the reviewer's mutation). The test must fail there and pass on the real code. Verify with `node scripts/check-cargo-test.mjs pi-remote-core versions a_paired_phone_shows_update_needed_both_ways_and_recovers_by_itself`.
 
-- [ ] R1.2 (Rule 3, `crates/pi-remote-core/tests/reconnect.rs`) The scenario says the core connects again after 500 ms and asks for an assertion with its saved key. The test jumps straight to 500 ms and does not check the key. In `after_a_relay_redeploy_the_phone_reconnects_and_asserts`:
+- [x] R1.2 (Rule 3, `crates/pi-remote-core/tests/reconnect.rs`) The scenario says the core connects again after 500 ms and asks for an assertion with its saved key. The test jumps straight to 500 ms and does not check the key. In `after_a_relay_redeploy_the_phone_reconnects_and_asserts`:
   - Replace `shell.advance(500);` and the assertion right after it with:
     ```rust
     shell.advance(499);
@@ -70,9 +72,10 @@ Every finding below is accepted. No scenario text and no `Verified by` command c
     assert_eq!(key, &vec![7u8; 32], "the assertion uses the saved key");
     ```
     `vec![7; 32]` is the key from `attested()`, which the core saved as its relay key at pairing.
-  Proof: in a scratch copy, fire the retry 1 ms early and change the key bytes passed to `AttestOperation::Assert`. Each mutation must fail the test. Verify with `node scripts/check-cargo-test.mjs pi-remote-core reconnect after_a_relay_redeploy_the_phone_reconnects_and_asserts`.
+    Proof: in a scratch copy, fire the retry 1 ms early and change the key bytes passed to `AttestOperation::Assert`. Each mutation must fail the test. Verify with `node scripts/check-cargo-test.mjs pi-remote-core reconnect after_a_relay_redeploy_the_phone_reconnects_and_asserts`.
 
-- [ ] R1.3 (Rule 3, `crates/pi-remote-protocol/tests/readme.rs`) The scenario asks for a link target in the "Threat model" section. The check searches the raw text, so a fenced code example passes. Add this function and use it in `check_policy` in place of the raw `find` block (from `let start = readme.find("## Threat model")` to the `no threat model link` error):
+- [x] R1.3 (Rule 3, `crates/pi-remote-protocol/tests/readme.rs`) The scenario asks for a link target in the "Threat model" section. The check searches the raw text, so a fenced code example passes. Add this function and use it in `check_policy` in place of the raw `find` block (from `let start = readme.find("## Threat model")` to the `no threat model link` error):
+
   ```rust
   /// Whether a rendered Markdown link under the level-2 "Threat model" heading points at the threat model document.
   fn links_threat_model(readme: &str) -> bool {
@@ -102,9 +105,10 @@ Every finding below is accepted. No scenario text and no `Verified by` command c
       false
   }
   ```
+
   When it returns false, `check_policy` returns `Err("no threat model link".into())`. In `readme_states_the_compatibility_policy_and_the_supported_range`, add one more copy that must be `Err`: the README with its link line fenced. Build it with `const LINK_LINE: &str = "The full threat model, with the test behind each mitigation, is in [docs/remote-threat-model.md](../../docs/remote-threat-model.md).";` and `readme.replace(LINK_LINE, &format!("```markdown\n{LINK_LINE}\n```"))`. First assert that `readme.contains(LINK_LINE)`, so the copy really changes something. The fenced copy fails before this fix: the raw search finds the target inside the fence. Verify with `node scripts/check-cargo-test.mjs pi-remote-protocol readme readme_states_the_compatibility_policy_and_the_supported_range`.
 
-- [ ] R1.4 (Rule 3, `crates/pi-remote-protocol/tests/threat_model.rs`) Two gaps. (a) A `fn name(` text in a comment counts as a test. (b) References outside "Mitigations" are not checked, but the scenario says every reference in the document is checked. Changes:
+- [x] R1.4 (Rule 3, `crates/pi-remote-protocol/tests/threat_model.rs`) Two gaps. (a) A `fn name(` text in a comment counts as a test. (b) References outside "Mitigations" are not checked, but the scenario says every reference in the document is checked. Changes:
   - Split `test_exists` into reading the file and a pure function `fn defines_test(text: &str, path: &str, name: &str) -> Result<(), String>`. `test_exists` keeps the "not a readable file" error and calls `defines_test`.
   - In `defines_test`, for `.rs`: split `text` into lines. A test exists when some line `i` has `line.trim_start().starts_with(&format!("fn {name}("))`, and the lines above it, walked upwards from `i - 1` and stopping at the first line that starts with `}` (the end of the item before) or at the start of the file, include one whose `trim()` is exactly `#[test]`. This accepts attributes in any order, multi-line `#[allow(...)]` and doc comments. It rejects comments and helper functions.
   - For `.mjs`: an occurrence of `"<name>"` counts only when the text before it, with trailing whitespace trimmed, ends with `test(` and that `test(` starts its line (the text before it is empty or ends with `\n`). Other extensions stay an error.
@@ -112,16 +116,16 @@ Every finding below is accepted. No scenario text and no `Verified by` command c
   - Add to the test: `defines_test` is `Err` for `"// fn gone() {}\nfn other() {}\n"` with name `gone`; `Ok` for `"#[test]\nfn here() {}\n"`; `Ok` for `"#[test]\n#[allow(\n    clippy::too_many_lines,\n    reason = \"r\"\n)]\nfn here() {}\n"`; `Err` for `"fn helper() {}\n"` with name `helper`; `Err` for `"// test(\"gone\", () => {});\n"` with path `x.mjs`; `Ok` for `"test(\n  \"here\",\n  async () => {},\n);\n"` with path `x.mjs`. Use path `x.rs` for the Rust cases. And `check` is `Err` for the document with the line ``- A residual risk. Test: `crates/no-such-file.rs` `no_such_test` `` inserted right after the first `### Residual risks` line and a blank line.
   - Before the fix, the comment case and the residual-risk copy both pass the check, which is what the reviewer showed. Verify with `node scripts/check-cargo-test.mjs pi-remote-protocol threat_model the_threat_model_links_every_mitigation_to_an_existing_test`.
 
-- [ ] R1.5 (Rule 3, `apps/relay/test/readme.test.mjs`) The scenario asks for the command `node apps/relay/test/load.test.mjs` in a code block. The check accepts any block that contains the text, for example `echo node apps/relay/test/load.test.mjs`. Move the body of "the readme records a load test run of 100 rooms" into `function loadRecordProblem(readme)`. It returns an error text, or `null` when the record is fine. Find the command block with `blocks.findIndex((block) => block.split("\n").some((line) => line.trim() === "node apps/relay/test/load.test.mjs"))`. The test asserts `loadRecordProblem(read("README.md")) === null`, and that it is not `null` for `readme.replace("\nnode apps/relay/test/load.test.mjs\n", "\necho node apps/relay/test/load.test.mjs\n")`. Assert first that this copy differs from the README. Before the fix the `echo` copy is accepted. Verify with `node plugins/lifecycle/bin/check.mjs apps/relay/test/readme.test.mjs "the readme records a load test run of 100 rooms"`.
+- [x] R1.5 (Rule 3, `apps/relay/test/readme.test.mjs`) The scenario asks for the command `node apps/relay/test/load.test.mjs` in a code block. The check accepts any block that contains the text, for example `echo node apps/relay/test/load.test.mjs`. Move the body of "the readme records a load test run of 100 rooms" into `function loadRecordProblem(readme)`. It returns an error text, or `null` when the record is fine. Find the command block with `blocks.findIndex((block) => block.split("\n").some((line) => line.trim() === "node apps/relay/test/load.test.mjs"))`. The test asserts `loadRecordProblem(read("README.md")) === null`, and that it is not `null` for `readme.replace("\nnode apps/relay/test/load.test.mjs\n", "\necho node apps/relay/test/load.test.mjs\n")`. Assert first that this copy differs from the README. Before the fix the `echo` copy is accepted. Verify with `node plugins/lifecycle/bin/check.mjs apps/relay/test/readme.test.mjs "the readme records a load test run of 100 rooms"`.
 
-- [ ] R1.6 (Rule 2, `apps/relay/test/load.test.mjs`) When one pairing rejects, `Promise.all` rejects at once and `finally` stops the pings. Pairings still in flight can then call `startPings`, and the interval keeps the process alive, so a failed run hangs CI. Fix:
+- [x] R1.6 (Rule 2, `apps/relay/test/load.test.mjs`) When one pairing rejects, `Promise.all` rejects at once and `finally` stops the pings. Pairings still in flight can then call `startPings`, and the interval keeps the process alive, so a failed run hangs CI. Fix:
   - Add `const clients = [];` next to `stops`.
   - Pair with `const pairings = await Promise.allSettled(Array.from({ length: ROOMS }, async (_, n) => { ... }));`. Inside, right after `connectDesktop` resolves, run `clients.push(desktop); stops.push(startPings(desktop));`. Right after `connectPhone` resolves, run `clients.push(phone); stops.push(startPings(phone));`. After the `await`, add `const failed = pairings.find((p) => p.status === "rejected"); if (failed) throw failed.reason;`.
   - In `finally`, replace the loop over `rooms` with `for (const client of clients) client.close();`. Keep `for (const stop of stops) stop();` before it and `await relay.stop();` after it.
   - Why this works: `allSettled` waits until every pairing callback has ended. So every `startPings` call has happened before `finally` runs, and `finally` stops all of them. Every await in a pairing has a timeout (`nextJson` 5 s by default, `ready` ends on open or error), so `allSettled` always ends.
   - Proof, not committed: copy the test to `apps/relay/test/load-fail.scratch.mjs` and add `if (n === 50) throw new Error("injected");` right after the desktop's `startPings` line. Run `perl -e 'alarm 120; exec @ARGV' node apps/relay/test/load-fail.scratch.mjs; echo "exit $?"`. It must end with a test failure (`exit 1`), not `exit 142` (killed by the alarm). Make the same copy from the version before this fix, run it the same way, and report its exit code. Delete both scratch files. Then verify with `node plugins/lifecycle/bin/check.mjs apps/relay/test/load.test.mjs "100 rooms in parallel keep their frames apart and the frame size and rate limits hold"`.
 
-- [ ] R1.7 (Rule 4, `docs/remote-threat-model.md`) Two claims are false since sealed notices were added. A sealed push also carries `sealed`, and the phone's notification extension (`apps/ios/PiNotifications/NoticeOpener.swift`) replaces the generic text with the opened title and body, so a locked phone can show thread content. A threat model that says otherwise misleads about exposure. Changes:
+- [x] R1.7 (Rule 4, `docs/remote-threat-model.md`) Two claims are false since sealed notices were added. A sealed push also carries `sealed`, and the phone's notification extension (`apps/ios/PiNotifications/NoticeOpener.swift`) replaces the generic text with the opened title and body, so a locked phone can show thread content. A threat model that says otherwise misleads about exposure. Changes:
   - Relay operator, Mitigations: replace the item "A push carries fixed text and the thread id only, ..." with two items:
     - `- A push that the relay sends to APNs has fixed visible text, the thread id and, when the desktop sealed one, a notice sealed to the phone's key. The relay stores and logs no token, thread or notice. Test: `apps/relay/test/push.test.mjs` `a desktop push reaches apns as a signed request with generic text and nothing is stored or logged`.`
     - `- The relay sees a notice only sealed: the desktop seals the title and body to the phone's key, the push text holds neither in plain text, and the phone's key opens it. Test: `crates/pi-remote-node/tests/bridge.rs` `a_confirmed_phones_token_is_saved_and_pushed_and_revoke_forgets_it`.`
