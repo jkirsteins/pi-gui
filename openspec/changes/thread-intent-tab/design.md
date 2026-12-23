@@ -201,7 +201,7 @@ pub struct ThreadIntent {
 
 ## Size
 
-The change has 22 scenarios: 8 desktop (`thread-intent`, `epic-workflow`) and 14 phone (`remote-protocol`, `desktop-remote-api`, `remote-client-core`, `ios-app`). The two halves meet only at `readThreadIntent` (Decision 1).
+The change has 25 scenarios: 11 desktop (`thread-intent`, `epic-workflow`) and 14 phone (`remote-protocol`, `desktop-remote-api`, `remote-client-core`, `ios-app`). The two halves meet only at `readThreadIntent` (Decision 1).
 
 Decision: one change, one pull request. The designer offered two slices (desktop, then iPhone); the user chose to keep one change. Tasks run desktop first (groups 1 to 3), then phone (groups 4 to 6), so the desktop half is complete and green before the phone work starts.
 
@@ -268,4 +268,36 @@ Plan:
 
 - Added: "Only a lifecycle task state makes a thread a task thread" (`thread-intent`), "An intent of control characters is cut by its JSON size" (`desktop-remote-api`), "An intent change for the old thread does not reach a newly opened one" (`remote-client-core`).
 - Reworded: the `thread-intent` requirement "The Intent tab shows the thread's intent without a model" (task state decides, unknown thread gets the empty line); the `desktop-remote-api` requirement (cut by JSON size); "Layout rules put the Intent tab first" (adds the workflow close case); ios-app "The sheet shows the confirmed understanding with its diagram, the same in the lead and its worker" (opens "Run epic TASK-30" and taps the "TASK-30.1" pill, and checks `read-only-notice` after "Done", because the pricing-page lead is a read-only workflow subtask lead with no list row); core "The demo sends each kind of intent" (names the same path to "Add a pricing page").
+- Removed: none.
+
+## Review fix round 2
+
+### R2-1. An already-open Intent tab misses a task state write: accepted
+
+The reviewer is right. The renderer re-reads the intent only when the source thread's title or `updatedAt` changes, or when the tab opens. The lifecycle writes `state.json` at other times too: at the lead's session start (stage discuss, `lifecycle.ts` around line 777), for gate tries (line 2140), and for the backlog offer. None of these must change the title or `updatedAt`. So a tab that is already open can show `message` where it should show `unconfirmed`, or keep an old text. Adding another trigger would keep the ordering dependency, so the fix makes the state file itself the trigger.
+
+Fix:
+- New `apps/desktop/electron/workbench/task-state-watcher.ts`: `class TaskStateWatcher { constructor(onChange: (root: string) => void); sync(roots: readonly string[]): void; dispose(): void }`. For each root it watches, non-recursively, the deepest folder that exists along `root` → `.pi-gui` → `.pi-gui/bundled-plugins` → `taskDir(root)` (from `plugins/lifecycle/src/state.ts`). On any event in a parent folder it moves down to the deepest existing folder again. In `taskDir(root)` an event whose file name is `state.json` (or no name) calls `onChange(root)`, coalesced over 50 ms. `sync` starts watchers for new roots and closes the others. A watch error closes that watcher and retries on the next `sync`.
+- `WorkspaceRecord` (`contracts/desktop-state.ts`) gains `taskStateRevision?: number`. `DesktopAppStore` gains `bumpTaskStateRevision(workspaceId)`, which increments it and publishes the state through the normal state path, so windows get it as a delta and `PhoneView` refreshes (it subscribes to the store).
+- `main.ts` creates one watcher. On every store change it calls `watcher.sync(<paths of the workspaces for which isTaskWorkspace is true>)`, and `onChange(root)` calls `bumpTaskStateRevision` for each workspace with that path.
+- `App.tsx`: the intent refresh key becomes `[record?.title, record?.updatedAt, leadWorkspace?.taskStateRevision, intentShown]`, where `leadWorkspace` is the workspace of `taskLeadOf(...) ?? workbenchTarget`.
+- Phone: no extra code. The bump is a store change, so `PhoneView.refresh` reads the intent and `diffProjection` sends it when it differs.
+
+Tests that prove it:
+- "An open Intent tab follows task state writes that change no title" (new e2e in `tests/core/thread-intent.spec.ts`): the tab is open first, then the test writes the state file without any title change, and the tab follows. This is the already-open ordering the finding names.
+- "The watcher reports a state file created in folders that did not exist" (new unit test `apps/desktop/tests/unit/task-state-watcher.spec.ts`): covers a state file that appears after the watch starts.
+- "The phone follows a task state write that changes no title" (new unit scenario in `phone-view.spec.ts`).
+
+### R2-2. Closing an unselected Review leaves Workflow selected: refuted as a code defect, contract wording fixed
+
+The reproduction is right about the behaviour: Workflow is selected, the user closes the unselected Review, and Workflow stays selected. That behaviour is the intended one. The rule "Closing the last closable tab SHALL select it" was written to replace the empty chooser after the selected tab closes. It was never meant to move the user away from the Workflow board they are looking at because a tab in the background closed. Closing an unselected tab keeps the selection everywhere else in the strip, and the user did not ask for that to change. The requirement text was ambiguous, so the contract is reworded, and the code stays as it is.
+
+- Requirement "Every thread's side panel has an Intent tab first" now says: "Closing the selected tab when no closable tab is left SHALL select it; closing an unselected tab SHALL keep the selection."
+- The scenario "Layout rules put the Intent tab first" gains the case: [intent, workflow, changes] with Workflow selected, close `changes`, the result keeps the selection `workflow`. It proves the behaviour the reviewer saw and pins it down.
+
+### Contract changes in this round
+
+- Added requirement "The intent follows the task state file" (`thread-intent`) with the scenarios "The watcher reports a state file created in folders that did not exist" and "An open Intent tab follows task state writes that change no title".
+- Added scenario "The phone follows a task state write that changes no title" (`desktop-remote-api`).
+- Reworded: requirement "Every thread's side panel has an Intent tab first" (the close rule; the other sentences are shortened with the same meaning) and scenario "Layout rules put the Intent tab first" (the unselected-close case).
 - Removed: none.

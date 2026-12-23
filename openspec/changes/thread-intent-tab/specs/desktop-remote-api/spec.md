@@ -25,3 +25,9 @@ Main SHALL put the listed subscribed thread's intent, from the same `readThreadI
 - **THEN** every message sent is at most 65519 bytes
 - **AND** the snapshot's `intent` and the following change's `intent` each have a `text` ending with " [trimmed]" whose `JSON.stringify` is at most 16384 bytes plus the bytes of the suffix
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "an intent of control characters is cut by its JSON size"`
+
+#### Scenario: The phone follows a task state write that changes no title
+
+- **WHEN** a phone view is subscribed to task lead L, whose fake task state has no `understanding`; then the fake task state gets the `understanding` "## Goal" and the store emits a state in which only L's workspace `taskStateRevision` changed
+- **THEN** one change is sent whose `intent` is `{ kind: "understanding", text: "## Goal" }`, and it has no `threads`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "the phone follows a task state write that changes no title"`

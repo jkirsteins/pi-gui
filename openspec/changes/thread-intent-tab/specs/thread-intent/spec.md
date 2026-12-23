@@ -2,7 +2,7 @@
 
 ### Requirement: Every thread's side panel has an Intent tab first
 
-The side panel SHALL show an "Intent" tab first in every thread. It SHALL have no close button, ignore Delete and Backspace, stay out of the "Add tab" chooser and the tool tab limit. With no saved layout, the first open SHALL select it, except in a workflow thread, which selects its Workflow tab. A saved layout SHALL keep its selection and gain the tab. Closing the last closable tab SHALL select it. Selecting a thread SHALL NOT open the panel.
+The side panel SHALL show an "Intent" tab first in every thread. It SHALL have no close button, ignore Delete and Backspace, and stay out of the chooser and the tab limit. With no saved layout, the first open SHALL select it, but Workflow in a workflow thread. A saved layout SHALL keep its selection and gain the tab. Selecting a thread SHALL NOT open the panel. Closing the selected tab when no closable tab is left SHALL select it; closing an unselected tab SHALL keep the selection.
 
 #### Scenario: A thread with no saved layout opens on the Intent tab
 
@@ -25,13 +25,14 @@ The side panel SHALL show an "Intent" tab first in every thread. It SHALL have n
 
 #### Scenario: Layout rules put the Intent tab first
 
-- **WHEN** `decodeTaskWorkbenchTemplate` gets a saved layout with the tools `intent`, `workflow` and `changes` and the selection `intent`; `effectiveWorkbenchView` gets the default layout from `initialWorkbenchView` with `workflowThread` false and `hasSavedLayout` false, and a saved layout with the tools [files] and the selection `files` with `workflowThread` false and `hasSavedLayout` true; `reduceWorkbench` gets a `close-tool` action for `intent` on the first effective layout, a `close-tool` action for `changes` on the layout with the tools [intent, changes] and the selection `changes`, and a `close-tool` action for `changes` on the layout with the tools [intent, workflow, changes] and the selection `changes`
+- **WHEN** `decodeTaskWorkbenchTemplate` gets a saved layout with the tools `intent`, `workflow` and `changes` and the selection `intent`; `effectiveWorkbenchView` gets the default layout from `initialWorkbenchView` with `workflowThread` false and `hasSavedLayout` false, and a saved layout with the tools [files] and the selection `files` with `workflowThread` false and `hasSavedLayout` true; `reduceWorkbench` gets a `close-tool` action for `intent` on the first effective layout, a `close-tool` action for `changes` on the layout with the tools [intent, changes] and the selection `changes`, a `close-tool` action for `changes` on the layout with the tools [intent, workflow, changes] and the selection `changes`, and a `close-tool` action for `changes` on that layout with the selection `workflow`
 - **THEN** the decoded layout has the tools [intent, workflow, changes] and the selection `intent`
 - **AND** the first effective layout is hidden, with the tools [intent, changes] and the selection `intent`
 - **AND** the second effective layout has the tools [intent, files] and the selection `files`
 - **AND** the `close-tool` action for `intent` returns the same layout object
 - **AND** the `close-tool` action for `changes` returns the tools [intent] and the selection `intent`
 - **AND** on the workflow layout it returns the tools [intent, workflow] and the selection `intent`
+- **AND** on the workflow layout with Workflow selected it returns the tools [intent, workflow] and keeps the selection `workflow`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workbench-state.spec.ts -g "layout rules put the intent tab first"`
 
 ### Requirement: The Intent tab shows the thread's intent without a model
@@ -66,3 +67,22 @@ Main SHALL compute the intent in `readThreadIntent` from the lifecycle task stat
 - **AND** after the answer, without a reselect, `intent-panel` has `data-intent-kind="understanding"`, holds no `intent-note`, has a heading "Understanding" and a `strong` element reading "goal", and its `mermaid-block` has `data-state="diagram"`
 - **AND** in the worker's thread, the Intent tab is selected, `intent-panel` has `data-intent-kind="understanding"`, and its text equals the lead's `intent-panel` text
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-intent.spec.ts -g "a lifecycle task shows its first message, then the confirmed understanding live, in the lead and its worker"`
+
+### Requirement: The intent follows the task state file
+
+Main SHALL watch the lifecycle task state file of every task worktree workspace, also while the file or its folders do not exist yet. Each change of the file SHALL bump that workspace's `taskStateRevision` in the app state. The open Intent tab and the phone view SHALL read the intent again on that bump, so no title or `updatedAt` change is needed.
+
+#### Scenario: The watcher reports a state file created in folders that did not exist
+
+- **WHEN** a `TaskStateWatcher` is synced with a temporary worktree folder that has no `.pi-gui` folder; then the test creates `.pi-gui/bundled-plugins/lifecycle/state.json` in it; then writes the file again; then syncs the watcher with no folders and writes the file once more
+- **THEN** the watcher reports that folder once or more after the creation, and again after the second write
+- **AND** it reports nothing after the sync with no folders
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/task-state-watcher.spec.ts -g "the watcher reports a state file created in folders that did not exist"`
+
+#### Scenario: An open Intent tab follows task state writes that change no title
+
+- **WHEN** in the desktop app the user starts a worktree thread in an OpenSpec project with the message "Show what the thread wants.", the scripted model answers "Done." with no tool call, and the user opens the side panel on the Intent tab; then, with the tab open, the test writes the task state file with the same stage and `taskName` and the `understanding` "## Written\n\nBy the test."; then writes it again without `understanding`
+- **THEN** before the first write, `intent-panel` has `data-intent-kind="unconfirmed"`
+- **AND** after the first write, without a reselect, it has `data-intent-kind="understanding"` and a heading "Written", and `.chat-header__title` reads the same text as before the write
+- **AND** after the second write it has `data-intent-kind="unconfirmed"` again
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-intent.spec.ts -g "an open intent tab follows task state writes that change no title"`
