@@ -73,7 +73,7 @@ A session SHALL refuse every frame that fails Noise authentication: a changed by
 
 ### Requirement: Peers agree on a protocol version in the handshake
 
-Both sessions SHALL use the highest version in both peers' ranges. Ranges that do not overlap SHALL give both sides an incompatible-version result naming both ranges, open no session and use up no secret. The crate SHALL support versions 1 to 6. Images need version 2, uploads 3, `start_thread` and project icons 4, project header actions, script lists and run output 5, and New thread options, start picks and start uploads 6.
+Both sessions SHALL use the highest version in both peers' ranges. Ranges that do not overlap SHALL give both sides an incompatible-version result naming both ranges, open no session and use up no secret. The crate SHALL support versions 1 to 7. Images need version 2, uploads 3, `start_thread` and project icons 4, project header actions, script lists and run output 5, New thread options, start picks and start uploads 6, and a desktop that answers a repeated start id with the first answer 7.
 
 #### Scenario: Overlapping ranges agree on the highest common version
 
@@ -81,9 +81,9 @@ Both sessions SHALL use the highest version in both peers' ranges. Ranges that d
 - **AND** separately, a phone and a desktop that both use the crate's own supported range connect
 - **AND** separately, a phone with the crate's own range connects to a desktop supporting versions 1 to 5, and another to a desktop supporting versions 1 to 4
 - **THEN** both sessions of the first pair report version 3
-- **AND** the crate's own supported range is 1 to 6, and both sessions of the second pair report version 6
+- **AND** the crate's own supported range is 1 to 7, and both sessions of the second pair report version 7
 - **AND** both sessions with the desktop supporting 1 to 5 report version 5, and both with the desktop supporting 1 to 4 report version 4
-- **AND** the crate's `NEW_THREAD_SINCE_VERSION` is 4, its `PROJECT_ACTIONS_SINCE_VERSION` is 5 and its `NEW_THREAD_OPTIONS_SINCE_VERSION` is 6
+- **AND** the crate's `NEW_THREAD_SINCE_VERSION` is 4, its `PROJECT_ACTIONS_SINCE_VERSION` is 5, its `NEW_THREAD_OPTIONS_SINCE_VERSION` is 6 and its `START_RETRY_SINCE_VERSION` is 7
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol versions overlapping_ranges_agree_on_the_highest_common_version`
 
 #### Scenario: Disjoint ranges give an incompatible-version result naming both ranges
