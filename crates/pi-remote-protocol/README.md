@@ -40,11 +40,11 @@ The first message can be replayed. A copy of a phone's earlier reconnect message
 
 ### Version negotiation
 
-The phone sends its range. The desktop replies with the highest version both support, and both sessions report it with `Session::version()`. When the ranges do not overlap, both sides get an incompatible-version result that names both ranges. This crate supports versions 1 to 5 (`SUPPORTED_VERSIONS`). See Compatibility policy.
+The phone sends its range. The desktop replies with the highest version both support, and both sessions report it with `Session::version()`. When the ranges do not overlap, both sides get an incompatible-version result that names both ranges. This crate supports versions 1 to 6 (`SUPPORTED_VERSIONS`). See Compatibility policy.
 
 ### Compatibility policy
 
-Every app and desktop release accepts every protocol version in `SUPPORTED_VERSIONS` of the crate it was built from. Today that is versions 1 to 5. The phone sends its range in `Hello`, and the desktop picks the highest version that both sides know.
+Every app and desktop release accepts every protocol version in `SUPPORTED_VERSIONS` of the crate it was built from. Today that is versions 1 to 6. The phone sends its range in `Hello`, and the desktop picks the highest version that both sides know.
 
 - A release keeps every older protocol version. A new version raises only `SUPPORTED_VERSIONS.max`. So a new app works with an old desktop, and an old app works with a new desktop. A sender uses a message of a newer version only when `Session::version()` allows it (see Envelope).
 - The minimum is raised only for a change that cannot be made backward compatible. It is then raised only to a version that shipped in an earlier release of both the app and the desktop. So a user who updates one side still overlaps with the last release of the other side.
