@@ -6,6 +6,7 @@ import type {
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState, SessionExtensionUiUpdate } from "../../contracts/desktop-state";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
+import type { ThreadIntent } from "../../contracts/thread-intent";
 import { PushScheduler, type PushSchedulerOptions } from "../windows/push-scheduler";
 import { openQuestionIds } from "./phone-questions";
 import { imageMessage, projectIconMessage } from "./phone-images";
@@ -29,6 +30,7 @@ import {
   projectThreads,
   projectTranscript,
   sectionMessage,
+  projectIntent,
   snapshotMessages,
   threadStartTranscript,
   type PhoneChange,
@@ -42,6 +44,7 @@ export interface PhoneViewHost {
   subscribe(listener: (state: DesktopAppState) => void): () => void;
   subscribeToExtensionUi(listener: (update: SessionExtensionUiUpdate) => void): () => void;
   getThreadTranscript(sessionRef: SessionRef): Promise<readonly TranscriptMessage[] | undefined>;
+  threadIntent(sessionRef: SessionRef): Promise<ThreadIntent>;
   send(message: Message): void;
   readonly uploads: {
     readonly root: string;
@@ -90,6 +93,9 @@ export function diffProjection(
   }
   if (!sameJson(previous.limits, next.limits)) {
     change.limits = [...next.limits];
+  }
+  if (next.intent && !sameJson(previous.intent, next.intent)) {
+    change.intent = next.intent;
   }
   const nextIds = next.threads.map((thread) => thread.id);
   const nextSet = new Set(nextIds);
@@ -380,14 +386,21 @@ export class PhoneView {
     const session = found.session;
     const cards = projectCards(state, open);
     const openIds = openQuestionIds(state, open);
-    this.host
-      .getThreadTranscript(open)
-      .then((transcript) => {
+    const intent = this.host.threadIntent(open).then(
+      (value) => projectIntent(value),
+      (error: unknown) => {
+        console.error("[phone] intent failed", error);
+        return undefined;
+      },
+    );
+    Promise.all([this.host.getThreadTranscript(open), intent])
+      .then(([transcript, projectedIntent]) => {
         if (id !== this.refreshId || this.disposed) return;
         this.push({
           ...list,
           cards,
           limits,
+          ...(projectedIntent ? { intent: projectedIntent } : {}),
           transcript: {
             thread,
             entries: projectTranscript(transcript ?? [], session.status, openIds),

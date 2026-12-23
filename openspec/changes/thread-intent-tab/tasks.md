@@ -29,8 +29,8 @@
 
 ## 5. Desktop phone projection (Decision 5)
 
-- [ ] 5.1 In `apps/desktop/tests/unit/phone-view.spec.ts`, write both scenarios of `specs/desktop-remote-api/spec.md`. Give `fakeHost` in `phone-fake-host.ts` a `threadIntent` backed by the real `readThreadIntent` with a fake `io` whose task state the test can change. See them fail.
-- [ ] 5.2 Change `phone-projection.ts`, `phone-view.ts` and the phone host in main as Decision 5 says. Run both `Verified by` commands, then the whole `phone-view.spec.ts` and `phone-projection.spec.ts`.
+- [x] 5.1 In `apps/desktop/tests/unit/phone-view.spec.ts`, write both scenarios of `specs/desktop-remote-api/spec.md`. Give `fakeHost` in `phone-fake-host.ts` a `threadIntent` backed by the real `readThreadIntent` with a fake `io` whose task state the test can change. See them fail.
+- [x] 5.2 Change `phone-projection.ts`, `phone-view.ts` and the phone host in main as Decision 5 says. Run both `Verified by` commands, then the whole `phone-view.spec.ts` and `phone-projection.spec.ts`.
 
 ## 6. Core, demo and iOS (Decisions 7, 8 and 9)
 

@@ -1,7 +1,11 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import type { SessionExtensionUiStateRecord } from "../../contracts/desktop-state";
+import {
+  createEmptyDesktopAppState,
+  type DesktopAppState,
+  type SessionExtensionUiStateRecord,
+} from "../../contracts/desktop-state";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { designTabs } from "../../../../plugins/lifecycle/src/ask";
@@ -509,5 +513,119 @@ test("a start hides its session on the phone until it ends", async () => {
   expect(listed).toHaveLength(1);
   expect(listed[0]).toMatchObject({ title: "New thread", status: "running" });
   expect(snapshot.content.transcript?.entries[0]).toMatchObject({ kind: "user", text: "Hi" });
+  view.dispose();
+});
+
+const TASK_PATH = "/tmp/intent-task";
+
+/** A task worktree with a lead and a designer worker; `leadTitle` changes when the lead is renamed. */
+function taskState(leadTitle: string, revision: number, extra: Partial<DesktopAppState> = {}) {
+  return {
+    ...createEmptyDesktopAppState(),
+    revision,
+    workspaces: [
+      {
+        id: "wt",
+        name: "Task",
+        path: TASK_PATH,
+        lastOpenedAt: "2026-01-01T00:00:00.000Z",
+        kind: "worktree",
+        isGitRepository: true,
+        usesOpenSpec: true,
+        sessions: [idle(leadTitle, "lead", 13), idle("Designer", "worker", 12)],
+      },
+    ],
+    workspaceOrder: ["wt"],
+    childThreadLinks: [
+      {
+        id: "l1",
+        parentWorkspaceId: "wt",
+        parentSessionId: "lead",
+        childWorkspaceId: "wt",
+        childSessionId: "worker",
+      },
+    ],
+    ...extra,
+  } as DesktopAppState;
+}
+
+test("the phone gets the worker's intent and the confirmed understanding live", async () => {
+  const time = fakeClock();
+  const fake = fakeHost(taskState("[Discuss] Intent demo", 1), time.at);
+  fake.transcripts.set("wt:lead", [userRow("Show the goal.")]);
+  fake.transcripts.set("wt:worker", [userRow("Role: designer")]);
+  fake.taskStates.set(TASK_PATH, {});
+  const view = new PhoneView(fake.host, time.clock);
+
+  view.receive({ type: "subscribe", content: { thread: "wt:worker" } });
+  await flush();
+  const first = fake.sent[0]!.message;
+  if (first.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(first.content.intent).toEqual({ kind: "unconfirmed", text: "Show the goal." });
+
+  time.advanceTo(10);
+  fake.taskStates.set(TASK_PATH, { understanding: "## Goal\n\nShow it." });
+  fake.setState(taskState("[Design] Intent demo", 2));
+  await flush();
+  time.advanceTo(100);
+  await flush();
+  const changes = fake.sent.slice(1).map((entry) => entry.message);
+  expect(changes).toHaveLength(1);
+  const change = changes[0]!;
+  if (change.type !== "state_change") throw new Error("expected a change");
+  expect(change.content.intent).toEqual({
+    kind: "understanding",
+    text: "## Goal\n\nShow it.",
+  });
+
+  const before = fake.sent.length;
+  view.receive({ type: "subscribe", content: {} });
+  await flush();
+  time.advanceTo(200);
+  const bare = fake.sent[before]!.message;
+  if (bare.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(bare.content.intent).toBeUndefined();
+  view.dispose();
+});
+
+test("a long intent is cut and every message still fits", async () => {
+  const time = fakeClock();
+  const sessions = Array.from({ length: 400 }, (_, index) =>
+    idle(`Thread ${index} with a long enough title to take room in the list`, `t${index}`, 10),
+  );
+  const fake = fakeHost(stateOf(sessions, { revision: 1 }), time.at);
+  fake.transcripts.set("ws:t0", [userRow("first")]);
+  fake.taskStates.set("/tmp/project", { understanding: "é".repeat(20000) });
+  const state = stateOf(sessions, { revision: 1 });
+  const task = {
+    ...state,
+    workspaces: [{ ...state.workspaces[0]!, kind: "worktree" as const, usesOpenSpec: true }],
+  };
+  fake.replaceState(task);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:t0" } });
+  await flush();
+  time.advanceTo(100);
+  await flush();
+  const messages = fake.sent.map((entry) => entry.message);
+  expect(messages.length).toBeGreaterThan(0);
+  for (const message of messages) {
+    expect(Buffer.byteLength(JSON.stringify(message), "utf8")).toBeLessThanOrEqual(65519);
+  }
+  const snapshotSeq = (messages[0] as Extract<Message, { type: "state_snapshot" }>).content.seq;
+  const carriers = messages.filter(
+    (message) =>
+      (message.type === "state_snapshot" || message.type === "state_change") &&
+      message.content.seq === snapshotSeq &&
+      message.content.intent !== undefined,
+  );
+  expect(carriers).toHaveLength(1);
+  const carrier = carriers[0]!;
+  if (carrier.type !== "state_snapshot" && carrier.type !== "state_change") throw new Error("x");
+  const intent = carrier.content.intent!;
+  expect(intent.kind).toBe("understanding");
+  expect(intent.text.endsWith(" [trimmed]")).toBe(true);
+  expect(Buffer.byteLength(intent.text, "utf8")).toBeLessThanOrEqual(16394);
+  expect(intent.text.slice(0, -" [trimmed]".length)).toMatch(/^é+$/);
   view.dispose();
 });
