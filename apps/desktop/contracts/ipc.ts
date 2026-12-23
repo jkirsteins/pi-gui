@@ -30,7 +30,7 @@ import type {
   ScriptRunOutputSnapshot,
 } from "./project-runs";
 import type { SessionRef } from "@pi-gui/session-driver/types";
-import type { ThreadIntent } from "./thread-intent";
+import type { IntentOfThread } from "./thread-intent";
 import type { SaveTaskWorkbenchTemplateInput, TaskWorkbenchTemplate } from "./workbench";
 import type {
   TurnChangesInput,
@@ -903,7 +903,7 @@ export interface PiDesktopApi {
   getState(): Promise<DesktopAppState>;
   getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null>;
   saveTaskWorkbenchTemplate(input: SaveTaskWorkbenchTemplateInput): Promise<void>;
-  getThreadIntent(target: SessionRef): Promise<ThreadIntent>;
+  getThreadIntent(target: SessionRef): Promise<IntentOfThread>;
   onStateChanged(listener: PiDesktopStateListener): () => void;
   /** Ask main for a full state push after a change that did not fit the last push. */
   resendState(afterSeq: number): void;

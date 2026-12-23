@@ -117,9 +117,9 @@ async function makeProject(name: string, openspec: boolean) {
   return { userDataDir, agentDir, repo, modelLog };
 }
 
-type Project = Awaited<ReturnType<typeof makeProject>>;
+type IntentProject = Awaited<ReturnType<typeof makeProject>>;
 
-async function launch(project: Project): Promise<{ harness: DesktopHarness; window: Page }> {
+async function launch(project: IntentProject): Promise<{ harness: DesktopHarness; window: Page }> {
   const harness = await launchDesktop(project.userDataDir, {
     agentDir: project.agentDir,
     initialWorkspaces: [project.repo],
@@ -131,7 +131,7 @@ async function launch(project: Project): Promise<{ harness: DesktopHarness; wind
   return { harness, window };
 }
 
-async function plainProject(name: string): Promise<Project> {
+async function plainProject(name: string): Promise<IntentProject> {
   const project = await makeProject(name, false);
   await seedNamedTextSessionFixture(project.agentDir, project.repo, {
     title: "Intent plain",

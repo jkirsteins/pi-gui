@@ -44,15 +44,20 @@ extension DemoTests {
 
     func testIntentSheetShowsTheUnderstandingInLeadAndWorker() {
         let app = launchDemo()
-        openLowThread(app, id: "demo-5")
+        // The pricing page task is a subtask of the epic workflow, so its pills sit in the workflow thread.
+        openLowThread(app, id: "demo-8")
+        let lead = app.element("pill-demo-5")
+        XCTAssertTrue(lead.waitForExistence(timeout: 10))
+        lead.tap()
+        XCTAssertTrue(app.buttons["Chat with Workflow"].waitForExistence(timeout: 10))
         let leadDiagram = checkUnderstanding(app)
         closeIntent(app)
-        XCTAssertTrue(app.element("composer-field").waitForExistence(timeout: 10), "the composer shows")
+        XCTAssertTrue(app.element("read-only-notice").waitForExistence(timeout: 10), "the thread screen shows again")
 
         let designer = app.element("pill-demo-6")
         XCTAssertTrue(designer.waitForExistence(timeout: 10))
         designer.tap()
-        XCTAssertTrue(app.buttons["Chat with Lead"].waitForExistence(timeout: 10))
+        XCTAssertTrue(designer.waitForSelected(timeout: 10))
         let workerDiagram = checkUnderstanding(app)
         XCTAssertEqual(workerDiagram, leadDiagram)
     }

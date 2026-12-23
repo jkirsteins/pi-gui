@@ -6,7 +6,7 @@ import type {
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState, SessionExtensionUiUpdate } from "../../contracts/desktop-state";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
-import type { ThreadIntent } from "../../contracts/thread-intent";
+import type { IntentOfThread } from "../../contracts/thread-intent";
 import { PushScheduler, type PushSchedulerOptions } from "../windows/push-scheduler";
 import { openQuestionIds } from "./phone-questions";
 import { imageMessage, projectIconMessage } from "./phone-images";
@@ -44,7 +44,7 @@ export interface PhoneViewHost {
   subscribe(listener: (state: DesktopAppState) => void): () => void;
   subscribeToExtensionUi(listener: (update: SessionExtensionUiUpdate) => void): () => void;
   getThreadTranscript(sessionRef: SessionRef): Promise<readonly TranscriptMessage[] | undefined>;
-  threadIntent(sessionRef: SessionRef): Promise<ThreadIntent>;
+  threadIntent(sessionRef: SessionRef): Promise<IntentOfThread>;
   send(message: Message): void;
   readonly uploads: {
     readonly root: string;

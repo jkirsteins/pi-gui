@@ -1,4 +1,4 @@
-export type ThreadIntent =
+export type IntentOfThread =
   | { readonly kind: "understanding"; readonly text: string }
   | { readonly kind: "unconfirmed"; readonly text: string }
   | { readonly kind: "message"; readonly text: string }
@@ -12,7 +12,7 @@ export function threadIntentOf(input: {
   readonly inTask: boolean;
   readonly understanding?: string;
   readonly firstMessage?: string;
-}): ThreadIntent {
+}): IntentOfThread {
   const understanding = input.understanding?.trim() ?? "";
   if (input.inTask && understanding) return { kind: "understanding", text: understanding };
   const first = input.firstMessage?.trim() ?? "";

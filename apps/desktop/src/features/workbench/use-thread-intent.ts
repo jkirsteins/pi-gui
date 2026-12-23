@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import type { SessionRef } from "@pi-gui/session-driver/types";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import type { ThreadIntent } from "../../../contracts/thread-intent";
+import type { IntentOfThread } from "../../../contracts/thread-intent";
 
 export type ThreadIntentResult =
   | { readonly status: "loading" }
-  | { readonly status: "ready"; readonly intent: ThreadIntent }
+  | { readonly status: "ready"; readonly intent: IntentOfThread }
   | { readonly status: "failed" };
 
 interface Entry {

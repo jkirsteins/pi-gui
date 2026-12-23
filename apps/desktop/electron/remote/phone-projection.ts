@@ -19,7 +19,7 @@ import {
   THREAD_START_TITLE,
   type ThreadStartRecord,
 } from "../../contracts/thread-start";
-import type { ThreadIntent } from "../../contracts/thread-intent";
+import type { IntentOfThread } from "../../contracts/thread-intent";
 import { limitStatusLines } from "../../contracts/limit-status";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { showsTaskKindChoice } from "../../contracts/new-thread";
@@ -124,7 +124,7 @@ export function trimEntryText(text: string): string {
   return trimText(text, ENTRY_MAX_BYTES);
 }
 
-export function projectIntent(intent: ThreadIntent): PhoneIntent {
+export function projectIntent(intent: IntentOfThread): PhoneIntent {
   return intent.kind === "empty"
     ? { kind: IntentKind.Empty, text: "" }
     : { kind: INTENT_KINDS[intent.kind], text: trimText(intent.text, INTENT_MAX_BYTES) };

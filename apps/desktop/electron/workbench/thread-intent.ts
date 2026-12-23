@@ -1,7 +1,7 @@
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppState, TranscriptMessage } from "../../contracts/desktop-state";
 import { taskLeadOf } from "../../contracts/task-threads";
-import { threadIntentOf, type ThreadIntent } from "../../contracts/thread-intent";
+import { threadIntentOf, type IntentOfThread } from "../../contracts/thread-intent";
 
 export interface ThreadIntentIo {
   transcript(ref: SessionRef): Promise<readonly TranscriptMessage[] | undefined>;
@@ -14,7 +14,7 @@ export async function readThreadIntent(
   state: Pick<DesktopAppState, "workspaces" | "childThreadLinks">,
   ref: SessionRef,
   io: ThreadIntentIo,
-): Promise<ThreadIntent> {
+): Promise<IntentOfThread> {
   const lead = taskLeadOf(state, ref);
   const source = lead ?? ref;
   const leadWorkspace =

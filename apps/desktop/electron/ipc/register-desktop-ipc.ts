@@ -224,12 +224,12 @@ type McpOwner = Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignI
 type ClaudeCodeOwner = Pick<ClaudeCodeCheck, "get" | "check">;
 type McpCardOwner = Pick<DesktopAppStore, "runMcpCardAction">;
 
-import type { ThreadIntent } from "../../contracts/thread-intent";
+import type { IntentOfThread } from "../../contracts/thread-intent";
 
 export interface DesktopIpcOwners {
   readonly state: StateOwner;
   readonly workbench: WorkbenchOwner;
-  readonly threadIntent: { read(ref: SessionRef): Promise<ThreadIntent> };
+  readonly threadIntent: { read(ref: SessionRef): Promise<IntentOfThread> };
   readonly review: ReviewRequestsOwner;
   readonly backlog: BacklogRequestsOwner;
   readonly extensionViews: DesktopExtensionViewOwner;
