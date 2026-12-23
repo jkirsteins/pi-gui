@@ -31,7 +31,20 @@
       "WHAT YOU NEED",
       "A Mac with the desktop app that {appName} pairs with, and Phone access turned on in its Settings. To look around first, tap Try demo on the first screen. The demo needs no Mac."
     ],
-    "keywords": ["coding agent", "AI", "assistant", "remote", "Mac", "developer", "LLM", "approve", "prompt", "companion", "worktree", "notifications"],
+    "keywords": [
+      "coding agent",
+      "AI",
+      "assistant",
+      "remote",
+      "Mac",
+      "developer",
+      "LLM",
+      "approve",
+      "prompt",
+      "companion",
+      "worktree",
+      "notifications"
+    ],
     "copyright": "2026 {publisher}",
     "primaryCategory": "DEVELOPER_TOOLS",
     "reviewNotes": [

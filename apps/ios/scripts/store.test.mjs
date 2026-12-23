@@ -66,39 +66,58 @@ test(
       const ipad = ["01-approval.jpg", "02-streaming.jpg", "03-reply.jpg"];
       assert.deepEqual(
         screenshotProblems(
-          make("ok-61", phone.map((name) => [name, 1206, 2622])),
+          make(
+            "ok-61",
+            phone.map((name) => [name, 1206, 2622]),
+          ),
           "APP_IPHONE_61",
         ),
         [],
       );
       assert.deepEqual(
         screenshotProblems(
-          make("ok-ipad", ipad.map((name) => [name, 2064, 2752])),
+          make(
+            "ok-ipad",
+            ipad.map((name) => [name, 2064, 2752]),
+          ),
           "APP_IPAD_PRO_3GEN_129",
         ),
         [],
       );
       const wrongSize = make(
         "wrong-size",
-        phone.map((name) => [name, name === "02-streaming.jpg" ? 1179 : 1320, name === "02-streaming.jpg" ? 2556 : 2868]),
+        phone.map((name) => [
+          name,
+          name === "02-streaming.jpg" ? 1179 : 1320,
+          name === "02-streaming.jpg" ? 2556 : 2868,
+        ]),
       );
       const sizeProblems = screenshotProblems(wrongSize, "APP_IPHONE_67");
       assert.equal(sizeProblems.length, 1);
       assert.match(sizeProblems[0], /02-streaming\.jpg/);
       assert.match(sizeProblems[0], /1320 x 2868/);
 
-      const alpha = make("alpha", phone.slice(1).map((name) => [name, 1320, 2868]));
+      const alpha = make(
+        "alpha",
+        phone.slice(1).map((name) => [name, 1320, 2868]),
+      );
       fs.writeFileSync(path.join(alpha, "01-threads.jpg"), png(1320, 2868, true));
       const alphaProblems = screenshotProblems(alpha, "APP_IPHONE_67");
       assert.equal(alphaProblems.length, 1);
       assert.match(alphaProblems[0], /01-threads\.jpg.*alpha/);
 
-      const missing = make("missing", phone.slice(0, 3).map((name) => [name, 1320, 2868]));
+      const missing = make(
+        "missing",
+        phone.slice(0, 3).map((name) => [name, 1320, 2868]),
+      );
       const missingProblems = screenshotProblems(missing, "APP_IPHONE_67");
       assert.equal(missingProblems.length, 1);
       assert.match(missingProblems[0], /04-reply\.jpg/);
 
-      const extra = make("extra", [...phone, "05-extra.jpg"].map((name) => [name, 1320, 2868]));
+      const extra = make(
+        "extra",
+        [...phone, "05-extra.jpg"].map((name) => [name, 1320, 2868]),
+      );
       const extraProblems = screenshotProblems(extra, "APP_IPHONE_67");
       assert.equal(extraProblems.length, 1);
       assert.match(extraProblems[0], /05-extra\.jpg/);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | simulator | prune-simulators | generate | testflight | testflight-status. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | simulator | screenshots [--no-build] | prune-simulators | generate | testflight | testflight-status. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ascAll, ascAppId, ascGet, ascRequest } from "./asc.mjs";
 import { loadBrand } from "../../../branding/brand.mjs";
+import { screenshotDisplays, screenshotProblems, screenshotsFolder } from "./store.mjs";
 import { ensureSwiftTools, swiftFormatVersion, swiftlintVersion } from "./swift-tools.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -636,13 +637,12 @@ function listDevices() {
   return Object.values(JSON.parse(list.stdout).devices).flat();
 }
 
-// Finds this worktree's simulator by name, or creates it, and boots it when it is not booted.
-async function ensureSimulator(runtimeVersion = null) {
-  const simulatorName = simulatorNameFor(runtimeVersion);
+// Finds the simulator by name, or creates it with `chooseType()`, and boots it when it is not booted.
+async function ensureNamedSimulator(simulatorName, chooseType) {
   let device = listDevices().find((d) => d.name === simulatorName && d.isAvailable !== false);
   let udid = device?.udid;
   if (!udid) {
-    const { runtime, deviceType } = newestPhone(runtimeVersion);
+    const { runtime, deviceType } = chooseType();
     const created = spawnSync("xcrun", ["simctl", "create", simulatorName, deviceType, runtime], {
       encoding: "utf8",
     });
@@ -657,6 +657,11 @@ async function ensureSimulator(runtimeVersion = null) {
   return udid;
 }
 
+// Finds this worktree's simulator by name, or creates it, and boots it when it is not booted.
+function ensureSimulator(runtimeVersion = null) {
+  return ensureNamedSimulator(simulatorNameFor(runtimeVersion), () => newestPhone(runtimeVersion));
+}
+
 // Removes the app and its keychain items, so each run starts unpaired.
 async function resetApp(udid) {
   await run("xcrun", ["simctl", "terminate", udid, bundleId], { quiet: true });
@@ -665,9 +670,10 @@ async function resetApp(udid) {
 }
 
 // Runs the UI tests on the worktree's simulator, which stays for the next run. Resolves with the exit code.
-async function runOnSimulator({ only, runtime, testEnv }) {
+async function runOnSimulator({ only, runtime, testEnv, udid: given = null, prepare = null }) {
   installSimulatorHooks();
-  const udid = await ensureSimulator(runtime);
+  const udid = given ?? (await ensureSimulator(runtime));
+  if (prepare) await prepare(udid);
   await resetApp(udid);
   const result = await run(
     "xcodebuild",
@@ -710,7 +716,7 @@ async function runOnSimulator({ only, runtime, testEnv }) {
 
 // Deletes the test simulators of worktrees that no longer exist.
 async function pruneSimulators() {
-  const pattern = /^pi-ios-test(?:@[0-9.]+)? (\/.*)$/;
+  const pattern = /^pi-ios-(?:test(?:@[0-9.]+)?|shots .+?) (\/.*)$/;
   let failed = false;
   for (const device of listDevices()) {
     const match = pattern.exec(device.name);
@@ -731,6 +737,101 @@ async function test(argv) {
   const { noBuild, only, runtime, testEnv } = parseTestArgs(argv);
   if (!noBuild) await build();
   process.exit(await runOnSimulator({ only, runtime, testEnv }));
+}
+
+const storeTest = "PiUITests/StoreScreenshotTests/testCaptureStoreScreens";
+
+// The device type of the newest iOS runtime with this identifier suffix, as { runtime, deviceType, name }.
+function storeDeviceType(suffix) {
+  const runtime = newestRuntime();
+  const found = runtime?.supportedDeviceTypes.find((d) =>
+    d.identifier.endsWith(`.SimDeviceType.${suffix}`),
+  );
+  if (!found) fail(`The device type ${suffix} is not installed for the newest iOS runtime.`);
+  return { runtime: runtime.identifier, deviceType: found.identifier, name: found.name };
+}
+
+// Makes the store screenshots in demo mode: one reused simulator and one UI test per display type.
+async function screenshots(argv) {
+  const noBuild = argv.includes("--no-build");
+  const unknown = argv.filter((arg) => arg !== "--no-build");
+  if (unknown.length > 0) fail(`Unknown option ${unknown[0]}`);
+  if (!noBuild) await build();
+  const out = screenshotsFolder();
+  const temp = fs.mkdtempSync(path.join(tmpdir(), "pi-store-shots-"));
+  try {
+    for (const display of screenshotDisplays) {
+      const type = storeDeviceType(display.deviceType);
+      const udid = await ensureNamedSimulator(`pi-ios-shots ${type.name} ${repoRoot}`, () => type);
+      const raw = path.join(temp, display.type);
+      fs.rmSync(raw, { recursive: true, force: true });
+      const code = await runOnSimulator({
+        only: storeTest,
+        udid,
+        testEnv: { TEST_RUNNER_PI_SCREENSHOT_DIR: raw },
+        prepare: async (id) => {
+          await must("xcrun", ["simctl", "ui", id, "appearance", "light"], { quiet: true });
+          await must(
+            "xcrun",
+            [
+              "simctl",
+              "status_bar",
+              id,
+              "override",
+              "--time",
+              "9:41",
+              "--dataNetwork",
+              "wifi",
+              "--wifiMode",
+              "active",
+              "--wifiBars",
+              "3",
+              "--cellularMode",
+              "active",
+              "--cellularBars",
+              "4",
+              "--batteryState",
+              "charged",
+              "--batteryLevel",
+              "100",
+            ],
+            { quiet: true },
+          );
+        },
+      });
+      if (code !== 0) fail(`The screenshot test failed on ${type.name}.`);
+      const target = path.join(out, display.type);
+      fs.rmSync(target, { recursive: true, force: true });
+      fs.mkdirSync(target, { recursive: true });
+      for (const name of display.names) {
+        await must(
+          "sips",
+          [
+            "-s",
+            "format",
+            "jpeg",
+            "-s",
+            "formatOptions",
+            "90",
+            path.join(raw, `${name}.png`),
+            "--out",
+            path.join(target, `${name}.jpg`),
+          ],
+          { quiet: true },
+        );
+      }
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+  const problems = screenshotDisplays.flatMap((display) =>
+    screenshotProblems(path.join(out, display.type), display.type),
+  );
+  if (problems.length > 0) fail(problems.join("\n"));
+  for (const display of screenshotDisplays)
+    process.stdout.write(
+      `ok: ${display.type}: ${display.names.length} screenshots in ${path.join(out, display.type)}\n`,
+    );
 }
 
 // Makes sure the simulator exists and is booted, and prints its UDID.
@@ -968,13 +1069,14 @@ async function main() {
   else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
   else if (command === "simulator") await simulator(rest);
+  else if (command === "screenshots") await screenshots(rest);
   else if (command === "prune-simulators") await pruneSimulators();
   else if (command === "generate") await generate();
   else if (command === "testflight") await testflight();
   else if (command === "testflight-status") await testflightStatus();
   else
     fail(
-      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--env NAME=VALUE]... | simulator [--runtime <version>] | prune-simulators | generate | testflight | testflight-status",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--env NAME=VALUE]... | simulator [--runtime <version>] | screenshots [--no-build] | prune-simulators | generate | testflight | testflight-status",
     );
 }
 

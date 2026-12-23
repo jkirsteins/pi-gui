@@ -73,7 +73,7 @@ export const ascGet = (apiPath, options) => ascRequest("GET", apiPath, undefined
 
 export async function ascAll(apiPath, options) {
   const items = [];
-  for (let next = apiPath; next; ) {
+  for (let next = apiPath; next;) {
     const page = await ascGet(next, options);
     items.push(...(page.data ?? []));
     next = page.links?.next;

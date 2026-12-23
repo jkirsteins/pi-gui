@@ -13,7 +13,11 @@ const brandFile = path.join(repoRoot, "branding", "brand.json");
 function tracked() {
   const listed = spawnSync("git", ["ls-files", "-z"], { cwd: repoRoot, encoding: "utf8" });
   assert.equal(listed.status, 0, listed.stderr);
-  return listed.stdout.split("\0").filter((file) => file && fs.statSync(path.join(repoRoot, file), { throwIfNoEntry: false })?.isFile());
+  return listed.stdout
+    .split("\0")
+    .filter(
+      (file) => file && fs.statSync(path.join(repoRoot, file), { throwIfNoEntry: false })?.isFile(),
+    );
 }
 
 const exempt = (file) =>
@@ -40,7 +44,8 @@ function brandProblems(files, readFile, appName) {
     const buffer = readFile(file);
     if (buffer === null || isBinary(buffer)) continue;
     const text = buffer.toString("utf8").toLowerCase();
-    if (!exempt(file) && text.includes(name)) problems.push(`${file}: the content holds the app name`);
+    if (!exempt(file) && text.includes(name))
+      problems.push(`${file}: the content holds the app name`);
     if (genericPlace && text.includes("pi-gui")) problems.push(`${file}: the content holds pi-gui`);
   }
   return problems;
@@ -56,8 +61,7 @@ test("the app name appears only in the brand file", () => {
   const probe = "apps/ios/Pi/BrandProbe.swift";
   const probed = brandProblems(
     [...files, probe],
-    (file) =>
-      file === probe ? Buffer.from(`let name = "${appName}"\n`) : readFromRepo(file),
+    (file) => (file === probe ? Buffer.from(`let name = "${appName}"\n`) : readFromRepo(file)),
     appName,
   );
   assert.equal(probed.length, 1);

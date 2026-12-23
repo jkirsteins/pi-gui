@@ -68,7 +68,9 @@ export function loadBrand(file = defaultBrandFile) {
   };
   for (const [field, max] of limits) {
     if (values[field].length > max)
-      throw new Error(`Brand field ${field} has ${values[field].length} characters, more than ${max}.`);
+      throw new Error(
+        `Brand field ${field} has ${values[field].length} characters, more than ${max}.`,
+      );
   }
   return brand;
 }

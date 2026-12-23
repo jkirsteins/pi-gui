@@ -13,7 +13,11 @@ const { appName } = loadBrand();
 
 function must(command, args, cwd) {
   const result = spawnSync(command, args, { cwd, encoding: "utf8" });
-  assert.equal(result.status, 0, `${command} ${args.join(" ")}\n${result.stdout}\n${result.stderr}`);
+  assert.equal(
+    result.status,
+    0,
+    `${command} ${args.join(" ")}\n${result.stdout}\n${result.stderr}`,
+  );
   return result.stdout;
 }
 
@@ -51,7 +55,11 @@ test("the home screen label is the brand name", () => {
     const ids = [...projectConfigurations.matchAll(/([0-9A-F]{24})/g)].map((m) => m[1]);
     assert.equal(ids.length, 2);
     for (const id of ids) {
-      const block = pbx.match(new RegExp(`${id} /\\* (Debug|Release) \\*/ = \\{[^}]*?baseConfigurationReference = [0-9A-F]{24} /\\* Brand.xcconfig \\*/`));
+      const block = pbx.match(
+        new RegExp(
+          `${id} /\\* (Debug|Release) \\*/ = \\{[^}]*?baseConfigurationReference = [0-9A-F]{24} /\\* Brand.xcconfig \\*/`,
+        ),
+      );
       assert.ok(block, `configuration ${id} has no Brand.xcconfig base`);
     }
     assert.equal(
@@ -74,8 +82,7 @@ test("the build refuses an app whose display name is not the brand name", () => 
       const file = path.join(temp, `${name}.plist`);
       fs.writeFileSync(file, '<?xml version="1.0"?><plist version="1.0"><dict/></plist>');
       for (const [key, value] of Object.entries(entries)) {
-        if (value !== undefined)
-          must("plutil", ["-insert", key, "-string", value, file], temp);
+        if (value !== undefined) must("plutil", ["-insert", key, "-string", value, file], temp);
       }
       return file;
     };

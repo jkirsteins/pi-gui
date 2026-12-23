@@ -29,8 +29,8 @@ const required = [
   "PiGuiCommit",
   "check-running-build.mjs",
   "pi-gui.app.previous",
-  "placeholder",
-  "TASK-360.14",
+  "TestFlight and App Store",
+  "approved it as the final icon",
 ];
 
 // Tracked files (as staged) that hold private key text, outside openspec and backlog.
@@ -64,6 +64,7 @@ test("the readme lists every signing item and the repository holds no key", () =
   const section = next === -1 ? rest : rest.slice(0, next);
   for (const text of required)
     assert.ok(section.includes(text), `the section does not name ${text}`);
+  assert.ok(!section.includes("placeholder"), "the section still says placeholder");
 
   const tracked = spawnSync("git", ["ls-files", "-z"], { cwd: repoRoot, encoding: "utf8" })
     .stdout.split("\0")

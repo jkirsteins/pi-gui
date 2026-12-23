@@ -47,10 +47,14 @@ else {
     purposes.length !== 1 ||
     purposes[0] !== "NSPrivacyCollectedDataTypePurposeAppFunctionality"
   )
-    collectedProblems.push("the purposes are not exactly NSPrivacyCollectedDataTypePurposeAppFunctionality");
+    collectedProblems.push(
+      "the purposes are not exactly NSPrivacyCollectedDataTypePurposeAppFunctionality",
+    );
 }
 if (collectedProblems.length > 0) {
-  process.stderr.write(`The privacy manifest differs from the App Privacy answers: ${collectedProblems.join("; ")}\n`);
+  process.stderr.write(
+    `The privacy manifest differs from the App Privacy answers: ${collectedProblems.join("; ")}\n`,
+  );
   process.exit(1);
 }
 if (missing.length > 0) {
