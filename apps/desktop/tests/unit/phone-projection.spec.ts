@@ -894,6 +894,56 @@ test("task members name their lead and the lead lists its pills", () => {
   }
 });
 
+test("task pills carry their thread's provider", () => {
+  const link = (id: string, child: string, role?: ChildThreadLink["role"]): ChildThreadLink => ({
+    id,
+    parentWorkspaceId: "task",
+    parentSessionId: "L",
+    childWorkspaceId: "task",
+    childSessionId: child,
+    title: child,
+    status: "complete",
+    ...(role ? { role } : {}),
+  });
+  const task = workspace(
+    "task",
+    "task-wt",
+    [
+      session("L", "Lead task", 1, { config: { provider: "claude-bridge" } }),
+      session("D", "Designer thread", 2, { config: { provider: "openai" } }),
+      session("I", "Implementer thread", 3, { modelProvider: "anthropic" }),
+      session("H", "Check docs", 4),
+    ],
+    { kind: "worktree", rootWorkspaceId: "root", usesOpenSpec: true, branchName: "task" },
+  );
+  const root = workspace("root", "Root", []);
+  const worktree: WorktreeRecord = {
+    id: "task-record",
+    rootWorkspaceId: "root",
+    linkedWorkspaceId: "task",
+    name: "task",
+    path: "/tmp/task-wt",
+    status: "ready",
+    branchName: "task",
+    updatedAt: iso(0),
+  };
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [root, task],
+    workspaceOrder: ["root"],
+    worktreesByWorkspace: { root: [worktree] },
+    childThreadLinks: [link("d", "D", "designer"), link("i", "I", "implementer"), link("h", "H")],
+  } as DesktopAppState;
+
+  const lead = projectThreads(state).threads.find((thread) => thread.id === "task:L")!;
+  const pill = (id: string) => lead.task_threads?.find((entry) => entry.id === id);
+  expect(lead.task_threads).toHaveLength(4);
+  expect(pill("task:L")?.provider).toBe("claude-bridge");
+  expect(pill("task:D")?.provider).toBe("openai");
+  expect(pill("task:I")?.provider).toBe("anthropic");
+  expect(pill("task:H")).not.toHaveProperty("provider");
+});
+
 test("a workflow lists its subtask leads as pills and rows flag rolled-up running", () => {
   const link = (
     id: string,

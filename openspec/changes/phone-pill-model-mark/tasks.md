@@ -1,15 +1,15 @@
 ## 1. Protocol: the pill carries an optional provider
 
-- [ ] 1.1 In `crates/pi-remote-protocol/tests/generated.rs`, extend `thread_summaries_carry_task_fields_and_read_without_them` as its scenario says: give the "Designer" pill `provider: Some("claude-bridge".into())`, and assert the "Lead" pill's JSON has no `provider` key. Confirm it fails to compile or fails before 1.2.
-- [ ] 1.2 In `crates/pi-remote-protocol/src/envelope.rs`, add to `TaskThread` the field `pub provider: Option<String>` with a doc comment and `#[serde(default, skip_serializing_if = "Option::is_none")]`. Add `provider: None` to every `TaskThread` literal in the workspace (`crates/pi-remote-core/src/demo.rs`, `crates/pi-remote-core/tests/`, `crates/pi-remote-protocol/tests/`).
-- [ ] 1.3 Regenerate the TypeScript and Swift types: `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`.
-- [ ] 1.4 Run the scenario's `Verified by` command in `specs/remote-protocol/spec.md`, then `cargo test -p pi-remote-protocol`. Commit with this change folder and push.
+- [x] 1.1 In `crates/pi-remote-protocol/tests/generated.rs`, extend `thread_summaries_carry_task_fields_and_read_without_them` as its scenario says: give the "Designer" pill `provider: Some("claude-bridge".into())`, and assert the "Lead" pill's JSON has no `provider` key. Confirm it fails to compile or fails before 1.2.
+- [x] 1.2 In `crates/pi-remote-protocol/src/envelope.rs`, add to `TaskThread` the field `pub provider: Option<String>` with a doc comment and `#[serde(default, skip_serializing_if = "Option::is_none")]`. Add `provider: None` to every `TaskThread` literal in the workspace (`crates/pi-remote-core/src/demo.rs`, `crates/pi-remote-core/tests/`, `crates/pi-remote-protocol/tests/`).
+- [x] 1.3 Regenerate the TypeScript and Swift types: `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`.
+- [x] 1.4 Run the scenario's `Verified by` command in `specs/remote-protocol/spec.md`, then `cargo test -p pi-remote-protocol`. Commit with this change folder and push.
 
 ## 2. Desktop projection: task pills carry their provider
 
-- [ ] 2.1 In `apps/desktop/tests/unit/phone-projection.spec.ts`, add the test "task pills carry their thread's provider" as its scenario says. Confirm it fails.
-- [ ] 2.2 In `apps/desktop/electron/remote/phone-projection.ts`, make `ownPill` add `provider` when `entry?.session.config?.provider ?? entry?.session.modelProvider` is defined. Leave the workflow subtask-lead pills in `workflowFields` without it.
-- [ ] 2.3 Run the scenario's `Verified by` command in `specs/desktop-remote-api/spec.md`, then `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts`. Commit and push.
+- [x] 2.1 In `apps/desktop/tests/unit/phone-projection.spec.ts`, add the test "task pills carry their thread's provider" as its scenario says. Confirm it fails.
+- [x] 2.2 In `apps/desktop/electron/remote/phone-projection.ts`, make `ownPill` add `provider` when `entry?.session.config?.provider ?? entry?.session.modelProvider` is defined. Leave the workflow subtask-lead pills in `workflowFields` without it.
+- [x] 2.3 Run the scenario's `Verified by` command in `specs/desktop-remote-api/spec.md`, then `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts`. Commit and push.
 
 ## 3. Core: pills carry a model mark
 
