@@ -479,6 +479,8 @@ impl Model {
                     self.new_thread_picked_thinking = None;
                 }
                 self.new_thread_options_asked = None;
+                self.thread_model_options = None;
+                self.thread_model_options_asked = None;
                 self.session = Some(session);
                 self.state = ConnectionView::Online;
                 self.failed = 0;
