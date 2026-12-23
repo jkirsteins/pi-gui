@@ -1,4 +1,5 @@
 import type { WorkflowView } from "./workflows";
+import type { WorkerRole } from "./task-threads";
 import type {
   ExtensionFlagValues,
   HostUiRequest,
@@ -18,6 +19,8 @@ export type { SessionRole, TimelineToolCall, TranscriptMessage } from "./timelin
 import type { TranscriptMessage } from "./timeline-types";
 import type { ScheduledTaskRecord } from "./scheduled-tasks";
 import type { ScriptRunRecord } from "./project-runs";
+import type { ProviderLimitStatus } from "./limit-status";
+import type { ThreadStartRecord } from "./thread-start";
 export type {
   CreateScheduledTaskInput,
   ScheduledTaskFilter,
@@ -29,7 +32,15 @@ export type {
 } from "./scheduled-tasks";
 
 export type AppView =
-  "threads" | "run" | "new-thread" | "scheduled" | "backlog" | "skills" | "extensions" | "settings";
+  | "threads"
+  | "run"
+  | "thread-start"
+  | "new-thread"
+  | "scheduled"
+  | "backlog"
+  | "skills"
+  | "extensions"
+  | "settings";
 export type WorkspaceKind = "primary" | "worktree";
 export type WorktreeStatus = "ready" | "missing" | "error";
 export type NewThreadEnvironment = "local" | "worktree";
@@ -188,6 +199,8 @@ export interface SessionRecord {
   };
   /** Set on a top-level thread whose tree has running work and is not paused: Pause shows. */
   readonly pauseAvailable?: true;
+  /** Set on a thread that is not top-level (`isTopLevel` in thread-pause/pause-tree.ts): no Stop. */
+  readonly subThread?: true;
 }
 
 /**
@@ -299,12 +312,15 @@ export interface ChildThreadLink {
   readonly childSessionId: string;
   readonly title: string;
   readonly status: OrchestrationChildThreadStatus;
+  /** Set only for a child whose brief names a worker role; main fills it. */
+  readonly role?: WorkerRole;
 }
 
 /** Derives the links, returning `previous` when nothing the window draws has changed. */
 export function childThreadLinksOf(
   children: readonly OrchestrationChildThread[],
-  previous: readonly ChildThreadLink[] = [],
+  previous: readonly ChildThreadLink[],
+  roleOf: (goal: string) => WorkerRole | undefined,
 ): readonly ChildThreadLink[] {
   const same =
     children.length === previous.length &&
@@ -317,19 +333,24 @@ export function childThreadLinksOf(
         link.childWorkspaceId === child.childWorkspaceId &&
         link.childSessionId === child.childSessionId &&
         link.title === child.title &&
-        link.status === child.status
+        link.status === child.status &&
+        link.role === roleOf(child.goal)
       );
     });
   if (same) return previous;
-  return children.map((child) => ({
-    id: child.id,
-    parentWorkspaceId: child.parentWorkspaceId,
-    parentSessionId: child.parentSessionId,
-    childWorkspaceId: child.childWorkspaceId,
-    childSessionId: child.childSessionId,
-    title: child.title,
-    status: child.status,
-  }));
+  return children.map((child) => {
+    const role = roleOf(child.goal);
+    return {
+      id: child.id,
+      parentWorkspaceId: child.parentWorkspaceId,
+      parentSessionId: child.parentSessionId,
+      childWorkspaceId: child.childWorkspaceId,
+      childSessionId: child.childSessionId,
+      title: child.title,
+      status: child.status,
+      ...(role ? { role } : {}),
+    };
+  });
 }
 
 export interface SendChildThreadFollowUpInput {
@@ -505,13 +526,9 @@ export interface WorkspaceRecord {
   readonly usesOpenSpec: boolean;
   readonly rootWorkspaceId?: string;
   readonly branchName?: string;
+  /** The worktree was removed after its owner thread was archived; its threads are read-only. */
+  readonly worktreeRemoved?: true;
   readonly sessions: readonly SessionRecord[];
-}
-
-export interface CreateWorktreeInput {
-  readonly workspaceId: string;
-  readonly fromSessionWorkspaceId?: string;
-  readonly fromSessionId?: string;
 }
 
 export type StartThreadInput = {
@@ -639,8 +656,16 @@ export interface DesktopAppState {
   readonly scriptRuns: readonly ScriptRunRecord[];
   /** The run the run view shows; empty when none. */
   readonly selectedRunId: string;
+  /** Threads being set up, newest first. In memory only. */
+  readonly threadStarts: readonly ThreadStartRecord[];
+  /** The starting thread the thread-start view shows; empty when none. */
+  readonly selectedStartId: string;
   readonly workflows: readonly WorkflowView[];
+  /** Running totals of the worktrees pi-gui made with a thread and removed after archive. */
+  readonly worktreeTotals: { readonly created: number; readonly removed: number };
   readonly notificationPreferences: NotificationPreferences;
+  /** App-wide provider limit status, in memory only. */
+  readonly providerLimits: readonly ProviderLimitStatus[];
   readonly turnSlotSettings: TurnSlotSettings;
   readonly integratedTerminalShell: string;
   readonly lastViewedAtBySession: Readonly<Record<string, string>>;
@@ -710,11 +735,15 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     scheduledTasks: [],
     scriptRuns: [],
     selectedRunId: "",
+    threadStarts: [],
+    selectedStartId: "",
     workflows: [],
+    worktreeTotals: { created: 0, removed: 0 },
     notificationPreferences: {
       backgroundFailure: true,
       attentionNeeded: true,
     },
+    providerLimits: [],
     turnSlotSettings: DEFAULT_TURN_SLOT_SETTINGS,
     integratedTerminalShell: "",
     lastViewedAtBySession: {},
@@ -748,6 +777,7 @@ export interface DesktopAppViewState {
   readonly selectedSessionId?: string;
   readonly activeView?: AppView;
   readonly selectedRunId?: string;
+  readonly selectedStartId?: string;
   readonly sidebarCollapsed?: boolean;
 }
 

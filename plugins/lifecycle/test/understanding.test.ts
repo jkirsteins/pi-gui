@@ -12,7 +12,11 @@ function withBacklog<T extends { main: string }>(app: T): T {
 }
 
 const STATE_FILE = ".pi-gui/bundled-plugins/lifecycle/state.json";
-const stateText = (root: string) => readFileSync(join(root, STATE_FILE), "utf8");
+const withoutTries = (text: string): string => {
+  const { gateTries: _tries, ...rest } = JSON.parse(text) as Record<string, unknown>;
+  return JSON.stringify(rest);
+};
+const stateText = (root: string) => withoutTries(readFileSync(join(root, STATE_FILE), "utf8"));
 
 const UNDERSTANDING = [
   "**Here's my understanding of what you want:**",

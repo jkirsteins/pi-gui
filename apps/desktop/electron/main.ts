@@ -47,8 +47,9 @@ import { BacklogOwner } from "./platform/backlog/backlog-owner";
 import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mcp-servers";
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
+import { imageBufferSize } from "./ipc/composer-attachment-pixels";
 import { PhoneView } from "./remote/phone-view";
-import { RemoteBridgeOwner } from "./remote/remote-bridge-owner";
+import { phonePushSink, RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
 import { readRemotePhones, writeRemotePhones } from "./remote/remote-phones-file";
 import { projectOf } from "./mcp/project-dir";
@@ -89,6 +90,8 @@ import { listWorkspaceFiles, readWorkspaceFile } from "./platform/files/app-stor
 import { resolveExistingWorkspacePath } from "./platform/files/workspace-paths";
 import { MAIN_DEV_RELOAD_MARKER } from "./dev-reload-main-probe";
 import { NotificationManager } from "./platform/notification-manager";
+import { ThreadNotifier } from "./platform/thread-notifier";
+import { isSessionActivelyViewed } from "./conversation/session-visibility";
 import { NotificationPermissionService } from "./platform/notification-permission";
 import { checkForUpdate, initUpdateChecker, openReleasesPage } from "./platform/update-checker";
 import { ThemeManager } from "./platform/theme-manager";
@@ -1339,6 +1342,11 @@ app
       },
     });
     store.setViewedThreads(() => windowOwner.visibleSelectedThreads());
+    store.setThreadStartHandOver(async (id, ref) => {
+      for (const window of windowOwner.windowsShowingThreadStart(id)) {
+        await windowOwner.runStateAction(window, () => store.openStartedThread(id, ref));
+      }
+    });
     endStore();
     await store.initialize();
     milestone("store-ready");
@@ -1396,6 +1404,7 @@ app
     claudeCodeCheck.check().catch(reportClaudeCodeCheckFailure);
     themeManager.setMode(store.snapshot().themeMode);
     let phoneView: PhoneView | undefined;
+    let heldPhoneMessages: Parameters<PhoneView["receive"]>[0][] | undefined;
     const bridgeOwner: RemoteBridgeOwner = new RemoteBridgeOwner({
       platform: process.platform,
       userDataDir: configuredUserDataDir,
@@ -1417,12 +1426,41 @@ app
             subscribeToExtensionUi: (listener) => store.subscribeToExtensionUi(listener),
             getThreadTranscript: (sessionRef) => store.getThreadTranscript(sessionRef),
             send: (message) => bridgeOwner.sendToPhone(message),
+            uploads: {
+              root: path.join(configuredUserDataDir, "remote-uploads"),
+              measure: imageBufferSize,
+            },
             commands: {
               snapshot: () => store.snapshot(),
-              sendBlock: (sessionRef) => store.phoneSendBlock(sessionRef),
-              submit: (sessionRef, text, deliverAs) =>
-                store.submitPhoneMessage(sessionRef, text, deliverAs),
+              submit: (sessionRef, text, deliverAs, attachments) =>
+                store.submitPhoneMessage(sessionRef, text, deliverAs, attachments),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
+              isSubThread: (sessionRef) => store.isSubThread(sessionRef),
+              answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
+            },
+            readProjectIcon: (workspaceId) => store.readWorkspaceIcon(workspaceId),
+            start: {
+              snapshot: () => store.snapshot(),
+              startThread: (input) => store.startThreadFromPhone(input),
+            },
+            projects: {
+              snapshot: () => store.snapshot(),
+              runAction: (action) =>
+                withActionErrorScope(() => windowOwner.runStateAction(undefined, action)),
+              renameWorkspace: (id, name) => store.renameWorkspace(id, name),
+              hideWorkspaceIcon: (id) => store.hideWorkspaceIcon(id),
+              detectWorkspaceIcon: (id) => store.detectWorkspaceIcon(id),
+              removeWorkspace: (id) => store.removeWorkspace(id),
+              removeWorktree: (input) => store.removeWorktree(input),
+              listProjectScripts: (id) => store.listProjectScripts(id),
+              startScriptRun: (id, script) => store.startScriptRunFromPhone(id, script),
+              stopScriptRun: (runId) => store.stopScriptRun(runId),
+            },
+            runs: {
+              snapshot: () => store.snapshot(),
+              subscribe: (listener) => store.subscribe(listener),
+              runOutput: (runId) => store.getScriptRunOutput(runId),
+              subscribeToOutput: (listener) => store.subscribeToScriptRunOutput(listener),
             },
           });
         },
@@ -1430,7 +1468,10 @@ app
           phoneView?.dispose();
           phoneView = undefined;
         },
-        received: (message) => phoneView?.receive(message),
+        received: (message) => {
+          if (heldPhoneMessages && message.type === "command") heldPhoneMessages.push(message);
+          else phoneView?.receive(message);
+        },
       },
     });
     remoteBridgeOwner = bridgeOwner;
@@ -1469,6 +1510,15 @@ app
           remoteIdentity: () => readRemoteIdentity(configuredUserDataDir),
           createRemotePairing: async () => (await bridgeOwner.createPairing()).payload,
           simulateResume: handlePowerResume,
+          holdPhoneCommands: () => {
+            heldPhoneMessages ??= [];
+          },
+          heldPhoneCommands: () => heldPhoneMessages?.length ?? 0,
+          releasePhoneCommands: () => {
+            const held = heldPhoneMessages ?? [];
+            heldPhoneMessages = undefined;
+            for (const message of held) phoneView?.receive(message);
+          },
           startupRefreshHeld: () => startupRefreshHeld,
           releaseStartupRefresh: () => releaseStartupRefresh?.(),
           pendingAutoTitleCount: () => store.pendingAutoTitleCountForTest(),
@@ -1504,6 +1554,8 @@ app
           emitSessionEventsInOnePublish: (events: readonly SessionDriverEvent[]) =>
             store.emitTestSessionEvents(events),
           runtimeProcesses: () => store.runtimeProcesses(),
+          orchestrationChildren: () => store.snapshot().orchestrationChildren,
+          queuedMessages: (sessionRef: SessionRef) => store.getQueuedComposerMessages(sessionRef),
           feedTurnLoad: (perCore: number, atMs: number) => store.feedTurnLoad(perCore, atMs),
           childNoticesSettled: () => store.childNoticesSettled(),
           scriptRunNotificationsSettled: () =>
@@ -1590,7 +1642,22 @@ app
       },
       silentSessionIds,
     );
-    stopNotifications = notificationManager.start();
+    const manager = notificationManager;
+    const stopManager = manager.start();
+    const stopThreadNotifier = new ThreadNotifier({
+      store,
+      isMuted: (id) => silentSessionIds.has(id),
+      isActivelyViewed: (state, target) => {
+        const window = mainWindow;
+        return !!window && !window.isDestroyed() && isSessionActivelyViewed(state, target, window);
+      },
+      showOnDesktop: (notification) => manager.showThreadNotification(notification),
+      pushToPhone: phonePushSink(() => remoteBridgeOwner),
+    }).start();
+    stopNotifications = () => {
+      stopThreadNotifier();
+      stopManager();
+    };
     if (!isDev) {
       stopUpdateChecker = initUpdateChecker();
     }

@@ -7,14 +7,30 @@ import type {
 import type { DesktopAppState, SessionExtensionUiUpdate } from "../../contracts/desktop-state";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { PushScheduler, type PushSchedulerOptions } from "../windows/push-scheduler";
+import { openQuestionIds } from "./phone-questions";
+import { imageMessage, projectIconMessage } from "./phone-images";
 import { handlePhoneCommand, type PhoneCommandHost } from "./phone-commands";
+import {
+  handlePhoneProjectCommand,
+  handlePhoneScriptsRequest,
+  type PhoneProjectHost,
+} from "./phone-projects";
+import { PhoneRunWatch, type PhoneRunHost } from "./phone-run-watch";
+import { handlePhoneStart, newThreadOptionsMessage, type PhoneStartHost } from "./phone-start";
+import { PhoneUploads, type ImageSize } from "./phone-uploads";
 import {
   changeMessage,
   findSessionByKey,
   pageMessage,
+  projectCards,
+  projectAttachments,
+  projectLimits,
+  projectQuestionSections,
   projectThreads,
   projectTranscript,
-  snapshotMessage,
+  sectionMessage,
+  snapshotMessages,
+  threadStartTranscript,
   type PhoneChange,
   type PhoneProjection,
 } from "./phone-projection";
@@ -27,15 +43,21 @@ export interface PhoneViewHost {
   subscribeToExtensionUi(listener: (update: SessionExtensionUiUpdate) => void): () => void;
   getThreadTranscript(sessionRef: SessionRef): Promise<readonly TranscriptMessage[] | undefined>;
   send(message: Message): void;
-  readonly commands: PhoneCommandHost;
+  readonly uploads: {
+    readonly root: string;
+    readonly measure: (bytes: Buffer) => ImageSize | undefined;
+  };
+  readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
+  readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
+  readonly projects: PhoneProjectHost;
+  readonly runs: PhoneRunHost;
+  readProjectIcon(
+    workspaceId: string,
+  ): Promise<{ readonly bytes: Buffer; readonly contentType: string } | undefined>;
 }
 
 const sameJson = (left: unknown, right: unknown): boolean =>
   JSON.stringify(left) === JSON.stringify(right);
-
-function sameEntry(left: TranscriptEntry, right: TranscriptEntry): boolean {
-  return left.kind === right.kind && left.text === right.text && left.streaming === right.streaming;
-}
 
 export const RESEND_SNAPSHOT: unique symbol = Symbol("resend snapshot");
 export type PhoneDiff = PhoneChange | typeof RESEND_SNAPSHOT;
@@ -63,6 +85,12 @@ export function diffProjection(
   if (changed.length > 0) {
     change.threads = changed;
   }
+  if (!sameJson(previous.cards, next.cards)) {
+    change.cards = [...next.cards];
+  }
+  if (!sameJson(previous.limits, next.limits)) {
+    change.limits = [...next.limits];
+  }
   const nextIds = next.threads.map((thread) => thread.id);
   const nextSet = new Set(nextIds);
   const removed = previous.threads.map((thread) => thread.id).filter((id) => !nextSet.has(id));
@@ -81,7 +109,7 @@ export function diffProjection(
   if (old && current && old.thread === current.thread) {
     const shared = Math.min(old.entries.length, current.entries.length);
     let start = 0;
-    while (start < shared && sameEntry(old.entries[start]!, current.entries[start]!)) {
+    while (start < shared && sameJson(old.entries[start], current.entries[start])) {
       start += 1;
     }
     if (start < shared || old.entries.length !== current.entries.length) {
@@ -98,31 +126,59 @@ export function diffProjection(
 type Clock = Pick<
   PushSchedulerOptions<PhoneProjection, PhoneChange>,
   "now" | "setTimer" | "clearTimer"
->;
+> & {
+  /** Epoch milliseconds, for the times in the limit lines. */
+  readonly wallNow?: () => number;
+};
+
+const LIMIT_REFRESH_MS = 60_000;
 
 /** One phone's view of main's state: a snapshot for every subscribe, then numbered changes. */
 export class PhoneView {
   private readonly scheduler: PushScheduler<PhoneProjection, PhoneDiff>;
   private readonly unsubscribers: (() => void)[];
   private subscribed = false;
-  private open: SessionRef | undefined;
+  private openKey: string | undefined;
   private lastProjection: PhoneProjection | undefined;
   private refreshId = 0;
+  private readonly uploads: PhoneUploads;
+  private readonly runWatch: PhoneRunWatch;
   private disposed = false;
+  private limitTimer: unknown;
+  private readonly wallNow: () => number;
+  private readonly setTimer: (callback: () => void, ms: number) => unknown;
+  private readonly clearTimer: (handle: unknown) => void;
 
   constructor(
     private readonly host: PhoneViewHost,
     clock: Clock = {},
   ) {
+    this.wallNow = clock.wallNow ?? Date.now;
+    this.setTimer = clock.setTimer ?? ((callback, ms) => setTimeout(callback, ms));
+    this.clearTimer = clock.clearTimer ?? ((handle) => clearTimeout(handle as NodeJS.Timeout));
     this.scheduler = new PushScheduler<PhoneProjection, PhoneDiff>({
       ...clock,
       diff: diffProjection,
-      send: (push) =>
-        host.send(
+      send: (push) => {
+        const messages =
           push.kind === "full" || push.delta === RESEND_SNAPSHOT
-            ? snapshotMessage(push.seq, push.state)
-            : changeMessage(push.seq, push.baseSeq, push.delta, push.state),
-        ),
+            ? snapshotMessages(push.seq, push.state)
+            : changeMessage(push.seq, push.baseSeq, push.delta, push.state);
+        for (const message of messages) host.send(message);
+      },
+    });
+    this.uploads = new PhoneUploads({
+      root: host.uploads.root,
+      snapshot: () => host.snapshot(),
+      measure: host.uploads.measure,
+      send: (message) => {
+        if (!this.disposed) host.send(message);
+      },
+    });
+    this.runWatch = new PhoneRunWatch(host.runs, (message) => host.send(message), {
+      now: clock.now ?? (() => performance.now()),
+      setTimer: this.setTimer,
+      clearTimer: this.clearTimer,
     });
     this.unsubscribers = [
       host.subscribe(() => this.refresh()),
@@ -134,11 +190,15 @@ export class PhoneView {
     switch (message.type) {
       case "subscribe": {
         const thread = (message.content as { thread?: unknown } | undefined)?.thread;
-        this.open =
-          typeof thread === "string"
-            ? findSessionByKey(this.host.snapshot(), thread)?.ref
+        const state = this.host.snapshot();
+        this.openKey =
+          typeof thread === "string" &&
+          (findSessionByKey(state, thread) ||
+            state.threadStarts.some((start) => start.id === thread))
+            ? thread
             : undefined;
         this.subscribed = true;
+        this.lastProjection = undefined;
         this.scheduler.reset();
         this.refresh();
         return;
@@ -149,20 +209,114 @@ export class PhoneView {
         if (page) this.host.send(page);
         return;
       }
-      case "command": {
-        const result = handlePhoneCommand(message.content, this.host.commands);
-        if (result) this.host.send(result);
+      case "section_request": {
+        const { thread, question, section, offset } = message.content;
+        const page = sectionMessage(this.lastProjection, thread, question, section, offset);
+        if (page) this.host.send(page);
         return;
       }
+      case "image_request": {
+        const { thread, image, offset, attempt } = message.content;
+        const answered =
+          image.type === "project_icon"
+            ? projectIconMessage(
+                this.host.snapshot(),
+                thread,
+                image.content,
+                offset,
+                attempt,
+                this.host.readProjectIcon,
+              )
+            : imageMessage(this.lastProjection, thread, image, offset, attempt);
+        answered
+          .then((answer) => {
+            if (answer && !this.disposed) this.host.send(answer);
+          })
+          .catch((error: unknown) => console.error("[phone] image failed", error));
+        return;
+      }
+      case "upload_start":
+        this.uploads.start(message.content);
+        return;
+      case "upload_chunk":
+        this.uploads.chunk(message.content);
+        return;
+      case "command": {
+        const result = handlePhoneCommand(message.content, {
+          ...this.host.commands,
+          takeAttachments: (command, thread, ids) => this.uploads.take(command, thread, ids),
+        });
+        if (result instanceof Promise) {
+          result
+            .then((answer) => {
+              if (!this.disposed) this.host.send(answer);
+            })
+            .catch((error: unknown) => console.error("[phone] command result failed", error));
+        } else if (result) {
+          this.host.send(result);
+        }
+        return;
+      }
+      case "new_thread_options_request": {
+        const answer = newThreadOptionsMessage(message.content, this.host.snapshot());
+        if (answer) this.host.send(answer);
+        return;
+      }
+      case "start_thread": {
+        const result = handlePhoneStart(message.content, {
+          ...this.host.start,
+          takeAttachments: (command, project, ids) =>
+            this.uploads.takeForStart(command, project, ids),
+          dropAttachments: (command) => this.uploads.drop(command),
+        });
+        if (result instanceof Promise) {
+          result
+            .then((answer) => {
+              if (!this.disposed) this.host.send(answer);
+            })
+            .catch((error: unknown) => console.error("[phone] start result failed", error));
+        } else if (result) {
+          this.host.send(result);
+        }
+        return;
+      }
+      case "project_command":
+        this.answer(handlePhoneProjectCommand(message.content, this.host.projects));
+        return;
+      case "watch_run": {
+        const run = (message.content as { run?: unknown } | undefined)?.run;
+        this.runWatch.watch(typeof run === "string" ? run : undefined);
+        return;
+      }
+      case "scripts_request":
+        this.answer(handlePhoneScriptsRequest(message.content, this.host.projects));
+        return;
       default:
         return;
     }
   }
 
+  private answer(result: Message | Promise<Message> | undefined): void {
+    if (result instanceof Promise) {
+      result
+        .then((answer) => {
+          if (!this.disposed) this.host.send(answer);
+        })
+        .catch((error: unknown) => console.error("[phone] project answer failed", error));
+    } else if (result) {
+      this.host.send(result);
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.stopLimitTimer();
+    this.runWatch.dispose();
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.scheduler.dispose();
+    this.uploads
+      .dispose()
+      .catch((error: unknown) => console.error("[phone] uploads dispose failed", error));
   }
 
   private push(projection: PhoneProjection): void {
@@ -170,34 +324,81 @@ export class PhoneView {
     this.scheduler.update(projection);
   }
 
+  private stopLimitTimer(): void {
+    if (this.limitTimer === undefined) return;
+    this.clearTimer(this.limitTimer);
+    this.limitTimer = undefined;
+  }
+
+  /** Relative times in the limit lines go stale, so a shown limit projects again every minute. */
+  private keepLimitsCurrent(shown: boolean): void {
+    if (!shown) {
+      this.stopLimitTimer();
+      return;
+    }
+    if (this.limitTimer !== undefined) return;
+    this.limitTimer = this.setTimer(() => {
+      this.limitTimer = undefined;
+      this.refresh();
+    }, LIMIT_REFRESH_MS);
+  }
+
   private refresh(): void {
     if (!this.subscribed || this.disposed) return;
     const id = ++this.refreshId;
     const state = this.host.snapshot();
     const list = projectThreads(state);
-    const open = this.open;
-    const thread = open ? sessionKey(open) : undefined;
+    const limits = projectLimits(state, this.wallNow());
+    this.keepLimitsCurrent(limits.length > 0);
+    const thread = this.openKey;
     const listed: ThreadSummary | undefined = list.threads.find((entry) => entry.id === thread);
-    const session = open && listed ? findSessionByKey(state, listed.id)?.session : undefined;
-    if (!open || !thread || !session) {
-      this.push(list);
+    const start =
+      thread && listed ? state.threadStarts.find((entry) => entry.id === thread) : undefined;
+    const found = thread && listed && !start ? findSessionByKey(state, thread) : undefined;
+    if (thread && start) {
+      this.push({
+        ...list,
+        cards: [],
+        limits,
+        transcript: {
+          thread,
+          entries: projectTranscript(
+            threadStartTranscript(start),
+            start.status === "running" ? "running" : "failed",
+          ),
+          questions: new Map(),
+          attachments: new Map(),
+        },
+      });
       return;
     }
+    if (!thread || !found) {
+      this.push({ ...list, cards: [], limits });
+      return;
+    }
+    const open = found.ref;
+    const session = found.session;
+    const cards = projectCards(state, open);
+    const openIds = openQuestionIds(state, open);
     this.host
       .getThreadTranscript(open)
       .then((transcript) => {
         if (id !== this.refreshId || this.disposed) return;
         this.push({
           ...list,
+          cards,
+          limits,
           transcript: {
             thread,
-            entries: projectTranscript(transcript ?? [], session.status),
+            entries: projectTranscript(transcript ?? [], session.status, openIds),
+            questions: projectQuestionSections(transcript ?? [], openIds),
+            attachments: projectAttachments(transcript ?? [], openIds),
           },
         });
       })
       .catch((error: unknown) => {
         console.error("[phone] transcript failed", error);
-        if (id === this.refreshId && !this.disposed) this.push(list);
+        if (id === this.refreshId && !this.disposed) this.push({ ...list, cards, limits });
       });
   }
 }

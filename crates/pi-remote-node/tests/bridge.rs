@@ -6,8 +6,8 @@ use pi_remote_node::{
     Bridge, BridgeConfig, BridgeInput, BridgeOutput, Env, PhoneRecord, RelayStatus, SavedPhones,
 };
 use pi_remote_protocol::{
-    DeviceRegistry, Initiator, Message, PairingPayload, PairingSecret, SUPPORTED_VERSIONS, Session,
-    StateSnapshot, StaticKeypair, initiate, initiate_with_name, respond,
+    DeviceRegistry, Initiator, Message, Notice, PairingPayload, PairingSecret, SUPPORTED_VERSIONS,
+    Session, StateSnapshot, StaticKeypair, initiate, initiate_with_name, open_notice, respond,
 };
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -433,6 +433,8 @@ fn a_replayed_handshake_does_not_count_as_a_connected_phone() {
         projects: vec![],
         threads: vec![],
         transcript: None,
+        cards: Vec::new(),
+        limits: Vec::new(),
     });
     let out = rig.feed(BridgeInput::Send {
         message: message_json(&snapshot),
@@ -588,6 +590,7 @@ fn record(phone: &StaticKeypair, name: Option<&str>, at: u64) -> PhoneRecord {
         paired_at_ms: at,
         last_seen_ms: at,
         relay_id: None,
+        push_token: None,
     }
 }
 
@@ -663,6 +666,8 @@ fn a_new_phone_is_held_until_it_is_confirmed() {
         projects: vec![],
         threads: vec![],
         transcript: None,
+        cards: Vec::new(),
+        limits: Vec::new(),
     });
     for message in [
         Message::Subscribe {
@@ -791,6 +796,8 @@ fn a_revoked_phone_is_cut_off_and_refused() {
         projects: vec![],
         threads: vec![],
         transcript: None,
+        cards: Vec::new(),
+        limits: Vec::new(),
     });
     assert_eq!(rig.feed(send_of(&snapshot)), vec![]);
     rig.feed(BridgeInput::Opened { conn: 2 });
@@ -1210,4 +1217,271 @@ fn a_new_bridge_drops_pending_pairing_secrets() {
         assert!(initiator.finish(&reply_of(&out)).is_err());
     }
     open_phone_session(&mut rig, &w, None, 51);
+}
+
+fn push_input(thread: &str) -> BridgeInput {
+    BridgeInput::Push {
+        thread: thread.into(),
+        title: "Fix login".into(),
+        body: "Approve the design?".into(),
+    }
+}
+
+/// The `push` texts' `sealed` values must open for `thread` with the phone's key.
+fn assert_sealed(push: &serde_json::Value, phone: &StaticKeypair, thread: &str, token: &str) {
+    let object = push.as_object().expect("a push is an object");
+    let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["sealed", "thread", "token", "type"]);
+    assert_eq!(push["type"], "push");
+    assert_eq!(push["token"], token);
+    assert_eq!(push["thread"], thread);
+    let text = push.to_string();
+    assert!(!text.contains("Fix login") && !text.contains("Approve the design?"));
+    let desktop = StaticKeypair::from_private(NOISE_KEY).public;
+    assert_eq!(
+        open_notice(phone, &desktop, thread, push["sealed"].as_str().unwrap()),
+        Some(Notice {
+            title: "Fix login".into(),
+            body: "Approve the design?".into()
+        })
+    );
+}
+
+fn pushes(outputs: &[BridgeOutput]) -> Vec<serde_json::Value> {
+    control_texts(outputs)
+        .into_iter()
+        .filter(|v| v["type"] == "push")
+        .collect()
+}
+
+fn holds_push_registration(outputs: &[BridgeOutput]) -> bool {
+    outputs.iter().any(|o| {
+        matches!(o, BridgeOutput::Received { message } if message.contains("push_registration"))
+    })
+}
+
+#[test]
+fn a_confirmed_phones_token_is_saved_and_pushed_and_revoke_forgets_it() {
+    let t1 = "ab".repeat(32);
+    let t2 = "0f".repeat(40);
+    let b = StaticKeypair::from_private([12; 32]);
+    let mut rig = Rig::new("wss://relay.test", None);
+    rig.sign_in();
+    let mut all = Vec::new();
+
+    let (mut session, out) = pair_phone(&mut rig, 1, &b, Some("B"), 7, 40);
+    all.extend(out);
+    let register = |session: &mut Session, token: &str| {
+        session
+            .encrypt(&Message::PushRegistration {
+                token: token.into(),
+            })
+            .unwrap()
+    };
+    let out = rig.binary(1, &register(&mut session, &t1));
+    let saved = saved_phones(&out);
+    all.extend(out);
+    assert_eq!(
+        saved
+            .awaiting
+            .as_ref()
+            .and_then(|p| p.push_token.as_deref()),
+        Some(t1.as_str())
+    );
+    let out = rig.feed(push_input("w1:s1"));
+    assert!(pushes(&out).is_empty(), "no push for an awaiting phone");
+    all.extend(out);
+
+    let out = rig.feed(BridgeInput::Confirm {
+        device: key_text(&b),
+    });
+    all.extend(out);
+    let out = rig.feed(push_input("w1:s1"));
+    let sent = pushes(&out);
+    assert_eq!(sent.len(), 1);
+    assert_sealed(&sent[0], &b, "w1:s1", &t1);
+    all.extend(out);
+
+    let out = rig.binary(1, &register(&mut session, "not-hex"));
+    if let Some(saved) = saved_of(&out) {
+        let saved: SavedPhones = serde_json::from_str(&saved).unwrap();
+        assert_ne!(
+            saved.phone.and_then(|p| p.push_token).as_deref(),
+            Some("not-hex"),
+            "an invalid token is not saved"
+        );
+    }
+    all.extend(out);
+    let out = rig.feed(push_input("w1:s1"));
+    let sent = pushes(&out);
+    assert_eq!(sent.len(), 1, "an invalid token leaves T1 in place");
+    assert_sealed(&sent[0], &b, "w1:s1", &t1);
+    all.extend(out);
+    let out = rig.binary(1, &register(&mut session, &t2));
+    all.extend(out);
+    let out = rig.feed(push_input("w2:s2"));
+    let sent = pushes(&out);
+    assert_eq!(sent.len(), 1);
+    assert_sealed(&sent[0], &b, "w2:s2", &t2);
+    all.extend(out);
+    assert!(
+        !holds_push_registration(&all),
+        "push_registration reached main"
+    );
+
+    let revoke = rig.feed(BridgeInput::Revoke {
+        device: key_text(&b),
+    });
+    let after = rig.feed(push_input("w2:s2"));
+    assert!(pushes(&revoke).is_empty() && pushes(&after).is_empty());
+    let last = saved_of(&revoke).expect("revoke reports saved phones");
+    let saved: SavedPhones = serde_json::from_str(&last).unwrap();
+    assert!(saved.phone.is_none() && saved.awaiting.is_none());
+    assert!(!last.contains(&t1) && !last.contains(&t2));
+}
+
+/// A known phone opens a session on `conn` without a secret and sends `subscribe` for T; returns the bridge's outputs for that frame.
+fn reconnect_phone(rig: &mut Rig, conn: u32, phone: &StaticKeypair, seed: u8) -> Vec<BridgeOutput> {
+    let desktop = StaticKeypair::from_private(NOISE_KEY).public;
+    let (initiator, first) =
+        initiate(phone, &desktop, SUPPORTED_VERSIONS, None, [seed; 32]).unwrap();
+    let out = rig.binary(conn, &first);
+    let mut session = initiator
+        .finish(&reply_of(&out))
+        .expect("the reply is accepted");
+    let subscribe = Message::Subscribe {
+        thread: Some("t".into()),
+    };
+    let frame = session.encrypt(&subscribe).unwrap();
+    rig.binary(conn, &frame)
+}
+
+fn has_phone_back(out: Vec<BridgeOutput>) {
+    let subscribe = Message::Subscribe {
+        thread: Some("t".into()),
+    };
+    let out: Vec<_> = out
+        .into_iter()
+        .filter(|o| !matches!(o, BridgeOutput::Saved { .. }))
+        .collect();
+    assert_eq!(
+        out,
+        vec![
+            BridgeOutput::Phone { connected: true },
+            BridgeOutput::Received {
+                message: message_json(&subscribe)
+            },
+        ]
+    );
+}
+
+/// Opens connection `conn` and signs in with the relay saying whether a phone is there.
+fn sign_in_again(rig: &mut Rig, conn: u32, phone_there: bool) {
+    rig.feed(BridgeInput::Opened { conn });
+    rig.text(conn, r#"{"type":"challenge","nonce":"n2"}"#);
+    let ready = format!(r#"{{"type":"ready","phone":{phone_there},"version":2}}"#);
+    let out = rig.text(conn, &ready);
+    assert_eq!(
+        out,
+        vec![BridgeOutput::Status {
+            status: RelayStatus::Connected
+        }]
+    );
+}
+
+#[test]
+fn after_mac_sleep_and_wake_the_bridge_reconnects_at_once() {
+    let phone = StaticKeypair::from_private([9; 32]);
+    let mut rig = Rig::new("wss://relay.test", Some(saved_with_paired(&phone)));
+    rig.sign_in();
+    has_phone_back(reconnect_phone(&mut rig, 1, &phone, 11));
+
+    rig.env.now += 3_600_000;
+    let out = rig.timer(1);
+    let pings = out
+        .iter()
+        .filter(|o| matches!(o, BridgeOutput::SendText { .. }))
+        .count();
+    assert!(pings <= 1);
+    assert!(!out.contains(&BridgeOutput::Close { conn: 1 }));
+
+    let out = rig.feed(BridgeInput::Resume);
+    assert!(out.contains(&BridgeOutput::Close { conn: 1 }));
+    assert!(out.contains(&BridgeOutput::Phone { connected: false }));
+    assert_eq!(connect_of(&out).0, 2);
+    assert!(out.contains(&BridgeOutput::Status {
+        status: RelayStatus::Reconnecting
+    }));
+    let timers: Vec<_> = out
+        .iter()
+        .filter_map(|o| match o {
+            BridgeOutput::Timer { ms, .. } => Some(*ms),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(timers, vec![5000], "only the heartbeat, no retry timer");
+
+    assert_eq!(rig.closed(1), vec![]);
+    assert_eq!(
+        rig.text(1, r#"{"type":"ready","phone":false,"version":2}"#),
+        vec![]
+    );
+    sign_in_again(&mut rig, 2, true);
+    has_phone_back(reconnect_phone(&mut rig, 2, &phone, 12));
+}
+
+#[test]
+fn after_a_relay_redeploy_the_bridge_reconnects() {
+    let phone = StaticKeypair::from_private([9; 32]);
+    let mut rig = Rig::new("wss://relay.test", Some(saved_with_paired(&phone)));
+    rig.sign_in();
+    has_phone_back(reconnect_phone(&mut rig, 1, &phone, 11));
+
+    rig.queue_random(&0u32.to_le_bytes());
+    let out = rig.feed(BridgeInput::Closed {
+        conn: 1,
+        code: 1001,
+    });
+    assert!(out.contains(&BridgeOutput::Phone { connected: false }));
+    assert!(out.contains(&BridgeOutput::Status {
+        status: RelayStatus::Reconnecting
+    }));
+    let (retry, ms) = timer_of(&out);
+    assert!(ms <= 1000, "delay {ms}");
+    let out = rig.timer(retry);
+    let (conn, url) = connect_of(&out);
+    assert_eq!(conn, 2);
+    assert_eq!(
+        url,
+        format!("wss://relay.test/v1/rooms/{}/desktop", room_id())
+    );
+    sign_in_again(&mut rig, 2, false);
+    assert_eq!(rig.text(2, r#"{"type":"phone-joined"}"#), vec![]);
+    has_phone_back(reconnect_phone(&mut rig, 2, &phone, 12));
+}
+
+#[test]
+fn after_a_network_switch_the_bridge_drops_the_silent_socket_and_reconnects() {
+    let phone = StaticKeypair::from_private([9; 32]);
+    let mut rig = Rig::new("wss://relay.test", Some(saved_with_paired(&phone)));
+    rig.sign_in();
+    has_phone_back(reconnect_phone(&mut rig, 1, &phone, 11));
+
+    let mut tick = 1;
+    for _ in 0..2 {
+        let out = rig.timer(tick);
+        assert!(!out.contains(&BridgeOutput::Close { conn: 1 }));
+        tick = timer_of(&out).0;
+    }
+    rig.queue_random(&0u32.to_le_bytes());
+    let out = rig.timer(tick);
+    assert!(out.contains(&BridgeOutput::Close { conn: 1 }));
+    assert!(out.contains(&BridgeOutput::Phone { connected: false }));
+    let (retry, ms) = timer_of(&out);
+    assert!(ms <= 1000, "delay {ms}");
+    let out = rig.timer(retry);
+    assert_eq!(connect_of(&out).0, 2);
+    sign_in_again(&mut rig, 2, true);
+    has_phone_back(reconnect_phone(&mut rig, 2, &phone, 12));
 }

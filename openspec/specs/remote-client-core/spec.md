@@ -89,7 +89,7 @@ While the state is not online with a snapshot of the current session, the view S
 
 ### Requirement: A demo host in the core simulates a desktop
 
-The core SHALL have a demo mode that runs a simulated desktop inside the core, with projects, a running thread that streams a reply, and a thread with the needs-you mark that stands for an open card. The demo SHALL feed its pushes through the same mirror as a real desktop and SHALL use only the timer and render effects.
+The core SHALL have a demo mode that runs a simulated desktop inside the core, with projects, a running thread that streams a reply, and a thread with the needs-you mark and an open approval card. The approval card SHALL have a question record with two sections, served page by page. The demo SHALL answer the card like a desktop: an option, text, or both, or Cancel. The demo SHALL feed its pushes through the same mirror as a real desktop and SHALL use only the timer and render effects.
 
 #### Scenario: The demo shows projects, streaming replies and a thread that needs the user
 
@@ -99,6 +99,22 @@ The core SHALL have a demo mode that runs a simulated desktop inside the core, w
 - **AND** older entries of the open thread load by paging; sending to an idle thread adds the user entry and a streamed reply, with the thread running and then idle; and stop ends a running reply at once with the thread idle
 - **AND** during the whole run the core requests no socket, storage or random effect
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo demo_host_simulates_a_desktop_inside_the_core`
+
+#### Scenario: The demo approval card is read and answered
+
+- **WHEN** the demo starts and the user opens "Approve the dark mode design"
+- **THEN** the view shows the card with the heading "Approve the dark mode design", the subtask "TASK-15 Dark mode", the option "Confirm" and the close label "Cancel"
+- **AND** item 6 is a waiting question with the sections "Proposal" and "Design", and "Proposal" shows blocks whose text starts "Switch the app to a dark theme when the system is dark."
+- **WHEN** the user asks for "Design"
+- **THEN** "Design" shows blocks, and its last block's text ends "End of the design."
+- **WHEN** the user ticks "Confirm" and sends "Ship it"
+- **THEN** no card shows, question 6 has the outcome "Confirm", "Ship it" is a user entry followed by a streamed reply, and the thread has no needs-you mark
+- **WHEN** in a new demo the user sends "Approved" with no tick
+- **THEN** question 6 has the outcome "Not answered" and no card shows
+- **WHEN** in a new demo the user dismisses the card
+- **THEN** question 6 has the outcome "Cancel", no card shows, and the thread has no needs-you mark
+- **AND** in all three runs the core requests no socket, storage or random effect
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo demo_approval_card_is_read_and_answered`
 
 ### Requirement: Shells drive the core through one FFI object, and the core needs no Apple API
 
@@ -161,19 +177,170 @@ The view model SHALL have a `screen` and a `banner`, so a shell draws them witho
 
 ### Requirement: The thread view gives drawable items and folds runs of tool calls
 
-The open thread's view SHALL have `items` next to its raw `entries`. A user entry SHALL be a message item with its raw text, not parsed. An assistant entry SHALL be a reply item with its streaming flag and markdown blocks. A run of consecutive tool entries SHALL be one tool group with one row per entry, running when any row runs, with a summary: the label for one row, "N tool calls" for N > 1 rows.
+The open thread's view SHALL have `items` next to its raw `entries`. A user entry SHALL be a message item with markdown blocks and its image attachments. An assistant entry SHALL be a reply item with its streaming flag and blocks. An entry with a worked time SHALL get a worked item before it. A run of consecutive tool entries SHALL be one tool group, running when any row runs, summarised by its one label or "N tool calls". A tool row SHALL carry the desktop's glyph, status and meta text.
 
 #### Scenario: Consecutive tool entries fold into one group
 
-- **WHEN** the open thread T gets a snapshot whose transcript holds entry 10 (user, text `**not bold**`), 11 (tool `Read a.ts`), 12 (tool `Ran tests`, streaming), 13 (assistant `# Done`) and 14 (tool `Edit a.ts`); and then a change carries T's transcript from index 12 with entry 12 done and a new entry 15 (tool `Ran tests again`)
-- **THEN** after the snapshot the items are, in order: a message for entry 10 with the text `**not bold**`; a running tool group with summary `2 tool calls` and rows 11 (`Read a.ts`, not running) and 12 (`Ran tests`, running); a reply for entry 13, not streaming, with one heading block of level 1 and one plain span `Done`; a tool group with summary `Edit a.ts` and row 14
-- **AND** after the change the first group is not running, and the last group has summary `2 tool calls` and rows 14 and 15
+- **WHEN** the open thread T gets a snapshot whose transcript holds entry 10 (user, text `**bold** see`, images `a.png`), 11 (tool `Read a.ts`, tool `read`), 12 (tool `Ran tests`, streaming, tool `bash`), 13 (assistant `# Done`, worked 125000 ms) and 14 (tool `Edit a.ts`, tool `edit`, failed); and then a change carries T's transcript from index 12 with entry 12 done and a new entry 15 (tool `Ran tests again`, no tool call)
+- **THEN** after the snapshot the items are, in order: a message for entry 10 with one paragraph of a bold span `bold` and a plain span ` see`, and one attachment named `a.png` with the key `att:T:10:0`; a running tool group with summary `2 tool calls` and rows 11 (`Read a.ts`, glyph file, done, meta `read` dot `done`) and 12 (`Ran tests`, glyph terminal, running, meta `bash` dot `running`); a worked item for entry 13 labelled `Worked for 2m 5s`; a reply for entry 13, not streaming, with one heading block of level 1 and one plain span `Done`; a tool group with summary `Edit a.ts` and row 14 (glyph diff, failed, meta `edit` dot `failed`)
+- **AND** after the change the first group is not running, and the last group has summary `2 tool calls` and rows 14 and 15, row 15 with glyph spark, done and meta `done`
 - **AND** the view's `entries` still hold entries 10 to 15 with their raw texts
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core items consecutive_tool_entries_fold_into_one_group`
 
-### Requirement: Assistant replies become GitHub-style markdown blocks
+### Requirement: Code blocks arrive as highlighted runs
 
-The core SHALL parse an assistant entry's text as CommonMark with GitHub tables, strikethrough, task lists and footnotes into a flat list of blocks: paragraph, heading, list item, quote, code, table, footnote and rule. Text SHALL be spans with bold, italic, strikethrough and code flags and an optional link. A span SHALL keep its link only for `http://` or `https://` targets, in any letter case. Images and HTML SHALL show as their source text.
+A code block SHALL carry its language (the first word of the fence's info string, or an empty string) and one entry per source line. Each line SHALL be a list of runs with text and a token class: plain, comment, keyword, string, number, function or type. A line SHALL have at least one run, and its runs SHALL join back to the source line without its line ending. A language that the highlighter does not know, and a missing language, SHALL give one plain run per line.
+
+#### Scenario: Code in a known language is coloured
+
+- **WHEN** `markdown::render` gets a finished text with a `rust` block of the two lines `fn main() { let s = "hi"; } // done` and `let t = 2;`, and a `ts` block of the two lines `const x = 'y';` and `let z = 1;`
+- **THEN** each block has its language and two lines, and the runs of each line join back to that source line
+- **AND** in the rust block `fn` and `let` are keyword runs, `main` is a function run, `"hi"` is in a string run and `// done` is in a comment run
+- **AND** in the ts block `const` is a keyword run and `'y'` is in a string run
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown code_in_known_languages_is_coloured`
+
+#### Scenario: Code in an unknown or missing language is plain
+
+- **WHEN** `markdown::render` gets a finished text with a block in the language `nosuchlang` and a block with no language, each of the two lines `fn main() { let s = 1; }` and `plain two`
+- **THEN** the blocks have the languages `nosuchlang` and the empty string
+- **AND** each line of both blocks is exactly one plain run holding that source line
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown code_in_unknown_languages_is_plain`
+
+### Requirement: A streaming reply is parsed again as it grows, and a finished reply is rendered once
+
+The core SHALL parse a streaming assistant entry again on every change of its text, without highlighting. When the entry finishes, the core SHALL parse and highlight it once and cache the blocks. A user entry SHALL be parsed once and cached the same way. An unchanged finished or user entry SHALL NOT be parsed again when the view is built again. `markdown::render_count()` SHALL return how many times this thread has called `markdown::render`.
+
+#### Scenario: A streaming reply is parsed again as it grows, without highlighting
+
+- **WHEN** the open thread gets an assistant entry, streaming, with the text `Intro **bold`
+- **THEN** the reply item is streaming, and its one block is a paragraph that shows `Intro **bold` as plain text
+- **WHEN** a change grows the entry to `Intro **bold**`, a blank line, a table `| a | b |` with the row `| 1 | 2 |`, a blank line and an unclosed `ts` fence holding `const x = 1;`
+- **THEN** the reply item is streaming, and its blocks are a paragraph with the plain span `Intro ` and the bold span `bold`, a table, and a code block of language `ts` whose one line is the single plain run `const x = 1;`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown streaming_reply_reparses_as_it_grows`
+
+#### Scenario: A finished reply is highlighted once and not rendered again
+
+- **WHEN** the open thread has a streaming assistant entry holding a `ts` fence with `const x = 1;`, and a change finishes the entry with the fence closed
+- **THEN** the reply item is not streaming, its code line has a keyword run `const`, and `markdown::render_count()` grew by exactly 1 across the finishing change
+- **WHEN** a further change adds a tool entry after it and the view is read again
+- **THEN** `markdown::render_count()` has not grown since the finishing change, and the reply's blocks are equal to before
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown finished_reply_highlights_once_and_is_cached`
+
+### Requirement: The core proves the phone to the relay with App Attest
+
+On a relay `challenge`, the core SHALL have the shell attest a new key while its pairing has no accepted key, and assert with that key after, over the SHA-256 of `pi-relay-phone-v1\n<room id>\n<phone id>\n<nonce>`, and send the result before any binary frame. It SHALL save the accepted key with its credentials. Without App Attest it SHALL send the development proof. Close codes 4445 to 4447 SHALL end like a refused handshake.
+
+#### Scenario: Pairing attests a new key, and later connections assert with it
+
+- **WHEN** the user scans a pairing code for room `room-1` whose secret is 16 bytes of value 5, the socket opens, and the fake relay sends a challenge whose nonce is 43 `C` characters
+- **THEN** the core requests `Attest` with the client data hash `33f2f757a70e3f6ecc474fa352f353caa76a44b7ca80881489822c240660a314` and sends no frame
+- **WHEN** the shell answers `Attested` with key K and attestation bytes X
+- **THEN** the core sends the text `{"type":"attest","key":"<base64url of K>","attestation":"<base64url of X>"}` and no binary frame
+- **WHEN** the relay sends `online` presence and the fake desktop accepts the pairing
+- **THEN** the state is online, and the saved credentials hold K
+- **WHEN** the core starts again from those credentials, connects, and gets a challenge
+- **THEN** it requests `Assert` with key K and the hash of the new client data, and when the shell answers `Asserted` with bytes Y it sends `{"type":"assert","key":"<base64url of K>","assertion":"<base64url of Y>"}`
+- **WHEN** in another run a relay sends `online` presence with no challenge
+- **THEN** the core requests no App Attest effect and starts the Noise handshake
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core pairing pairing_attests_a_new_key_and_later_connections_assert`
+
+#### Scenario: Without App Attest the core sends the development proof
+
+- **WHEN** the user scans a pairing code, the relay sends a challenge, and the shell answers `Attest` with `Unsupported`
+- **THEN** the core sends `{"type":"attest","key":"<phone id>","dev":true}`
+- **WHEN** the relay sends `online` presence, the pairing completes, and the core starts again from the saved credentials and gets a challenge
+- **THEN** it sends `{"type":"assert","key":"<phone id>","dev":true}` and requests no App Attest effect
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core pairing without_app_attest_the_core_sends_the_development_proof`
+
+#### Scenario: Relay refusals of the phone end the pairing, and other proof errors retry
+
+- **WHEN** in separate runs: (a) a paired core's socket is closed with 4447; (b) a pairing core's socket is closed with 4446; (c) a pairing core's socket is closed with 4445; (d) a paired core's socket is closed with 4443; (e) a pairing core's attestation is refused with 4442; (f) the shell answers `Attest` with `Failed`
+- **THEN** (a) the state is revoked and the stored credentials are deleted; (b) and (c) the state is unpaired with the pairing error "refused" and nothing is saved; and in (a), (b) and (c) the core requests no retry timer and no new socket, even after a foreground report and 10 minutes of fake time
+- **AND** (d) the state is reconnecting, the core waits with backoff, and the next connection requests `Assert` again; (e) the state is reconnecting, and after the backoff the next connection requests `Attest` again; (f) the core closes the socket, the state is reconnecting, and it retries with backoff
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core connection relay_refusals_end_the_pairing_and_proof_errors_retry`
+
+### Requirement: The core mirrors the open card and the question records, and loads section text page by page
+
+The thread view SHALL show the open thread's first card as the desktop last pushed it. The thread's items SHALL include each question record where it was asked, with its heading, subtask label, outcome and sections. The core SHALL load the first section of every waiting record by itself and any other section on request, in pages from byte offset 0, with one request per section, and SHALL ignore pages it did not ask for. A section SHALL show its markdown blocks once its whole text is held.
+
+#### Scenario: Cards and records follow the desktop, and a section over 64 KB loads in pages
+
+- **WHEN** the open thread `w` gets a snapshot with card `K` (thread `L`, subtask "TASK-9 Lead", heading "Which database?", options "Postgres" and "SQLite", close dismiss) and the entries 10 (user), 11 (waiting question `q1`, subtask "TASK-9 Lead", sections "Proposal" and "Design") and 12 (question `q0`, outcome "Red", one unnamed section)
+- **THEN** the view shows card `K` with "TASK-9 Lead", "Which database?", both options, no tick and the close label "Dismiss"
+- **AND** the items are a message 10 and the questions 11 (no outcome, "Proposal" loading, "Design" not loading) and 12 (outcome "Red")
+- **AND** the core sent exactly one `section_request`: thread `w`, question `q1`, section 0, offset 0
+- **WHEN** the desktop sends the first page of a 70000-byte "Proposal" text that starts "# Proposal" and holds a character of more than one byte
+- **THEN** the core asks for section 0 at the byte length of that page
+- **AND** the same page again, a page for another thread, a page for `q0`, and a page at another offset send nothing and change nothing
+- **WHEN** the desktop sends the rest of the text
+- **THEN** "Proposal" is not loading and its blocks start with the heading "Proposal", and no request is sent
+- **WHEN** the user asks for the "Design" section twice
+- **THEN** exactly one `section_request` (section 1, offset 0) is sent and "Design" shows loading
+- **WHEN** a change without `cards` arrives
+- **THEN** card `K` still shows
+- **WHEN** the core resyncs and gets a new snapshot with the same card and entries
+- **THEN** "Proposal" keeps its blocks and is not asked for again, and "Design" is not loading and is asked for again from offset 0 when the user asks
+- **WHEN** a change has `cards` empty and entry 11 with outcome "SQLite"
+- **THEN** no card shows, question 11 shows the outcome "SQLite", and "Proposal" keeps its blocks
+- **WHEN** the user opens another thread and opens `w` again, and the snapshot holds `q1` waiting again
+- **THEN** the core asks for `q1` section 0 at offset 0 and for nothing else
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core cards card_and_question_records_follow_the_desktop_and_sections_load_page_by_page`
+
+### Requirement: The user answers or dismisses the open card
+
+With a card shown, Send SHALL send an `answer` to the card's own thread with the ticked option and the text that is not blank, and Dismiss SHALL send a `dismiss`. Steer and Queue SHALL be off. A tick SHALL select one option or clear it. While the card's command waits, or the view is stale, card events SHALL send nothing. A refused answer SHALL show the desktop's error, which stays after the card closes.
+
+#### Scenario: The card answers with an option, text or both, dismisses, and shows a lost race
+
+- **WHEN** the open thread `w` runs and shows card `K` of thread `L` with the options "Postgres" and "SQLite"
+- **THEN** the composer allows Send and Stop and does not allow Steer or Queue, and Steer and Queue send nothing
+- **WHEN** the user ticks option 1, ticks it again, then ticks 0 and then 1
+- **THEN** the card shows option 1 ticked, after the second tick no tick, and at the end option 1 ticked
+- **WHEN** the user sends "keep it small"
+- **THEN** the core sends a command for thread `L` with `answer` (card `K`, option 1, text "keep it small"), and the card shows pending
+- **AND** a tick, a Send and a Dismiss while it is pending send nothing
+- **WHEN** the result is ok and a change brings card `K2`
+- **THEN** `K2` is not pending and has no tick
+- **WHEN** the user sends " " and then "Use the cache"
+- **THEN** the first sends nothing, and the second sends `answer` (card `K2`, no option, text "Use the cache")
+- **WHEN** card `K3` comes, the user ticks option 0 and sends an empty text
+- **THEN** the core sends `answer` (card `K3`, option 0, no text)
+- **WHEN** card `K4` comes and the user dismisses it
+- **THEN** the core sends `dismiss` (card `K4`) for thread `L`
+- **WHEN** the desktop refuses it with "Answered on the desktop: SQLite" and then a change has `cards` empty
+- **THEN** the composer error is "Answered on the desktop: SQLite", no card shows, and the core sent nothing more
+- **WHEN** card `K5` comes, the user sends "now", and the desktop goes offline before the result
+- **THEN** the composer error is "Not confirmed: the connection was lost.", and a tick, a Send and a Dismiss send nothing while the view is stale
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core cards the_card_answers_with_an_option_text_or_both_and_dismisses`
+
+### Requirement: Each thread row carries the sidebar's status mark and stage badge
+
+The core SHALL give each thread row one status mark, first match wins: needs you -> waiting; running -> running; stage "ready" -> ready; failed -> failed; else none. A row with a stage SHALL get a badge: the label "PR" for "pr", else the stage with a capital first letter; the tone done, merged or closed for those stages, else neutral. Stages compare without case.
+
+#### Scenario: Rows get the desktop's mark and badge
+
+- **WHEN** the desktop sends a snapshot with the threads: A needs you and running; B running with stage "ready"; C idle with stage "ready"; D failed with stage "build"; E failed and needs you with stage "done"; F idle with stage "pr"; G idle with stage "Merged"; H idle with stage "closed"; I idle with stage "custom"; J idle with no stage
+- **THEN** the marks are A waiting, B running, C ready, D failed, E waiting, and none for F, G, H, I and J
+- **AND** the badges are B "Ready" neutral, C "Ready" neutral, D "Build" neutral, E "Done" done, F "PR" neutral, G "Merged" merged, H "Closed" closed, I "Custom" neutral, and no badge for A and J
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror thread_rows_carry_the_sidebar_mark_and_stage_badge`
+
+### Requirement: The composer view carries the model, the thinking level, the run state and staleness
+
+`ComposerView` SHALL have `model` and `thinking_level`, copied from the open thread's summary, `running`, true when the open thread runs and the view is not stale, and `stale`, equal to the view model's `stale`. The demo threads SHALL have the model "claude-bridge:claude-opus-5-5" and the thinking level "medium".
+
+#### Scenario: The composer view follows the summary, the run state and the connection
+
+- **WHEN** a paired core shows thread T open, idle, with the model "claude-bridge:claude-opus-5-5" and the thinking level "medium"
+- **THEN** the composer view has that model and thinking level, and is not running and not stale
+- **WHEN** a change makes T running
+- **THEN** the composer view is running
+- **WHEN** the relay reports the desktop offline
+- **THEN** the composer view is stale and not running, and still has the model and the thinking level
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror composer_view_follows_the_summary_the_run_state_and_the_connection`
+
+### Requirement: Message and reply text becomes GitHub-style markdown blocks
+
+The core SHALL parse the text of a user or assistant entry as CommonMark with GitHub tables, strikethrough, task lists and footnotes into flat blocks. Spans SHALL carry bold, italic, strikethrough and code flags, and a link only for `http://` or `https://` targets in any letter case. HTML SHALL show as its source text. A local image SHALL become an image block; any other image SHALL show the desktop's inline fallback.
 
 #### Scenario: Headings, paragraphs and rules are separate blocks
 
@@ -184,7 +351,7 @@ The core SHALL parse an assistant entry's text as CommonMark with GitHub tables,
 #### Scenario: Inline styles become span flags
 
 - **WHEN** `markdown::render` gets the paragraph ``Some **bold**, *italic*, ~~gone~~ and `code`.``
-- **THEN** the paragraph's spans are `Some ` plain, `bold` bold, `, ` plain, `italic` italic, `, ` plain, `gone` strikethrough, ` and ` plain, `code` code, and `.` plain
+- **THEN** the paragraph's spans are `Some ` plain, `bold` bold, `, ` plain, `italic` italic, `, ` plain, `gone` strikethrough, `  and  ` plain, `code` code, and `.` plain
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_inline_styles`
 
 #### Scenario: Only http and https links stay links
@@ -228,80 +395,539 @@ The core SHALL parse an assistant entry's text as CommonMark with GitHub tables,
 - **AND** the footnotes follow in source order: label `2` with `Note A.`, then label `1` with `Note B.`
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_footnotes_number_and_match_labels`
 
-#### Scenario: Images and HTML show as their source text
+#### Scenario: Local images become image blocks, other images show the fallback, and HTML shows as source
 
-- **WHEN** `markdown::render` gets the paragraph `![alt](img.png)`, the paragraph `text <b> more` and the HTML block `<div>block</div>`
-- **THEN** the blocks are three paragraphs, each with one plain span holding that exact source text
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_images_and_html_show_source`
+- **WHEN** `markdown::render` gets the paragraph `Before ![A shot](/tmp/a%20b.png) after`, the paragraph `![Logo](https://x.example/l.png)`, the paragraph `![](C:\img\c.png)`, a list item `item ![F](file:///tmp/f.png)`, a table whose one cell is `![T](/tmp/t.png)`, the paragraph `text <b> more` and the HTML block `<div>block</div>`
+- **THEN** the blocks are, in order: a paragraph `Before `; an image block with key `file:/tmp/a%20b.png`, alt `A shot` and source `/tmp/a b.png`; a paragraph ` after`; a paragraph with the plain span `Logo ` and the code span `https://x.example/l.png`; an image block with key `file:C:\img\c.png`, empty alt and source `C:\img\c.png`; a list item `item `; an image block with key `file:file:///tmp/f.png`, alt `F` and source `file:///tmp/f.png`; a table whose cell has the plain span `T ` and the code span `/tmp/t.png`; and two paragraphs, each with one plain span holding the source text `text <b> more` and `<div>block</div>`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_images_become_blocks_or_fallback_and_html_shows_source`
 
-### Requirement: Code blocks arrive as highlighted runs
+### Requirement: The core loads the images the shell shows, one at a time and page by page
 
-A code block SHALL carry its language (the first word of the fence's info string, or an empty string) and one entry per source line. Each line SHALL be a list of runs with text and a token class: plain, comment, keyword, string, number, function or type. A line SHALL have at least one run, and its runs SHALL join back to the source line without its line ending. A language that the highlighter does not know, and a missing language, SHALL give one plain run per line.
+The core SHALL fetch an image the shell asks for with `LoadImage`, one at a time in the order asked, page by page, and hand its bytes to the shell once through the image effect. A missing image or a bad page SHALL fail it. Below protocol version 2 it SHALL fail at once. A new snapshot SHALL restart the image in flight; opening or closing a thread SHALL forget all images. The thread view SHALL list each image's key and state.
 
-#### Scenario: Code in a known language is coloured
+#### Scenario: Images load in order, page by page, and fail cleanly
 
-- **WHEN** `markdown::render` gets a finished text with a `rust` block of the two lines `fn main() { let s = "hi"; } // done` and `let t = 2;`, and a `ts` block of the two lines `const x = 'y';` and `let z = 1;`
-- **THEN** each block has its language and two lines, and the runs of each line join back to that source line
-- **AND** in the rust block `fn` and `let` are keyword runs, `main` is a function run, `"hi"` is in a string run and `// done` is in a comment run
-- **AND** in the ts block `const` is a keyword run and `'y'` is in a string run
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown code_in_known_languages_is_coloured`
+- **WHEN** the phone is online with a version 2 desktop and has thread T open, whose user entry 0 has the image `a.png` and whose assistant entry 1 shows `![s](/tmp/s.png)` and `![m](/tmp/m.png)`
+- **AND** the shell sends `LoadImage` for `att:T:0:0`, `file:/tmp/s.png`, `file:/tmp/m.png` and `att:T:0:0` again
+- **THEN** the desktop gets exactly one `image_request`, for attachment 0 of entry 0 at offset 0, and the view lists the three keys as loading
+- **WHEN** the desktop answers a page at offset 0 with 48000 bytes and `total` 70000
+- **THEN** the desktop gets an `image_request` for that attachment at offset 48000
+- **WHEN** a new snapshot arrives
+- **THEN** the desktop gets an `image_request` for that attachment at offset 0
+- **WHEN** the desktop answers with pages of 48000 and 22000 bytes from offsets 0 and 48000
+- **THEN** `att:T:0:0` is ready, the shell gets one image effect with key `att:T:0:0` and exactly the 70000 bytes, and the desktop gets an `image_request` for the file `/tmp/s.png` at offset 0
+- **WHEN** the desktop answers `image_missing` for `/tmp/s.png`, and then a page for `/tmp/m.png` with `total` 5000000
+- **THEN** both files are failed, and no further `image_request` is sent
+- **WHEN** the shell sends `LoadImage` for `att:T:0:0` again
+- **THEN** it is loading, and the desktop gets an `image_request` for it at offset 0
+- **WHEN** the shell opens thread U
+- **THEN** the view lists no image
+- **AND** separately, a phone on a version 1 session that gets `LoadImage` for `file:/tmp/s.png` lists it as failed and sends nothing
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core images images_load_in_order_page_by_page_and_fail_cleanly`
 
-#### Scenario: Code in an unknown or missing language is plain
+### Requirement: Finished Mermaid fences draw as PNG diagrams in the phone's theme
 
-- **WHEN** `markdown::render` gets a finished text with a block in the language `nosuchlang` and a block with no language, each of the two lines `fn main() { let s = 1; }` and `plain two`
-- **THEN** the blocks have the languages `nosuchlang` and the empty string
-- **AND** each line of both blocks is exactly one plain run holding that source line
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown code_in_unknown_languages_is_plain`
+A `mermaid` code block in finished text SHALL be a diagram block with its source and key; in streaming text it SHALL stay a code block. On `LoadImage`, the core SHALL draw the diagram to PNG with merman and the bundled Inter font, in Mermaid's `default` or `dark` theme as the shell's `Appearance` says, and send the bytes through the image effect, or fail it with the error's first line. A diagram SHALL NOT change the theme. A new appearance SHALL redraw every ready diagram.
 
-### Requirement: A streaming reply is parsed again as it grows, and a finished reply is rendered once
+#### Scenario: A diagram draws in the light and the dark theme, and a broken one fails with its error
 
-The core SHALL parse a streaming assistant entry again on every change of its text, without highlighting: its code lines are single plain runs. When the entry finishes, the core SHALL parse and highlight it once and cache the blocks with the entry's text and streaming flag. An unchanged finished entry SHALL NOT be parsed again when the view is built again. `markdown::render_count()` SHALL return how many times this thread has called `markdown::render`.
+- **WHEN** `markdown::render` gets a mermaid fence `flowchart TD` / `A-->B` and a mermaid fence `flowchart TD` / `A-->` (broken), first as finished text and then as streaming text
+- **THEN** the finished blocks are two diagram blocks with their sources and keys, and the streaming blocks are two code blocks of the language `mermaid`
+- **WHEN** thread T is open with that finished text as its reply, the shell sends `Appearance` light and `LoadImage` for both keys
+- **THEN** the first diagram is ready and the shell gets one image effect for its key whose bytes start with the PNG signature
+- **AND** the second diagram is failed with a message of one line that is not empty, and no image effect names it
+- **WHEN** the shell sends `Appearance` dark
+- **THEN** the shell gets one image effect for the first key, with bytes that differ from the light ones
+- **WHEN** the shell sends `Appearance` dark again
+- **THEN** the shell gets no image effect
+- **AND** `diagram::render_png` of `%%{init: {"theme": "forest"}}%%` / `flowchart TD` / `A-->B` in dark gives the same bytes as of `flowchart TD` / `A-->B` in dark
+- **AND** `diagram::render_png` draws a small sample of each of flowchart, sequence, state, class, ER, gantt, pie, mindmap, timeline, git graph and journey to bytes that start with the PNG signature, and a `quadrantChart` fails with a message that starts with `Unsupported diagram type`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core diagrams a_diagram_draws_in_light_and_dark_and_a_broken_one_fails`
 
-#### Scenario: A streaming reply is parsed again as it grows, without highlighting
+### Requirement: The composer holds the attachments the shell adds
 
-- **WHEN** the open thread gets an assistant entry, streaming, with the text `Intro **bold`
-- **THEN** the reply item is streaming, and its one block is a paragraph that shows `Intro **bold` as plain text
-- **WHEN** a change grows the entry to `Intro **bold**`, a blank line, a table `| a | b |` with the row `| 1 | 2 |`, a blank line and an unclosed `ts` fence holding `const x = 1;`
-- **THEN** the reply item is streaming, and its blocks are a paragraph with the plain span `Intro ` and the bold span `bold`, a table, and a code block of language `ts` whose one line is the single plain run `const x = 1;`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown streaming_reply_reparses_as_it_grows`
+The core SHALL keep the open thread's composer attachments with their bytes, list them in the composer view without bytes, and hand each image to the shell once through the image effect. It SHALL allow attachments only on an open, current thread on protocol version 3 or higher, add one only when the thread it names is the open one, refuse one over 25 MB with an error, remove one on request, and clear them when a thread opens or closes.
 
-#### Scenario: A finished reply is highlighted once and not rendered again
+#### Scenario: Attachments are added, shown, removed and refused
 
-- **WHEN** the open thread has a streaming assistant entry holding a `ts` fence with `const x = 1;`, and a change finishes the entry with the fence closed
-- **THEN** the reply item is not streaming, its code line has a keyword run `const`, and `markdown::render_count()` grew by exactly 1 across the finishing change
-- **WHEN** a further change adds a user entry after it and the view is read again
-- **THEN** `markdown::render_count()` has not grown since the finishing change, and the reply's blocks are equal to before
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown finished_reply_highlights_once_and_is_cached`
+- **WHEN** a paired core on a version 3 session has the idle thread T open
+- **THEN** the composer view can attach and lists no attachment
+- **WHEN** the shell sends `Attach` for thread T with the image "a.png" with 1000 bytes and then with the file "notes.txt" with 10 bytes
+- **THEN** the composer view lists, in order, attachment 1, an image "a.png" of 1000 bytes with the key "draft:1", and attachment 2, a file "notes.txt" of 10 bytes with no key
+- **AND** the shell got exactly one image effect, with the key "draft:1" and exactly those 1000 bytes
+- **WHEN** the shell sends `Attach` for thread T with the file "big.bin" with 26214401 bytes
+- **THEN** the list does not change, and the composer error is "big.bin is larger than 25 MB."
+- **WHEN** the shell sends `RemoveAttachment` for attachment 1
+- **THEN** the composer view lists only "notes.txt"
+- **WHEN** the shell opens thread U
+- **THEN** the composer view lists no attachment
+- **WHEN** the shell then sends `Attach` for thread T with the image "late.png" with 10 bytes
+- **THEN** U's composer view still lists no attachment, and the shell gets no further image effect
+- **AND** separately, a core on a version 2 session, a core in the demo, and a core whose view is stale each cannot attach, and `Attach` adds nothing to their lists
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads attachments_are_added_shown_removed_and_refused`
 
-### Requirement: The core proves the phone to the relay with App Attest
+### Requirement: Sending with attachments uploads them one by one, paced under the relay's limit, and then sends the message
 
-On a relay `challenge`, the core SHALL have the shell attest a new key while its pairing has no accepted key, and assert with that key after, over the SHA-256 of `pi-relay-phone-v1\n<room id>\n<phone id>\n<nonce>`, and send the result before any binary frame. It SHALL save the accepted key with its credentials. Without App Attest it SHALL send the development proof. Close codes 4445 to 4447 SHALL end like a refused handshake.
+Send, steer or queue with attachments, with or without text, SHALL upload them in order and then send one command naming them. Upload frames SHALL go at most one per 50 ms tick, with at most 32 chunks the desktop has not acknowledged, and no image request while the send runs. The composer SHALL show progress and allow no other send meanwhile. A send SHALL continue when the user leaves its thread. Details are in design.md, decision 8.
 
-#### Scenario: Pairing attests a new key, and later connections assert with it
+#### Scenario: Attachments upload in order with progress and then the message is sent
 
-- **WHEN** the user scans a pairing code for room `room-1` whose secret is 16 bytes of value 5, the socket opens, and the fake relay sends a challenge whose nonce is 43 `C` characters
-- **THEN** the core requests `Attest` with the client data hash `33f2f757a70e3f6ecc474fa352f353caa76a44b7ca80881489822c240660a314` and sends no frame
-- **WHEN** the shell answers `Attested` with key K and attestation bytes X
-- **THEN** the core sends the text `{"type":"attest","key":"<base64url of K>","attestation":"<base64url of X>"}` and no binary frame
-- **WHEN** the relay sends `online` presence and the fake desktop accepts the pairing
-- **THEN** the state is online, and the saved credentials hold K
-- **WHEN** the core starts again from those credentials, connects, and gets a challenge
-- **THEN** it requests `Assert` with key K and the hash of the new client data, and when the shell answers `Asserted` with bytes Y it sends `{"type":"assert","key":"<base64url of K>","assertion":"<base64url of Y>"}`
-- **WHEN** in another run a relay sends `online` presence with no challenge
-- **THEN** the core requests no App Attest effect and starts the Noise handshake
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core pairing pairing_attests_a_new_key_and_later_connections_assert`
+- **WHEN** a paired core on a version 3 session has the idle thread T open and holds the image "a.png" of 100000 bytes and the file "notes.txt" of 10 bytes, and the shell sends `Send` with the text ""
+- **THEN** the desktop gets nothing yet
+- **WHEN** the shell's timer fires every 50 ms
+- **THEN** the desktop gets, one per tick, `upload_start` with the upload "c1-0", the command "c1", the thread T, the kind image, the name "a.png" and the size 100000, then `upload_chunk`s for "c1-0" at the offsets 0, 48000 and 96000, whose data decodes to exactly the bytes of "a.png" at those offsets
+- **AND** the composer view lists no attachment, is pending, cannot send, steer or queue, and shows upload 1 of 2 at 0 percent
+- **WHEN** the desktop sends `upload_ack` for "c1-0" with 48000 bytes received
+- **THEN** the composer view shows upload 1 of 2 at 47 percent
+- **WHEN** the desktop sends `upload_result` for "c1-0" with `ok` true
+- **THEN** on the next two ticks the desktop gets `upload_start` for "c1-1" with the kind file, the name "notes.txt" and the size 10, and one `upload_chunk` with those 10 bytes, and the view shows upload 2 of 2
+- **WHEN** the desktop sends `upload_result` for "c1-1" with `ok` true
+- **THEN** the desktop gets the `command` "c1" for T with the action `send`, the text "" and the attachments "c1-0" and "c1-1", and the view shows no upload and is still pending
+- **WHEN** the desktop answers `command_result` "c1" with `ok` true
+- **THEN** the composer view is not pending, has no error and lists no attachment
+- **AND** separately, with T running, `Steer` "s" with one attachment ends with the action `steer`, the text "s" and that upload id, and `Queue` "q" with one attachment ends with the action `queue`
+- **AND** separately, a send whose user opens thread U during the upload still ends with the `command` for T after the last `upload_result`, and while T's upload runs, U's composer with an attachment cannot send
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads attachments_upload_in_order_with_progress_and_then_the_message_is_sent`
 
-#### Scenario: Without App Attest the core sends the development proof
+#### Scenario: A 25 MB upload stays under the relay's rate limit, also when acknowledgements stall
 
-- **WHEN** the user scans a pairing code, the relay sends a challenge, and the shell answers `Attest` with `Unsupported`
-- **THEN** the core sends `{"type":"attest","key":"<phone id>","dev":true}`
-- **WHEN** the relay sends `online` presence, the pairing completes, and the core starts again from the saved credentials and gets a challenge
-- **THEN** it sends `{"type":"assert","key":"<phone id>","dev":true}` and requests no App Attest effect
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core pairing without_app_attest_the_core_sends_the_development_proof`
+- **WHEN** a paired core on a version 3 session with thread T open sends one file of 26214400 bytes, and a test desktop answers `upload_ack` after every 8th chunk and `upload_result` with `ok` true after the last one
+- **AND** every frame the core sends, heartbeat pings included, is fed at the moment it is sent into a token bucket with the burst and the rate of `RATE_BURST` and `RATE_PER_SECOND` read from `apps/relay/src/limits.ts`
+- **THEN** the desktop gets all 547 chunks in order, no two upload frames are sent less than 50 ms apart, the bucket never runs out, and the `command` follows the last `upload_result`
+- **WHEN**, separately, the test desktop stops acknowledging after its first `upload_ack` and stays silent for 10 seconds
+- **THEN** the core has at most 32 chunks of bytes out beyond the acknowledged bytes, sends no chunk for the rest of the silence, and sends the next chunk within one tick after the next `upload_ack`
+- **AND** a bucket that gets all frames sent during the silence at the moment it ends never runs out
+- **WHEN**, separately, the shell sends `LoadImage` for an attachment of T while the upload runs
+- **THEN** the core sends no `image_request` until the upload's send ends, and then sends one
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads a_25_mb_upload_stays_under_the_relay_rate_limit_also_when_acknowledgements_stall`
 
-#### Scenario: Relay refusals of the phone end the pairing, and other proof errors retry
+### Requirement: A failed upload sends no message and says why
 
-- **WHEN** in separate runs: (a) a paired core's socket is closed with 4447; (b) a pairing core's socket is closed with 4446; (c) a pairing core's socket is closed with 4445; (d) a paired core's socket is closed with 4443; (e) a pairing core's attestation is refused with 4442; (f) the shell answers `Attest` with `Failed`
-- **THEN** (a) the state is revoked and the stored credentials are deleted; (b) and (c) the state is unpaired with the pairing error "refused" and nothing is saved; and in (a), (b) and (c) the core requests no retry timer and no new socket, even after a foreground report and 10 minutes of fake time
-- **AND** (d) the state is reconnecting, the core waits with backoff, and the next connection requests `Assert` again; (e) the state is reconnecting, and after the backoff the next connection requests `Attest` again; (f) the core closes the socket, the state is reconnecting, and it retries with backoff
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core connection relay_refusals_end_the_pairing_and_proof_errors_retry`
+When the desktop refuses an upload or the session ends during a send, the core SHALL send nothing more for it. When its thread is open, the composer SHALL show the desktop's error, or "Not sent: the connection was lost.", and get the attachments back in order. When the thread is not open, the attachments SHALL be dropped without an error.
+
+#### Scenario: A refused or interrupted upload sends nothing and gives the attachments back
+
+- **WHEN** a paired core on a version 3 session with thread T open sends a message with the image "a.png" and the file "b.txt", and the desktop answers `upload_result` for "c1-0" with `ok` false and the error "a.png: Image is larger than 10 MB."
+- **THEN** the composer error is "a.png: Image is larger than 10 MB.", the composer view is not pending and lists "a.png" and "b.txt" in that order
+- **AND** advancing the timer by 1 second sends no frame
+- **WHEN** the user sends again, and the socket closes during the first upload
+- **THEN** the composer error is "Not sent: the connection was lost." and the composer view lists "a.png" and "b.txt"
+- **AND** after the core reconnects and gets a snapshot, it sends no upload frame and no `command` for them
+- **WHEN**, separately, the user sends, opens thread U during the upload, and the desktop then refuses it
+- **THEN** U's composer has no error and lists no attachment, and the core sends no `command` for T
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back`
+
+### Requirement: The thread list hides workers, helpers and subtask leads, and tells rolled-up running from own running
+
+The core's thread list SHALL leave out every thread whose summary has `task_lead` or `workflow_thread`. Other threads SHALL be listed as before. A row SHALL have the mark `Running` when its thread runs itself, and `RunningRolledUp` when it does not run but has `rolled_up_running`. `Waiting` SHALL win over both.
+
+#### Scenario: Only leads, workflows and other threads are listed, with green and grey running marks
+
+- **WHEN** the desktop sends a snapshot with project P1 holding, in order, a workflow thread F (idle, `rolled_up_running`), a subtask lead L (idle, `rolled_up_running`, `workflow_thread` F, `task_threads` L, D, I), a designer D and an implementer I (both with `task_lead` L, I running), a thread R (running), a thread P (idle, needing the user, `rolled_up_running`) and a child thread C of P (no task fields)
+- **AND** then a change that adds a helper H with `task_lead` L, then a change that clears `rolled_up_running` on F and L
+- **THEN** after the snapshot P1's rows are F, R, P and C, in that order
+- **AND** F has the mark `RunningRolledUp` and status idle, R has `Running`, and P has `Waiting`
+- **AND** after the first change the rows are still F, R, P and C
+- **AND** after the second change F has no mark
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads only_leads_and_other_threads_are_listed`
+
+### Requirement: An open task thread shows the lead's pill row
+
+The open thread's `pills` SHALL be the `task_threads` of its task's lead, in the sent order, with the mark rule applied and the open thread's pill selected. The lead's summary SHALL be the open one when it has `task_threads`, else the one named by `task_lead`. When it also has `workflow_threads`, `pills` SHALL continue with each of those whose id is not already in the row. A `workflow_thread` SHALL put its "Workflow" pill first. Otherwise `pills` SHALL be empty. A pill SHALL open its thread with `OpenThread`.
+
+#### Scenario: The lead and a worker show the same pills with their own pill selected
+
+- **WHEN** the desktop sends a snapshot with lead L (`task_threads`: L "Lead" idle; D "Designer" idle needing the user; I "Implementer" running; H "Check docs" idle), D, I and H with `task_lead` L, and a thread P without task fields
+- **AND** the user opens L, then a change gives L's `task_threads` a new pill R "Reviewer" after I, then the user opens D with `OpenThread`, then the user opens P
+- **THEN** with L open, the pills are "Lead", "Designer", "Implementer", "Check docs" in that order, only "Lead" is selected, and the marks are none, waiting, running and none
+- **AND** after the change the pills are "Lead", "Designer", "Implementer", "Reviewer", "Check docs"
+- **AND** opening D sends `subscribe` for D, and the view shows D with the same five pills and only "Designer" selected
+- **AND** with P open the pills are empty
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads lead_and_worker_show_the_same_pills`
+
+#### Scenario: A lead that runs a workflow shows its own pills, then its subtask leads, in one row
+
+- **WHEN** the desktop sends a snapshot with lead L (idle; `task_threads`: L "Lead" idle; D "Designer" idle; H "Check docs" idle needing the user; `workflow_threads`: L "Workflow" idle; S1 "TASK-9.1" idle; S2 "TASK-9.2" idle needing the user), D and H with `task_lead` L, subtask leads S1 and S2 with `workflow_thread` L, and S1 with `task_threads` S1 "Lead", I1 "Implementer", and I1 with `task_lead` S1 and `workflow_thread` L
+- **AND** the user opens L, then opens D with `OpenThread`, then opens S1 with `OpenThread`
+- **THEN** with L open, the pill ids are L, D, H, S1, S2 and the labels "Lead", "Designer", "Check docs", "TASK-9.1", "TASK-9.2" in that order, no pill is labelled "Workflow", only "Lead" is selected, `selected_pill` is 0, `first_waiting_pill` is 2, `last_waiting_pill` is 4, there is no `read_only`, and the composer allows send
+- **AND** with D open, the view shows the same five pills, only "Designer" is selected, `selected_pill` is 1, the waiting indexes are still 2 and 4, `read_only` has the button "Chat with Lead" and the target L, and the composer allows nothing
+- **AND** with S1 open, the pill ids are L, S1, I1 with the labels "Workflow", "Lead", "Implementer", only "Lead" is selected, `read_only` has the button "Chat with Workflow" and the target L, and the composer allows nothing
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads lead_that_runs_a_workflow_shows_both_lists_in_one_row`
+
+### Requirement: An open workflow thread shows its subtask leads as pills
+
+When the open summary has `workflow_threads` and no `task_threads`, the view's `pills` SHALL be that list, in the sent order, with the mark rule applied to each pill and the open thread's pill selected. A pill SHALL open its subtask lead with `OpenThread`. The workflow thread SHALL keep the normal composer.
+
+#### Scenario: The workflow's pills open a subtask lead with its own pills
+
+- **WHEN** the desktop sends a snapshot with a workflow thread F (idle, `workflow_threads`: F "Workflow" idle; S1 "TASK-9.1" idle with `rolled_up_running`; S2 "TASK-9.2" idle needing the user), subtask leads S1 and S2 (each with `workflow_thread` F; S1 with `task_threads` S1 "Lead", I1 "Implementer"), and I1 with `task_lead` S1 and `workflow_thread` F
+- **AND** the user opens F, then opens S1 with `OpenThread`
+- **THEN** with F open, the pills are "Workflow", "TASK-9.1", "TASK-9.2" in that order, only "Workflow" is selected, the marks are none, `RunningRolledUp` and `Waiting`, there is no `read_only`, and the composer allows send
+- **AND** opening S1 sends `subscribe` for S1, and the view shows S1
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads workflow_pills_open_a_subtask_lead_with_its_own_pills`
+
+### Requirement: A worker or helper is read-only and Chat with Lead returns to the lead
+
+When the open thread's summary has `task_lead` and no `workflow_thread`, the view SHALL have `read_only` with the notice "Subagents are read-only. The Lead Agent coordinates with them as necessary.", the button "Chat with Lead" and the lead's id as `target`. Its composer SHALL allow nothing, idle or running, and the core SHALL send no command for send, steer, queue or stop. Opening the target with `OpenThread` (the "Chat with Lead" button) SHALL show the lead with its normal composer.
+
+#### Scenario: A worker cannot send and Chat with Lead opens the lead
+
+- **WHEN** the desktop sends a snapshot with lead L (idle, with `task_threads`) and its implementer I (idle, `task_lead` L), and the user opens I
+- **AND** the user sends "Hi"; then a change makes I running and the user steers "Use X", queues "Then Y" and stops
+- **AND** the user then opens `read_only.target` with `OpenThread`
+- **THEN** with I open, `read_only` has the notice "Subagents are read-only. The Lead Agent coordinates with them as necessary.", the button "Chat with Lead" and the target L, and the composer allows neither send, steer, queue nor stop, both idle and running
+- **AND** no `command` frame is sent for any of the four actions
+- **AND** opening the target sends `subscribe` for L, the view shows L with no `read_only`, and its composer allows send
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads worker_is_read_only_and_chat_with_lead_opens_the_lead`
+
+### Requirement: The pill row names its selected and needs-you pills by index
+
+The open thread's view SHALL give, for its `pills`: `selected_pill`, the index of the selected pill; `first_waiting_pill` and `last_waiting_pill`, the lowest and highest index of a pill with the `Waiting` mark. Each SHALL be empty when no pill matches. The shell SHALL use them to scroll the selected pill into view and to place the off-screen needs-you dots, and SHALL do only the geometry.
+
+#### Scenario: The pill row gives the selected and needs-you pill indexes
+
+- **WHEN** the desktop sends a snapshot with lead L (`task_threads`: L "Lead" idle; D "Designer" idle needing the user; I "Implementer" running; H1 "Check links" idle; H2 "Spell check" idle needing the user), D, I, H1 and H2 with `task_lead` L, and a thread P without task fields
+- **AND** the user opens L, then opens H2, then a change makes D and H2 no longer need the user, then the user opens P
+- **THEN** with L open, `selected_pill` is 0, `first_waiting_pill` is 1 and `last_waiting_pill` is 4
+- **AND** with H2 open, `selected_pill` is 4 and the waiting indexes are still 1 and 4
+- **AND** after the change, `selected_pill` is 4 and both waiting indexes are empty
+- **AND** with P open, all three are empty
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads pill_row_gives_the_selected_and_needs_you_pill_indexes`
+
+### Requirement: The user starts a new thread from the phone
+
+The view model SHALL have a New thread part: each project with its offers and icon key, whether a start is possible (in the demo, or online and fresh on version 4 or higher), pending and the error. A start SHALL send one `start_thread` with only the choices the project offers. One start SHALL be pending at a time. An answer with a thread SHALL open it; a refusal SHALL show the error. The thread list SHALL keep listing only projects that have a thread.
+
+#### Scenario: A start sends the choices and opens the new thread
+
+- **WHEN** the core is paired on a session of version 4 and the desktop sends a snapshot with projects P1 (offers worktree and Spec / Plan, icon "aaa"), P2 (offers worktree only) and P3 (no offers), and threads only in P1
+- **THEN** the New thread part is possible, not pending and has no error, and lists P1, P2 and P3 with their offers, P1 with the icon key "icon:P1:aaa" and the others with none
+- **AND** the thread list lists only P1
+- **WHEN** the user starts a thread in P1 with worktree, Plan and the text "Build it", and starts another one before the answer
+- **THEN** the core sends exactly one `start_thread` with id "c1", project "P1", environment `worktree`, kind `plan` and text "Build it", and the New thread part is pending
+- **WHEN** the desktop answers `command_result` "c1" with `ok` true and thread "P1:s9", and then a change lists the thread "P1:s9"
+- **THEN** the core sends `subscribe` with thread "P1:s9", the New thread part is not pending, and the open thread view is "P1:s9"
+- **WHEN** the user starts a thread in P2 with worktree and Plan, and one in P3 with worktree and Spec, each answered `ok`
+- **THEN** the core sends `start_thread` for P2 with environment `worktree` and kind `spec`, and for P3 with environment `local` and kind `spec`
+- **WHEN** the user starts a thread with the text `"  "`, or for the unknown project "nope"
+- **THEN** the core sends nothing
+- **WHEN** the desktop goes offline, and separately a core is paired on a session of version 3
+- **THEN** in each the New thread part is not possible and a start sends nothing
+- **AND** while offline P1 keeps its icon key, and on version 3 no project has an icon key
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread a_start_sends_the_choices_and_opens_the_new_thread`
+
+#### Scenario: A refused start shows the desktop's error and opens nothing
+
+- **WHEN** the core is paired on a session of version 4, the user starts a thread in P1 with the text "Hi", and the desktop answers `ok` false with the error "Unknown project"
+- **THEN** the New thread part shows the error "Unknown project", is not pending, the core sends no `subscribe`, and no thread is open
+- **WHEN** the user starts again
+- **THEN** the error is cleared while the new start is pending
+- **WHEN** the connection is lost before the desktop answers
+- **THEN** the New thread part is not pending and shows "Not confirmed: the connection was lost."
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread a_refused_start_shows_the_error_and_opens_nothing`
+
+### Requirement: The demo starts threads and serves a project icon
+
+The demo host SHALL offer New thread. Its project "demo-pi-gui" SHALL offer a worktree and the Spec / Plan choice and have the icon "demo"; "demo-website" SHALL offer neither and have no icon. A demo start SHALL add an idle thread titled with the first line of the text, with the text as its first user entry, and answer with its id. A start whose text is "fail" SHALL be refused with "The demo refused this start.". The demo SHALL serve the icon as a PNG.
+
+#### Scenario: The demo starts threads and serves a project icon
+
+- **WHEN** the core runs the demo
+- **THEN** the New thread part is possible and lists "demo-pi-gui" with both offers and the icon key "icon:demo-pi-gui:demo", and "demo-website" with no offers and no icon key, and the thread list's "demo-pi-gui" has the same icon key
+- **WHEN** the shell asks for "icon:demo-pi-gui:demo"
+- **THEN** the shell gets PNG bytes under that key and its icon state is ready
+- **WHEN** the user starts a thread in "demo-pi-gui" with the text "fail"
+- **THEN** the New thread part shows "The demo refused this start." and no thread opens
+- **WHEN** the user starts a thread in "demo-pi-gui" with worktree, Plan and the text "Build it"
+- **THEN** the open thread view is titled "Build it", is idle, and its first entry is the user entry "Build it"
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo demo_starts_threads_and_serves_a_project_icon`
+
+### Requirement: The core loads project icons page by page and keeps them across threads
+
+The thread list's projects and the New thread part SHALL carry the same icon key. The core SHALL fetch a project icon the shell asks for with `image_request` for thread "" and a `project_icon` source, page by page like other images, and hand the bytes to the shell under its key. The view model SHALL hold each icon key's state. Opening or leaving a thread SHALL keep icon states and an icon in flight. A key that is not the project's current icon, and a missing icon, SHALL be failed.
+
+#### Scenario: Project icons load in pages and survive thread switches
+
+- **WHEN** the core is paired on a session of version 4, the snapshot lists P1 with icon "aaa" and one thread and P2 with icon "bbb", no thread is open, and the shell asks for "icon:P1:aaa"
+- **THEN** the thread list's project P1 and the New thread part's P1 both have the icon key "icon:P1:aaa"
+- **AND** the core sends `image_request` with thread "", source `project_icon` for project "P1" and icon "aaa", and offset 0
+- **WHEN** the user opens a thread and leaves it while the desktop answers with two pages of a PNG
+- **THEN** the core asks for the second page at the offset after the first, hands the joined bytes to the shell under "icon:P1:aaa", and the icon state of "icon:P1:aaa" is ready after the thread was left
+- **WHEN** the shell asks for "icon:P2:bbb" and the desktop answers `image_missing`, and the shell asks for "icon:P1:old"
+- **THEN** both icon states are failed, and the core sends no request for "icon:P1:old"
+- **WHEN** the shell asks for "icon:P1:aaa" again after the shell's copy was dropped, the first page is not yet answered, the connection is lost, and the core reconnects to a desktop that supports versions 1 to 3 and sends a snapshot
+- **THEN** the core sends no `image_request` with a `project_icon` source on the new session, and the icon state of "icon:P1:aaa" is failed
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread project_icons_load_in_pages_and_survive_thread_switches`
+
+### Requirement: The core sends the phone's push token to the desktop on every session
+
+The shell SHALL pass each APNs device token it gets to the core with the event `PushToken { token }`, as lowercase hex. The core SHALL keep the latest token in memory. It SHALL send `push_registration` with the token at once when a session with the desktop is open, and again each time a new session opens. It SHALL send nothing in demo mode.
+
+#### Scenario: The token goes to the desktop at once and again on each new session, and never in the demo
+
+- **WHEN** a paired core gets `PushToken` with token T1 before its session opens, then its session opens, then it gets `PushToken` with token T2, then the desktop goes offline and comes back and a new session opens
+- **THEN** the fake desktop reads `push_registration` with T1 once after the first session opens, then `push_registration` with T2, then `push_registration` with T2 once after the new session opens
+- **WHEN** a core that was never paired starts the demo and gets `PushToken` with token T1
+- **THEN** the demo host gets no `push_registration`, and the core asks the shell for no socket operation
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core push the_push_token_goes_to_the_desktop_on_every_session_and_never_in_the_demo`
+
+### Requirement: A tapped notification opens its thread
+
+The shell SHALL pass a tapped notification's `thread` value to the core with the event `NotificationOpened { thread }`. When the core has credentials, it SHALL open that thread as `OpenThread` does. While the core is still starting, it SHALL keep the thread and open it once the stored credentials load, before the first `subscribe`. Without credentials, or in demo mode, the core SHALL ignore the event.
+
+#### Scenario: A tap opens its thread on a cold launch and while another thread is open
+
+- **WHEN** a core with stored credentials gets `NotificationOpened` for thread `w1:s1` before `Start`, then starts, loads its credentials and opens a session with a desktop whose snapshot lists threads `w1:s1` and `w2:s2`
+- **THEN** the first `subscribe` the desktop reads names thread `w1:s1`, and the view's open thread is `w1:s1`
+- **WHEN** the core then gets `NotificationOpened` for thread `w2:s2`
+- **THEN** the desktop reads `subscribe` for thread `w2:s2`, and the view's open thread is `w2:s2`
+- **WHEN** a core with no stored credentials gets `NotificationOpened` for thread `w1:s1`, starts and loads nothing
+- **THEN** the view shows the pairing screen and has no open thread
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core push a_tap_opens_its_thread_on_a_cold_launch_and_while_another_thread_is_open`
+
+### Requirement: The core lists every row of a snapshot continued by changes on the same sequence
+
+A change whose `base` and `seq` both equal the sequence number of the last applied snapshot SHALL apply to it. So the core SHALL list the rows of a snapshot together with the rows, projects and order of the changes that continue it, and SHALL then apply the next change on that sequence number.
+
+#### Scenario: A snapshot and its same-sequence changes give the whole list
+
+- **WHEN** the desktop sends a snapshot with sequence 4, project P1 and thread A; then a change 4 on 4 that adds threads B and C, replaces the projects with P1 and P2, and gives the order C, A, B; then a change 5 on 4 that adds thread D in P2
+- **THEN** the thread list shows P1 with C, A and B in that order, and P2 with D
+- **AND** the core sends no `subscribe`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror a_snapshot_and_its_same_sequence_changes_give_the_whole_list`
+
+### Requirement: A workflow subtask shows a Workflow pill first and is read-only
+
+When the open summary has `workflow_thread`, `pills` SHALL start with an unselected "Workflow" pill for that thread, with the mark of its own pill, or none. `read_only` SHALL have the workflow notice, the button "Chat with Workflow" and that thread as `target`, winning over `task_lead`. The composer SHALL allow nothing and the core SHALL send no command. Opening `target` SHALL show the workflow thread with its composer.
+
+#### Scenario: A subtask lead and its worker lead back to the workflow thread and cannot send
+
+- **WHEN** the desktop sends a snapshot with a workflow thread F (idle, `workflow_threads`: F "Workflow" idle needing the user; S1 "TASK-9.1" idle), a subtask lead S1 (idle, `workflow_thread` F, `task_threads`: S1 "Lead" idle; I1 "Implementer" idle) and its implementer I1 (idle, `task_lead` S1, `workflow_thread` F), and a subtask lead S9 (idle, `workflow_thread` X, `task_threads`: S9 "Lead" idle) where the snapshot has no thread X
+- **AND** the user opens S1 and sends "Hi"; then opens I1 and sends "Hi"; then a change makes I1 running and the user steers "Use X", queues "Then Y" and stops; then a change makes S1 running, the user opens S1 and steers "Use X", queues "Then Y" and stops
+- **AND** the user then opens `read_only.target` with `OpenThread`
+- **THEN** with S1 open, the pill ids are F, S1, I1 with the labels "Workflow", "Lead", "Implementer", only "Lead" is selected, the "Workflow" pill has the mark `Waiting`, `selected_pill` is 1 and `first_waiting_pill` is 0
+- **AND** with I1 open, the pills are the same, only "Implementer" is selected and `selected_pill` is 2
+- **AND** with S1 open and with I1 open, idle and running, `read_only` has the notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.", the button "Chat with Workflow" and the target F, and the composer allows neither send, steer, queue nor stop
+- **AND** no `command` frame is sent for any of these actions
+- **AND** opening the target sends `subscribe` for F, the view shows F with no `read_only`, and its composer allows send
+- **AND** when the user then opens S9, the pill ids are X, S9 with the labels "Workflow", "Lead", the "Workflow" pill has no mark, and `read_only` has the target X
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads workflow_subtask_shows_a_workflow_pill_and_is_read_only`
+
+### Requirement: Projects fold on the phone only, and the phone remembers them
+
+`ToggleProject` SHALL fold or unfold a listed project in every state and send nothing to the desktop. A folded project SHALL list no threads and count its waiting, running and rolled-up running rows; an unfolded one SHALL count 0. The core SHALL save the folded ids through the `Prefs` effect as `{"folded":[...]}`, sorted, after each toggle, and load them at start. Preferences that do not decode SHALL fold nothing.
+
+#### Scenario: Folding stays on the phone and survives a restart
+
+- **WHEN** a core with stored credentials and no saved preferences starts, is paired on a session of version 5, and the desktop sends a snapshot where P1 has the threads A (idle, needs you), B (running), C (idle, rolled-up running), D (failed) and E (idle), and P2 has the idle thread F
+- **AND** the user toggles P1
+- **THEN** P1 is folded, lists no threads and has the active count 3, and P2 is not folded, lists F and has the active count 0
+- **AND** the desktop reads no message from the core after the snapshot, and the core's last preference save is `{"folded":["P1"]}`
+- **WHEN** the desktop goes offline and the user toggles P2 twice
+- **THEN** P2 is folded after the first toggle and not folded after the second, and the last preference save is `{"folded":["P1"]}`
+- **WHEN** a new core starts with the same credentials and the saved preferences, and the desktop sends the same snapshot
+- **THEN** P1 is folded with the active count 3, and P2 is not folded
+- **WHEN** a new core starts with the saved preferences "not json" and gets the same snapshot
+- **THEN** no project is folded
+- **WHEN** a core runs the demo and the user toggles "demo-pi-gui"
+- **THEN** "demo-pi-gui" is folded and lists no threads
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core project_header folding_stays_on_the_phone_and_survives_a_restart`
+
+### Requirement: "+" opens the New thread sheet with its project chosen
+
+The New thread part SHALL have the project the sheet opens with. `OpenNewThread` with a project the New thread part lists SHALL choose that project. `OpenNewThread` with no project or with a project it does not list, and no `OpenNewThread` yet, SHALL choose the first listed project.
+
+#### Scenario: "+" chooses its project for the New thread sheet
+
+- **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with the projects P1, P2 and P3
+- **THEN** the New thread part's project is P1
+- **WHEN** the user sends `OpenNewThread` with P2
+- **THEN** the New thread part's project is P2
+- **WHEN** the user sends `OpenNewThread` with no project, and then with the project "nope"
+- **THEN** the New thread part's project is P1 after each
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core project_header plus_chooses_its_project_for_the_new_thread_sheet`
+
+### Requirement: The header menu sends one project command at a time and shows the desktop's answer
+
+While header actions are possible (online and fresh on version 5 or higher, not the demo), each project SHALL have a menu with only its actions. Each action SHALL send one `project_command`; removes only once confirmed. A project SHALL have at most one pending command. A refusal or lost session SHALL show where the action was taken, or on the project's header once that Run menu or run view is gone. Otherwise header actions SHALL send nothing.
+
+#### Scenario: Header actions send one command per project and show the desktop's answer
+
+- **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with P1 (icon "aaa", offers Run) and P2 (offers Remove worktree), each with one thread
+- **THEN** P1's menu offers Hide icon and Run and not Remove worktree, and P2's menu offers Remove worktree and neither Hide icon nor Run
+- **WHEN** the user renames P1 to `"  "` and to "P1", its current name
+- **THEN** the core sends nothing
+- **WHEN** the user renames P1 to `"  New  "`, then asks to detect P1's icon, then asks to detect P2's icon
+- **THEN** the core sends exactly two `project_command` messages: "c1" for P1 with `rename` "New", and "c2" for P2 with `detect_icon`
+- **AND** P1 and P2 are pending
+- **WHEN** the desktop answers "c1" with `ok` false and the error "Workspace name cannot be empty."
+- **THEN** P1 is not pending and shows that error, and P2 is still pending
+- **WHEN** the user asks to hide P1's icon
+- **THEN** P1 shows no error, and the core sends "c3" for P1 with `hide_icon`
+- **WHEN** the connection is lost before "c2" and "c3" are answered
+- **THEN** P1 and P2 are not pending and both show "Not confirmed: the connection was lost."
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core project_header header_actions_send_one_command_per_project_and_show_the_answer`
+
+#### Scenario: Removes ask first, and header actions need an online version 5 desktop
+
+- **WHEN** the core is paired on a session of version 5 with the snapshot of the previous scenario, and the user asks to remove P1
+- **THEN** the confirmation has the title "Remove P1 from pi-gui? This will not delete any files." and the button "Remove", and the core sends nothing
+- **WHEN** the user cancels
+- **THEN** there is no confirmation and the core has sent nothing
+- **WHEN** the user asks to remove P1's worktree, which P1 does not offer
+- **THEN** there is no confirmation and the core sends nothing
+- **WHEN** the user asks to remove P2's worktree
+- **THEN** the confirmation has the title "Remove worktree P2? This removes the git worktree from disk." and the button "Remove worktree"
+- **WHEN** the user confirms
+- **THEN** the core sends one `project_command` for P2 with `remove_worktree`, and there is no confirmation
+- **WHEN** the user asks to remove P1, the desktop goes offline, and the user confirms
+- **THEN** the core sends nothing and there is no confirmation
+- **WHEN** the core is offline; a second core on a session of version 5 had the same snapshot, lost its connection and reconnected, and has had its new handshake but no snapshot on the new session, so its view is stale; a core is paired on a session of version 4 with the same snapshot; and a core runs the demo
+- **THEN** in each no project has a menu
+- **AND** in the offline core, the stale core and the version 4 core, a rename, hide icon, detect icon, remove, remove worktree, confirm and opening the Run menu send nothing
+- **AND** in each, asking to remove shows no confirmation and opening the Run menu shows no Run menu
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core project_header removes_ask_first_and_header_actions_need_an_online_version_5_desktop`
+
+### Requirement: The Run menu lists a project's scripts and starts a run that the phone opens
+
+Opening the Run menu of a project that offers Run SHALL send `scripts_request` and show the answer for that project: the folder and branch line, the groups and each script's running run, or a message when there are no scripts or there is an error. Run SHALL send `run_script` and open the started run. Show SHALL open a running run. Stop SHALL send `stop_run`.
+
+#### Scenario: The Run menu lists scripts, starts one and opens its run
+
+- **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with P1 (offers Run), P2 (no Run) and P3 (offers Run), each with one thread
+- **AND** the user opens P2's Run menu
+- **THEN** the core sends nothing and no Run menu shows
+- **WHEN** the user opens P1's Run menu
+- **THEN** the core sends `scripts_request` for P1, and P1's Run menu is loading
+- **WHEN** the desktop answers `scripts` for P2, and then `scripts` for P1 with the folder "pi-gui", the branch "main" and the group "package.json" holding "root:dev" ("dev", "vite", run "run-a") and "root:build" ("build", "tsc -b")
+- **THEN** the menu is still loading after the first answer
+- **AND** after the second it is not loading, its subtitle is "Runs in pi-gui on main", and it lists "package.json" with "dev" (run "run-a") and "build" (no run)
+- **WHEN** the user stops "run-a" from the menu and the desktop answers `ok` true
+- **THEN** the core sent one `project_command` for P1 with `stop_run` "run-a"
+- **WHEN** the user runs "root:build" twice before an answer
+- **THEN** the core sends exactly one `project_command` for P1 with `run_script` "root:build", and the menu is pending
+- **WHEN** the desktop answers `ok` false with the error "build is already running in pi-gui"
+- **THEN** the menu shows that error, is not pending, and no run view is open
+- **WHEN** the user runs "root:build" again and the desktop answers `ok` true with run "run-b"
+- **THEN** no Run menu shows, the run view of "run-b" for P1 is open and loading, and the core sends `watch_run` "run-b"
+- **WHEN** the user closes the run view, opens P1's Run menu, and the desktop answers `scripts` for P1 with the folder "pi-gui", no branch and no groups
+- **THEN** the subtitle is "Runs in pi-gui" and the message is "No scripts found in package.json or Makefile"
+- **WHEN** the user closes and opens P1's Run menu again and the desktop answers with the error "Scripts can only run in a project folder"
+- **THEN** the message is "Scripts can only run in a project folder"
+- **WHEN** the user taps Show on "run-a" of P1
+- **THEN** no Run menu shows, the run view of "run-a" is open, and the core sends `watch_run` "run-a"
+- **WHEN** the user closes the run view, opens P1's Run menu, runs "root:build", closes the menu and opens P3's Run menu, and the desktop then answers the run with `ok` false and the error "build is already running in pi-gui"
+- **THEN** P3's Run menu shows no error, and P1's header shows "build is already running in pi-gui"
+- **WHEN** the user closes P3's Run menu, opens P1's Run menu, runs "root:build", closes the menu and opens P3's Run menu, and the connection is lost before the answer
+- **THEN** P3's Run menu shows no error, and P1's header shows "Not confirmed: the connection was lost."
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core runs the_run_menu_lists_scripts_starts_one_and_opens_its_run`
+
+### Requirement: The run view shows the run's live output as plain text and stops the run
+
+The run view SHALL show the run's header and its output as plain text: ANSI escapes removed, also when split over two messages, and carriage returns applied. It SHALL hold at most 65536 bytes, dropping the oldest whole lines first. Stop SHALL send `stop_run` only while the run runs. `run_missing` SHALL show that the run is gone. Closing SHALL end the watch, and a reconnect on version 5 or higher SHALL watch the open run again.
+
+#### Scenario: The run view shows clean live output, stops the run and follows it after a reconnect
+
+- **WHEN** the core is paired on a session of version 5, the snapshot of the previous scenario is applied, the user taps Show on "run-a" of P1, and the desktop sends `run_output` for "run-a" named "dev" with command "pnpm run dev", state `running`, `replace` true and the text "\u{1b}[31mRED\u{1b}[0m\r\n50%\r100%\n\u{1b}]0;title\u{7}x\u{1b}[3"
+- **THEN** the run view is not loading, shows "dev", "pnpm run dev" and the state running, can stop, and its text is "RED\n100%\nx"
+- **WHEN** the desktop sends `run_output` for "run-a" with `replace` false and the text "1mY\n", and one for "run-b" with the text "other"
+- **THEN** the text is "RED\n100%\nxY\n"
+- **WHEN** the desktop sends `run_output` for "run-a" with `replace` false and 700 lines of 99 "a" characters, each ending with "\n"
+- **THEN** the text is at most 65536 bytes, does not contain "RED", starts with a whole line of 99 "a" characters, and ends with "\n"
+- **WHEN** the user stops the run twice before an answer
+- **THEN** the core sends exactly one `project_command` for P1 with `stop_run` "run-a", and the run view is pending and cannot stop
+- **WHEN** the desktop answers `ok` false with the error "Unknown run"
+- **THEN** the run view shows "Unknown run" and is not pending
+- **WHEN** the user stops the run again, taps Show on the run "run-c" of P1 before the answer, and the desktop answers `ok` false with the error "Unknown run"
+- **THEN** the run view of "run-c" is open and shows no error, P1's header shows "Unknown run", and the core sent `watch_run` "run-c"
+- **WHEN** the user taps Show on "run-a" of P1 again
+- **THEN** the run view of "run-a" is open and the core sends `watch_run` "run-a"
+- **WHEN** the desktop sends `run_output` for "run-a" with state `failed`, the end label "Exit code 3", `replace` false and the text ""
+- **THEN** the run view shows the state failed and "Exit code 3", cannot stop, and a stop sends nothing
+- **WHEN** the connection is lost and the core reconnects to a desktop of version 5
+- **THEN** on the new session the core sends `subscribe` and then `watch_run` "run-a"
+- **WHEN** the desktop sends `run_missing` for "run-a"
+- **THEN** the run view shows "This run is no longer available."
+- **WHEN** the user closes the run view
+- **THEN** the core sends `watch_run` with no run, and no run view is open
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core runs the_run_view_shows_clean_live_output_stops_the_run_and_follows_it_after_a_reconnect`
+
+### Requirement: Threads of an archived workflow are listed by their lead and read-only without a button
+
+A summary with `workflow_archived` and no `task_lead` SHALL be listed as a row. A summary with `workflow_archived` SHALL be read-only: the composer SHALL allow nothing, and `read_only` SHALL have the workflow notice and no button. `pills` SHALL have no "Workflow" pill for it. A summary with `workflow_thread` SHALL keep its existing behaviour: hidden from the list, a "Workflow" pill first, and the button "Chat with Workflow".
+
+#### Scenario: A lead of an archived workflow is listed, read-only and has no Workflow pill or button
+
+- **WHEN** the desktop sends a snapshot with a subtask lead L1 (`workflow_archived`, `task_threads`: L1 "Lead" idle; D1 "Designer" idle), its designer D1 (`task_lead` L1, `workflow_archived`), a workflow thread G (`workflow_threads`: G "Workflow"; L2 "TASK-9.1") and its subtask lead L2 (`workflow_thread` G, `task_threads`: L2 "Lead")
+- **AND** the user opens L1 and sends "Hi", then opens D1 and sends "Hi"
+- **THEN** the list rows are L1 and G, and not D1 or L2
+- **AND** with L1 open, the pill labels are "Lead", "Designer", and with D1 open they are the same
+- **AND** with L1 open and with D1 open, `read_only` has the notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary." and no button, and the composer allows neither send, steer, queue nor stop
+- **AND** no `command` frame is sent
+- **AND** with L2 open, the pill labels start with "Workflow" and `read_only` has the button "Chat with Workflow" with the target G
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads lead_of_an_archived_workflow_is_listed_and_read_only_without_a_button`
+
+### Requirement: The New thread part holds the chosen project's models and thinking levels
+
+When the shell chooses a project, the core SHALL ask for its New thread options on version 6 or higher and in the demo. The New thread part SHALL list the chosen project's models with the default marked, its thinking levels, its default level, and whether attaching is possible. An answer for another project SHALL be ignored. Below version 6 the core SHALL ask nothing and offer none of these. Details are in design.md, decision 4.
+
+#### Scenario: New thread options follow the chosen project
+
+- **WHEN** the core is paired on a session of version 6, the desktop sends a snapshot with the projects P1 and P2, and the shell chooses P1
+- **THEN** the core sends `new_thread_options_request` for P1
+- **WHEN** the desktop answers `new_thread_options` for P1 with the models "anthropic" / "claude-x" "Claude X" and "anthropic" / "claude-b" "Claude B", the default model "anthropic" / "claude-x", the thinking levels "low" and "high" and the default thinking level "high"
+- **THEN** the New thread part lists those two models in that order, only "claude-x" marked as the default, the thinking levels "low" and "high", the default thinking level "high", and attaching is possible
+- **WHEN** the shell chooses P2, and the desktop then answers a second `new_thread_options` for P1
+- **THEN** the core sends `new_thread_options_request` for P2, and the New thread part lists no models and no thinking levels
+- **WHEN** a core is paired on a session of version 5 and the shell chooses P1
+- **THEN** it sends no `new_thread_options_request`, and its New thread part lists no models and no thinking levels and attaching is not possible
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread new_thread_options_follow_the_chosen_project`
+
+### Requirement: A start uploads its attachments and then sends its picks
+
+The New thread part SHALL hold its own attachments. A start SHALL upload them like a composer send, with its id as the command and no thread, then send `start_thread` with the upload ids and, on version 6 or higher, the picks. It SHALL be pending with the upload progress meanwhile. A refused upload or a lost connection SHALL send no `start_thread`, show the error and give the attachments back. Details are in design.md, decision 4.
+
+#### Scenario: A start with attachments uploads them and then starts with the picks
+
+- **WHEN** the core is paired on a session of version 6 with the projects P1, the shell chooses P1, adds the image "a.png" (3 bytes) and the file "n.txt" (60000 bytes) to the New thread part, adds the file "x.txt" and removes it again
+- **THEN** the New thread part lists "a.png" and "n.txt" and nothing else, and the open thread's composer has no attachment
+- **WHEN** the shell starts a thread in P1 with environment local, the text "", the model "anthropic" / "claude-b" and the thinking level "low"
+- **THEN** the core sends `upload_start` "c1-0" with command "c1", no thread, kind image, name "a.png" and size 3, and its chunk, and the New thread part is pending with the upload "1 of 2"
+- **WHEN** the desktop answers `upload_result` "c1-0" `ok` true, the core sends "c1-1" in two chunks, and the desktop answers `upload_result` "c1-1" `ok` true
+- **THEN** the core sends one `start_thread` with id "c1", project "P1", environment `local`, kind `spec`, text "", model "anthropic" / "claude-b", thinking level "low" and the attachments "c1-0" and "c1-1"
+- **WHEN** the desktop answers `command_result` "c1" `ok` true with thread "P1:s9"
+- **THEN** the core opens "P1:s9", and the New thread part has no attachment and no upload
+- **WHEN** the shell adds the file "big.txt", starts a thread, and the desktop answers its `upload_result` `ok` false with "big.txt: File is larger than 25 MB."
+- **THEN** the core sends no `start_thread`, and the New thread part is not pending, shows that error and lists "big.txt"
+- **WHEN** the shell starts again and the connection is lost before the upload ends
+- **THEN** the core sends no `start_thread`, and the New thread part is not pending, shows "Not sent: the connection was lost." and lists "big.txt"
+- **WHEN** a core paired on a session of version 5 starts a thread in P1 with the text "Hi", the model "anthropic" / "claude-b" and the thinking level "low"
+- **THEN** it sends `start_thread` with no model, no thinking level and no attachments
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread a_start_with_attachments_uploads_them_and_then_starts_with_the_picks`
+
+### Requirement: A paired phone keeps its pairing on an incompatible desktop and recovers by itself
+
+When a phone with saved credentials gets an incompatible reply, the core SHALL show incompatible with both ranges, keep its credentials, keep the relay socket open and start no retry. The view SHALL keep the last thread list and transcript, stale and read-only. After the next `online` presence it SHALL run a new handshake, as after any `online` presence. A pairing attempt (no saved credentials) that gets an incompatible reply SHALL still close the socket, as today.
+
+#### Scenario: A phone older and a phone newer than the desktop both get the update screen, and recover when the desktop is compatible again
+
+- **WHEN** in two runs a paired core is online with thread T open and a snapshot that shows T's transcript, the relay sends `offline` presence, and then `online` presence for a restarted fake desktop with the same keys and registry whose versions are (a) 5 to 5, a desktop newer than the phone, and (b) 0 to 0, a desktop older than the phone
+- **THEN** the desktop refuses the handshake as incompatible, and the core's state is incompatible with the phone range `SUPPORTED_VERSIONS` and the desktop range of that run
+- **AND** the banner is "Update needed" with the detail (a) "Update this app. It speaks protocol 1 to 4, and the desktop speaks 5 to 5." and (b) "Update pi-gui on your Mac. This app speaks protocol 1 to 4, and the desktop speaks 0 to 0.", with the numbers 1 and 4 taken from `SUPPORTED_VERSIONS`, and the tone error
+- **AND** the screen is threads, the view keeps the thread list and T's transcript and is stale, and every composer action is disabled
+- **AND** the core requests no socket close and no new socket, also when the shell then reports foreground, and it neither writes nor deletes storage
+- **AND** when the relay then sends `offline` presence, and then `online` presence for a restarted fake desktop with versions `SUPPORTED_VERSIONS`, the core sends a handshake message without a pairing secret, the desktop accepts it as a known device, the state is online, the core's first frame is `subscribe` for T, and storage is still not written
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core versions a_paired_phone_shows_update_needed_both_ways_and_recovers_by_itself`
+
+### Requirement: A large thread loads older entries page by page
+
+The core SHALL hold only the transcript pages the desktop sent and the pages it asked for. It SHALL ask for older entries only when the shell asks, with one `page_request` at a time, for the entries just before the lowest index it holds.
+
+#### Scenario: A thread of 5000 entries pages older entries and never loads them all at once
+
+- **WHEN** a paired core opens thread T, whose transcript has 5000 entries; the fake desktop's snapshot carries T's latest page, entries 4950 to 4999; and then, in each round, the shell sends the load-older event twice and the fake desktop answers the `page_request { thread, before }` it got with a `transcript_page` of the 50 entries `before - 50` to `before - 1`
+- **THEN** before the first round the core has sent nothing after its `subscribe` for T, and the view holds 50 entries and has older entries
+- **AND** in each round the core sends exactly one `page_request`, for T with `before` equal to the lowest index it holds; the view shows loading older until the page arrives; after it the view holds 50 more entries, in index order with no gap
+- **AND** after 99 rounds the view holds entries 0 to 4999 in order, has no older entries and does not show loading older, and a further load-older event sends nothing
+- **AND** every frame the core sent in the run is its one `subscribe` for T or one of the 99 `page_request` messages
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror a_thread_of_5000_entries_loads_older_entries_page_by_page`

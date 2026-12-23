@@ -9,8 +9,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
-import lifecycle from "../../extensions/lifecycle.ts";
+import { delimiter, dirname, join, resolve } from "node:path";
+import lifecycle, { createLifecycle } from "../../extensions/lifecycle.ts";
+import type { Exec } from "../../src/exec.ts";
+import { fileURLToPath } from "node:url";
 import { planPath, readState, writeState, type TaskState } from "../../src/state.ts";
 import { writeWorkers } from "../../src/workers.ts";
 
@@ -18,6 +20,8 @@ type Handler = (event: unknown, ctx: unknown) => unknown;
 type Tool = { execute: (...args: unknown[]) => Promise<{ content: { text: string }[] }> };
 
 export interface Options {
+  /** Runs every command the plugin runs, in place of the real one. */
+  exec?: Exec;
   state?: TaskState;
   flag?: string;
   /** The role saved in the session: lead by default; "none" saves nothing. */
@@ -41,6 +45,15 @@ export interface Options {
   inPrimary?: boolean;
   /** Picks the answer of a `select` card; the first option by default. */
   select?: (title: string, options: string[]) => string | undefined;
+  /** Runs while a card is open, before `select` returns. */
+  onSelect?: (title: string, options: string[]) => Promise<void> | void;
+}
+
+/** The task state without the time fields, which differ on every run. */
+export function withoutTimes(state: TaskState | undefined): TaskState | undefined {
+  if (!state) return state;
+  const { stageEnteredAt: _entered, gateTries: _tries, ...rest } = state;
+  return rest;
 }
 
 export const PASS = '{"pass":true,"failures":[]}';
@@ -159,6 +172,7 @@ export function harness(options: Options = {}) {
   const selected: { title: string; options: string[]; opts: { askUser?: boolean } | undefined }[] =
     [];
   const prompts: string[] = [];
+  const statuses: (string | undefined)[] = [];
   const gateSignals: AbortSignal[] = [];
   const role = options.role ?? "lead";
   const ctx = {
@@ -197,7 +211,9 @@ export function harness(options: Options = {}) {
       },
     },
     ui: {
-      setStatus: () => {},
+      setStatus: (_key: string, text: string | undefined) => {
+        statuses.push(text);
+      },
       confirm: async (
         title: string,
         message: string,
@@ -208,6 +224,7 @@ export function harness(options: Options = {}) {
       },
       select: async (title: string, choices: string[], opts?: { askUser?: boolean }) => {
         selected.push({ title, options: choices, opts });
+        await options.onSelect?.(title, choices);
         return options.select ? options.select(title, choices) : choices[0];
       },
     },
@@ -216,7 +233,11 @@ export function harness(options: Options = {}) {
   let started: Promise<void> | undefined;
   const start = () =>
     (started ??= (async () => {
-      lifecycle(fakePi as never);
+      if (options.exec)
+        createLifecycle(resolve(dirname(fileURLToPath(import.meta.url)), "../.."), {
+          setupExec: options.exec,
+        })(fakePi as never);
+      else lifecycle(fakePi as never);
       for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
     })());
 
@@ -236,6 +257,8 @@ export function harness(options: Options = {}) {
     asked,
     selected,
     prompts,
+    /** Every text the thread set on its status line, in order. */
+    statuses,
     gateSignals,
     messages,
     taskStates,
@@ -249,7 +272,7 @@ export function harness(options: Options = {}) {
     },
     write,
     openspecCalls: () => (existsSync(openspecLog) ? readFileSync(openspecLog, "utf8") : ""),
-    state: () => readState(root),
+    state: () => withoutTimes(readState(root)),
     /** Runs the tool and returns its reply text. */
     async call(
       name: string,
@@ -303,14 +326,23 @@ export function harness(options: Options = {}) {
       );
       return reply.content.map((part) => part.text).join("\n");
     },
+    /** Runs the session_shutdown handlers, as pi does before it replaces or closes a session. */
+    async shutdown() {
+      await start();
+      for (const handler of handlers.get("session_shutdown") ?? []) await handler({}, ctx);
+    },
     hasTool: async (name: string) => {
       await start();
       return tools.has(name);
     },
     /** The first message of a thread: the input hook, then the run's start. */
-    async input(text = "hello") {
+    async input(text = "hello", event: Record<string, unknown> = {}) {
       await start();
-      for (const handler of handlers.get("input") ?? []) await handler({ text }, ctx);
+      for (const handler of handlers.get("input") ?? []) await handler({ text, ...event }, ctx);
+    },
+    async agentStart() {
+      await start();
+      for (const handler of handlers.get("agent_start") ?? []) await handler({}, ctx);
     },
     /** The run another thread's message starts: no input event, a custom message instead. */
     async beforeAgentStartFromThread(content: string): Promise<{

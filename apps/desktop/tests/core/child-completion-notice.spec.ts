@@ -464,8 +464,9 @@ test("a stopped worker run is reported as stopped", async () => {
     await createChild(rig, `${CHILD} stop 1S`);
     await expect.poll(() => server.pendingRequestCount()).toBeGreaterThan(0);
     const child = await theChild(rig);
-    await select(rig, childRef(child));
-    await rig.window.getByRole("button", { name: "Stop run" }).click();
+    await rig.window.evaluate(async (childThreadId) => {
+      await globalThis.window.piApp?.setChildSupervisionLoop({ childThreadId, gate: "stop" });
+    }, child.id);
     await expectOneNoticeWith(rig, "Status: stopped");
   } finally {
     await rig.close();

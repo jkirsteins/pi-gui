@@ -39,6 +39,8 @@ export interface WorkflowOwnerHost {
   saveWorkflows(workflows: readonly WorkflowRecord[]): Promise<void>;
   workspacePath(workspaceId: string): string | undefined;
   isArchived(ref: SessionRef): boolean;
+  /** The thread's archive has started but has not landed (or failed) yet. */
+  isArchiving(ref: SessionRef): boolean;
   /** The thread's pause tree is pausing or paused: no new lead starts. */
   isPaused(ref: SessionRef): boolean;
   /** The session's status is "running". */
@@ -215,6 +217,7 @@ export function createWorkflowOwner(
   }
 
   const mirrored = new Map<string, SessionRef>();
+  const outcomeMirrored = new Set<string>();
   let mirrors: Promise<void> = Promise.resolve();
   /** Every mirror write goes in call order, so an outcome never overtakes its question. */
   function mirror(ref: SessionRef, write: QuestionRecordWrite): Promise<void> {
@@ -257,7 +260,8 @@ export function createWorkflowOwner(
   /** Records how a mirrored lead question ended in the workflow thread. */
   function mirrorLeadOutcome(requestId: string, outcome: QuestionRecordOutcome): Promise<void> {
     const thread = mirrored.get(requestId);
-    if (!thread) return Promise.resolve();
+    if (!thread || outcomeMirrored.has(requestId)) return Promise.resolve();
+    outcomeMirrored.add(requestId);
     return mirror(thread, { requestId, outcome });
   }
 
@@ -365,7 +369,7 @@ export function createWorkflowOwner(
       const state = readState(node.lead.path);
       if (state?.stage !== "done" || state.outcome === "closed") continue;
       const lead = leadRef(node)!;
-      if (host.isRunning(lead)) continue;
+      if (host.isRunning(lead) || host.isArchiving(lead)) continue;
       try {
         if (!host.isArchived(lead)) await host.archiveLead(lead);
         await patch(id, node.taskId, { leadArchived: true });
@@ -384,7 +388,7 @@ export function createWorkflowOwner(
       const workflowRef = { workspaceId: workflow.workspaceId, sessionId: workflow.sessionId };
       const taskId = nextStarts(
         workflow,
-        host.isArchived(workflowRef) || host.isPaused(workflowRef),
+        host.isArchived(workflowRef) || host.isArchiving(workflowRef) || host.isPaused(workflowRef),
       )[0];
       const node = workflow.nodes.find((entry) => entry.taskId === taskId);
       if (!node) return;
@@ -394,7 +398,11 @@ export function createWorkflowOwner(
         const base = await baseOf(projectPath);
         await fetchBase(projectPath, base, options.fetchTimeoutMs);
         // The saves and the fetch above are awaits; the workflow may have been archived or paused during them.
-        if (host.isArchived(workflowRef) || host.isPaused(workflowRef)) {
+        if (
+          host.isArchived(workflowRef) ||
+          host.isArchiving(workflowRef) ||
+          host.isPaused(workflowRef)
+        ) {
           await patch(id, node.taskId, { status: "waiting" });
           return;
         }
@@ -404,6 +412,12 @@ export function createWorkflowOwner(
           startPoint: `origin/${base}`,
           workflowSessionId: workflow.sessionId,
         });
+        // The workflow was archived while the lead was being created: close the lead, which removes its worktree.
+        if (host.isArchived(workflowRef) || host.isArchiving(workflowRef)) {
+          await host.archiveLead(lead.ref);
+          await patch(id, node.taskId, { status: "waiting" });
+          return;
+        }
         const link = { lead: { ...lead.ref, path: lead.path } };
         const key = `${id}:${node.taskId}`;
         starting.set(key, link.lead);

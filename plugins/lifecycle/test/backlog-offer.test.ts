@@ -103,12 +103,17 @@ function load(
   };
 }
 
-function stateFile(wt: string): string {
+function rawState(wt: string): string {
   return readFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), "utf8");
 }
 
+function stateFile(wt: string): string {
+  const { gateTries: _tries, ...rest } = JSON.parse(rawState(wt)) as Record<string, unknown>;
+  return JSON.stringify(rest);
+}
+
 function state(wt: string): TaskState {
-  return JSON.parse(stateFile(wt)) as TaskState;
+  return JSON.parse(rawState(wt)) as TaskState;
 }
 
 const FILE = "File a backlog task";

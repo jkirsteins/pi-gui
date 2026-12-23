@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
+  createWorktreeThread,
   addWorkspaceViaIpc,
   chooseThreadGrouping,
   commitAllInGitRepo,
@@ -238,17 +239,7 @@ test("a worktree thread sits under its project's icon", async () => {
     )?.iconUrl;
     expect(rootIconUrl).toBeTruthy();
 
-    const menu = await openWorkspaceMenu(window, workspace.name);
-    await menu.getByRole("button", { name: "Create permanent worktree" }).click();
-    await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        return state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)
-          ?.rootWorkspaceId;
-      })
-      .toBe(workspace.id);
-    const state = await getDesktopState(window);
-    const worktree = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
+    const worktree = await createWorktreeThread(window, workspace);
     expect(worktree.iconUrl).toBe(rootIconUrl);
     await createSessionViaIpc(window, worktree.path, "Worktree thread");
 

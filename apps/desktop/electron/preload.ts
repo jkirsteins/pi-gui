@@ -87,7 +87,6 @@ import type {
   AppView,
   ComposerAttachment,
   CreateSessionInput,
-  CreateWorktreeInput,
   DesktopAppState,
   PhonePairingCode,
   ForkThreadInput,
@@ -318,8 +317,6 @@ contextBridge.exposeInMainWorld("piApp", {
       workspaceId,
       editorId,
     ) as Promise<DesktopEditorList>,
-  createWorktree: (input: CreateWorktreeInput) =>
-    ipcRenderer.invoke(desktopIpc.createWorktree, input) as Promise<DesktopAppState>,
   removeWorktree: (input: RemoveWorktreeInput) =>
     ipcRenderer.invoke(desktopIpc.removeWorktree, input) as Promise<DesktopAppState>,
   openSkillInFinder: (workspaceId: string, filePath: string) =>
@@ -374,6 +371,10 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<DesktopAppState>,
   selectScriptRun: (runId: string) =>
     ipcRenderer.invoke(desktopIpc.selectScriptRun, runId) as Promise<DesktopAppState>,
+  selectThreadStart: (startId: string) =>
+    ipcRenderer.invoke(desktopIpc.selectThreadStart, startId) as Promise<DesktopAppState>,
+  dismissThreadStart: (startId: string) =>
+    ipcRenderer.invoke(desktopIpc.dismissThreadStart, startId) as Promise<DesktopAppState>,
   setProjectScriptPinned: (workspaceId: string, scriptId: string, pinned: boolean) =>
     ipcRenderer.invoke(
       desktopIpc.setProjectScriptPinned,

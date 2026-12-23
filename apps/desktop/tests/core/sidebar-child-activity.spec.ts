@@ -1,9 +1,11 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { contrastRatio, themePresets, type ResolvedTheme } from "../../contracts/theme";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
 import {
+  desktopShortcut,
   emitTestSessionEvent,
   launchDesktop,
   makeUserDataDir,
@@ -160,11 +162,14 @@ test("lead and worker spinners look the same", async () => {
     const parentMark = row(scene, scene.parentId).locator(".session-row__status--running");
     await expect(childMark).toHaveCount(1);
     await expect(parentMark).toHaveCount(1);
-    const borderTop = (locator: typeof childMark) =>
-      locator.evaluate((element) => getComputedStyle(element).borderTopColor);
-    const running = await borderTop(childMark);
-    expect(running).not.toBe("");
-    expect(await borderTop(parentMark)).toBe(running);
+    const spinnerLook = (locator: typeof childMark) =>
+      locator.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return [style.width, style.height, style.borderTopWidth, style.animationName];
+      });
+    const childLook = await spinnerLook(childMark);
+    expect(childLook[3]).not.toBe("none");
+    expect(await spinnerLook(parentMark)).toEqual(childLook);
   } finally {
     await scene.harness.close();
   }
@@ -246,6 +251,97 @@ test("a merge-ready lead shows the ready mark", async () => {
       "running",
     );
     await check();
+  } finally {
+    await scene.harness.close();
+  }
+});
+
+async function choosePreset(window: Page, variant: ResolvedTheme, presetId: string, name: string) {
+  await window.keyboard.press(desktopShortcut(","));
+  await expect(window.getByTestId("settings-surface")).toBeVisible();
+  await window.getByRole("button", { name: "Appearance", exact: true }).click();
+  await window
+    .getByRole("radio", { name: variant === "light" ? "Light" : "Dark", exact: true })
+    .click();
+  await window.getByLabel("Color preset").selectOption({ label: name });
+  await expect(window.getByLabel("Color preset")).toHaveValue(presetId);
+  await window.getByRole("button", { name: "Back to app" }).click();
+  await expect(window.locator(".main")).toBeVisible();
+}
+
+test("a rolled-up spinner is muted", async () => {
+  test.setTimeout(300_000);
+  const scene = await openScene("muted");
+  try {
+    await setChildStatus(scene, "running", "child-run");
+    const parent = row(scene, scene.parentId);
+    const child = row(scene, scene.childRef.sessionId);
+    const parentMark = parent.locator(".session-row__status--running");
+    const childMark = child.locator(".session-row__status--running");
+    for (const variant of ["light", "dark"] as const) {
+      for (const preset of themePresets) {
+        await choosePreset(scene.window, variant, preset.id, preset.name);
+        await setChildStatus(scene, "running", "child-run");
+        await expect(parent).toHaveAttribute("data-running-source", "rolled-up");
+        await expect(child).toHaveAttribute("data-running-source", "own");
+        await expect(parentMark).toHaveClass(/session-row__status--rolled-up/);
+        await expect(childMark).not.toHaveClass(/session-row__status--rolled-up/);
+        const label = `${preset.id} ${variant}`;
+        const sample = await scene.window.evaluate(() => {
+          const hex = (value: string) => {
+            const nums = value.match(/[\d.]+(?:e-?\d+)?/g)?.map(Number) ?? [0, 0, 0, 0];
+            const scale = value.startsWith("color(") ? 255 : 1;
+            return `#${nums
+              .slice(0, 3)
+              .map((n) => n * scale)
+              .map((n) => Math.round(n).toString(16).padStart(2, "0"))
+              .join("")}`;
+          };
+          const resolve = (name: string) => {
+            const probe = document.createElement("span");
+            probe.style.borderTop = `3px solid var(${name})`;
+            document.body.append(probe);
+            const color = getComputedStyle(probe).borderTopColor;
+            probe.remove();
+            return hex(color);
+          };
+          const spinnerColor = (selector: string) =>
+            hex(getComputedStyle(document.querySelector(selector)!).borderTopColor);
+          const rows = document.querySelectorAll(".session-row");
+          const parentRow = rows[0]!;
+          const layers: number[][] = [];
+          for (let el: Element | null = parentRow; el; el = el.parentElement) {
+            const nums = getComputedStyle(el)
+              .backgroundColor.match(/[\d.]+/g)
+              ?.map(Number) ?? [0, 0, 0, 0];
+            layers.push([nums[0]!, nums[1]!, nums[2]!, nums[3] ?? 1]);
+          }
+          let bg = [255, 255, 255];
+          for (const layer of layers.reverse()) {
+            const a = layer[3]!;
+            bg = [0, 1, 2].map((i) => layer[i]! * a + bg[i]! * (1 - a));
+          }
+          return {
+            running: resolve("--status-running"),
+            muted: resolve("--status-running-muted"),
+            parentSpinner: spinnerColor(
+              '.session-row[data-running-source="rolled-up"] .session-row__status--running',
+            ),
+            childSpinner: spinnerColor(
+              '.session-row[data-running-source="own"] .session-row__status--running',
+            ),
+            background: hex(`rgb(${bg.map(Math.round).join(",")})`),
+          };
+        });
+        expect(sample.childSpinner, `${label}: own spinner`).toBe(sample.running);
+        expect(sample.parentSpinner, `${label}: rolled-up spinner`).toBe(sample.muted);
+        expect(sample.parentSpinner, `${label}: differs`).not.toBe(sample.childSpinner);
+        expect(
+          contrastRatio(sample.parentSpinner, sample.background),
+          `${label}: contrast ${sample.parentSpinner} on ${sample.background}`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+    }
   } finally {
     await scene.harness.close();
   }

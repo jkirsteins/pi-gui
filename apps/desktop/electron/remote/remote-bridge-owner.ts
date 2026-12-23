@@ -4,6 +4,7 @@ import type {
   PhoneRecord,
   RelayStatus,
 } from "../../../../crates/pi-remote-node/generated/pi-remote-node";
+import type { PhonePush } from "../platform/thread-notifier";
 import type { BridgeToMain } from "./bridge-messages";
 import type { BridgeProcess } from "./bridge-process";
 import type { RemoteIdentity } from "./remote-identity";
@@ -51,6 +52,13 @@ export interface RemoteBridgeOwnerOptions {
     disconnected(): void;
     received(message: Message): void;
   };
+}
+
+/** The thread notifier's phone sink: pushes through the running bridge, if any. */
+export function phonePushSink(
+  owner: () => RemoteBridgeOwner | undefined,
+): (push: PhonePush) => void {
+  return (push) => owner()?.pushToPhone(push);
 }
 
 /**
@@ -118,6 +126,14 @@ export class RemoteBridgeOwner {
     this.child?.postMessage({
       type: "input",
       input: { type: "confirm", content: { device: key } },
+    });
+  }
+
+  /** Asks the bridge to push a notification for the thread to the confirmed phone. */
+  pushToPhone({ thread, title, body }: PhonePush): void {
+    this.child?.postMessage({
+      type: "input",
+      input: { type: "push", content: { thread, title, body } },
     });
   }
 

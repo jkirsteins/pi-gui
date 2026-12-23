@@ -3,11 +3,19 @@ import PiRemoteCore
 import PiRemoteTypes
 import Security
 import SwiftUI
+import UIKit
 
 @MainActor
 final class CoreShell: ObservableObject {
     @Published private(set) var view: ViewModel
+    @Published private(set) var imageVersion = 0
     private let core = CoreFfi()
+    private let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 64 * 1024 * 1024
+        return cache
+    }()
+    private var broken: Set<String> = []
     private lazy var sockets = Sockets { [weak self] request, event in
         guard let bytes = try? event.bincodeSerialize() else { return }
         self?.resolve(request, bytes)
@@ -25,6 +33,14 @@ final class CoreShell: ObservableObject {
         handle(core.update(data: Data(bytes)))
     }
 
+    func image(_ key: String) -> UIImage? {
+        images.object(forKey: key as NSString)
+    }
+
+    func isBroken(_ key: String) -> Bool {
+        broken.contains(key)
+    }
+
     private func resolve(_ id: UInt32, _ bytes: [UInt8]) {
         handle(core.resolve(id: id, data: Data(bytes)))
     }
@@ -36,35 +52,71 @@ final class CoreShell: ObservableObject {
         }
     }
 
+    /// Publishes the view only when it changed, so an open menu is not rebuilt on every demo tick.
+    private func publishView() {
+        guard let model = try? ViewModel.bincodeDeserialize(input: [UInt8](core.view())), model != view else { return }
+        view = model
+    }
+
     private func perform(_ effect: Effect, id: UInt32) {
         switch effect {
         case .render:
-            if let model = try? ViewModel.bincodeDeserialize(input: [UInt8](core.view())) {
-                view = model
-            }
+            publishView()
         case .timer(let operation):
             Task {
                 try? await Task.sleep(for: .milliseconds(operation.ms))
                 resolve(id, [])
             }
         case .random(let operation):
-            var bytes = [UInt8](repeating: 0, count: Int(operation.len))
-            guard SecureRandom.fill(&bytes) == errSecSuccess else {
-                resolve(id, [UInt8](repeating: 0, count: 8))
-                return
-            }
-            var length = UInt64(bytes.count).littleEndian
-            let prefix = withUnsafeBytes(of: &length) { [UInt8]($0) }
-            resolve(id, prefix + bytes)
+            resolveRandom(operation, id: id)
         case .store(let operation):
-            if let bytes = try? storeOutput(for: operation).bincodeSerialize() { resolve(id, bytes) }
+            answer(id) { try storeOutput(for: operation).bincodeSerialize() }
+        case .prefs(let operation):
+            answer(id) { try prefsOutput(for: operation).bincodeSerialize() }
         case .socket(let operation):
             sockets.perform(operation, request: id)
+        case .image(let operation):
+            store(operation)
         case .attest(let operation):
             Task {
                 let output = await AppAttest.perform(operation)
                 if let bytes = try? output.bincodeSerialize() { resolve(id, bytes) }
             }
+        }
+    }
+
+    private func answer(_ id: UInt32, _ encode: () throws -> [UInt8]) {
+        if let bytes = try? encode() { resolve(id, bytes) }
+    }
+
+    private func resolveRandom(_ operation: RandomOperation, id: UInt32) {
+        var bytes = [UInt8](repeating: 0, count: Int(operation.len))
+        guard SecureRandom.fill(&bytes) == errSecSuccess else {
+            resolve(id, [UInt8](repeating: 0, count: 8))
+            return
+        }
+        var length = UInt64(bytes.count).littleEndian
+        let prefix = withUnsafeBytes(of: &length) { [UInt8]($0) }
+        resolve(id, prefix + bytes)
+    }
+
+    private func store(_ operation: ImageOperation) {
+        if let image = UIImage(data: Data(operation.bytes)) {
+            images.setObject(image, forKey: operation.key as NSString, cost: operation.bytes.count)
+            broken.remove(operation.key)
+        } else {
+            broken.insert(operation.key)
+        }
+        imageVersion += 1
+    }
+
+    private func prefsOutput(for operation: PrefsOperation) -> PrefsOutput {
+        switch operation {
+        case .load:
+            return .loaded(value: UserDefaults.standard.data(forKey: "pi.prefs").map { [UInt8]($0) })
+        case .save(let value):
+            UserDefaults.standard.set(Data(value), forKey: "pi.prefs")
+            return .done
         }
     }
 

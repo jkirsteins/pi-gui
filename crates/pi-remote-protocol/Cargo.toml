@@ -19,9 +19,12 @@ data-encoding = "2"
 typeshare = "=1.0.5"
 subtle = "2.4"
 sha2 = "0.11"
+hkdf = "0.13"
+chacha20poly1305 = "0.11"
 curve25519-dalek = { version = "5.1", default-features = false }
 
 [dev-dependencies]
 typeshare-core = "=1.13.4"
 qrcode = { version = "0.14", default-features = false }
 pulldown-cmark = { version = "0.13", default-features = false }
+syn = { version = "2", default-features = false, features = ["parsing", "full"] }

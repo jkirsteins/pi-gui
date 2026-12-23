@@ -1,8 +1,10 @@
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { SessionExtensionUiStateRecord } from "../../contracts/desktop-state";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
+import { designTabs } from "../../../../plugins/lifecycle/src/ask";
 import { fakeClock, fakeHost, session, stateOf } from "./phone-fake-host";
 
 const idle = (title: string, id: string, hour: number) =>
@@ -217,5 +219,295 @@ test("slow, failed and returning transcript reads never leave the phone with a w
   await flush();
   expect(fake.sent).toHaveLength(before + 2);
   expect(transcriptThread(last())).toBe("ws:a");
+  view.dispose();
+});
+
+test("a card opens, its sections page in full and it closes, in numbered changes", async () => {
+  const changeDir = path.resolve(
+    __dirname,
+    "../../../../openspec/changes/archive/2026-12-09-pi-runtime-process",
+  );
+  const tabs = designTabs(changeDir);
+  expect(tabs.map((tab) => tab.label)).toHaveLength(3);
+  const title = "Approve design: Runtime process";
+  const question = { kind: "confirm", title, message: "Design is ready.", tabs };
+  const record = (outcome?: unknown) =>
+    ({
+      kind: "question",
+      id: "question:ask1",
+      requestId: "ask1",
+      createdAt: "2026-09-21T12:00:00.000Z",
+      question,
+      ...(outcome ? { outcome } : {}),
+    }) as unknown as TranscriptMessage;
+  const dialog = (open: boolean): SessionExtensionUiStateRecord => ({
+    instanceId: "i",
+    statuses: [],
+    widgets: [],
+    notices: [],
+    pendingDialogs: open
+      ? [{ kind: "confirm", requestId: "ask1", title, message: "Design is ready.", tabs }]
+      : [],
+  });
+  const stateWith = (open: boolean, revision: number) =>
+    stateOf([idle("T", "t", 12)], {
+      revision,
+      sessionExtensionUiBySession: open ? { "ws:t": dialog(true) } : {},
+    });
+
+  const time = fakeClock();
+  const fake = fakeHost(stateWith(false, 1), time.at);
+  fake.transcripts.set("ws:t", [userRow("hello")]);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:t" } });
+  await flush();
+  expect(fake.sent.map((entry) => entry.message.type)).toEqual(["state_snapshot"]);
+
+  time.advanceTo(100);
+  fake.transcripts.set("ws:t", [userRow("hello"), record()]);
+  fake.setState(stateWith(true, 2));
+  await flush();
+  time.advanceTo(150);
+  const opened = fake.sent[1]!.message;
+  if (opened.type !== "state_change") throw new Error("expected a change");
+  expect(opened.content).toMatchObject({
+    seq: 2,
+    base: 1,
+    threads: [{ id: "ws:t", needs_you: true }],
+    cards: [{ id: "ask1", thread: "ws:t", heading: title, options: ["Confirm"], close: "cancel" }],
+    transcript: {
+      thread: "ws:t",
+      start: 1,
+      entries: [{ index: 1, kind: "question", text: title }],
+    },
+  });
+  expect(opened.content.transcript!.entries[0]!.question).toEqual({
+    id: "ask1",
+    sections: tabs.map((tab) => tab.label),
+  });
+
+  const limit = 65519;
+  let designPages = 0;
+  tabs.forEach((tab, section) => {
+    let joined = "";
+    let offset = 0;
+    let total = Infinity;
+    while (offset < total) {
+      const before = fake.sent.length;
+      view.receive({
+        type: "section_request",
+        content: { thread: "ws:t", question: "ask1", section, offset },
+      });
+      const page = fake.sent[before]!.message;
+      if (page.type !== "section_page") throw new Error("expected a page");
+      expect(Buffer.byteLength(JSON.stringify(page), "utf8")).toBeLessThanOrEqual(limit);
+      expect(page.content).toMatchObject({ thread: "ws:t", question: "ask1", section, offset });
+      total = page.content.total;
+      joined += page.content.text;
+      offset += Buffer.byteLength(page.content.text, "utf8");
+      if (tab.label === "Design") designPages += 1;
+      expect(page.content.text.length).toBeGreaterThan(0);
+    }
+    expect(joined).toBe(tab.markdown);
+  });
+  expect(designPages).toBeGreaterThanOrEqual(2);
+
+  const sentBefore = fake.sent.length;
+  const request = (thread: string, q: string, section: number, offset: number) =>
+    view.receive({ type: "section_request", content: { thread, question: q, section, offset } });
+  const design = tabs[2]!.markdown;
+  const inside =
+    design.indexOf("\u2014") >= 0
+      ? Buffer.byteLength(design.slice(0, design.indexOf("\u2014")), "utf8") + 1
+      : -1;
+  request("ws:t", "nope", 0, 0);
+  request("ws:t", "ask1", 3, 0);
+  request("ws:t", "ask1", 0, Buffer.byteLength(tabs[0]!.markdown, "utf8") + 1);
+  request("ws:other", "ask1", 0, 0);
+  if (inside > 0) request("ws:t", "ask1", 2, inside);
+  expect(fake.sent).toHaveLength(sentBefore);
+
+  const heldHost = {
+    ...fake.host,
+    getThreadTranscript: (r: { sessionId: string }) =>
+      r.sessionId === "u"
+        ? new Promise<never>(() => undefined)
+        : fake.host.getThreadTranscript(r as never),
+  };
+  fake.replaceState(
+    stateOf([idle("T", "t", 12), idle("U", "u", 11)], {
+      revision: 2,
+      sessionExtensionUiBySession: { "ws:t": dialog(true) },
+    }),
+  );
+  const heldView = new PhoneView(heldHost, time.clock);
+  heldView.receive({ type: "subscribe", content: { thread: "ws:t" } });
+  await flush();
+  const beforeHeld = fake.sent.length;
+  heldView.receive({ type: "subscribe", content: { thread: "ws:u" } });
+  heldView.receive({
+    type: "section_request",
+    content: { thread: "ws:t", question: "ask1", section: 0, offset: 0 },
+  });
+  expect(fake.sent).toHaveLength(beforeHeld);
+  heldView.dispose();
+  fake.replaceState(stateWith(true, 2));
+
+  time.advanceTo(200);
+  fake.transcripts.set("ws:t", [userRow("hello"), record({ type: "picked", option: "Confirm" })]);
+  fake.setState(stateWith(false, 3));
+  await flush();
+  time.advanceTo(250);
+  const closed = fake.sent.at(-1)!.message;
+  if (closed.type !== "state_change") throw new Error("expected a change");
+  expect(closed.content).toMatchObject({
+    seq: 3,
+    base: 2,
+    threads: [{ id: "ws:t", needs_you: false }],
+    cards: [],
+    transcript: { start: 1, entries: [{ question: { id: "ask1", outcome: "Confirm" } }] },
+  });
+  for (const sent of fake.sent) {
+    expect(Buffer.byteLength(JSON.stringify(sent.message), "utf8")).toBeLessThanOrEqual(limit);
+  }
+  view.dispose();
+});
+
+test("limit lines are projected and kept current", () => {
+  const time = fakeClock();
+  const wallStart = Date.parse("2026-12-14T14:45:00.000Z");
+  const fake = fakeHost(stateOf([idle("A", "a", 13)], { revision: 1 }), time.at);
+  const view = new PhoneView(fake.host, { ...time.clock, wallNow: () => wallStart + time.at() });
+  const subscribe: Message = { type: "subscribe", content: {} };
+  view.receive(subscribe);
+  expect(fake.sent.map((entry) => entry.message.type)).toEqual(["state_snapshot"]);
+
+  const refused = [
+    {
+      provider: "anthropic",
+      kind: "refused" as const,
+      resetsAt: new Date(wallStart + 150_000).toISOString(),
+      stoppedThreads: 0,
+    },
+  ];
+  const sessions = [idle("A", "a", 13)];
+  fake.setState(stateOf(sessions, { revision: 2, providerLimits: refused }));
+  time.advanceTo(50);
+  const limitsOf = (index: number) => {
+    const message = fake.sent[index]!.message;
+    if (message.type !== "state_change") throw new Error("expected a change");
+    return message.content.limits;
+  };
+  expect(limitsOf(1)).toHaveLength(1);
+  expect(limitsOf(1)![0]).toMatchObject({ tone: "error", title: "Claude limit reached" });
+  expect(limitsOf(1)![0]!.detail).toMatch(/\(in 3 min\)\.$/);
+
+  const beforeRefresh = fake.sent.length;
+  time.advanceTo(59_999);
+  expect(fake.sent).toHaveLength(beforeRefresh);
+  time.advanceTo(60_000);
+  expect(fake.sent).toHaveLength(beforeRefresh + 1);
+  expect(limitsOf(beforeRefresh)![0]!.detail).toMatch(/\(in 2 min\)\.$/);
+
+  view.receive(subscribe);
+  time.advanceTo(60_050);
+  const snapshot = fake.sent.at(-1)!.message;
+  if (snapshot.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(snapshot.content.limits).toHaveLength(1);
+  expect(snapshot.content.limits![0]!.detail).toMatch(/\(in 2 min\)\.$/);
+
+  fake.setState(stateOf(sessions, { revision: 3, providerLimits: [] }));
+  time.advanceTo(60_150);
+  const last = fake.sent.at(-1)!.message;
+  if (last.type !== "state_change") throw new Error("expected a change");
+  expect(last.content.limits).toEqual([]);
+
+  const count = fake.sent.length;
+  time.advanceTo(200_000);
+  expect(fake.sent).toHaveLength(count);
+  view.dispose();
+});
+
+test("a starting thread whose worktree step failed is listed as failed with the error in its transcript", async () => {
+  const time = fakeClock();
+  const base = stateOf([]);
+  const start = {
+    id: "P1:uuid-1",
+    workspaceId: "P1",
+    sessionId: "uuid-1",
+    rootWorkspaceId: "P1",
+    environment: "worktree" as const,
+    prompt: "Hi",
+    createdAt: "2026-09-21T12:00:00.000Z",
+    status: "failed" as const,
+    error: "worktree add failed",
+    steps: [
+      {
+        id: "flags" as const,
+        state: "done" as const,
+        startedAt: "2026-09-21T12:00:00.000Z",
+        durationMs: 1,
+      },
+      {
+        id: "worktree" as const,
+        state: "failed" as const,
+        startedAt: "2026-09-21T12:00:00.000Z",
+        durationMs: 2,
+      },
+    ],
+  };
+  const fake = fakeHost(
+    {
+      ...base,
+      workspaces: [{ ...base.workspaces[0]!, id: "P1" }],
+      workspaceOrder: ["P1"],
+      threadStarts: [start],
+    },
+    time.at,
+  );
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "P1:uuid-1" } });
+  await flush();
+  const snapshot = fake.sent[0]!.message;
+  if (snapshot.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(snapshot.content.threads).toEqual([
+    { id: "P1:uuid-1", project_id: "P1", title: "New thread", status: "failed", needs_you: false },
+  ]);
+  const entries = snapshot.content.transcript?.entries ?? [];
+  expect(snapshot.content.transcript?.thread).toBe("P1:uuid-1");
+  expect(entries.map((entry) => entry.text)).toEqual([
+    "Hi",
+    "Checking extension flags",
+    "Creating worktree: worktree add failed",
+  ]);
+  expect(entries.slice(1).map((entry) => entry.tool?.failed)).toEqual([false, true]);
+  expect(entries.some((entry) => entry.streaming)).toBe(false);
+  view.dispose();
+});
+
+test("a start hides its session on the phone until it ends", async () => {
+  const time = fakeClock();
+  const start = {
+    id: "ws:s1",
+    workspaceId: "ws",
+    sessionId: "s1",
+    rootWorkspaceId: "ws",
+    environment: "local" as const,
+    prompt: "Hi",
+    createdAt: "2026-09-21T12:00:00.000Z",
+    status: "running" as const,
+    steps: [],
+  };
+  const fake = fakeHost(stateOf([session("s1", "New thread")], { threadStarts: [start] }), time.at);
+  fake.transcripts.set("ws:s1", [userRow("from the session")]);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:s1" } });
+  await flush();
+  const snapshot = fake.sent[0]!.message;
+  if (snapshot.type !== "state_snapshot") throw new Error("expected a snapshot");
+  const listed = snapshot.content.threads.filter((thread) => thread.id === "ws:s1");
+  expect(listed).toHaveLength(1);
+  expect(listed[0]).toMatchObject({ title: "New thread", status: "running" });
+  expect(snapshot.content.transcript?.entries[0]).toMatchObject({ kind: "user", text: "Hi" });
   view.dispose();
 });

@@ -85,8 +85,49 @@ struct Builder<'a> {
 }
 
 enum Skip {
-    Image(usize),
+    Image {
+        depth: usize,
+        alt: String,
+        source: String,
+    },
     Html,
+}
+
+/// Whether a markdown image source names a local file, as the desktop decides it.
+fn local_image(src: &str) -> bool {
+    let bytes = src.as_bytes();
+    let drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\');
+    let rooted = bytes.first() == Some(&b'/') && !matches!(bytes.get(1), Some(b'/' | b'\\'));
+    let file_url = src
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("file://"));
+    rooted || drive || file_url
+}
+
+/// The source as the user reads it: percent-encoding undone, or the source when that fails.
+fn display_source(src: &str) -> String {
+    let bytes = src.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'%' {
+            let hex = src
+                .get(at + 1..at + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok());
+            let Some(byte) = hex else {
+                return src.to_owned();
+            };
+            out.push(byte);
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| src.to_owned())
 }
 
 impl<'a> Builder<'a> {
@@ -235,17 +276,55 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn finish_image(&mut self) {
+        let Some(Skip::Image { alt, source, .. }) = self.skip.take() else {
+            return;
+        };
+        let local = local_image(&source);
+        if local && self.table.is_none() && !self.heading {
+            let block = BlockView::Image {
+                key: format!("file:{source}"),
+                alt,
+                source: display_source(&source),
+            };
+            if self.frame_owns_text() {
+                if let Some(frame) = self.frames.last_mut() {
+                    frame.after.push(block);
+                }
+            } else {
+                self.flush_loose();
+                self.emit(block);
+            }
+            return;
+        }
+        if !alt.is_empty() {
+            self.push(&alt, false, true);
+            self.push(" ", false, true);
+        }
+        let shown = if local {
+            display_source(&source)
+        } else {
+            source
+        };
+        self.push(&shown, true, false);
+    }
+
     fn event(&mut self, event: Event<'_>, range: std::ops::Range<usize>) {
         match self.skip {
-            Some(Skip::Image(ref mut depth)) => {
+            Some(Skip::Image {
+                ref mut depth,
+                ref mut alt,
+                ..
+            }) => {
                 match event {
                     Event::Start(Tag::Image { .. }) => *depth += 1,
                     Event::End(TagEnd::Image) => {
                         *depth -= 1;
                         if *depth == 0 {
-                            self.skip = None;
+                            self.finish_image();
                         }
                     }
+                    Event::Text(text) | Event::Code(text) => alt.push_str(&text),
                     _ => {}
                 }
                 return;
@@ -315,9 +394,12 @@ impl<'a> Builder<'a> {
                 self.link = (lower.starts_with("http://") || lower.starts_with("https://"))
                     .then(|| dest_url.to_string());
             }
-            Tag::Image { .. } => {
-                self.push(&self.source[range], false, true);
-                self.skip = Some(Skip::Image(1));
+            Tag::Image { dest_url, .. } => {
+                self.skip = Some(Skip::Image {
+                    depth: 1,
+                    alt: String::new(),
+                    source: dest_url.to_string(),
+                });
             }
             Tag::HtmlBlock => {
                 self.flush_loose();
@@ -393,9 +475,7 @@ impl<'a> Builder<'a> {
     fn end(&mut self, tag: TagEnd) {
         match tag {
             TagEnd::Paragraph if self.table.is_none() && !self.frame_owns_text() => {
-                let spans = std::mem::take(&mut self.spans);
-                let block = self.text_block(spans);
-                self.emit(block);
+                self.flush_loose();
             }
             TagEnd::Heading(level) => {
                 self.heading = false;
@@ -426,6 +506,14 @@ impl<'a> Builder<'a> {
             }
             TagEnd::CodeBlock => {
                 if let Some((language, code)) = self.code.take() {
+                    if language == "mermaid" && !self.streaming {
+                        let source = code.strip_suffix('\n').unwrap_or(&code).to_owned();
+                        self.emit(BlockView::Diagram {
+                            key: crate::diagram::key(&source),
+                            source,
+                        });
+                        return;
+                    }
                     let lines = highlight(&language, &code, self.streaming);
                     self.emit(BlockView::Code { language, lines });
                 }

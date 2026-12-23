@@ -3,3 +3,7 @@ disabled_rules:
   - closure_parameter_position
   - opening_brace
   - trailing_comma
+
+# Theme.Space and Theme.Radius use the desktop's step names.
+identifier_name:
+  excluded: [id, xs, sm, md, lg, xl]

@@ -1,7 +1,19 @@
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import { handlePhoneCommand, type PhoneCommandHost } from "../../electron/remote/phone-commands";
+import { createConversationOwner } from "../../electron/conversation/app-store-composer";
+import { CardClaims } from "../../electron/conversation/card-claims";
+import { messageBytes } from "../../electron/remote/phone-projection";
+import {
+  handlePhoneCommand,
+  phoneSubmitOptions,
+  type PhoneCommandHost,
+} from "../../electron/remote/phone-commands";
+import { PhoneUploads } from "../../electron/remote/phone-uploads";
+import type { ComposerAttachment } from "../../contracts/desktop-state";
 import { session, stateOf } from "./phone-fake-host";
 
 type Call = { kind: "submit" | "stop"; ref: SessionRef; text?: string; deliverAs?: string };
@@ -15,22 +27,133 @@ function fakeConversation() {
         session("busy", "Busy", { status: "running" }),
         session("gone", "Gone", { archivedAt: "2026-09-21T13:00:00.000Z" }),
       ]),
-    sendBlock: () => undefined,
+    takeAttachments: async () => ({ error: "unused" }),
     submit: async (ref, text, deliverAs) => {
       calls.push({ kind: "submit", ref, text, ...(deliverAs ? { deliverAs } : {}) });
     },
     stop: async (ref) => {
       calls.push({ kind: "stop", ref });
     },
+    isSubThread: () => false,
+    answerCard: async () => ({ ok: false, error: "unused" }),
   };
   return { host, calls };
 }
 
 const ref = (sessionId: string) => ({ workspaceId: "ws", sessionId });
+
+test("a phone message to a read-only thread is refused, a card answer is not", async () => {
+  const submitted: string[] = [];
+  const answered: string[] = [];
+  const host: PhoneCommandHost = {
+    snapshot: () =>
+      stateOf(
+        [
+          session("F", "Flow", { archivedAt: "2026-09-21T13:00:00.000Z" }),
+          session("L1", "Lead"),
+          session("D1", "Designer"),
+          session("P", "Plain"),
+        ],
+        {
+          workflows: [
+            {
+              id: "w",
+              workspaceId: "ws",
+              sessionId: "F",
+              parentTask: "TASK-9",
+              parentTitle: "Epic",
+              concurrency: 3,
+              nodes: [
+                {
+                  taskId: "TASK-9.1",
+                  title: "One",
+                  ordinal: 1,
+                  waitsOn: [],
+                  status: "running",
+                  lead: { workspaceId: "ws", sessionId: "L1" },
+                },
+              ],
+            },
+          ],
+          childThreadLinks: [
+            {
+              id: "d1",
+              parentWorkspaceId: "ws",
+              parentSessionId: "L1",
+              childWorkspaceId: "ws",
+              childSessionId: "D1",
+              title: "D1",
+              status: "complete",
+              role: "designer",
+            },
+          ],
+        },
+      ),
+    takeAttachments: async () => ({ error: "unused" }),
+    submit: async (r) => {
+      submitted.push(r.sessionId);
+    },
+    stop: async () => undefined,
+    isSubThread: () => false,
+    answerCard: async (r) => {
+      answered.push(r.sessionId);
+      return { ok: true };
+    },
+  };
+  const send = async (id: string, thread: string, action: unknown) =>
+    handlePhoneCommand({ id, thread: `ws:${thread}`, action }, host);
+  const text = (type: "send" | "steer" | "queue", value: string) => ({
+    type,
+    content: { text: value },
+  });
+  const refused = (id: string) => ({
+    type: "command_result",
+    content: { id, ok: false, error: "This thread is read-only." },
+  });
+  expect(await send("c1", "L1", text("send", "Hi"))).toEqual(refused("c1"));
+  expect(await send("c2", "L1", text("steer", "Use X"))).toEqual(refused("c2"));
+  expect(await send("c3", "D1", text("queue", "Then Y"))).toEqual(refused("c3"));
+  expect(await send("c4", "P", text("send", "Hi"))).toEqual({
+    type: "command_result",
+    content: { id: "c4", ok: true },
+  });
+  expect(await send("c5", "D1", { type: "answer", content: { card: "r1", option: 0 } })).toEqual({
+    type: "command_result",
+    content: { id: "c5", ok: true },
+  });
+  expect(submitted).toEqual(["P"]);
+  expect(answered).toEqual(["D1"]);
+});
+
+test("a phone stop for a sub-thread is refused", async () => {
+  const calls: SessionRef[] = [];
+  const host: PhoneCommandHost = {
+    snapshot: () =>
+      stateOf([
+        session("top", "Top", { status: "running" }),
+        session("sub", "Sub", { status: "running" }),
+      ]),
+    sendBlock: () => undefined,
+    submit: async () => undefined,
+    stop: async (r) => {
+      calls.push(r);
+    },
+    isSubThread: (r) => r.sessionId === "sub",
+    answerCard: async () => ({ ok: false, error: "unused" }),
+  };
+  expect(handlePhoneCommand(command("1", "ws:sub", { type: "stop" }), host)).toEqual({
+    type: "command_result",
+    content: { id: "1", ok: false, error: "Stop works only on a top-level thread." },
+  });
+  expect(handlePhoneCommand(command("2", "ws:top", { type: "stop" }), host)).toMatchObject({
+    content: { id: "2", ok: true },
+  });
+  expect(calls).toEqual([ref("top")]);
+});
 const command = (id: unknown, thread: unknown, action: unknown) => ({ id, thread, action });
 const text = (type: string, value: unknown) => ({ type, content: { text: value } });
 
-test("phone commands are checked and an invalid one changes nothing", () => {
+test("phone commands are checked and an invalid one changes nothing", async () => {
   const { host, calls } = fakeConversation();
   const ok = (id: string): Message => ({ type: "command_result", content: { id, ok: true } });
 
@@ -56,7 +179,7 @@ test("phone commands are checked and an invalid one changes nothing", () => {
     command("h", "ws:idle", text("send", 42)),
   ];
   for (const raw of invalid) {
-    const answer = handlePhoneCommand(raw, host);
+    const answer = await handlePhoneCommand(raw, host);
     expect(answer?.type, raw.id).toBe("command_result");
     if (answer?.type !== "command_result") continue;
     expect(answer.content.id).toBe(raw.id);
@@ -82,4 +205,408 @@ test("phone commands are checked and an invalid one changes nothing", () => {
     content: { id: " ", ok: false, error: expect.stringMatching(/\S/) },
   });
   expect(calls).toHaveLength(4);
+});
+
+function cardConversation() {
+  const calls: unknown[] = [];
+  const driverCalls: { kind: string; args: unknown[] }[] = [];
+  const dialogs = new Map<string, unknown>();
+  const statuses: Record<string, string> = { idle: "idle", busy: "running" };
+  const write =
+    (kind: string) =>
+    async (r: SessionRef, ...rest: unknown[]) => {
+      driverCalls.push({ kind, args: [r, ...rest] });
+      const input = rest[0] as { text?: string } | readonly { text: string }[];
+      const text = Array.isArray(input)
+        ? (input as readonly { text: string }[]).at(-1)?.text
+        : (input as { text?: string }).text;
+      calls.push({ kind, thread: r.sessionId, text });
+    };
+  const host = {
+    initialize: async () => undefined,
+    conversationState: {
+      transcriptCache: new Map<string, readonly unknown[]>(),
+      activeAssistantMessageBySession: new Map<string, string>(),
+      sessionErrorsBySession: new Map<string, { message: string }>(),
+      composerDraftsBySession: new Map<string, string>(),
+      composerAttachmentsBySession: new Map<string, readonly unknown[]>(),
+      loadedTranscriptKeys: new Set<string>(["ws:idle", "ws:busy"]),
+      sessionCommandsBySession: new Map<string, readonly unknown[]>(),
+    },
+    driver: {
+      sendUserMessage: write("send"),
+      replaceQueuedMessages: write("queue"),
+      unarchiveSession: async () => undefined,
+    },
+    cardClaims: new CardClaims(),
+    ensureSessionReady: async () => undefined,
+    runtimeForWorkspace: () => undefined,
+    sessionFromState: (r: SessionRef) => ({
+      updatedAt: "2026-09-21T00:00:00.000Z",
+      title: "T",
+      status: statuses[r.sessionId] ?? "idle",
+    }),
+    hasPendingQuestion: () => dialogs.size > 0,
+    pendingDialog: (_r: SessionRef, id: string) => dialogs.get(id) as never,
+    sendHostUiResponse: async (r: SessionRef, response: { requestId: string }) => {
+      calls.push({ kind: "respond", thread: r.sessionId, response });
+      dialogs.delete(response.requestId);
+    },
+    answerQuickQuestion: async () => ({}) as never,
+    getQueuedComposerMessages: (): readonly unknown[] => [],
+    passTurnGate: () => Promise.resolve(),
+    waitForStartingPrompt: () => Promise.resolve(),
+    isThreadPaused: () => false,
+    releaseTurn: () => undefined,
+    consumeInterruptedRun: () => false,
+    noteQueuedTurn: () => undefined,
+    getQueuedComposerEditState: () => undefined,
+    setQueuedComposerEditState: () => undefined,
+    persistComposerAttachments: async () => undefined,
+    closePendingQuestions: async () => undefined,
+    closeQuestionsForStop: async () => undefined,
+    recordUserMessageRecency: () => true,
+    publishSelectedTranscriptFor: () => undefined,
+    publishComposerAttachments: () => undefined,
+    setComposerDraftForSession: () => undefined,
+    refreshState: async () => ({}) as never,
+    withSessionError: async () => ({}) as never,
+    withError: async () => ({}) as never,
+    emit: () => ({}) as never,
+  };
+  const owner = createConversationOwner(host as never);
+  let counter = 0;
+  const choice = () => {
+    const requestId = `choice${counter++}`;
+    dialogs.set(requestId, {
+      kind: "select",
+      requestId,
+      title: "Which database?",
+      options: ["Postgres", "SQLite"],
+    });
+    return requestId;
+  };
+  const confirmation = () => {
+    const requestId = `confirm${counter++}`;
+    dialogs.set(requestId, {
+      kind: "confirm",
+      requestId,
+      title: "Approve design: Kept",
+      message: "Ready.",
+    });
+    return requestId;
+  };
+  const phone: PhoneCommandHost = {
+    ...fakeConversation().host,
+    snapshot: () =>
+      stateOf([
+        session("idle", "Idle"),
+        session("busy", "Busy", { status: "running" }),
+        session("gone", "Gone", { archivedAt: "2026-09-21T13:00:00.000Z" }),
+      ]),
+    answerCard: (r, answer) => owner.answerCardFromPhone(r, answer),
+  };
+  return { owner, host, calls, driverCalls, choice, confirmation, phone, dialogs };
+}
+
+test("a card answer from the phone takes the window's path", async () => {
+  const onPhone = cardConversation();
+  const onWindow = cardConversation();
+  const send = async (id: string, thread: string, action: unknown, card: string) => {
+    const content = { card, ...(action as { content?: object }).content };
+    return handlePhoneCommand(
+      command(id, thread, { type: (action as { type: string }).type, content }),
+      onPhone.phone,
+    );
+  };
+  const ok = (id: string) => ({ type: "command_result", content: { id, ok: true } });
+
+  expect(
+    await send("1", "ws:idle", { type: "answer", content: { option: 1 } }, onPhone.choice()),
+  ).toEqual(ok("1"));
+  await onWindow.owner.answerQuestionCard(ref("idle"), {
+    requestId: onWindow.choice(),
+    option: "SQLite",
+  });
+  expect(
+    await send(
+      "2",
+      "ws:idle",
+      { type: "answer", content: { option: 1, text: "keep it small" } },
+      onPhone.choice(),
+    ),
+  ).toEqual(ok("2"));
+  await onWindow.owner.answerQuestionCard(ref("idle"), {
+    requestId: onWindow.choice(),
+    option: "SQLite",
+    text: "keep it small",
+  });
+  expect(
+    await send("3", "ws:idle", { type: "answer", content: { text: "neither" } }, onPhone.choice()),
+  ).toEqual(ok("3"));
+  await onWindow.owner.answerQuestionCard(ref("idle"), {
+    requestId: onWindow.choice(),
+    text: "neither",
+  });
+  expect(await send("4", "ws:idle", { type: "dismiss", content: {} }, onPhone.choice())).toEqual(
+    ok("4"),
+  );
+  await onWindow.owner.closeQuestionCard(ref("idle"), {
+    requestId: onWindow.choice(),
+    cancelled: true,
+  });
+  expect(
+    await send(
+      "5",
+      "ws:busy",
+      { type: "answer", content: { option: 0, text: "/rename it" } },
+      onPhone.confirmation(),
+    ),
+  ).toEqual(ok("5"));
+  await onWindow.owner.answerQuestionCard(ref("busy"), {
+    requestId: onWindow.confirmation(),
+    option: "Confirm",
+    text: "/rename it",
+  });
+  expect(
+    await send("6", "ws:busy", { type: "dismiss", content: {} }, onPhone.confirmation()),
+  ).toEqual(ok("6"));
+  await onWindow.owner.closeQuestionCard(ref("busy"), {
+    requestId: onWindow.confirmation(),
+    confirmed: false,
+  });
+
+  const normalize = (calls: unknown[]) =>
+    JSON.parse(JSON.stringify(calls).replace(/(choice|confirm)\d+/g, "$1")) as unknown;
+  expect(onPhone.calls.length).toBeGreaterThan(6);
+  expect(normalize(onPhone.calls)).toEqual(normalize(onWindow.calls));
+
+  const callsBefore = onPhone.calls.length;
+  const card = onPhone.choice();
+  const closed = onPhone.choice();
+  onPhone.dialogs.delete(closed);
+  const invalid: [string, string, unknown, string][] = [
+    ["a", "ws:idle", { type: "answer", content: { text: "   " } }, card],
+    ["b", "ws:idle", { type: "answer", content: { option: 2 } }, card],
+    ["c", "ws:idle", { type: "answer", content: { option: -1 } }, card],
+    ["d", "ws:idle", { type: "answer", content: { option: 1.5 } }, card],
+    ["e", "ws:idle", { type: "answer", content: { option: "1" } }, card],
+    ["f", "ws:idle", { type: "answer", content: { text: 42 } }, card],
+    ["g", "ws:idle", { type: "answer", content: { option: 0 } }, ""],
+    ["h", "nope:nope", { type: "answer", content: { option: 0 } }, card],
+    ["i", "ws:gone", { type: "answer", content: { option: 0 } }, card],
+    ["j", "ws:idle", { type: "answer", content: { option: 0 } }, closed],
+  ];
+  for (const [id, thread, action, cardId] of invalid) {
+    const content = { ...(action as { content: object }).content, card: cardId };
+    const answer = await handlePhoneCommand(
+      command(id, thread, { type: "answer", content }),
+      onPhone.phone,
+    );
+    expect(answer?.type, id).toBe("command_result");
+    if (answer?.type !== "command_result") continue;
+    expect(answer.content.ok, id).toBe(false);
+    expect(answer.content.error?.length ?? 0, id).toBeGreaterThan(0);
+    if (id === "j") expect(answer.content.error).toBe("This card is already closed.");
+  }
+  expect(onPhone.calls).toHaveLength(callsBefore);
+  expect(onPhone.dialogs.has(card)).toBe(true);
+
+  const big = cardConversation();
+  const label = "x".repeat(66000);
+  big.dialogs.set("big", {
+    kind: "select",
+    requestId: "big",
+    title: "Big?",
+    options: [label],
+  });
+  const pick = (id: string) =>
+    handlePhoneCommand(
+      command(id, "ws:idle", { type: "answer", content: { card: "big", option: 0 } }),
+      big.phone,
+    );
+  expect(await pick("p1")).toEqual({ type: "command_result", content: { id: "p1", ok: true } });
+  const later = await pick("p2");
+  expect(later).toMatchObject({ type: "command_result", content: { id: "p2", ok: false } });
+  expect(messageBytes(later as Message)).toBeLessThanOrEqual(65519);
+  expect(
+    (later as Extract<Message, { type: "command_result" }>).content.error?.startsWith(
+      "Answered on the phone: ",
+    ),
+  ).toBe(true);
+});
+
+test("a phone message with attachments takes the window's path", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "phone-commands-"));
+  const onPhone = cardConversation();
+  const onWindow = cardConversation();
+  const sent: Message[] = [];
+  const uploads = new PhoneUploads({
+    root: path.join(dir, "remote-uploads"),
+    snapshot: () => onPhone.phone.snapshot(),
+    measure: () => undefined,
+    send: (message) => sent.push(message),
+  });
+  let taken: readonly ComposerAttachment[] = [];
+  const phone: PhoneCommandHost = {
+    ...onPhone.phone,
+    takeAttachments: (id, thread, ids) => uploads.take(id, thread, ids),
+    submit: (r, text, deliverAs, attachments) => {
+      taken = attachments;
+      return onPhone.owner.submitComposerToSession(
+        r,
+        text,
+        attachments,
+        phoneSubmitOptions(deliverAs),
+      );
+    },
+  };
+  const upload = async (
+    id: string,
+    command: string,
+    thread: string,
+    kind: "image" | "file",
+    name: string,
+    bytes: Buffer,
+  ) => {
+    uploads.start({ upload: id, command, thread, kind, name, size: bytes.length });
+    uploads.chunk({ upload: id, offset: 0, data: bytes.toString("base64") });
+    for (let tries = 0; tries < 400; tries += 1) {
+      if (sent.some((m) => m.type === "upload_result" && m.content.upload === id)) return;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error(`no answer for ${id}`);
+  };
+  const settle = async (count: number, calls: { length: number }) => {
+    for (let tries = 0; tries < 400 && calls.length < count; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  const strip = (value: unknown) =>
+    JSON.parse(
+      JSON.stringify(value, (key, item: unknown) =>
+        // restoresArchived follows from the phone mark: a phone message never unarchives a thread.
+        key === "sentFrom" ||
+        key === "restoresArchived" ||
+        key === "id" ||
+        key === "createdAt" ||
+        key === "updatedAt"
+          ? undefined
+          : item,
+      ),
+    ) as unknown;
+  const ok = (id: string) => ({ type: "command_result", content: { id, ok: true } });
+  const attach = (ids: string[], text: string, type = "send") => ({
+    type,
+    content: { text, attachments: ids },
+  });
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(30, 7),
+  ]);
+
+  await upload("c1-0", "c1", "ws:idle", "image", "a.png", png);
+  await upload("c1-1", "c1", "ws:idle", "file", "n.txt", Buffer.from("notes"));
+  expect(
+    await handlePhoneCommand(command("c1", "ws:idle", attach(["c1-0", "c1-1"], "")), phone),
+  ).toEqual(ok("c1"));
+  await settle(1, onPhone.driverCalls);
+  expect(onPhone.driverCalls).toHaveLength(1);
+  const phoneCall = onPhone.driverCalls[0]!;
+  expect(phoneCall.kind).toBe("send");
+  expect(taken).toHaveLength(2);
+  expect(taken[0]).toMatchObject({
+    kind: "image",
+    name: "a.png",
+    mimeType: "image/png",
+    data: png.toString("base64"),
+  });
+  expect(taken[1]).toMatchObject({
+    kind: "file",
+    name: "n.txt",
+    fsPath: path.join(dir, "remote-uploads", "ws_idle", "n.txt"),
+  });
+  expect(JSON.stringify(phoneCall.args)).toContain('"sentFrom":"phone"');
+
+  onWindow.host.conversationState.composerAttachmentsBySession.set("ws:idle", taken);
+  await onWindow.owner.submitComposer(ref("idle"), "");
+  await settle(1, onWindow.driverCalls);
+  expect(strip(onPhone.driverCalls)).toEqual(strip(onWindow.driverCalls));
+
+  for (const [thread, type, label, kind, name, bytes, id] of [
+    ["busy", "steer", "s", "image", "s.png", png, "c2"],
+    ["busy", "queue", "q", "file", "q.txt", Buffer.from("queued"), "c3"],
+  ] as const) {
+    await upload(`${id}-0`, id, `ws:${thread}`, kind, name, bytes);
+    const before = onPhone.driverCalls.length;
+    expect(
+      await handlePhoneCommand(
+        command(id, `ws:${thread}`, attach([`${id}-0`], label, type)),
+        phone,
+      ),
+    ).toEqual(ok(id));
+    await settle(before + 1, onPhone.driverCalls);
+    onWindow.host.conversationState.composerAttachmentsBySession.set(`ws:${thread}`, taken);
+    const windowBefore = onWindow.driverCalls.length;
+    await onWindow.owner.submitComposer(ref(thread), label, {
+      deliverAs: type === "steer" ? "steer" : "followUp",
+    });
+    await settle(windowBefore + 1, onWindow.driverCalls);
+    expect(strip(onPhone.driverCalls.slice(before))).toEqual(
+      strip(onWindow.driverCalls.slice(windowBefore)),
+    );
+    const queued = JSON.stringify(onPhone.driverCalls.at(-1));
+    expect(queued).toContain(label);
+    expect(queued).toContain('"sentFrom":"phone"');
+    expect(queued).toContain(name);
+  }
+
+  const callCount = onPhone.driverCalls.length;
+  const refused = async (raw: ReturnType<typeof command>) => {
+    const answer = await handlePhoneCommand(raw, phone);
+    expect(answer).toMatchObject({ type: "command_result", content: { id: raw.id, ok: false } });
+    expect(
+      (answer as Extract<Message, { type: "command_result" }>).content.error?.length ?? 0,
+    ).toBeGreaterThan(0);
+  };
+  await upload("c4-0", "c4", "ws:idle", "file", "other.txt", Buffer.from("x"));
+  await refused(command("i1", "ws:idle", attach(["nope-0"], "")));
+  await refused(command("i2", "ws:idle", attach(["c4-0"], "")));
+  await upload("c5-0", "c5", "ws:idle", "file", "twice.txt", Buffer.from("x"));
+  await refused(command("i3", "ws:idle", attach(["c5-0", "c5-0"], "")));
+  await refused(command("i4", "ws:idle", attach(["c1-0"], "")));
+  await refused(command("i5", "ws:idle", attach([], "")));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(onPhone.driverCalls).toHaveLength(callCount);
+  await uploads.dispose();
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+test("a command to a starting thread is refused", () => {
+  const calls: unknown[] = [];
+  const start = {
+    id: "ws:s1",
+    workspaceId: "ws",
+    sessionId: "s1",
+    rootWorkspaceId: "ws",
+    environment: "local" as const,
+    prompt: "Hi",
+    createdAt: "2026-09-21T12:00:00.000Z",
+    status: "running" as const,
+    steps: [],
+  };
+  const host: PhoneCommandHost = {
+    snapshot: () => stateOf([session("s1", "New thread")], { threadStarts: [start] }),
+    takeAttachments: async () => ({ error: "unused" }),
+    submit: async (...args) => {
+      calls.push(args);
+    },
+    stop: async () => undefined,
+    answerCard: async () => ({ ok: false, error: "unused" }),
+  };
+  expect(handlePhoneCommand(command("1", "ws:s1", text("send", "hi")), host)).toEqual({
+    type: "command_result",
+    content: { id: "1", ok: false, error: "The thread is still being set up" },
+  });
+  expect(calls).toEqual([]);
 });

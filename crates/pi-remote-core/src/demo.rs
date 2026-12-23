@@ -1,9 +1,43 @@
 use pi_remote_protocol::{
-    EntryKind, Message, Project, StateChange, StateSnapshot, ThreadAction, ThreadStatus,
-    ThreadSummary, TranscriptEntry, TranscriptPage,
+    Card, CardClose, EntryKind, ImagePage, ImageSource, Message, ModelChoice, ModelRef, Project,
+    QuestionEntry, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadStatus,
+    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
 };
+use std::sync::OnceLock;
+
+const IMAGE_PAGE: usize = 4096;
+const IMAGE_THREAD: &str = "demo-4";
+const SLOW_THREAD: &str = "demo-3";
+const SLOW_IMAGE: &str = "/demo/slow-chart.png";
+const SLOW_TICKS: u32 = 20;
+const PIE: &str = "pie title Packages\n  \"Updated\" : 12\n  \"Blocked\" : 2";
+
+const INSTALL_REPLY: &str = "The install fails because two packages need different versions of `react`.\n\n![The install log](/demo/install-log.png)\n\n![The old lockfile](/demo/missing.png)\n\n![Build status](https://example.com/badge.png)\n\n```mermaid\nflowchart TD\n  A[Update packages] --> B{Install works?}\n  B -->|yes| C[Run tests]\n  B -->|no| D[Pin react]\n```\n\n```mermaid\nflowchart TD\n  A -->\n```";
+
+fn pie_png() -> &'static [u8] {
+    static PNG: OnceLock<Vec<u8>> = OnceLock::new();
+    PNG.get_or_init(|| crate::diagram::render_png(PIE, false).unwrap_or_default())
+}
 
 const PAGE: u32 = 20;
+const SECTION_PAGE: usize = 1024;
+const CARD_THREAD: &str = "demo-2";
+const CARD_ID: &str = "demo-card";
+const CARD_SUBTASK: &str = "TASK-15 Dark mode";
+const CARD_HEADING: &str = "Approve the dark mode design";
+const CARD_ENTRY: u32 = 6;
+const PROPOSAL: &str = "Switch the app to a dark theme when the system is dark.\n\nThe app follows the system setting and has no switch of its own.";
+
+const DESIGN_PART: &str = "## Part N\n\nThe colors for part N come from one palette. Each color has a light and a dark value, and the dark value is used when the system is dark.\n\n- Background N\n- Text N\n- Accent N\n\n";
+
+fn design() -> String {
+    let mut text = String::from("# Design\n\n");
+    for part in 1..=13 {
+        text.push_str(&DESIGN_PART.replace('N', &part.to_string()));
+    }
+    text.push_str("End of the design.");
+    text
+}
 const WORDS_PER_TICK: usize = 3;
 const REPLY: &str = "Sure. I will start with the **failing test**, then change the code and run the checks again.\n\n1. Read the form handler and the route it posts to.\n2. Compare the payload with what the server expects.\n3. Add a test that fails without the change.\n\n```ts\nconst response = await fetch(\"/api/contact\", { method: \"POST\", body: form, headers: { accept: \"application/json\" } });\nexpect(response.status).toBe(200);\n```\n\nAt the end I write a short summary with the files I touched and the checks I ran.";
 const FIXED: &str = "## Fixed the contact form\n\nThe form now posts to **/api/contact**, and the old ~~/contact.php~~ route is gone. See the [form docs](https://example.com/docs/form), and do not follow this [unsafe link](javascript:alert(1)).\n\n- [x] Update the endpoint\n- [ ] Add a rate limit\n\n| Field | Type | Required | Max length | Checked by | Notes |\n|:------|:----:|---------:|-----------:|------------|-------|\n| name | string | yes | 80 | `validateName` | trimmed |\n| email | string | yes | 254 | `validateEmail` | *lower-cased* |\n| message | text | yes | 5000 | `validateMessage` | plain text |\n\n> The old route answered 404 for every request.\n\n```ts\nexport async function submit(form: FormData): Promise<Response> {\n  return fetch(\"/api/contact\", { method: \"POST\", body: form });\n}\n```\n\nThe tests pass.[^1]\n\n[^1]: Ran `pnpm test`: 42 tests.";
@@ -27,6 +61,9 @@ pub(crate) struct DemoHost {
     projects: Vec<Project>,
     threads: Vec<DemoThread>,
     open: Option<String>,
+    card_open: bool,
+    slow: Option<(u32, u32)>,
+    started: u32,
 }
 
 fn summary(
@@ -45,7 +82,15 @@ fn summary(
         status,
         stage: stage.map(str::to_owned),
         backlog_task: backlog.map(str::to_owned),
+        model: Some("claude-bridge:claude-opus-5-5".into()),
+        thinking_level: Some("medium".into()),
         needs_you,
+        task_lead: None,
+        task_threads: Vec::new(),
+        rolled_up_running: false,
+        workflow_thread: None,
+        workflow_archived: false,
+        workflow_threads: Vec::new(),
     }
 }
 
@@ -55,6 +100,32 @@ fn entry(index: u32, kind: EntryKind, text: &str) -> TranscriptEntry {
         kind,
         text: text.into(),
         streaming: false,
+        question: None,
+        images: Vec::new(),
+        tool: None,
+        worked_ms: None,
+    }
+}
+
+fn task_summary(id: &str, title: &str) -> ThreadSummary {
+    summary(
+        id,
+        "demo-website",
+        title,
+        ThreadStatus::Idle,
+        Some("build"),
+        Some("TASK-20"),
+        false,
+    )
+}
+
+fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: bool) -> TaskThread {
+    TaskThread {
+        id: id.into(),
+        label: label.into(),
+        status,
+        needs_you: false,
+        rolled_up_running,
     }
 }
 
@@ -71,9 +142,39 @@ fn history(count: u32) -> Vec<TranscriptEntry> {
                 kind,
                 text,
                 streaming: false,
+                question: None,
+                images: Vec::new(),
+                tool: None,
+                worked_ms: None,
             }
         })
         .collect()
+}
+
+fn install_history() -> Vec<TranscriptEntry> {
+    let tool = |index, text: &str, name: &str, failed| TranscriptEntry {
+        tool: Some(ToolCall {
+            name: name.into(),
+            failed,
+        }),
+        ..entry(index, EntryKind::Tool, text)
+    };
+    vec![
+        TranscriptEntry {
+            images: vec!["install-error.png".into()],
+            ..entry(
+                0,
+                EntryKind::User,
+                "The dependency update fails. Here is what I see.",
+            )
+        },
+        tool(1, "Read package.json", "read", false),
+        tool(2, "Ran pnpm install", "bash", true),
+        TranscriptEntry {
+            worked_ms: Some(125_000),
+            ..entry(3, EntryKind::Assistant, INSTALL_REPLY)
+        },
+    ]
 }
 
 fn words() -> Vec<String> {
@@ -81,6 +182,10 @@ fn words() -> Vec<String> {
 }
 
 impl DemoHost {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the demo's projects, threads and entries are listed in one place"
+    )]
     pub fn new() -> Self {
         let mut running = history(44);
         let reply = words();
@@ -89,6 +194,10 @@ impl DemoHost {
             kind: EntryKind::Assistant,
             text: reply[..WORDS_PER_TICK * 2].join(" "),
             streaming: true,
+            question: None,
+            images: Vec::new(),
+            tool: None,
+            worked_ms: None,
         });
         let thread = |summary, entries, stream| DemoThread {
             summary,
@@ -102,10 +211,20 @@ impl DemoHost {
                 Project {
                     id: "demo-pi-gui".into(),
                     name: "pi-gui".into(),
+                    offers_worktree: true,
+                    offers_task_kind: true,
+                    icon: Some("demo".into()),
+                    offers_run: false,
+                    offers_remove_worktree: false,
                 },
                 Project {
                     id: "demo-website".into(),
                     name: "website".into(),
+                    offers_worktree: false,
+                    offers_task_kind: false,
+                    icon: None,
+                    offers_run: false,
+                    offers_remove_worktree: false,
                 },
             ],
             threads: vec![
@@ -136,7 +255,25 @@ impl DemoHost {
                         Some("TASK-15"),
                         true,
                     ),
-                    history(6),
+                    {
+                        let mut entries = history(6);
+                        entries.push(TranscriptEntry {
+                            index: CARD_ENTRY,
+                            kind: EntryKind::Question,
+                            text: CARD_HEADING.into(),
+                            streaming: false,
+                            question: Some(QuestionEntry {
+                                id: CARD_ID.into(),
+                                subtask: Some(CARD_SUBTASK.into()),
+                                outcome: None,
+                                sections: vec!["Proposal".into(), "Design".into()],
+                            }),
+                            images: Vec::new(),
+                            tool: None,
+                            worked_ms: None,
+                        });
+                        entries
+                    },
                     None,
                 ),
                 thread(
@@ -154,7 +291,7 @@ impl DemoHost {
                         entry(
                             1,
                             EntryKind::Assistant,
-                            "The form posts to an old endpoint, so the server answers 404.",
+                            "The form posts to an old endpoint, so the server answers 404.\n\n![Requests per day](/demo/slow-chart.png)",
                         ),
                         entry(2, EntryKind::Tool, "Read src/form.ts"),
                         entry(3, EntryKind::Tool, "Ran pnpm test"),
@@ -173,11 +310,172 @@ impl DemoHost {
                         None,
                         false,
                     ),
+                    install_history(),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        stage: None,
+                        backlog_task: None,
+                        rolled_up_running: true,
+                        workflow_threads: vec![
+                            task_thread("demo-8", "Workflow", ThreadStatus::Idle, false),
+                            task_thread("demo-5", "TASK-30.1", ThreadStatus::Idle, true),
+                        ],
+                        ..task_summary("demo-8", "Run epic TASK-30")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        backlog_task: Some("TASK-30.1".into()),
+                        rolled_up_running: true,
+                        workflow_thread: Some("demo-8".into()),
+                        workflow_archived: false,
+                        task_threads: vec![
+                            task_thread("demo-5", "Lead", ThreadStatus::Idle, false),
+                            task_thread("demo-6", "Designer", ThreadStatus::Idle, false),
+                            task_thread("demo-7", "Implementer", ThreadStatus::Running, false),
+                        ],
+                        ..task_summary("demo-5", "Add a pricing page")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-5".into()),
+                        workflow_thread: Some("demo-8".into()),
+                        workflow_archived: false,
+                        ..task_summary("demo-6", "Designer: Add a pricing page")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        status: ThreadStatus::Running,
+                        task_lead: Some("demo-5".into()),
+                        workflow_thread: Some("demo-8".into()),
+                        workflow_archived: false,
+                        ..task_summary("demo-7", "Implementer: Add a pricing page")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        needs_you: true,
+                        task_threads: vec![
+                            task_thread("demo-9", "Lead", ThreadStatus::Idle, false),
+                            task_thread(
+                                "demo-10",
+                                "Check every link in the release notes draft",
+                                ThreadStatus::Idle,
+                                false,
+                            ),
+                            TaskThread {
+                                needs_you: true,
+                                ..task_thread(
+                                    "demo-11",
+                                    "Spell check the release notes before they ship",
+                                    ThreadStatus::Idle,
+                                    false,
+                                )
+                            },
+                        ],
+                        ..task_summary("demo-9", "Write the release notes")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-9".into()),
+                        ..task_summary("demo-10", "Check every link in the release notes draft")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        needs_you: true,
+                        task_lead: Some("demo-9".into()),
+                        ..task_summary("demo-11", "Spell check the release notes before they ship")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        backlog_task: Some("TASK-40".into()),
+                        task_threads: vec![
+                            task_thread("demo-12", "Lead", ThreadStatus::Idle, false),
+                            task_thread("demo-13", "Designer", ThreadStatus::Idle, false),
+                        ],
+                        workflow_threads: vec![
+                            task_thread("demo-12", "Workflow", ThreadStatus::Idle, false),
+                            task_thread("demo-14", "TASK-40.1", ThreadStatus::Idle, false),
+                        ],
+                        ..task_summary("demo-12", "Plan the docs site")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-12".into()),
+                        ..task_summary("demo-13", "Designer: Plan the docs site")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        backlog_task: Some("TASK-40.1".into()),
+                        workflow_thread: Some("demo-12".into()),
+                        workflow_archived: false,
+                        task_threads: vec![task_thread(
+                            "demo-14",
+                            "Lead",
+                            ThreadStatus::Idle,
+                            false,
+                        )],
+                        ..task_summary("demo-14", "Write the docs home page")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        project_id: "demo-pi-gui".into(),
+                        backlog_task: Some("TASK-50.1".into()),
+                        workflow_archived: true,
+                        task_threads: vec![
+                            task_thread("demo-15", "Lead", ThreadStatus::Idle, false),
+                            task_thread("demo-16", "Designer", ThreadStatus::Idle, false),
+                        ],
+                        ..task_summary("demo-15", "Write the migration guide")
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        project_id: "demo-pi-gui".into(),
+                        task_lead: Some("demo-15".into()),
+                        workflow_archived: true,
+                        ..task_summary("demo-16", "Designer: Write the migration guide")
+                    },
                     history(4),
                     None,
                 ),
             ],
             open: None,
+            card_open: true,
+            slow: None,
+            started: 0,
         }
     }
 
@@ -191,6 +489,8 @@ impl DemoHost {
                     projects: self.projects.clone(),
                     threads: self.threads.iter().map(|t| t.summary.clone()).collect(),
                     transcript: self.open.as_deref().and_then(|id| self.latest_page(id)),
+                    cards: self.cards_for(self.open.as_deref()),
+                    limits: Vec::new(),
                 })]
             }
             Message::PageRequest { thread, before } => self
@@ -205,12 +505,126 @@ impl DemoHost {
                 })
                 .into_iter()
                 .collect(),
+            Message::SectionRequest {
+                thread,
+                question,
+                section,
+                offset,
+            } => Self::section_page(&thread, &question, section, offset),
             Message::Command { id, thread, action } => self.command(id, &thread, action),
+            Message::StartThread {
+                id,
+                project,
+                text,
+                model,
+                thinking_level,
+                ..
+            } => self.start_thread(id, &project, &text, model, thinking_level),
+            Message::NewThreadOptionsRequest { project } => self
+                .projects
+                .iter()
+                .any(|p| p.id == project)
+                .then(|| Self::new_thread_options(project))
+                .into_iter()
+                .collect(),
+            Message::ImageRequest {
+                thread,
+                image,
+                offset,
+                attempt,
+            } => self.image(&thread, image, offset, attempt),
             _ => Vec::new(),
         }
     }
 
+    fn image(
+        &mut self,
+        thread: &str,
+        image: ImageSource,
+        offset: u32,
+        attempt: u32,
+    ) -> Vec<Message> {
+        if let ImageSource::ProjectIcon { project, icon } = &image {
+            if project == "demo-pi-gui" && icon == "demo" {
+                return Self::image_page(thread, image, offset, attempt);
+            }
+            return vec![Message::ImageMissing {
+                thread: thread.into(),
+                image,
+                offset,
+                attempt,
+            }];
+        }
+        let known = match (thread, &image) {
+            (IMAGE_THREAD, ImageSource::Attachment { entry: 0, index: 0 }) => true,
+            (IMAGE_THREAD, ImageSource::File { path }) => path == "/demo/install-log.png",
+            (SLOW_THREAD, ImageSource::File { path }) => path == SLOW_IMAGE,
+            _ => false,
+        };
+        if !known {
+            return vec![Message::ImageMissing {
+                thread: thread.into(),
+                image,
+                offset,
+                attempt,
+            }];
+        }
+        if thread == SLOW_THREAD && offset == 0 {
+            self.slow = Some((SLOW_TICKS, attempt));
+            return Vec::new();
+        }
+        Self::image_page(thread, image, offset, attempt)
+    }
+
+    fn image_page(thread: &str, image: ImageSource, offset: u32, attempt: u32) -> Vec<Message> {
+        let png = pie_png();
+        let start = offset as usize;
+        if start >= png.len() {
+            return vec![Message::ImageMissing {
+                thread: thread.into(),
+                image,
+                offset,
+                attempt,
+            }];
+        }
+        let end = (start + IMAGE_PAGE).min(png.len());
+        #[allow(clippy::cast_possible_truncation, reason = "the demo PNG is a few KB")]
+        let total = png.len() as u32;
+        vec![Message::ImagePage(ImagePage {
+            thread: thread.into(),
+            image,
+            offset,
+            total,
+            data: data_encoding::BASE64.encode(&png[start..end]),
+            attempt,
+        })]
+    }
+
     pub fn tick(&mut self) -> Vec<Message> {
+        let mut messages = self.slow_image_tick();
+        messages.extend(self.stream_tick());
+        messages
+    }
+
+    fn slow_image_tick(&mut self) -> Vec<Message> {
+        let Some((ticks, attempt)) = self.slow else {
+            return Vec::new();
+        };
+        if ticks > 1 {
+            self.slow = Some((ticks - 1, attempt));
+            return Vec::new();
+        }
+        self.slow = None;
+        if self.open.as_deref() != Some(SLOW_THREAD) {
+            return Vec::new();
+        }
+        let image = ImageSource::File {
+            path: SLOW_IMAGE.into(),
+        };
+        Self::image_page(SLOW_THREAD, image, 0, attempt)
+    }
+
+    fn stream_tick(&mut self) -> Vec<Message> {
         let mut changed = Vec::new();
         let mut first_changed = None;
         for thread in &mut self.threads {
@@ -242,12 +656,20 @@ impl DemoHost {
                         kind: EntryKind::User,
                         text,
                         streaming: false,
+                        question: None,
+                        images: Vec::new(),
+                        tool: None,
+                        worked_ms: None,
                     });
                     thread.entries.push(TranscriptEntry {
                         index: next + 1,
                         kind: EntryKind::Assistant,
                         text: String::new(),
                         streaming: true,
+                        question: None,
+                        images: Vec::new(),
+                        tool: None,
+                        worked_ms: None,
                     });
                     thread.stream = Some(Stream {
                         index: next + 1,
@@ -271,6 +693,52 @@ impl DemoHost {
             return Vec::new();
         }
         vec![self.change(changed, transcript)]
+    }
+
+    fn cards_for(&self, open: Option<&str>) -> Vec<Card> {
+        if open != Some(CARD_THREAD) || !self.card_open {
+            return Vec::new();
+        }
+        vec![Card {
+            id: CARD_ID.into(),
+            thread: CARD_THREAD.into(),
+            subtask: Some(CARD_SUBTASK.into()),
+            heading: CARD_HEADING.into(),
+            options: vec!["Confirm".into()],
+            close: CardClose::Cancel,
+        }]
+    }
+
+    fn section_page(thread: &str, question: &str, section: u32, offset: u32) -> Vec<Message> {
+        if thread != CARD_THREAD || question != CARD_ID {
+            return Vec::new();
+        }
+        let text = match section {
+            0 => PROPOSAL.to_owned(),
+            1 => design(),
+            _ => return Vec::new(),
+        };
+        let start = offset as usize;
+        if start > text.len() || !text.is_char_boundary(start) {
+            return Vec::new();
+        }
+        let mut end = (start + SECTION_PAGE).min(text.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a demo section is a few KB"
+        )]
+        let total = text.len() as u32;
+        vec![Message::SectionPage(SectionPage {
+            thread: thread.into(),
+            question: question.into(),
+            section,
+            offset,
+            total,
+            text: text[start..end].to_owned(),
+        })]
     }
 
     fn thread(&self, id: &str) -> Option<&DemoThread> {
@@ -310,20 +778,112 @@ impl DemoHost {
             removed_threads: Vec::new(),
             thread_order: None,
             transcript,
+            cards: None,
+            limits: None,
         })
     }
 
+    fn new_thread_options(project: String) -> Message {
+        let model = |id: &str, label: &str| ModelChoice {
+            provider: "claude-bridge".into(),
+            model: id.into(),
+            label: label.into(),
+        };
+        Message::NewThreadOptions {
+            project,
+            models: vec![
+                model("claude-opus-5-5", "Claude Opus 5.5"),
+                model("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+            ],
+            default_model: Some(ModelRef {
+                provider: "claude-bridge".into(),
+                model: "claude-opus-5-5".into(),
+            }),
+            thinking_levels: ["low", "medium", "high", "xhigh", "max"]
+                .map(str::to_owned)
+                .to_vec(),
+            default_thinking_level: Some("medium".into()),
+        }
+    }
+
+    fn start_thread(
+        &mut self,
+        id: String,
+        project: &str,
+        text: &str,
+        model: Option<ModelRef>,
+        thinking_level: Option<String>,
+    ) -> Vec<Message> {
+        let refuse = |error: &str| {
+            vec![Message::CommandResult {
+                id: id.clone(),
+                ok: false,
+                error: Some(error.to_owned()),
+                thread: None,
+                run: None,
+            }]
+        };
+        if !self.projects.iter().any(|p| p.id == project) {
+            return refuse("Unknown project");
+        }
+        if text.trim() == "fail" {
+            return refuse("The demo refused this start.");
+        }
+        self.started += 1;
+        let thread_id = format!("demo-new-{}", self.started);
+        let title = text.lines().next().unwrap_or_default().trim();
+        let mut summary = summary(
+            &thread_id,
+            project,
+            title,
+            ThreadStatus::Idle,
+            None,
+            None,
+            false,
+        );
+        if let Some(model) = model {
+            summary.model = Some(format!("{}:{}", model.provider, model.model));
+        }
+        if let Some(level) = thinking_level {
+            summary.thinking_level = Some(level);
+        }
+        self.threads.push(DemoThread {
+            summary: summary.clone(),
+            entries: vec![entry(0, EntryKind::User, text)],
+            stream: None,
+            queued: Vec::new(),
+        });
+        vec![
+            self.change(vec![summary], None),
+            Message::CommandResult {
+                id,
+                ok: true,
+                error: None,
+                thread: Some(thread_id),
+                run: None,
+            },
+        ]
+    }
+
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one arm for each action of the protocol"
+    )]
     fn command(&mut self, id: String, thread_id: &str, action: ThreadAction) -> Vec<Message> {
         let refuse = |error: &str| {
             vec![Message::CommandResult {
                 id: id.clone(),
                 ok: false,
                 error: Some(error.to_owned()),
+                thread: None,
+                run: None,
             }]
         };
+        let card_open = self.card_open;
         let Some(thread) = self.threads.iter_mut().find(|t| t.summary.id == thread_id) else {
             return refuse("Unknown thread.");
         };
+        let mut closed_card = false;
         let running = thread.summary.status == ThreadStatus::Running;
         #[allow(
             clippy::cast_possible_truncation,
@@ -332,6 +892,65 @@ impl DemoHost {
         let first_new = thread.entries.len() as u32;
         let mut from = first_new;
         match action {
+            ThreadAction::Answer { card, .. } | ThreadAction::Dismiss { card }
+                if !card_open || thread_id != CARD_THREAD || card != CARD_ID =>
+            {
+                return refuse("This card is already closed.");
+            }
+            ThreadAction::Answer {
+                option: Some(option),
+                ..
+            } if option != 0 => return refuse("Unknown option."),
+            ThreadAction::Answer { option, text, .. } => {
+                let outcome = if option.is_some() {
+                    "Confirm"
+                } else {
+                    "Not answered"
+                };
+                if let Some(question) = thread.entries[CARD_ENTRY as usize].question.as_mut() {
+                    question.outcome = Some(outcome.into());
+                }
+                from = CARD_ENTRY;
+                closed_card = true;
+                if let Some(text) = text.filter(|t| !t.trim().is_empty()) {
+                    let index = first_new + 1;
+                    thread.entries.push(TranscriptEntry {
+                        index: first_new,
+                        kind: EntryKind::User,
+                        text,
+                        streaming: false,
+                        question: None,
+                        images: Vec::new(),
+                        tool: None,
+                        worked_ms: None,
+                    });
+                    thread.entries.push(TranscriptEntry {
+                        index,
+                        kind: EntryKind::Assistant,
+                        text: String::new(),
+                        streaming: true,
+                        question: None,
+                        images: Vec::new(),
+                        tool: None,
+                        worked_ms: None,
+                    });
+                    thread.stream = Some(Stream {
+                        index,
+                        words: words(),
+                        next: 0,
+                    });
+                    thread.summary.status = ThreadStatus::Running;
+                }
+                thread.summary.needs_you = false;
+            }
+            ThreadAction::Dismiss { .. } => {
+                if let Some(question) = thread.entries[CARD_ENTRY as usize].question.as_mut() {
+                    question.outcome = Some("Cancel".into());
+                }
+                from = CARD_ENTRY;
+                closed_card = true;
+                thread.summary.needs_you = false;
+            }
             ThreadAction::Send { .. } if running => {
                 return refuse("The thread is running. Steer or queue instead.");
             }
@@ -340,19 +959,27 @@ impl DemoHost {
             {
                 return refuse("The thread is not running.");
             }
-            ThreadAction::Send { text } => {
+            ThreadAction::Send { text, .. } => {
                 let index = first_new + 1;
                 thread.entries.push(TranscriptEntry {
                     index: first_new,
                     kind: EntryKind::User,
                     text,
                     streaming: false,
+                    question: None,
+                    images: Vec::new(),
+                    tool: None,
+                    worked_ms: None,
                 });
                 thread.entries.push(TranscriptEntry {
                     index,
                     kind: EntryKind::Assistant,
                     text: String::new(),
                     streaming: true,
+                    question: None,
+                    images: Vec::new(),
+                    tool: None,
+                    worked_ms: None,
                 });
                 thread.stream = Some(Stream {
                     index,
@@ -362,15 +989,19 @@ impl DemoHost {
                 thread.summary.status = ThreadStatus::Running;
                 thread.summary.needs_you = false;
             }
-            ThreadAction::Steer { text } => {
+            ThreadAction::Steer { text, .. } => {
                 thread.entries.push(TranscriptEntry {
                     index: first_new,
                     kind: EntryKind::User,
                     text,
                     streaming: false,
+                    question: None,
+                    images: Vec::new(),
+                    tool: None,
+                    worked_ms: None,
                 });
             }
-            ThreadAction::Queue { text } => thread.queued.push(text),
+            ThreadAction::Queue { text, .. } => thread.queued.push(text),
             ThreadAction::Stop => {
                 thread.queued.clear();
                 if let Some(stream) = thread.stream.take() {
@@ -384,13 +1015,22 @@ impl DemoHost {
         let transcript = (self.open.as_deref() == Some(thread_id))
             .then(|| self.page_from(thread_id, from))
             .flatten();
+        let mut change = self.change(vec![summary], transcript);
+        if closed_card {
+            self.card_open = false;
+            if let Message::StateChange(change) = &mut change {
+                change.cards = (self.open.as_deref() == Some(CARD_THREAD)).then(Vec::new);
+            }
+        }
         vec![
             Message::CommandResult {
                 id,
                 ok: true,
                 error: None,
+                thread: None,
+                run: None,
             },
-            self.change(vec![summary], transcript),
+            change,
         ]
     }
 }

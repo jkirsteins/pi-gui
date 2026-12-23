@@ -1,18 +1,33 @@
 use crate::markdown;
-use crate::view::{BlockView, EntryKindView, EntryView, ProjectView, ThreadRow, ThreadStatusView};
+use crate::view::{
+    BlockView, EntryKindView, EntryView, PillView, ProjectView, StageBadgeView, StageToneView,
+    ThreadIndicatorView, ThreadRow, ThreadStatusView,
+};
 use pi_remote_protocol::{
-    EntryKind, Project, StateChange, StateSnapshot, ThreadStatus, ThreadSummary, TranscriptEntry,
-    TranscriptPage,
+    Card, EntryKind, LimitLine, Project, SectionPage, StateChange, StateSnapshot, TaskThread,
+    ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
 };
 
 use std::collections::HashMap;
 
-/// The parsed blocks of an assistant entry, with the text and flag they came from.
+/// The parsed blocks of a user or assistant entry, with the text and flag they came from.
 pub(crate) struct CachedReply {
     text: String,
     streaming: bool,
     pub blocks: Vec<BlockView>,
 }
+
+/// The text of one section of a question record, loaded page by page.
+pub(crate) struct SectionText {
+    pub text: String,
+    pub total: u32,
+    pub in_flight: bool,
+    /// Set once the whole text is held.
+    pub blocks: Option<Vec<BlockView>>,
+}
+
+/// The next page to ask for: question id, section index, byte offset.
+pub(crate) type SectionAsk = (String, u32, u32);
 
 #[derive(Default)]
 pub(crate) struct Mirror {
@@ -27,6 +42,11 @@ pub(crate) struct Mirror {
     /// The `before` value of the one older-page request in flight.
     pub older_in_flight: Option<u32>,
     pub replies: HashMap<u32, CachedReply>,
+    pub cards: Vec<Card>,
+    pub limits: Vec<LimitLine>,
+    /// A snapshot for the open thread arrived since it was opened, so changes may set its cards.
+    pub cards_for_open: bool,
+    pub sections: HashMap<(String, u32), SectionText>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -54,9 +74,16 @@ impl Mirror {
         self.start = 0;
         self.entries.clear();
         self.older_in_flight = None;
+        self.cards.clear();
+        self.cards_for_open = false;
+        self.sections.clear();
     }
 
-    pub fn apply_snapshot(&mut self, snapshot: StateSnapshot) {
+    pub fn apply_snapshot(&mut self, snapshot: StateSnapshot) -> bool {
+        let thread = snapshot.transcript.as_ref().map(|p| p.thread.as_str());
+        if thread.is_some() && thread != self.open.as_deref() {
+            return false;
+        }
         self.projects = snapshot.projects;
         self.threads = snapshot.threads;
         self.seq = snapshot.seq;
@@ -65,9 +92,14 @@ impl Mirror {
         self.older_in_flight = None;
         self.start = 0;
         self.entries.clear();
+        self.cards = snapshot.cards;
+        self.limits = snapshot.limits;
+        self.cards_for_open = true;
+        self.sections.retain(|_, s| s.blocks.is_some());
         if let Some(page) = snapshot.transcript {
             self.apply_transcript(page);
         }
+        true
     }
 
     pub fn apply_change(&mut self, change: StateChange) -> ChangeOutcome {
@@ -100,6 +132,12 @@ impl Mirror {
             ordered.append(&mut self.threads);
             self.threads = ordered;
         }
+        if let Some(cards) = change.cards.filter(|_| self.cards_for_open) {
+            self.cards = cards;
+        }
+        if let Some(limits) = change.limits {
+            self.limits = limits;
+        }
         if let Some(page) = change.transcript {
             self.apply_transcript(page);
         }
@@ -115,10 +153,10 @@ impl Mirror {
         self.start = self.entries.first().map_or(page.start, |e| e.index);
     }
 
-    /// Parses each assistant entry whose text or streaming flag changed, and forgets replies of gone entries.
-    pub fn refresh_replies(&mut self) {
+    /// Parses each user or assistant entry whose text or streaming flag changed, and forgets the blocks of gone entries.
+    pub fn refresh_blocks(&mut self) {
         for entry in &self.entries {
-            if entry.kind != EntryKind::Assistant {
+            if !matches!(entry.kind, EntryKind::Assistant | EntryKind::User) {
                 continue;
             }
             let fresh = self
@@ -138,10 +176,73 @@ impl Mirror {
         }
         let entries = &self.entries;
         self.replies.retain(|index, _| {
-            entries
-                .iter()
-                .any(|e| e.index == *index && e.kind == EntryKind::Assistant)
+            entries.iter().any(|e| {
+                e.index == *index && matches!(e.kind, EntryKind::Assistant | EntryKind::User)
+            })
         });
+    }
+
+    /// Marks the first section of each waiting record as in flight and returns the requests to send.
+    pub fn auto_requests(&mut self) -> Vec<SectionAsk> {
+        let mut asks = Vec::new();
+        for entry in &self.entries {
+            let Some(question) = &entry.question else {
+                continue;
+            };
+            let key = (question.id.clone(), 0);
+            if question.outcome.is_none()
+                && !question.sections.is_empty()
+                && !self.sections.contains_key(&key)
+            {
+                self.sections.insert(key, SectionText::new());
+                asks.push((question.id.clone(), 0, 0));
+            }
+        }
+        asks
+    }
+
+    /// Whether to ask for section `section` of `question` now.
+    pub fn request_section(&mut self, question: &str, section: u32) -> bool {
+        let known = self.entries.iter().any(|e| {
+            e.question
+                .as_ref()
+                .is_some_and(|q| q.id == question && (section as usize) < q.sections.len())
+        });
+        let key = (question.to_owned(), section);
+        if !known || self.sections.contains_key(&key) {
+            return false;
+        }
+        self.sections.insert(key, SectionText::new());
+        true
+    }
+
+    /// Joins a page asked for; returns the request for the next page when the text is not whole yet.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a section text is at most a few hundred KB, far below 2^32"
+    )]
+    pub fn apply_section_page(&mut self, page: SectionPage) -> Option<SectionAsk> {
+        if self.open.as_deref() != Some(page.thread.as_str()) {
+            return None;
+        }
+        let key = (page.question, page.section);
+        let section = self.sections.get_mut(&key)?;
+        if !section.in_flight || page.offset as usize != section.text.len() {
+            return None;
+        }
+        section.text.push_str(&page.text);
+        section.total = page.total;
+        let held = section.text.len();
+        if held < page.total as usize {
+            if page.text.is_empty() {
+                self.sections.remove(&key);
+                return None;
+            }
+            return Some((key.0, key.1, held as u32));
+        }
+        section.in_flight = false;
+        section.blocks = Some(markdown::render(&section.text, false));
+        None
     }
 
     /// The `before` index to ask for, when older entries can be requested now.
@@ -193,18 +294,30 @@ impl Mirror {
     pub fn projects_view(&self) -> Vec<ProjectView> {
         self.projects
             .iter()
+            .filter(|project| self.threads.iter().any(|t| t.project_id == project.id))
             .map(|project| ProjectView {
                 id: project.id.clone(),
                 name: project.name.clone(),
+                icon: None,
+                folded: false,
+                active: 0,
+                menu: None,
+                pending: false,
+                error: None,
                 threads: self
                     .threads
                     .iter()
-                    .filter(|t| t.project_id == project.id)
+                    .filter(|t| {
+                        t.project_id == project.id
+                            && t.task_lead.is_none()
+                            && t.workflow_thread.is_none()
+                    })
                     .map(|t| ThreadRow {
                         id: t.id.clone(),
                         title: t.title.clone(),
                         status: status_view(t.status),
-                        stage: t.stage.clone(),
+                        stage: t.stage.as_deref().map(stage_badge),
+                        indicator: indicator(t),
                         backlog_task: t.backlog_task.clone(),
                         needs_you: t.needs_you,
                     })
@@ -213,20 +326,82 @@ impl Mirror {
             .collect()
     }
 
+    /// The pills of the open thread's pill row, with the open thread selected.
+    pub fn pills_view(&self) -> Vec<PillView> {
+        let Some(open) = self.open_summary() else {
+            return Vec::new();
+        };
+        let mut pills: Vec<&TaskThread> = Vec::new();
+        if open.task_threads.is_empty() && !open.workflow_threads.is_empty() {
+            pills.extend(&open.workflow_threads);
+        } else {
+            let lead = if open.task_threads.is_empty() {
+                open.task_lead
+                    .as_deref()
+                    .and_then(|id| self.threads.iter().find(|t| t.id == id))
+            } else {
+                Some(open)
+            };
+            if let Some(lead) = lead {
+                pills.extend(&lead.task_threads);
+                for pill in &lead.workflow_threads {
+                    if !pills.iter().any(|p| p.id == pill.id) {
+                        pills.push(pill);
+                    }
+                }
+            }
+        }
+        let workflow = open.workflow_thread.as_deref().map(|id| PillView {
+            id: id.to_owned(),
+            label: "Workflow".to_owned(),
+            selected: false,
+            indicator: self
+                .threads
+                .iter()
+                .find(|t| t.id == id)
+                .and_then(|t| t.workflow_threads.iter().find(|p| p.id == id))
+                .map_or(ThreadIndicatorView::None, pill_indicator),
+        });
+        workflow
+            .into_iter()
+            .chain(pills.into_iter().map(|pill| PillView {
+                id: pill.id.clone(),
+                label: pill.label.clone(),
+                selected: pill.id == open.id,
+                indicator: pill_indicator(pill),
+            }))
+            .collect()
+    }
+
     pub fn entries_view(&self) -> Vec<EntryView> {
         self.entries
             .iter()
-            .map(|e| EntryView {
-                index: e.index,
-                kind: match e.kind {
+            .filter_map(|e| {
+                let kind = match e.kind {
                     EntryKind::User => EntryKindView::User,
                     EntryKind::Assistant => EntryKindView::Assistant,
                     EntryKind::Tool => EntryKindView::Tool,
-                },
-                text: e.text.clone(),
-                streaming: e.streaming,
+                    EntryKind::Question => return None,
+                };
+                Some(EntryView {
+                    index: e.index,
+                    kind,
+                    text: e.text.clone(),
+                    streaming: e.streaming,
+                })
             })
             .collect()
+    }
+}
+
+impl SectionText {
+    fn new() -> Self {
+        Self {
+            text: String::new(),
+            total: 0,
+            in_flight: true,
+            blocks: None,
+        }
     }
 }
 
@@ -236,4 +411,58 @@ pub(crate) fn status_view(status: ThreadStatus) -> ThreadStatusView {
         ThreadStatus::Running => ThreadStatusView::Running,
         ThreadStatus::Failed => ThreadStatusView::Failed,
     }
+}
+
+fn indicator(t: &ThreadSummary) -> ThreadIndicatorView {
+    let ready = t
+        .stage
+        .as_deref()
+        .is_some_and(|s| s.eq_ignore_ascii_case("ready"));
+    if t.needs_you {
+        ThreadIndicatorView::Waiting
+    } else if t.status == ThreadStatus::Running {
+        ThreadIndicatorView::Running
+    } else if ready {
+        ThreadIndicatorView::Ready
+    } else if t.rolled_up_running {
+        ThreadIndicatorView::RunningRolledUp
+    } else if t.status == ThreadStatus::Failed {
+        ThreadIndicatorView::Failed
+    } else {
+        ThreadIndicatorView::None
+    }
+}
+
+fn pill_indicator(p: &TaskThread) -> ThreadIndicatorView {
+    if p.needs_you {
+        ThreadIndicatorView::Waiting
+    } else if p.status == ThreadStatus::Running {
+        ThreadIndicatorView::Running
+    } else if p.rolled_up_running {
+        ThreadIndicatorView::RunningRolledUp
+    } else if p.status == ThreadStatus::Failed {
+        ThreadIndicatorView::Failed
+    } else {
+        ThreadIndicatorView::None
+    }
+}
+
+fn stage_badge(stage: &str) -> StageBadgeView {
+    let lower = stage.to_ascii_lowercase();
+    let label = if lower == "pr" {
+        "PR".to_owned()
+    } else {
+        let mut chars = lower.chars();
+        chars
+            .next()
+            .map(|c| c.to_uppercase().chain(chars).collect())
+            .unwrap_or_default()
+    };
+    let tone = match lower.as_str() {
+        "done" => StageToneView::Done,
+        "merged" => StageToneView::Merged,
+        "closed" => StageToneView::Closed,
+        _ => StageToneView::Neutral,
+    };
+    StageBadgeView { label, tone }
 }

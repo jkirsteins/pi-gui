@@ -1,3 +1,27 @@
+/** How a card is closed without picking an option. */
+export enum CardClose {
+	/** Dismiss a choice. */
+	Dismiss = "dismiss",
+	/** Cancel a confirmation. */
+	Cancel = "cancel",
+}
+
+/** An open card the user can answer: only what is needed to answer it. */
+export interface Card {
+	/** The request id of the question. */
+	id: string;
+	/** The id of the thread that owns the card; answers go to it. */
+	thread: string;
+	/** The subtask the card belongs to, in a workflow thread. */
+	subtask?: string;
+	/** The heading of the question. */
+	heading: string;
+	/** The options, in order; a confirmation has one, "Confirm". */
+	options: string[];
+	/** How the card closes without an option. */
+	close: CardClose;
+}
+
 /** An inclusive range of protocol versions a peer supports. */
 export interface VersionRange {
 	/** The lowest protocol version. */
@@ -16,12 +40,188 @@ export interface Hello {
 	name?: string;
 }
 
+/** Where an image of a thread comes from. */
+export type ImageSource = 
+	/** An image attachment of a user entry. */
+	| { type: "attachment", content: {
+	/** The index of the entry. */
+	entry: number;
+	/** The position among the image attachments of the entry. */
+	index: number;
+}}
+	/** A local file the transcript refers to. */
+	| { type: "file", content: {
+	/** The path of the file on the desktop. */
+	path: string;
+}}
+	/** A project's icon. Needs protocol version 4. */
+	| { type: "project_icon", content: {
+	/** The project id. */
+	project: string;
+	/** The id of the icon. */
+	icon: string;
+}};
+
+/** A page of the bytes of an image. */
+export interface ImagePage {
+	/** The thread of the image. */
+	thread: string;
+	/** The image the page belongs to. */
+	image: ImageSource;
+	/** The byte offset of this page. */
+	offset: number;
+	/** The size of the whole image in bytes. */
+	total: number;
+	/** The bytes of this page, as standard base64 with padding. */
+	data: string;
+	/** The attempt of the request; the answer echoes it. */
+	attempt: number;
+}
+
+/** The tone of a limit line. */
+export enum LimitTone {
+	/** Requests are refused. */
+	Error = "error",
+	/** Work goes on but costs money. */
+	Warning = "warning",
+}
+
+/** One provider limit status, as the desktop words it. */
+export interface LimitLine {
+	/** The tone of the line. */
+	tone: LimitTone;
+	/** The short title. */
+	title: string;
+	/** The detail text. */
+	detail: string;
+}
+
+/** A model the New thread picker offers. */
+export interface ModelChoice {
+	/** The provider id. */
+	provider: string;
+	/** The model id. */
+	model: string;
+	/** The name shown in the picker. */
+	label: string;
+}
+
+/** A model, named by its provider and id. */
+export interface ModelRef {
+	/** The provider id. */
+	provider: string;
+	/** The model id. */
+	model: string;
+}
+
 /** A project that groups threads. */
 export interface Project {
 	/** The project id. */
 	id: string;
 	/** The project name. */
 	name: string;
+	/** Whether the New thread screen offers a worktree for this project. */
+	offers_worktree?: boolean;
+	/** Whether the New thread screen offers the Spec / Plan choice for this project. */
+	offers_task_kind?: boolean;
+	/** The id of the project's stored icon. */
+	icon?: string;
+	/** Whether the project header has a Run button. */
+	offers_run?: boolean;
+	/** Whether the project header offers Remove worktree. */
+	offers_remove_worktree?: boolean;
+}
+
+/** What a question record holds besides its heading, which is the entry text. */
+export interface QuestionEntry {
+	/** The request id of the question; it is the id of its card while open. */
+	id: string;
+	/** The subtask the question belongs to, in a workflow thread. */
+	subtask?: string;
+	/** How the question closed; none while it is open. */
+	outcome?: string;
+	/** The labels of the sections of the record; an empty label is the unnamed section. */
+	sections?: string[];
+}
+
+/** The state of a script run. */
+export enum RunState {
+	/** The run is going. */
+	Running = "running",
+	/** The run ended with exit code 0. */
+	Succeeded = "succeeded",
+	/** The run ended with an error. */
+	Failed = "failed",
+	/** The run was stopped. */
+	Stopped = "stopped",
+}
+
+/** The header of a watched run and its new output. */
+export interface RunOutput {
+	/** The run id. */
+	run: string;
+	/** The script name. */
+	name: string;
+	/** The command line of the run. */
+	command: string;
+	/** The state of the run. */
+	state: RunState;
+	/** The desktop's end label, for example "Exit code 3" or "Stopped (app quit)". */
+	ended?: string;
+	/** Output text, with its ANSI escape codes. */
+	text: string;
+	/** True when `text` replaces all output the phone holds; false when it follows it. */
+	replace: boolean;
+}
+
+/** One script of a project. */
+export interface Script {
+	/** The script id. */
+	id: string;
+	/** The script name. */
+	name: string;
+	/** The command the script runs. */
+	command: string;
+	/** The id of the script's active run, when it runs. */
+	run?: string;
+}
+
+/** The scripts of one source: `package.json`, a package name, or `Makefile`. */
+export interface ScriptGroup {
+	/** The source of the scripts. */
+	label: string;
+	/** The scripts of the source. */
+	scripts: Script[];
+}
+
+/** A project's scripts, or why they cannot be listed. */
+export interface ScriptList {
+	/** The project id. */
+	project: string;
+	/** The project folder's name; empty with an error. */
+	folder: string;
+	/** The branch of the folder, when it has one. */
+	branch?: string;
+	/** The script groups, in order. */
+	groups?: ScriptGroup[];
+	/** Why the scripts cannot be listed. */
+	error?: string;
+}
+
+/** A page of one section of a question record. */
+export interface SectionPage {
+	/** The thread of the record. */
+	thread: string;
+	/** The request id of the record. */
+	question: string;
+	/** The index of the section in the entry's `sections`. */
+	section: number;
+	/** The UTF-8 byte offset the text starts at. */
+	offset: number;
+	/** The UTF-8 byte length of the whole section. */
+	total: number;
+	/** The text of the page, whole characters. */
+	text: string;
 }
 
 /** The run state of a thread. */
@@ -32,6 +232,20 @@ export enum ThreadStatus {
 	Running = "running",
 	/** The last run of the thread failed. */
 	Failed = "failed",
+}
+
+/** One thread of a task, as the desktop's pill row shows it. */
+export interface TaskThread {
+	/** The thread id. */
+	id: string;
+	/** "Lead", the worker's role label, or the helper's thread title. */
+	label: string;
+	/** The run state of the thread itself. */
+	status: ThreadStatus;
+	/** Whether the pill shows the needs-you mark. */
+	needs_you: boolean;
+	/** Whether the pill shows the grey running mark: threads under it run, the thread itself does not. */
+	rolled_up_running?: boolean;
 }
 
 /** One row of the thread list. */
@@ -48,8 +262,27 @@ export interface ThreadSummary {
 	stage?: string;
 	/** The backlog task the thread works on, when it has one. */
 	backlog_task?: string;
+	/** The session's model as `provider:model`, when it has one. */
+	model?: string;
+	/** The session's thinking level, when it has one. */
+	thinking_level?: string;
 	/** Whether the thread waits for the user. */
 	needs_you: boolean;
+	/** Whether the row shows the grey running mark: threads under it run, the thread itself does not. */
+	rolled_up_running?: boolean;
+	/** The id of the task's lead, when this thread is a worker or helper of a task. */
+	task_lead?: string;
+	/** The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order. */
+	task_threads?: TaskThread[];
+	/** The id of the workflow thread, when this thread is a subtask lead of an epic workflow or a worker or helper of one. */
+	workflow_thread?: string;
+	/**
+	 * True when this thread is a subtask lead of an epic workflow, or a worker or helper of one,
+	 * and the workflow thread is not on the phone because it is archived. Never set with `workflow_thread`.
+	 */
+	workflow_archived?: boolean;
+	/** The pills of a workflow thread: its own pill first, then its subtask leads. */
+	workflow_threads?: TaskThread[];
 }
 
 /** Who wrote a transcript entry. */
@@ -60,6 +293,16 @@ export enum EntryKind {
 	Assistant = "assistant",
 	/** An entry of a tool call. */
 	Tool = "tool",
+	/** A question record: a card the user was asked, open or closed. */
+	Question = "question",
+}
+
+/** The tool call of a transcript entry of kind `tool`. */
+export interface ToolCall {
+	/** The name of the tool. */
+	name: string;
+	/** Whether the call failed. */
+	failed: boolean;
 }
 
 /** One numbered entry of a thread transcript. */
@@ -72,6 +315,14 @@ export interface TranscriptEntry {
 	text: string;
 	/** Whether the entry is still being written. */
 	streaming: boolean;
+	/** The question record, for an entry of kind `question`. */
+	question?: QuestionEntry;
+	/** The names of the image attachments of a user entry. */
+	images?: string[];
+	/** The tool call, for an entry of kind `tool`. */
+	tool?: ToolCall;
+	/** How long the turn that starts here worked, in milliseconds. */
+	worked_ms?: number;
 }
 
 /** A run of transcript entries; `entries[i].index == start + i`. */
@@ -100,6 +351,10 @@ export interface StateChange {
 	thread_order?: string[];
 	/** A new transcript page, when one is needed. */
 	transcript?: TranscriptPage;
+	/** The new card list of the subscribed thread, when it changed; empty once the card closed. */
+	cards?: Card[];
+	/** The new limit lines, when they changed; empty once none shows. */
+	limits?: LimitLine[];
 }
 
 /** The full projection, sent for every `subscribe`. */
@@ -112,6 +367,10 @@ export interface StateSnapshot {
 	threads: ThreadSummary[];
 	/** The transcript page of the subscribed thread, when there is one. */
 	transcript?: TranscriptPage;
+	/** The open card of the subscribed thread, if any. */
+	cards?: Card[];
+	/** The provider limit lines to show, if any. */
+	limits?: LimitLine[];
 }
 
 /** The payload of the desktop's handshake reply. */
@@ -154,6 +413,19 @@ export type Message =
 }}
 	/** A page of a transcript. */
 	| { type: "transcript_page", content: TranscriptPage }
+	/** Asks for a page of one section of a question record. */
+	| { type: "section_request", content: {
+	/** The thread of the record. */
+	thread: string;
+	/** The request id of the record. */
+	question: string;
+	/** The index of the section. */
+	section: number;
+	/** The UTF-8 byte offset to start at. */
+	offset: number;
+}}
+	/** A page of a section of a question record. */
+	| { type: "section_page", content: SectionPage }
 	/** A command the phone sends for a thread. */
 	| { type: "command", content: {
 	/** The id that ties the result to the command. */
@@ -171,12 +443,187 @@ export type Message =
 	ok: boolean;
 	/** Why the command failed. */
 	error?: string;
+	/** The thread a start created. */
+	thread?: string;
+	/** The run a `run_script` started. */
+	run?: string;
+}}
+	/** Starts a new thread. Needs protocol version 4. */
+	| { type: "start_thread", content: {
+	/** The id that ties the result to the start. */
+	id: string;
+	/** The project id. */
+	project: string;
+	/** Where the thread runs. */
+	environment: StartEnvironment;
+	/** The kind of task. */
+	kind: StartKind;
+	/** The first message. */
+	text: string;
+	/** The picked model. Needs protocol version 6. */
+	model?: ModelRef;
+	/** The picked thinking level. Needs protocol version 6. */
+	thinking_level?: string;
+	/** The ids of the uploads to attach. Needs protocol version 6. */
+	attachments?: string[];
+}}
+	/** Asks for a project's New thread options. Needs protocol version 6. */
+	| { type: "new_thread_options_request", content: {
+	/** The project id. */
+	project: string;
+}}
+	/** A project's New thread options. Needs protocol version 6. */
+	| { type: "new_thread_options", content: {
+	/** The project id. */
+	project: string;
+	/** The models the New thread picker offers. */
+	models?: ModelChoice[];
+	/** The model a start without a pick uses. */
+	default_model?: ModelRef;
+	/** The thinking levels the picker offers. */
+	thinking_levels?: string[];
+	/** The thinking level a start without a pick uses. */
+	default_thinking_level?: string;
+}}
+	/** A header action for a project. Needs protocol version 5. */
+	| { type: "project_command", content: {
+	/** The id that ties the result to the command. */
+	id: string;
+	/** The project the command is for. */
+	project: string;
+	/** What to do. */
+	action: ProjectAction;
+}}
+	/** Asks for a project's scripts. Needs protocol version 5. */
+	| { type: "scripts_request", content: {
+	/** The project id. */
+	project: string;
+}}
+	/** A project's scripts. */
+	| { type: "scripts", content: ScriptList }
+	/** Chooses the one run whose output the phone follows, or none. */
+	| { type: "watch_run", content: {
+	/** The run to follow, or none to follow no run. */
+	run?: string;
+}}
+	/** The header of a watched run and its new output. */
+	| { type: "run_output", content: RunOutput }
+	/** Says that a watched run does not exist. */
+	| { type: "run_missing", content: {
+	/** The run id. */
+	run: string;
 }}
 	/** Registers the phone for push notifications. */
 	| { type: "push_registration", content: {
 	/** The push token of the phone. */
 	token: string;
+}}
+	/** Asks for a page of an image. Needs protocol version 2. */
+	| { type: "image_request", content: {
+	/** The thread of the image. */
+	thread: string;
+	/** The image to read. */
+	image: ImageSource;
+	/** The byte offset to start at. */
+	offset: number;
+	/** The attempt of the request; the answer echoes it. */
+	attempt: number;
+}}
+	/** A page of an image. */
+	| { type: "image_page", content: ImagePage }
+	/** Says that an image cannot be read. */
+	| { type: "image_missing", content: {
+	/** The thread of the image. */
+	thread: string;
+	/** The image that cannot be read. */
+	image: ImageSource;
+	/** The offset of the request this answers. */
+	offset: number;
+	/** The attempt of the request; the answer echoes it. */
+	attempt: number;
+}}
+	/** Starts the upload of one attachment. Needs protocol version 3. */
+	| { type: "upload_start", content: {
+	/** The id of the upload. */
+	upload: string;
+	/** The id of the command the attachment belongs to. */
+	command: string;
+	/** The thread the attachment is for; none for the attachments of a `start_thread`, whose id is the command. */
+	thread?: string;
+	/** The kind of the attachment. */
+	kind: UploadKind;
+	/** The name of the attachment. */
+	name: string;
+	/** The size of the attachment in bytes. */
+	size: number;
+}}
+	/** A chunk of an upload. */
+	| { type: "upload_chunk", content: {
+	/** The id of the upload. */
+	upload: string;
+	/** The byte offset of the chunk. */
+	offset: number;
+	/** The bytes of the chunk, as standard base64 with padding. */
+	data: string;
+}}
+	/** Tells the phone how many bytes of an upload the desktop has. */
+	| { type: "upload_ack", content: {
+	/** The id of the upload. */
+	upload: string;
+	/** The bytes received so far. */
+	received: number;
+}}
+	/** The desktop's answer to a finished or refused upload. */
+	| { type: "upload_result", content: {
+	/** The id of the upload. */
+	upload: string;
+	/** Whether the upload was accepted. */
+	ok: boolean;
+	/** Why the upload was refused. */
+	error?: string;
 }};
+
+/** What the phone asks a project header to do. Needs protocol version 5. */
+export type ProjectAction = 
+	/** Rename the project. */
+	| { type: "rename", content: {
+	/** The new name. */
+	name: string;
+}}
+	/** Hide the project's icon. */
+	| { type: "hide_icon", content?: undefined }
+	/** Detect the project's icon again. */
+	| { type: "detect_icon", content?: undefined }
+	/** Remove the project's worktree. */
+	| { type: "remove_worktree", content?: undefined }
+	/** Remove the project. */
+	| { type: "remove", content?: undefined }
+	/** Start a script of the project. */
+	| { type: "run_script", content: {
+	/** The id of the script. */
+	script: string;
+}}
+	/** Stop a run of the project. */
+	| { type: "stop_run", content: {
+	/** The id of the run. */
+	run: string;
+}};
+
+/** Where a new thread runs. */
+export enum StartEnvironment {
+	/** In the project folder. */
+	Local = "local",
+	/** In a new worktree. */
+	Worktree = "worktree",
+}
+
+/** The kind of task a new thread starts. */
+export enum StartKind {
+	/** A Spec task. */
+	Spec = "spec",
+	/** A Plan task. */
+	Plan = "plan",
+}
 
 /** What the phone asks a thread to do. */
 export type ThreadAction = 
@@ -184,17 +631,45 @@ export type ThreadAction =
 	| { type: "send", content: {
 	/** The text to send. */
 	text: string;
+	/** The upload ids of the attachments, in order. Needs protocol version 3. */
+	attachments?: string[];
 }}
 	/** Steer the running thread. */
 	| { type: "steer", content: {
 	/** The text to steer the running thread with. */
 	text: string;
+	/** The upload ids of the attachments, in order. Needs protocol version 3. */
+	attachments?: string[];
 }}
 	/** Queue text for the next turn. */
 	| { type: "queue", content: {
 	/** The text to queue for the next turn. */
 	text: string;
+	/** The upload ids of the attachments, in order. Needs protocol version 3. */
+	attachments?: string[];
 }}
 	/** Stop the running thread. */
-	| { type: "stop", content?: undefined };
+	| { type: "stop", content?: undefined }
+	/** Answer an open card with an option, a text, or both. */
+	| { type: "answer", content: {
+	/** The request id of the card. */
+	card: string;
+	/** The index of the chosen option. */
+	option?: number;
+	/** Text typed with the answer. */
+	text?: string;
+}}
+	/** Dismiss a choice or cancel a confirmation. */
+	| { type: "dismiss", content: {
+	/** The request id of the card. */
+	card: string;
+}};
+
+/** The kind of an uploaded attachment. */
+export enum UploadKind {
+	/** An image the desktop checks like its composer's images. */
+	Image = "image",
+	/** Any other file. */
+	File = "file",
+}
 

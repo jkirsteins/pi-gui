@@ -33,7 +33,7 @@ import { RefineQuestionCard } from "./refine-question-card";
 import type { usePromptRefine } from "./hooks/use-prompt-refine";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
-import type { TaskKind } from "./task-kind-choice";
+import type { TaskKind } from "../../../contracts/new-thread";
 import { ProjectPickerMenu } from "./project-picker-menu";
 import {
   composerAuthKey,
@@ -231,16 +231,18 @@ export function NewThreadView({
               activeSlashCommand={activeSlashCommand}
               activeSlashCommandMeta={activeSlashCommandMeta}
               topNotice={
-                modelOnboarding.waitingForPi ? (
-                  <div className="runtime-status" role="status" data-testid="runtime-status">
-                    <span className="runtime-status__text">{t("runtime.starting")}</span>
-                  </div>
-                ) : (
-                  <ModelOnboardingNoticeBanner
-                    notice={modelOnboarding.notice}
-                    onOpenSettings={onOpenModelSettings}
-                  />
-                )
+                <div className="new-thread__notice-slot" data-testid="new-thread-notice-slot">
+                  {modelOnboarding.waitingForPi ? (
+                    <div className="runtime-status" role="status" data-testid="runtime-status">
+                      <span className="runtime-status__text">{t("runtime.starting")}</span>
+                    </div>
+                  ) : (
+                    <ModelOnboardingNoticeBanner
+                      notice={modelOnboarding.notice}
+                      onOpenSettings={onOpenModelSettings}
+                    />
+                  )}
+                </div>
               }
               queuedMessages={[]}
               composerDraft={prompt}

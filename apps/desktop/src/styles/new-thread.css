@@ -149,3 +149,34 @@
 .new-thread__hint-separator {
   color: var(--muted-soft);
 }
+
+.new-thread__notice-slot {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.new-thread__notice-slot .runtime-status {
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+}
+
+.new-thread__notice-slot .model-onboarding-notice {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.new-thread__notice-slot .model-onboarding-notice__body {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.new-thread__notice-slot .model-onboarding-notice__description {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

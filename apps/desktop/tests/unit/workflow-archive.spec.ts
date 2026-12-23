@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
 import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
+import { fakeHost, makeRepo, node, record } from "../helpers/workflow-runner-fixture";
 import {
   createWorkspaceOwner,
   type WorkspaceOwnerHost,
@@ -66,6 +67,7 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     workspaceState: state,
     clearPendingAutoTitle: () => undefined,
     settleQuickAnswer: () => undefined,
+    retireOwnedWorktree: () => undefined,
     unpinSession: () => undefined,
     stopThreadRunIfBusy: async (target: SessionRef) => {
       stopped.push(target.sessionId);
@@ -98,6 +100,7 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     },
     workspacePath: () => undefined,
     isArchived: (target) => Boolean(sessions.get(target.sessionId)?.archivedAt),
+    isArchiving: () => false,
     isPaused: () => false,
     isRunning: (target) => sessions.get(target.sessionId)?.status === "running",
     archiveLead: (target) => workspace.archiveFinishedLead(target),
@@ -128,4 +131,183 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
   expect(archived("lead-3")).toBe(false);
   expect(marked("TASK-1.3")).toBe(false);
   expect(archived("worker-3")).toBe(true);
+});
+
+test("a lead created while its workflow is archived is archived at once and gets no brief", async () => {
+  const { project } = makeRepo();
+  const archivedLeads: SessionRef[] = [];
+  const delivered: SessionRef[] = [];
+  const fake = fakeHost([record([node("A", 1)])], project, {
+    startLead: async () => {
+      fake.state.archived = true;
+      return { ref: ref("new-lead"), path: project };
+    },
+    archiveLead: async (target) => {
+      archivedLeads.push(target);
+    },
+    deliver: async (target) => {
+      delivered.push(target);
+    },
+  });
+  await createWorkflowOwner(fake.host).tick();
+  expect(archivedLeads).toEqual([ref("new-lead")]);
+  expect(delivered).toEqual([]);
+  expect(fake.state.workflows[0]!.nodes[0]!.status).toBe("waiting");
+});
+
+test("a lead whose start resolves while the workflow archive is in progress is archived and gets no brief", async () => {
+  const { project } = makeRepo();
+  const leadPath = mkdtempSync(join(tmpdir(), "workflow-archive-open-"));
+  let records: WorkflowRecord[] = [
+    {
+      ...record([
+        {
+          taskId: "A",
+          title: "A",
+          ordinal: 1,
+          waitsOn: [],
+          status: "running",
+          lead: { ...ref("lead-a"), path: leadPath },
+        },
+        node("B", 2),
+      ]),
+      workspaceId: ws,
+      sessionId: "wf",
+    },
+  ];
+  const sessions = new Map(
+    ["wf", "lead-a", "worker-a"].map((id) => [
+      id,
+      { id, status: "idle", archivedAt: undefined as string | undefined },
+    ]),
+  );
+  const archiving = new Set<string>();
+  const key = (target: SessionRef) => `${target.workspaceId}:${target.sessionId}`;
+  const gate = () => {
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let reached!: () => void;
+    const arrived = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    return { open, opened, reached, arrived };
+  };
+  const workerStop = gate();
+  const leadStart = gate();
+  const delivered: string[] = [];
+  const link = {
+    parentWorkspaceId: ws,
+    parentSessionId: "lead-a",
+    childWorkspaceId: ws,
+    childSessionId: "worker-a",
+  };
+  let owner!: ReturnType<typeof createWorkflowOwner>;
+  const state = () => ({
+    workspaces: [{ id: ws, sessions: [...sessions.values()] }],
+    childThreadLinks: [link],
+    workflows: owner.views(),
+  });
+  const store = {
+    initialize: async () => undefined,
+    workspaceState: state,
+    withErrorHandling: (fn: () => Promise<unknown>) => fn(),
+    beginArchiving: (target: SessionRef) => archiving.add(key(target)),
+    endArchiving: (target: SessionRef) => archiving.delete(key(target)),
+    clearPendingAutoTitle: () => undefined,
+    settleQuickAnswer: () => undefined,
+    unpinSession: () => undefined,
+    retireOwnedWorktree: () => undefined,
+    stopThreadRunIfBusy: async (target: SessionRef) => {
+      if (target.sessionId !== "worker-a") return;
+      workerStop.reached();
+      await workerStop.opened;
+    },
+    cancelPendingDialogsForSession: async () => undefined,
+    deleteScheduledTasksOfThreads: async () => undefined,
+    refreshState: async () => state(),
+    driver: {
+      archiveSession: async (target: SessionRef) => {
+        sessions.get(target.sessionId)!.archivedAt = "now";
+      },
+      archiveSessionIfIdle: async (target: SessionRef) => {
+        sessions.get(target.sessionId)!.archivedAt = "now";
+      },
+    },
+  };
+  const workspace = createWorkspaceOwner(store as unknown as WorkspaceOwnerHost);
+  owner = createWorkflowOwner({
+    ...fakeHost(records, project).host,
+    workflows: () => records,
+    saveWorkflows: async (next) => {
+      records = [...next];
+    },
+    isArchived: (target) =>
+      !sessions.get(target.sessionId) || Boolean(sessions.get(target.sessionId)?.archivedAt),
+    isArchiving: (target) => archiving.has(key(target)),
+    startLead: async () => {
+      leadStart.reached();
+      await leadStart.opened;
+      sessions.set("new-lead", { id: "new-lead", status: "idle", archivedAt: undefined });
+      return { ref: ref("new-lead"), path: project };
+    },
+    archiveLead: (target) => workspace.archiveFinishedLead(target),
+    deliver: async (target) => {
+      delivered.push(target.sessionId);
+    },
+  });
+
+  const tick = owner.tick();
+  await leadStart.arrived;
+  const archive = workspace.archiveSession(ref("wf"));
+  await workerStop.arrived;
+  leadStart.open();
+  await tick;
+  workerStop.open();
+  await archive;
+
+  expect(delivered).not.toContain("new-lead");
+  expect(sessions.get("new-lead")!.archivedAt).toBeTruthy();
+});
+
+test("a finished lead whose archive is in progress is not marked archived", async () => {
+  let records: WorkflowRecord[] = [
+    {
+      id: "w",
+      workspaceId: ws,
+      sessionId: "wf",
+      projectWorkspaceId: "project",
+      parentTask: "TASK-1",
+      parentTitle: "Epic",
+      concurrency: 3,
+      nodes: [finishedLead("TASK-1.2", 1, "lead-2")],
+    },
+  ];
+  let archiving = true;
+  const archiveCalls: SessionRef[] = [];
+  const owner = createWorkflowOwner({
+    ...fakeHost(records, "/nowhere").host,
+    workflows: () => records,
+    saveWorkflows: async (next) => {
+      records = [...next];
+    },
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isArchiving: () => archiving,
+    archiveLead: async (target) => {
+      archiveCalls.push(target);
+    },
+  });
+  const marked = () => records[0]!.nodes[0]!.leadArchived === true;
+
+  await owner.tick();
+  expect(marked()).toBe(false);
+  expect(archiveCalls).toEqual([]);
+
+  archiving = false;
+  await owner.tick();
+  await owner.tick();
+  expect(archiveCalls).toEqual([ref("lead-2")]);
+  expect(marked()).toBe(true);
 });

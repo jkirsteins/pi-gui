@@ -1,26 +1,62 @@
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import type { DesktopAppState } from "../../contracts/desktop-state";
+import type { ComposerAttachment, DesktopAppState } from "../../contracts/desktop-state";
+import { readOnlyEntryOf } from "../../contracts/task-threads";
 import { expectPhoneCommand } from "../ipc/request-validation";
 import { findSessionByKey } from "./phone-projection";
+import { cutChars } from "./phone-questions";
+import type { TakeResult } from "./phone-uploads";
 
 export interface PhoneCommandHost {
   snapshot(): DesktopAppState;
-  sendBlock(sessionRef: SessionRef): string | undefined;
   submit(
     sessionRef: SessionRef,
     text: string,
     deliverAs: "steer" | "followUp" | undefined,
+    attachments: readonly ComposerAttachment[],
   ): Promise<unknown>;
+  takeAttachments(command: string, thread: string, ids: readonly string[]): Promise<TakeResult>;
   stop(sessionRef: SessionRef): Promise<unknown>;
+  /** True when main's thread links make this thread a sub-thread (not top-level). */
+  isSubThread(sessionRef: SessionRef): boolean;
+  answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
+}
+
+export type PhoneCardAnswer =
+  | { readonly requestId: string; readonly option?: number; readonly text?: string }
+  | { readonly requestId: string; readonly dismiss: true };
+export type CardAnswerResult =
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+/** The options a message from the phone gives the composer path. */
+export function phoneSubmitOptions(deliverAs: "steer" | "followUp" | undefined) {
+  return {
+    ...(deliverAs ? { deliverAs } : {}),
+    userSubmit: true,
+    allowCommands: false,
+    sentFrom: "phone",
+  } as const;
 }
 
 export const MAX_COMMAND_ID_CHARS = 128;
+export const ERROR_MAX_CHARS = 1000;
 
-function result(id: string, error?: string): Message {
+export function commandResult(
+  id: string,
+  error?: string,
+  extra: { readonly thread?: string; readonly run?: string } = {},
+): Message {
   return {
     type: "command_result",
-    content: error === undefined ? { id, ok: true } : { id, ok: false, error },
+    content:
+      error === undefined
+        ? {
+            id,
+            ok: true,
+            ...(extra.thread !== undefined ? { thread: extra.thread } : {}),
+            ...(extra.run !== undefined ? { run: extra.run } : {}),
+          }
+        : { id, ok: false, error: cutChars(error, ERROR_MAX_CHARS) },
   };
 }
 
@@ -34,7 +70,10 @@ function run(task: () => Promise<unknown>): void {
 }
 
 /** Checks one command from the phone like the matching window request, then hands it on. */
-export function handlePhoneCommand(raw: unknown, host: PhoneCommandHost): Message | undefined {
+export function handlePhoneCommand(
+  raw: unknown,
+  host: PhoneCommandHost,
+): Message | Promise<Message> | undefined {
   const id = (raw as { id?: unknown } | null | undefined)?.id;
   if (typeof id !== "string" || id === "" || Array.from(id).length > MAX_COMMAND_ID_CHARS) {
     return undefined;
@@ -43,24 +82,63 @@ export function handlePhoneCommand(raw: unknown, host: PhoneCommandHost): Messag
   try {
     command = expectPhoneCommand(raw);
   } catch (error) {
-    return result(id, error instanceof TypeError ? error.message : "Invalid command");
+    return commandResult(id, error instanceof TypeError ? error.message : "Invalid command");
   }
-  const found = findSessionByKey(host.snapshot(), command.thread);
-  if (!found) return result(id, "Unknown thread");
-  if (found.session.archivedAt) return result(id, "The thread is archived");
+  const state = host.snapshot();
+  if (state.threadStarts.some((start) => start.id === command.thread)) {
+    return commandResult(id, "The thread is still being set up");
+  }
+  const found = findSessionByKey(state, command.thread);
+  if (!found) return commandResult(id, "Unknown thread");
+  if (found.session.archivedAt) return commandResult(id, "The thread is archived");
 
   const { action } = command;
   if (action.type === "stop") {
+    if (host.isSubThread(found.ref))
+      return commandResult(id, "Stop works only on a top-level thread.");
     run(() => host.stop(found.ref));
-    return result(id);
+    return commandResult(id);
+  }
+  if (action.type === "answer" || action.type === "dismiss") {
+    const answer: PhoneCardAnswer =
+      action.type === "dismiss"
+        ? { requestId: action.content.card, dismiss: true }
+        : {
+            requestId: action.content.card,
+            ...(action.content.option !== undefined ? { option: action.content.option } : {}),
+            ...(action.content.text !== undefined ? { text: action.content.text } : {}),
+          };
+    return host.answerCard(found.ref, answer).then(
+      (outcome) => commandResult(id, outcome.ok ? undefined : outcome.error),
+      (error: unknown) => {
+        console.error("[phone] card answer failed", error);
+        return commandResult(id, error instanceof Error ? error.message : "The answer failed.");
+      },
+    );
+  }
+  if (readOnlyEntryOf(host.snapshot(), found.ref)) {
+    return commandResult(id, "This thread is read-only.");
   }
   const text = action.content.text;
-  if (text.trim() === "") return result(id, "The message is empty");
-  if (/^[/!]/.test(text.trimStart())) return result(id, "Commands cannot be sent from the phone");
-  const blocked = host.sendBlock(found.ref);
-  if (blocked) return result(id, blocked);
+  const ids = action.content.attachments ?? [];
+  if (text.trim() === "" && ids.length === 0) return commandResult(id, "The message is empty");
+  if (/^[/!]/.test(text.trimStart()))
+    return commandResult(id, "Commands cannot be sent from the phone");
   const deliverAs =
     action.type === "steer" ? "steer" : action.type === "queue" ? "followUp" : undefined;
-  run(() => host.submit(found.ref, text, deliverAs));
-  return result(id);
+  if (ids.length === 0) {
+    run(() => host.submit(found.ref, text, deliverAs, []));
+    return commandResult(id);
+  }
+  return host.takeAttachments(id, command.thread, ids).then(
+    (taken) => {
+      if ("error" in taken) return commandResult(id, taken.error);
+      run(() => host.submit(found.ref, text, deliverAs, taken.attachments));
+      return commandResult(id);
+    },
+    (error: unknown) => {
+      console.error("[phone] attachments failed", error);
+      return commandResult(id, "An attachment could not be saved.");
+    },
+  );
 }

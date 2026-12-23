@@ -4,6 +4,8 @@ import {
   createNamedThread,
   fireDueScheduledTasks,
   getDesktopState,
+  getMainChildRecords,
+  getMainQueuedMessages,
   getSelectedTranscript,
   launchDesktop,
   makeUserDataDir,
@@ -33,7 +35,7 @@ process.env.PI_APP_TEST_MODE ??= "background";
 const NOTICE = "[Worker run ended]";
 
 type Reply = ScriptedReply | Promise<ScriptedReply>;
-type Script = (request: ScriptedChatRequest) => Reply | undefined;
+type ChatScript = (request: ScriptedChatRequest) => Reply | undefined;
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;
@@ -68,7 +70,7 @@ interface Rig {
 }
 
 async function startRig(
-  script: Script,
+  script: ChatScript,
   options: { extension?: string; settings?: Partial<TurnSlotSettings> } = {},
 ): Promise<Rig> {
   const server = await startScriptedOpenAiServer((request) => {
@@ -304,8 +306,9 @@ test("a child started over the limit waits visibly and starts when a slot frees"
     await expect
       .poll(
         async () => {
-          const state = await getDesktopState(rig.window);
-          const record = state.orchestrationChildren.find((entry) => entry.id === child.id);
+          const record = (await getMainChildRecords(rig.harness)).find(
+            (entry) => entry.id === child.id,
+          );
           return {
             marker: record?.noticeDue !== undefined,
             status: await statusOf(rig, a),
@@ -497,6 +500,50 @@ test("resume anyway starts a waiting thread at once", async () => {
   }
 });
 
+test("stop on a top-level thread drops its own start waiting at the turn gate", async () => {
+  test.setTimeout(120_000);
+  const releaseA = deferred();
+  const rig = await startRig(
+    (request) => {
+      if (request.messages.some((message) => message.content.includes("Hello B 3"))) {
+        return { text: "Unexpected B run" };
+      }
+      if (firstUser(request) === "Ask A") return held(releaseA.promise, "Reply A");
+      return undefined;
+    },
+    { settings: { cap: 1 } },
+  );
+  try {
+    const a = await newThread(rig, "Thread A");
+    const b = await newThread(rig, "Thread B");
+
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => statusOf(rig, a)).toBe("running");
+    const sent = await tool(rig, "send_message_to_thread", a, {
+      thread_id: threadIdOf(b),
+      message: "Hello B 3",
+    });
+    expect(sent.details?.status).toBe("waiting");
+    await expect.poll(() => turnWaitOf(rig, b)).toBe("slot");
+
+    await select(rig, b);
+    await rig.window.evaluate(() => globalThis.window.piApp?.cancelCurrentRun());
+    await expect.poll(() => turnWaitOf(rig, b)).toBeUndefined();
+
+    releaseA.resolve();
+    await expect.poll(() => statusOf(rig, a)).toBe("idle");
+    await rig.window.waitForTimeout(3_000);
+    expect(
+      rig.server.requests.some((request) =>
+        request.messages.some((message) => message.content.includes("Hello B 3")),
+      ),
+    ).toBe(false);
+  } finally {
+    releaseA.resolve();
+    await rig.close();
+  }
+});
+
 test("a busy machine pauses a scheduled run and a reviewer, then resumes them", async () => {
   test.setTimeout(180_000);
   const releaseA = deferred();
@@ -552,7 +599,7 @@ test("a busy machine pauses a scheduled run and a reviewer, then resumes them", 
     expect(ordinaryCreated.details?.deliveryStatus).not.toBe("waiting");
     await tool(rig, "send_message_to_thread", a, { thread_id: threadIdOf(v), message: "Hello V" });
 
-    const children = (await getDesktopState(rig.window)).orchestrationChildren;
+    const children = await getMainChildRecords(rig.harness);
     const reviewer = children.find((child) => child.goal.startsWith("Role: reviewer"))!;
     const reviewerRef = {
       workspaceId: reviewer.childWorkspaceId,
@@ -855,12 +902,12 @@ test("follow-ups held at the gate all arrive in order", async () => {
     await expect.poll(() => statusOf(rig, ref)).toBe("running");
     await expect
       .poll(async () => {
-        const text = (await getDesktopState(rig.window)).queuedComposerMessages.at(-1)?.text;
+        const text = (await getMainQueuedMessages(rig.harness, ref)).at(-1)?.text;
         return text === undefined ? undefined : (parseThreadMessage(text)?.body ?? text);
       })
       .toBe(followUps.at(-1));
     releaseChild.resolve();
-    await expect.poll(() => statusOf(rig, ref)).toBe("idle");
+    await expect.poll(() => statusOf(rig, ref), { timeout: 30_000 }).toBe("idle");
     expect(await messagesOf(rig, ref, "user")).toEqual([brief, ...followUps]);
   } finally {
     releaseA.resolve();

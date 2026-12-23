@@ -8,6 +8,13 @@ export type {
   ExtensionUiState,
   ExtensionUiWidgetState,
 } from "./extension-ui-state.js";
+export { createMcpAttentionExtension, REQUEST_MCP_SERVER_TOOL } from "./mcp-attention.js";
+export type {
+  McpAttentionHost,
+  McpServerRequestAnswer,
+  McpUseAnswer,
+  McpUseRequest,
+} from "./mcp-attention.js";
 export type { BuiltinExtension } from "./builtin-extensions.js";
 export { findBuiltinExtension } from "./builtin-extensions.js";
 export type {

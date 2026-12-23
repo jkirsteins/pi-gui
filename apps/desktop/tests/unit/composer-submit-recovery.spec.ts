@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { appendAssistantDelta } from "../../electron/conversation/app-store-timeline";
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
+import { CardClaims } from "../../electron/conversation/card-claims";
 
 const sessionRef: SessionRef = { workspaceId: "ws", sessionId: "sess" };
 
@@ -68,15 +69,14 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
       status: options.status,
       ...(options.archived ? { archivedAt: "2026-09-21T00:00:00.000Z" } : {}),
     }),
-    mcpSendBlock: () => undefined,
     hasPendingQuestion: () => false,
     pendingDialog: (_ref: SessionRef, requestId: string) =>
       requestId === "r"
         ? { kind: "select" as const, requestId: "r", title: "Pick", options: ["A", "B"] }
         : undefined,
-    respondToHostUiRequest: async (_ref: SessionRef, response: unknown) => {
+    cardClaims: new CardClaims(),
+    sendHostUiResponse: async (_ref: SessionRef, response: unknown) => {
       calls.push({ kind: "respond", response });
-      return {} as never;
     },
     getQueuedComposerMessages: (): readonly unknown[] => [],
     passTurnGate: () => Promise.resolve(),
@@ -89,6 +89,7 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     setQueuedComposerEditState: () => undefined,
     persistComposerAttachments: async () => undefined,
     closePendingQuestions: async () => undefined,
+    closeQuestionsForStop: async () => undefined,
     recordUserMessageRecency: () => true,
     publishSelectedTranscriptFor: () => undefined,
     publishComposerAttachments: () => undefined,

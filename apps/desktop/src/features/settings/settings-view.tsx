@@ -4,6 +4,7 @@ import type {
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
 import type {
+  DesktopAppState,
   ModelSettingsScopeMode,
   NotificationPreferences,
   PhoneAccessState,
@@ -45,6 +46,7 @@ interface SettingsViewProps {
   readonly notificationPermissionStatus: DesktopNotificationPermissionStatus;
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
   readonly integratedTerminalShell: string;
+  readonly worktreeTotals: DesktopAppState["worktreeTotals"];
   readonly themeMode: "system" | "light" | "dark";
   readonly themePresetId: ThemePresetId;
   readonly enableTransparency: boolean;
@@ -86,6 +88,7 @@ export function SettingsView({
   notificationPermissionStatus,
   modelSettingsScopeMode,
   integratedTerminalShell,
+  worktreeTotals,
   themeMode,
   themePresetId,
   enableTransparency,
@@ -170,6 +173,7 @@ export function SettingsView({
               workspaceId={workspace?.id}
               modelSettingsScopeMode={modelSettingsScopeMode}
               integratedTerminalShell={integratedTerminalShell}
+              worktreeTotals={worktreeTotals}
               onSetModelSettingsScopeMode={onSetModelSettingsScopeMode}
               onSetIntegratedTerminalShell={onSetIntegratedTerminalShell}
               phoneAccess={phoneAccess}

@@ -540,6 +540,57 @@ The system SHALL keep the unchanged rows that are at most three rows away from a
 - **AND** the changed row's parts are "Run step 15" unchanged, "once." removed and "twice." added
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/text-change.spec.ts -g "a long text folds unchanged rows and changes a code block and a table as whole rows"`
 
+### Requirement: An agent answers the user's reply before it asks again
+
+After the user replies to an `ask_user` card, the agent SHALL answer what they said before it puts a new card to them. It answers in plain text and ends its turn, or in the `answer_to_reply` parameter of its next `ask_user` call. Every reply SHALL count the same, however it was sent. The new card SHALL show the answer first. A refusal of an early card SHALL name the reply.
+
+#### Scenario: The guidance says to answer first
+
+- **WHEN** an agent reads how to ask the user
+- **THEN** it is told to answer what the user said in a reply first, in plain text or in `answer_to_reply`, before it puts the next decision to them
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the ask guidance says to answer the user's reply before asking again"`
+
+#### Scenario: The text after a reply says to answer first
+
+- **WHEN** the user picks an option, or closes a card without picking one
+- **THEN** the text the agent gets back tells it to answer what the user said first, in plain text or in `answer_to_reply`, before it puts the next decision to them
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/ask.test.ts "the text after a reply tells the agent to answer it before asking again"`
+
+#### Scenario: Every reply requires an answer before the next card
+
+- **WHEN** the user replies to the card "Which way?" in any of these ways: ticks the option "Lazy picker"; ticks "Lazy picker" and adds text; ticks "Lazy picker" and then sends a message that waits until the run ends; types text on the card with no option; or types a message after the card closed, in the same run or in a later one. Then the agent calls `ask_user` in the run that received the reply without `answer_to_reply`, or with it blank
+- **THEN** in every case the tool shows no card and returns a refusal that tells the agent to answer in `answer_to_reply`, or in plain text and end its turn
+- **AND** the refusal does not contain "The user replied to your last question"
+- **AND** after a tick with no text, the refusal contains `the user picked "Lazy picker"`, the question "Which way?", "That pick is the whole reply." and "Nothing is missing."
+- **AND** after a tick with text, or a tick and then a message, the refusal contains `the user picked "Lazy picker"`, the question "Which way?", "also typed a message", "Nothing is missing." and "If the message is not in the thread yet, it reaches you when you end your turn."
+- **AND** after text with no tick, the refusal contains the question "Which way?", "got a reply: the user's message.", "Nothing is missing." and "If it is not in the thread yet, it reaches you when you end your turn.", and it does not contain "picked"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "every kind of reply to a card requires an answer before the next card"`
+
+#### Scenario: The refusal names the reply that armed it
+
+- **WHEN** the agent has two cards open at once, "First?" and "Second?", the user ticks "Lazy picker" on "First?" and then dismisses "Second?" with no text, and the agent calls `ask_user` again without `answer_to_reply`
+- **THEN** the tool shows no card, and the refusal contains `On your question "First?" the user picked "Lazy picker"` and "That pick is the whole reply.", and it does not contain "Second?"
+- **AND** when the run then ends and the user types a message that starts a new run, the next `ask_user` call without `answer_to_reply` shows no card, and its refusal contains `Your question "Second?" got a reply: the user's message.`, and it does not contain "First?" or "picked"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "the refusal names the pick when a second open card is dismissed"`
+
+#### Scenario: The answer is shown first on the next card
+
+- **WHEN** the user replied to a card, and the agent calls `ask_user` with `answer_to_reply`
+- **THEN** the card shows the question, then the answer under the heading "Answer to your reply", then the context
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "the answer to the reply is shown first on the next card"`
+
+#### Scenario: When a reply counts as answered
+
+- **WHEN** a card with `answer_to_reply` was shown and the user dismissed it with no text; or the agent answered in plain text, the run ended, and the user's next message started a new run
+- **THEN** the next `ask_user` call without `answer_to_reply` shows its card
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "a reply counts as answered after a card with the answer or at the end of its run"`
+
+#### Scenario: What is not a reply
+
+- **WHEN** the user dismisses a card with no text and no message follows in the run; or the next run is started by another thread's message; or an extension sends a message after a closed card; or the epic workflow answers or closes a workflow lead's card
+- **THEN** the next `ask_user` call without `answer_to_reply` shows its card
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "a dismissed card, a thread message, an extension message and a workflow answer are not replies"`
+
 ### Requirement: A card and the message box share one border and one input
 
 A question card SHALL be drawn at the top of the thread's message box, inside its one border, and the message box SHALL keep all its parts. The card SHALL have no text field and no Send button. The message box's text field and send button SHALL answer the card. Tab SHALL reach the options, Dismiss or Cancel, then the text field, where Enter sends. Without a card, the message box SHALL work as before.
@@ -639,3 +690,24 @@ The driver SHALL let pi-gui write a question's record into a thread that did not
 - **THEN** while the session is open and after it is opened again, the transcript holds exactly one question record, for "q1", with the title, the message, tabs equal to the two tabs, the subtask "TASK-1.2" "Second" and the outcome "Confirm"
 - **AND** the catalog never marks "q1" open for the thread, and the model's context holds no text of the question
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE sh -c 'pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node --test --test-name-pattern "a question recorded for another thread is kept on reopen and marks nothing open" packages/pi-sdk-driver/test/question-records.test.mts'`
+
+### Requirement: The first answer to a card wins
+
+Main SHALL let only the first answer to an open question card act, from a window (Send, a quick answer, Dismiss or Cancel) or from the phone. The first answer SHALL claim the card before anything is delivered. A later answer SHALL change nothing. A window answer that loses SHALL act as an answer to a closed card does today. A phone answer that loses SHALL get `ok` false with a message that names the winner. An answer that leaves the card open SHALL give the claim back.
+
+#### Scenario: The first answer wins and a later one changes nothing
+
+- **WHEN** a fake conversation host that records every driver call holds a running thread with the open choice "Which database?" with the options "Postgres" and "SQLite", the phone answers "Postgres" with the text "phone text" and its queue write is held, and while it is held the window sends "SQLite" with the text "desk text", the window clicks Dismiss, and the phone answers option 1; then the write is released
+- **THEN** the window's send fails with "This question was closed before your answer reached it. Your message was not sent.", its Dismiss changes nothing, the second phone answer gets `ok` false with "Answered on the phone: Postgres", and the first gets `ok` true
+- **AND** the host recorded exactly one queue write, "phone text", and one response, the value "Postgres"
+- **WHEN** after that the window sends the option "SQLite" alone and the phone answers option 1
+- **THEN** the window's send records no driver call and the phone gets `ok` false with "Answered on the phone: Postgres"
+- **WHEN** on a new card of an idle thread the window sends "SQLite" while the runtime's response is held, and the phone answers option 0 and then dismisses
+- **THEN** both phone commands get `ok` false with "Answered on the desktop: SQLite", and the host recorded one response, the value "SQLite"
+- **WHEN** on a new card of the running thread the window sends the text "neither" alone while its queue write is held, and the phone answers option 0
+- **THEN** the phone gets `ok` false with "Closed on the desktop without an answer."
+- **WHEN** on a new card the phone answers option 0 with a text whose queue write the driver refuses with "the driver refused it"
+- **THEN** the phone gets `ok` false with "the driver refused it", the card is still open, and a window send of "SQLite" then answers it
+- **WHEN** a card is closed by Stop and the phone then answers it
+- **THEN** the phone gets `ok` false with "This card is already closed."
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/card-answer-race.spec.ts -g "the first answer wins and a later one changes nothing"`

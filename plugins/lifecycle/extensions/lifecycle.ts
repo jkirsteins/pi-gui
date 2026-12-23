@@ -10,6 +10,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
   answerText,
+  answerReplyFirst,
   askError,
   designSummary,
   designTabs,
@@ -38,7 +39,8 @@ import {
   saveApprovedCopy,
   snapshotChange,
 } from "../src/design-changes.ts";
-import { DOCK_STATUS_KEY, dockText, setDockStage } from "../src/dock.ts";
+import { PROGRESS_REFRESH_MS, progressLine, readProgressFacts } from "../src/progress.ts";
+import { DOCK_STATUS_KEY, dockStage, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, withTools, type Exec, type Tools } from "../src/exec.ts";
 import { notificationDecision } from "../src/notifications.ts";
 import { refreshMergeReady } from "../src/merge-ready.ts";
@@ -69,6 +71,14 @@ import {
   type PullRequestLink,
 } from "../src/card-body.ts";
 import { pushGuard } from "../src/push-guard.ts";
+import {
+  clearPendingSwitch,
+  parseModelRef,
+  readPendingSwitch,
+  readWorkerModel,
+  writePendingSwitch,
+  writeWorkerModel,
+} from "../src/model-switch.ts";
 import {
   createDecision,
   createdChild,
@@ -129,6 +139,7 @@ function loadAssets(root: string): Assets {
 }
 
 const ROLE_ENTRY = "lifecycle-role";
+const WORKER_ROLE_NAMES = ["designer", "implementer", "reviewer", "babysitter"] as const;
 const PARENT_FLAG = "pi-gui-parent-session";
 const THREAD_MESSAGE_TYPE = "pi-gui.thread-message";
 const TASK_STATE_TYPE = "lifecycle-task-state";
@@ -165,6 +176,8 @@ function text(value: string) {
 /** Longest `summary` set_stage stores, counted after trimming. */
 const SUMMARY_LIMIT = 800;
 
+const WAIVED_LINE = "Scenario checks were waived by the user and were not run.";
+
 function gateText(title: string, gate: GateResult): string {
   return gate.ok
     ? `${title}: passed.`
@@ -197,10 +210,6 @@ function showStatus(ctx: ExtensionContext, status: string | undefined): void {
   const sessionId = ctx.sessionManager.getSessionId();
   setDockStage(sessionId, status);
   ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
-}
-
-function showStage(ctx: ExtensionContext, stage: Stage): void {
-  showStatus(ctx, `Stage: ${stageLabel(stage)}`);
 }
 
 const kindLabel = (state: TaskState) => (state.kind === "plan" ? "Plan" : "Spec");
@@ -262,6 +271,18 @@ function lifecycle(
   let mergeCard: AbortController | undefined;
   /** Counts runs, so a settle whose `gh` call outlived it does not raise a card in a newer run. */
   let runs = 0;
+  let typedInputs = 0;
+  let replyAwaited = false;
+  let replyRun: number | undefined;
+  let lastCard: { question: string; option?: string; typedBefore: number } | undefined;
+  let awaitedQuestion = "";
+  const armReply = (
+    run: number,
+    card: { question: string; option?: string; typedBefore: number },
+  ) => {
+    if (replyRun !== run) lastCard = card;
+    replyRun = run;
+  };
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
   const reserved = new Map<string, WorkerRole>();
   /** The setup is offered only before a thread's first run. */
@@ -345,6 +366,49 @@ function lifecycle(
   function stateOf(p: Place): TaskState {
     return readState(p.checkout.root) ?? { stage: "discuss" };
   }
+
+  let progressTimer: ReturnType<typeof setInterval> | undefined;
+  let progressStopped = false;
+  let progressGeneration = 0;
+
+  /** Replaces the stage text with the facts-based progress line. Never fails a run. */
+  function refreshProgress(ctx: ExtensionContext): void {
+    void (async () => {
+      const generation = ++progressGeneration;
+      try {
+        const live = () =>
+          !progressStopped &&
+          ctx.hasUI &&
+          place?.active &&
+          !setupFailure &&
+          dockStage(ctx.sessionManager.getSessionId())?.startsWith("Stage:");
+        if (!live()) return;
+        const root = place!.checkout.root;
+        const state = stateOf(place!);
+        const facts = await readProgressFacts(root, state, exec);
+        if (live() && generation === progressGeneration)
+          showStatus(ctx, progressLine(state, facts, Date.now()));
+      } catch {
+        // The progress line is a nicety; a failed refresh changes nothing.
+      }
+    })();
+  }
+
+  function showStage(ctx: ExtensionContext, stage: Stage): void {
+    showStatus(ctx, `Stage: ${stageLabel(stage)}`);
+    progressStopped = false;
+    if (ctx.hasUI && !progressTimer) {
+      progressTimer = setInterval(() => refreshProgress(ctx), PROGRESS_REFRESH_MS);
+      progressTimer.unref?.();
+    }
+    refreshProgress(ctx);
+  }
+
+  pi.on("session_shutdown", () => {
+    progressStopped = true;
+    if (progressTimer) clearInterval(progressTimer);
+    progressTimer = undefined;
+  });
 
   /** Whether the backlog server is registered by an address an app gave, which it can lose. */
   let backlogViaApp = false;
@@ -565,6 +629,7 @@ function lifecycle(
     muteIfWorker(ctx);
     if (place.noOpenSpec) showStatus(ctx, OFF_STATUS);
     await registerBacklog(place);
+    if (place.active) showStage(ctx, stateOf(place).stage);
   });
 
   pi.on("agent_settled" as never, async (_event: unknown, ctx: ExtensionContext) => {
@@ -604,7 +669,16 @@ function lifecycle(
         );
       }
     } else if (ctx.hasUI && !mergeCard) {
-      offerMerge(ctx, number, cardBody(pushedPrs, (latest ?? state).summary, number));
+      offerMerge(
+        ctx,
+        number,
+        cardBody(
+          pushedPrs,
+          (latest ?? state).summary,
+          number,
+          (latest ?? state).checksWaived?.stage,
+        ),
+      );
     }
   });
 
@@ -702,6 +776,7 @@ function lifecycle(
       if (!readState(p.checkout.root))
         writeState(p.checkout.root, {
           stage: "discuss",
+          stageEnteredAt: Date.now(),
           ...(pi.getFlag(TASK_KIND_FLAG) === "plan" ? { kind: "plan" as const } : {}),
         });
       await applyLeadModel(ctx);
@@ -710,6 +785,16 @@ function lifecycle(
   }
 
   pi.on("input", async (event, ctx) => {
+    if (event.source !== "extension") {
+      typedInputs += 1;
+      if (replyAwaited) {
+        replyAwaited = false;
+        armReply(event.streamingBehavior ? runs : runs + 1, {
+          question: awaitedQuestion,
+          typedBefore: typedInputs - 1,
+        });
+      }
+    }
     place ??= await locate(ctx);
     if (place) await assignRole(ctx, place, firstUserText(ctx) ?? event.text ?? "");
     return { action: "continue" as const };
@@ -801,12 +886,69 @@ function lifecycle(
     };
   }
 
+  const isWorkerRole = () => assignment.kind === "role" && assignment.role !== "lead";
+
+  /** Applies the lead's confirmed model switch for this thread, then records the thread's model. */
+  async function applyModelSwitch(ctx: ExtensionContext, p: Place): Promise<void> {
+    if (!p.active || !isWorkerRole()) return;
+    const root = p.checkout.root;
+    const id = ctx.sessionManager.getSessionId();
+    const pending = readPendingSwitch(root, id);
+    if (pending) {
+      clearPendingSwitch(root, id);
+      const old = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "unknown";
+      const level = pi.getThinkingLevel();
+      const ref = parseModelRef(pending.model);
+      const found = ref ? ctx.modelRegistry.find(ref.provider, ref.modelId) : undefined;
+      let ok = false;
+      let why = "the model is unknown or has no sign-in in this thread";
+      if (found) {
+        try {
+          ok = await pi.setModel(found);
+        } catch (error) {
+          why = error instanceof Error ? error.message : String(error);
+        }
+      }
+      let now = level;
+      if (ok) {
+        pi.setThinkingLevel(level);
+        now = pi.getThinkingLevel();
+      }
+      const switched = `The task lead switched this thread's model from ${old} to ${pending.model}. Reason: ${pending.reason}. `;
+      pi.sendMessage({
+        customType: "lifecycle-model-switch",
+        content: ok
+          ? now === level
+            ? `${switched}Role, task and effort are unchanged.`
+            : `${switched}Role and task are unchanged. Effort was ${level}; ${pending.model} does not support it, so this thread now runs at effort ${now}. Tell your lead in your report.`
+          : `The task lead's switch to ${pending.model} failed: ${why}. This thread stays on ${old}. Reason given for the switch: ${pending.reason}. Tell your lead in your report.`,
+        display: true,
+      });
+    }
+    if (ctx.model) writeWorkerModel(root, id, `${ctx.model.provider}/${ctx.model.id}`);
+  }
+
+  pi.on("model_select", async (event, ctx) => {
+    place ??= await locate(ctx);
+    if (!place?.active || !isWorkerRole()) return;
+    writeWorkerModel(
+      place.checkout.root,
+      ctx.sessionManager.getSessionId(),
+      `${event.model.provider}/${event.model.id}`,
+    );
+  });
+
   function taskStateBlock(p: Place, state: TaskState, task: string | undefined): string {
     return [
       "# Task state",
       `- Stage: ${state.stage}`,
       `- Task: ${task ?? "(not named yet)"}`,
       `- Kind: ${kindLabel(state)}`,
+      ...(state.checksWaived
+        ? [
+            `- Scenario checks: waived by the user in stage ${state.checksWaived.stage}. Run no tests locally. GitHub CI still runs them.`,
+          ]
+        : []),
       state.kind === "plan"
         ? `- Plan file: ${planPath(p.checkout.root)}`
         : `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
@@ -873,6 +1015,7 @@ function lifecycle(
     ) {
       await assignRole(ctx, place, firstUserText(ctx) ?? customMessageText(event.message.content));
     }
+    await applyModelSwitch(ctx, place);
     const sections: string[] = [];
     const files: string[] = [];
     const add = (name: string) => {
@@ -1143,14 +1286,21 @@ function lifecycle(
     );
   }
 
+  /** The waiver line for a reply about a gate whose scenario checks were skipped, or "". */
+  function waiverNote(p: Place, stage: Stage, state: TaskState): string {
+    const checked = (stage === "pr" || stage === "monitor") && state.kind !== "plan";
+    return checked && readState(p.checkout.root)?.checksWaived ? `\n${WAIVED_LINE}` : "";
+  }
+
   /** The script part of the gate into `stage`. Returns undefined when that step has no gate. */
   async function scriptGate(
     p: Place,
     stage: Stage,
     state: TaskState,
-    run: GateRun = {},
+    given: GateRun = {},
   ): Promise<GateResult | undefined> {
     const root = p.checkout.root;
+    const run: GateRun = { ...given, waived: () => readState(root)?.checksWaived !== undefined };
     const needChange = (): GateResult => ({
       ok: false,
       failures: ['No OpenSpec change is set. Pass "change" to set_stage.'],
@@ -1297,19 +1447,35 @@ function lifecycle(
           description:
             "The answers to choose from, each a few words. Put the one you recommend first and end it with (recommended).",
         },
+        answer_to_reply: {
+          type: "string",
+          description:
+            "Your answer to what the user said in their reply to your last question. Required after the user replied to a question in this run. It is shown first on the card, before the context.",
+        },
       },
       required: ["question", "context", "options"],
     } as never,
     async execute(_id, params, signal, _onUpdate, ctx) {
-      const { question, context, options } = params as {
+      const { question, context, options, answer_to_reply } = params as {
         question?: unknown;
         context?: unknown;
         options?: unknown;
+        answer_to_reply?: unknown;
       };
       place ??= await locate(ctx);
       if (!mayAskUser(place?.active === true, assignment))
         return text(
           "Workers do not ask the user. Put the question to your lead with send_message_to_thread and end your turn.",
+        );
+      const answerToReply =
+        typeof answer_to_reply === "string" && answer_to_reply.trim() ? answer_to_reply : undefined;
+      if (!workflowLead() && replyRun === runs && answerToReply === undefined)
+        return text(
+          answerReplyFirst(
+            lastCard!.question,
+            lastCard!.option,
+            typedInputs !== lastCard!.typedBefore,
+          ),
         );
       const error = askError(question, context, options);
       if (error) return text(error);
@@ -1318,12 +1484,25 @@ function lifecycle(
           "This thread cannot show a question card. Ask the question in your reply instead, listing the options, and end your turn.",
         );
       const labels = (options as string[]).map((option) => option.trim());
-      const title = questionTitle(question as string, context as string);
+      const title = questionTitle(question as string, context as string, answerToReply);
+      if (!workflowLead()) {
+        replyAwaited = false;
+        replyRun = undefined;
+      }
+      const typedBefore = typedInputs;
       // The signal closes the card when the run is stopped.
       const answer = await ctx.ui.select(title, labels, {
         signal,
         askUser: true,
       } as ExtensionUIDialogOptions);
+      if (!workflowLead()) {
+        if (answer !== undefined || typedInputs !== typedBefore)
+          armReply(runs, { question: question as string, option: answer, typedBefore });
+        else {
+          awaitedQuestion = question as string;
+          replyAwaited = true;
+        }
+      }
       return text(
         answerText(oneLine(question as string), answer, workflowLead() ? "workflow" : "user"),
       );
@@ -1348,9 +1527,11 @@ function lifecycle(
         onProgress: progressTo(onUpdate),
       });
       if (signal?.aborted) return text("The run was stopped. The gate was not checked to the end.");
+      refreshProgress(ctx);
       if (!gate) return text(`The step into ${stage} has no script gate.`);
+      const waived = waiverNote(place, stage, stateOf(place));
       return text(
-        `${gateText(`Gate into ${stage}`, gate)}\nThe independent checklist check and the user's approval run only in set_stage.`,
+        `${gateText(`Gate into ${stage}`, gate)}${waived}\nThe independent checklist check and the user's approval run only in set_stage.`,
       );
     },
   });
@@ -1431,6 +1612,117 @@ function lifecycle(
       return run;
     },
   });
+
+  pi.registerTool({
+    name: "waive_checks",
+    label: "Waive scenario checks",
+    description:
+      "Ask the user to stop running tests locally for this task, on a confirm card. Only the user's confirm records the waiver; it lasts for the rest of the task. Then no scenario check runs in any gate, in check_gate or in amend_contract, and the other gate parts still run. GitHub CI still runs. Use it only when the user asks to wrap up or to stop running tests locally. Only the task lead may call it.",
+    parameters: {
+      type: "object",
+      properties: {
+        reason: {
+          type: "string",
+          description: "Why the checks are waived, in the user's words. Shown to the user.",
+        },
+      },
+      required: ["reason"],
+    } as never,
+    execute(_id, params, signal, _onUpdate, ctx) {
+      const run = setStageQueue.then(() => waiveChecks(params, signal, ctx));
+      setStageQueue = run.catch(() => undefined);
+      return run;
+    },
+  });
+
+  pi.registerTool({
+    name: "switch_worker_model",
+    label: "Switch worker model",
+    description:
+      "Ask the user to switch one of your worker threads (designer, implementer, reviewer or babysitter) to another model, at any stage, with a reason. Shows a confirm card with the worker, its current model, the proposed model and the reason. Only the user's yes switches it; the worker runs on the new model from its next run and keeps its role, task and effort. Only the task lead may call it.",
+    parameters: {
+      type: "object",
+      properties: {
+        worker: {
+          type: "string",
+          enum: ["designer", "implementer", "reviewer", "babysitter"],
+          description: "The worker's role.",
+        },
+        model: {
+          type: "string",
+          description:
+            "The model to switch to, as provider/model-id, for example claude-bridge/claude-opus-5-5.",
+        },
+        reason: { type: "string", description: "Why the worker should switch, shown to the user." },
+      },
+      required: ["worker", "model", "reason"],
+    } as never,
+    execute(_id, params, signal, _onUpdate, ctx) {
+      return switchWorkerModel(params, signal, ctx);
+    },
+  });
+
+  async function switchWorkerModel(
+    params: unknown,
+    signal: AbortSignal | undefined,
+    ctx: ExtensionContext,
+  ) {
+    place ??= await locate(ctx);
+    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (assignment.kind !== "role" || assignment.role !== "lead")
+      return text(
+        "Only the task lead switches a worker's model. Report to your parent thread instead. Nothing changed.",
+      );
+    const { worker, model, reason } = params as {
+      worker?: unknown;
+      model?: unknown;
+      reason?: unknown;
+    };
+    const why = typeof reason === "string" ? reason.trim() : "";
+    if (!why) return text('switch_worker_model needs a "reason". Nothing changed.');
+    const root = place.checkout.root;
+    if (typeof worker !== "string" || !(WORKER_ROLE_NAMES as readonly string[]).includes(worker))
+      return text(
+        `\`${String(worker)}\` is not a worker. Name one of designer, implementer, reviewer, babysitter. Nothing changed.`,
+      );
+    const role = worker as WorkerRole;
+    const record = readWorkers(root)[role];
+    if (!record) return text(`There is no ${worker} worker in this task. Nothing changed.`);
+    const modelText = typeof model === "string" ? model.trim() : "";
+    const ref = parseModelRef(modelText);
+    if (!ref) return text("Write the model as `provider/model-id`. Nothing changed.");
+    const found = ctx.modelRegistry.find(ref.provider, ref.modelId);
+    if (!found) return text(`Model \`${modelText}\` is not known. Nothing changed.`);
+    if (!ctx.modelRegistry.hasConfiguredAuth(found))
+      return text(
+        `Model \`${modelText}\` has no sign-in. The user can sign in with /login ${ref.provider}. Nothing changed.`,
+      );
+    if (!ctx.hasUI)
+      return text(
+        "The user must confirm a model switch on a card, and no UI is available. Nothing changed.",
+      );
+    const label = roleLabel(role);
+    const current = readWorkerModel(root, record.sessionId) ?? "unknown";
+    const approved = await ctx.ui.confirm(
+      `Switch the ${label} to ${modelText}?`,
+      [
+        `Worker: ${label} (session id ${record.sessionId})`,
+        `Current model: ${current}`,
+        `Proposed model: ${modelText}`,
+        `Reason: ${why}`,
+        "The worker keeps its role and task, and its effort where the new model supports it. The new model applies from its next run.",
+      ].join("\n"),
+      { signal },
+    );
+    if (!approved || signal?.aborted)
+      return text(
+        `The user declined the switch. The ${label} stays on ${current}. Nothing changed.`,
+      );
+    writePendingSwitch(root, record.sessionId, { model: modelText, reason: why });
+    return text(
+      `The user confirmed. The ${label} (session id ${record.sessionId}) runs on ${modelText} from its next run, with the same role and task, and the same effort where the new model supports it. If it is idle, send it a message with send_message_to_thread to start that run. Tell the user in this thread, and name this switch in the summary for the merge card.`,
+    );
+  }
 
   pi.registerTool({
     name: "amend_contract",
@@ -1539,7 +1831,10 @@ function lifecycle(
       );
       report.push(verdictText("Independent amendment check", verdict));
       if (!verdict.pass) return text(`${report.join("\n")}\nNothing changed.`);
-      const failures = await runChecks(root, amendment.checked, exec);
+      const failures = await runChecks(root, amendment.checked, exec, {
+        waived: () => readState(root)?.checksWaived !== undefined,
+      });
+      if (readState(root)?.checksWaived) report.push(WAIVED_LINE);
       if (failures.length)
         return text(`${report.join("\n")}\n${failures.join("\n")}\nNothing changed.`);
       const changes = designChanges(snapshot, change, reason, shownDir);
@@ -1673,6 +1968,48 @@ function lifecycle(
     );
   }
 
+  async function waiveChecks(
+    params: unknown,
+    signal: AbortSignal | undefined,
+    ctx: ExtensionContext,
+  ) {
+    place ??= await locate(ctx);
+    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (assignment.kind !== "role" || assignment.role !== "lead")
+      return text(
+        "Only the task lead waives the checks. Report to your parent thread instead. The task state is unchanged.",
+      );
+    const reason =
+      typeof (params as { reason?: unknown }).reason === "string"
+        ? (params as { reason: string }).reason.trim()
+        : "";
+    if (!reason) return text('A waiver needs a "reason". The task state is unchanged.');
+    if (!ctx.hasUI)
+      return text(
+        "Waiving the checks needs the user's confirmation in the app, and this thread has no UI. The task state is unchanged.",
+      );
+    const root = place.checkout.root;
+    const task = stateOf(place).taskName ?? assignment.task ?? "this task";
+    const approved = await ctx.ui.confirm(
+      `Stop running tests locally for ${task}?`,
+      `${reason}\n\nNo scenario check will run on this machine for the rest of the task: not in the gates, not in check_gate, not in amend_contract. A check that is running now is stopped. GitHub CI still runs the tests and still has to pass before the merge.`,
+      { signal },
+    );
+    if (!approved || signal?.aborted)
+      return text(
+        "The user did not waive the checks. They keep running. Do not ask again unless the user asks you to.",
+      );
+    // The card can stay open for a while, so the state is read again.
+    const latest = stateOf(place);
+    writeState(root, {
+      ...latest,
+      checksWaived: { by: "user", stage: latest.stage, at: Date.now() },
+    });
+    return text(
+      "The user confirmed: the scenario checks are waived for the rest of the task. No gate, check_gate or amend_contract runs them. Tell every running worker with send_message_to_thread: run no tests locally. Then go on with the normal steps.",
+    );
+  }
+
   async function setStage(
     params: unknown,
     signal: AbortSignal | undefined,
@@ -1752,7 +2089,12 @@ function lifecycle(
       endingReason = reason;
     } else {
       const skip = transitionError(current.stage, target);
-      if (skip) return text(skip);
+      const mergedEarly =
+        skip !== undefined &&
+        target === "done" &&
+        (current.stage === "review" || current.stage === "pr") &&
+        (await merged(root, exec)).ok;
+      if (skip && !mergedEarly) return text(skip);
       delete next.outcome;
       delete next.reason;
     }
@@ -1792,9 +2134,21 @@ function lifecycle(
     if (forward) {
       const gate = await scriptGate(place, target, next, { signal, onProgress });
       if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+      try {
+        const tried = stateOf(place);
+        if (tried.stage === current.stage && tried.stageEnteredAt === current.stageEnteredAt)
+          writeState(root, { ...tried, gateTries: [...(tried.gateTries ?? []), Date.now()] });
+      } catch {
+        // A gate try that cannot be counted must not fail the call.
+      }
+      refreshProgress(ctx);
       if (gate) {
         mergedNumber = (gate as MergedResult).number;
         report.push(gateText(`Script gate into ${target}`, gate));
+        if (gate.ok) {
+          const waived = waiverNote(place, target, next).trim();
+          if (waived) report.push(waived);
+        }
         if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
       if (
@@ -1968,7 +2322,7 @@ function lifecycle(
           before !== undefined
             ? [`From ${before} to ${ending}.`, endingReason].filter(Boolean).join("\n\n")
             : ending === "merged"
-              ? cardBody(pushedPrs, next.summary, mergedNumber)
+              ? cardBody(pushedPrs, next.summary, mergedNumber, stateOf(place).checksWaived?.stage)
               : [endingReason, next.summary].filter(Boolean).join("\n\n");
         const choices =
           before !== undefined
@@ -2028,7 +2382,25 @@ function lifecycle(
       }
     }
     try {
-      writeState(root, { ...next, stage: target });
+      const { gateTries: _tries, stageEnteredAt: _entered, ...kept } = next;
+      // A waiver the user gave while the gate ran is not in `next`.
+      const rest =
+        kept.checksWaived || !latest.checksWaived
+          ? kept
+          : { ...kept, checksWaived: latest.checksWaived };
+      writeState(
+        root,
+        target !== current.stage
+          ? { ...rest, stage: target, stageEnteredAt: Date.now() }
+          : {
+              ...rest,
+              stage: target,
+              ...(latest.stageEnteredAt !== undefined
+                ? { stageEnteredAt: latest.stageEnteredAt }
+                : {}),
+              ...(latest.gateTries ? { gateTries: latest.gateTries } : {}),
+            },
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       let restored = "";

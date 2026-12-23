@@ -410,14 +410,30 @@ test("the reviewer names the blocking rule and the evidence of each blocking fin
   assert.ok(!text.includes("only reasoned from the code"));
 });
 
-test("a review on the fallback model is reported to the lead and the user", () => {
+test("a review on a model other than the reviewer's usual one is reported to the lead and the user", () => {
   assert.match(
     read("reviewer.md"),
-    /If your thread says you run on the fallback model[^\n]*?, name the fallback model in the report/,
+    /If your thread says you run on a model other than your usual one[^\n]*fallback[^\n]*switched[^\n]*name the model you ran on in the report/,
   );
   assert.match(
     read("lead.md"),
-    /^- If the reviewer's report says it ran on the fallback model, tell the user that the review ran on the fallback model/m,
+    /^- If the reviewer's report says it ran on a model other than its usual one, tell the user which model the review ran on/m,
+  );
+});
+
+test("the lead may switch a worker's model with a reason and names each switch in the merge recap", () => {
+  const lead = read("lead.md");
+  const start = lead.indexOf("## Worker models");
+  assert.ok(start >= 0);
+  const rest = lead.slice(start + 3);
+  const next = rest.indexOf("\n## ");
+  const section = next < 0 ? rest : rest.slice(0, next);
+  for (const part of ["switch_worker_model", "reason", "card", "next run"])
+    assert.ok(section.includes(part), part);
+  assert.match(section, /`summary`[^\n]*merge card/);
+  assert.match(
+    section,
+    /Tell the user in this thread which worker[^\n]*from which model to which and why/,
   );
 });
 
@@ -895,6 +911,16 @@ test("the lead writes an understanding summary and the user confirms it on a car
     "confirms an understanding",
   ])
     assert.ok(card.includes(phrase), phrase);
+});
+
+test("the ask guidance says to answer the user's reply before asking again", () => {
+  const line = read("ask.md")
+    .split("\n")
+    .find((l) => l.includes("answer_to_reply") && l.includes("answer what they said first"));
+  assert.ok(line, "the reply bullet exists");
+  assert.match(line, /plain text/);
+  assert.match(line, /end(ing)? your turn/);
+  assert.match(line, /answer_to_reply/);
 });
 
 test("the lead starts designers at medium and raises them to high only with a reason", () => {

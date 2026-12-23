@@ -1,0 +1,97 @@
+import XCTest
+
+extension DemoTests {
+    func testLeadThatRunsAWorkflowShowsBothListsInOneRow() {
+        let app = launchDemo()
+        let title = app.element("thread-demo-12-title")
+        var swipes = 0
+        while !title.isHittable, swipes < 3 {
+            app.swipeUp()
+            swipes += 1
+        }
+        openThread(app, id: "demo-12")
+        let lead = app.element("pill-demo-12")
+        let designer = app.element("pill-demo-13")
+        let subtask = app.element("pill-demo-14")
+        for pill in [lead, designer, subtask] {
+            XCTAssertTrue(pill.waitForExistence(timeout: 10))
+        }
+        XCTAssertEqual(lead.label, "Lead")
+        XCTAssertEqual(designer.label, "Designer")
+        XCTAssertEqual(subtask.label, "TASK-40.1")
+        XCTAssertLessThan(lead.frame.minX, designer.frame.minX)
+        XCTAssertLessThan(designer.frame.minX, subtask.frame.minX)
+        XCTAssertEqual(lead.frame.midY, designer.frame.midY, accuracy: 1)
+        XCTAssertEqual(lead.frame.midY, subtask.frame.midY, accuracy: 1)
+        XCTAssertLessThanOrEqual(lead.frame.maxY, app.textFields["composer-field"].frame.minY)
+        XCTAssertTrue(lead.isSelected)
+        XCTAssertFalse(designer.isSelected)
+        XCTAssertFalse(subtask.isSelected)
+        XCTAssertFalse(app.buttons["Workflow"].exists)
+
+        designer.tap()
+        XCTAssertTrue(app.buttons["Chat with Lead"].waitForExistence(timeout: 10))
+        XCTAssertTrue(designer.isSelected)
+        XCTAssertTrue(lead.exists)
+        XCTAssertTrue(subtask.exists)
+        XCTAssertEqual(lead.label, "Lead")
+        XCTAssertEqual(subtask.label, "TASK-40.1")
+        XCTAssertFalse(app.textFields["composer-field"].exists)
+
+        subtask.tap()
+        XCTAssertTrue(app.buttons["Chat with Workflow"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textFields["composer-field"].exists)
+        XCTAssertEqual(subtask.label, "Lead")
+        XCTAssertTrue(subtask.isSelected)
+        XCTAssertEqual(lead.label, "Workflow")
+        XCTAssertLessThan(lead.frame.minX, subtask.frame.minX)
+        XCTAssertEqual(lead.frame.midY, subtask.frame.midY, accuracy: 1)
+        XCTAssertTrue(designer.waitForNonExistence(timeout: 10))
+    }
+
+    func testArchivedWorkflowLeadIsListedAndReadOnly() {
+        let app = launchDemo()
+        let title = app.element("thread-demo-15-title")
+        var swipes = 0
+        while !title.isHittable, swipes < 3 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        title.tap()
+        let notice = app.element("read-only-notice")
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertEqual(
+            notice.label,
+            "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.")
+        XCTAssertFalse(app.element("chat-with-lead").exists)
+        XCTAssertFalse(app.element("composer-field").exists)
+        XCTAssertEqual(app.element("pill-demo-15").label, "Lead")
+        XCTAssertEqual(app.element("pill-demo-16").label, "Designer")
+        XCTAssertFalse(app.buttons["Workflow"].exists)
+    }
+
+    func checkWorkflowPillRow(flow: XCUIElement, pills: [XCUIElement]) {
+        let all = [flow] + pills
+        for pill in all { XCTAssertTrue(pill.waitForExistence(timeout: 10)) }
+        XCTAssertEqual(all.map(\.label), ["Workflow", "Lead", "Designer", "Implementer"])
+        for (left, right) in zip(all, all.dropFirst()) { XCTAssertLessThan(left.frame.minX, right.frame.minX) }
+        for pill in pills { XCTAssertEqual(flow.frame.midY, pill.frame.midY, accuracy: 1) }
+    }
+
+    func checkWorkflowReadOnly(
+        _ app: XCUIApplication, flow: XCUIElement, pills: [XCUIElement], selected: XCUIElement
+    ) {
+        let notice = app.element("read-only-notice")
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertEqual(
+            notice.label,
+            "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.")
+        XCTAssertTrue(app.buttons["Chat with Workflow"].exists)
+        XCTAssertFalse(app.buttons["Chat with Lead"].exists)
+        XCTAssertFalse(app.textFields["composer-field"].exists)
+        for pill in pills { XCTAssertEqual(pill.isSelected, pill == selected) }
+        XCTAssertFalse(flow.isSelected)
+        XCTAssertLessThanOrEqual(flow.frame.maxY, notice.frame.minY, "the pills sit above the notice")
+    }
+}

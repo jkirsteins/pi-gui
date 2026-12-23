@@ -1,4 +1,6 @@
+use crate::effects::AttachKind;
 use facet::Facet;
+use pi_remote_protocol::{LimitLine, LimitTone};
 use serde::{Deserialize, Serialize};
 
 /// A range of protocol versions.
@@ -70,6 +72,47 @@ pub enum ThreadStatusView {
     Failed,
 }
 
+/// The sidebar's one status mark of a thread.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum ThreadIndicatorView {
+    /// No mark.
+    None,
+    /// The thread needs the user.
+    Waiting,
+    /// The thread is running.
+    Running,
+    /// The thread is ready.
+    Ready,
+    /// Threads under this one run; it does not run itself. Drawn as the grey spinner.
+    RunningRolledUp,
+    /// The last run failed.
+    Failed,
+}
+
+/// The colour family of a stage badge.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum StageToneView {
+    /// The default tone.
+    Neutral,
+    /// The stage is done.
+    Done,
+    /// The stage is merged.
+    Merged,
+    /// The stage is closed.
+    Closed,
+}
+
+/// The sidebar's stage badge of a thread.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct StageBadgeView {
+    /// The label to show.
+    pub label: String,
+    /// The tone to draw it in.
+    pub tone: StageToneView,
+}
+
 /// Who wrote a transcript entry.
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
@@ -91,8 +134,10 @@ pub struct ThreadRow {
     pub title: String,
     /// The relay status.
     pub status: ThreadStatusView,
-    /// The stage, when there is one.
-    pub stage: Option<String>,
+    /// The stage badge, when the thread has a stage.
+    pub stage: Option<StageBadgeView>,
+    /// The sidebar's status mark.
+    pub indicator: ThreadIndicatorView,
     /// The backlog task, when there is one.
     pub backlog_task: Option<String>,
     /// Whether needs you.
@@ -108,6 +153,185 @@ pub struct ProjectView {
     pub name: String,
     /// The threads.
     pub threads: Vec<ThreadRow>,
+    /// The image key of the project's icon, when it has one.
+    pub icon: Option<String>,
+    /// Whether the user folded the project on this phone.
+    pub folded: bool,
+    /// The threads that wait, run or have running threads under them; counted only while folded.
+    pub active: u32,
+    /// The header menu, while header actions are possible.
+    pub menu: Option<ProjectMenuView>,
+    /// Whether a header command of the project waits for the desktop's answer.
+    pub pending: bool,
+    /// Why the last header action failed.
+    pub error: Option<String>,
+}
+
+/// What a project header's menu offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ProjectMenuView {
+    /// Whether the menu offers Hide icon: the project has an icon.
+    pub hide_icon: bool,
+    /// Whether the menu offers Remove worktree.
+    pub remove_worktree: bool,
+    /// Whether the header has a Run button.
+    pub run: bool,
+}
+
+/// A question the phone asks before a header action.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ConfirmView {
+    /// The project id.
+    pub project: String,
+    /// The question.
+    pub title: String,
+    /// The label of the destructive button.
+    pub button: String,
+}
+
+/// One script of the Run menu.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ScriptRowView {
+    /// The script id.
+    pub id: String,
+    /// The name.
+    pub name: String,
+    /// The command.
+    pub command: String,
+    /// The id of the script's active run, when it runs.
+    pub run: Option<String>,
+}
+
+/// The scripts of one source in the Run menu.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ScriptGroupView {
+    /// `package.json`, a package name or `Makefile`.
+    pub label: String,
+    /// The scripts.
+    pub scripts: Vec<ScriptRowView>,
+}
+
+/// A project's Run menu.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RunMenuView {
+    /// The project id.
+    pub project: String,
+    /// The project name.
+    pub name: String,
+    /// "Runs in <folder> on <branch>", or "Runs in <folder>"; none while loading.
+    pub subtitle: Option<String>,
+    /// Whether the script list is still on its way.
+    pub loading: bool,
+    /// Whether a start or stop waits for the desktop's answer.
+    pub pending: bool,
+    /// The scripts, grouped.
+    pub groups: Vec<ScriptGroupView>,
+    /// "No scripts found in package.json or Makefile", or the desktop's error.
+    pub message: Option<String>,
+    /// Why the last start or stop failed.
+    pub error: Option<String>,
+}
+
+/// The state of a script run.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum RunStateView {
+    /// The run is going.
+    Running,
+    /// The run ended with exit code 0.
+    Succeeded,
+    /// The run ended with an error.
+    Failed,
+    /// The run was stopped.
+    Stopped,
+}
+
+/// The open run's output.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RunScreenView {
+    /// The run id.
+    pub id: String,
+    /// The project id.
+    pub project: String,
+    /// The script name.
+    pub name: Option<String>,
+    /// The command line.
+    pub command: Option<String>,
+    /// The state of the run.
+    pub state: Option<RunStateView>,
+    /// The desktop's end label.
+    pub ended: Option<String>,
+    /// The output as plain text.
+    pub text: String,
+    /// True until the first output arrives.
+    pub loading: bool,
+    /// Why the run cannot be shown.
+    pub missing: Option<String>,
+    /// Whether Stop is possible now.
+    pub can_stop: bool,
+    /// Whether a command for the run's project waits for the desktop's answer.
+    pub pending: bool,
+    /// Why the last stop failed.
+    pub error: Option<String>,
+}
+
+/// A project the New thread sheet offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NewThreadProjectView {
+    /// The id.
+    pub id: String,
+    /// The name.
+    pub name: String,
+    /// Whether the project offers a worktree.
+    pub worktree: bool,
+    /// Whether the project offers the Spec / Plan choice for a worktree.
+    pub task_kind: bool,
+    /// The image key of the project's icon, when it has one.
+    pub icon: Option<String>,
+}
+
+/// The New thread part of the view.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NewThreadView {
+    /// Whether a start is possible now.
+    pub available: bool,
+    /// The projects with what each offers.
+    pub projects: Vec<NewThreadProjectView>,
+    /// Whether a start waits for the desktop's answer.
+    pub pending: bool,
+    /// Why the last start failed.
+    pub error: Option<String>,
+    /// The project the sheet starts on.
+    pub project: Option<String>,
+    /// Whether the user can add attachments.
+    pub can_attach: bool,
+    /// The attachments waiting to be sent, in order.
+    pub attachments: Vec<ComposerAttachmentView>,
+    /// The upload of a running start, when there is one.
+    pub upload: Option<UploadView>,
+    /// The models of the chosen project.
+    pub models: Vec<NewThreadModelView>,
+    /// The model the user picked, when the shown models hold it.
+    pub picked_model: Option<NewThreadModelView>,
+    /// The thinking levels of the chosen project.
+    pub thinking_levels: Vec<String>,
+    /// The thinking level the user picked, when the shown levels hold it.
+    pub picked_thinking_level: Option<String>,
+    /// The thinking level a start without a pick uses.
+    pub default_thinking_level: Option<String>,
+}
+
+/// A model the New thread sheet offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NewThreadModelView {
+    /// The provider id.
+    pub provider: String,
+    /// The model id.
+    pub model: String,
+    /// The name shown in the picker.
+    pub label: String,
+    /// Whether a start without a pick uses it.
+    pub is_default: bool,
 }
 
 /// One transcript entry.
@@ -142,6 +366,46 @@ pub struct ComposerView {
     pub pending: bool,
     /// The error of the last command, when there is one.
     pub error: Option<String>,
+    /// The thread's model as `provider:model`, when it has one.
+    pub model: Option<String>,
+    /// The thread's thinking level, when it has one.
+    pub thinking_level: Option<String>,
+    /// Whether the thread is running and the view is current.
+    pub running: bool,
+    /// Whether the desktop's state is not current, so the composer is read-only.
+    pub stale: bool,
+    /// Whether the user can add attachments.
+    pub can_attach: bool,
+    /// The attachments waiting to be sent, in order.
+    pub attachments: Vec<ComposerAttachmentView>,
+    /// The upload of a running send, when there is one.
+    pub upload: Option<UploadView>,
+}
+
+/// An attachment in the composer.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ComposerAttachmentView {
+    /// The id the shell removes it with.
+    pub id: u32,
+    /// Whether it is an image or a file.
+    pub kind: AttachKind,
+    /// The name.
+    pub name: String,
+    /// The size in bytes.
+    pub size: u32,
+    /// The image key of a thumbnail the shell holds, for an image.
+    pub key: Option<String>,
+}
+
+/// How far the upload of a send is.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UploadView {
+    /// The attachment being uploaded, from 1.
+    pub current: u32,
+    /// How many attachments the send has.
+    pub count: u32,
+    /// How many percent of the bytes the desktop has.
+    pub percent: u32,
 }
 
 /// An open thread.
@@ -163,6 +427,105 @@ pub struct ThreadView {
     pub loading_older: bool,
     /// The composer.
     pub composer: ComposerView,
+    /// The first open card, when there is one.
+    pub card: Option<CardView>,
+    /// The pill row; empty when the thread is not part of a task.
+    pub pills: Vec<PillView>,
+    /// The index in `pills` of the selected pill.
+    pub selected_pill: Option<u32>,
+    /// The lowest index in `pills` of a pill with the `Waiting` mark.
+    pub first_waiting_pill: Option<u32>,
+    /// The highest index in `pills` of a pill with the `Waiting` mark.
+    pub last_waiting_pill: Option<u32>,
+    /// Set when the thread is a worker or helper.
+    pub read_only: Option<ReadOnlyView>,
+    /// The state of every image the shell asked for, sorted by key.
+    pub images: Vec<ImageStatusView>,
+}
+
+/// One pill of the open task thread.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PillView {
+    /// The thread id; open it with `Event::OpenThread`.
+    pub id: String,
+    /// The label to show.
+    pub label: String,
+    /// Whether this pill is the open thread.
+    pub selected: bool,
+    /// The status mark.
+    pub indicator: ThreadIndicatorView,
+}
+
+/// What a read-only workflow subtask, worker or helper shows in place of the composer.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ReadOnlyView {
+    /// The notice to show.
+    pub notice: String,
+    /// The button under the notice, if its thread is on the phone.
+    pub button: Option<ReadOnlyButton>,
+}
+
+/// The button of a read-only thread's notice.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ReadOnlyButton {
+    /// "Chat with Workflow" or "Chat with Lead".
+    pub label: String,
+    /// The thread the button opens with `Event::OpenThread`.
+    pub target: String,
+}
+
+/// Where loading an image stands.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum ImageStateView {
+    /// The image is loading.
+    Loading,
+    /// The shell holds the image.
+    Ready,
+    /// The image failed.
+    Failed {
+        /// Why it failed; empty when there is nothing to say.
+        message: String,
+    },
+}
+
+/// The state of one image.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ImageStatusView {
+    /// The key of the image.
+    pub key: String,
+    /// Its state.
+    pub state: ImageStateView,
+}
+
+/// An open card the user can answer.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CardView {
+    /// The card id.
+    pub id: String,
+    /// The subtask the card belongs to, when there is one.
+    pub subtask: Option<String>,
+    /// The heading.
+    pub heading: String,
+    /// The options.
+    pub options: Vec<String>,
+    /// The ticked option, when there is one.
+    pub ticked: Option<u32>,
+    /// The label of the close button.
+    pub close_label: String,
+    /// Whether an answer waits for the desktop.
+    pub pending: bool,
+}
+
+/// One section of a question record.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SectionView {
+    /// The label; empty for the unnamed section.
+    pub label: String,
+    /// Whether the text is loading.
+    pub loading: bool,
+    /// The blocks, once the whole text is held.
+    pub blocks: Option<Vec<BlockView>>,
 }
 
 /// Everything the shell draws.
@@ -180,8 +543,18 @@ pub struct ViewModel {
     pub banner: BannerView,
     /// The projects.
     pub projects: Vec<ProjectView>,
+    /// The New thread part.
+    pub new_thread: NewThreadView,
+    /// The state of every project icon the shell asked for, sorted by key.
+    pub icons: Vec<ImageStatusView>,
     /// The thread, when there is one.
     pub thread: Option<ThreadView>,
+    /// The confirmation of a header action, when one waits.
+    pub confirm: Option<ConfirmView>,
+    /// The Run menu, when it is open.
+    pub run_menu: Option<RunMenuView>,
+    /// The open run's output, when there is one.
+    pub run: Option<RunScreenView>,
 }
 
 /// The screen the shell shows.
@@ -224,6 +597,32 @@ pub struct BannerView {
     pub tone: BannerTone,
 }
 
+/// The glyph of a tool call.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum ToolGlyphView {
+    /// A file change.
+    Diff,
+    /// A command.
+    Terminal,
+    /// A file read or search.
+    File,
+    /// Anything else.
+    Spark,
+}
+
+/// How a tool call ended.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum ToolStatusView {
+    /// The call runs.
+    Running,
+    /// The call finished.
+    Done,
+    /// The call failed.
+    Failed,
+}
+
 /// One tool call of a tool group.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ToolRowView {
@@ -231,20 +630,42 @@ pub struct ToolRowView {
     pub index: u32,
     /// The label of the tool call.
     pub label: String,
-    /// Whether running.
-    pub running: bool,
+    /// How the call stands.
+    pub status: ToolStatusView,
+    /// The glyph of the call.
+    pub glyph: ToolGlyphView,
+    /// The tool name, a middle dot and the status word.
+    pub meta: String,
+}
+
+/// An image attachment of a user message.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct AttachmentView {
+    /// The key to load the image with.
+    pub key: String,
+    /// The name of the attachment.
+    pub name: String,
 }
 
 /// One item of the transcript: a message, a reply or a group of tool calls.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum ItemView {
-    /// A user message, with its raw text.
+    /// A user message, as markdown blocks.
     Message {
         /// The index.
         index: u32,
-        /// The text.
-        text: String,
+        /// The blocks.
+        blocks: Vec<BlockView>,
+        /// The image attachments.
+        attachments: Vec<AttachmentView>,
+    },
+    /// The "Worked for" line above a reply.
+    Worked {
+        /// The index of the entry the line sits above.
+        index: u32,
+        /// The text of the line.
+        label: String,
     },
     /// An assistant reply, as markdown blocks.
     Reply {
@@ -254,6 +675,21 @@ pub enum ItemView {
         streaming: bool,
         /// The blocks.
         blocks: Vec<BlockView>,
+    },
+    /// A question record.
+    Question {
+        /// The index.
+        index: u32,
+        /// The id of the question.
+        id: String,
+        /// The heading.
+        heading: String,
+        /// The subtask, when there is one.
+        subtask: Option<String>,
+        /// The outcome; none while it waits.
+        outcome: Option<String>,
+        /// The sections.
+        sections: Vec<SectionView>,
     },
     /// A group of tool calls.
     Tools {
@@ -394,6 +830,22 @@ pub enum BlockView {
     },
     /// A thematic break.
     Rule,
+    /// A local image.
+    Image {
+        /// The key to load the image with.
+        key: String,
+        /// The alt text.
+        alt: String,
+        /// The source to show when the image fails.
+        source: String,
+    },
+    /// A Mermaid diagram.
+    Diagram {
+        /// The key to load the diagram with.
+        key: String,
+        /// The Mermaid source.
+        source: String,
+    },
 }
 
 const READ_ONLY: &str = "Showing the last view. It is read-only.";
@@ -406,10 +858,23 @@ fn banner_of(title: &str, detail: Option<&str>, tone: BannerTone) -> BannerView 
     }
 }
 
-/// Returns the banner for a connection state.
+/// Returns the banner for a connection state. While the phone is online and not stale, limit
+/// lines take the place of the plain "Online" banner.
 #[must_use]
-pub fn banner(connection: &ConnectionView, stale: bool) -> BannerView {
+pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) -> BannerView {
     use BannerTone::{Error, Good, Neutral, Warning};
+    if let (ConnectionView::Online, false, Some(first)) = (connection, stale, limits.first()) {
+        let detail = limits[1..]
+            .iter()
+            .fold(first.detail.clone(), |detail, other| {
+                format!("{detail} Also: {}.", other.title)
+            });
+        let tone = match first.tone {
+            LimitTone::Error => Error,
+            LimitTone::Warning => Warning,
+        };
+        return banner_of(&first.title, Some(&detail), tone);
+    }
     match connection {
         ConnectionView::Starting => banner_of("Starting", None, Neutral),
         ConnectionView::Unpaired => banner_of(

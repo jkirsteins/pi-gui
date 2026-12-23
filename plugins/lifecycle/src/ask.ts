@@ -24,8 +24,29 @@ export function askError(
 }
 
 /** Pi shows a dialog by its title's first line; the app draws the rest as the card's context. */
-export function questionTitle(question: string, context: string): string {
-  return `${oneLine(question)}\n\n${context.trim()}`;
+export function questionTitle(question: string, context: string, answerToReply?: string): string {
+  const answer = answerToReply?.trim();
+  if (!answer) return `${oneLine(question)}\n\n${context.trim()}`;
+  return `${oneLine(question)}\n\n### Answer to your reply\n\n${answer}\n\n---\n\n${context.trim()}`;
+}
+
+export const ANSWER_FIRST_RULE =
+  "Answer what they said first, in plain text or in answer_to_reply, before you put the next decision to them.";
+
+export function answerReplyFirst(
+  question: string,
+  option: string | undefined,
+  typed: boolean,
+): string {
+  const q = oneLine(question);
+  const later = "it reaches you when you end your turn.";
+  const reply =
+    option === undefined
+      ? `Your question "${q}" got a reply: the user's message. That message is the whole reply. Nothing is missing. If it is not in the thread yet, ${later}`
+      : typed
+        ? `On your question "${q}" the user picked "${option}" and also typed a message. The pick and that message are the whole reply. Nothing is missing. If the message is not in the thread yet, ${later}`
+        : `On your question "${q}" the user picked "${option}". That pick is the whole reply. Nothing is missing.`;
+  return `${reply} Answer it before you ask again: put your answer in answer_to_reply, or answer in plain text in your reply and end your turn.`;
 }
 
 export function oneLine(text: string): string {
@@ -47,10 +68,12 @@ export function answerText(
       "Do not ask the same question again unless it asks you to.",
     ].join(" ");
   }
-  if (answer !== undefined) return `The user answered "${question}" with: ${answer}`;
+  if (answer !== undefined)
+    return `The user answered "${question}" with: ${answer}. ${ANSWER_FIRST_RULE}`;
   return [
     `The user closed the question "${question}" without picking an option.`,
     "If a reply from them follows as a message, act on that reply.",
+    ANSWER_FIRST_RULE,
     "If none follows, end your turn and wait for them.",
     "Do not ask the same question again unless they ask you to.",
   ].join(" ");

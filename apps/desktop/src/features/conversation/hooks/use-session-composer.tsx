@@ -20,6 +20,7 @@ import {
 import type { ClipboardImageRead } from "../../../../contracts/composer-attachments";
 import {
   composerAddAttachmentsKey,
+  composerClearAnsweredDraftKey,
   composerPickAttachmentsKey,
   composerRemoveAttachmentKey,
   composerSendKey,
@@ -65,8 +66,6 @@ interface UseSessionComposerParams {
   readonly composerRef: MutableRefObject<HTMLTextAreaElement | null>;
   readonly requiresModelSelection: boolean;
   /** The thread's MCP card has a row that is neither connected nor skipped. */
-  readonly mcpSendBlocked: boolean;
-  readonly showMcpCard: () => void;
   readonly openTreeModal: () => void;
   readonly handleMentionKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   readonly handleSlashKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
@@ -96,8 +95,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     clearComposerDraftForSubmit,
     composerRef,
     requiresModelSelection,
-    mcpSendBlocked,
-    showMcpCard,
     openTreeModal,
     handleMentionKeyDown,
     handleSlashKeyDown,
@@ -203,7 +200,14 @@ export function useSessionComposer(params: UseSessionComposerParams) {
 
   const stopCurrentRun = () => {
     const sessionTarget = target();
-    if (!api || !sessionTarget || selectedSession?.status !== "running") return;
+    if (
+      !api ||
+      !sessionTarget ||
+      selectedSession?.status !== "running" ||
+      selectedSession.subThread
+    ) {
+      return;
+    }
     void runStateAction({
       key: composerStopKey(sessionTarget.workspaceId, sessionTarget.sessionId),
       label: "Stopping...",
@@ -248,9 +252,15 @@ export function useSessionComposer(params: UseSessionComposerParams) {
             if (latestTargetRef.current && targetKey(latestTargetRef.current) === sendKey) {
               if (composerDraftRef.current === sent) setComposerDraft("");
             } else {
-              void api
-                .clearAnsweredComposerDraft(sessionTarget, sent)
-                .catch(logUnexpectedActionError);
+              void runStateAction({
+                key: composerClearAnsweredDraftKey(
+                  sessionTarget.workspaceId,
+                  sessionTarget.sessionId,
+                ),
+                label: "Clearing draft...",
+                replacePending: true,
+                run: () => api.clearAnsweredComposerDraft(sessionTarget, sent),
+              }).catch(logUnexpectedActionError);
             }
           } else {
             taken?.undo();
@@ -269,10 +279,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (isActionPending(key)) return;
 
     if (!hasComposerInput) {
-      return;
-    }
-    if (mcpSendBlocked) {
-      showMcpCard();
       return;
     }
     if (requiresModelSelection) {

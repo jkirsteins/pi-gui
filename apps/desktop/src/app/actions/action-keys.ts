@@ -35,7 +35,6 @@ export const newThreadStartKey = (generation: number) => `new-thread-start:${gen
 export const workspaceRenameKey = (workspaceId: string) => `workspace-rename:${workspaceId}`;
 export const workspaceRemoveKey = (workspaceId: string) => `workspace-remove:${workspaceId}`;
 export const workspaceIconKey = (workspaceId: string) => `workspace-icon:${workspaceId}`;
-export const worktreeCreateKey = (workspaceId: string) => `worktree-create:${workspaceId}`;
 export const worktreeRemoveKey = (worktreeId: string) => `worktree-remove:${worktreeId}`;
 
 export const workspaceActionKeys = (
@@ -45,10 +44,10 @@ export const workspaceActionKeys = (
   workspaceRenameKey(workspaceId),
   workspaceRemoveKey(workspaceId),
   workspaceIconKey(workspaceId),
-  worktreeCreateKey(workspaceId),
   ...(worktreeId ? [worktreeRemoveKey(worktreeId)] : []),
 ];
 
+export const threadStartKey = (startId: string) => `thread-start:${startId}`;
 export const scriptRunKey = (runId: string) => `script-run:${runId}`;
 export const projectScriptKey = (workspaceId: string, scriptId: string) =>
   `project-script:${workspaceId}:${scriptId}`;
@@ -60,6 +59,8 @@ export const composerSendKey = (workspaceId: string, sessionId: string) =>
   `composer-send:${workspaceId}:${sessionId}`;
 export const composerStopKey = (workspaceId: string, sessionId: string) =>
   `composer-stop:${workspaceId}:${sessionId}`;
+export const composerClearAnsweredDraftKey = (workspaceId: string, sessionId: string) =>
+  `composer-clear-answered-draft:${workspaceId}:${sessionId}`;
 export const composerPickAttachmentsKey = (workspaceId: string, sessionId: string) =>
   `composer-pick-attachments:${workspaceId}:${sessionId}`;
 export const composerAddAttachmentsKey = (workspaceId: string, sessionId: string) =>

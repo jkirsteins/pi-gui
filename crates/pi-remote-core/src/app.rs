@@ -4,17 +4,42 @@ use crate::demo::DemoHost;
 use crate::effects::{
     Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput, TimerOperation,
 };
+use crate::header::Header;
+use crate::images::Images;
+use crate::mirror::SectionAsk;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
+use crate::runs::{OpenRun, RunMenu};
+use crate::uploads::Uploads;
 use crate::view::{
-    ComposerView, ConnectionView, PairingError, ScreenView, ThreadView, ViewModel, banner,
+    CardView, ComposerView, ConnectionView, NewThreadModelView, NewThreadProjectView,
+    NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView,
+    ThreadIndicatorView, ThreadView, ViewModel, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
-    FrameError, Initiator, Message, PairingPayload, Session, StateChange, ThreadAction,
-    ThreadStatus,
+    CardClose, FrameError, Initiator, Message, ModelChoice, ModelRef,
+    NEW_THREAD_OPTIONS_SINCE_VERSION, NEW_THREAD_SINCE_VERSION, PairingPayload, Project, Session,
+    StartEnvironment, StartKind, StateChange, ThreadAction, ThreadStatus,
 };
 
+const NEW_THREAD_ATTACH_UNSUPPORTED: &str = "This desktop cannot take attachments for a new thread. Update pi-gui on the desktop, or remove the attachments to start.";
+
+const READ_ONLY_NOTICE: &str =
+    "Subagents are read-only. The Lead Agent coordinates with them as necessary.";
+
+const WORKFLOW_READ_ONLY_NOTICE: &str =
+    "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.";
+
 pub(crate) type Cmd = Command<Effect, Event>;
+
+/// A command sent and not answered yet.
+pub(crate) struct PendingCommand {
+    pub id: String,
+    /// The open thread when the command was sent; the result shows there.
+    pub open: String,
+    /// The card an answer or dismiss is for.
+    pub card: Option<String>,
+}
 
 /// The state of the app. Only the core changes it.
 #[allow(
@@ -41,7 +66,9 @@ pub struct Model {
     pub(crate) handshake: Option<Initiator>,
     pub(crate) session: Option<Session>,
     pub(crate) mirror: Mirror,
-    pub(crate) commands: Vec<(String, String)>,
+    pub(crate) commands: Vec<PendingCommand>,
+    /// The ticked option of a card: the card id and the option.
+    pub(crate) ticked: Option<(String, u32)>,
     pub(crate) command_counter: u32,
     /// The open thread's composer error; opening or closing a thread clears it.
     pub(crate) composer_error: Option<String>,
@@ -49,6 +76,42 @@ pub struct Model {
     pub(crate) store_next: Option<StoreOperation>,
     pub(crate) demo: Option<DemoHost>,
     pub(crate) demo_gen: u32,
+    pub(crate) images: Images,
+    pub(crate) uploads: Uploads,
+    /// Whether the shell draws in the dark theme.
+    pub(crate) dark: bool,
+    /// The command id of the thread start in flight.
+    pub(crate) starting: Option<String>,
+    /// Why the last thread start failed.
+    pub(crate) start_error: Option<String>,
+    /// The project the New thread sheet shows.
+    pub(crate) new_thread_project: Option<String>,
+    /// The New thread options of that project, once the desktop sent them.
+    pub(crate) new_thread_options: Option<NewThreadOptions>,
+    /// The project of the options request that waits for its answer.
+    pub(crate) new_thread_options_asked: Option<String>,
+    /// The model the user picked on the New thread sheet: provider and model id.
+    pub(crate) new_thread_pick_choice: Option<(String, String)>,
+    /// The thinking level the user picked on the New thread sheet.
+    pub(crate) new_thread_picked_thinking: Option<String>,
+    /// The version of the last session; kept when the session ends.
+    pub(crate) peer_version: Option<u16>,
+    /// The latest APNs device token; sent on every new session.
+    pub(crate) push_token: Option<String>,
+    /// A tapped notification's thread that came while the core was starting.
+    pub(crate) tapped: Option<String>,
+    pub(crate) header: Header,
+    pub(crate) run_menu: Option<RunMenu>,
+    pub(crate) run: Option<OpenRun>,
+}
+
+/// A project's New thread options as the desktop sent them.
+#[derive(Default)]
+pub(crate) struct NewThreadOptions {
+    pub models: Vec<ModelChoice>,
+    pub default_model: Option<ModelRef>,
+    pub thinking_levels: Vec<String>,
+    pub default_thinking_level: Option<String>,
 }
 
 /// The Crux app of the phone.
@@ -56,7 +119,7 @@ pub struct Model {
 pub struct RemoteCore;
 
 impl Model {
-    fn stale(&self) -> bool {
+    pub(crate) fn stale(&self) -> bool {
         match self.state {
             ConnectionView::Demo => false,
             ConnectionView::Online => !self.mirror.fresh,
@@ -80,12 +143,267 @@ impl Model {
         }
     }
 
+    /// Whether a thread start is possible now.
+    fn can_start(&self) -> bool {
+        self.state == ConnectionView::Demo
+            || (self.state == ConnectionView::Online
+                && !self.stale()
+                && self.peer_version >= Some(NEW_THREAD_SINCE_VERSION))
+    }
+
+    /// The image key of a project's icon.
+    pub(crate) fn icon_key(&self, project: &Project) -> Option<String> {
+        let icon = project.icon.as_ref()?;
+        (self.demo.is_some() || self.peer_version >= Some(NEW_THREAD_SINCE_VERSION))
+            .then(|| format!("icon:{}:{icon}", project.id))
+    }
+
+    /// Whether the session knows New thread options and start picks.
+    fn offers_new_thread_options(&self) -> bool {
+        self.demo.is_some()
+            || (self.can_start()
+                && self.session_version() >= Some(NEW_THREAD_OPTIONS_SINCE_VERSION))
+    }
+
+    pub(crate) fn can_attach_to_new_thread(&self) -> bool {
+        self.can_start() && self.session_version() >= Some(NEW_THREAD_OPTIONS_SINCE_VERSION)
+    }
+
+    fn choose_new_thread_project(&mut self, project: String) -> Cmd {
+        self.new_thread_options = None;
+        self.new_thread_pick_choice = None;
+        self.new_thread_picked_thinking = None;
+        self.new_thread_project = Some(project.clone());
+        self.new_thread_options_asked = None;
+        if !self.offers_new_thread_options() {
+            return Command::done();
+        }
+        self.new_thread_options_asked = Some(project.clone());
+        self.transmit(Message::NewThreadOptionsRequest { project })
+            .unwrap_or_else(|_| Command::done())
+    }
+
+    /// Asks for the chosen project's options when none were asked for yet, such as after a resync.
+    fn ask_new_thread_options(&mut self) -> Cmd {
+        let Some(project) = self.new_thread_project.clone() else {
+            return Command::done();
+        };
+        if !self.offers_new_thread_options()
+            || self.new_thread_options.is_some()
+            || self.new_thread_options_asked.is_some()
+        {
+            return Command::done();
+        }
+        self.new_thread_options_asked = Some(project.clone());
+        self.transmit(Message::NewThreadOptionsRequest { project })
+            .unwrap_or_else(|_| Command::done())
+    }
+
+    fn new_thread_view(&self) -> NewThreadView {
+        let options = self
+            .new_thread_options
+            .as_ref()
+            .filter(|_| self.offers_new_thread_options());
+        let models: Vec<NewThreadModelView> = options
+            .map(|options| {
+                options
+                    .models
+                    .iter()
+                    .map(|model| NewThreadModelView {
+                        provider: model.provider.clone(),
+                        model: model.model.clone(),
+                        label: model.label.clone(),
+                        is_default: options.default_model.as_ref().is_some_and(|default| {
+                            default.provider == model.provider && default.model == model.model
+                        }),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let thinking_levels: Vec<String> = options
+            .map(|options| options.thinking_levels.clone())
+            .unwrap_or_default();
+        NewThreadView {
+            can_attach: self.can_attach_to_new_thread(),
+            attachments: self.uploads.new_thread_view(),
+            upload: self.uploads.start_upload_view(),
+            picked_model: models
+                .iter()
+                .find(|model| {
+                    self.new_thread_pick_choice
+                        .as_ref()
+                        .is_some_and(|(provider, id)| {
+                            *provider == model.provider && *id == model.model
+                        })
+                })
+                .cloned(),
+            models,
+            picked_thinking_level: self
+                .new_thread_picked_thinking
+                .clone()
+                .filter(|level| thinking_levels.contains(level)),
+            thinking_levels,
+            default_thinking_level: options
+                .and_then(|options| options.default_thinking_level.clone()),
+            available: self.can_start(),
+            projects: self
+                .mirror
+                .projects
+                .iter()
+                .map(|project| NewThreadProjectView {
+                    id: project.id.clone(),
+                    name: project.name.clone(),
+                    worktree: project.offers_worktree,
+                    task_kind: project.offers_task_kind,
+                    icon: self.icon_key(project),
+                })
+                .collect(),
+            pending: self.starting.is_some(),
+            error: self.start_error.clone(),
+            project: self
+                .header
+                .new_thread_project
+                .iter()
+                .find(|id| self.mirror.projects.iter().any(|p| &p.id == *id))
+                .cloned()
+                .or_else(|| self.mirror.projects.first().map(|p| p.id.clone())),
+        }
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the event carries the whole choice of the New thread sheet"
+    )]
+    fn start_thread(
+        &mut self,
+        project: &str,
+        worktree: bool,
+        plan: bool,
+        text: String,
+        provider: Option<String>,
+        model: Option<String>,
+        thinking_level: Option<String>,
+    ) -> Cmd {
+        let attaching = self.uploads.has_new_thread_drafts();
+        if !self.can_start()
+            || self.starting.is_some()
+            || (text.trim().is_empty() && !attaching)
+            || (attaching && self.uploads.running())
+        {
+            return Command::done();
+        }
+        if attaching && !self.can_attach_to_new_thread() {
+            self.start_error = Some(NEW_THREAD_ATTACH_UNSUPPORTED.into());
+            return Command::done();
+        }
+        let Some(project) = self.mirror.projects.iter().find(|p| p.id == project) else {
+            return Command::done();
+        };
+        let worktree = worktree && project.offers_worktree;
+        let (project, offers_task_kind) = (project.id.clone(), project.offers_task_kind);
+        let id = format!("c{}", self.command_counter + 1);
+        self.start_error = None;
+        self.starting = Some(id.clone());
+        let picks = self.offers_new_thread_options();
+        let message = Message::StartThread {
+            id,
+            project,
+            environment: if worktree {
+                StartEnvironment::Worktree
+            } else {
+                StartEnvironment::Local
+            },
+            kind: if plan && worktree && offers_task_kind {
+                StartKind::Plan
+            } else {
+                StartKind::Spec
+            },
+            text,
+            model: match (picks, provider, model) {
+                (true, Some(provider), Some(model)) => Some(ModelRef { provider, model }),
+                _ => None,
+            },
+            thinking_level: thinking_level.filter(|_| picks),
+            attachments: Vec::new(),
+        };
+        if attaching {
+            return self.start_thread_upload(message);
+        }
+        let result = self.transmit(message);
+        match result {
+            Ok(send) => {
+                self.command_counter += 1;
+                send
+            }
+            Err(error) => {
+                self.starting = None;
+                if error == FrameError::TooLarge {
+                    self.start_error = Some("Too long to send.".into());
+                }
+                Command::done()
+            }
+        }
+    }
+
+    fn on_push_token(&mut self, token: String) -> Cmd {
+        self.push_token = Some(token.clone());
+        if self.demo.is_none() && self.session.is_some() {
+            self.transmit(Message::PushRegistration { token })
+                .unwrap_or_else(|_| Command::done())
+        } else {
+            Command::done()
+        }
+    }
+
+    fn on_notification_opened(&mut self, thread: String) -> Cmd {
+        if self.state == ConnectionView::Starting {
+            self.tapped = Some(thread);
+            Command::done()
+        } else if self.creds.is_some() && self.demo.is_none() {
+            self.open_thread(thread)
+        } else {
+            Command::done()
+        }
+    }
+
+    fn open_thread(&mut self, thread: String) -> Cmd {
+        self.mirror.open_thread(Some(thread.clone()));
+        self.forget_images();
+        self.uploads.clear_drafts();
+        self.composer_error = None;
+        let subscribe = self
+            .transmit(Message::Subscribe {
+                thread: Some(thread),
+            })
+            .unwrap_or_else(|_| Command::done());
+        subscribe.and(self.pump_images())
+    }
+
     /// Which of send, steer, queue and stop the open thread allows now.
     fn allowed(&self) -> [bool; 4] {
+        let [send, steer, queue, stop] = self.thread_allows();
+        let busy = self.uploads.sending_from(self.mirror.open.as_deref())
+            || self.uploads.blocks_other_thread();
+        if busy {
+            [false, false, false, stop]
+        } else {
+            [send, steer, queue, stop]
+        }
+    }
+
+    fn thread_allows(&self) -> [bool; 4] {
         match self.mirror.open_summary() {
+            Some(thread)
+                if thread.task_lead.is_some()
+                    || thread.workflow_thread.is_some()
+                    || thread.workflow_archived =>
+            {
+                [false; 4]
+            }
             Some(thread) if !self.stale() => match thread.status {
-                ThreadStatus::Running => [false, true, true, true],
-                _ => [true, false, false, false],
+                ThreadStatus::Running if self.mirror.cards.is_empty() => [false, true, true, true],
+                ThreadStatus::Running => [!self.shown_card_pending(), false, false, true],
+                _ => [!self.shown_card_pending(), false, false, false],
             },
             _ => [false; 4],
         }
@@ -105,15 +423,88 @@ impl Model {
 
     pub(crate) fn handle_message(&mut self, message: Message) -> Cmd {
         match message {
-            Message::StateSnapshot(snapshot) => self.mirror.apply_snapshot(snapshot),
-            Message::StateChange(change) => return self.on_change(change),
-            Message::TranscriptPage(page) => self.mirror.apply_page(page),
-            Message::CommandResult { id, ok, error } => {
-                let Some(at) = self.commands.iter().position(|(pending, _)| *pending == id) else {
+            Message::StateSnapshot(snapshot) => {
+                if !self.mirror.apply_snapshot(snapshot) {
+                    return Command::done();
+                }
+                let restart = self.restart_image();
+                return restart
+                    .and(self.auto_sections())
+                    .and(self.ask_new_thread_options());
+            }
+            Message::StateChange(change) => {
+                let resync = self.on_change(change);
+                return resync.and(self.auto_sections());
+            }
+            Message::TranscriptPage(page) => {
+                self.mirror.apply_page(page);
+                return self.auto_sections();
+            }
+            Message::SectionPage(page) => {
+                let next = self.mirror.apply_section_page(page);
+                return self.section_requests(next.into_iter().collect());
+            }
+            Message::ImagePage(page) => return self.on_image_page(&page),
+            Message::ImageMissing {
+                thread,
+                image,
+                offset,
+                attempt,
+            } => {
+                return self.on_image_missing(&thread, &image, offset, attempt);
+            }
+            Message::NewThreadOptions {
+                project,
+                models,
+                default_model,
+                thinking_levels,
+                default_thinking_level,
+            } if self.new_thread_project.as_deref() == Some(project.as_str()) => {
+                self.new_thread_options = Some(NewThreadOptions {
+                    models,
+                    default_model,
+                    thinking_levels,
+                    default_thinking_level,
+                });
+                self.new_thread_options_asked = None;
+            }
+            Message::UploadAck { upload, received } => {
+                return self.on_upload_ack(&upload, received);
+            }
+            Message::UploadResult { upload, ok, error } => {
+                return self.on_upload_result(&upload, ok, error);
+            }
+            Message::Scripts(list) => self.on_scripts(list),
+            Message::RunOutput(output) => self.on_run_output(output),
+            Message::RunMissing { run } => self.on_run_missing(&run),
+            Message::CommandResult {
+                id,
+                ok,
+                error,
+                thread,
+                run,
+            } => {
+                if let Some(cmd) = self.on_project_result(&id, ok, error.clone(), run) {
+                    return cmd;
+                }
+                if self.starting.as_deref() == Some(id.as_str()) {
+                    self.starting = None;
+                    return match (ok, thread) {
+                        (true, Some(thread)) => self.open_thread(thread),
+                        (true, None) => Command::done(),
+                        (false, _) => {
+                            self.start_error = Some(error.unwrap_or_else(|| {
+                                "The desktop refused to start the thread.".to_owned()
+                            }));
+                            Command::done()
+                        }
+                    };
+                }
+                let Some(at) = self.commands.iter().position(|c| c.id == id) else {
                     return Command::done();
                 };
-                let (_, thread) = self.commands.remove(at);
-                if self.mirror.open.as_ref() != Some(&thread) {
+                let pending = self.commands.remove(at);
+                if self.mirror.open.as_ref() != Some(&pending.open) {
                     return Command::done();
                 }
                 self.composer_error = (!ok).then(|| {
@@ -123,6 +514,148 @@ impl Model {
             _ => {}
         }
         Command::done()
+    }
+
+    fn auto_sections(&mut self) -> Cmd {
+        if self.stale() {
+            return Command::done();
+        }
+        let asks = self.mirror.auto_requests();
+        self.section_requests(asks)
+    }
+
+    fn section_requests(&mut self, asks: Vec<SectionAsk>) -> Cmd {
+        let Some(thread) = self.mirror.open.clone() else {
+            return Command::done();
+        };
+        let commands: Vec<_> = asks
+            .into_iter()
+            .map(|(question, section, offset)| {
+                self.transmit(Message::SectionRequest {
+                    thread: thread.clone(),
+                    question,
+                    section,
+                    offset,
+                })
+                .unwrap_or_else(|_| Command::done())
+            })
+            .collect();
+        Command::all(commands)
+    }
+
+    fn shown_card(&self) -> Option<&pi_remote_protocol::Card> {
+        self.mirror.cards.first()
+    }
+
+    fn shown_card_pending(&self) -> bool {
+        self.shown_card()
+            .is_some_and(|card| self.card_pending(&card.id))
+    }
+
+    fn card_pending(&self, card: &str) -> bool {
+        self.commands
+            .iter()
+            .any(|c| c.card.as_deref() == Some(card))
+    }
+
+    fn tick_option(&mut self, index: u32) -> Cmd {
+        let Some(card) = self.shown_card() else {
+            return Command::done();
+        };
+        if self.stale() || self.card_pending(&card.id) || index as usize >= card.options.len() {
+            return Command::done();
+        }
+        let id = card.id.clone();
+        let same = self.ticked.as_ref() == Some(&(id.clone(), index));
+        self.ticked = (!same).then_some((id, index));
+        Command::done()
+    }
+
+    fn answer(&mut self, text: &str) -> Cmd {
+        let Some(card) = self.shown_card() else {
+            return Command::done();
+        };
+        if self.stale() || self.card_pending(&card.id) {
+            return Command::done();
+        }
+        let option = self
+            .ticked
+            .as_ref()
+            .filter(|(id, _)| *id == card.id)
+            .map(|(_, option)| *option);
+        let text = (!text.trim().is_empty()).then(|| text.to_owned());
+        if option.is_none() && text.is_none() {
+            return Command::done();
+        }
+        let (id, thread) = (card.id.clone(), card.thread.clone());
+        self.send_command(
+            thread,
+            Some(id.clone()),
+            ThreadAction::Answer {
+                card: id,
+                option,
+                text,
+            },
+        )
+    }
+
+    fn dismiss_card(&mut self) -> Cmd {
+        let Some(card) = self.shown_card() else {
+            return Command::done();
+        };
+        if self.stale() || self.card_pending(&card.id) {
+            return Command::done();
+        }
+        let (id, thread) = (card.id.clone(), card.thread.clone());
+        self.send_command(thread, Some(id.clone()), ThreadAction::Dismiss { card: id })
+    }
+
+    fn load_section(&mut self, question: &str, section: u32) -> Cmd {
+        if self.stale() || !self.mirror.request_section(question, section) {
+            return Command::done();
+        }
+        self.section_requests(vec![(question.to_owned(), section, 0)])
+    }
+
+    fn send_command(&mut self, thread: String, card: Option<String>, action: ThreadAction) -> Cmd {
+        let Some(open) = self.mirror.open.clone() else {
+            return Command::done();
+        };
+        let id = format!("c{}", self.command_counter + 1);
+        match self.dispatch_command(&id, open, thread, card, action) {
+            Ok(send) => {
+                self.command_counter += 1;
+                send
+            }
+            Err(error) => {
+                if error == FrameError::TooLarge {
+                    self.composer_error = Some("Too long to send.".into());
+                }
+                Command::done()
+            }
+        }
+    }
+
+    /// Sends a command under an id and waits for its result.
+    pub(crate) fn dispatch_command(
+        &mut self,
+        id: &str,
+        open: String,
+        thread: String,
+        card: Option<String>,
+        action: ThreadAction,
+    ) -> Result<Cmd, FrameError> {
+        self.commands.push(PendingCommand {
+            id: id.to_owned(),
+            open,
+            card,
+        });
+        self.transmit(Message::Command {
+            id: id.to_owned(),
+            thread,
+            action,
+        })
+        .inspect_err(|_| self.commands.retain(|c| c.id != id))
     }
 
     fn on_change(&mut self, change: StateChange) -> Cmd {
@@ -137,37 +670,24 @@ impl Model {
     fn act(&mut self, action: ThreadAction) -> Cmd {
         let [send, steer, queue, stop] = self.allowed();
         let (allowed, text) = match &action {
-            ThreadAction::Send { text } => (send, Some(text)),
-            ThreadAction::Steer { text } => (steer, Some(text)),
-            ThreadAction::Queue { text } => (queue, Some(text)),
+            ThreadAction::Send { text, .. } => (send, Some(text)),
+            ThreadAction::Steer { text, .. } => (steer, Some(text)),
+            ThreadAction::Queue { text, .. } => (queue, Some(text)),
             ThreadAction::Stop => (stop, None),
+            ThreadAction::Answer { .. } | ThreadAction::Dismiss { .. } => (false, None),
         };
-        let blank = text.is_some_and(|t| t.trim().is_empty());
+        let attaching = text.is_some() && !self.uploads.view().is_empty();
+        let blank = text.is_some_and(|t| t.trim().is_empty()) && !attaching;
         let Some(thread) = self.mirror.open.clone() else {
             return Command::done();
         };
-        if !allowed || blank {
+        if !allowed || blank || (attaching && !self.can_attach()) {
             return Command::done();
         }
-        let id = format!("c{}", self.command_counter + 1);
-        self.commands.push((id.clone(), thread.clone()));
-        match self.transmit(Message::Command {
-            id: id.clone(),
-            thread: thread.clone(),
-            action,
-        }) {
-            Ok(send) => {
-                self.command_counter += 1;
-                send
-            }
-            Err(error) => {
-                self.commands.retain(|(pending, _)| *pending != id);
-                if error == FrameError::TooLarge {
-                    self.composer_error = Some("Too long to send.".into());
-                }
-                Command::done()
-            }
+        if attaching {
+            return self.start_send_upload(thread, action);
         }
+        self.send_command(thread, None, action)
     }
 
     fn start_pairing(&mut self, code: &str, name: Option<String>) -> Cmd {
@@ -183,6 +703,7 @@ impl Model {
         };
         self.pairing_error = None;
         self.demo = None;
+        self.peer_version = None;
         self.mirror = Mirror::default();
         let phone_id = payload.secret.phone_id();
         self.pending = Some(PendingPairing {
@@ -207,6 +728,7 @@ impl Model {
         }
         self.state = ConnectionView::Demo;
         self.pairing_error = None;
+        self.peer_version = None;
         self.mirror = Mirror::default();
         self.demo = Some(DemoHost::new());
         self.demo_gen += 1;
@@ -241,27 +763,37 @@ impl Model {
         Command::done()
     }
 
+    fn load_stores() -> Cmd {
+        let load = Command::request_from_shell(StoreOperation::Load).then_send(|output| {
+            Event::Loaded(match output {
+                StoreOutput::Loaded { value } => value,
+                StoreOutput::Done => None,
+            })
+        });
+        load.and(Self::load_prefs())
+    }
+
+    #[allow(clippy::too_many_lines, reason = "one arm for each event of the shell")]
     fn handle(&mut self, event: Event) -> Cmd {
         match event {
-            Event::Start if self.state == ConnectionView::Starting => {
-                Command::request_from_shell(StoreOperation::Load).then_send(|output| {
-                    Event::Loaded(match output {
-                        StoreOutput::Loaded { value } => value,
-                        StoreOutput::Done => None,
-                    })
-                })
-            }
+            Event::Start if self.state == ConnectionView::Starting => Self::load_stores(),
             Event::Loaded(value) if self.state == ConnectionView::Starting => {
                 if let Some(creds) = value.as_deref().and_then(Credentials::decode) {
                     self.creds = Some(creds);
+                    if let Some(thread) = self.tapped.take() {
+                        self.mirror.open_thread(Some(thread));
+                    }
                     self.state = ConnectionView::Connecting;
                     self.fresh_start = true;
                     self.connect()
                 } else {
+                    self.tapped = None;
                     self.state = ConnectionView::Unpaired;
                     Command::done()
                 }
             }
+            Event::PushToken { token } => self.on_push_token(token),
+            Event::NotificationOpened { thread } => self.on_notification_opened(thread),
             Event::Pair { code, name } => self.start_pairing(&code, name),
             Event::StartDemo => self.start_demo(),
             Event::DemoTick(generation) => self.on_demo_tick(generation),
@@ -280,20 +812,47 @@ impl Model {
             Event::Proof { conn, output } => self.on_proof(conn, output),
             Event::RetryDue(generation) => self.on_retry_due(generation),
             Event::HeartbeatDue(conn) => self.on_heartbeat(conn),
-            Event::OpenThread { thread } => {
-                self.mirror.open_thread(Some(thread.clone()));
-                self.composer_error = None;
-                self.transmit(Message::Subscribe {
-                    thread: Some(thread),
-                })
-                .unwrap_or_else(|_| Command::done())
-            }
+            Event::OpenThread { thread } => self.open_thread(thread),
             Event::CloseThread => {
                 self.mirror.open_thread(None);
+                self.forget_images();
+                self.uploads.clear_drafts();
                 self.composer_error = None;
-                self.transmit(Message::Subscribe { thread: None })
-                    .unwrap_or_else(|_| Command::done())
+                let subscribe = self
+                    .transmit(Message::Subscribe { thread: None })
+                    .unwrap_or_else(|_| Command::done());
+                subscribe.and(self.pump_images())
             }
+            Event::StartThread {
+                project,
+                worktree,
+                plan,
+                text,
+                provider,
+                model,
+                thinking_level,
+            } => self.start_thread(
+                &project,
+                worktree,
+                plan,
+                text,
+                provider,
+                model,
+                thinking_level,
+            ),
+            Event::NewThreadProject { project } => self.choose_new_thread_project(project),
+            Event::PickNewThreadModel { provider, model } => {
+                self.new_thread_pick_choice = provider.zip(model);
+                Command::done()
+            }
+            Event::PickNewThreadThinking { level } => {
+                self.new_thread_picked_thinking = level;
+                Command::done()
+            }
+            Event::AttachToNewThread { kind, name, bytes } => {
+                self.attach_to_new_thread(kind, name, bytes)
+            }
+            Event::RemoveNewThreadAttachment { id } => self.remove_new_thread_attachment(id),
             Event::LoadOlder => {
                 let can_ask = !self.stale();
                 match self.mirror.older_request(can_ask) {
@@ -303,11 +862,63 @@ impl Model {
                     None => Command::done(),
                 }
             }
-            Event::Send { text } => self.act(ThreadAction::Send { text }),
-            Event::Steer { text } => self.act(ThreadAction::Steer { text }),
-            Event::Queue { text } => self.act(ThreadAction::Queue { text }),
+            Event::Send { text } if self.shown_card().is_some() => self.answer(&text),
+            Event::Send { text } => self.act(ThreadAction::Send {
+                text,
+                attachments: Vec::new(),
+            }),
+            Event::TickOption { index } => self.tick_option(index),
+            Event::DismissCard => self.dismiss_card(),
+            Event::LoadSection { question, section } => self.load_section(&question, section),
+            Event::LoadImage { key } => self.load_image(&key),
+            Event::Attach {
+                thread,
+                kind,
+                name,
+                bytes,
+            } => self.attach(&thread, kind, name, bytes),
+            Event::RemoveAttachment { id } => self.remove_attachment(id),
+            Event::UploadTick(generation) => self.on_upload_tick(generation),
+            Event::Appearance { dark } => self.set_appearance(dark),
+            Event::Steer { text } => self.act(ThreadAction::Steer {
+                text,
+                attachments: Vec::new(),
+            }),
+            Event::Queue { text } => self.act(ThreadAction::Queue {
+                text,
+                attachments: Vec::new(),
+            }),
             Event::Stop => self.act(ThreadAction::Stop),
             Event::StoreDone => self.on_store_done(),
+            other => self.handle_project(other),
+        }
+    }
+
+    fn handle_project(&mut self, event: Event) -> Cmd {
+        match event {
+            Event::PrefsLoaded(value) => self.on_prefs_loaded(value),
+            Event::OpenNewThread { project } => {
+                self.header.new_thread_project = project;
+                Command::done()
+            }
+            Event::ToggleProject { project } => self.toggle_project(project),
+            Event::RenameProject { project, name } => self.rename_project(&project, &name),
+            Event::ProjectAction { project, action } => self.header_action(&project, action),
+            Event::ConfirmProjectAction => self.confirm_project_action(),
+            Event::CancelProjectAction => {
+                self.header.confirm = None;
+                Command::done()
+            }
+            Event::OpenRunMenu { project } => self.open_run_menu(project),
+            Event::CloseRunMenu => {
+                self.run_menu = None;
+                Command::done()
+            }
+            Event::RunScript { project, script } => self.run_script(&project, script),
+            Event::ShowRun { project, run } => self.show_run(&project, run),
+            Event::StopRun { project, run } => self.stop_run(&project, run),
+            Event::StopOpenRun => self.stop_open_run(),
+            Event::CloseRun => self.close_run(),
             _ => Command::done(),
         }
     }
@@ -320,9 +931,12 @@ impl App for RemoteCore {
     type Effect = Effect;
 
     fn update(&self, event: Event, model: &mut Model) -> Command<Effect, Event> {
-        let quiet = matches!(event, Event::HeartbeatDue(_) | Event::StoreDone);
+        let quiet = matches!(
+            event,
+            Event::HeartbeatDue(_) | Event::StoreDone | Event::PrefsDone | Event::UploadTick(_)
+        );
         let command = model.handle(event);
-        model.mirror.refresh_replies();
+        model.mirror.refresh_blocks();
         if quiet {
             command
         } else {
@@ -335,7 +949,14 @@ impl App for RemoteCore {
         let [can_send, can_steer, can_queue, can_stop] = model.allowed();
         let thread = model.mirror.open_summary().map(|summary| {
             let open = &summary.id;
+            let pills = model.mirror.pills_view();
+            let index = |position: Option<usize>| position.and_then(|i| u32::try_from(i).ok());
+            let waiting = |p: &PillView| p.indicator == ThreadIndicatorView::Waiting;
             ThreadView {
+                selected_pill: index(pills.iter().position(|p| p.selected)),
+                first_waiting_pill: index(pills.iter().position(waiting)),
+                last_waiting_pill: index(pills.iter().rposition(waiting)),
+                pills,
                 id: open.clone(),
                 title: summary.title.clone(),
                 status: status_view(summary.status),
@@ -348,9 +969,40 @@ impl App for RemoteCore {
                     can_steer,
                     can_queue,
                     can_stop,
-                    pending: model.commands.iter().any(|(_, t)| t == open),
+                    pending: model.commands.iter().any(|c| c.open == *open)
+                        || model.uploads.sending_from(Some(open)),
                     error: model.composer_error.clone(),
+                    model: summary.model.clone(),
+                    thinking_level: summary.thinking_level.clone(),
+                    running: summary.status == ThreadStatus::Running && !stale,
+                    stale,
+                    can_attach: model.can_attach(),
+                    attachments: model.uploads.view(),
+                    upload: model
+                        .uploads
+                        .sending_from(Some(open))
+                        .then(|| model.uploads.upload_view())
+                        .flatten(),
                 },
+                read_only: read_only_of(summary),
+                images: model.images.view(),
+                card: model.mirror.cards.first().map(|card| CardView {
+                    id: card.id.clone(),
+                    subtask: card.subtask.clone(),
+                    heading: card.heading.clone(),
+                    options: card.options.clone(),
+                    ticked: model
+                        .ticked
+                        .as_ref()
+                        .filter(|(id, _)| *id == card.id)
+                        .map(|(_, option)| *option),
+                    close_label: match card.close {
+                        CardClose::Dismiss => "Dismiss",
+                        CardClose::Cancel => "Cancel",
+                    }
+                    .into(),
+                    pending: model.card_pending(&card.id),
+                }),
             }
         });
         ViewModel {
@@ -358,9 +1010,42 @@ impl App for RemoteCore {
             pairing_error: model.pairing_error,
             stale,
             screen: model.screen(),
-            banner: banner(&model.state, stale),
-            projects: model.mirror.projects_view(),
+            banner: banner(&model.state, stale, &model.mirror.limits),
+            projects: model.project_views(),
+            new_thread: model.new_thread_view(),
+            icons: model.images.icons(),
             thread,
+            confirm: model.confirm_view(),
+            run_menu: model.run_menu_view(),
+            run: model.run_view(),
         }
+    }
+}
+
+fn read_only_of(summary: &pi_remote_protocol::ThreadSummary) -> Option<ReadOnlyView> {
+    let button = |label: &str, target: &String| {
+        Some(ReadOnlyButton {
+            label: label.into(),
+            target: target.clone(),
+        })
+    };
+    match (
+        &summary.workflow_thread,
+        summary.workflow_archived,
+        &summary.task_lead,
+    ) {
+        (Some(flow), _, _) => Some(ReadOnlyView {
+            notice: WORKFLOW_READ_ONLY_NOTICE.into(),
+            button: button("Chat with Workflow", flow),
+        }),
+        (None, true, _) => Some(ReadOnlyView {
+            notice: WORKFLOW_READ_ONLY_NOTICE.into(),
+            button: None,
+        }),
+        (None, false, Some(lead)) => Some(ReadOnlyView {
+            notice: READ_ONLY_NOTICE.into(),
+            button: button("Chat with Lead", lead),
+        }),
+        (None, false, None) => None,
     }
 }

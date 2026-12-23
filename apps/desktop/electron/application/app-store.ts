@@ -1,4 +1,7 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import type { ThreadStartRecord } from "../../contracts/thread-start";
+import { ProviderLimitTracker } from "../conversation/provider-limits";
+import type { ProviderLimitStatus } from "../../contracts/limit-status";
 import { shareEqualRuntimeParts } from "./runtime-sharing";
 import { cutOffQuestions, cutOffQuestionsNotice } from "../conversation/cut-off-questions";
 import {
@@ -32,6 +35,7 @@ import {
   pickWorkspaceIcon,
   refinePrompt,
   SessionLeasedError,
+  type McpUseRequest,
   type SharedMcpServer,
   type SharedMcpServerRequest,
   type SharedMcpServersLost,
@@ -82,7 +86,6 @@ import {
   type ModelSettingsScopeMode,
   createEmptyDesktopAppState,
   type CreateSessionInput,
-  type CreateWorktreeInput,
   type DesktopAppState,
   type DesktopAppViewState,
   type ForkThreadInput,
@@ -160,6 +163,7 @@ import {
 import {
   buildWorktreeRecords,
   buildWorkspaceRecords,
+  isHiddenRemovedWorktree,
   cloneComposerAttachment,
   cloneComposerAttachments,
   copyStateSharingChildren,
@@ -212,13 +216,20 @@ import type { McpSignInResult, McpStatusOwner } from "../mcp/mcp-status-owner";
 import { McpThreadCards, type McpCardAnchor } from "../mcp/mcp-thread-cards";
 import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots";
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
+import { WorktreeTracker, type TrackedWorktree } from "../platform/worktrees/worktree-tracking";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
-import { descendantThreads } from "../workspace/archive-family";
+import { descendantThreads, workflowArchiveOrderOf } from "../workspace/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
   type ConversationOwner,
 } from "../conversation/app-store-composer";
+import { CardClaims } from "../conversation/card-claims";
+import {
+  phoneSubmitOptions,
+  type CardAnswerResult,
+  type PhoneCardAnswer,
+} from "../remote/phone-commands";
 import {
   flagsForOpening,
   startedByFlag,
@@ -227,6 +238,7 @@ import {
 } from "../orchestration/child-parent-flag";
 import { workflowLeadOf } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
+import { workerRoleOfBrief } from "../orchestration/worker-role";
 import {
   createOrchestrationOwner,
   type OrchestrationOwner,
@@ -245,7 +257,9 @@ import {
 } from "../../contracts/workflows";
 import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
+import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
+import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { cpus, loadavg } from "node:os";
 import { LoadMonitor } from "../turn-gate/load-monitor";
@@ -401,6 +415,16 @@ export class DesktopAppStore {
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
   private readonly extensionUiListeners = new Set<(update: SessionExtensionUiUpdate) => void>();
   private readonly sessionEventListeners = new Set<SessionEventListener>();
+  private readonly providerLimitStartListeners = new Set<(status: ProviderLimitStatus) => void>();
+  private readonly providerLimits = new ProviderLimitTracker({
+    changed: (providerLimits) => {
+      this.state = { ...this.state, providerLimits, revision: this.state.revision + 1 };
+      this.emit();
+    },
+    started: (status) => {
+      for (const listener of this.providerLimitStartListeners) listener(status);
+    },
+  });
   private readonly sessionEventQueues = new Map<string, Promise<void>>();
   /**
    * Trailing-edge coalescers for per-session command refreshes, keyed by session
@@ -461,6 +485,8 @@ export class DesktopAppStore {
   private readonly scheduledTasksFilePath: string;
   private scheduledTasksWritable = false;
   private readonly workflowsFilePath: string;
+  private readonly worktreeTracker: WorktreeTracker;
+  private readonly archivingThreads = new Set<string>();
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
@@ -503,6 +529,7 @@ export class DesktopAppStore {
   private selectionEpoch = 0;
   private refreshStateDepth = 0;
   private readonly conversationOwner: ConversationOwner;
+  private readonly cardClaims = new CardClaims();
   private readonly workspaceOwner: WorkspaceOwner;
   private readonly orchestrationOwner: OrchestrationOwner;
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
@@ -530,7 +557,9 @@ export class DesktopAppStore {
   private readonly turnGate: TurnGate;
   private readonly loadMonitor: LoadMonitor;
   private readonly turnRefs = new Map<string, SessionRef>();
+  private readonly finishedThreadStartIds = new Set<string>();
   private viewedThreads: () => ReadonlySet<string> = () => new Set();
+  private threadStartHandOver: ((id: string, ref: SessionRef) => Promise<void>) | undefined;
   private projectedTurnWait = false;
 
   constructor(options: DesktopAppStoreOptions) {
@@ -564,6 +593,15 @@ export class DesktopAppStore {
         ...runtime.hostHandlers,
         // A session's shared MCP server: the hub address main gives, or a refusal, after which
         // the session runs the server as its own command.
+        "mcpUse.wait": ([request], { signal }) => {
+          const { sessionRef, toolName, input } = request as McpUseRequest;
+          return this.mcpCards.holdForUse(sessionRef, toolName, input, signal);
+        },
+        "mcpUse.hint": ([sessionRef]) => this.mcpCards.hint(sessionRef as SessionRef),
+        "mcpUse.request": ([request], { signal }) => {
+          const { sessionRef, server } = request as { sessionRef: SessionRef; server: string };
+          return this.mcpCards.holdForRequest(sessionRef, server, signal);
+        },
         "mcpHub.server": async ([request]) => {
           const address = this.sharedMcp?.sharedMcpServer(request as SharedMcpServerRequest);
           if (!address) throw new Error("pi-gui does not run this MCP server through its hub");
@@ -683,6 +721,18 @@ export class DesktopAppStore {
     });
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.workflowsFilePath = join(options.userDataDir, "workflows.json");
+    this.worktreeTracker = new WorktreeTracker(
+      options.userDataDir,
+      (worktree) => this.removeTrackedWorktree(worktree),
+      () => {
+        this.state = {
+          ...this.state,
+          worktreeTotals: this.worktreeTracker.getTotals(),
+          revision: this.state.revision + 1,
+        };
+        this.emit();
+      },
+    );
     this.attachmentStore = new AttachmentStore(options.userDataDir);
     this.uiStatePersistence = new UiStatePersistence(options.userDataDir, () => ({
       uiState: this.uiStatePayload(),
@@ -750,6 +800,7 @@ export class DesktopAppStore {
           await this.runExtensionCommand(sessionRef, command);
         },
         publish: (sessionRef) => this.publishSelectedTranscriptFor(sessionRef),
+        descriptions: (workspaceId) => this.mcpServerDescriptions(workspaceId),
         now: () => new Date().toISOString(),
       },
       this.sessionState.mcpCardsBySession,
@@ -778,15 +829,16 @@ export class DesktopAppStore {
         this.sessionState.extensionUiBySession
           .get(sessionKey(sessionRef))
           ?.pendingDialogs.find((dialog) => dialog.requestId === requestId),
-      respondToHostUiRequest: (sessionRef, response) =>
-        this.respondToHostUiRequest(sessionRef, response),
+      sendHostUiResponse: (sessionRef, response) => this.sendHostUiResponse(sessionRef, response),
+      cardClaims: this.cardClaims,
       answerQuickQuestion: (sessionRef, response) => this.answerQuickQuestion(sessionRef, response),
-      mcpSendBlock: (sessionRef) => this.mcpCards.sendBlock(sessionRef),
       runtimeAcceptsCommands: (sessionRef) => this.runtimeRouter.acceptsCommands(sessionRef),
       closePendingQuestions: (sessionRef) =>
         this.isWorkflowLead(sessionRef)
           ? Promise.resolve()
           : this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
+      closeQuestionsForStop: (sessionRef) =>
+        this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
       withError: (error) => this.withError(error),
@@ -897,6 +949,7 @@ export class DesktopAppStore {
         activeView: this.state.activeView,
         workspaces: structuredClone(this.state.workspaces),
         childThreadLinks: structuredClone(this.state.childThreadLinks),
+        workflows: this.state.workflows,
       }),
       setActiveSession: (sessionRef) => {
         this.state = {
@@ -927,6 +980,16 @@ export class DesktopAppStore {
       },
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
+      putThreadStart: (record) => this.putThreadStart(record),
+      removeThreadStart: (id) => this.removeThreadStart(id),
+      handOverThreadStart: (id, ref) => this.handOverThreadStart(id, ref),
+      showThreadStart: (id) => this.showThreadStart(id),
+      ensureSessionSubscription: (ref) => this.ensureSessionSubscription(ref),
+      recordWorktree: (entry) => this.worktreeTracker.record(entry),
+      retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
+      isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
+      beginArchiving: (sessionRef) => void this.archivingThreads.add(sessionKey(sessionRef)),
+      endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
       withError: (error) => this.withError(error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       selectSessionFast: (target) => this.selectSessionFast(target),
@@ -967,6 +1030,9 @@ export class DesktopAppStore {
       archiveIdleSession: async (ref) => {
         await this.workspaceOwner.archiveIdleSession(ref);
       },
+      workflowArchiveOrderOf: (ref) => workflowArchiveOrderOf(this.state, ref),
+      beginArchiving: (ref) => void this.archivingThreads.add(sessionKey(ref)),
+      endArchiving: (ref) => void this.archivingThreads.delete(sessionKey(ref)),
       stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
       appendThreadNote: (ref, text) => this.appendStopNote(ref, text),
       isHeldByPause: (ref) => this.threadPauses.isListed(ref),
@@ -1106,6 +1172,7 @@ export class DesktopAppStore {
         const session = this.sessionFromState(ref);
         return !session || Boolean(session.archivedAt);
       },
+      isArchiving: (ref) => this.archivingThreads.has(sessionKey(ref)),
       isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
       isPaused: (ref) => this.threadPauses.isPaused(ref),
       archiveLead: (ref) => this.workspaceOwner.archiveFinishedLead(ref),
@@ -1149,10 +1216,7 @@ export class DesktopAppStore {
 
     this.threadPauses = new ThreadPauseOwner(
       {
-        topology: () => ({
-          childLinks: this.state.orchestrationChildren,
-          workflows: this.state.workflows,
-        }),
+        topology: () => this.pauseTopology(),
         runningThreads: () =>
           this.state.workspaces.flatMap((workspace) =>
             workspace.sessions
@@ -1270,7 +1334,11 @@ export class DesktopAppStore {
   ): Pick<DesktopAppState, "orchestrationChildren" | "childThreadLinks"> {
     return {
       orchestrationChildren: children,
-      childThreadLinks: childThreadLinksOf(children, this.state.childThreadLinks),
+      childThreadLinks: childThreadLinksOf(
+        children,
+        this.state.childThreadLinks,
+        workerRoleOfBrief,
+      ),
     };
   }
 
@@ -1326,11 +1394,12 @@ export class DesktopAppStore {
   }
 
   projectStateForView(
-    view: DesktopAppViewState,
+    shownView: DesktopAppViewState,
     viewerRendererId: number | undefined,
     state: DesktopAppState = this.state,
     previousView?: DesktopAppViewState,
   ): DesktopAppState {
+    const view = this.viewAfterEndedStart(shownView, state);
     const selectedWorkspaceId = this.resolveViewWorkspaceId(view.selectedWorkspaceId, state);
     const selectedSessionId = this.resolveViewSessionId(
       selectedWorkspaceId,
@@ -1362,6 +1431,11 @@ export class DesktopAppStore {
       this.composerDraftSyncTarget?.sessionId === selectedSessionId;
     const activeView = view.activeView ?? state.activeView;
     const selectedRunId = view.selectedRunId ?? state.selectedRunId;
+    const requestedStartId = view.selectedStartId ?? state.selectedStartId;
+    const startShown =
+      activeView !== "thread-start" ||
+      state.threadStarts.some((start) => start.id === requestedStartId);
+    const selectedStartId = startShown ? requestedStartId : "";
     const sidebarCollapsed = view.sidebarCollapsed ?? state.sidebarCollapsed;
 
     // No structuredClone: state is written immutably everywhere (every mutation
@@ -1373,8 +1447,9 @@ export class DesktopAppStore {
       ...state,
       selectedWorkspaceId,
       selectedSessionId,
-      activeView,
+      activeView: startShown ? activeView : "new-thread",
       selectedRunId,
+      selectedStartId,
       sidebarCollapsed,
       composerDraft: this.resolveComposerDraft(selectedWorkspaceId, selectedSessionId),
       composerDraftSyncSource: selectionChanged
@@ -1565,6 +1640,13 @@ export class DesktopAppStore {
     };
   }
 
+  subscribeToProviderLimitStarts(listener: (status: ProviderLimitStatus) => void): () => void {
+    this.providerLimitStartListeners.add(listener);
+    return () => {
+      this.providerLimitStartListeners.delete(listener);
+    };
+  }
+
   subscribeToSessionEvents(listener: SessionEventListener): () => void {
     this.sessionEventListeners.add(listener);
     return () => {
@@ -1577,6 +1659,11 @@ export class DesktopAppStore {
   /** Serves `pi-workspace-icon:` requests from the stored icons. */
   workspaceIconResponse(url: string): Promise<Response> {
     return this.workspaceIcons.iconResponse(url);
+  }
+
+  /** A project's stored icon, as the phone's icon pages read it. */
+  async readWorkspaceIcon(workspaceId: string) {
+    return this.workspaceIcons.readIcon(workspaceId);
   }
 
   /** Resolves when pending icon detections and the state refreshes they caused are done. */
@@ -1797,10 +1884,6 @@ export class DesktopAppStore {
 
   /* ── Worktree methods (delegated) ──────────────────────── */
 
-  async createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState> {
-    return this.workspaceOwner.createWorktree(input);
-  }
-
   async forkThread(input: ForkThreadInput): Promise<DesktopAppState> {
     return this.workspaceOwner.forkThread(input);
   }
@@ -1852,17 +1935,14 @@ export class DesktopAppStore {
     sessionRef: SessionRef,
     text: string,
     deliverAs: "steer" | "followUp" | undefined,
+    attachments: readonly ComposerAttachment[],
   ): Promise<DesktopAppState> {
-    return this.conversationOwner.submitComposerToSession(sessionRef, text, [], {
-      ...(deliverAs ? { deliverAs } : {}),
-      userSubmit: true,
-      allowCommands: false,
-      sentFrom: "phone",
-    });
-  }
-
-  phoneSendBlock(sessionRef: SessionRef): string | undefined {
-    return this.mcpCards.sendBlock(sessionRef);
+    return this.conversationOwner.submitComposerToSession(
+      sessionRef,
+      text,
+      attachments,
+      phoneSubmitOptions(deliverAs),
+    );
   }
 
   /** The thread's cached transcript for the phone. It selects nothing and marks nothing viewed. */
@@ -1970,13 +2050,33 @@ export class DesktopAppStore {
     return true;
   }
 
+  isSubThread(sessionRef: SessionRef): boolean {
+    return !isTopLevel(this.pauseTopology(), sessionRef);
+  }
+
+  private pauseTopology(): PauseTopology {
+    return { childLinks: this.state.orchestrationChildren, workflows: this.state.workflows };
+  }
+
   async cancelCurrentRun(sessionRef: SessionRef | undefined): Promise<DesktopAppState> {
     await this.initialize();
     if (!sessionRef || !this.sessionFromState(sessionRef)) {
       return this.emit();
     }
-    await this.orchestrationOwner.cancelChildRunsForParent(sessionRef);
-    return this.conversationOwner.cancelCurrentRun(sessionRef);
+    await stopTree(
+      {
+        topology: () => this.pauseTopology(),
+        stopTop: async (ref) => {
+          this.turnGate.withdraw(sessionKey(ref));
+          await this.conversationOwner.cancelCurrentRun(ref);
+        },
+        stopBelow: async (ref) => {
+          await this.stopThreadRunIfBusy(ref, { dropNotice: true });
+        },
+      },
+      sessionRef,
+    );
+    return this.emit();
   }
 
   async getSessionTree(target: WorkspaceSessionTarget): Promise<SessionTreeSnapshot> {
@@ -2018,6 +2118,10 @@ export class DesktopAppStore {
 
   async startThread(input: StartThreadInput): Promise<DesktopAppState> {
     return this.workspaceOwner.startThread(input);
+  }
+
+  async startThreadFromPhone(input: StartThreadInput): Promise<SessionRef> {
+    return this.workspaceOwner.startThreadFromPhone(input);
   }
 
   async createSession(input: CreateSessionInput): Promise<DesktopAppState> {
@@ -2279,6 +2383,15 @@ export class DesktopAppStore {
   }
 
   async startScriptRun(workspaceId: string, scriptId: string): Promise<DesktopAppState> {
+    await this.launchScriptRun(workspaceId, scriptId);
+    return copyStateSharingChildren(this.state);
+  }
+
+  async startScriptRunFromPhone(workspaceId: string, scriptId: string): Promise<string> {
+    return (await this.launchScriptRun(workspaceId, scriptId)).id;
+  }
+
+  private async launchScriptRun(workspaceId: string, scriptId: string): Promise<ScriptRunRecord> {
     await this.initialize();
     const workspace = this.primaryWorkspace(workspaceId);
     const groups = await discoverProjectScripts(workspace.path);
@@ -2286,8 +2399,7 @@ export class DesktopAppStore {
     if (!script) {
       throw new Error(`Unknown script: ${scriptId}`);
     }
-    await this.scriptRuns.start(workspaceId, workspace.path, script);
-    return copyStateSharingChildren(this.state);
+    return this.scriptRuns.start(workspaceId, workspace.path, script);
   }
 
   async stopScriptRun(runId: string): Promise<DesktopAppState> {
@@ -2331,6 +2443,119 @@ export class DesktopAppStore {
       revision: this.state.revision + 1,
     };
     return this.emit();
+  }
+
+  /**
+   * A window still on a start that ended (the hand-over did not list it yet) shows the thread
+   * the start became: a start's id is its thread's id.
+   */
+  private viewAfterEndedStart(
+    view: DesktopAppViewState,
+    state: DesktopAppState,
+  ): DesktopAppViewState {
+    if ((view.activeView ?? state.activeView) !== "thread-start") return view;
+    const startId = view.selectedStartId ?? state.selectedStartId;
+    if (state.threadStarts.some((start) => start.id === startId)) return view;
+    if (!this.finishedThreadStartIds.has(startId)) return view;
+    for (const workspace of state.workspaces) {
+      for (const session of workspace.sessions) {
+        if (`${workspace.id}:${session.id}` === startId) {
+          return {
+            ...view,
+            activeView: "threads",
+            selectedWorkspaceId: workspace.id,
+            selectedSessionId: session.id,
+            selectedStartId: "",
+          };
+        }
+      }
+    }
+    return view;
+  }
+
+  /** Adds or replaces a starting thread, newest first. */
+  putThreadStart(record: ThreadStartRecord): void {
+    const others = this.state.threadStarts.filter((start) => start.id !== record.id);
+    const known = others.length !== this.state.threadStarts.length;
+    this.state = {
+      ...this.state,
+      threadStarts: known
+        ? this.state.threadStarts.map((start) => (start.id === record.id ? record : start))
+        : [record, ...others],
+      revision: this.state.revision + 1,
+    };
+    this.emit();
+  }
+
+  removeThreadStart(id: string): void {
+    this.finishedThreadStartIds.add(id);
+    if (!this.state.threadStarts.some((start) => start.id === id)) return;
+    this.state = {
+      ...this.state,
+      threadStarts: this.state.threadStarts.filter((start) => start.id !== id),
+      revision: this.state.revision + 1,
+    };
+    this.emit();
+  }
+
+  async showThreadStart(id: string): Promise<DesktopAppState> {
+    this.state = {
+      ...this.state,
+      activeView: "thread-start",
+      selectedStartId: id,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    return this.emit();
+  }
+
+  async selectThreadStart(id: string): Promise<DesktopAppState> {
+    await this.initialize();
+    if (!this.state.threadStarts.some((start) => start.id === id)) {
+      throw new Error(`Unknown thread start: ${id}`);
+    }
+    return this.showThreadStart(id);
+  }
+
+  async dismissThreadStart(id: string): Promise<DesktopAppState> {
+    await this.initialize();
+    const start = this.state.threadStarts.find((entry) => entry.id === id);
+    if (!start) throw new Error(`Unknown thread start: ${id}`);
+    if (start.status === "running") {
+      throw new Error("A thread that is still being set up cannot be dismissed");
+    }
+    const shown = this.state.activeView === "thread-start" && this.state.selectedStartId === id;
+    this.state = {
+      ...this.state,
+      threadStarts: this.state.threadStarts.filter((entry) => entry.id !== id),
+      ...(shown ? { activeView: "new-thread" as const, selectedStartId: "" } : {}),
+      revision: this.state.revision + 1,
+    };
+    return this.emit();
+  }
+
+  /** Shows the real thread in the calling window, as a finished start does. */
+  async openStartedThread(id: string, ref: SessionRef): Promise<DesktopAppState> {
+    await this.initialize();
+    // The window's view is applied before its action runs, so this is the view as it is now.
+    if (
+      this.state.activeView !== "thread-start" ||
+      this.state.selectedStartId !== id ||
+      !this.sessionFromState(ref)
+    ) {
+      return copyStateSharingChildren(this.state);
+    }
+    this.applyFastSessionSelection(ref);
+    this.startSelectedSessionHydration(ref);
+    return copyStateSharingChildren(this.state);
+  }
+
+  setThreadStartHandOver(handOver: (id: string, ref: SessionRef) => Promise<void>): void {
+    this.threadStartHandOver = handOver;
+  }
+
+  private async handOverThreadStart(id: string, ref: SessionRef): Promise<void> {
+    await this.threadStartHandOver?.(id, ref);
   }
 
   /* ── View / UI state ───────────────────────────────────── */
@@ -3203,22 +3428,64 @@ export class DesktopAppStore {
       : [];
   }
 
+  /** The folder's MCP server descriptions; an `mcp.json` server replaces a bundled one of its namespace. */
+  private async mcpServerDescriptions(workspaceId: string): Promise<ReadonlyMap<string, string>> {
+    const descriptions = new Map<string, string>();
+    for (const server of this.bundledMcpServers) {
+      const description = (server.config as { description?: unknown }).description;
+      if (typeof description === "string" && description.trim()) {
+        descriptions.set(server.name, description.trim());
+      }
+    }
+    const ws = this.workspaceRefFromState(workspaceId);
+    if (!ws) return descriptions;
+    for (const server of (await this.driver.runtimeSupervisor.listMcpServers(ws)).servers) {
+      for (const name of [...descriptions.keys()]) {
+        if (mcpNamespace(name) === mcpNamespace(server.name)) descriptions.delete(name);
+      }
+      if (server.description) descriptions.set(server.name, server.description);
+    }
+    return descriptions;
+  }
+
   /** Connects to the named bundled servers once from the folder, with pi's own MCP classes. */
   async readBundledMcpStatus(
     workspaceId: string,
     names: readonly string[],
   ): Promise<readonly BundledMcpServerState[]> {
     const ws = this.requireWorkspaceRef(workspaceId);
-    const servers = await Promise.all(
+    const prepared = await Promise.all(
       this.bundledMcpServers
         .filter((server) => names.includes(server.name))
-        .map(async (server) => {
-          // A server the hub runs is read from its saved answers, so this starts no copy.
-          const config = await this.sharedMcp?.statusConfig(server.name);
-          return config ? { ...server, config } : server;
-        }),
+        .map(
+          async (
+            server,
+          ): Promise<{ server: BundledMcpServer } | { failed: BundledMcpServerState }> => {
+            try {
+              // A server the hub runs is read from its saved answers, so this starts no copy.
+              const config = await this.sharedMcp?.statusConfig(server.name);
+              return { server: config ? { ...server, config } : server };
+            } catch (error) {
+              return {
+                failed: {
+                  name: server.name,
+                  state: "failed",
+                  toolCount: 0,
+                  error: error instanceof Error ? error.message : String(error),
+                  usesOAuth: false,
+                },
+              };
+            }
+          },
+        ),
     );
-    return readBundledMcpStatus(servers, { cwd: ws.path });
+    const read = await readBundledMcpStatus(
+      prepared.flatMap((entry) => ("server" in entry ? [entry.server] : [])),
+      { cwd: ws.path },
+    );
+    return prepared.flatMap((entry) =>
+      "failed" in entry ? [entry.failed] : read.filter((state) => state.name === entry.server.name),
+    );
   }
 
   /** Signs in to a bundled server through the browser; open threads use it on their next turn. */
@@ -3627,6 +3894,16 @@ export class DesktopAppStore {
     }
 
     try {
+      await this.worktreeTracker.load();
+      this.state = { ...this.state, worktreeTotals: this.worktreeTracker.getTotals() };
+    } catch (error) {
+      console.error(
+        "[app-store] the tracked worktrees file is invalid; worktree tracking off",
+        error,
+      );
+    }
+
+    try {
       this.workflowRecords = await readWorkflowsFile(this.workflowsFilePath);
       this.state = { ...this.state, workflows: this.workflowOwner.views() };
     } catch (error) {
@@ -3648,6 +3925,9 @@ export class DesktopAppStore {
       const initialWorkspacePaths = this.initialWorkspacePaths
         .map((path) => path.trim())
         .filter(Boolean);
+      await this.workspaceOwner.tieLeftoverWorktreeEntries().catch((error: unknown) => {
+        console.warn("[app-store] tying leftover worktree entries failed", error);
+      });
       const knownWorkspaces = await this.driver.listWorkspaces();
       const workspacesToSync = new Map<string, string | undefined>();
 
@@ -3679,7 +3959,14 @@ export class DesktopAppStore {
       // the saved catalog is the thread list for the rest.
       const givenAtLaunch = new Set(initialWorkspacePaths);
       this.startupSyncTargets = [];
+      const removedWorktreePaths = new Set(
+        (await this.catalogStore.workspaces.listWorkspaces()).workspaces
+          .filter((entry) => entry.removedWorktreeOf)
+          .map((entry) => entry.path),
+      );
       for (const [workspacePath, displayName] of workspacesToSync) {
+        if (this.worktreeTracker.retiredWorktrees().has(workspacePath)) continue;
+        if (removedWorktreePaths.has(workspacePath)) continue;
         const unavailable = await this.unavailableStartupWorkspace(workspacePath);
         if (unavailable) startupDiagnostics.push(unavailable);
         else if (givenAtLaunch.has(workspacePath)) {
@@ -3989,7 +4276,14 @@ export class DesktopAppStore {
 
       const selectedWorkspaceId = resolveSelectedWorkspaceIdFromCatalog(
         options.selectedWorkspaceId ?? this.state.selectedWorkspaceId,
-        workspacesSnapshot.workspaces,
+        workspacesSnapshot.workspaces.filter(
+          (entry) =>
+            !isHiddenRemovedWorktree(
+              entry,
+              workspacesSnapshot.workspaces,
+              this.worktreeTracker.retiredWorktrees(),
+            ),
+        ),
       );
       const selectedSessionId = options.selectNoSession
         ? ""
@@ -4030,6 +4324,7 @@ export class DesktopAppStore {
         this.sessionState.pinnedAtBySession,
         (workspaceId) => this.workspaceIcons.iconUrlFor(workspaceId),
         (path) => this.pullRequests.pullRequestsFor(path),
+        this.worktreeTracker.retiredWorktrees(),
       );
       this.workspaceIcons.ensureDetected(
         workspaces
@@ -4135,6 +4430,7 @@ export class DesktopAppStore {
         ...this.state,
         workspaces,
         worktreesByWorkspace,
+        worktreeTotals: this.worktreeTracker.getTotals(),
         selectedWorkspaceId: selection.workspaceId,
         selectedSessionId: selection.sessionId,
         activeView,
@@ -4316,6 +4612,27 @@ export class DesktopAppStore {
   /** Threads of a lost process: their next use reloads the transcript the new process wrote. */
   private readonly transcriptsToReload = new Set<string>();
 
+  private async removeTrackedWorktree(worktree: TrackedWorktree): Promise<void> {
+    await this.worktreeManager.removeAppWorktree({
+      projectPath: worktree.projectPath,
+      path: worktree.path,
+      branchName: worktree.branchName,
+      force: true,
+    });
+    const project = this.state.workspaces.find((entry) => entry.path === worktree.projectPath);
+    const projectRef = project ? this.workspaceRefFromState(project.id) : undefined;
+    if (projectRef) await this.worktreeManager.refreshWorktrees(projectRef).catch(() => undefined);
+    await this.refreshState().catch((error: unknown) => {
+      console.warn("[app-store] refresh after a worktree removal failed", error);
+    });
+  }
+
+  /** The thread's worktree was removed: only its saved transcript can open. */
+  private inRemovedWorktree(sessionRef: SessionRef): boolean {
+    const workspace = this.state.workspaces.find((entry) => entry.id === sessionRef.workspaceId);
+    return workspace?.worktreeRemoved === true;
+  }
+
   /** `refreshCommands: false` asks the runtime for the commands only when it opens the session. */
   async ensureSessionReady(
     sessionRef: SessionRef,
@@ -4325,6 +4642,7 @@ export class DesktopAppStore {
       this.sessionState.loadedTranscriptKeys.delete(sessionKey(sessionRef));
     }
     await this.ensureTranscriptLoaded(sessionRef);
+    if (this.inRemovedWorktree(sessionRef)) return undefined;
     let snapshot: SessionSnapshot | undefined;
     const opening = !this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef));
     if (opening) {
@@ -4349,6 +4667,7 @@ export class DesktopAppStore {
   }
 
   async ensureSessionSubscription(sessionRef: SessionRef): Promise<void> {
+    if (this.inRemovedWorktree(sessionRef)) return;
     if (!this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef))) {
       const snapshot = await this.driver.openSession(sessionRef);
       this.updateSessionConfig(sessionRef, snapshot.config);
@@ -4831,13 +5150,20 @@ export class DesktopAppStore {
     sessionRef: SessionRef,
     response: HostUiResponse,
   ): Promise<DesktopAppState> {
+    return this.conversationOwner.closeQuestionCard(sessionRef, response);
+  }
+
+  async answerCardFromPhone(
+    sessionRef: SessionRef,
+    answer: PhoneCardAnswer,
+  ): Promise<CardAnswerResult> {
+    return this.conversationOwner.answerCardFromPhone(sessionRef, answer);
+  }
+
+  async sendHostUiResponse(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
     this.removePendingExtensionDialog(sessionRef, response.requestId);
     this.clearExtensionDialogTimeout(sessionRef, response.requestId);
-
-    return this.withErrorHandling(async () => {
-      await this.driver.respondToHostUiRequest(sessionRef, response);
-      return this.refreshState({ clearLastError: true });
-    });
+    await this.driver.respondToHostUiRequest(sessionRef, response);
   }
 
   private async refreshSessionCommands(sessionRef: SessionRef): Promise<void> {
@@ -5297,7 +5623,11 @@ export class DesktopAppStore {
             this.refreshSessionCommandsCoalesced(event.sessionRef);
           }
           break;
+        case "providerLimit":
+          this.providerLimits.handle(event);
+          break;
         case "runFailed":
+          this.providerLimits.handle(event);
           this.threadPauses.runEnded(event.sessionRef, { endedByPause: false });
           this.state = {
             ...this.state,
@@ -5892,7 +6222,9 @@ export class DesktopAppStore {
       selectedSessionId: this.state.selectedSessionId || undefined,
       // Older builds reject a saved view they do not know, so the Backlog view is not saved.
       activeView:
-        this.state.activeView === "backlog" || this.state.activeView === "run"
+        this.state.activeView === "backlog" ||
+        this.state.activeView === "run" ||
+        this.state.activeView === "thread-start"
           ? "threads"
           : this.state.activeView,
       composerDraft: this.state.composerDraft || undefined,
@@ -6060,10 +6392,18 @@ export class DesktopAppStore {
   private withThreadPause(input: DesktopAppState): DesktopAppState {
     const { views, pausable, pausedCount } = this.threadPauses.projection();
     const active = views.size > 0 || pausable.size > 0;
-    if (!active && !this.projectedThreadPause && this.quitWait === undefined && !input.quitWait) {
+    const subThreads = subThreadKeys(this.pauseTopology());
+    const marked = subThreads.size > 0;
+    if (
+      !active &&
+      !marked &&
+      !this.projectedThreadPause &&
+      this.quitWait === undefined &&
+      !input.quitWait
+    ) {
       return input;
     }
-    this.projectedThreadPause = active;
+    this.projectedThreadPause = active || marked;
     const sameView = (
       a: ThreadPauseView | undefined,
       b: DesktopAppState["workspaces"][number]["sessions"][number]["pause"],
@@ -6075,11 +6415,16 @@ export class DesktopAppStore {
         const key = sessionKey({ workspaceId: workspace.id, sessionId: session.id });
         const view = views.get(key);
         const available = pausable.has(key) && !view;
-        if (sameView(view, session.pause) && Boolean(session.pauseAvailable) === available) {
+        const subThread = subThreads.has(key);
+        if (
+          sameView(view, session.pause) &&
+          Boolean(session.pauseAvailable) === available &&
+          Boolean(session.subThread) === subThread
+        ) {
           return session;
         }
         sessionsChanged = true;
-        const { pause: _pause, pauseAvailable: _available, ...rest } = session;
+        const { pause: _pause, pauseAvailable: _available, subThread: _sub, ...rest } = session;
         return {
           ...rest,
           ...(view
@@ -6099,6 +6444,7 @@ export class DesktopAppStore {
               }
             : {}),
           ...(available ? { pauseAvailable: true as const } : {}),
+          ...(subThread ? { subThread: true as const } : {}),
         };
       });
       if (!sessionsChanged) return workspace;

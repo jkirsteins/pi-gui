@@ -223,16 +223,6 @@ The reviewer's instructions SHALL tell it to record the head commit it reviews a
 - **THEN** they tell it to write the reviewed head commit SHA into the review log before its findings, and to edit no file except the review log
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer pins the reviewed commit and edits nothing but the review log"`
 
-### Requirement: The reviewer reports a fallback model
-
-The reviewer's instructions SHALL tell it to say in its report to the lead when its thread shows that it runs on the fallback model, and the lead's instructions SHALL tell the lead to pass that on to the user.
-
-#### Scenario: Fallback is reported up
-
-- **WHEN** the reviewer's and the lead's instructions are read
-- **THEN** the reviewer is told to name the fallback model in its report when its thread says it runs on it, and the lead is told to tell the user that the review ran on the fallback model
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a review on the fallback model is reported to the lead and the user"`
-
 ### Requirement: The lead picks how a task ends
 
 The lead's section "Ending without merging" SHALL tell it to use `outcome: "completed"` when the goal was reached with nothing to merge, and `outcome: "closed"` (after `gh pr close` on an open pull request) when the task was dropped or its proof of concept failed. The lead SHALL call `set_stage` done without asking in prose, and never to get past a failing gate. The prompt and `set_stage` SHALL say the call is a proposal the user approves on the Done card, never a confirm step.
@@ -625,6 +615,26 @@ The babysitter's instructions SHALL tell it to report an out-of-scope review com
 - **WHEN** the babysitter's instructions (`plugins/lifecycle/prompts/babysitter.md`) are read
 - **THEN** the line that starts with " - out of scope:" contains "report it to the lead with `send_message_to_thread`", and the text does not contain "create a backlog task"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter reports out-of-scope comments to the lead"`
+
+### Requirement: The lead may switch a worker's model
+
+The lead's instructions SHALL describe `switch_worker_model`: the lead may switch any of its workers to any model, at any stage, with a reason, and the user confirms on a card. They SHALL tell the lead to tell the user in its thread which worker it switched, from which model to which and why, and to name every switch in the `summary` for the merge card.
+
+#### Scenario: Switch instructions in the lead prompt
+
+- **WHEN** the lead's instructions are read
+- **THEN** they name `switch_worker_model`, say the switch needs a `reason` and the user's confirmation on a card, say it applies from the worker's next run, tell the lead to tell the user in its thread which worker it switched, from which model to which and why, and tell the lead to name every switch in the `summary` for the merge card
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead may switch a worker's model with a reason and names each switch in the merge recap"`
+
+### Requirement: The reviewer reports the model it ran on
+
+The reviewer's instructions SHALL tell it to name the model it ran on in its report to the lead whenever its thread shows that it runs on a model other than its usual one: the fallback model, or a model the lead switched it to. The lead's instructions SHALL tell the lead to tell the user which model the review ran on and why.
+
+#### Scenario: Another model is reported up
+
+- **WHEN** the reviewer's and the lead's instructions are read
+- **THEN** the reviewer is told to name the model it ran on in its report when its thread says it runs on a model other than its usual one, with the fallback and a switch by the lead as examples, and the lead is told to tell the user which model the review ran on
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a review on a model other than the reviewer's usual one is reported to the lead and the user"`
 
 ### Requirement: The lead chooses designer effort by a rule
 

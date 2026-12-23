@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
 import {
   launchDesktop,
-  createPermanentWorktreeFromSidebar,
+  createWorktreeThread,
   makeGitWorkspace,
   makeUserDataDir,
   makeWorkspace,
@@ -122,7 +122,7 @@ async function launch(
     try {
       const bootstrapWindow = await bootstrap.firstWindow();
       const root = await waitForWorkspaceByPath(bootstrapWindow, workspacePath);
-      worktreePath = (await createPermanentWorktreeFromSidebar(bootstrapWindow, root)).path;
+      worktreePath = (await createWorktreeThread(bootstrapWindow, root)).path;
     } finally {
       await bootstrap.close();
     }

@@ -63,6 +63,31 @@ export function PendingQuestionCard({
   ) : null;
 }
 
+/** A question of a read-only thread: there is no message box to send from, so picking an option answers it. */
+export function PendingQuestionCardAnswerOnPick({
+  cards,
+  onRespond,
+  onShow,
+}: PendingDialogsProps & QuestionTickProps) {
+  const card = cards.find((entry) => isQuestionDialog(entry.dialog));
+  return (
+    <PendingQuestionCard
+      cards={cards}
+      onRespond={onRespond}
+      onShow={onShow}
+      onTick={(option) => {
+        if (!card || option === undefined) return;
+        onRespond(
+          card,
+          card.dialog.kind === "confirm"
+            ? { requestId: card.dialog.requestId, confirmed: true }
+            : { requestId: card.dialog.requestId, value: option },
+        );
+      }}
+    />
+  );
+}
+
 /** The thread's oldest open text prompt, as a modal. Nothing when there is none. */
 export function ModalPrompt({ cards, onRespond }: PendingDialogsProps) {
   const card = cards.find((entry) => !isQuestionDialog(entry.dialog));

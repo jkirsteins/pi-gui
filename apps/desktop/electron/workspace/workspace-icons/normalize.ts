@@ -143,6 +143,44 @@ function largestPngInIco(bytes: Buffer): Buffer | undefined {
   return best?.data;
 }
 
+/** An SVG as a PNG of at most 128 pixels per side, for a viewer that cannot draw SVG. Only on macOS. */
+export async function svgToPng(bytes: Buffer): Promise<Buffer | undefined> {
+  if (process.platform !== "darwin") return undefined;
+  let directory: string | undefined;
+  try {
+    directory = await mkdtemp(join(tmpdir(), "pi-gui-svg-"));
+    const input = join(directory, "input.svg");
+    await writeFile(input, bytes);
+    const output = join(directory, "icon.png");
+    const probe = await execFileAsync(
+      "/usr/bin/sips",
+      ["-g", "pixelWidth", "-g", "pixelHeight", input],
+      { timeout: 10_000 },
+    );
+    const width = Number(/pixelWidth:\s*([\d.]+)/.exec(probe.stdout)?.[1]);
+    const height = Number(/pixelHeight:\s*([\d.]+)/.exec(probe.stdout)?.[1]);
+    if (!(width > 0 && height > 0) || !Number.isFinite(width + height)) return undefined;
+    await execFileAsync(
+      "/usr/bin/sips",
+      [
+        "-s",
+        "format",
+        "png",
+        ...(Math.max(width, height) > ICON_MAX_PIXELS ? ["-Z", String(ICON_MAX_PIXELS)] : []),
+        input,
+        "--out",
+        output,
+      ],
+      { timeout: 10_000 },
+    );
+    return await readFile(output);
+  } catch {
+    return undefined;
+  } finally {
+    if (directory) await rm(directory, { recursive: true, force: true });
+  }
+}
+
 async function normalizeIcns(
   bytes: Buffer,
   options: NormalizeIconOptions,

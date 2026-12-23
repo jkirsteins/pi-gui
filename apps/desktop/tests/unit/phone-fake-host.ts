@@ -1,3 +1,5 @@
+import os from "node:os";
+import path from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import {
@@ -99,9 +101,37 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
     },
     getThreadTranscript: async (ref) => transcripts.get(`${ref.workspaceId}:${ref.sessionId}`),
     send: (message) => sent.push({ at: now(), message }),
+    uploads: { root: path.join(os.tmpdir(), "phone-fake-host-uploads"), measure: () => undefined },
+    readProjectIcon: async () => undefined,
+    start: {
+      snapshot: () => current,
+      startThread: async () => ({ workspaceId: "ws", sessionId: "started" }),
+    },
+    projects: {
+      snapshot: () => current,
+      runAction: (action) => action(),
+      renameWorkspace: async () => current,
+      hideWorkspaceIcon: async () => current,
+      detectWorkspaceIcon: async () => current,
+      removeWorkspace: async () => current,
+      removeWorktree: async () => current,
+      listProjectScripts: async (workspaceId) => ({
+        workspaceId,
+        folderName: "",
+        groups: [],
+        pinnedScriptIds: [],
+      }),
+      startScriptRun: async () => "run-fake",
+      stopScriptRun: async () => undefined,
+    },
+    runs: {
+      snapshot: () => current,
+      subscribe: () => () => undefined,
+      runOutput: async (runId) => ({ runId, text: "", end: 0 }),
+      subscribeToOutput: () => () => undefined,
+    },
     commands: {
       snapshot: () => current,
-      sendBlock: () => undefined,
       submit: async (ref, text, deliverAs) => {
         submitted.push({ ref, text, deliverAs });
       },

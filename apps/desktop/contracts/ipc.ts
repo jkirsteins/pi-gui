@@ -49,7 +49,6 @@ import type {
   AppView,
   ComposerAttachment,
   CreateSessionInput,
-  CreateWorktreeInput,
   DesktopAppState,
   PhonePairingCode,
   ForkThreadInput,
@@ -196,7 +195,7 @@ export interface McpWorkspaceStatus {
   readonly checking: boolean;
   /** Undefined until the first read finishes. */
   readonly servers?: readonly McpServerStatus[];
-  /** Why the last read failed, when it did; no servers are listed then. */
+  /** Why part of the last read failed, when it did; `servers` lists what the other part read. */
   readonly readError?: string;
   readonly signIns: readonly McpSignInProgress[];
 }
@@ -251,7 +250,6 @@ export const desktopIpc = {
   listEditors: "pi-gui:list-editors",
   setPreferredEditor: "pi-gui:set-preferred-editor",
   openWorkspaceInEditor: "pi-gui:open-workspace-in-editor",
-  createWorktree: "pi-gui:create-worktree",
   removeWorktree: "pi-gui:remove-worktree",
   openSkillInFinder: "pi-gui:open-skill-in-finder",
   openExtensionInFinder: "pi-gui:open-extension-in-finder",
@@ -275,6 +273,8 @@ export const desktopIpc = {
   stopScriptRun: "pi-gui:stop-script-run",
   setScriptRunArchived: "pi-gui:set-script-run-archived",
   selectScriptRun: "pi-gui:select-script-run",
+  selectThreadStart: "pi-gui:select-thread-start",
+  dismissThreadStart: "pi-gui:dismiss-thread-start",
   setProjectScriptPinned: "pi-gui:set-project-script-pinned",
   getScriptRunOutput: "pi-gui:get-script-run-output",
   scriptRunOutput: "pi-gui:script-run-output",
@@ -926,7 +926,6 @@ export interface PiDesktopApi {
   listEditors(): Promise<DesktopEditorList>;
   setPreferredEditor(editorId: string): Promise<DesktopEditorList>;
   openWorkspaceInEditor(workspaceId: string, editorId: string): Promise<DesktopEditorList>;
-  createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState>;
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
   openSkillInFinder(workspaceId: string, filePath: string): Promise<void>;
   openExtensionInFinder(workspaceId: string, filePath: string): Promise<void>;
@@ -950,6 +949,8 @@ export interface PiDesktopApi {
   stopScriptRun(runId: string): Promise<DesktopAppState>;
   setScriptRunArchived(runId: string, archived: boolean): Promise<DesktopAppState>;
   selectScriptRun(runId: string): Promise<DesktopAppState>;
+  selectThreadStart(startId: string): Promise<DesktopAppState>;
+  dismissThreadStart(startId: string): Promise<DesktopAppState>;
   setProjectScriptPinned(
     workspaceId: string,
     scriptId: string,

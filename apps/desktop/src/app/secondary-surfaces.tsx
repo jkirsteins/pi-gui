@@ -40,7 +40,7 @@ import {
   type ActionOutcome,
   type RunStateAction,
 } from "./actions/use-desktop-actions";
-import { getEffectiveModelRuntime } from "../features/settings/model-settings";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import {
   type CustomProviderConfig,
   type DesktopNotificationPermissionStatus,
@@ -579,6 +579,7 @@ export function SecondarySurfaces({
           notificationPermissionStatus={notificationPermissionStatus}
           modelSettingsScopeMode={snapshot.modelSettingsScopeMode}
           integratedTerminalShell={snapshot.integratedTerminalShell}
+          worktreeTotals={snapshot.worktreeTotals}
           themeMode={snapshot.themeMode}
           themePresetId={snapshot.themePresetId}
           enableTransparency={snapshot.enableTransparency}

@@ -792,3 +792,17 @@ export function TaskSummaryIcon() {
     </Icon>
   );
 }
+
+export function WarningIcon() {
+  return (
+    <Icon>
+      <path
+        d="M10 3.5 17 16H3L10 3.5Z M10 8.5v3.5 M10 14v.01"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.5"
+      />
+    </Icon>
+  );
+}

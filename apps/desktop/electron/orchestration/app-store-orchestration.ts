@@ -117,6 +117,10 @@ interface OrchestrationOwnerHost {
   lastRunOutcome(sessionRef: SessionRef): SessionRunOutcome | undefined;
   /** Archives only if the driver confirms nothing is in flight; throws otherwise. */
   archiveIdleSession(sessionRef: SessionRef): Promise<void>;
+  /** workflowArchiveOrderOf(state, ref) from archive-family.ts, over the current state. */
+  workflowArchiveOrderOf(sessionRef: SessionRef): readonly SessionRef[];
+  beginArchiving(sessionRef: SessionRef): void;
+  endArchiving(sessionRef: SessionRef): void;
   /**
    * The Stop button's steps for a thread that is running or has queued messages; returns
    * whether there was anything to stop. `dropNotice` forgets the notice owed to its parent.
@@ -201,7 +205,6 @@ export interface OrchestrationOwner {
   handleChildSessionEvent(event: SessionDriverEvent): void;
   /** At startup, reports runs the parent started that the app quit before they ended. */
   reportInterruptedChildRuns(): Promise<void>;
-  cancelChildRunsForParent(parentRef: SessionRef): Promise<void>;
   /**
    * Forgets the completion notice owed for a child thread, for a stop whose parent needs no
    * report: the parent asked for it, or is being archived or finished with it.
@@ -257,7 +260,6 @@ export function createOrchestrationOwner(store: OrchestrationOwnerHost): Orchest
     reconcileDueSupervisionLoops: () => reconcileDueSupervisionLoops(store),
     handleChildSessionEvent: (event) => handleChildSessionEvent(store, event),
     reportInterruptedChildRuns: () => reportInterruptedChildRuns(store),
-    cancelChildRunsForParent: (parentRef) => cancelChildRunsForParent(store, parentRef),
     dropChildNotice: (childRef) => dropChildNotice(store, childRef),
     childNoticesSettled,
     sendChildThreadFollowUp: (input) => sendChildThreadFollowUp(store, input),
@@ -645,25 +647,6 @@ async function cancelChildRun(
   await store.driver.cancelCurrentRun(childSessionRef(child)).catch(() => undefined);
 }
 
-/**
- * Cancel the active runs of every child owned by a parent session. Call this
- * when the parent's own run is cancelled so children don't keep running
- * unsupervised. Best-effort per child.
- */
-async function cancelChildRunsForParent(
-  store: OrchestrationOwnerHost,
-  parentRef: SessionRef,
-): Promise<void> {
-  const children = store
-    .orchestrationState()
-    .orchestrationChildren.filter(
-      (child) =>
-        child.parentWorkspaceId === parentRef.workspaceId &&
-        child.parentSessionId === parentRef.sessionId,
-    );
-  await Promise.all(children.map((child) => cancelChildRun(store, child)));
-}
-
 async function dropChildNotice(store: OrchestrationOwnerHost, childRef: SessionRef): Promise<void> {
   const key = sessionKey(childRef);
   const owed = store
@@ -890,7 +873,36 @@ async function archiveIdleChild(
   assertArchivableChild(store, ref);
   const busy = busyChildReason(store, child);
   if (busy) throw new Error(`${busy}; it was not archived.`);
-  await store.archiveIdleSession(ref);
+  const tree = store.workflowArchiveOrderOf(ref).filter((member) => {
+    const session = store.sessionFromState(member);
+    return session !== undefined && !session.archivedAt;
+  });
+  for (const member of tree) {
+    const reason = busyTreeMemberReason(store, member);
+    if (reason) throw new Error(reason);
+  }
+  store.beginArchiving(ref);
+  try {
+    for (const member of tree) await store.archiveIdleSession(member);
+    await store.archiveIdleSession(ref);
+  } finally {
+    store.endArchiving(ref);
+  }
+}
+
+function busyTreeMemberReason(
+  store: OrchestrationOwnerHost,
+  member: SessionRef,
+): string | undefined {
+  const session = store.sessionFromState(member);
+  if (
+    store.getQueuedComposerMessages(member).length > 0 ||
+    store.turnStartPending(member) ||
+    session?.status === "running"
+  ) {
+    return `Subtask thread "${session?.title ?? member.sessionId}" is running or has queued messages; nothing in the workflow was archived.`;
+  }
+  return undefined;
 }
 
 function assertArchivableChild(store: OrchestrationOwnerHost, ref: SessionRef): void {

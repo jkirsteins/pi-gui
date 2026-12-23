@@ -6,17 +6,23 @@ import {
 } from "../../contracts/composer-attachments";
 import type { ComposerAttachment } from "../../contracts/desktop-state";
 
+export function imageBufferSize(
+  bytes: Buffer,
+): { readonly width: number; readonly height: number } | undefined {
+  const image = nativeImage.createFromBuffer(bytes);
+  if (image.isEmpty()) {
+    return undefined;
+  }
+  return image.getSize();
+}
+
 function nativeImageSize(
   attachment: ComposerAttachment,
 ): { readonly width: number; readonly height: number } | undefined {
   if (attachment.kind !== "image") {
     return undefined;
   }
-  const image = nativeImage.createFromBuffer(Buffer.from(attachment.data, "base64"));
-  if (image.isEmpty()) {
-    return undefined;
-  }
-  return image.getSize();
+  return imageBufferSize(Buffer.from(attachment.data, "base64"));
 }
 
 export function assertComposerAttachmentPixels(attachments: readonly ComposerAttachment[]): void {

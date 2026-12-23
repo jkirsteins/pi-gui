@@ -44,7 +44,33 @@ pub enum HelloReply {
     Refused,
 }
 
+/// A model, named by its provider and id.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ModelRef {
+    /// The provider id.
+    pub provider: String,
+    /// The model id.
+    pub model: String,
+}
+
+/// A model the New thread picker offers.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ModelChoice {
+    /// The provider id.
+    pub provider: String,
+    /// The model id.
+    pub model: String,
+    /// The name shown in the picker.
+    pub label: String,
+}
+
 /// A project that groups threads.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is its own optional wire field"
+)]
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Project {
@@ -52,6 +78,43 @@ pub struct Project {
     pub id: String,
     /// The project name.
     pub name: String,
+    /// Whether the New thread screen offers a worktree for this project.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offers_worktree: bool,
+    /// Whether the New thread screen offers the Spec / Plan choice for this project.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offers_task_kind: bool,
+    /// The id of the project's stored icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Whether the project header has a Run button.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offers_run: bool,
+    /// Whether the project header offers Remove worktree.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offers_remove_worktree: bool,
+}
+
+/// Where a new thread runs.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StartEnvironment {
+    /// In the project folder.
+    Local,
+    /// In a new worktree.
+    Worktree,
+}
+
+/// The kind of task a new thread starts.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StartKind {
+    /// A Spec task.
+    Spec,
+    /// A Plan task.
+    Plan,
 }
 
 /// The run state of a thread.
@@ -85,8 +148,58 @@ pub struct ThreadSummary {
     /// The backlog task the thread works on, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backlog_task: Option<String>,
+    /// The session's model as `provider:model`, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The session's thinking level, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<String>,
     /// Whether the thread waits for the user.
     pub needs_you: bool,
+    /// Whether the row shows the grey running mark: threads under it run, the thread itself does not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rolled_up_running: bool,
+    /// The id of the task's lead, when this thread is a worker or helper of a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_lead: Option<String>,
+    /// The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub task_threads: Vec<TaskThread>,
+    /// The id of the workflow thread, when this thread is a subtask lead of an epic workflow or a worker or helper of one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_thread: Option<String>,
+    /// True when this thread is a subtask lead of an epic workflow, or a worker or helper of one,
+    /// and the workflow thread is not on the phone because it is archived. Never set with `workflow_thread`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub workflow_archived: bool,
+    /// The pills of a workflow thread: its own pill first, then its subtask leads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workflow_threads: Vec<TaskThread>,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// One thread of a task, as the desktop's pill row shows it.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct TaskThread {
+    /// The thread id.
+    pub id: String,
+    /// "Lead", the worker's role label, or the helper's thread title.
+    pub label: String,
+    /// The run state of the thread itself.
+    pub status: ThreadStatus,
+    /// Whether the pill shows the needs-you mark.
+    pub needs_you: bool,
+    /// Whether the pill shows the grey running mark: threads under it run, the thread itself does not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rolled_up_running: bool,
 }
 
 /// Who wrote a transcript entry.
@@ -100,6 +213,73 @@ pub enum EntryKind {
     Assistant,
     /// An entry of a tool call.
     Tool,
+    /// A question record: a card the user was asked, open or closed.
+    Question,
+}
+
+/// What a question record holds besides its heading, which is the entry text.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct QuestionEntry {
+    /// The request id of the question; it is the id of its card while open.
+    pub id: String,
+    /// The subtask the question belongs to, in a workflow thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtask: Option<String>,
+    /// How the question closed; none while it is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// The labels of the sections of the record; an empty label is the unnamed section.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<String>,
+}
+
+/// How a card is closed without picking an option.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CardClose {
+    /// Dismiss a choice.
+    Dismiss,
+    /// Cancel a confirmation.
+    Cancel,
+}
+
+/// An open card the user can answer: only what is needed to answer it.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Card {
+    /// The request id of the question.
+    pub id: String,
+    /// The id of the thread that owns the card; answers go to it.
+    pub thread: String,
+    /// The subtask the card belongs to, in a workflow thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtask: Option<String>,
+    /// The heading of the question.
+    pub heading: String,
+    /// The options, in order; a confirmation has one, "Confirm".
+    pub options: Vec<String>,
+    /// How the card closes without an option.
+    pub close: CardClose,
+}
+
+/// A page of one section of a question record.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SectionPage {
+    /// The thread of the record.
+    pub thread: String,
+    /// The request id of the record.
+    pub question: String,
+    /// The index of the section in the entry's `sections`.
+    pub section: u32,
+    /// The UTF-8 byte offset the text starts at.
+    pub offset: u32,
+    /// The UTF-8 byte length of the whole section.
+    pub total: u32,
+    /// The text of the page, whole characters.
+    pub text: String,
 }
 
 /// One numbered entry of a thread transcript.
@@ -114,6 +294,72 @@ pub struct TranscriptEntry {
     pub text: String,
     /// Whether the entry is still being written.
     pub streaming: bool,
+    /// The question record, for an entry of kind `question`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<QuestionEntry>,
+    /// The names of the image attachments of a user entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
+    /// The tool call, for an entry of kind `tool`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<ToolCall>,
+    /// How long the turn that starts here worked, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worked_ms: Option<u32>,
+}
+
+/// The tool call of a transcript entry of kind `tool`.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ToolCall {
+    /// The name of the tool.
+    pub name: String,
+    /// Whether the call failed.
+    pub failed: bool,
+}
+
+/// Where an image of a thread comes from.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", content = "content", rename_all = "snake_case")]
+pub enum ImageSource {
+    /// An image attachment of a user entry.
+    Attachment {
+        /// The index of the entry.
+        entry: u32,
+        /// The position among the image attachments of the entry.
+        index: u32,
+    },
+    /// A local file the transcript refers to.
+    File {
+        /// The path of the file on the desktop.
+        path: String,
+    },
+    /// A project's icon. Needs protocol version 4.
+    ProjectIcon {
+        /// The project id.
+        project: String,
+        /// The id of the icon.
+        icon: String,
+    },
+}
+
+/// A page of the bytes of an image.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ImagePage {
+    /// The thread of the image.
+    pub thread: String,
+    /// The image the page belongs to.
+    pub image: ImageSource,
+    /// The byte offset of this page.
+    pub offset: u32,
+    /// The size of the whole image in bytes.
+    pub total: u32,
+    /// The bytes of this page, as standard base64 with padding.
+    pub data: String,
+    /// The attempt of the request; the answer echoes it.
+    pub attempt: u32,
 }
 
 /// A run of transcript entries; `entries[i].index == start + i`.
@@ -126,6 +372,29 @@ pub struct TranscriptPage {
     pub start: u32,
     /// The entries of the page.
     pub entries: Vec<TranscriptEntry>,
+}
+
+/// The tone of a limit line.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitTone {
+    /// Requests are refused.
+    Error,
+    /// Work goes on but costs money.
+    Warning,
+}
+
+/// One provider limit status, as the desktop words it.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct LimitLine {
+    /// The tone of the line.
+    pub tone: LimitTone,
+    /// The short title.
+    pub title: String,
+    /// The detail text.
+    pub detail: String,
 }
 
 /// The full projection, sent for every `subscribe`.
@@ -141,6 +410,12 @@ pub struct StateSnapshot {
     /// The transcript page of the subscribed thread, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript: Option<TranscriptPage>,
+    /// The open card of the subscribed thread, if any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cards: Vec<Card>,
+    /// The provider limit lines to show, if any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<LimitLine>,
 }
 
 /// A numbered change that applies to the push numbered `base`.
@@ -166,6 +441,23 @@ pub struct StateChange {
     /// A new transcript page, when one is needed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transcript: Option<TranscriptPage>,
+    /// The new card list of the subscribed thread, when it changed; empty once the card closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cards: Option<Vec<Card>>,
+    /// The new limit lines, when they changed; empty once none shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<Vec<LimitLine>>,
+}
+
+/// The kind of an uploaded attachment.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum UploadKind {
+    /// An image the desktop checks like its composer's images.
+    Image,
+    /// Any other file.
+    File,
 }
 
 /// What the phone asks a thread to do.
@@ -177,19 +469,154 @@ pub enum ThreadAction {
     Send {
         /// The text to send.
         text: String,
+        /// The upload ids of the attachments, in order. Needs protocol version 3.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<String>,
     },
     /// Steer the running thread.
     Steer {
         /// The text to steer the running thread with.
         text: String,
+        /// The upload ids of the attachments, in order. Needs protocol version 3.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<String>,
     },
     /// Queue text for the next turn.
     Queue {
         /// The text to queue for the next turn.
         text: String,
+        /// The upload ids of the attachments, in order. Needs protocol version 3.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<String>,
     },
     /// Stop the running thread.
     Stop,
+    /// Answer an open card with an option, a text, or both.
+    Answer {
+        /// The request id of the card.
+        card: String,
+        /// The index of the chosen option.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        option: Option<u32>,
+        /// Text typed with the answer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+    /// Dismiss a choice or cancel a confirmation.
+    Dismiss {
+        /// The request id of the card.
+        card: String,
+    },
+}
+
+/// What the phone asks a project header to do. Needs protocol version 5.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", content = "content", rename_all = "snake_case")]
+pub enum ProjectAction {
+    /// Rename the project.
+    Rename {
+        /// The new name.
+        name: String,
+    },
+    /// Hide the project's icon.
+    HideIcon,
+    /// Detect the project's icon again.
+    DetectIcon,
+    /// Remove the project's worktree.
+    RemoveWorktree,
+    /// Remove the project.
+    Remove,
+    /// Start a script of the project.
+    RunScript {
+        /// The id of the script.
+        script: String,
+    },
+    /// Stop a run of the project.
+    StopRun {
+        /// The id of the run.
+        run: String,
+    },
+}
+
+/// One script of a project.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Script {
+    /// The script id.
+    pub id: String,
+    /// The script name.
+    pub name: String,
+    /// The command the script runs.
+    pub command: String,
+    /// The id of the script's active run, when it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+}
+
+/// The scripts of one source: `package.json`, a package name, or `Makefile`.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ScriptGroup {
+    /// The source of the scripts.
+    pub label: String,
+    /// The scripts of the source.
+    pub scripts: Vec<Script>,
+}
+
+/// A project's scripts, or why they cannot be listed.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ScriptList {
+    /// The project id.
+    pub project: String,
+    /// The project folder's name; empty with an error.
+    pub folder: String,
+    /// The branch of the folder, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The script groups, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<ScriptGroup>,
+    /// Why the scripts cannot be listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// The state of a script run.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    /// The run is going.
+    Running,
+    /// The run ended with exit code 0.
+    Succeeded,
+    /// The run ended with an error.
+    Failed,
+    /// The run was stopped.
+    Stopped,
+}
+
+/// The header of a watched run and its new output.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct RunOutput {
+    /// The run id.
+    pub run: String,
+    /// The script name.
+    pub name: String,
+    /// The command line of the run.
+    pub command: String,
+    /// The state of the run.
+    pub state: RunState,
+    /// The desktop's end label, for example "Exit code 3" or "Stopped (app quit)".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<String>,
+    /// Output text, with its ANSI escape codes.
+    pub text: String,
+    /// True when `text` replaces all output the phone holds; false when it follows it.
+    pub replace: bool,
 }
 
 /// A message sent through an open session.
@@ -221,6 +648,19 @@ pub enum Message {
     },
     /// A page of a transcript.
     TranscriptPage(TranscriptPage),
+    /// Asks for a page of one section of a question record.
+    SectionRequest {
+        /// The thread of the record.
+        thread: String,
+        /// The request id of the record.
+        question: String,
+        /// The index of the section.
+        section: u32,
+        /// The UTF-8 byte offset to start at.
+        offset: u32,
+    },
+    /// A page of a section of a question record.
+    SectionPage(SectionPage),
     /// A command the phone sends for a thread.
     Command {
         /// The id that ties the result to the command.
@@ -239,10 +679,155 @@ pub enum Message {
         /// Why the command failed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+        /// The thread a start created.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread: Option<String>,
+        /// The run a `run_script` started.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<String>,
+    },
+    /// Starts a new thread. Needs protocol version 4.
+    StartThread {
+        /// The id that ties the result to the start.
+        id: String,
+        /// The project id.
+        project: String,
+        /// Where the thread runs.
+        environment: StartEnvironment,
+        /// The kind of task.
+        kind: StartKind,
+        /// The first message.
+        text: String,
+        /// The picked model. Needs protocol version 6.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<ModelRef>,
+        /// The picked thinking level. Needs protocol version 6.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thinking_level: Option<String>,
+        /// The ids of the uploads to attach. Needs protocol version 6.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<String>,
+    },
+    /// Asks for a project's New thread options. Needs protocol version 6.
+    NewThreadOptionsRequest {
+        /// The project id.
+        project: String,
+    },
+    /// A project's New thread options. Needs protocol version 6.
+    NewThreadOptions {
+        /// The project id.
+        project: String,
+        /// The models the New thread picker offers.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        models: Vec<ModelChoice>,
+        /// The model a start without a pick uses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_model: Option<ModelRef>,
+        /// The thinking levels the picker offers.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        thinking_levels: Vec<String>,
+        /// The thinking level a start without a pick uses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_thinking_level: Option<String>,
+    },
+    /// A header action for a project. Needs protocol version 5.
+    ProjectCommand {
+        /// The id that ties the result to the command.
+        id: String,
+        /// The project the command is for.
+        project: String,
+        /// What to do.
+        action: ProjectAction,
+    },
+    /// Asks for a project's scripts. Needs protocol version 5.
+    ScriptsRequest {
+        /// The project id.
+        project: String,
+    },
+    /// A project's scripts.
+    Scripts(ScriptList),
+    /// Chooses the one run whose output the phone follows, or none.
+    WatchRun {
+        /// The run to follow, or none to follow no run.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<String>,
+    },
+    /// The header of a watched run and its new output.
+    RunOutput(RunOutput),
+    /// Says that a watched run does not exist.
+    RunMissing {
+        /// The run id.
+        run: String,
     },
     /// Registers the phone for push notifications.
     PushRegistration {
         /// The push token of the phone.
         token: String,
+    },
+    /// Asks for a page of an image. Needs protocol version 2.
+    ImageRequest {
+        /// The thread of the image.
+        thread: String,
+        /// The image to read.
+        image: ImageSource,
+        /// The byte offset to start at.
+        offset: u32,
+        /// The attempt of the request; the answer echoes it.
+        attempt: u32,
+    },
+    /// A page of an image.
+    ImagePage(ImagePage),
+    /// Says that an image cannot be read.
+    ImageMissing {
+        /// The thread of the image.
+        thread: String,
+        /// The image that cannot be read.
+        image: ImageSource,
+        /// The offset of the request this answers.
+        offset: u32,
+        /// The attempt of the request; the answer echoes it.
+        attempt: u32,
+    },
+    /// Starts the upload of one attachment. Needs protocol version 3.
+    UploadStart {
+        /// The id of the upload.
+        upload: String,
+        /// The id of the command the attachment belongs to.
+        command: String,
+        /// The thread the attachment is for; none for the attachments of a `start_thread`, whose id is the command.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread: Option<String>,
+        /// The kind of the attachment.
+        kind: UploadKind,
+        /// The name of the attachment.
+        name: String,
+        /// The size of the attachment in bytes.
+        size: u32,
+    },
+    /// A chunk of an upload.
+    UploadChunk {
+        /// The id of the upload.
+        upload: String,
+        /// The byte offset of the chunk.
+        offset: u32,
+        /// The bytes of the chunk, as standard base64 with padding.
+        data: String,
+    },
+    /// Tells the phone how many bytes of an upload the desktop has.
+    UploadAck {
+        /// The id of the upload.
+        upload: String,
+        /// The bytes received so far.
+        received: u32,
+    },
+    /// The desktop's answer to a finished or refused upload.
+    UploadResult {
+        /// The id of the upload.
+        upload: String,
+        /// Whether the upload was accepted.
+        ok: bool,
+        /// Why the upload was refused.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
 }

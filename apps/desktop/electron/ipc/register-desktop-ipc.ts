@@ -43,7 +43,6 @@ import {
   expectBoolean,
   expectComposerAttachments,
   expectCreateSessionInput,
-  expectCreateWorktreeInput,
   expectCustomProviderConfig,
   expectCustomProviderProbeInput,
   expectForkThreadInput,
@@ -109,8 +108,9 @@ type WorkspaceOwner = Pick<
   | "hideWorkspaceIcon"
   | "detectWorkspaceIcon"
   | "reorderWorkspaces"
-  | "createWorktree"
   | "removeWorktree"
+  | "selectThreadStart"
+  | "dismissThreadStart"
   | "getWorkspacePath"
   | "getWorkspaceRecords"
 >;
@@ -506,9 +506,6 @@ export function registerDesktopIpc({
       return workspacePath ? capabilities.getBaseSync(workspacePath, fetch) : null;
     },
   );
-  ipcMain.handle(desktopIpc.createWorktree, (event, rawInput: unknown) =>
-    run(event, () => owners.workspace.createWorktree(expectCreateWorktreeInput(rawInput))),
-  );
   ipcMain.handle(desktopIpc.removeWorktree, (event, rawInput: unknown) =>
     run(event, () => owners.workspace.removeWorktree(expectRemoveWorktreeInput(rawInput))),
   );
@@ -569,6 +566,14 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.selectScriptRun, (event, rawRunId: unknown) => {
     const runId = expectNonEmptyString(rawRunId, "runId");
     return run(event, () => owners.scriptRuns.selectScriptRun(runId));
+  });
+  ipcMain.handle(desktopIpc.selectThreadStart, (event, rawStartId: unknown) => {
+    const startId = expectNonEmptyString(rawStartId, "startId");
+    return run(event, () => owners.workspace.selectThreadStart(startId));
+  });
+  ipcMain.handle(desktopIpc.dismissThreadStart, (event, rawStartId: unknown) => {
+    const startId = expectNonEmptyString(rawStartId, "startId");
+    return run(event, () => owners.workspace.dismissThreadStart(startId));
   });
   ipcMain.handle(
     desktopIpc.setProjectScriptPinned,

@@ -17,7 +17,6 @@ import {
   workspaceIconKey,
   workspaceRemoveKey,
   workspaceRenameKey,
-  worktreeCreateKey,
   worktreeRemoveKey,
 } from "../../../app/actions/action-keys";
 import { renameWorkspacePatch } from "../../../app/actions/state-patches";
@@ -48,11 +47,6 @@ export interface WorkspaceMenuState {
   readonly removeWorkspace: (workspace: WorkspaceRecord) => void;
   readonly hideIcon: (workspace: WorkspaceRecord) => void;
   readonly detectIcon: (workspace: WorkspaceRecord) => void;
-  readonly createWorktree: (
-    workspaceId: string,
-    fromSessionWorkspaceId?: string,
-    fromSessionId?: string,
-  ) => void;
   readonly removeWorktree: (workspaceId: string, worktree: WorktreeRecord) => void;
   readonly selectWorkspace: (workspaceId: string) => void;
   readonly runWorkspaceMenuAction: (
@@ -190,22 +184,6 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     }).catch(logUnexpectedActionError);
   };
 
-  const createWorktree = (
-    workspaceId: string,
-    fromSessionWorkspaceId?: string,
-    fromSessionId?: string,
-  ) => {
-    setWorkspaceMenuId(null);
-    if (!api) {
-      return;
-    }
-    void runStateAction({
-      key: worktreeCreateKey(workspaceId),
-      label: "Creating worktree...",
-      run: () => api.createWorktree({ workspaceId, fromSessionWorkspaceId, fromSessionId }),
-    }).catch(logUnexpectedActionError);
-  };
-
   const removeWorktree = (workspaceId: string, worktree: WorktreeRecord) => {
     const confirmed = window.confirm(
       `Remove worktree ${worktree.name}? This removes the git worktree from disk.`,
@@ -243,7 +221,6 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     removeWorkspace,
     hideIcon,
     detectIcon,
-    createWorktree,
     removeWorktree,
     selectWorkspace,
     runWorkspaceMenuAction,

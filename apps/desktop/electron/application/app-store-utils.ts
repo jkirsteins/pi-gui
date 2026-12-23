@@ -120,6 +120,18 @@ export function mapToRecord<V>(map: Map<string, V>): Record<string, V> {
   return Object.fromEntries(map.entries());
 }
 
+/** A removed worktree whose project is not in the app has nowhere to nest, so it is not listed. */
+export function isHiddenRemovedWorktree(
+  workspace: WorkspaceCatalogEntry,
+  workspaces: readonly WorkspaceCatalogEntry[],
+  removedWorktrees: ReadonlyMap<string, string> = new Map(),
+): boolean {
+  const projectPath = workspace.removedWorktreeOf ?? removedWorktrees.get(workspace.path);
+  return (
+    projectPath !== undefined && !workspaces.some((candidate) => candidate.path === projectPath)
+  );
+}
+
 export function buildWorkspaceRecords(
   workspaces: readonly WorkspaceCatalogEntry[],
   worktrees: readonly WorktreeCatalogEntry[],
@@ -132,49 +144,60 @@ export function buildWorkspaceRecords(
   pinnedAtBySession: Map<string, string>,
   iconUrlFor: (workspaceId: string) => string | undefined,
   pullRequestsFor: (path: string) => readonly PullRequestRecord[] | undefined,
+  removedWorktrees: ReadonlyMap<string, string> = new Map(),
 ): WorkspaceRecord[] {
   const workspaceRoots = resolveWorkspaceRoots(workspaces, worktrees);
 
-  return workspaces.map((workspace) => {
-    const rootWorkspaceId = workspaceRoots.get(workspace.workspaceId);
+  return workspaces.flatMap((workspace) => {
+    // A removed worktree is gone from git, but its threads stay under the project it was made from.
+    const removedFrom = workspace.removedWorktreeOf ?? removedWorktrees.get(workspace.path);
+    if (isHiddenRemovedWorktree(workspace, workspaces, removedWorktrees)) return [];
+    const rootWorkspaceId =
+      workspaceRoots.get(workspace.workspaceId) ??
+      (removedFrom === undefined
+        ? undefined
+        : workspaces.find((candidate) => candidate.path === removedFrom)?.workspaceId);
     const iconUrl = iconUrlFor(rootWorkspaceId ?? workspace.workspaceId);
     const pullRequests = pullRequestsFor(workspace.path);
 
-    return {
-      id: workspace.workspaceId,
-      name: workspace.displayName,
-      path: workspace.path,
-      lastOpenedAt: workspace.lastOpenedAt,
-      ...(iconUrl ? { iconUrl } : {}),
-      kind: rootWorkspaceId ? "worktree" : "primary",
-      isGitRepository:
-        Boolean(rootWorkspaceId) ||
-        worktrees.some(
-          (worktree) =>
-            worktree.kind === "primary" && worktree.workspaceId === workspace.workspaceId,
-        ),
-      usesOpenSpec: existsSync(join(workspace.path, "openspec", "config.yaml")),
-      ...(rootWorkspaceId
-        ? {
-            rootWorkspaceId,
-            branchName: linkedWorktreeBranchName(workspace, worktrees, rootWorkspaceId),
-          }
-        : primaryBranchName(workspace, worktrees)),
-      sessions: sessions
-        .filter((session) => session.workspaceId === workspace.workspaceId)
-        .map((session) =>
-          buildSessionRecord(
-            session,
-            transcriptCache,
-            runningSinceBySession,
-            sessionConfigBySession,
-            lastViewedAtBySession,
-            lastInteractedAtBySession,
-            pinnedAtBySession,
-            pullRequests,
+    return [
+      {
+        id: workspace.workspaceId,
+        name: workspace.displayName,
+        path: workspace.path,
+        lastOpenedAt: workspace.lastOpenedAt,
+        ...(iconUrl ? { iconUrl } : {}),
+        kind: rootWorkspaceId ? "worktree" : "primary",
+        isGitRepository:
+          Boolean(rootWorkspaceId) ||
+          worktrees.some(
+            (worktree) =>
+              worktree.kind === "primary" && worktree.workspaceId === workspace.workspaceId,
           ),
-        ),
-    };
+        usesOpenSpec: existsSync(join(workspace.path, "openspec", "config.yaml")),
+        ...(removedFrom === undefined ? {} : { worktreeRemoved: true as const }),
+        ...(rootWorkspaceId
+          ? {
+              rootWorkspaceId,
+              branchName: linkedWorktreeBranchName(workspace, worktrees, rootWorkspaceId),
+            }
+          : primaryBranchName(workspace, worktrees)),
+        sessions: sessions
+          .filter((session) => session.workspaceId === workspace.workspaceId)
+          .map((session) =>
+            buildSessionRecord(
+              session,
+              transcriptCache,
+              runningSinceBySession,
+              sessionConfigBySession,
+              lastViewedAtBySession,
+              lastInteractedAtBySession,
+              pinnedAtBySession,
+              pullRequests,
+            ),
+          ),
+      },
+    ];
   });
 }
 

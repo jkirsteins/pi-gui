@@ -11,6 +11,7 @@ import {
   buildThreadSidebarModel,
   flattenThreadTrees,
   folderActivity,
+  runningSource,
   recencyHistoryExpansionKey,
   sessionThreadKey,
   threadIndicator,
@@ -18,6 +19,7 @@ import {
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
 } from "../../contracts/thread-groups";
+import { readOnlyEntryOf, taskThreadsOf } from "../../contracts/task-threads";
 
 const now = new Date(2026, 8, 21, 15, 0, 0);
 const nowMs = now.getTime();
@@ -916,4 +918,359 @@ test("a changed quick answer is not served from the cached row", () => {
   expect(next.recencyOrder[0]?.session).toBe(old.recencyOrder[0]?.session);
   expect(next.recencyOrder[0]?.awaitingAnswer).toBe(true);
   expect(next.recencyOrder[0]?.quickAnswer?.requestId).toBe("replacement");
+});
+
+test("a task lead rolls up its hidden workers", () => {
+  const cases: ReadonlyArray<{
+    implementer: Partial<SessionRecord>;
+    helper: Partial<SessionRecord>;
+    asks?: boolean;
+    expected: string;
+  }> = [
+    { implementer: { status: "running" }, helper: {}, expected: "running" },
+    { implementer: {}, helper: {}, asks: true, expected: "waiting" },
+    { implementer: {}, helper: { turnWait: "slot" }, expected: "slot" },
+    {
+      implementer: { status: "running", archivedAt: isoDaysAgo(0) },
+      helper: {},
+      expected: "none",
+    },
+    {
+      implementer: { status: "running", pinnedAt: isoDaysAgo(0) },
+      helper: {},
+      expected: "running",
+    },
+    { implementer: {}, helper: {}, expected: "none" },
+  ];
+  for (const { implementer, helper, asks, expected } of cases) {
+    const model = buildThreadSidebarModel(
+      state(
+        [
+          workspace(
+            "ws",
+            "Task",
+            [
+              session("lead", "Lead", { updatedAt: isoDaysAgo(0) }),
+              session("impl", "Implementer", { updatedAt: isoDaysAgo(0), ...implementer }),
+              session("help", "Helper", { updatedAt: isoDaysAgo(0), ...helper }),
+            ],
+            { kind: "worktree", usesOpenSpec: true },
+          ),
+        ],
+        {
+          childThreadLinks: [
+            { ...link("a", "lead", "impl"), role: "implementer" },
+            link("b", "lead", "help"),
+          ],
+          sessionExtensionUiBySession: asks
+            ? {
+                "ws:help": {
+                  statuses: [],
+                  widgets: [],
+                  notices: [],
+                  pendingDialogs: [
+                    { kind: "select", requestId: "q", title: "Which?", options: ["A"] },
+                  ],
+                },
+              }
+            : {},
+        },
+      ),
+      nowMs,
+    );
+    const lead = model.workspaceGroups[0]!.threads.find((entry) => entry.session.id === "lead")!;
+    expect(threadIndicator(lead)).toBe(expected);
+    const rows = flattenThreadTrees(
+      model.workspaceGroups[0]!.threads,
+      new Set([sessionThreadKey(lead)]),
+    );
+    expect(rows.map((entry) => entry.session.id)).toEqual(["lead"]);
+    expect(model.workspaceGroups[0]!.threads.map((entry) => entry.session.id)).toEqual(["lead"]);
+  }
+});
+
+test("the running source is own or rolled up", () => {
+  const entriesFor = (
+    sessions: readonly SessionRecord[],
+    links: readonly ChildThreadLink[],
+    askingIds: readonly string[] = [],
+  ) => {
+    const model = buildThreadSidebarModel(
+      state([workspace("ws", "Main", sessions)], {
+        childThreadLinks: links,
+        sessionExtensionUiBySession: Object.fromEntries(
+          askingIds.map((id) => [
+            `ws:${id}`,
+            {
+              statuses: [],
+              widgets: [],
+              notices: [],
+              pendingDialogs: [{ kind: "select", requestId: "q", title: "Which?", options: ["A"] }],
+            },
+          ]),
+        ),
+      }),
+      nowMs,
+    );
+    return (id: string) => model.recencyOrder.find((entry) => entry.session.id === id)!;
+  };
+  const at = { updatedAt: isoDaysAgo(0) };
+  const running = { ...at, status: "running" as const };
+  const results = [
+    runningSource(
+      entriesFor(
+        [session("p", "P", running), session("c", "C", running)],
+        [link("a", "p", "c")],
+      )("p"),
+    ),
+    runningSource(
+      entriesFor([session("p", "P", at), session("c", "C", running)], [link("a", "p", "c")])("p"),
+    ),
+    ...(() => {
+      const get = entriesFor(
+        [session("p", "P", at), session("m", "M", at), session("l", "L", running)],
+        [link("a", "p", "m"), link("b", "m", "l")],
+      );
+      return [runningSource(get("p")), runningSource(get("m"))];
+    })(),
+    runningSource(entriesFor([session("p", "P", running)], [])("p")),
+    runningSource(
+      entriesFor(
+        [session("p", "P", at), session("w", "W", at), session("r", "R", running)],
+        [link("a", "p", "w"), link("b", "p", "r")],
+        ["w"],
+      )("p"),
+    ),
+    runningSource(
+      entriesFor([session("p", "P", at), session("c", "C", at)], [link("a", "p", "c")])("p"),
+    ),
+  ];
+  expect(results).toEqual([
+    "own",
+    "rolled-up",
+    "rolled-up",
+    "rolled-up",
+    "own",
+    undefined,
+    undefined,
+  ]);
+});
+
+test("a workflow's subtask lead nests under the workflow and has its own pills", () => {
+  const input = state(
+    [
+      workspace("main", "Main", [session("W", "Workflow", { updatedAt: isoDaysAgo(0) })]),
+      workspace(
+        "task",
+        "Task",
+        [
+          session("L", "Subtask lead", { updatedAt: isoDaysAgo(0) }),
+          session("I", "Implementer", { updatedAt: isoDaysAgo(0) }),
+        ],
+        { kind: "worktree", usesOpenSpec: true },
+      ),
+    ],
+    {
+      childThreadLinks: [{ ...link("a", "L", "I", "task", "task"), role: "implementer" }],
+      workflows: [
+        {
+          id: "wf",
+          workspaceId: "main",
+          sessionId: "W",
+          parentTask: "TASK-1",
+          parentTitle: "Epic",
+          concurrency: 1,
+          nodes: [
+            {
+              taskId: "TASK-1.1",
+              title: "Subtask",
+              ordinal: 1,
+              waitsOn: [],
+              status: "running",
+              lead: { workspaceId: "task", sessionId: "L" },
+            },
+          ],
+        },
+      ],
+    },
+  );
+  const model = buildThreadSidebarModel(input, nowMs);
+  const workflow = model.workspaceGroups
+    .flatMap((group) => group.threads)
+    .find((entry) => entry.session.id === "W")!;
+  const lead = workflow.children?.find((entry) => entry.session.id === "L");
+  expect(lead?.parentKey).toBe("main:W");
+  const rows = flattenThreadTrees(
+    model.workspaceGroups.flatMap((group) => group.threads),
+    new Set(["main:W", "task:L"]),
+  );
+  expect(rows.map((entry) => entry.session.id)).toEqual(["W", "L"]);
+  const pills = (workspaceId: string, sessionId: string) =>
+    taskThreadsOf(input, { workspaceId, sessionId })?.map((thread) => [
+      thread.sessionId,
+      thread.role,
+      thread.label,
+    ]);
+  const expected = [
+    ["L", "lead", "Lead"],
+    ["I", "implementer", "Implementer"],
+  ];
+  expect(pills("task", "L")).toEqual(expected);
+  expect(pills("task", "I")).toEqual(expected);
+  const workflowPills = pills("main", "W");
+  expect(JSON.stringify(workflowPills ?? [])).not.toMatch(/"(L|I)"/);
+});
+
+test("a task with no lead session has no pills", () => {
+  const input = state(
+    [
+      workspace("task", "Task", [session("I", "Implementer", { updatedAt: isoDaysAgo(0) })], {
+        kind: "worktree",
+        usesOpenSpec: true,
+      }),
+    ],
+    { childThreadLinks: [{ ...link("a", "L", "I", "task", "task"), role: "implementer" }] },
+  );
+  expect(taskThreadsOf(input, { workspaceId: "task", sessionId: "I" })).toEqual([]);
+});
+
+test("a thread of a removed worktree is flagged in every entry kind", () => {
+  const archivedAt = isoDaysAgo(1);
+  const root = workspace("root", "Root", []);
+  const linked = workspace(
+    "linked",
+    "Linked",
+    [session("a", "Linked archived", { updatedAt: archivedAt, archivedAt })],
+    { kind: "worktree", rootWorkspaceId: "root", worktreeRemoved: true },
+  );
+  const orphan = workspace(
+    "orphan",
+    "Orphan",
+    [session("b", "Orphan archived", { updatedAt: archivedAt, archivedAt })],
+    { kind: "worktree", rootWorkspaceId: "missing-root", worktreeRemoved: true },
+  );
+  const record: WorktreeRecord = {
+    id: "linked",
+    rootWorkspaceId: "root",
+    linkedWorkspaceId: "linked",
+    name: "Linked",
+    path: linked.path,
+    status: "ready",
+    updatedAt: archivedAt,
+  };
+  const model = buildThreadSidebarModel(
+    state([root, linked, orphan], { worktreesByWorkspace: { root: [record] } }),
+    nowMs,
+  );
+  const flags = Object.fromEntries(
+    model.archivedThreads.map((entry) => [entry.session.id, entry.worktreeRemoved]),
+  );
+  expect(flags).toEqual({ a: true, b: true });
+});
+
+test("a removed worktree listed as a primary folder still has no Restore", () => {
+  const archivedAt = isoDaysAgo(1);
+  const gone = workspace(
+    "gone",
+    "Gone",
+    [session("a", "Gone archived", { updatedAt: archivedAt, archivedAt })],
+    { worktreeRemoved: true },
+  );
+  const model = buildThreadSidebarModel(state([gone]), nowMs);
+  expect(model.archivedThreads.map((entry) => entry.worktreeRemoved)).toEqual([true]);
+});
+
+test("each kind of thread gets its read-only entry", () => {
+  const at = { updatedAt: isoDaysAgo(0) };
+  const input = state(
+    [
+      workspace("main", "Main", [
+        session("W", "Workflow", at),
+        session("P", "Plain", at),
+        session("PC", "Plain child", at),
+      ]),
+      workspace(
+        "sub",
+        "Subtask",
+        [
+          session("L", "Subtask lead", at),
+          session("I", "Implementer", at),
+          session("H", "Helper", at),
+          session("HH", "Helper of implementer", at),
+        ],
+        { kind: "worktree", usesOpenSpec: true },
+      ),
+      workspace(
+        "task",
+        "Task",
+        [session("T", "Task lead", at), session("TI", "Task implementer", at)],
+        { kind: "worktree", usesOpenSpec: true },
+      ),
+    ],
+    {
+      childThreadLinks: [
+        { ...link("a", "L", "I", "sub", "sub"), role: "implementer" },
+        link("b", "L", "H", "sub", "sub"),
+        link("c", "I", "HH", "sub", "sub"),
+        { ...link("d", "T", "TI", "task", "task"), role: "implementer" },
+        link("e", "P", "PC", "main", "main"),
+      ],
+      workflows: [
+        {
+          id: "wf",
+          workspaceId: "main",
+          sessionId: "W",
+          parentTask: "TASK-1",
+          parentTitle: "Epic",
+          concurrency: 1,
+          nodes: [
+            {
+              taskId: "TASK-1.1",
+              title: "Subtask",
+              ordinal: 1,
+              waitsOn: [],
+              status: "merged",
+              lead: { workspaceId: "sub", sessionId: "L" },
+            },
+          ],
+        },
+      ],
+    },
+  );
+  const entry = (workspaceId: string, sessionId: string) =>
+    readOnlyEntryOf(input, { workspaceId, sessionId });
+  const workflow = { kind: "workflow", thread: { workspaceId: "main", sessionId: "W" } };
+  for (const id of ["L", "I", "H", "HH"]) expect(entry("sub", id)).toEqual(workflow);
+  expect(entry("task", "TI")).toEqual({
+    kind: "lead",
+    thread: { workspaceId: "task", sessionId: "T" },
+  });
+  expect(entry("main", "W")).toBeUndefined();
+  expect(entry("task", "T")).toBeUndefined();
+  expect(entry("main", "P")).toBeUndefined();
+  expect(entry("main", "PC")).toBeUndefined();
+});
+
+test("a starting thread hides its session in the sidebar until the start ends", () => {
+  const start = {
+    id: "P1:s1",
+    workspaceId: "P1",
+    sessionId: "s1",
+    rootWorkspaceId: "P1",
+    environment: "local" as const,
+    prompt: "Hi",
+    createdAt: "2026-09-21T12:00:00.000Z",
+    status: "running" as const,
+    steps: [],
+  };
+  const base = [
+    workspace("P1", "proj", [session("s1", "New thread", { updatedAt: isoDaysAgo(0) })]),
+  ];
+  const model = buildThreadSidebarModel(state(base, { threadStarts: [start] }), nowMs);
+  const rows = model.workspaceGroups.find((group) => group.workspace.id === "P1")!.rows;
+  expect(rows.map((row) => row.kind)).toEqual(["start"]);
+  expect(model.recencyOrder.some((entry) => entry.session.id === "s1")).toBe(false);
+  const ended = buildThreadSidebarModel(state(base, { threadStarts: [] }), nowMs);
+  const endedRows = ended.workspaceGroups.find((group) => group.workspace.id === "P1")!.rows;
+  expect(endedRows.map((row) => row.kind)).toEqual(["thread"]);
 });

@@ -64,6 +64,7 @@ import {
 } from "../../contracts/thread-groups";
 import { Sidebar, useExpandedThreads } from "../features/threads/sidebar";
 import { ScriptRunSurface } from "../features/project-runs/run-view";
+import { ThreadStartSurface } from "../features/threads/thread-start-surface";
 import { ThreadSwitcher } from "../features/threads/thread-switcher";
 import {
   loadThreadSwitcherOrder,
@@ -92,11 +93,11 @@ import {
 import { ScheduledTaskChip } from "../features/scheduled-tasks/scheduled-task-chip";
 import { useSlashMenu } from "../features/conversation/hooks/use-slash-menu";
 import { useMentionMenu } from "../features/conversation/hooks/use-mention-menu";
-import { useMcpOpenCard } from "../features/conversation/hooks/use-mcp-open-card";
 import { useThreadSearch } from "../features/conversation/hooks/use-thread-search";
 import { useWorkspaceMenu } from "../features/threads/hooks/use-workspace-menu";
 import { useThreadActions } from "../features/threads/hooks/use-thread-actions";
 import { useThreadSidebarModel } from "../features/threads/use-thread-sidebar-model";
+import { useTaskThreads } from "./use-task-threads";
 import { ChatHeaderActionError, ChatHeaderActions } from "../features/threads/chat-header-actions";
 import { useNewThreadController } from "../features/threads/hooks/use-new-thread-controller";
 import {
@@ -110,7 +111,7 @@ import { ModalPrompt, PendingQuestionCard } from "../features/extensions/questio
 import { PhoneConfirmDialog } from "./phone-confirm-dialog";
 import { TreeModal } from "../features/conversation/tree-modal";
 import { ForkModal } from "../features/conversation/fork-modal";
-import { getEffectiveModelRuntime } from "../features/settings/model-settings";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { applyTheme, getActiveTheme, useActiveTheme } from "../ui/active-theme";
 import { deriveWorkspaceContext } from "./workspace-context";
 import { useTreeForkModals } from "../features/conversation/hooks/use-tree-fork-modals";
@@ -394,12 +395,12 @@ export default function App() {
   const threadSidebarModel = useThreadSidebarModel(snapshot);
   const threadSidebarModelRef = useRef(threadSidebarModel);
   threadSidebarModelRef.current = threadSidebarModel;
+
   const threadOnScreenKey = snapshot?.activeView === "threads" ? selectedSessionKey : "";
   const threadOnScreenKeyRef = useRef(threadOnScreenKey);
   threadOnScreenKeyRef.current = threadOnScreenKey;
-  const selectThreadRef = useRef<(target: { workspaceId: string; sessionId: string }) => void>(
-    () => {},
-  );
+  const task = useTaskThreads(snapshot, selectedWorkspace, selectedSession, threadSidebarModel);
+  const { selectThreadRef, threadFlags } = task;
   const openable = useOpenableThreads(snapshot, selectThreadRef);
   useEffect(() => {
     // Opening a thread is use; sending always happens in the thread on screen.
@@ -481,7 +482,6 @@ export default function App() {
     focusComposer,
   });
   const runMcpCardAction = useMcpCardActions(api, workbenchTarget);
-  const mcp = useMcpOpenCard(activeTranscript, viewport.scrollToItem);
 
   const openSettings = useStableCallback((workspaceId?: string, section?: SettingsSection) => {
     if (!api) {
@@ -657,8 +657,6 @@ export default function App() {
     clearComposerDraftForSubmit,
     composerRef,
     requiresModelSelection: selectedSessionModelOnboarding.requiresModelSelection,
-    mcpSendBlocked: mcp.sendBlocked,
-    showMcpCard: mcp.showCard,
     openTreeModal,
     handleMentionKeyDown: mentionMenu.handleMentionKeyDown,
     handleSlashKeyDown: slashMenu.handleSlashKeyDown,
@@ -750,10 +748,7 @@ export default function App() {
       : undefined;
   const selectedThreadActions =
     selectedThreadTarget && selectedSession
-      ? threadMenu.actionsFor({
-          workspaceId: selectedThreadTarget.workspaceId,
-          session: selectedSession,
-        })
+      ? threadMenu.actionsFor({ ...selectedThreadTarget, session: selectedSession, ...threadFlags })
       : undefined;
   const selectedRootWorkspaceId = selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id;
   const commands = useDesktopCommands({
@@ -837,11 +832,7 @@ export default function App() {
   const filesWorktree = filesWorkspace
     ? linkedWorktreeByWorkspaceId.get(filesWorkspace.id)
     : undefined;
-  const mainClassName = [
-    "main",
-    sidePanelVisible ? "main--with-side-panel" : "",
-    snapshot.startupDiagnostics.length > 0 ? "main--with-startup-diagnostics" : "",
-  ]
+  const mainClassName = ["main", sidePanelVisible ? "main--with-side-panel" : ""]
     .filter(Boolean)
     .join(" ");
   const handleTrySkill = (command: string) => {
@@ -966,6 +957,7 @@ export default function App() {
         <SidebarToggleButton
           collapsed={snapshot.sidebarCollapsed}
           shortcutLabel={sidebarToggleShortcutLabel}
+          startupProblems={snapshot.sidebarCollapsed && snapshot.startupDiagnostics.length > 0}
           onToggle={commands.togglePrimarySidebar}
           ref={sidebarDrawer.toggleRef}
         />
@@ -974,15 +966,17 @@ export default function App() {
         <Sidebar
           activeView={snapshot.activeView}
           selectedRunId={snapshot.selectedRunId}
+          selectedStartId={snapshot.selectedStartId}
           scriptRuns={snapshot.scriptRuns}
-          selectedWorkspace={selectedWorkspace}
-          selectedSession={selectedSession}
+          startupDiagnostics={snapshot.startupDiagnostics}
+          {...task.sidebar}
           visibleWorkspaces={visibleWorkspaces}
           threadSidebarModel={threadSidebarModel ?? buildThreadSidebarModel(snapshot)}
           threadShortcutOrderRef={threadShortcutOrderRef}
           expandedThreads={expandedThreads}
           threadGrouping={snapshot.threadGrouping}
           pausedThreadCount={snapshot.pausedThreadCount}
+          providerLimits={snapshot.providerLimits}
           pauseAllAvailable={snapshot.pauseAllAvailable}
           collapsedWorkspaceIds={snapshot.collapsedWorkspaceIds}
           linkedWorktreeByWorkspaceId={linkedWorktreeByWorkspaceId}
@@ -1068,28 +1062,13 @@ export default function App() {
           />
         ) : null}
 
-        {snapshot.startupDiagnostics.length > 0 ? (
-          <div className="startup-diagnostics" role="status" data-testid="startup-diagnostics">
-            <strong>Some saved workspaces could not be refreshed.</strong>
-            <span>
-              {snapshot.startupDiagnostics
-                .map((diagnostic) => {
-                  const workspaceName = diagnostic.workspacePath
-                    ?.split(/[\\/]/)
-                    .filter(Boolean)
-                    .at(-1);
-                  return workspaceName ? `${workspaceName} is unavailable.` : diagnostic.message;
-                })
-                .join(" ")}
-            </span>
-          </div>
-        ) : null}
-
         <>
           {snapshot.activeView === "backlog" ? (
             backlog.view
           ) : snapshot.activeView === "run" ? (
             <ScriptRunSurface snapshot={snapshot} api={api} runStateAction={runStateAction} />
+          ) : snapshot.activeView === "thread-start" ? (
+            <ThreadStartSurface snapshot={snapshot} api={api} runStateAction={runStateAction} />
           ) : snapshot.activeView === "scheduled" ? (
             <ScheduledTasksView
               tasks={snapshot.scheduledTasks}
@@ -1215,7 +1194,6 @@ export default function App() {
                 attachments={composerAttachments}
                 queuedMessages={queuedComposerMessages}
                 editingQueuedMessageId={editingQueuedMessageId}
-                mcp={mcp}
                 composerDraft={composerDraft}
                 composerRef={composerRef}
                 runtime={selectedModelRuntime}
@@ -1291,6 +1269,7 @@ export default function App() {
                 onDismissExtensionDock={shownExtensionDock.dismiss}
                 extensionNotices={selectedExtensionUi?.notices}
                 annotations={transcriptAnnotations}
+                {...task.composer}
               />
               <ModalPrompt {...extensionDialogs} />
               {treeModalState.open ? (

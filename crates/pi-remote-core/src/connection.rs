@@ -13,6 +13,8 @@ use pi_remote_protocol::{
 };
 use sha2::{Digest, Sha256};
 
+/// Shown when the connection ends before a send with attachments went out.
+pub const NOT_SENT: &str = "Not sent: the connection was lost.";
 pub const NOT_CONFIRMED: &str = "Not confirmed: the connection was lost.";
 const HEARTBEAT_MS: u32 = 5000;
 const MAX_UNANSWERED_PINGS: u32 = 3;
@@ -243,14 +245,19 @@ impl Model {
 
     pub(crate) fn session_end(&mut self) {
         self.session = None;
+        self.abort_upload(NOT_SENT);
+        if self.starting.take().is_some() {
+            self.start_error = Some(NOT_CONFIRMED.into());
+        }
         self.handshake = None;
         self.mirror.end_session();
         if let Some(open) = self.mirror.open.clone()
-            && self.commands.iter().any(|(_, thread)| *thread == open)
+            && self.commands.iter().any(|c| c.open == open)
         {
             self.composer_error = Some(NOT_CONFIRMED.into());
         }
         self.commands.clear();
+        self.end_project_commands();
     }
 
     /// The socket is gone or given up: wait, then try again (or stop after a one-try).
@@ -457,6 +464,12 @@ impl Model {
     fn on_reply(&mut self, initiator: Initiator, bytes: &[u8]) -> Cmd {
         match initiator.finish(bytes) {
             Ok(session) => {
+                self.peer_version = Some(session.version());
+                if session.version() < pi_remote_protocol::NEW_THREAD_OPTIONS_SINCE_VERSION {
+                    self.new_thread_pick_choice = None;
+                    self.new_thread_picked_thinking = None;
+                }
+                self.new_thread_options_asked = None;
                 self.session = Some(session);
                 self.state = ConnectionView::Online;
                 self.failed = 0;
@@ -480,10 +493,16 @@ impl Model {
                     }));
                     self.creds = Some(creds);
                 }
+                if let Some(token) = self.push_token.clone()
+                    && let Ok(send) = self.transmit(Message::PushRegistration { token })
+                {
+                    cmds.push(send);
+                }
                 let thread = self.mirror.open.clone();
                 if let Ok(send) = self.transmit(Message::Subscribe { thread }) {
                     cmds.push(send);
                 }
+                cmds.extend(self.rewatch_run());
                 Command::all(cmds)
             }
             Err(InitiatorError::Incompatible(i)) => {
@@ -497,7 +516,11 @@ impl Model {
                         max: u32::from(i.remote.max),
                     },
                 };
-                self.close_socket()
+                if self.creds.is_some() {
+                    Command::done()
+                } else {
+                    self.close_socket()
+                }
             }
             Err(InitiatorError::Refused) => self.refused(),
             Err(InitiatorError::Handshake) => self.drop_socket(),

@@ -1,6 +1,8 @@
 // Apple App Attest checks with WebCrypto: a minimal CBOR and DER reader, no library.
 
-export const APP_ID = "FN5YR78T7X.me.kirsteins.pi";
+export const TEAM_ID = "FN5YR78T7X";
+export const BUNDLE_ID = "me.kirsteins.pi";
+export const APP_ID = `${TEAM_ID}.${BUNDLE_ID}`;
 
 // Apple App Attestation Root CA (https://www.apple.com/certificateauthority/Apple_App_Attestation_Root_CA.pem),
 // valid 2020-03-18 to 2045-03-15, SHA-256 1cb9823ba28ba6ad2d33a006941de2ae4f513ef1d4e831b9f7e0fa7b6242c932.

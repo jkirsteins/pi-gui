@@ -156,8 +156,13 @@ import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { installStepEnd } from "./compat/pi-step-end.js";
 import { confirmTabs } from "./confirm-tabs.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
+import { createMcpAttentionExtension, type McpAttentionHost } from "./mcp-attention.js";
 import { createTranscriptIdentityExtension } from "./transcript-identity.js";
-import { createPlanLimitsExtension, readSessionUsage } from "./session-usage.js";
+import {
+  createPlanLimitsExtension,
+  readSessionUsage,
+  type ProviderLimitReport,
+} from "./session-usage.js";
 import {
   createDesktopExtensionBridge,
   type PiDesktopExtensionObserver,
@@ -227,6 +232,8 @@ export interface PiSdkDriverOptions {
   ) => Promise<AgentSessionRuntime>;
   readonly agentDir?: string;
   readonly builtinExtensions?: readonly BuiltinExtension[];
+  /** Asks the app about a thread's MCP card, so a call naming a server that needs the user waits. */
+  readonly mcpAttention?: McpAttentionHost;
   /** Opens MCP sign-in pages; pi opens the platform browser when omitted. */
   readonly openUrl?: (url: string) => void;
   /** MCP servers the app adds to every session; read each time a session loads or reloads. */
@@ -331,6 +338,8 @@ interface ManagedSessionRecord {
    * run starts. Saved in the session catalog so it survives a restart.
    */
   stoppedReplyId: string | undefined;
+  /** The provider whose last response in the current run was refused. */
+  limitRefusedBy?: string | undefined;
   /**
    * pi started a run (agent_start) and has not published agent_settled yet. A Stop can end
    * the visible run first, while extension agent_settled handlers still run.
@@ -481,6 +490,7 @@ export class SessionSupervisor {
   private readonly builtinExtensionsOverride: ReturnType<typeof builtinExtensionsOverride>;
   private readonly piAddons: readonly InlineExtension[];
   private readonly bundledMcp: InlineExtension | undefined;
+  private readonly mcpAttention: McpAttentionHost | undefined;
   private readonly additionalSkillPaths: readonly string[];
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
@@ -532,6 +542,7 @@ export class SessionSupervisor {
       options.isBuiltinExtensionEnabled ?? (() => true),
     );
     this.piAddons = piAddonExtensions(options.openUrl ? { openUrl: options.openUrl } : {});
+    this.mcpAttention = options.mcpAttention;
     this.bundledMcp = options.bundledMcpServers
       ? bundledMcpExtension(
           options.bundledMcpServers,
@@ -582,8 +593,13 @@ export class SessionSupervisor {
             name: "pi-gui-plan-limits",
             hidden: true,
             factory: createPlanLimitsExtension({
+              workspace,
               readings: this.planReadingsByProvider,
               onPlanLimits: (limits) => this.planLimitsByProvider.set(limits.provider, limits),
+              onProviderLimit: (sessionRef, provider, report) => {
+                const record = this.records.get(sessionKey(sessionRef));
+                if (record) this.recordProviderLimit(record, sessionRef, provider, report);
+              },
             }),
           },
           {
@@ -610,6 +626,15 @@ export class SessionSupervisor {
               },
             }),
           },
+          ...(this.mcpAttention
+            ? [
+                {
+                  name: "pi-gui-mcp-attention",
+                  hidden: true,
+                  factory: createMcpAttentionExtension({ workspace, host: this.mcpAttention }),
+                },
+              ]
+            : []),
           ...(this.onTurnCaptureBoundary
             ? [
                 {
@@ -949,7 +974,11 @@ export class SessionSupervisor {
     const createOptions: PiCreateAgentSessionOptions = {
       ...this.baseCreateOptions(
         workspace,
-        SessionManager.create(workspace.path),
+        SessionManager.create(
+          workspace.path,
+          undefined,
+          options?.sessionId ? { id: options.sessionId } : undefined,
+        ),
         options?.extensionFlagValues,
       ),
       ...(initialModel
@@ -2182,8 +2211,13 @@ export class SessionSupervisor {
     }
     record.runningRunId = undefined;
     record.status = "idle";
+    // Updates the stopped run queued before this point still say "running". The idle update
+    // goes after them, and Stop returns only once it is sent, so main never sees the stopped
+    // thread running again.
+    // A failed save rejects Stop, as before, instead of being swallowed by the queue.
     await this.persistSnapshot(record);
-    await this.emit(record, sessionUpdatedEvent(record));
+    this.queueDriverEvents(record, [sessionUpdatedEvent(record)], { persistSnapshot: false });
+    await record.eventQueue;
     this.whenIdle(record);
   }
 
@@ -3939,6 +3973,8 @@ export class SessionSupervisor {
           ? { status: "cancelled" as const }
           : record.pendingRunOutcome;
         record.pendingRunOutcome = undefined;
+        const limitProvider = record.limitRefusedBy;
+        record.limitRefusedBy = undefined;
         // pi captures `aborted` before awaiting extension agent_settled handlers, so a Stop
         // the driver accepted during them counts too, even if another prompt came since.
         const stopped = event.aborted || record.stopBeforeSettle;
@@ -3989,6 +4025,7 @@ export class SessionSupervisor {
                 sessionRef: record.ref,
                 timestamp,
                 error: outcome.error,
+                ...(limitProvider ? { limitProvider } : {}),
               },
           record,
           runId,
@@ -3997,6 +4034,21 @@ export class SessionSupervisor {
       default:
         return [];
     }
+  }
+
+  private recordProviderLimit(
+    record: ManagedSessionRecord,
+    sessionRef: SessionRef,
+    provider: string,
+    report: ProviderLimitReport | undefined,
+  ): void {
+    record.limitRefusedBy = report?.state === "refused" ? provider : undefined;
+    if (!report) return;
+    this.queueDriverEvents(
+      record,
+      [{ type: "providerLimit", sessionRef, timestamp: nowIso(), ...report }],
+      { persistSnapshot: false },
+    );
   }
 
   private refreshUsage(record: ManagedSessionRecord): void {
@@ -4214,6 +4266,7 @@ export class SessionSupervisor {
       lastOpenedAt: nowIso(),
       sortOrder: current?.sortOrder ?? (await this.deriveWorkspaceSortOrder(workspace.workspaceId)),
       pinned: current?.pinned ?? false,
+      ...(current?.removedWorktreeOf ? { removedWorktreeOf: current.removedWorktreeOf } : {}),
     });
   }
 

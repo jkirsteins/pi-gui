@@ -46,6 +46,10 @@ export interface ThreadMenuAction {
 export interface ThreadActionSubject {
   readonly workspaceId: string;
   readonly session: SessionRecord;
+  /** The thread is a task's worker or helper, which has no sidebar row to rename. */
+  readonly taskMember?: boolean;
+  /** The thread's worktree was removed: it is read-only and cannot be restored. */
+  readonly worktreeRemoved?: boolean;
 }
 
 export interface ThreadActionHandlers {
@@ -76,24 +80,27 @@ export function buildThreadActions(
   const archived = Boolean(session.archivedAt);
   const pinned = Boolean(session.pinnedAt);
   const id = { workspace: subject.workspaceId, session: session.id };
-  const actions: ThreadMenuAction[] = [
-    {
-      id: "rename-thread",
-      title: "Rename thread",
-      icon: <PencilIcon />,
-      hint: renameThreadShortcut(handlers.platform),
-      busyKey: threadRenameKey(id.workspace, id.session),
-      run: () => handlers.startRename(subject),
-    },
-  ];
+  const actions: ThreadMenuAction[] = subject.taskMember
+    ? []
+    : [
+        {
+          id: "rename-thread",
+          title: "Rename thread",
+          icon: <PencilIcon />,
+          hint: renameThreadShortcut(handlers.platform),
+          busyKey: threadRenameKey(id.workspace, id.session),
+          run: () => handlers.startRename(subject),
+        },
+      ];
   if (archived) {
-    actions.push({
-      id: "restore-thread",
-      title: "Restore thread",
-      icon: <RestoreIcon />,
-      busyKey: threadArchiveKey(id.workspace, id.session),
-      run: () => handlers.restore(subject),
-    });
+    if (!subject.worktreeRemoved)
+      actions.push({
+        id: "restore-thread",
+        title: "Restore thread",
+        icon: <RestoreIcon />,
+        busyKey: threadArchiveKey(id.workspace, id.session),
+        run: () => handlers.restore(subject),
+      });
   } else {
     actions.push(
       {

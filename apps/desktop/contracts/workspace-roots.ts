@@ -1,3 +1,5 @@
+import type { DesktopAppState, WorktreeRecord } from "./desktop-state";
+
 export interface RepoRootWorkspaceLike {
   readonly id: string;
   readonly path: string;
@@ -65,4 +67,14 @@ export function resolveRepoWorkspaceId<T extends RepoRootWorkspaceLike>(
       }
       return left.path.localeCompare(right.path);
     })[0]?.id;
+}
+
+/** The worktree record whose linked workspace is this workspace, as the sidebar's Remove worktree uses it. */
+export function linkedWorktreeOf(
+  state: DesktopAppState,
+  workspaceId: string,
+): WorktreeRecord | undefined {
+  return Object.values(state.worktreesByWorkspace)
+    .flat()
+    .find((worktree) => worktree.linkedWorkspaceId === workspaceId);
 }

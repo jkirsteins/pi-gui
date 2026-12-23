@@ -17,6 +17,7 @@ pub struct Log {
     pub binaries: Vec<Vec<u8>>,
     pub closes: Vec<u32>,
     pub stores: Vec<StoreOperation>,
+    pub prefs: Vec<PrefsOperation>,
     pub timers: Vec<u32>,
     pub randoms: Vec<(u32, Vec<u8>)>,
     pub attests: Vec<AttestOperation>,
@@ -40,9 +41,13 @@ pub struct Shell {
     pub empty_random: bool,
     pub jitter: VecDeque<u32>,
     pub store: Option<Vec<u8>>,
+    /// The preference bytes the phone keeps.
+    pub prefs: Option<Vec<u8>>,
     pub log: Log,
     pub defer_writes: bool,
     pub writes: Vec<Request<StoreOperation>>,
+    /// The images and diagrams the core handed to the shell.
+    pub images: Vec<ImageOperation>,
 }
 
 impl Shell {
@@ -62,9 +67,11 @@ impl Shell {
             empty_random: false,
             jitter: VecDeque::new(),
             store,
+            prefs: None,
             log: Log::default(),
             defer_writes: false,
             writes: Vec::new(),
+            images: Vec::new(),
         }
     }
 
@@ -130,6 +137,15 @@ impl Shell {
             self.run(effects);
         }
         self.now = target;
+    }
+
+    /// The app is suspended for `ms`: no timer fires and no event arrives. On resume every overdue timer fires at once, in deadline order.
+    pub fn suspend(&mut self, ms: u64) {
+        self.now += ms;
+        for timer in &mut self.timers {
+            timer.deadline = timer.deadline.max(self.now);
+        }
+        self.advance(0);
     }
 
     /// Delivers the desktop's answer to the phone's last frame and returns what the desktop decided.
@@ -207,12 +223,27 @@ impl Shell {
                     self.log.stores.push(operation);
                     queue.extend(self.core.resolve(&mut request, output).expect("resolves"));
                 }
+                Effect::Prefs(mut request) => {
+                    let operation = request.operation.clone();
+                    let output = match &operation {
+                        PrefsOperation::Load => PrefsOutput::Loaded {
+                            value: self.prefs.clone(),
+                        },
+                        PrefsOperation::Save { value } => {
+                            self.prefs = Some(value.clone());
+                            PrefsOutput::Done
+                        }
+                    };
+                    self.log.prefs.push(operation);
+                    queue.extend(self.core.resolve(&mut request, output).expect("resolves"));
+                }
                 Effect::Random(mut request) => {
                     let len = request.operation.len;
                     let bytes = self.fill(len);
                     self.log.randoms.push((len, bytes.clone()));
                     queue.extend(self.core.resolve(&mut request, bytes).expect("resolves"));
                 }
+                Effect::Image(request) => self.images.push(request.operation.clone()),
                 Effect::Attest(request) => {
                     self.log.attests.push(request.operation.clone());
                     self.attest = Some(request);
@@ -355,6 +386,11 @@ pub fn project(id: &str, name: &str) -> Project {
     Project {
         id: id.into(),
         name: name.into(),
+        offers_worktree: false,
+        offers_task_kind: false,
+        icon: None,
+        offers_run: false,
+        offers_remove_worktree: false,
     }
 }
 
@@ -366,7 +402,15 @@ pub fn thread(id: &str, project: &str, title: &str, status: ThreadStatus) -> Thr
         status,
         stage: None,
         backlog_task: None,
+        model: None,
+        thinking_level: None,
         needs_you: false,
+        task_lead: None,
+        task_threads: Vec::new(),
+        rolled_up_running: false,
+        workflow_thread: None,
+        workflow_archived: false,
+        workflow_threads: Vec::new(),
     }
 }
 
@@ -376,6 +420,10 @@ pub fn entry(index: u32, kind: EntryKind, text: &str, streaming: bool) -> Transc
         kind,
         text: text.into(),
         streaming,
+        question: None,
+        images: Vec::new(),
+        tool: None,
+        worked_ms: None,
     }
 }
 
@@ -398,6 +446,8 @@ pub fn snapshot(
         projects,
         threads,
         transcript,
+        cards: Vec::new(),
+        limits: Vec::new(),
     })
 }
 
@@ -410,6 +460,8 @@ pub fn change(seq: u32, base: u32) -> StateChange {
         removed_threads: vec![],
         thread_order: None,
         transcript: None,
+        cards: None,
+        limits: None,
     }
 }
 

@@ -27,15 +27,50 @@ fn overlapping_ranges_agree_on_the_highest_common_version() {
     assert_eq!(phone_session.version(), 3);
     assert_eq!(accepted.session.version(), 3);
 
-    assert_eq!(SUPPORTED_VERSIONS, range(1, 1));
+    assert_eq!(SUPPORTED_VERSIONS, range(1, 6));
+    assert_eq!(NEW_THREAD_SINCE_VERSION, 4);
+    assert_eq!(PROJECT_ACTIONS_SINCE_VERSION, 5);
+    assert_eq!(NEW_THREAD_OPTIONS_SINCE_VERSION, 6);
     let (phone_session, desktop_session) = pair(
         &keypair(4),
         &desktop,
         &mut DeviceRegistry::new(),
         &secret(5),
     );
-    assert_eq!(phone_session.version(), 1);
-    assert_eq!(desktop_session.version(), 1);
+    assert_eq!(phone_session.version(), 6);
+    assert_eq!(desktop_session.version(), 6);
+
+    let mut registry = DeviceRegistry::new();
+    registry.add_pairing(secret(7), 61_000);
+    let (init, first) = initiate(
+        &keypair(4),
+        &desktop.public,
+        SUPPORTED_VERSIONS,
+        Some(&secret(7)),
+        [7; 32],
+    )
+    .expect("initiate");
+    let response = respond(&desktop, range(1, 5), &mut registry, 1_000, [8; 32], &first);
+    let accepted = response.outcome.expect("accepted");
+    let phone_session = init.finish(&response.reply.unwrap()).unwrap();
+    assert_eq!(phone_session.version(), 5);
+    assert_eq!(accepted.session.version(), 5);
+
+    let mut registry = DeviceRegistry::new();
+    registry.add_pairing(secret(6), 61_000);
+    let (init, first) = initiate(
+        &keypair(4),
+        &desktop.public,
+        SUPPORTED_VERSIONS,
+        Some(&secret(6)),
+        [7; 32],
+    )
+    .expect("initiate");
+    let response = respond(&desktop, range(1, 4), &mut registry, 1_000, [8; 32], &first);
+    let accepted = response.outcome.expect("accepted");
+    let phone_session = init.finish(&response.reply.unwrap()).unwrap();
+    assert_eq!(phone_session.version(), 4);
+    assert_eq!(accepted.session.version(), 4);
 }
 
 #[test]
@@ -77,4 +112,55 @@ fn disjoint_ranges_give_incompatible_version_naming_both_ranges() {
     let response = respond(&desktop, range(2, 3), &mut registry, 1_000, [8; 32], &first);
     assert!(response.outcome.expect("secret still usable").paired);
     init.finish(&response.reply.unwrap()).unwrap();
+}
+
+#[test]
+fn a_relay_cannot_change_the_version_ranges() {
+    let mut registry = DeviceRegistry::new();
+    registry.add_pairing(secret(3), 61_000);
+    let before = registry.clone();
+    let (_, mut first) = initiate(
+        &keypair(1),
+        &keypair(2).public,
+        SUPPORTED_VERSIONS,
+        Some(&secret(3)),
+        [7; 32],
+    )
+    .expect("initiate");
+    *first.last_mut().unwrap() ^= 1;
+    let response = respond(
+        &keypair(2),
+        SUPPORTED_VERSIONS,
+        &mut registry,
+        1_000,
+        [8; 32],
+        &first,
+    );
+    assert!(response.reply.is_none());
+    assert!(matches!(response.outcome, Err(Refusal::Handshake)));
+    assert_eq!(registry, before);
+
+    let (init, first) = initiate(
+        &keypair(1),
+        &keypair(2).public,
+        SUPPORTED_VERSIONS,
+        Some(&secret(3)),
+        [9; 32],
+    )
+    .expect("initiate");
+    let response = respond(
+        &keypair(2),
+        SUPPORTED_VERSIONS,
+        &mut registry,
+        1_000,
+        [10; 32],
+        &first,
+    );
+    assert!(response.outcome.is_ok());
+    let mut reply = response.reply.unwrap();
+    *reply.last_mut().unwrap() ^= 1;
+    assert!(matches!(
+        init.finish(&reply),
+        Err(InitiatorError::Handshake)
+    ));
 }

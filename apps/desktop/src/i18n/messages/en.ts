@@ -61,19 +61,13 @@ export const en = {
   "claudeCode.notice.failed": "Claude Code did not answer `claude auth status`: {detail}",
   "claudeCode.checkAgain": "Check again",
   "mcpCard.title": "MCP servers need attention",
-  "mcpCard.open": "Waiting for you",
+  "mcpCard.open": "Not needed yet",
   "mcpCard.resolved": "Resolved",
   "mcpCard.skip": "Skip",
   "mcpCard.state.connected": "Connected",
   "mcpCard.state.skipped": "Skipped for this thread",
-  "mcpCard.composerBlocked":
-    "MCP servers must be signed in, reconnected or skipped before you can send.",
-  "mcpCard.blockedNeedsSignIn": "needs sign-in",
-  "mcpCard.blockedFailed": "failed to connect",
-  "mcpCard.showCard": "Show card",
-  "mcpCard.blockedTooltipSignIn": "{names} must be signed in or skipped before sending.",
-  "mcpCard.blockedTooltipFailed":
-    "{names} must be reconnected (Check again) or skipped before sending.",
+  "mcpCard.waiting": "Waiting for you",
+  "mcpCard.rowHolding": "The agent is waiting for this server.",
   "mcp.remove": 'Remove MCP server "{name}"? pi in the terminal stops using it too.',
   "mcp.removeHidden":
     "{question} Its hidden settings (environment variables, headers, sign-in config) are deleted too.",
@@ -300,6 +294,13 @@ export const en = {
   "settings.general.shell.description":
     "The shell the integrated terminal starts. Leave blank to use your login shell.",
   "settings.general.shell.label": "Shell of integrated terminal",
+  "settings.general.groupWorktrees": "Worktrees",
+  "settings.general.worktreesCreated.title": "Worktrees created",
+  "settings.general.worktreesCreated.description":
+    "Worktrees made for threads, counted since this was introduced.",
+  "settings.general.worktreesRemoved.title": "Worktrees removed",
+  "settings.general.worktreesRemoved.description":
+    "Worktrees removed after their thread was archived. A failed removal is not counted.",
   "settings.general.groupPhone": "Phone",
   "settings.general.phoneAccess.title": "Phone access",
   "settings.general.phoneAccess.label": "Phone access",
@@ -332,6 +333,13 @@ export const en = {
   "settings.general.phoneAccess.pair.expiresIn": "Expires in {time}",
   "settings.general.phoneAccess.pair.expired": "This code expired.",
   "settings.general.phoneAccess.pair.close": "Close",
+  "startupProblems.entry": "{count} startup problems",
+  "startupProblems.entry_one": "{count} startup problem",
+  "startupProblems.entry_other": "{count} startup problems",
+  "startupProblems.title": "Startup problems",
+  "startupProblems.foldersHeading": "Saved projects not found",
+  "startupProblems.close": "Close",
+  "startupProblems.toggleLabel": "Toggle sidebar (startup problems)",
   "phoneConfirm.title": "Allow this phone?",
   "phoneConfirm.unnamed": "Unnamed phone",
   "phoneConfirm.warning":

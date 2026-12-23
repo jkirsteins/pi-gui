@@ -174,6 +174,9 @@ interface Hooks {
   remoteIdentity(): Promise<{ noiseKey: string; relayKey: string } | undefined>;
   createRemotePairing(): Promise<string>;
   simulateResume(): void;
+  holdPhoneCommands(): void;
+  heldPhoneCommands(): number;
+  releasePhoneCommands(): void;
 }
 
 export function remoteBridge(harness: DesktopHarness): Promise<RemoteBridgeInfo> {
@@ -201,6 +204,30 @@ export function createRemotePairing(harness: DesktopHarness): Promise<string> {
 export function simulateResume(harness: DesktopHarness): Promise<void> {
   return harness.electronApp.evaluate(() =>
     (globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }).__PI_APP_TEST_HOOKS.simulateResume(),
+  );
+}
+
+export function holdPhoneCommands(harness: DesktopHarness): Promise<void> {
+  return harness.electronApp.evaluate(() =>
+    (
+      globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }
+    ).__PI_APP_TEST_HOOKS.holdPhoneCommands(),
+  );
+}
+
+export function heldPhoneCommands(harness: DesktopHarness): Promise<number> {
+  return harness.electronApp.evaluate(() =>
+    (
+      globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }
+    ).__PI_APP_TEST_HOOKS.heldPhoneCommands(),
+  );
+}
+
+export function releasePhoneCommands(harness: DesktopHarness): Promise<void> {
+  return harness.electronApp.evaluate(() =>
+    (
+      globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }
+    ).__PI_APP_TEST_HOOKS.releasePhoneCommands(),
   );
 }
 

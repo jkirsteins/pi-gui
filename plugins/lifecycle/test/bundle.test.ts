@@ -60,6 +60,8 @@ test("the lifecycle loads its assets from the folder it is given", async () => {
       "lifecycle_setup",
       "set_stage",
       "switch_task_kind",
+      "switch_worker_model",
+      "waive_checks",
     ]);
     assert.ok(events.includes("before_agent_start"));
     assert.ok(events.includes("after_provider_response"));

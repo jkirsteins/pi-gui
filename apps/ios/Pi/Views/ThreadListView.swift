@@ -3,69 +3,86 @@ import SwiftUI
 
 struct ThreadListView: View {
     @ObservedObject var core: CoreShell
+    @State private var composing = false
 
     var body: some View {
         List {
             ForEach(core.view.projects, id: \.id) { project in
-                Section {
-                    ForEach(project.threads, id: \.id) { thread in
-                        Button {
-                            core.send(.openThread(thread: thread.id))
-                        } label: {
-                            ThreadRowView(thread: thread)
-                        }
-                        .accessibilityIdentifier("thread-\(thread.id)")
+                ProjectHeaderView(project: project, core: core) { composing = true }
+                    .listRowInsets(
+                        EdgeInsets(
+                            top: Theme.Space.md, leading: Theme.Space.lg, bottom: Theme.Space.xs,
+                            trailing: Theme.Space.lg)
+                    )
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                ForEach(project.threads, id: \.id) { thread in
+                    ThreadRowView(thread: thread) {
+                        if core.view.thread?.id != thread.id { core.send(.openThread(thread: thread.id)) }
                     }
-                } header: {
-                    Text(verbatim: project.name)
+                    .listRowInsets(
+                        EdgeInsets(
+                            top: Theme.Space.xs, leading: Theme.Space.lg * 2, bottom: Theme.Space.xs,
+                            trailing: Theme.Space.lg)
+                    )
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
             }
         }
-    }
-}
-
-private struct ThreadRowView: View {
-    let thread: ThreadRow
-
-    var body: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: thread.title)
-                    .foregroundStyle(.primary)
-                HStack(spacing: 6) {
-                    if let status {
-                        Text(verbatim: status)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.Palette.sidebar)
+        .toolbar {
+            if core.view.newThread.available {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        core.send(.openNewThread(project: nil))
+                        composing = true
+                    } label: {
+                        Image(systemName: Theme.Icon.newThread)
                     }
-                    if let stage = thread.stage {
-                        Text(verbatim: stage)
-                            .font(.caption2)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.accentColor.opacity(0.15)))
-                    }
-                    if let task = thread.backlogTask {
-                        Text(verbatim: task)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    .minTouchTarget()
+                    .accessibilityLabel("New thread")
+                    .accessibilityIdentifier("new-thread")
                 }
             }
-            Spacer()
-            if thread.needsYou {
-                Image(systemName: "circle.fill")
-                    .foregroundStyle(.orange)
-                    .accessibilityLabel("Needs you")
+        }
+        .sheet(isPresented: $composing) {
+            NewThreadSheet(core: core)
+                .environmentObject(core)
+        }
+        .sheet(isPresented: runMenuShown) {
+            RunMenuSheet(core: core)
+        }
+        .sheet(isPresented: runShown) {
+            RunOutputSheet(core: core)
+        }
+        .confirmationDialog(
+            core.view.confirm?.title ?? "", isPresented: confirmShown, titleVisibility: .visible
+        ) {
+            if let confirm = core.view.confirm {
+                Button(confirm.button, role: .destructive) { core.send(.confirmProjectAction) }
             }
+            Button("Cancel", role: .cancel) { core.send(.cancelProjectAction) }
         }
     }
 
-    private var status: String? {
-        switch thread.status {
-        case .running: "Running"
-        case .failed: "Failed"
-        case .idle: nil
-        }
+    private var runMenuShown: Binding<Bool> {
+        Binding(
+            get: { core.view.runMenu != nil },
+            set: { if !$0 && core.view.runMenu != nil { core.send(.closeRunMenu) } })
+    }
+
+    private var runShown: Binding<Bool> {
+        Binding(
+            get: { core.view.run != nil },
+            set: { if !$0 && core.view.run != nil { core.send(.closeRun) } })
+    }
+
+    private var confirmShown: Binding<Bool> {
+        Binding(
+            get: { core.view.confirm != nil },
+            set: { if !$0 && core.view.confirm != nil { core.send(.cancelProjectAction) } })
     }
 }

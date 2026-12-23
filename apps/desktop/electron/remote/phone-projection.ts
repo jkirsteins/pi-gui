@@ -1,22 +1,52 @@
-import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
+import { sessionKey, type SessionRef, type SessionTranscriptMessage } from "@pi-gui/session-driver";
 import {
   EntryKind,
+  type Card,
+  type LimitLine,
   ThreadStatus,
   type Message,
   type Project,
   type StateChange,
+  type TaskThread,
   type ThreadSummary,
   type TranscriptEntry,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState, SessionRecord, SessionStatus } from "../../contracts/desktop-state";
+import {
+  THREAD_START_STEP_LABELS,
+  THREAD_START_TITLE,
+  type ThreadStartRecord,
+} from "../../contracts/thread-start";
+import { limitStatusLines } from "../../contracts/limit-status";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
+import { showsTaskKindChoice } from "../../contracts/new-thread";
+import { linkedWorktreeOf } from "../../contracts/workspace-roots";
+import { iconVersionFromUrl } from "../../contracts/workspace-icon";
+import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
 import { splitStageTitle } from "../../contracts/stage-title";
-import { buildThreadSidebarModel, threadIndicator } from "../../contracts/thread-groups";
-import type { TranscriptMessage } from "../../contracts/timeline-types";
+import {
+  buildThreadSidebarModel,
+  runningSource,
+  threadIndicator,
+  type ThreadListEntry,
+} from "../../contracts/thread-groups";
+import type { TimelineTranscriptItem, TranscriptMessage } from "../../contracts/timeline-types";
+import { compareWorkflowNodes } from "../../contracts/workflow-order";
+import { readOnlyEntryOf, taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
+import { turnMarkerPositions } from "../../contracts/turn-markers";
+import { threadCards } from "../../contracts/workflow-cards";
+import {
+  LABEL_MAX_CHARS,
+  cutChars,
+  phoneCard,
+  questionContent,
+  type QuestionSection,
+} from "./phone-questions";
 
 export const MAX_PLAINTEXT_BYTES = 65519;
 export const PAGE_SIZE = 50;
-export const MAX_THREADS = 100;
 export const LIST_BUDGET_BYTES = 32768;
+export const PROJECT_BUDGET_BYTES = 16384;
 export const TITLE_MAX_CHARS = 120;
 export const ENTRY_MAX_BYTES = 8192;
 export const TRIMMED_SUFFIX = " [trimmed]";
@@ -24,6 +54,10 @@ export const TRIMMED_SUFFIX = " [trimmed]";
 export interface PhoneTranscript {
   readonly thread: string;
   readonly entries: readonly TranscriptEntry[];
+  /** The sections of each listed question record, by request id. */
+  readonly questions: ReadonlyMap<string, readonly QuestionSection[]>;
+  /** The base64 data of the image attachments of each listed entry, by entry index. */
+  readonly attachments: ReadonlyMap<number, readonly string[]>;
 }
 
 export interface PhoneProjection {
@@ -31,6 +65,14 @@ export interface PhoneProjection {
   readonly threads: readonly ThreadSummary[];
   /** All projected entries of the open thread, when one is open and listed. */
   readonly transcript?: PhoneTranscript;
+  /** The open thread's card; empty when it has none. */
+  readonly cards: readonly Card[];
+  /** The provider limit lines; empty when none shows. */
+  readonly limits: readonly LimitLine[];
+}
+
+export function projectLimits(state: DesktopAppState, nowMs: number): LimitLine[] {
+  return limitStatusLines(state.providerLimits, nowMs);
 }
 
 export type PhoneChange = Omit<StateChange, "seq" | "base">;
@@ -43,6 +85,10 @@ const THREAD_STATUS: Record<SessionStatus, ThreadStatus> = {
 
 export function messageBytes(message: Message): number {
   return Buffer.byteLength(JSON.stringify(message), "utf8");
+}
+
+function jsonBytes(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
 }
 
 function cutTitle(text: string): string {
@@ -62,15 +108,127 @@ export function trimEntryText(text: string): string {
   return bytes.subarray(0, end).toString("utf8") + TRIMMED_SUFFIX;
 }
 
+function ownPill(entry: ThreadListEntry | undefined, id: string, label: string): TaskThread {
+  return {
+    id,
+    label: cutTitle(label),
+    status: entry ? THREAD_STATUS[entry.session.status] : ThreadStatus.Idle,
+    needs_you: entry ? threadIndicator({ ...entry, children: undefined }) === "waiting" : false,
+  };
+}
+
+const keyOfEntry = (entry: ThreadListEntry) =>
+  sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.session.id });
+
+function workflowFields(
+  state: DesktopAppState,
+  entry: ThreadListEntry,
+  entryByKey: ReadonlyMap<string, ThreadListEntry>,
+): Pick<ThreadSummary, "workflow_thread" | "workflow_archived" | "workflow_threads"> {
+  const key = keyOfEntry(entry);
+  const readOnly = readOnlyEntryOf(state, {
+    workspaceId: entry.workspaceId,
+    sessionId: entry.session.id,
+  });
+  const workflowKey = readOnly?.kind === "workflow" ? sessionKey(readOnly.thread) : undefined;
+  const threadPart: Pick<ThreadSummary, "workflow_thread" | "workflow_archived"> =
+    workflowKey === undefined
+      ? {}
+      : entryByKey.has(workflowKey)
+        ? { workflow_thread: workflowKey }
+        : { workflow_archived: true };
+  if (!entry.isWorkflow) return threadPart;
+  const workflow = state.workflows.find(
+    (candidate) =>
+      sessionKey({ workspaceId: candidate.workspaceId, sessionId: candidate.sessionId }) === key,
+  );
+  if (!workflow) return threadPart;
+  const pills = workflow.nodes
+    .flatMap((node) => {
+      const child = node.lead
+        ? entryByKey.get(
+            sessionKey({ workspaceId: node.lead.workspaceId, sessionId: node.lead.sessionId }),
+          )
+        : undefined;
+      return child ? [{ child, node }] : [];
+    })
+    .sort((a, b) => compareWorkflowNodes(a.node, b.node))
+    .map(({ child, node }): TaskThread => ({
+      id: keyOfEntry(child),
+      label: cutTitle(node.taskId),
+      status: THREAD_STATUS[child.session.status],
+      needs_you: threadIndicator(child) === "waiting",
+      ...(runningSource(child) === "rolled-up" ? { rolled_up_running: true } : {}),
+    }));
+  return { ...threadPart, workflow_threads: [ownPill(entry, key, "Workflow"), ...pills] };
+}
+
 export function projectThreads(
   state: DesktopAppState,
 ): Pick<PhoneProjection, "projects" | "threads"> {
   const model = buildThreadSidebarModel(state);
   const threads: ThreadSummary[] = [];
-  let projects: Project[] = [];
+  const allProjects = model.folders.map((folder): Project => {
+    const icon = folder.iconUrl ? iconVersionFromUrl(folder.iconUrl) : undefined;
+    const offersTaskKind = showsTaskKindChoice({
+      environment: "worktree",
+      usesOpenSpec: folder.usesOpenSpec,
+      runtime: getEffectiveModelRuntime(state, folder),
+    });
+    return {
+      id: folder.id,
+      name: cutTitle(folder.name),
+      ...(folder.isGitRepository ? { offers_worktree: true } : {}),
+      ...(offersTaskKind ? { offers_task_kind: true } : {}),
+      ...(icon ? { icon } : {}),
+      ...(folder.kind === "primary" ? { offers_run: true } : {}),
+      ...(linkedWorktreeOf(state, folder.id) ? { offers_remove_worktree: true } : {}),
+    };
+  });
+  const folderIds = new Set(model.folders.map((folder) => folder.id));
+  const owners = new Set(
+    model.recencyOrder.flatMap((entry) => (folderIds.has(entry.folderId) ? [entry.folderId] : [])),
+  );
+  const picked = new Set<string>();
+  let projectBytes = 2;
+  let blocked = false;
+  for (const wantOwners of [true, false]) {
+    for (const project of allProjects) {
+      if (blocked || owners.has(project.id) !== wantOwners) continue;
+      const next = projectBytes + jsonBytes(project) + (picked.size > 0 ? 1 : 0);
+      if (next > PROJECT_BUDGET_BYTES) {
+        blocked = true;
+        continue;
+      }
+      projectBytes = next;
+      picked.add(project.id);
+    }
+  }
+  const projects = allProjects.filter((project) => picked.has(project.id));
+  const entryByKey = new Map(
+    model.recencyOrder.map((entry) => [
+      sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.session.id }),
+      entry,
+    ]),
+  );
+  for (const start of state.threadStarts) {
+    if (!picked.has(start.rootWorkspaceId)) continue;
+    threads.push({
+      id: start.id,
+      project_id: start.rootWorkspaceId,
+      title: THREAD_START_TITLE,
+      status: start.status === "running" ? ThreadStatus.Running : ThreadStatus.Failed,
+      needs_you: false,
+    });
+  }
   for (const entry of model.recencyOrder) {
-    if (threads.length >= MAX_THREADS) break;
+    if (!folderIds.has(entry.folderId)) continue;
+    const config = entry.session.config;
     const split = splitStageTitle(entry.session.title);
+    const ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id };
+    const lead = taskLeadOf(state, ref);
+    const isLead = lead?.workspaceId === ref.workspaceId && lead.sessionId === ref.sessionId;
+    const pills = isLead ? taskThreadsOf(state, ref) : undefined;
     const summary: ThreadSummary = {
       id: sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.session.id }),
       project_id: entry.folderId,
@@ -78,44 +236,153 @@ export function projectThreads(
       status: THREAD_STATUS[entry.session.status],
       ...(split.stage ? { stage: split.stage.toLowerCase() } : {}),
       ...(split.backlogTask ? { backlog_task: split.backlogTask } : {}),
+      ...(config?.provider && config.modelId
+        ? { model: `${config.provider}:${config.modelId}` }
+        : {}),
+      ...(config?.thinkingLevel ? { thinking_level: config.thinkingLevel } : {}),
       needs_you: threadIndicator(entry) === "waiting",
+      ...(runningSource(entry) === "rolled-up" ? { rolled_up_running: true } : {}),
+      ...(lead && !isLead ? { task_lead: sessionKey(lead) } : {}),
+      ...(pills && pills.length > 0
+        ? {
+            task_threads: pills.map((pill) => {
+              const key = sessionKey(pill);
+              return ownPill(entryByKey.get(key), key, pill.label);
+            }),
+          }
+        : {}),
+      ...workflowFields(state, entry, entryByKey),
     };
-    const nextThreads = [...threads, summary];
-    const used = new Set(nextThreads.map((thread) => thread.project_id));
-    const nextProjects = model.folders
-      .filter((folder) => used.has(folder.id))
-      .map((folder): Project => ({ id: folder.id, name: cutTitle(folder.name) }));
-    const bytes = Buffer.byteLength(
-      JSON.stringify({ projects: nextProjects, threads: nextThreads }),
-      "utf8",
-    );
-    if (bytes > LIST_BUDGET_BYTES) break;
     threads.push(summary);
-    projects = nextProjects;
   }
   return { projects, threads };
+}
+
+/** What a starting thread shows: the prompt, then one tool row per setup step. */
+export function threadStartTranscript(start: ThreadStartRecord): TimelineTranscriptItem[] {
+  const items: TimelineTranscriptItem[] = [
+    {
+      kind: "message",
+      id: `${start.id}:prompt`,
+      role: "user",
+      text: start.prompt,
+      createdAt: start.createdAt,
+    },
+  ];
+  for (const step of start.steps) {
+    const label = THREAD_START_STEP_LABELS[step.id];
+    items.push({
+      kind: "tool",
+      id: `${start.id}:${step.id}`,
+      callId: `${start.id}:${step.id}`,
+      toolName: "setup",
+      status: step.state === "running" ? "running" : step.state === "done" ? "success" : "error",
+      label: step.state === "failed" && start.error ? `${label}: ${start.error}` : label,
+      createdAt: step.startedAt,
+    });
+  }
+  return items;
+}
+
+/** The first question card of the thread's view, as the window draws it. */
+export function projectCards(state: DesktopAppState, ref: SessionRef): Card[] {
+  const card = threadCards(state, ref).find((entry) => isQuestionDialog(entry.dialog));
+  return card ? [phoneCard(card)] : [];
+}
+
+type KeptEntry = {
+  kind: EntryKind;
+  text: string;
+  running: boolean;
+  question?: NonNullable<TranscriptEntry["question"]>;
+  sections?: readonly QuestionSection[];
+  images?: readonly string[];
+  imageData?: readonly string[];
+  tool?: NonNullable<TranscriptEntry["tool"]>;
+  workedMs?: number;
+};
+
+function imageAttachments(attachments: SessionTranscriptMessage["attachments"]): {
+  names: string[];
+  data: string[];
+} {
+  const names: string[] = [];
+  const data: string[] = [];
+  (attachments ?? []).forEach((attachment, position) => {
+    if (attachment.kind !== "image") return;
+    names.push(cutChars(attachment.name ?? `Attachment ${position + 1}`, LABEL_MAX_CHARS));
+    data.push(attachment.data);
+  });
+  return { names, data };
+}
+
+function keepTranscript(
+  full: readonly TranscriptMessage[],
+  openIds: ReadonlySet<string>,
+  running: boolean,
+): KeptEntry[] {
+  const transcript = full.filter((item): item is TimelineTranscriptItem => item.kind !== "pin");
+  const markers = turnMarkerPositions(transcript, running);
+  const kept: KeptEntry[] = [];
+  let pending: number | undefined;
+  const keep = (entry: KeptEntry) => {
+    if (pending !== undefined) {
+      entry.workedMs = pending;
+      pending = undefined;
+    }
+    kept.push(entry);
+  };
+  transcript.forEach((item, position) => {
+    const marker = markers.get(position);
+    if (marker) pending = marker.durationMs;
+    if (item.kind === "message") {
+      if (item.role === "user") {
+        const { names, data } = imageAttachments(item.attachments);
+        keep({
+          kind: EntryKind.User,
+          text: item.text,
+          running: false,
+          ...(names.length > 0 ? { images: names, imageData: data } : {}),
+        });
+      } else if (item.role === "assistant") {
+        keep({ kind: EntryKind.Assistant, text: item.text, running: false });
+      }
+    } else if (item.kind === "tool") {
+      keep({
+        kind: EntryKind.Tool,
+        text: item.label || item.toolName,
+        running: item.status === "running",
+        tool: { name: item.toolName, failed: item.status === "error" },
+      });
+    } else if (item.kind === "question") {
+      const open = openIds.has(item.requestId);
+      if (!open && !item.outcome) return;
+      const content = questionContent(item);
+      keep({
+        kind: EntryKind.Question,
+        text: content.heading,
+        running: false,
+        sections: content.sections,
+        question: {
+          id: item.requestId,
+          ...(content.subtask ? { subtask: content.subtask } : {}),
+          ...(!open && item.outcome
+            ? { outcome: cutChars(questionOutcomeLabel(item.outcome), LABEL_MAX_CHARS) }
+            : {}),
+          sections: content.sections.map((section) => cutChars(section.label, LABEL_MAX_CHARS)),
+        },
+      });
+    }
+  });
+  return kept;
 }
 
 export function projectTranscript(
   transcript: readonly TranscriptMessage[],
   status: SessionStatus,
+  openIds: ReadonlySet<string> = new Set(),
 ): TranscriptEntry[] {
-  const kept: { kind: EntryKind; text: string; running: boolean }[] = [];
-  for (const item of transcript) {
-    if (item.kind === "message") {
-      if (item.role === "user")
-        kept.push({ kind: EntryKind.User, text: item.text, running: false });
-      else if (item.role === "assistant") {
-        kept.push({ kind: EntryKind.Assistant, text: item.text, running: false });
-      }
-    } else if (item.kind === "tool") {
-      kept.push({
-        kind: EntryKind.Tool,
-        text: item.label || item.toolName,
-        running: item.status === "running",
-      });
-    }
-  }
+  const kept = keepTranscript(transcript, openIds, status === "running");
   return kept.map((entry, index) => ({
     index,
     kind: entry.kind,
@@ -124,7 +391,35 @@ export function projectTranscript(
       entry.kind === EntryKind.Tool
         ? entry.running
         : entry.kind === EntryKind.Assistant && status === "running" && index === kept.length - 1,
+    ...(entry.question ? { question: entry.question } : {}),
+    ...(entry.images ? { images: [...entry.images] } : {}),
+    ...(entry.tool ? { tool: entry.tool } : {}),
+    ...(entry.workedMs !== undefined ? { worked_ms: Math.round(entry.workedMs) } : {}),
   }));
+}
+
+/** The sections of every question record `projectTranscript` lists, by request id. */
+export function projectQuestionSections(
+  transcript: readonly TranscriptMessage[],
+  openIds: ReadonlySet<string>,
+): Map<string, readonly QuestionSection[]> {
+  const sections = new Map<string, readonly QuestionSection[]>();
+  for (const entry of keepTranscript(transcript, openIds, false)) {
+    if (entry.question && entry.sections) sections.set(entry.question.id, entry.sections);
+  }
+  return sections;
+}
+
+/** The base64 data of the image attachments of every listed entry that has some, by entry index. */
+export function projectAttachments(
+  transcript: readonly TranscriptMessage[],
+  openIds: ReadonlySet<string>,
+): Map<number, readonly string[]> {
+  const attachments = new Map<number, readonly string[]>();
+  keepTranscript(transcript, openIds, false).forEach((entry, index) => {
+    if (entry.imageData) attachments.set(index, entry.imageData);
+  });
+  return attachments;
 }
 
 function fitPage(
@@ -143,17 +438,88 @@ function fitPage(
   }
 }
 
-export function snapshotMessage(seq: number, projection: PhoneProjection): Message {
-  const { projects, threads, transcript } = projection;
-  const base = { seq, projects: [...projects], threads: [...threads] };
-  if (!transcript) {
-    return { type: "state_snapshot", content: base };
+const hidden = (thread: ThreadSummary) => Boolean(thread.task_lead || thread.workflow_thread);
+const urgent = (thread: ThreadSummary) =>
+  thread.needs_you || thread.status === ThreadStatus.Running || Boolean(thread.rolled_up_running);
+const rankOf = (thread: ThreadSummary) => (hidden(thread) ? 2 : urgent(thread) ? 0 : 1);
+
+/** The snapshot, then changes on the same `seq` that carry the rows it left out. */
+export function snapshotMessages(seq: number, projection: PhoneProjection): Message[] {
+  const { projects, threads, transcript, cards, limits } = projection;
+  const owning = new Set(threads.map((thread) => thread.project_id));
+  const snapshotProjects = projects.filter((project) => owning.has(project.id));
+  const sizes = threads.map(jsonBytes);
+  const ranked = threads
+    .map((_, index) => index)
+    .sort((a, b) => rankOf(threads[a]!) - rankOf(threads[b]!) || a - b);
+  const taken = new Set<number>();
+  let bytes = jsonBytes({ projects: snapshotProjects, threads: [] });
+  for (const index of ranked) {
+    const next = bytes + sizes[index]! + (taken.size > 0 ? 1 : 0);
+    if (next > LIST_BUDGET_BYTES) break;
+    bytes = next;
+    taken.add(index);
   }
-  const end = transcript.entries.length;
-  return fitPage(transcript.entries, Math.max(0, end - PAGE_SIZE), end, (start, entries) => ({
-    type: "state_snapshot",
-    content: { ...base, transcript: { thread: transcript.thread, start, entries } },
-  }));
+  const inSnapshot = threads.filter((_, index) => taken.has(index));
+  const base = {
+    seq,
+    projects: snapshotProjects,
+    threads: inSnapshot,
+    ...(cards.length > 0 ? { cards: [...cards] } : {}),
+    ...(limits.length > 0 ? { limits: [...limits] } : {}),
+  };
+  const snapshot: Message = !transcript
+    ? { type: "state_snapshot", content: base }
+    : fitPage(
+        transcript.entries,
+        Math.max(0, transcript.entries.length - PAGE_SIZE),
+        transcript.entries.length,
+        (start, entries) => ({
+          type: "state_snapshot",
+          content: { ...base, transcript: { thread: transcript.thread, start, entries } },
+        }),
+      );
+  const rest = threads.flatMap((thread, index) => (taken.has(index) ? [] : [index]));
+  const fullProjects = projects.length !== snapshotProjects.length;
+  const phoneOrder = [...inSnapshot, ...rest.map((index) => threads[index]!)];
+  const needsOrder = phoneOrder.some((thread, index) => thread.id !== threads[index]!.id);
+  if (rest.length === 0 && !fullProjects && !needsOrder) return [snapshot];
+
+  const shell = (extra: Partial<StateChange>): Message => ({
+    type: "state_change",
+    content: { seq, base: seq, ...extra },
+  });
+  const messages: Message[] = [snapshot];
+  if (fullProjects) messages.push(shell({ projects: [...projects] }));
+  let queue = [...rest];
+  const order = needsOrder ? threads.map((thread) => thread.id) : undefined;
+  const orderMessage = order ? shell({ thread_order: order }) : undefined;
+  const orderFits = orderMessage ? messageBytes(orderMessage) <= MAX_PLAINTEXT_BYTES : true;
+  while (queue.length > 0) {
+    const fixed = messageBytes(shell({ threads: [] }));
+    let used = fixed;
+    const batch: ThreadSummary[] = [];
+    while (queue.length > 0) {
+      const index = queue[0]!;
+      const add = sizes[index]! + (batch.length > 0 ? 1 : 0);
+      if (batch.length > 0 && used + add > MAX_PLAINTEXT_BYTES) break;
+      used += add;
+      batch.push(threads[index]!);
+      queue = queue.slice(1);
+    }
+    const last = queue.length === 0;
+    const extra: Partial<StateChange> = { threads: batch };
+    if (last && order && orderFits) {
+      const withOrder = shell({ ...extra, thread_order: order });
+      if (messageBytes(withOrder) <= MAX_PLAINTEXT_BYTES) {
+        messages.push(withOrder);
+        return messages;
+      }
+    }
+    messages.push(shell(extra));
+  }
+  if (orderMessage) messages.push(orderMessage);
+  return messages;
 }
 
 /** The change as a message, or a snapshot with the same `seq` when the change is too large. */
@@ -162,9 +528,11 @@ export function changeMessage(
   base: number,
   change: PhoneChange,
   projection: PhoneProjection,
-): Message {
+): Message[] {
   const message: Message = { type: "state_change", content: { seq, base, ...change } };
-  return messageBytes(message) <= MAX_PLAINTEXT_BYTES ? message : snapshotMessage(seq, projection);
+  return messageBytes(message) <= MAX_PLAINTEXT_BYTES
+    ? [message]
+    : snapshotMessages(seq, projection);
 }
 
 /** The page just before `before`, or nothing when the request is not for the open thread. */
@@ -197,4 +565,48 @@ export function findSessionByKey(
     }
   }
   return undefined;
+}
+
+/** The page of a section of an open question record starting at a byte offset, or nothing for a bad request. */
+export function sectionMessage(
+  projection: PhoneProjection | undefined,
+  thread: string,
+  question: string,
+  section: number,
+  offset: number,
+): Message | undefined {
+  const transcript = projection?.transcript;
+  if (!transcript || transcript.thread !== thread) return undefined;
+  if (!Number.isInteger(section) || !Number.isInteger(offset) || offset < 0) return undefined;
+  const markdown = transcript.questions.get(question)?.[section]?.markdown;
+  if (markdown === undefined) return undefined;
+  const bytes = Buffer.from(markdown, "utf8");
+  const isStart = (at: number) => at >= bytes.length || (bytes[at]! & 0xc0) !== 0x80;
+  if (offset > bytes.length || !isStart(offset)) return undefined;
+  const pageAt = (end: number): Message => ({
+    type: "section_page",
+    content: {
+      thread,
+      question,
+      section,
+      offset,
+      total: bytes.length,
+      text: bytes.subarray(offset, end).toString("utf8"),
+    },
+  });
+  const snap = (end: number) => {
+    let at = end;
+    while (at > offset && !isStart(at)) at -= 1;
+    return at;
+  };
+  const fits = (end: number) => messageBytes(pageAt(snap(end))) <= MAX_PLAINTEXT_BYTES;
+  // The largest end whose text, cut back to a whole character, fits.
+  let low = offset;
+  let high = bytes.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (fits(mid)) low = mid;
+    else high = mid - 1;
+  }
+  return pageAt(snap(low));
 }

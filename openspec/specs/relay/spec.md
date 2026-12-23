@@ -261,3 +261,59 @@ Agents SHALL redeploy the hosted relay through the Cloudflare MCP tools with the
 - **THEN** the last 64-character hex SHA-256 in the `## Deployed run` section equals the SHA-256 of the `worker.js` that the dry run built
 - **AND** after that hash, the section has a code block with the command `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me`, optionally followed by flags, and the next code block's lines hold `desktop ready`, `unproven phone refused`, `bypass refused`, `test attestation refused`, `unpaired phone refused` and `desktop got no phone` in this order, hold no `RELAY_SMOKE_FAILED`, and end with `RELAY_SMOKE_OK`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/deploy.test.mjs "the deployed run records a live smoke run of the current bundle in production mode"`
+
+### Requirement: The relay sends a desktop's push to APNs with generic text and keeps no token
+
+On a desktop's `push`, the relay SHALL post the generic text and the thread id to APNs, signed with an ES256 JWT that it reuses for 30 minutes, and SHALL answer `push-result` with the APNs status. A `sealed` of 1 to 3000 base64url characters SHALL be passed on unchanged with `"mutable-content":1`; any other `sealed` makes the push invalid. An invalid push SHALL reach no APNs. A phone SHALL never push. The relay SHALL neither store nor log a token, a thread id or a sealed value.
+
+#### Scenario: A desktop's push reaches APNs as a signed request with generic text, and nothing is stored or logged
+
+- **WHEN** a relay runs in the local Workers runtime with a throwaway P-256 key in `APNS_KEY`, key id `TESTKEY123` in `APNS_KEY_ID`, `APNS_ENVIRONMENT` `sandbox` and `APNS_ORIGIN` pointing at a local mock APNs server that answers 200 with an `apns-id` for token T and `400 {"reason":"BadDeviceToken"}` for token T2
+- **AND** an authenticated desktop with a proven phone in its room sends, in order: a `push` with a random 64-character hex token T and the thread id `w1:s1`; a `push` with T, `w1:s1` and `sealed` S, a random 400-character base64url string; a `push` with a random 64-character hex token T2 and the thread id `w2:s2`; a `push` with the token `xyz`; a `push` with T, `w1:s1` and `sealed` `a+b`; and a `push` with T, `w1:s1` and a `sealed` of 3001 `A` characters; and the phone sends the first `push` text
+- **THEN** the mock receives exactly three requests, the first two `POST /3/device/<T>` and the third `POST /3/device/<T2>`, all with `apns-topic` `me.kirsteins.pi`, `apns-push-type` `alert` and `apns-priority` `10`, and with the same bearer JWT, whose header is `{"alg":"ES256","kid":"TESTKEY123"}`, whose claims hold `iss` `FN5YR78T7X` and a numeric `iat`, and whose signature verifies with the throwaway public key
+- **AND** the first request body is exactly `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default"},"thread":"w1:s1"}`, the second is exactly `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default","mutable-content":1},"thread":"w1:s1","sealed":"<S>"}`, and the third is the first with `"thread":"w2:s2"`
+- **AND** the desktop gets `{"type":"push-result","status":200}` twice, then `{"type":"push-result","status":400,"reason":"BadDeviceToken"}`, then `{"type":"push-result","status":400,"reason":"invalid"}` three times, and the phone gets no `push-result`
+- **AND** after the runtime stops, no file in the persist folder holds T, T2 or S as text, the bytes that T, T2 or S encode (hex for T and T2, base64url for S), or `w1:s1` or `w2:s2` as text, and the runtime's captured stdout and stderr hold none of T, T2, S, `w1:s1` and `w2:s2`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/push.test.mjs "a desktop push reaches apns as a signed request with generic text and nothing is stored or logged"`
+
+### Requirement: The relay limits pushes per room
+
+The relay SHALL allow each room a burst of 10 pushes (`PUSH_BURST`), refilled at one push per 60000 ms (`PUSH_REFILL_MS`). A `push` over the limit SHALL reach no APNs, SHALL get `{"type":"push-result","status":429,"reason":"rate limited"}`, and SHALL NOT close the socket. The limit SHALL belong to the room, so a new desktop socket of the same room goes on with the same bucket. Another room SHALL have its own bucket.
+
+#### Scenario: The eleventh push of a room is refused and another room still pushes
+
+- **WHEN** a relay runs with APNs settings and a mock APNs server, the desktop of room A sends 11 `push` messages at once, then connects again with a new socket and sends one more, and the desktop of room B sends one
+- **THEN** the mock receives exactly 11 requests: 10 for room A and 1 for room B
+- **AND** room A's desktop gets 10 results with status 200 and then `{"type":"push-result","status":429,"reason":"rate limited"}` for the 11th, its socket stays open, and its new socket gets `{"type":"push-result","status":429,"reason":"rate limited"}` for its push
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/push.test.mjs "the eleventh push of a room is refused and another room still pushes"`
+
+### Requirement: APNs settings come from Worker secrets, and the environment is a setting
+
+The relay SHALL read the APNs key, its id and the environment from the Worker secrets `APNS_KEY`, `APNS_KEY_ID` and `APNS_ENVIRONMENT`. `production` SHALL select `https://api.push.apple.com` and `sandbox` SHALL select `https://api.sandbox.push.apple.com`. `APNS_ORIGIN`, set only by tests, SHALL replace the origin. With a setting missing or invalid, `apnsSettings` SHALL return undefined, which turns push off.
+
+#### Scenario: The environment setting picks the APNs host, and a missing setting turns push off
+
+- **WHEN** `apnsSettings` from `apps/relay/src/push.ts` is called with a key, a key id and `APNS_ENVIRONMENT` `production`, then `sandbox`, then `staging`, then with `production` and `APNS_ORIGIN` `http://127.0.0.1:9`, then with no key, then with no key id
+- **THEN** it returns the origin `https://api.push.apple.com`, then `https://api.sandbox.push.apple.com`, then undefined, then `http://127.0.0.1:9`, then undefined, then undefined
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/push.test.mjs "the environment setting picks the apns host and a missing setting turns push off"`
+
+### Requirement: The relay limits hold with 100 rooms in parallel
+
+With 100 rooms busy at the same time in one relay, each room SHALL still forward only its own frames, unchanged and in order, and the frame size and rate limits SHALL still close each client that breaks them, without affecting the other rooms. The relay README SHALL record the result of the last load test run.
+
+#### Scenario: 100 rooms in parallel keep their frames apart and the limits hold
+
+- **WHEN** one development relay runs in the local Workers runtime, and the test pairs 100 rooms in parallel, each with a desktop that has its own relay key and a phone with the development proof, numbered 0 to 99, and every desktop and phone sends `ping` every 5 seconds, as the real clients do
+- **THEN** in every room, 40 frames of 1000 bytes from the phone and 40 from the desktop, sent at once and each carrying its room number and sequence number in its first 8 bytes, all arrive at the other side of the same room, unchanged and in order, and no other binary frame arrives there
+- **AND** in every room whose number modulo 3 is 0, the phone then sends one 65536-byte frame: the relay closes that phone with code 4413 and reason `frame too large`, and its desktop gets `phone-left` and no binary frame
+- **AND** in every room whose number modulo 3 is 1, after a wait of 2 seconds, the phone sends 200 one-byte frames at once: the relay closes that phone with code 4429 and reason `rate limited`, and its desktop gets at least 90 and fewer than 200 of those frames before `phone-left`
+- **AND** after those closes, every room whose number modulo 3 is 2 exchanges 40 more frames each way, which all arrive as above, and none of its sockets is closed
+- **AND** the test prints one line that starts with `RELAY_LOAD_OK rooms=100 ` and gives the milliseconds of the pairing, forwarding and limit steps
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/load.test.mjs "100 rooms in parallel keep their frames apart and the frame size and rate limits hold"`
+
+#### Scenario: The relay README records the load test result
+
+- **WHEN** the readme test reads `apps/relay/README.md`
+- **THEN** it has a level-2 section "Load test" that contains a date in the form `YYYY-MM-DD` and the command `node apps/relay/test/load.test.mjs` in a code block
+- **AND** the code block right after that command block has a line that starts with `RELAY_LOAD_OK rooms=100 `
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/readme.test.mjs "the readme records a load test run of 100 rooms"`

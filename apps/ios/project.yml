@@ -22,27 +22,74 @@ targets:
     dependencies:
       - package: PiRemoteCore
       - package: PiRemoteTypes
+      - target: PiNotifications
     info:
       path: Pi/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
-        NSCameraUsageDescription: Scan the pairing code that pi-gui shows on your Mac.
-    entitlements:
-      path: Pi/Pi.entitlements
-      properties:
-        com.apple.developer.devicecheck.appattest-environment: development
+        NSCameraUsageDescription: Scan the pairing code that pi-gui shows on your Mac, and take photos to send to a thread.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
+        PiKeychainGroup: $(AppIdentifierPrefix)me.kirsteins.pi.shared
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi
-      DEVELOPMENT_TEAM: FN5YR78T7X
-      CODE_SIGN_STYLE: Automatic
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi
+        TARGETED_DEVICE_FAMILY: "1,2"
+        DEVELOPMENT_TEAM: FN5YR78T7X
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+      configs:
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: Pi/Pi.entitlements
+        Release:
+          CODE_SIGN_ENTITLEMENTS: Pi/PiRelease.entitlements
+  PiNotifications:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: PiNotifications
+        excludes:
+          - PiNotifications.entitlements
+      - path: Pi/Shell/Keychain.swift
+    info:
+      path: PiNotifications/Info.plist
+      properties:
+        CFBundleDisplayName: Pi Notifications
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+        PiKeychainGroup: $(AppIdentifierPrefix)me.kirsteins.pi.shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi.notifications
+        TARGETED_DEVICE_FAMILY: "1,2"
+        DEVELOPMENT_TEAM: FN5YR78T7X
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: PiNotifications/PiNotifications.entitlements
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
   PiUITests:
     type: bundle.ui-testing
     platform: iOS
     deploymentTarget: "18.0"
     sources:
       - path: PiUITests
+      - path: Pi/Shell/AttachmentReader.swift
+      - path: Pi/Shell/PushRouting.swift
+      - path: PiNotifications/NoticeOpener.swift
     dependencies:
       - target: Pi
+      - package: PiRemoteTypes
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi.uitests
       GENERATE_INFOPLIST_FILE: YES

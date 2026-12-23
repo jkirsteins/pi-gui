@@ -14,10 +14,12 @@ import {
   sessionLastInteractedAt,
   type RecencyBucketId,
 } from "./thread-recency";
+import { THREAD_START_TITLE, type ThreadStartRecord } from "./thread-start";
 import { scriptRunActivityAt, type ScriptRunRecord } from "./project-runs";
 import { threadCards } from "./workflow-cards";
 import { isFinishedStage, splitStageTitle } from "./stage-title";
 import { workflowCounts, workflowProgressText } from "./workflow-progress";
+import { taskLeadOf } from "./task-threads";
 
 export interface ThreadEnvironmentMeta {
   readonly kind: "local" | "worktree";
@@ -40,6 +42,10 @@ export interface ThreadListEntry {
   readonly awaitingAnswer?: boolean;
   /** Set when the thread's one open question can be answered from its sidebar row. */
   readonly quickAnswer?: QuickAnswerDialog;
+  /** Set on a worker or helper of a task: it has no sidebar row, and its lead's row rolls it up. */
+  readonly taskMember?: true;
+  /** Set when the thread's worktree was removed after its owner was archived: it is read-only. */
+  readonly worktreeRemoved?: true;
   /** Set when the thread is the workflow thread of an epic. */
   readonly isWorkflow?: boolean;
   /** One-line progress of the epic, set on a workflow thread's row. */
@@ -92,14 +98,28 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   return "none";
 }
 
+/** Where a row's running mark comes from: its own thread, or only threads under it. */
+export function runningSource(thread: ThreadListEntry): "own" | "rolled-up" | undefined {
+  if (threadIndicator(thread) !== "running") return undefined;
+  return thread.session.status === "running" ? "own" : "rolled-up";
+}
+
 export interface ScriptRunListEntry {
   readonly kind: "run";
   readonly folderId: string;
   readonly run: ScriptRunRecord;
 }
 
+export interface ThreadStartListEntry {
+  readonly kind: "start";
+  readonly folderId: string;
+  readonly start: ThreadStartRecord;
+}
+
 export type SidebarListRow =
-  { readonly kind: "thread"; readonly entry: ThreadListEntry } | ScriptRunListEntry;
+  | { readonly kind: "thread"; readonly entry: ThreadListEntry }
+  | ScriptRunListEntry
+  | ThreadStartListEntry;
 
 export interface FolderActivity {
   readonly waiting: boolean;
@@ -129,16 +149,19 @@ export interface WorkspaceThreadGroup {
 }
 
 export function sidebarRowKey(row: SidebarListRow): string {
+  if (row.kind === "start") return `start:${row.start.id}`;
   return row.kind === "run" ? `run:${row.run.id}` : sessionThreadKey(row.entry);
 }
 
 function rowActivityAt(row: SidebarListRow): string {
+  if (row.kind === "start") return row.start.createdAt;
   return row.kind === "run"
     ? scriptRunActivityAt(row.run)
     : sessionLastInteractedAt(row.entry.session);
 }
 
 function rowTitle(row: SidebarListRow): string {
+  if (row.kind === "start") return THREAD_START_TITLE;
   return row.kind === "run" ? row.run.scriptName : row.entry.session.title;
 }
 
@@ -208,27 +231,37 @@ export function buildThreadSidebarModel(
         : [],
     ),
   );
+  // While a start exists, its session shows only as the start.
+  const startKeys = new Set(state.threadStarts.map((start) => start.id));
   const entries = nestThreads(
-    collectThreadEntries(state).map((entry) => {
-      const key = `${entry.workspaceId}:${entry.session.id}`;
-      const cards = threadCards(state, {
-        workspaceId: entry.workspaceId,
-        sessionId: entry.session.id,
-      });
-      const awaiting = cards.length > 0;
-      // The row answers for its own thread, so another thread's card never counts as its quick answer.
-      const quickAnswer = cards.every((card) => card.owner.sessionId === entry.session.id)
-        ? quickAnswerDialog(cards.map((card) => card.dialog))
-        : undefined;
-      return {
-        ...entry,
-        ...(awaiting ? { awaitingAnswer: true } : {}),
-        ...(quickAnswer ? { quickAnswer } : {}),
-        ...(workflowKeys.has(key)
-          ? { isWorkflow: true, workflowProgress: progressByKey.get(key) }
-          : {}),
-      };
-    }),
+    collectThreadEntries(state)
+      .filter((entry) => !startKeys.has(`${entry.workspaceId}:${entry.session.id}`))
+      .map((entry) => {
+        const key = `${entry.workspaceId}:${entry.session.id}`;
+        const cards = threadCards(state, {
+          workspaceId: entry.workspaceId,
+          sessionId: entry.session.id,
+        });
+        const awaiting = cards.length > 0;
+        // The row answers for its own thread, so another thread's card never counts as its quick answer.
+        const quickAnswer = cards.every((card) => card.owner.sessionId === entry.session.id)
+          ? quickAnswerDialog(cards.map((card) => card.dialog))
+          : undefined;
+        const lead = taskLeadOf(state, {
+          workspaceId: entry.workspaceId,
+          sessionId: entry.session.id,
+        });
+        const taskMember = lead !== undefined && `${lead.workspaceId}:${lead.sessionId}` !== key;
+        return {
+          ...entry,
+          ...(taskMember ? { taskMember: true as const } : {}),
+          ...(awaiting ? { awaitingAnswer: true } : {}),
+          ...(quickAnswer ? { quickAnswer } : {}),
+          ...(workflowKeys.has(key)
+            ? { isWorkflow: true, workflowProgress: progressByKey.get(key) }
+            : {}),
+        };
+      }),
     [...state.childThreadLinks, ...workflowLinks],
     previous
       ? new Map(
@@ -239,13 +272,21 @@ export function buildThreadSidebarModel(
       : undefined,
   );
   const pinnedThreads = entries
-    .filter((entry) => !entry.session.archivedAt && Boolean(entry.session.pinnedAt))
+    .filter(
+      (entry) => !entry.taskMember && !entry.session.archivedAt && Boolean(entry.session.pinnedAt),
+    )
     .sort((left, right) => comparePinnedThreads(left, right, state.pinnedSessionOrder));
   const historyThreads = entries
-    .filter((entry) => !entry.session.archivedAt && !entry.session.pinnedAt && !entry.parentKey)
+    .filter(
+      (entry) =>
+        !entry.session.archivedAt &&
+        !entry.session.pinnedAt &&
+        !entry.parentKey &&
+        !entry.taskMember,
+    )
     .sort((left, right) => compareByRecency(left.session, right.session));
   const archivedThreads = entries
-    .filter((entry) => Boolean(entry.session.archivedAt))
+    .filter((entry) => !entry.taskMember && Boolean(entry.session.archivedAt))
     .sort((left, right) => compareByRecency(left.session, right.session));
   const recencyOrder = entries
     .filter((entry) => !entry.session.archivedAt)
@@ -260,8 +301,18 @@ export function buildThreadSidebarModel(
   const archivedRuns = runEntries
     .filter((entry) => Boolean(entry.run.archivedAt))
     .sort((left, right) => compareRows(left, right));
-  const rowsOf = (threads: readonly ThreadListEntry[], runs: readonly ScriptRunListEntry[]) =>
-    [...threads.map((entry): SidebarListRow => ({ kind: "thread", entry })), ...runs].sort(
+  const startEntries = state.threadStarts
+    .filter((start) => folderIds.has(start.rootWorkspaceId))
+    .map((start): ThreadStartListEntry => ({
+      kind: "start",
+      folderId: start.rootWorkspaceId,
+      start,
+    }));
+  const rowsOf = (
+    threads: readonly ThreadListEntry[],
+    others: readonly (ScriptRunListEntry | ThreadStartListEntry)[],
+  ) =>
+    [...threads.map((entry): SidebarListRow => ({ kind: "thread", entry })), ...others].sort(
       compareRows,
     );
 
@@ -269,7 +320,7 @@ export function buildThreadSidebarModel(
   const bucketOf = recencyBucketer(nowMs);
   const historyByBucket = new Map<
     RecencyBucketId,
-    { threads: ThreadListEntry[]; runs: ScriptRunListEntry[] }
+    { threads: ThreadListEntry[]; runs: (ScriptRunListEntry | ThreadStartListEntry)[] }
   >();
   const bucketHolder = (bucket: RecencyBucketId) => {
     let holder = historyByBucket.get(bucket);
@@ -285,6 +336,9 @@ export function buildThreadSidebarModel(
   for (const entry of liveRuns) {
     bucketHolder(bucketOf(scriptRunActivityAt(entry.run))).runs.push(entry);
   }
+  for (const entry of startEntries) {
+    bucketHolder(bucketOf(entry.start.createdAt)).runs.push(entry);
+  }
 
   return {
     folders,
@@ -295,7 +349,7 @@ export function buildThreadSidebarModel(
         threads,
         rows: rowsOf(
           threads,
-          liveRuns.filter((entry) => entry.folderId === workspace.id),
+          [...liveRuns, ...startEntries].filter((entry) => entry.folderId === workspace.id),
         ),
       };
     }),
@@ -334,6 +388,8 @@ function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
     a.parentKey === b.parentKey &&
     a.awaitingAnswer === b.awaitingAnswer &&
     a.quickAnswer === b.quickAnswer &&
+    a.taskMember === b.taskMember &&
+    a.worktreeRemoved === b.worktreeRemoved &&
     a.isWorkflow === b.isWorkflow &&
     a.workflowProgress === b.workflowProgress &&
     aChildren.length === bChildren.length &&
@@ -362,7 +418,8 @@ function nestThreads(
     const child = byKey.get(key);
     const parent = byKey.get(parentKey);
     if (!child || !parent || key === parentKey || parentOf.has(key)) continue;
-    if (child.session.archivedAt || child.session.pinnedAt) continue;
+    if (child.session.archivedAt) continue;
+    if (child.session.pinnedAt && !child.taskMember) continue;
     if (parent.session.archivedAt) continue;
     parentOf.set(key, parentKey);
   }
@@ -416,7 +473,9 @@ export function flattenThreadTrees(
     result.push(entry);
     if (!expanded || expanded.has(sessionThreadKey(entry))) {
       const children = entry.children ?? [];
-      for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]!);
+      for (let i = children.length - 1; i >= 0; i--) {
+        if (!(expanded && children[i]!.taskMember)) pending.push(children[i]!);
+      }
     }
   }
   return result;
@@ -461,6 +520,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
           detached: !folder.branchName,
         },
         contextLabel: folder.name,
+        ...(folder.worktreeRemoved ? { worktreeRemoved: true as const } : {}),
       }));
     }
 
@@ -490,6 +550,7 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
           label: "Local",
         },
         contextLabel: folder.name,
+        ...(folder.worktreeRemoved ? { worktreeRemoved: true as const } : {}),
       })),
       ...linkedWorkspaces.flatMap(({ workspace, worktree }) =>
         workspace.sessions.map((session) => ({
@@ -503,8 +564,31 @@ function collectThreadEntries(state: DesktopAppState): ThreadListEntry[] {
             detached: !worktree.branchName,
           },
           contextLabel: `${folder.name} / ${worktree.name}`,
+          ...(workspace.worktreeRemoved ? { worktreeRemoved: true as const } : {}),
         })),
       ),
+      // A removed worktree is gone from git, but its threads stay listed, read-only.
+      ...state.workspaces
+        .filter(
+          (workspace) =>
+            workspace.worktreeRemoved === true &&
+            workspace.rootWorkspaceId === folder.id &&
+            !linkedWorkspaces.some((entry) => entry.workspace.id === workspace.id),
+        )
+        .flatMap((workspace) =>
+          workspace.sessions.map((session) => ({
+            folderId: folder.id,
+            workspaceId: workspace.id,
+            session,
+            environment: {
+              kind: "worktree" as const,
+              label: workspace.name,
+              detached: true,
+            },
+            contextLabel: `${folder.name} / ${workspace.name}`,
+            worktreeRemoved: true as const,
+          })),
+        ),
     ];
   });
 }

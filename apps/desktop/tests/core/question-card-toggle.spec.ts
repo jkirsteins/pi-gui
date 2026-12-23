@@ -14,6 +14,7 @@ import {
   releaseMainIpc,
   seedAgentDir,
   selectSession,
+  dropFilesOnComposer,
   slowMainIpc,
   waitForMainIpcCalls,
   waitForMainIpcReplies,
@@ -21,7 +22,6 @@ import {
   writeProjectExtension,
 } from "../helpers/electron-app";
 import { dragSelect } from "../helpers/annotations";
-import { dropFilesOnComposer } from "../helpers/native-input";
 import { answerCard } from "../helpers/question-cards";
 
 const extensionSource = (logDir: string) => String.raw`
@@ -770,6 +770,46 @@ test("Enter does not stop a running thread while an annotation-only answer is pe
     await releaseMainIpc(harness, desktopIpc.cancelCurrentRun);
     await releaseMainIpc(harness, desktopIpc.answerQuestionCard);
     expect(stops).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a second off-screen answer on a thread is cleared while the first clear is pending", async () => {
+  test.setTimeout(180_000);
+  const { harness, window } = await setup();
+  try {
+    await createNamedThread(window, "Other workspace thread");
+    await startIdleAsk(window, "Two answers thread");
+    const composer = window.getByTestId("composer");
+    await slowMainIpc(harness, {
+      channels: [desktopIpc.clearAnsweredComposerDraft],
+      holdReply: true,
+    });
+    await slowMainIpc(harness, { channels: [desktopIpc.answerQuestionCard], holdReply: true });
+    await composer.fill("first reply");
+    await sendButton(window).click();
+    await expect(card(window)).toHaveCount(0);
+    await expect.poll(() => heldReplies(harness, desktopIpc.answerQuestionCard)).toBe(1);
+    await selectSession(window, "Other workspace thread");
+    await releaseMainIpc(harness, desktopIpc.answerQuestionCard);
+    await expect.poll(() => heldReplies(harness, desktopIpc.clearAnsweredComposerDraft)).toBe(1);
+
+    await selectSession(window, "Two answers thread");
+    await sendComposer(window, "start idle ask");
+    await expect(card(window)).toBeVisible();
+    await slowMainIpc(harness, { channels: [desktopIpc.answerQuestionCard], holdReply: true });
+    await composer.fill("second reply");
+    await sendButton(window).click();
+    await expect(card(window)).toHaveCount(0);
+    await expect.poll(() => heldReplies(harness, desktopIpc.answerQuestionCard)).toBe(1);
+    await selectSession(window, "Other workspace thread");
+    await releaseMainIpc(harness, desktopIpc.answerQuestionCard);
+
+    await expect.poll(() => heldReplies(harness, desktopIpc.clearAnsweredComposerDraft)).toBe(2);
+    await releaseMainIpc(harness, desktopIpc.clearAnsweredComposerDraft);
+    await selectSession(window, "Two answers thread");
+    await expect(composer).toHaveValue("");
   } finally {
     await harness.close();
   }

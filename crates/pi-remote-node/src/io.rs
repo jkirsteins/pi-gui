@@ -37,6 +37,9 @@ pub struct PhoneRecord {
     /// The phone's relay id, derived from its pairing secret. None for older records.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_id: Option<String>,
+    /// The phone's APNs device token, lowercase hex, when it sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_token: Option<String>,
 }
 
 /// How far the relay connection has got.
@@ -117,6 +120,15 @@ pub enum BridgeInput {
     Revoke {
         /// The key of the phone.
         device: String,
+    },
+    /// Ask the relay to push a notification for a thread to the confirmed phone.
+    Push {
+        /// The thread id.
+        thread: String,
+        /// The notification title.
+        title: String,
+        /// The notification body.
+        body: String,
     },
 }
 

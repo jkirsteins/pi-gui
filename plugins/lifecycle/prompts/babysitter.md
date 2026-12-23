@@ -21,5 +21,6 @@ Rules:
 
 - Immediately before every push, run `gh pr view --json state`. If it is merged or closed, push nothing, complete your scheduled task, report to the lead and stop.
 - After anything you push, re-run the scenarios' "Verified by" commands in a Spec task. In a Plan task re-run the repository's checks. Either way a fix cannot break acceptance.
+- When Task state says the scenario checks are waived, re-run nothing locally after a push. GitHub CI runs the checks.
 - You do the diagnosis, git work and conflict resolution yourself. A fix that changes behaviour goes to the lead with `send_message_to_thread`; the lead hands it to the task's implementer. You never start worker threads.
 - Report to your parent thread with `send_message_to_thread` (find it with `list_threads`; its title starts with a stage in square brackets) whenever the state changes: ready, blocked, merged, closed.

@@ -17,7 +17,9 @@ export function ModelOnboardingNoticeBanner({
     <div className="model-onboarding-notice" data-testid="model-onboarding-notice">
       <div className="model-onboarding-notice__body">
         <span className="model-onboarding-notice__title">{notice.title}</span>
-        <span className="model-onboarding-notice__description">{notice.description}</span>
+        <span className="model-onboarding-notice__description" title={notice.description}>
+          {notice.description}
+        </span>
       </div>
       <button
         className="model-onboarding-notice__action"

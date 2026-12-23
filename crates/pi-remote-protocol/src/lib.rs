@@ -3,23 +3,55 @@
 mod envelope;
 mod handshake;
 mod keys;
+mod notice;
 mod payload;
 mod registry;
 mod rng;
 mod session;
 
 pub use envelope::{
-    EntryKind, Hello, HelloReply, Message, Project, StateChange, StateSnapshot, ThreadAction,
-    ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage, VersionRange,
+    Card, CardClose, EntryKind, Hello, HelloReply, ImagePage, ImageSource, LimitLine, LimitTone,
+    Message, ModelChoice, ModelRef, Project, ProjectAction, QuestionEntry, RunOutput, RunState,
+    Script, ScriptGroup, ScriptList, SectionPage, StartEnvironment, StartKind, StateChange,
+    StateSnapshot, TaskThread, ThreadAction, ThreadStatus, ThreadSummary, ToolCall,
+    TranscriptEntry, TranscriptPage, UploadKind, VersionRange,
 };
 pub use handshake::{
     Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate,
     initiate_with_name, respond,
 };
 pub use keys::{PairingSecret, PublicKey, StaticKeypair};
+pub use notice::{NOTICE_BODY_CHARS, NOTICE_TITLE_CHARS, Notice, open_notice, seal_notice};
 pub use payload::{PairingPayload, PayloadError};
 pub use registry::DeviceRegistry;
 pub use session::{FrameError, Session};
 
 /// The protocol versions this build supports.
-pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 1 };
+pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 6 };
+
+/// The first protocol version that has image messages.
+pub const IMAGES_SINCE_VERSION: u16 = 2;
+
+/// The most bytes of one image the desktop sends.
+pub const MAX_IMAGE_BYTES: u32 = 4_194_304;
+
+/// The first protocol version that has upload messages and attachment ids.
+pub const UPLOADS_SINCE_VERSION: u16 = 3;
+
+/// The first protocol version that has `start_thread` and project icons.
+pub const NEW_THREAD_SINCE_VERSION: u16 = 4;
+
+/// The first protocol version that has project commands, script lists and run output.
+pub const PROJECT_ACTIONS_SINCE_VERSION: u16 = 5;
+
+/// The first protocol version that has New thread options, start picks and start uploads.
+pub const NEW_THREAD_OPTIONS_SINCE_VERSION: u16 = 6;
+
+/// The most bytes of one uploaded attachment.
+pub const MAX_UPLOAD_BYTES: u32 = 26_214_400;
+
+/// The most bytes of one upload chunk, before base64.
+pub const UPLOAD_CHUNK_BYTES: u32 = 48_000;
+
+/// After this many chunks of an upload, the desktop sends an acknowledgement.
+pub const UPLOAD_ACK_EVERY: u32 = 8;

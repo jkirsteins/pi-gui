@@ -10,6 +10,8 @@ export type {
   ForkSessionResult,
   ExtensionCompatibilityIssue,
   ExtensionCompatibilityIssueEvent,
+  ProviderLimitEvent,
+  ProviderLimitState,
   HostUiResponse,
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,

@@ -13,6 +13,8 @@ fn msg(seq: u32) -> Message {
         removed_threads: vec![],
         thread_order: None,
         transcript: None,
+        cards: None,
+        limits: None,
     })
 }
 
