@@ -276,8 +276,11 @@ export default function App() {
     const record = snapshot.workspaces
       .find((workspace) => workspace.id === source.workspaceId)
       ?.sessions.find((session) => session.id === source.sessionId);
-    // The task state can be written after the last title or time change, so looking at the tab reads again.
-    return JSON.stringify([record?.title, record?.updatedAt, intentShown]);
+    // Looking at the tab reads again; a state file write bumps the workspace revision.
+    const revision = snapshot.workspaces.find(
+      (workspace) => workspace.id === source.workspaceId,
+    )?.taskStateRevision;
+    return JSON.stringify([record?.title, record?.updatedAt, revision, intentShown]);
   }, [snapshot, workbenchTarget, intentShown]);
   const threadIntent = useThreadIntent(api, workbenchTarget, intentRefreshKey);
   // Tracked while the panel is closed too, so a chord that opens it shows the hints.

@@ -410,6 +410,7 @@ export class DesktopAppStore {
   /** Monotonic publish counter; emit() stamps every published state with it. */
   private publishRevision = 1;
   private publishHeld = false;
+  private readonly taskStateRevisions = new Map<string, number>();
   /** Serialize full-state refreshes so stale async builders cannot publish over newer state. */
   private refreshStateQueue: Promise<void> = Promise.resolve();
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
@@ -6374,7 +6375,9 @@ export class DesktopAppStore {
     this.state = this.withThreadPause(
       this.withTurnWait(
         this.withPhoneAccess(
-          this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+          this.withRuntimeStatus(
+            this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+          ),
         ),
       ),
     );
@@ -6552,6 +6555,23 @@ export class DesktopAppStore {
   }
 
   /** Phone access shows only on macOS, where the remote bridge runs. */
+  /** A change of a worktree's task state file is a state change, so readers of the intent refresh. */
+  bumpTaskStateRevision(workspaceId: string): void {
+    this.taskStateRevisions.set(workspaceId, (this.taskStateRevisions.get(workspaceId) ?? 0) + 1);
+    this.emit();
+  }
+
+  private withTaskStateRevisions(input: DesktopAppState): DesktopAppState {
+    if (this.taskStateRevisions.size === 0) return input;
+    return {
+      ...input,
+      workspaces: input.workspaces.map((workspace) => {
+        const taskStateRevision = this.taskStateRevisions.get(workspace.id);
+        return taskStateRevision === undefined ? workspace : { ...workspace, taskStateRevision };
+      }),
+    };
+  }
+
   private withPhoneAccess(input: DesktopAppState): DesktopAppState {
     if (process.platform !== "darwin") return input;
     return {

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { taskDir } from "../../../../plugins/lifecycle/src/state";
 import { expect, test, type Page } from "@playwright/test";
 import {
   getDesktopState,
@@ -302,6 +303,46 @@ test("a lifecycle task shows its first message, then the confirmed understanding
       { timeout: 30_000 },
     );
     expect(await workerPanel.innerText()).toBe(leadText);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("an open intent tab follows task state writes that change no title", async () => {
+  test.setTimeout(240_000);
+  const project = await makeProject("thread-intent-watch", true);
+  const { harness, window } = await launch(project);
+  try {
+    await openNewThread(window);
+    await window.getByRole("button", { name: "Worktree", exact: true }).click();
+    await window.getByLabel("New thread prompt").fill("Watch the state file.");
+    const start = window.getByRole("button", { name: "Start thread" });
+    await expect(start).toBeEnabled({ timeout: 15_000 });
+    await start.click();
+    await expect(window.locator(".timeline-item--assistant")).toHaveCount(1, { timeout: 60_000 });
+
+    await toggle(window).click();
+    const panel = intentPanel(window);
+    await expect(panel).toHaveAttribute("data-intent-kind", "unconfirmed");
+    const title = await window.locator(".chat-header__title").innerText();
+
+    const state = await getDesktopState(window);
+    const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
+    const stateFile = join(taskDir(workspace.path), "state.json");
+    const current = JSON.parse(await readFile(stateFile, "utf8")) as Record<string, unknown>;
+    await writeFile(
+      stateFile,
+      JSON.stringify({ ...current, understanding: "## Written\n\nBy the test." }),
+    );
+    await expect(panel).toHaveAttribute("data-intent-kind", "understanding");
+    await expect(panel.getByRole("heading", { name: "Written" })).toBeVisible();
+    await expect(window.locator(".chat-header__title")).toHaveText(title);
+
+    const { understanding: _removed, ...without } = JSON.parse(
+      await readFile(stateFile, "utf8"),
+    ) as Record<string, unknown>;
+    await writeFile(stateFile, JSON.stringify(without));
+    await expect(panel).toHaveAttribute("data-intent-kind", "unconfirmed");
   } finally {
     await harness.close();
   }

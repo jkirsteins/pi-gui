@@ -244,6 +244,11 @@ test("layout rules put the intent tab first", () => {
   const afterClose = reduceWorkbench(onChanges, { type: "close-tool", toolId: "changes" });
   expect(afterClose.tools.map(toolRefId)).toEqual(["intent", "workflow"]);
   expect(afterClose.selection).toEqual({ kind: "tool", toolId: "intent" });
+
+  const onWorkflow = reduceWorkbench(inWorkflow, { type: "activate-tool", toolId: "workflow" });
+  const keepsWorkflow = reduceWorkbench(onWorkflow, { type: "close-tool", toolId: "changes" });
+  expect(keepsWorkflow.tools.map(toolRefId)).toEqual(["intent", "workflow"]);
+  expect(keepsWorkflow.selection).toEqual({ kind: "tool", toolId: "workflow" });
 });
 
 test("the workflow tab does not count toward the tool limit", () => {

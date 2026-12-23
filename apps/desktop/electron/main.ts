@@ -49,6 +49,8 @@ import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
 import { imageBufferSize } from "./ipc/composer-attachment-pixels";
 import { readState } from "../../../plugins/lifecycle/src/state";
+import { isTaskWorkspace } from "../contracts/task-threads";
+import { TaskStateWatcher } from "./workbench/task-state-watcher";
 import { readThreadIntent } from "./workbench/thread-intent";
 import { PhoneView } from "./remote/phone-view";
 import { phonePushSink, RemoteBridgeOwner } from "./remote/remote-bridge-owner";
@@ -1414,6 +1416,18 @@ app
           taskState: (workspacePath) => readState(workspacePath),
         }),
     };
+    const taskStateWatcher = new TaskStateWatcher((root) => {
+      for (const workspace of store.getWorkspaceRecords()) {
+        if (workspace.path === root) store.bumpTaskStateRevision(workspace.id);
+      }
+    });
+    store.subscribe((state) => {
+      taskStateWatcher.sync(
+        state.workspaces.filter((workspace) => isTaskWorkspace(workspace)).map((w) => w.path),
+      );
+    });
+    app.on("before-quit", () => taskStateWatcher.dispose());
+    app.on("will-quit", () => taskStateWatcher.dispose());
     const bridgeOwner: RemoteBridgeOwner = new RemoteBridgeOwner({
       platform: process.platform,
       userDataDir: configuredUserDataDir,

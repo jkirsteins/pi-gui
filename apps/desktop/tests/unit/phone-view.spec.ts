@@ -672,3 +672,31 @@ test("an intent of control characters is cut by its JSON size", async () => {
   }
   view.dispose();
 });
+
+test("the phone follows a task state write that changes no title", async () => {
+  const time = fakeClock();
+  const fake = fakeHost(taskState("[Discuss] Intent demo", 1), time.at);
+  fake.transcripts.set("wt:lead", [userRow("Show the goal.")]);
+  fake.taskStates.set(TASK_PATH, {});
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "wt:lead" } });
+  await flush();
+  const before = fake.sent.length;
+
+  fake.taskStates.set(TASK_PATH, { understanding: "## Goal" });
+  const next = taskState("[Discuss] Intent demo", 2);
+  fake.setState({
+    ...next,
+    workspaces: next.workspaces.map((workspace) => ({ ...workspace, taskStateRevision: 1 })),
+  });
+  await flush();
+  time.advanceTo(100);
+  await flush();
+  const sent = fake.sent.slice(before).map((entry) => entry.message);
+  expect(sent).toHaveLength(1);
+  const change = sent[0]!;
+  if (change.type !== "state_change") throw new Error("expected a change");
+  expect(change.content.intent).toEqual({ kind: "understanding", text: "## Goal" });
+  expect(change.content.threads).toBeUndefined();
+  view.dispose();
+});
