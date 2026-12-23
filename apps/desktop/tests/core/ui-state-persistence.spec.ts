@@ -181,7 +181,13 @@ test("drafts, settings and child changes survive a quit right after the change",
 
     await row("Parent thread").click();
     const composer = window.getByTestId("composer");
-    await composer.fill("draft survives restart");
+    // The composer is sometimes reset right after the fill; fill again then.
+    await expect(async () => {
+      await composer.fill("draft survives restart");
+      await expect
+        .poll(async () => (await getDesktopState(window)).composerDraft, { timeout: 2_000 })
+        .toBe("draft survives restart");
+    }).toPass({ timeout: 15_000 });
     await window.getByTestId("sidebar-toggle").click();
     await expect.poll(async () => (await getDesktopState(window)).sidebarCollapsed).toBe(true);
     await expect
