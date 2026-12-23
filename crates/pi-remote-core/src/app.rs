@@ -11,15 +11,16 @@ use crate::mirror::{ChangeOutcome, Mirror, status_view};
 use crate::runs::{OpenRun, RunMenu};
 use crate::uploads::Uploads;
 use crate::view::{
-    CardView, ComposerView, ConnectionView, NewThreadModelView, NewThreadProjectView,
-    NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView,
-    ThreadIndicatorView, ThreadView, ViewModel, banner,
+    CardView, ComposerView, ConnectionView, ModelOptionView, NewThreadModelView,
+    NewThreadProjectView, NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView,
+    ScreenView, ThreadIndicatorView, ThreadView, ViewModel, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
     CardClose, FrameError, Initiator, Message, ModelChoice, ModelRef,
     NEW_THREAD_OPTIONS_SINCE_VERSION, NEW_THREAD_SINCE_VERSION, PairingPayload, Project, Session,
-    StartEnvironment, StartKind, StateChange, ThreadAction, ThreadStatus,
+    StartEnvironment, StartKind, StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction,
+    ThreadStatus,
 };
 
 const NEW_THREAD_ATTACH_UNSUPPORTED: &str = "This desktop cannot take attachments for a new thread. Update pi-gui on the desktop, or remove the attachments to start.";
@@ -94,6 +95,10 @@ pub struct Model {
     pub(crate) new_thread_pick_choice: Option<(String, String)>,
     /// The thinking level the user picked on the New thread sheet.
     pub(crate) new_thread_picked_thinking: Option<String>,
+    /// The model options of the open thread, once the desktop sent them.
+    pub(crate) thread_model_options: Option<ThreadModelOptions>,
+    /// The thread of the model options request that waits for its answer.
+    pub(crate) thread_model_options_asked: Option<String>,
     /// The version of the last session; kept when the session ends.
     pub(crate) peer_version: Option<u16>,
     /// The latest APNs device token; sent on every new session.
@@ -112,6 +117,13 @@ pub(crate) struct NewThreadOptions {
     pub default_model: Option<ModelRef>,
     pub thinking_levels: Vec<String>,
     pub default_thinking_level: Option<String>,
+}
+
+/// A thread's model options as the desktop sent them.
+pub(crate) struct ThreadModelOptions {
+    pub thread: String,
+    pub models: Vec<ModelChoice>,
+    pub thinking_levels: Vec<String>,
 }
 
 /// The Crux app of the phone.
@@ -366,7 +378,86 @@ impl Model {
         }
     }
 
+    /// Whether the session knows thread model options and picks.
+    pub(crate) fn offers_thread_model(&self) -> bool {
+        self.demo.is_some()
+            || (self.state == ConnectionView::Online
+                && !self.stale()
+                && self.session_version() >= Some(THREAD_MODEL_SINCE_VERSION))
+    }
+
+    /// Asks for the open thread's model options when none were asked for yet.
+    fn ask_thread_model_options(&mut self) -> Cmd {
+        let Some(thread) = self.mirror.open.clone() else {
+            return Command::done();
+        };
+        if !self.offers_thread_model()
+            || self
+                .thread_model_options
+                .as_ref()
+                .is_some_and(|options| options.thread == thread)
+            || self.thread_model_options_asked.is_some()
+        {
+            return Command::done();
+        }
+        self.thread_model_options_asked = Some(thread.clone());
+        self.transmit(Message::ThreadModelOptionsRequest { thread })
+            .unwrap_or_else(|_| Command::done())
+    }
+
+    /// The thread model options of the open thread, when the composer lists them.
+    pub(crate) fn open_thread_model_options(&self) -> Option<&ThreadModelOptions> {
+        let open = self.mirror.open.as_deref()?;
+        self.thread_model_options
+            .as_ref()
+            .filter(|options| options.thread == open && self.offers_thread_model())
+    }
+
+    /// Whether the user can pick a model or thinking level in the open thread now.
+    pub(crate) fn can_pick(&self) -> bool {
+        let Some(open) = self.mirror.open.as_deref() else {
+            return false;
+        };
+        let Some(summary) = self.mirror.open_summary() else {
+            return false;
+        };
+        self.open_thread_model_options().is_some()
+            && summary.task_lead.is_none()
+            && summary.workflow_thread.is_none()
+            && !summary.workflow_archived
+            && summary.status != ThreadStatus::Running
+            && !self.stale()
+            && !self.commands.iter().any(|c| c.open == open)
+            && !self.uploads.sending_from(Some(open))
+    }
+
+    fn store_thread_model_options(
+        &mut self,
+        thread: String,
+        models: Vec<ModelChoice>,
+        thinking_levels: Vec<String>,
+    ) {
+        self.thread_model_options = Some(ThreadModelOptions {
+            thread,
+            models,
+            thinking_levels,
+        });
+        self.thread_model_options_asked = None;
+    }
+
+    fn pick_thread(&mut self, action: ThreadAction) -> Cmd {
+        if !self.can_pick() {
+            return Command::done();
+        }
+        let Some(thread) = self.mirror.open.clone() else {
+            return Command::done();
+        };
+        self.send_command(thread, None, action)
+    }
+
     fn open_thread(&mut self, thread: String) -> Cmd {
+        self.thread_model_options = None;
+        self.thread_model_options_asked = None;
         self.mirror.open_thread(Some(thread.clone()));
         self.forget_images();
         self.uploads.clear_drafts();
@@ -376,7 +467,9 @@ impl Model {
                 thread: Some(thread),
             })
             .unwrap_or_else(|_| Command::done());
-        subscribe.and(self.pump_images())
+        subscribe
+            .and(self.pump_images())
+            .and(self.ask_thread_model_options())
     }
 
     /// Which of send, steer, queue and stop the open thread allows now.
@@ -430,7 +523,8 @@ impl Model {
                 let restart = self.restart_image();
                 return restart
                     .and(self.auto_sections())
-                    .and(self.ask_new_thread_options());
+                    .and(self.ask_new_thread_options())
+                    .and(self.ask_thread_model_options());
             }
             Message::StateChange(change) => {
                 let resync = self.on_change(change);
@@ -467,6 +561,13 @@ impl Model {
                     default_thinking_level,
                 });
                 self.new_thread_options_asked = None;
+            }
+            Message::ThreadModelOptions {
+                thread,
+                models,
+                thinking_levels,
+            } if self.mirror.open.as_deref() == Some(thread.as_str()) => {
+                self.store_thread_model_options(thread, models, thinking_levels);
             }
             Message::UploadAck { upload, received } => {
                 return self.on_upload_ack(&upload, received);
@@ -674,7 +775,10 @@ impl Model {
             ThreadAction::Steer { text, .. } => (steer, Some(text)),
             ThreadAction::Queue { text, .. } => (queue, Some(text)),
             ThreadAction::Stop => (stop, None),
-            ThreadAction::Answer { .. } | ThreadAction::Dismiss { .. } => (false, None),
+            ThreadAction::Answer { .. }
+            | ThreadAction::Dismiss { .. }
+            | ThreadAction::SetModel { .. }
+            | ThreadAction::SetThinkingLevel { .. } => (false, None),
         };
         let attaching = text.is_some() && !self.uploads.view().is_empty();
         let blank = text.is_some_and(|t| t.trim().is_empty()) && !attaching;
@@ -814,6 +918,8 @@ impl Model {
             Event::HeartbeatDue(conn) => self.on_heartbeat(conn),
             Event::OpenThread { thread } => self.open_thread(thread),
             Event::CloseThread => {
+                self.thread_model_options = None;
+                self.thread_model_options_asked = None;
                 self.mirror.open_thread(None);
                 self.forget_images();
                 self.uploads.clear_drafts();
@@ -889,6 +995,12 @@ impl Model {
                 attachments: Vec::new(),
             }),
             Event::Stop => self.act(ThreadAction::Stop),
+            Event::PickThreadModel { provider, model } => {
+                self.pick_thread(ThreadAction::SetModel { provider, model })
+            }
+            Event::PickThreadThinking { level } => {
+                self.pick_thread(ThreadAction::SetThinkingLevel { level })
+            }
             Event::StoreDone => self.on_store_done(),
             other => self.handle_project(other),
         }
@@ -983,6 +1095,25 @@ impl App for RemoteCore {
                         .sending_from(Some(open))
                         .then(|| model.uploads.upload_view())
                         .flatten(),
+                    models: model
+                        .open_thread_model_options()
+                        .map(|options| {
+                            options
+                                .models
+                                .iter()
+                                .map(|m| ModelOptionView {
+                                    provider: m.provider.clone(),
+                                    model: m.model.clone(),
+                                    label: m.label.clone(),
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    thinking_levels: model
+                        .open_thread_model_options()
+                        .map(|options| options.thinking_levels.clone())
+                        .unwrap_or_default(),
+                    can_pick: model.can_pick(),
                 },
                 read_only: read_only_of(summary),
                 images: model.images.view(),
