@@ -12,7 +12,7 @@ test("a retirement that cannot be saved removes nothing", async () => {
   writeFileSync(join(dir, "blocker"), "a regular file, so every save fails with ENOTDIR\n");
   const removed: TrackedWorktree[] = [];
   const tracker = new WorktreeTracker(
-    join(dir, "blocker", "tracked-worktrees.json"),
+    join(dir, "blocker"),
     async (worktree) => {
       removed.push(worktree);
     },

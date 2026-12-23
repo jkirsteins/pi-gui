@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { readJsonWithBackup, writeFileAtomicQueued } from "../../persistence/atomic-file-write";
 
@@ -38,11 +39,15 @@ export class WorktreeTracker {
   private totals: WorktreeTotals = { created: 0, removed: 0 };
   private removalQueue: Promise<void> = Promise.resolve();
 
+  private readonly filePath: string;
+
   constructor(
-    private readonly filePath: string,
+    userDataDir: string,
     private readonly remove: WorktreeRemover,
     private readonly onChange: () => void,
-  ) {}
+  ) {
+    this.filePath = join(userDataDir, "tracked-worktrees.json");
+  }
 
   async load(): Promise<void> {
     const result = await readJsonWithBackup(this.filePath);

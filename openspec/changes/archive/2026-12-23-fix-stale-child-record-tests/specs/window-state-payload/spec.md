@@ -1,0 +1,12 @@
+## ADDED Requirements
+
+### Requirement: Tests read child data the window does not get from main
+
+A core test SHALL read a child's id, refs, title and status from `childThreadLinks` in the window state. It SHALL read fields that only main holds, such as the goal, transcript or evidence, from main's child records through a main-process test hook. It SHALL read a thread's queued thread messages from main's queue through a main-process test hook.
+
+#### Scenario: Core tests that read child records pass and compare the same fields
+
+- **WHEN** the core tests "create_child_thread returns after a slow worker starts, before its turn completes", "create_child_thread surfaces deterministic initial-prompt delivery failures", "24 parallel children keep drafts and final states without per-token full-state clones", "a crash ends the shell commands its family's process started" and "children nest under their parent; the archive tool archives idle own children of any outcome, keeping history and drafts" run
+- **THEN** each test passes
+- **AND** each test finds the child it looks for, and checks the same fields with the same expected values as before the window stopped getting child records: the running status and a non-empty transcript of the slow worker; exactly one failed record with the credential error in its latest transcript and the evidence "Initial prompt delivery failed", also after the tool call is replayed; 24 children with the initial and the streamed text in every transcript and the statuses "complete" and "failed"; one child before the crash; four children before and after the archive
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/orchestration-runtime-tools.spec.ts apps/desktop/tests/core/parallel-streaming.spec.ts apps/desktop/tests/core/runtime-process.spec.ts apps/desktop/tests/core/thread-hierarchy-archive.spec.ts -g "create_child_thread returns after a slow worker starts, before its turn completes|create_child_thread surfaces deterministic initial-prompt delivery failures|24 parallel children keep drafts and final states without per-token full-state clones|a crash ends the shell commands its family's process started|children nest under their parent; the archive tool archives idle own children of any outcome, keeping history and drafts"`
