@@ -3,6 +3,7 @@ import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppStore } from "../application/app-store";
 import type { DesktopAppState } from "../../contracts/desktop-state";
 import { splitQuestionTitle } from "../../contracts/question-dialogs";
+import { waitingThreadCount } from "../remote/phone-badge";
 import { notificationTarget } from "../../contracts/workflow-cards";
 
 // An extension that throws on a frequent event repeats the same error notice; notify once per window.
@@ -14,11 +15,13 @@ export interface ThreadNotification {
   readonly body: string;
 }
 
-/** What the phone push carries: the thread id and the desktop notification's text. */
+/** What the phone push carries: the thread id, the desktop notification's text and the badge count. */
 export interface PhonePush {
   readonly thread: string;
   readonly title: string;
   readonly body: string;
+  /** The number of threads waiting for the user, for the phone's app icon badge. */
+  readonly badge: number;
 }
 
 export interface ThreadNotifierOptions {
@@ -53,6 +56,7 @@ export class ThreadNotifier {
           thread: sessionKey(pick.target),
           title: pick.title,
           body: pick.body,
+          badge: waitingThreadCount(state),
         });
       } catch (error) {
         console.error("[thread-notifier] pushToPhone failed", error);
