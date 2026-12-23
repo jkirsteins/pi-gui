@@ -83,7 +83,7 @@ flowchart TD
 
 Same fields on desktop and phone:
 - **Location:** prefilled with the remembered default base folder. The last used base folder becomes the new default. The first-time default is the folder that holds the most existing projects, else `~/Projects`.
-- **Name**, with a live line "Creates <full path>".
+- **Name**, with a live line "Creates `<full path>`".
 - **"What do you want to build?"**: free text that becomes the thread's first message.
 - An inline error when the target exists and is not empty. Create is disabled while it shows.
 
