@@ -12,7 +12,7 @@ import {
   RATE_PER_SECOND,
   spendPushToken,
 } from "./limits.ts";
-import { apnsSettings, sendPush, validPushToken, validThread } from "./push.ts";
+import { apnsSettings, sendPush, validPushToken, validSealed, validThread } from "./push.ts";
 
 interface Client {
   role: "desktop" | "phone";
@@ -428,6 +428,7 @@ export class Room extends DurableObject<Env> {
       ms?: unknown;
       token?: unknown;
       thread?: unknown;
+      sealed?: unknown;
     };
     try {
       control = JSON.parse(text) as typeof control;
@@ -436,8 +437,10 @@ export class Room extends DurableObject<Env> {
     }
     if (typeof control !== "object" || control === null) return;
     if (control.type === "push") {
-      const { token, thread } = control;
-      this.pushChain = this.pushChain.then(() => this.push(ws, token, thread)).catch(() => {});
+      const { token, thread, sealed } = control;
+      this.pushChain = this.pushChain
+        .then(() => this.push(ws, token, thread, sealed))
+        .catch(() => {});
       await this.pushChain;
       return;
     }
@@ -464,10 +467,19 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  private async push(ws: WebSocket, token: unknown, thread: unknown): Promise<void> {
+  private async push(
+    ws: WebSocket,
+    token: unknown,
+    thread: unknown,
+    sealed: unknown,
+  ): Promise<void> {
     const answer = (result: { status: number; reason?: string }) =>
       this.send(ws, JSON.stringify({ type: "push-result", ...result }));
-    if (!validPushToken(token) || !validThread(thread)) {
+    if (
+      !validPushToken(token) ||
+      !validThread(thread) ||
+      (sealed !== undefined && !validSealed(sealed))
+    ) {
       answer({ status: 400, reason: "invalid" });
       return;
     }
@@ -480,7 +492,7 @@ export class Room extends DurableObject<Env> {
       answer({ status: 503, reason: "not configured" });
       return;
     }
-    answer(await sendPush(settings, token, thread));
+    answer(await sendPush(settings, token, thread, sealed));
   }
 
   private async authenticate(

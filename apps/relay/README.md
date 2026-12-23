@@ -24,7 +24,7 @@ The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 r
 5. On `ready` with `phone: true`, on each `phone-joined` and on each `phone-left`, the desktop drops its Noise session with the phone. The phone's next frame starts a new handshake.
 6. Desktop to relay, after `ready`: `{"type":"admit","phone":"<phone id>","ms":<n>}`. For `n` milliseconds, at most 300000 (`ADMIT_MAX_MS`), a phone with that id that connects replaces the connected phone, which is closed with 4403. An admit replaces the earlier one, and `ms` 0 or less ends it. The relay keeps it only in the desktop socket's attachment, never in storage. Text from a phone is never an admit.
 7. Desktop to relay: `{"type":"drop","phone":"<phone id>"}`. When the connected phone has that id, it is closed with 4410 and the desktop gets `phone-left`. The relay deletes the stored key of that phone id, whether or not it is connected, and ends the desktop's admit for that id, so the phone cannot prove itself again until a new admit and a new attestation. A drop for an id with no socket and no stored key does nothing.
-8. Desktop to relay: `{"type":"push","token":"<APNs device token, lowercase hex>","thread":"<thread id>"}`. The relay sends a notification with fixed generic text and the thread id to APNs (see [Push](#push)) and answers `{"type":"push-result","status":<n>}`, plus `"reason":"<text>"` when there is one: the APNs status and reason, `400` `invalid` for a token that is not 64 to 200 lowercase hex digits or a thread that is not 1 to 200 characters, `429` `rate limited` over the room's push limit, `503` `not configured` without APNs settings, and `502` `unreachable` when APNs cannot be reached. Pushes are answered in order. Text from a phone is never a push.
+8. Desktop to relay: `{"type":"push","token":"<APNs device token, lowercase hex>","thread":"<thread id>","sealed":"<optional sealed notice>"}`. `sealed` is 1 to 3000 base64url characters (`A-Z a-z 0-9 - _`): the notice's title and body, sealed by the desktop for the phone. The relay cannot open it and passes it on unchanged. The relay sends a notification with fixed generic text, the thread id and `sealed` to APNs (see [Push](#push)) and answers `{"type":"push-result","status":<n>}`, plus `"reason":"<text>"` when there is one: the APNs status and reason, `400` `invalid` for a token that is not 64 to 200 lowercase hex digits a thread that is not 1 to 200 characters, or a `sealed` that is present and not 1 to 3000 base64url characters, `429` `rate limited` over the room's push limit, `503` `not configured` without APNs settings, and `502` `unreachable` when APNs cannot be reached. Pushes are answered in order. Text from a phone is never a push.
 9. A desktop frame while no phone is connected is dropped. A new authenticated desktop replaces the old one, which is closed with 4409. A room has at most one desktop waiting for auth: a newer connection closes an older unauthenticated one with 4401.
 
 **Phone connection.**
@@ -130,7 +130,7 @@ The tests run the Worker in the local Workers runtime through `wrangler dev`. Th
 
 ## Push
 
-On `push` from the authenticated desktop, the relay posts to `https://<APNs host>/3/device/<token>` with `apns-topic` `me.kirsteins.pi`, `apns-push-type` `alert`, `apns-priority` `10` and the body `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default"},"thread":"<thread id>"}`. The text is fixed: only the thread id comes from the request. The request is signed with an ES256 JWT (`kid` the key id, `iss` the team id `FN5YR78T7X`), reused for 30 minutes.
+On `push` from the authenticated desktop, the relay posts to `https://<APNs host>/3/device/<token>` with `apns-topic` `me.kirsteins.pi`, `apns-push-type` `alert`, `apns-priority` `10` and the body `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default"},"thread":"<thread id>"}`. With `sealed`, the body is `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default","mutable-content":1},"thread":"<thread id>","sealed":"<sealed>"}`, and the phone's notification extension opens `sealed`. The visible text is fixed: only the thread id and `sealed` come from the request. The request is signed with an ES256 JWT (`kid` the key id, `iss` the team id `FN5YR78T7X`), reused for 30 minutes.
 
 Settings, all Worker secrets:
 
@@ -139,7 +139,7 @@ Settings, all Worker secrets:
 - `APNS_ENVIRONMENT`: `production` (`api.push.apple.com`) or `sandbox` (`api.sandbox.push.apple.com`).
 - `APNS_ORIGIN`: replaces the APNs origin. Only tests set it.
 
-With a setting missing or invalid, push is off (`503`). The push limit belongs to the room and lives in memory, like the message buckets, so it refills when the room's Durable Object sleeps. The relay stores no token and no thread id, and logs neither.
+With a setting missing or invalid, push is off (`503`). The push limit belongs to the room and lives in memory, like the message buckets, so it refills when the room's Durable Object sleeps. The relay stores no token, no thread id and no sealed notice, and logs none of them.
 
 ## Deploy
 
@@ -286,6 +286,26 @@ RELAY_SMOKE_OK
 ```
 
 Update, 2026-12-21 (review fixes): `apnsSettings` accepts only `production` or `sandbox` and turns push off for a key that does not import as a P-256 PKCS#8 key, and a full push bucket keeps no elapsed time. This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `df33eabc0111091fb00809ed2cba28058a450538c131286c478f4c1b45edf15d`. The upload had the one `ROOM` binding, no vars, no migration and `keep_bindings: ["secret_text"]`, so the secrets `APNS_ENVIRONMENT`, `APNS_KEY` and `APNS_KEY_ID` were kept and not set again. Read back after the upload: those three secrets and `ROOM` are the bindings, `workers.dev` and preview URLs are off, and the custom domain `pi-relay.kirsteins.me` was not touched.
+
+Smoke run (after the update):
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20 --push
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
+push reached APNs
+RELAY_SMOKE_OK
+```
+
+Update, 2026-12-22: the relay forwards a desktop's `sealed` notice to APNs with `mutable-content` (phone notification fixes). This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `dc7794289295630435050ce7d3ee36af3698148f9c65b8dba1c42ceef0a4458c`. The upload had the one `ROOM` binding, no vars, no migration and `keep_bindings: ["secret_text"]`, so the secrets `APNS_ENVIRONMENT`, `APNS_KEY` and `APNS_KEY_ID` were kept and not set again. Read back after the upload: those three secrets and `ROOM` are the bindings, `workers.dev` and preview URLs are off, and the custom domain `pi-relay.kirsteins.me` was not touched.
 
 Smoke run (after the update):
 
