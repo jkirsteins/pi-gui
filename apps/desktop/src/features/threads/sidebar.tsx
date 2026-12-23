@@ -72,7 +72,7 @@ import { useMcpStatus } from "../mcp/use-mcp-status";
 import { WorkspaceProjectIcon, type ProjectIconState } from "./workspace-project-icon";
 import { usePupSkillsStatus } from "../skills/pup-skills";
 import type { SettingsSection } from "../settings/settings-sections";
-import { splitStageTitle, type ThreadStage } from "../../../contracts/stage-title";
+import { isFinishedStage, splitStageTitle, type ThreadStage } from "../../../contracts/stage-title";
 import {
   getDesktopShortcutLabel,
   THREAD_SHORTCUT_SLOT_COUNT,
@@ -2294,6 +2294,13 @@ const ThreadSessionRow = memo(
                     type="button"
                     onClick={(event) => {
                       event.stopPropagation();
+                      if (
+                        !archived &&
+                        !isFinishedStage(stageTitle.stage) &&
+                        !window.confirm(`Archive "${stageTitle.title}"? It is not done.`)
+                      ) {
+                        return;
+                      }
                       onAction?.(target);
                     }}
                   >

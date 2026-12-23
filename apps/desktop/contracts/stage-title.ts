@@ -38,3 +38,7 @@ export function splitStageTitle(title: string): {
     title: backlogTask && task ? (label ? `${label}: ${task}` : task) : rest,
   };
 }
+
+export function isFinishedStage(stage: ThreadStage | undefined): boolean {
+  return stage === "Done" || stage === "Merged" || stage === "Closed";
+}
