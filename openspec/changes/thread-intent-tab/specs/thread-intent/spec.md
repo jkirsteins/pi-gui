@@ -70,7 +70,7 @@ Main SHALL compute the intent in `readThreadIntent` from the lifecycle task stat
 
 ### Requirement: The intent follows the task state file
 
-Main SHALL watch the lifecycle task state file of every task worktree workspace, also while the file or its folders do not exist yet. Each change of the file SHALL bump that workspace's `taskStateRevision` in the app state. The open Intent tab and the phone view SHALL read the intent again on that bump, so no title or `updatedAt` change is needed.
+Main SHALL watch the lifecycle task state file of every task worktree workspace, in the new task folder and in the old `.pi/task` folder the lifecycle falls back to, also before the file or its folders exist, and until the app really quits. Each change of the file SHALL bump that workspace's `taskStateRevision` in the app state. The open Intent tab and the phone view SHALL read the intent again on that bump, so no title or `updatedAt` change is needed.
 
 #### Scenario: The watcher reports a state file created in folders that did not exist
 
@@ -86,3 +86,18 @@ Main SHALL watch the lifecycle task state file of every task worktree workspace,
 - **AND** after the first write, without a reselect, it has `data-intent-kind="understanding"` and a heading "Written", and `.chat-header__title` reads the same text as before the write
 - **AND** after the second write it has `data-intent-kind="unconfirmed"` again
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-intent.spec.ts -g "an open intent tab follows task state writes that change no title"`
+
+#### Scenario: The watcher reports a write to the old task folder the lifecycle falls back to
+
+- **WHEN** a temporary worktree folder has `.pi/task/state.json` with stage "discuss" and a new task folder `.pi-gui/bundled-plugins/lifecycle/` that holds only `review-log.md`, so `taskDir` keeps the old folder; a `TaskStateWatcher` is synced with it; then `writeState` from `plugins/lifecycle/src/state.ts` writes the understanding "Updated legacy state"
+- **THEN** `taskDir` of the folder still ends with `.pi/task`, and `readState` gives the understanding "Updated legacy state"
+- **AND** the watcher reports that folder at least once after the write
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/task-state-watcher.spec.ts -g "the watcher reports a write to the old task folder the lifecycle falls back to"`
+
+#### Scenario: A cancelled quit keeps the intent following the task state file
+
+- **WHEN** in the desktop app a worktree thread in an OpenSpec project is running (the scripted model holds its reply) and its Intent tab is open with `data-intent-kind="unconfirmed"`; the test makes the quit prompt answer "Cancel" and calls `app.quit()`; then, after the prompt, the test writes the task state file with the same stage and `taskName` and the `understanding` "## After cancel"
+- **THEN** the app is still running and the thread is still running
+- **AND** that workspace's `taskStateRevision` in the desktop state grows after the write
+- **AND** `intent-panel` has `data-intent-kind="understanding"` and a heading "After cancel"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-intent.spec.ts -g "a cancelled quit keeps the intent following the task state file"`

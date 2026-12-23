@@ -201,7 +201,7 @@ pub struct ThreadIntent {
 
 ## Size
 
-The change has 25 scenarios: 11 desktop (`thread-intent`, `epic-workflow`) and 14 phone (`remote-protocol`, `desktop-remote-api`, `remote-client-core`, `ios-app`). The two halves meet only at `readThreadIntent` (Decision 1).
+The change has 27 scenarios: 13 desktop (`thread-intent`, `epic-workflow`) and 14 phone (`remote-protocol`, `desktop-remote-api`, `remote-client-core`, `ios-app`). The two halves meet only at `readThreadIntent` (Decision 1).
 
 Decision: one change, one pull request. The designer offered two slices (desktop, then iPhone); the user chose to keep one change. Tasks run desktop first (groups 1 to 3), then phone (groups 4 to 6), so the desktop half is complete and green before the phone work starts.
 
@@ -301,3 +301,30 @@ The reproduction is right about the behaviour: Workflow is selected, the user cl
 - Added scenario "The phone follows a task state write that changes no title" (`desktop-remote-api`).
 - Reworded: requirement "Every thread's side panel has an Intent tab first" (the close rule; the other sentences are shortened with the same meaning) and scenario "Layout rules put the Intent tab first" (the unselected-close case).
 - Removed: none.
+
+## Review fix round 3
+
+### R3-1. A cancelled quit disposes the watcher for good: accepted
+
+`main.ts` calls `taskStateWatcher.dispose()` on `before-quit`. Electron emits `before-quit` to every listener even when another listener calls `preventDefault()`. The quit prompt for running threads does exactly that (`main.ts`, `app.on("before-quit", …)` near line 1980), and "Cancel" keeps the app running. `dispose()` sets `disposed`, and `attach` returns early from then on, so later `sync` calls watch nothing until a restart.
+
+Fix:
+- `main.ts`: dispose the watcher only on `will-quit`. Electron emits it only after every window has closed and no `before-quit` listener prevented the quit. Remove the `before-quit` listener. The watchers are `unref()`ed, so they never hold the process open.
+- `task-state-watcher.ts`: make `dispose()` final and harmless. It closes every watcher and clears the entries, and any later `sync` call does nothing and logs nothing. This is how it already behaves; it now runs only at the real quit.
+- Test: the new e2e "A cancelled quit keeps the intent following the task state file" in `tests/core/thread-intent.spec.ts`. The scripted provider holds the reply to a chosen prompt (`{ hang: true }`, like `tests/core/app-quit.spec.ts`), so the thread is running. The test stubs `dialog.showMessageBox` to answer the index of "Cancel" in `["Pause and quit", "Quit now", "Cancel"]`, calls `app.quit()`, then writes the state file. It expects `taskStateRevision` to grow and the open Intent tab to show the new understanding. It fails today because the watcher is disposed.
+
+### R3-2. The watcher misses the legacy `.pi/task` state file: accepted
+
+`readState` and `writeState` use `taskDir(root)`. That gives the old `.pi/task` folder when the old folder has a lifecycle state and the new folder has no `state.json` and cannot take the old one's place, for example because it already holds `review-log.md`. The watcher hard-codes `TASK_DIR`, so it never sees writes there.
+
+Fix in `task-state-watcher.ts`: watch both folders `taskDir` can return, each with its own folder chain: `TASK_DIR` and `OLD_TASK_DIR`, both exported by `plugins/lifecycle/src/state.ts`. A `state.json` event in either reports the root. `readThreadIntent` then reads through `readState`, which picks the live file with the lifecycle's own rule, so the watcher needs no copy of that rule.
+
+Why not call `taskDir(root)` to find the one folder to watch: `taskDir` can move the old folder (`renameSync`) and change `.git/info/exclude`. A watcher must not change a worktree. Its answer can also change after a later write, which would need the same "move the watch" logic for a second reason. Watching both candidate folders covers every path `taskDir` can return, with no side effects.
+
+Test: the new unit scenario "The watcher reports a write to the old task folder the lifecycle falls back to" in `apps/desktop/tests/unit/task-state-watcher.spec.ts`. It builds the reviewer's layout, writes with the real `writeState`, and checks that `taskDir` still names `.pi/task`, that `readState` sees the new understanding, and that the watcher reports the root.
+
+### Contract changes in this round
+
+- Reworded: the requirement "The intent follows the task state file" now names both task folders and says the watch lasts until the app really quits.
+- Added: the scenarios "The watcher reports a write to the old task folder the lifecycle falls back to" (unit) and "A cancelled quit keeps the intent following the task state file" (e2e).
+- Removed: none. The change now has 27 scenarios (13 desktop, 14 phone).
