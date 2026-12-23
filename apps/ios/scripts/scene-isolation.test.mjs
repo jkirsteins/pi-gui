@@ -18,7 +18,10 @@ function xcrun(args, input) {
 
 function scan() {
   const files = existsSync(objects) ? readdirSync(objects).filter((f) => f.endsWith(".o")) : [];
-  assert.ok(files.length > 0, `no .o files in ${objects}; run "node apps/ios/scripts/ios.mjs build" first`);
+  assert.ok(
+    files.length > 0,
+    `no .o files in ${objects}; run "node apps/ios/scripts/ios.mjs build" first`,
+  );
   const functions = [];
   for (const file of files) {
     const text = xcrun(
@@ -47,7 +50,8 @@ function windowContent(functions) {
   const byName = new Map(functions.map((f) => [f.name, f]));
   const isLocal = (n) => byName.has(n) && /closure #|partial apply|thunk for/.test(n);
   const callers = functions.filter(
-    (f) => !f.name.startsWith("WindowGroup.") && f.refs.some((r) => r.startsWith("WindowGroup.init(")),
+    (f) =>
+      !f.name.startsWith("WindowGroup.") && f.refs.some((r) => r.startsWith("WindowGroup.init(")),
   );
   const seen = new Set();
   const todo = callers.flatMap((c) => c.refs.filter(isLocal));
@@ -69,7 +73,11 @@ test("the closure passed to WindowGroup carries no main-actor runtime check", ()
     "found no closure passed to WindowGroup",
   );
   const checked = reached.filter((n) => byName.get(n).hasCheck);
-  assert.deepEqual(checked, [], `closures passed to WindowGroup carry the main-actor runtime check:\n${checked.join("\n")}`);
+  assert.deepEqual(
+    checked,
+    [],
+    `closures passed to WindowGroup carry the main-actor runtime check:\n${checked.join("\n")}`,
+  );
   assert.ok(
     functions.some((f) => f.hasCheck),
     "no function has the runtime check; the scan cannot see it",
