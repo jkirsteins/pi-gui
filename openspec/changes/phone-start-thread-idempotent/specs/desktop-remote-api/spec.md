@@ -14,8 +14,8 @@ Main SHALL remember the answer of each phone start that passed its checks and ha
 - **THEN** the third gets `command_result` R(repeat-a) with `ok` true and `thread` "P1:s9", R(repeat-b) gets its own `ok` answer, and the fake records two starts
 - **WHEN** a host whose start rejects with the error "git worktree add failed" gets a valid `start_thread` with id R(repeat-f) twice
 - **THEN** both get `command_result` R(repeat-f) with `ok` false and the error "git worktree add failed", and that fake records one start
-- **WHEN** the first host then gets valid starts with the 100 ids R(fill-0) to R(fill-99), then R(fill-0) again, then R(repeat-a) again
-- **THEN** the fake records 100 more starts for the fill ids, none for the second R(fill-0), and one more for R(repeat-a), whose answer the 100 newer ids pushed out
+- **WHEN** the first host then gets valid starts with the 100 ids R(fill-0) to R(fill-99), then R(fill-0) again, then the failing host gets R(repeat-f) again, then the first host gets R(repeat-a) again
+- **THEN** the first fake records 100 more starts for the fill ids and none for the second R(fill-0), the failing fake records a second start for R(repeat-f), and the first fake records one more for R(repeat-a), because the 100 newer ids pushed both answers out
 - **WHEN** a fresh fake host gets a valid `start_thread` with id "c1" for P1 with text "First", and a second fresh fake host gets one with id "c1" for P2 with text "Second", as an older phone sends after an app restart
 - **THEN** each fake records one start, and each gets its own `ok` answer
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a repeated start id starts one thread and every repeat gets its answer"`
