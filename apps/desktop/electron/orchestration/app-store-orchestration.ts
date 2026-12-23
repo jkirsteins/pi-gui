@@ -1602,6 +1602,8 @@ async function launchPromptDelivery(
   return new Promise((resolve, reject) => {
     let settled = false;
     let waitingFinished = false;
+    let submissionEnded = false;
+    const noRunMessage = `The ${subject} prompt submission completed without starting a run or producing a response.`;
     let runningTimer: ReturnType<typeof setTimeout> | undefined;
     const timeout = setTimeout(() => {
       finish(
@@ -1623,6 +1625,14 @@ async function launchPromptDelivery(
         return;
       }
       acknowledgeCurrentState();
+      if (
+        submissionEnded &&
+        !settled &&
+        !runningTimer &&
+        store.sessionFromState(childRef)?.status !== "running"
+      ) {
+        finish(new Error(noRunMessage));
+      }
     });
 
     function cleanup(): void {
@@ -1672,11 +1682,12 @@ async function launchPromptDelivery(
         }
         acknowledgeCurrentState();
         if (!settled && !runningTimer) {
-          finish(
-            new Error(
-              `The ${subject} prompt submission completed without starting a run or producing a response.`,
-            ),
-          );
+          if (store.sessionFromState(childRef)?.status === "running") {
+            // The run's events are still on their way; they end with its idle or failure update.
+            submissionEnded = true;
+            return;
+          }
+          finish(new Error(noRunMessage));
         }
       },
       (error) => {
