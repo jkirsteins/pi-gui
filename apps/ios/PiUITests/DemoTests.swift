@@ -6,8 +6,9 @@ final class DemoTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func launchDemo(environment: [String: String] = [:]) -> XCUIApplication {
+    func launchDemo(environment: [String: String] = [:], arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchArguments += arguments
         app.launchEnvironment.merge(environment) { _, new in new }
         app.launch()
         let demo = app.buttons["Try demo"]

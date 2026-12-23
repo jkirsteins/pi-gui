@@ -23,19 +23,22 @@ struct NewThreadSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.lg) {
-                    projectList
-                    choices
-                    field
-                    if let error = newThread.error {
-                        Text(verbatim: error)
-                            .font(Theme.Font.meta)
-                            .foregroundStyle(Theme.Palette.error)
-                            .accessibilityIdentifier("new-thread-error")
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.Space.lg) {
+                        projectList
+                        choices
+                        field.id("new-thread-field")
+                        if let error = newThread.error {
+                            Text(verbatim: error)
+                                .font(Theme.Font.meta)
+                                .foregroundStyle(Theme.Palette.error)
+                                .accessibilityIdentifier("new-thread-error")
+                        }
                     }
+                    .padding(Theme.Space.lg)
                 }
-                .padding(Theme.Space.lg)
+                .onChange(of: text) { proxy.scrollTo("new-thread-field", anchor: .bottom) }
             }
             .background(Theme.Palette.main)
             .navigationTitle("New thread")

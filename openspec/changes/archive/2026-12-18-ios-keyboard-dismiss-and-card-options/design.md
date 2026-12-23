@@ -32,6 +32,7 @@ Repository facts checked: `PI_TEST_COMPOSER=many-options` already exists and set
    - `late-card` is handled in `ThreadScreen`, because it needs state. Add, inside `#if DEBUG`, `@State private var cardHeld = (ProcessInfo.processInfo.environment["PI_TEST_COMPOSER"] ?? "").split(separator: ",").contains("late-card")`. Add `.task { if cardHeld { try? await Task.sleep(for: .seconds(3)); cardHeld = false } }` on the outer `VStack`, also inside `#if DEBUG`. When `cardHeld` is true, the seamed card is `nil`.
 
    Remove `ComposerBar.shown`, and use `composer` and `card` directly in `ComposerBar.body`. In `ThreadScreen.body`, compute `let (composer, card, readOnly) = ...` once. In DEBUG it is `seamed(thread.composer, thread.card, thread.readOnly)`, with `card` set to `nil` while `cardHeld`. Otherwise it is `(thread.composer, thread.card, thread.readOnly)`. Use these values for the card, for `ComposerBar(core:composer:card:)`, and for the `if let readOnly` branch with `ReadOnlyBox(core:readOnly:card:stale: composer.stale)`. This keeps `testComposerShowsStaleAndPending` working. The new tests can use `many-options`, `late-card` and `read-only`.
+
 6. **Tests.** The four new tests go in `DemoTests+Composer.swift`, using the drag gestures from spikes 1 and 3. `testCardOptionsScrollSideways` is deleted: it swipes inside the card's own options, which no longer scroll, and the new card test replaces it. `testCardPendingSpinnerStaysInView` keeps its name. Its last assertion changes from "inside the composer" to "inside the transcript" (`app.element("transcript").frame.contains(spinner.frame)`). `testDemoApprovalIsReadAndAnswered` scrolls up through the transcript before it taps "Confirm". So before that tap it must bring the card back: swipe up on `app.scrollViews["transcript"]`, up to 10 times, until `app.buttons["card-option-0"].isHittable`.
 
 ## Risks / Trade-offs
@@ -44,6 +45,7 @@ Repository facts checked: `PI_TEST_COMPOSER=many-options` already exists and set
 ## Review bar
 
 The scenario checks prove, on the demo in the per-worktree simulator (one device type):
+
 - a slow drag from the transcript into the keyboard closes the keyboard, and the same drag fails without the modifier (spike 1 control);
 - the card is inside the transcript scroll view, not inside the composer, with no inner scroll view;
 - with the keyboard open, the transcript stays at the bottom, so the last option is hittable without scrolling and sits above the composer;
@@ -54,6 +56,7 @@ The scenario checks prove, on the demo in the per-worktree simulator (one device
 - the existing card flows still work: answer, cancel, chevron, tick and untick.
 
 They leave out, as an accepted risk:
+
 - that the keyboard follows the finger during the drag (the animation). The check sees only that the keyboard closes;
 - the smallest and the largest iPhone. The checks run on one simulator; spikes 1 to 4 passed on iPhone SE (2nd generation) and iPhone 18 Pro Max;
 - that the core's real card arrival and real read-only flag reach the screen in this layout. The checks feed both through the debug seam (`late-card`, `read-only`), which sits after the core view, as the stale and pending seams already do;
@@ -62,6 +65,7 @@ They leave out, as an accepted risk:
 ## Review round 1 spikes
 
 Spike R1 ran on a copy of the PR branch in `/tmp/pinspike` (the real app, the real UI tests, an iPhone 18 Pro simulator on iOS 27). The copy had a debug switch to choose the pin, and it logged `ScrollGeometry`.
+
 - **No pin:** `testCardIsTheLastItemOfTheTranscript` and `testLateCardShowsAtTheBottom` pass. `testReadOnlyThreadShowsTheCardInTheTranscript` fails 2 of 2 runs. On open, the content shrinks from the lazy estimate (3768) to 680. The offset then rests at the top (`visibleRect.maxY` 564), so the card is cut off.
 - **The PR's pin (`offset + container >= content - 4`):** every test passes, but the pin fires only once, at that first shrink. At a true bottom, `visibleRect.maxY == contentSize.height`, yet `offset + container` is 168 points short (392 against 560), because of the top inset.
 - **A correct bottom test (`visibleRect.maxY >= content - 1`) plus `proxy.scrollTo(endID, anchor: .bottom)`:** three tests fail. Each jump lands about 580 points short of the end, and the stack's height flips between 1094 and 1216, so the jumps repeat.

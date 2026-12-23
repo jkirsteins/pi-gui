@@ -499,14 +499,23 @@ test("adds that are refused, declined or out of date change nothing", async () =
   const outdated = await run({ add: ["TASK-1.8"] });
   expect(cards).toHaveLength(2);
   expect(outdated).toContain("Nothing was changed");
-  const expected = structuredClone(before);
-  expected[0]!.nodes.push({
-    taskId: "TASK-1.8",
-    title: "Title TASK-1.8",
-    ordinal: 8000,
-    waitsOn: [],
-    status: "waiting",
-  });
+  const expected = before.map((workflow, index) =>
+    index === 0
+      ? {
+          ...workflow,
+          nodes: [
+            ...workflow.nodes,
+            {
+              taskId: "TASK-1.8",
+              title: "Title TASK-1.8",
+              ordinal: 8000,
+              waitsOn: [],
+              status: "waiting" as const,
+            },
+          ],
+        }
+      : workflow,
+  );
   expect(state.workflows).toEqual(expected);
   expect(state.workflows[0]!.nodes.filter((entry) => entry.taskId === "TASK-1.8")).toHaveLength(1);
 });

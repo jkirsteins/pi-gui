@@ -91,6 +91,10 @@ export type BridgeInput =
 	| { type: "push", content: {
 	/** The thread id. */
 	thread: string;
+	/** The notification title. */
+	title: string;
+	/** The notification body. */
+	body: string;
 }};
 
 /** What the bridge wants done. The first five are for the JS shell, the rest go to main. */

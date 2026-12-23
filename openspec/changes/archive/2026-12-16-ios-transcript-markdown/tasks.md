@@ -99,7 +99,7 @@ Cause: since round 1, an open item or footnote frame takes all text, and `TagEnd
 +            _ => &mut self.spans,
          }
      }
- 
+
 +    fn frame_owns_text(&self) -> bool {
 +        !self.heading && self.frames.last().is_some_and(|f| f.quote == self.quote)
 +    }
@@ -161,6 +161,6 @@ The user rejected the round-2 amendment because scenario 2 packed about ten topi
   - `code_in_unknown_languages_is_plain`: only the `nosuchlang` and empty-language sources. Assert the languages `nosuchlang` and `""`, and that each line equals `vec![run(<source line>, TokenView::Plain)]`.
 - [x] R2.6 In the same file, split `streaming_reply_reparses_and_finished_reply_renders_once` into two tests and delete it:
   - `streaming_reply_reparses_as_it_grows`: the part up to and including the check of the grown streaming reply (paragraph, table, plain `ts` line).
-  - `finished_reply_highlights_once_and_is_cached`: open a thread with entry 0 assistant, streaming, text ``"```ts\nconst x = 1;"``. Take `let before = render_count();`. Push a change that finishes entry 0 with the text ``"```ts\nconst x = 1;\n```\n"``. Assert not streaming, a keyword run `const` in the code line, and `render_count() == before + 1`. Push a change that adds user entry 1 `thanks`. Assert the blocks are equal to before and `render_count() == before + 1`. Apply the round-1 mutation (an extra `markdown::render` before an uncached finished reply is stored in `Mirror::refresh_replies`), see this test fail, and remove the mutation.
+  - `finished_reply_highlights_once_and_is_cached`: open a thread with entry 0 assistant, streaming, text `"```ts\nconst x = 1;"`. Take `let before = render_count();`. Push a change that finishes entry 0 with the text `"```ts\nconst x = 1;\n```\n"`. Assert not streaming, a keyword run `const` in the code line, and `render_count() == before + 1`. Push a change that adds user entry 1 `thanks`. Assert the blocks are equal to before and `render_count() == before + 1`. Apply the round-1 mutation (an extra `markdown::render` before an uncached finished reply is stored in `Mirror::refresh_replies`), see this test fail, and remove the mutation.
 - [x] R2.7 In `apps/ios/PiUITests/DemoTests.swift`, split the tests as in design section 7. Remove the width loop and the code-line check from `testOpenThreadStreamsAndLoadsOlder` and keep the height growth check. Add `testStreamingReplyStaysInsideTheWindow`. Replace `testMarkdownReplyRenders` with `testMarkdownReplyDrawsBlocks`, `testMarkdownLinksOpenOnlyWhenSafe` and `testWideTableScrollsSideways`.
 - [x] R2.8 Run every scenario check (the 14 `check-cargo-test.mjs` commands and the 6 `ios.mjs test --only` commands of the delta specs, plus `node --test apps/ios/scripts/markdown-cost.test.mjs`), `pnpm check:rust` and `pnpm check:ios`. Commit the tests with this round's OpenSpec edits (`specs/remote-client-core/spec.md`, `specs/ios-app/spec.md`, `design.md`, `tasks.md`) and push.

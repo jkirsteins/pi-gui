@@ -68,7 +68,7 @@ test("check:ios passes on the app with the pinned tools and changes no file", ()
 test("check:ios fails on a planted SwiftLint finding and on a planted swift-format finding", () => {
   const temp = tempDir();
   try {
-    for (const name of ["Pi", "PiUITests", ".swiftlint.yml", ".swift-format"]) {
+    for (const name of ["Pi", "PiNotifications", "PiUITests", ".swiftlint.yml", ".swift-format"]) {
       fs.cpSync(path.join(iosDir, name), path.join(temp, name), { recursive: true });
     }
     const lintOnCopy = () =>

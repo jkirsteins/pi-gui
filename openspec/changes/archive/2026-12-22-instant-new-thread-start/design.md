@@ -11,6 +11,7 @@ The user wants the thread to exist and open at once, with the setup shown in it.
 ## Goals / Non-Goals
 
 Goals:
+
 - One shared start path for the desktop New thread screen and the phone that registers the thread first and runs setup in the background.
 - Setup steps visible in the thread on desktop and phone, in order, with the time each took on the desktop.
 - First message and auto title after setup, as today.
@@ -18,6 +19,7 @@ Goals:
 - A command that prints the time of each step for a Local and a Worktree start.
 
 Non-Goals:
+
 - Window responsiveness during a held start (TASK-281.24 AC #2). It improves as a side effect, because the IPC answers at once, but it is not checked here.
 - A spare runtime process (TASK-281.1) and title generation off main (TASK-281.34).
 - How worktrees, sessions, models and flags are chosen. The same functions run in the same order.
@@ -164,6 +166,7 @@ Run on 2026-12-22 in `/tmp/ints-spike`, outside the worktree, with Node 26 and t
 ## Review bar
 
 The checks prove:
+
 - on the real Electron surface, with the new thread's pi held: the start answers and shows at once in the sidebar and the window, with the prompt and the steps in order, done steps with a time and the running step marked; the row reopens the view; after release the same window shows the thread, the first message is sent once and answered, and the auto title replaces "New thread";
 - on the real Electron surface: a worktree step failure shows inside the starting thread and on its row, nowhere else, sends nothing, and Dismiss removes it;
 - in a unit test of the runner: a failed pi session removes the start's own worktree (path and branch), sends nothing and leaves the start failed with the error on the right step; a failed "Opening thread" refresh is attempted once and leaves the start failed, with nothing sent and no hand-over; the session is created with the start's id; a finished start sends its first message once while still listed, then hands over, then leaves the list;
@@ -172,6 +175,7 @@ The checks prove:
 - that main logs the time of each step, in order, for a Local and a Worktree start.
 
 The checks leave out, as accepted risk:
+
 - the iOS screens (no iOS change; the sheet closing on `command_result` is existing, covered behaviour);
 - styling and layout of the start row and the start view;
 - a second window that shows the starting thread at hand-over;

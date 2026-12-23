@@ -2,8 +2,8 @@ use crate::io::{BridgeConfig, BridgeInput, BridgeOutput, PhoneRecord, RelayStatu
 use data_encoding::BASE64URL_NOPAD;
 use ed25519_dalek::{Signer, SigningKey};
 use pi_remote_protocol::{
-    DeviceRegistry, Message, PairingPayload, PairingSecret, PublicKey, SUPPORTED_VERSIONS, Session,
-    StaticKeypair, respond,
+    DeviceRegistry, Message, Notice, PairingPayload, PairingSecret, PublicKey, SUPPORTED_VERSIONS,
+    Session, StaticKeypair, respond, seal_notice,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -297,18 +297,27 @@ impl Bridge {
                     self.revoke(key, &mut out);
                 }
             }
-            BridgeInput::Push { thread } => {
+            BridgeInput::Push {
+                thread,
+                title,
+                body,
+            } => {
                 if self.authed
-                    && let Some(token) = self
-                        .saved
-                        .phone
-                        .as_ref()
-                        .and_then(|p| p.push_token.as_ref())
+                    && let Some(record) = self.saved.phone.as_ref()
+                    && let Some(token) = record.push_token.as_ref()
+                    && let Some(phone) = device_key(&record.key)
                 {
-                    self.send_control(
-                        &serde_json::json!({"type": "push", "token": token, "thread": thread}),
-                        &mut out,
-                    );
+                    let mut nonce = [0_u8; 12];
+                    env.random(&mut nonce);
+                    let sealed =
+                        seal_notice(&self.noise, &phone, &thread, &Notice { title, body }, nonce);
+                    let message = serde_json::json!({
+                        "type": "push",
+                        "token": token,
+                        "thread": thread,
+                        "sealed": sealed,
+                    });
+                    self.send_control(&message, &mut out);
                 }
             }
         }

@@ -73,7 +73,7 @@ export function newThreadDefaults(runtime: RuntimeSnapshot | undefined): {
   readonly provider?: string;
   readonly modelId?: string;
   readonly thinkingLevel?: string;
-}
+};
 
 /** The input the New thread screen starts a thread with. */
 export function newThreadStartInput(choice: {
@@ -88,7 +88,7 @@ export function newThreadStartInput(choice: {
   readonly flags: ExtensionFlagValues;
   /** True when the Spec / Plan choice is shown and Plan is chosen. */
   readonly plan: boolean;
-}): StartThreadInput
+}): StartThreadInput;
 ```
 
 `newThreadDefaults`: the default model counts as enabled when `runtime.models` has a model with `available` true, `scope !== "off"`, and the default provider and model id. This is the same filter as `buildModelOptions`. `thinkingLevel` is `runtime.settings.defaultThinkingLevel`. Leave out undefined keys.
@@ -116,7 +116,10 @@ export interface PhoneStartHost {
   snapshot(): DesktopAppState;
   startThread(input: StartThreadInput): Promise<SessionRef>;
 }
-export function handlePhoneStart(raw: unknown, host: PhoneStartHost): Message | Promise<Message> | undefined
+export function handlePhoneStart(
+  raw: unknown,
+  host: PhoneStartHost,
+): Message | Promise<Message> | undefined;
 ```
 
 Steps, stop at the first failure:
@@ -139,7 +142,7 @@ Store path, in `apps/desktop/electron/workspace/app-store-worktree.ts`:
 
 - Split the body of `startThread` into `async function launchThread<T>(store, rootWorkspace: WorkspaceRef, input: StartThreadInput, publish: (ref: SessionRef) => Promise<T>): Promise<T>`. It runs `createThreadSession`, sets the pending auto title, awaits `publish(session.ref)`, then sends the prompt in the background and starts the auto title exactly as today, and returns what `publish` returned.
 - `startThread` keeps its behaviour: it calls `launchThread` inside `withErrorHandling` with a `publish` that does today's `setActiveSession` and `refreshState({ selectedWorkspaceId, selectedSessionId, composerDraft: "", clearLastError: true, refreshWorktrees, activeView: "threads" })` and returns that state.
-- New `export async function startThreadFromPhone(store, input: StartThreadInput): Promise<SessionRef>`. It calls `store.initialize()`, finds the root workspace (`throw new Error(\`Unknown workspace: ${input.rootWorkspaceId}\`)` when missing) and calls `launchThread` with a `publish` that awaits `store.refreshState({ refreshWorktrees: input.environment === "worktree" })` and returns the ref. Errors propagate, so the phone gets them. It does not change any window's selection or view, like `startWorktreeThread`.
+- New `export async function startThreadFromPhone(store, input: StartThreadInput): Promise<SessionRef>`. It calls `store.initialize()`, finds the root workspace (`throw new Error(\`Unknown workspace: ${input.rootWorkspaceId}\`)`when missing) and calls`launchThread`with a`publish`that awaits`store.refreshState({ refreshWorktrees: input.environment === "worktree" })`and returns the ref. Errors propagate, so the phone gets them. It does not change any window's selection or view, like`startWorktreeThread`.
 - Wire it like `startThread`: the workspace owner interface and mapping in `app-store-workspace.ts`, an `AppStore.startThreadFromPhone(input)` method, and in `apps/desktop/electron/main.ts` the phone view host `start: { snapshot: () => store.snapshot(), startThread: (input) => store.startThreadFromPhone(input) }`.
 
 `createThreadSession` already removes the worktree when the session fails, so a failed start leaves nothing behind. Main remembers the flags as the project's next defaults, as for a window start.
@@ -159,7 +162,7 @@ export async function projectIconMessage(
   offset: number,
   attempt: number,
   readIcon: (workspaceId: string) => Promise<Buffer | undefined>,
-): Promise<Message>
+): Promise<Message>;
 ```
 
 It finds the folder in `buildThreadSidebarModel(state).folders`, checks `iconVersionFromUrl(folder.iconUrl) === source.icon`, reads the bytes, checks the size against `MAX_IMAGE_BYTES` and the type with `sniffImageType`, and answers one page with the same room computation as `imageMessage`. Any failure, or an offset that is not a whole number below the size, gives `image_missing`. Answers echo `thread`.
