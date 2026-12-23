@@ -24,7 +24,11 @@ The refusal text is the constant `ANSWER_REPLY_FIRST` in `plugins/lifecycle/src/
 In `plugins/lifecycle/src/ask.ts`, remove `ANSWER_REPLY_FIRST` and add:
 
 ```ts
-export function answerReplyFirst(question: string, option: string | undefined, typed: boolean): string {
+export function answerReplyFirst(
+  question: string,
+  option: string | undefined,
+  typed: boolean,
+): string {
   const q = oneLine(question);
   const later = "it reaches you when you end your turn.";
   const reply =

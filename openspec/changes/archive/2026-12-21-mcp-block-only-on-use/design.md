@@ -10,14 +10,14 @@ All spikes ran outside the worktree, in a copy of this worktree at `/tmp/mcp-spi
 
 ### Spike 1: why Sign in on the card says "pi has not listed MCP server"
 
-| Setup (bundled OAuth server `srv` needs sign-in) | Card Sign in |
-|---|---|
-| No `mcp.json` | worked |
-| `mcp.json` with a server whose URL does not answer | worked |
-| `mcp.json` that is not valid JSON | worked |
-| `mcp.json` with an invalid entry | worked |
-| Plus the real bundled `chrome-devtools` (runs through the MCP hub) | worked |
-| Plus a hub-run local server that never answers | the folder read took about 60 s (pi's request timeout). Sign in waited for that read, then started. No error. |
+| Setup (bundled OAuth server `srv` needs sign-in)                                                                  | Card Sign in                                                                                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No `mcp.json`                                                                                                     | worked                                                                                                                                                                                  |
+| `mcp.json` with a server whose URL does not answer                                                                | worked                                                                                                                                                                                  |
+| `mcp.json` that is not valid JSON                                                                                 | worked                                                                                                                                                                                  |
+| `mcp.json` with an invalid entry                                                                                  | worked                                                                                                                                                                                  |
+| Plus the real bundled `chrome-devtools` (runs through the MCP hub)                                                | worked                                                                                                                                                                                  |
+| Plus a hub-run local server that never answers                                                                    | the folder read took about 60 s (pi's request timeout). Sign in waited for that read, then started. No error.                                                                           |
 | Plus a hub-run local server, then the hub killed with restarts held (`holdHubRestarts`) and the folder read again | the read failed after 15 s with `readError: "The MCP hub did not start in time"` and **no servers**. Sign in on `srv`'s row showed `pi has not listed MCP server "srv" yet. Try again.` |
 
 Also checked:
@@ -32,12 +32,12 @@ Also checked:
 
 A pi SDK session (`/tmp/mcp-spike/repo/apps/desktop/spike/sdk-spike.ts`) with pi's MCP, codemode and tool_search extensions, a `deferred` server `srv` and a `codemode` server `cs`, both needing sign-in:
 
-| Call | Result the model got |
-|---|---|
-| `tool_search` "srv echo" | `No matching tools found.` |
-| codemode `tools.mcp__cs__echo(...)` | `TypeError: tools.mcp__cs__echo does not exist` |
-| codemode `searchTools('cs')` | `[]` |
-| codemode `describeNamespace('mcp__cs')` | empty |
+| Call                                    | Result the model got                            |
+| --------------------------------------- | ----------------------------------------------- |
+| `tool_search` "srv echo"                | `No matching tools found.`                      |
+| codemode `tools.mcp__cs__echo(...)`     | `TypeError: tools.mcp__cs__echo does not exist` |
+| codemode `searchTools('cs')`            | `[]`                                            |
+| codemode `describeNamespace('mcp__cs')` | empty                                           |
 
 No notice is raised for these calls. `reachesTools` is `"all"` for `tool_search` and for scripts that search, and the script's words otherwise. So pi's own reach cannot tell which server a `tool_search` is after; the call's input words can.
 
@@ -113,7 +113,7 @@ Delete, with every caller and test fake:
 New file `apps/desktop/electron/mcp/mcp-use.ts`:
 
 ```ts
-export function callNamesServer(server: string, toolName: string, input: unknown): boolean
+export function callNamesServer(server: string, toolName: string, input: unknown): boolean;
 ```
 
 - `ns = mcpNamespace(server).toLowerCase()` (`mcpNamespace` from `bundled-mcp-servers.ts`).
@@ -151,7 +151,7 @@ export interface McpAttentionHost {
 export function createMcpAttentionExtension(options: {
   readonly workspace: WorkspaceRef;
   readonly host: McpAttentionHost;
-}): ExtensionFactory
+}): ExtensionFactory;
 ```
 
 `sessionRef` in every handler is `{ workspaceId: workspace.workspaceId, sessionId: ctx.sessionManager.getSessionId() }`. `setRequestTool(on)` adds `request_mcp_server` to `pi.getActiveTools()` or removes it, with `pi.setActiveTools()`, only when that changes the list. A missing `ctx.signal` is replaced by `new AbortController().signal`.
@@ -222,8 +222,12 @@ In `apps/desktop/electron/mcp/mcp-use.ts`:
 
 ```ts
 export function mcpAttentionHint(
-  servers: readonly { readonly name: string; readonly kind: "needs-auth" | "failed"; readonly description?: string }[],
-): string | undefined
+  servers: readonly {
+    readonly name: string;
+    readonly kind: "needs-auth" | "failed";
+    readonly description?: string;
+  }[],
+): string | undefined;
 ```
 
 Undefined for an empty list. Otherwise these lines, joined with `\n`:

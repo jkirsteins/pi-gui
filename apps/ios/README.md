@@ -35,7 +35,7 @@ Every UI test class must be `@MainActor`. Plain strings from the view model show
 
 ### SwiftLint
 
-SwiftLint 0.65.1 runs in strict mode with `apps/ios/.swiftlint.yml`. The release zip is pinned by its SHA-256. Three layout rules are off because they reject what swift-format writes: `closure_parameter_position`, `opening_brace` and `trailing_comma`. All other default rules are on.
+SwiftLint 0.65.1 runs in strict mode with `apps/ios/.swiftlint.yml`. The release zip is pinned by its SHA-256 per platform: `portable_swiftlint.zip` on macOS and `swiftlint_linux_amd64.zip` on Linux x64. Other platforms are not supported. The lint fails when SwiftLint skips a rule, which happens when it cannot load SourceKit. Three layout rules are off because they reject what swift-format writes: `closure_parameter_position`, `opening_brace` and `trailing_comma`. All other default rules are on.
 
 ### swift-format
 
@@ -43,7 +43,7 @@ swift-format 604.0.0 checks the layout with `apps/ios/.swift-format` (4 spaces, 
 
 ### The tools cache
 
-Both tools live in `~/Library/Caches/pi-gui/tools`, outside the worktrees, so every worktree shares one copy. Set `PI_GUI_TOOLS_DIR` to use another folder. The scripts download or build what is missing and check the version before they use a tool.
+Both tools live outside the worktrees, so every worktree shares one copy: macOS uses `~/Library/Caches/pi-gui/tools`, and Linux uses `$XDG_CACHE_HOME/pi-gui/tools` or `~/.cache/pi-gui/tools`. `PI_GUI_TOOLS_DIR` overrides both. The scripts download or build what is missing and check the version before they use a tool.
 
 ### Rust toolchain
 

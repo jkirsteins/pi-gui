@@ -50,7 +50,11 @@ export const NO_FILTERS: BacklogFilters; // false and empty lists
 ```ts
 const options = useMemo(() => filterOptions(tasks), [tasks]);
 const active = useMemo(() => activeFilters(prefs.filters, options), [prefs.filters, options]);
-const searched = hideDone(applyFilters(filterTasks(tasks, query), active, tasks, statuses), statuses, prefs.showDone);
+const searched = hideDone(
+  applyFilters(filterTasks(tasks, query), active, tasks, statuses),
+  statuses,
+  prefs.showDone,
+);
 ```
 
 The list, the board and the "No tasks match" message keep using `searched`. Toggling a choice writes `updatePrefs({ filters: toggled })`, where `toggled` starts from `active`, not from `prefs.filters`. So stale choices are dropped once the user edits filters.

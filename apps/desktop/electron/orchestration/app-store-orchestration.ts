@@ -890,7 +890,10 @@ async function archiveIdleChild(
   }
 }
 
-function busyTreeMemberReason(store: OrchestrationOwnerHost, member: SessionRef): string | undefined {
+function busyTreeMemberReason(
+  store: OrchestrationOwnerHost,
+  member: SessionRef,
+): string | undefined {
   const session = store.sessionFromState(member);
   if (
     store.getQueuedComposerMessages(member).length > 0 ||
