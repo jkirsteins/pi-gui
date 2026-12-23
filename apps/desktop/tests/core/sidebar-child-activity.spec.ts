@@ -27,9 +27,14 @@ interface Scene {
   readonly parentId: string;
   readonly childRef: SessionRef;
   readonly workspacePath: string;
+  readonly childTitle: string;
 }
 
-async function openScene(name: string, parentTitle = PARENT_TITLE): Promise<Scene> {
+async function openScene(
+  name: string,
+  parentTitle = PARENT_TITLE,
+  childTitle = CHILD_TITLE,
+): Promise<Scene> {
   const userDataDir = await makeUserDataDir(`pi-child-activity-${name}-`);
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeWorkspace(`child-activity-${name}`);
@@ -40,7 +45,7 @@ async function openScene(name: string, parentTitle = PARENT_TITLE): Promise<Scen
     assistantText: "Started a worker",
   });
   const child = await seedNamedTextSessionFixture(agentDir, workspacePath, {
-    title: CHILD_TITLE,
+    title: childTitle,
     userText: "Do the work",
     assistantText: "Working on it",
   });
@@ -87,6 +92,7 @@ async function openScene(name: string, parentTitle = PARENT_TITLE): Promise<Scen
     parentId: parent.sessionId,
     childRef: { workspaceId: workspacePath, sessionId: child.sessionId },
     workspacePath,
+    childTitle,
   };
 }
 
@@ -107,7 +113,7 @@ async function setChildStatus(
       path: scene.workspacePath,
       displayName: "workspace",
     },
-    title: CHILD_TITLE,
+    title: scene.childTitle,
     status,
     updatedAt: timestamp,
     preview: status === "running" ? "Working" : "Done",
@@ -342,6 +348,67 @@ test("a rolled-up spinner is muted", async () => {
         ).toBeGreaterThanOrEqual(3);
       }
     }
+  } finally {
+    await scene.harness.close();
+  }
+});
+
+test("a lead waiting on CI shows the CI mark", async () => {
+  test.setTimeout(60_000);
+  const scene = await openScene("ci", "Epic", "[CI] Ship it");
+  try {
+    const parent = row(scene, scene.parentId);
+    const child = row(scene, scene.childRef.sessionId);
+    const childMark = child.locator(".session-row__leading .session-row__status--ci");
+    const parentMark = parent.locator(".session-row__leading .session-row__status--ci");
+    await expect(child).toHaveAttribute("data-sidebar-indicator", "ci");
+    await expect(child).toHaveAttribute("data-ci-source", "own");
+    await expect(childMark).toHaveCount(1);
+    await expect(childMark).toHaveAttribute("title", "Waiting for CI checks");
+    const look = (mark: typeof childMark) =>
+      mark.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return {
+          width: style.width,
+          height: style.height,
+          borderStyle: style.borderTopStyle,
+          animation: style.animationName,
+        };
+      });
+    const ciLook = await look(childMark);
+    expect(ciLook.borderStyle).toBe("dashed");
+    expect(ciLook.animation).toBe("session-row-ci-pulse");
+
+    await expect(parent).toHaveAttribute("data-sidebar-indicator", "ci");
+    await expect(parent).toHaveAttribute("data-ci-source", "rolled-up");
+    await expect(parentMark).toHaveCount(1);
+    await expect(parentMark).toHaveClass(/session-row__status--rolled-up/);
+    await expect(parentMark).toHaveAttribute("title", "A child thread is waiting for CI checks");
+    const mutedColor = await scene.window.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.borderTop = "3px solid var(--status-running-muted)";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).borderTopColor;
+      probe.remove();
+      return color;
+    });
+    expect(await parentMark.evaluate((el) => getComputedStyle(el).borderTopColor)).toBe(
+      mutedColor,
+    );
+
+    await setChildStatus(scene, "running", "ci-run");
+    await expect(child).toHaveAttribute("data-sidebar-indicator", "running");
+    await expect(parent).toHaveAttribute("data-sidebar-indicator", "running");
+    const spinner = child.locator(".session-row__status--running");
+    await expect(spinner).toHaveCount(1);
+    const spinnerLook = await look(spinner);
+    expect(spinnerLook.width).toBe(ciLook.width);
+    expect(spinnerLook.height).toBe(ciLook.height);
+    expect(spinnerLook.animation).not.toBe("session-row-ci-pulse");
+
+    await setChildStatus(scene, "idle", "ci-run");
+    await expect(child).toHaveAttribute("data-sidebar-indicator", "ci");
+    await expect(parent).toHaveAttribute("data-sidebar-indicator", "ci");
   } finally {
     await scene.harness.close();
   }
