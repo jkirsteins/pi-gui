@@ -910,7 +910,10 @@ test("task pills carry their thread's provider", () => {
     "task-wt",
     [
       session("L", "Lead task", 1, { config: { provider: "claude-bridge" } }),
-      session("D", "Designer thread", 2, { config: { provider: "openai" } }),
+      session("D", "Designer thread", 2, {
+        config: { provider: "openai" },
+        modelProvider: "anthropic",
+      }),
       session("I", "Implementer thread", 3, { modelProvider: "anthropic" }),
       session("H", "Check docs", 4),
     ],

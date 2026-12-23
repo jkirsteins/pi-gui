@@ -781,6 +781,10 @@ fn pill_row_gives_the_selected_and_needs_you_pill_indexes() {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one scenario with its whole snapshot"
+)]
 fn worker_and_helper_pills_get_the_model_mark_of_their_provider() {
     use ModelMarkView::{Claude, Generic, Openai};
     let with = |id: &str, label: &str, provider: Option<&str>| TaskThread {
@@ -835,6 +839,13 @@ fn worker_and_helper_pills_get_the_model_mark_of_their_provider() {
             )
         },
         member("I1", "S1"),
+        ThreadSummary {
+            workflow_threads: vec![
+                with("F", "Workflow", Some("claude-bridge")),
+                with("S2", "TASK-9.2", Some("openai")),
+            ],
+            ..thread("F", "p", "Run epic", ThreadStatus::Idle)
+        },
     ]);
     shell.send(Event::OpenThread { thread: "L".into() });
     desktop.read(&shell);
@@ -881,5 +892,11 @@ fn worker_and_helper_pills_get_the_model_mark_of_their_provider() {
             &["Workflow", "Lead", "Implementer"],
             &[None, None, Some(Openai)]
         )
+    );
+    shell.send(Event::OpenThread { thread: "F".into() });
+    desktop.read(&shell);
+    assert_eq!(
+        model_marks(&shell),
+        expected(&["Workflow", "TASK-9.2"], &[None, None])
     );
 }
