@@ -1,4 +1,4 @@
-use crate::connection::PendingPairing;
+use crate::connection::{NOT_SENT, PendingPairing};
 use crate::credentials::{Credentials, RelayKey};
 use crate::demo::DemoHost;
 use crate::effects::{
@@ -34,6 +34,13 @@ const WORKFLOW_READ_ONLY_NOTICE: &str =
 pub(crate) type Cmd = Command<Effect, Event>;
 
 /// A command sent and not answered yet.
+pub(crate) struct PendingStart {
+    /// None until the shell returns the random bytes of the id.
+    pub id: Option<String>,
+    /// The `start_thread` to send. `finish_upload` fills in the upload ids; a resend sends it as it is.
+    pub message: Message,
+}
+
 pub(crate) struct PendingCommand {
     pub id: String,
     /// The open thread when the command was sent; the result shows there.
@@ -81,8 +88,8 @@ pub struct Model {
     pub(crate) uploads: Uploads,
     /// Whether the shell draws in the dark theme.
     pub(crate) dark: bool,
-    /// The command id of the thread start in flight.
-    pub(crate) starting: Option<String>,
+    /// The thread start in flight.
+    pub(crate) starting: Option<PendingStart>,
     /// Why the last thread start failed.
     pub(crate) start_error: Option<String>,
     /// The project the New thread sheet shows.
@@ -313,12 +320,10 @@ impl Model {
         };
         let worktree = worktree && project.offers_worktree;
         let (project, offers_task_kind) = (project.id.clone(), project.offers_task_kind);
-        let id = format!("c{}", self.command_counter + 1);
         self.start_error = None;
-        self.starting = Some(id.clone());
         let picks = self.offers_new_thread_options();
         let message = Message::StartThread {
-            id,
+            id: String::new(),
             project,
             environment: if worktree {
                 StartEnvironment::Worktree
@@ -338,22 +343,53 @@ impl Model {
             thinking_level: thinking_level.filter(|_| picks),
             attachments: Vec::new(),
         };
-        if attaching {
+        self.starting = Some(PendingStart { id: None, message });
+        Command::request_from_shell(RandomOperation { len: 16 }).then_send(Event::StartId)
+    }
+
+    fn on_start_id(&mut self, bytes: &[u8]) -> Cmd {
+        let Some(PendingStart {
+            id: id @ None,
+            message,
+        }) = self.starting.as_mut()
+        else {
+            return Command::done();
+        };
+        if bytes.len() != 16 {
+            self.starting = None;
+            self.start_error = Some("The thread did not start.".into());
+            return Command::done();
+        }
+        let start_id = format!("s-{}", data_encoding::BASE64URL_NOPAD.encode(bytes));
+        *id = Some(start_id.clone());
+        if let Message::StartThread { id, .. } = message {
+            *id = start_id;
+        }
+        let message = message.clone();
+        if self.uploads.has_new_thread_drafts() {
+            if self.session.is_none() && self.demo.is_none() {
+                self.starting = None;
+                self.start_error = Some(NOT_SENT.into());
+                return Command::done();
+            }
             return self.start_thread_upload(message);
         }
-        let result = self.transmit(message);
-        match result {
-            Ok(send) => {
-                self.command_counter += 1;
-                send
-            }
-            Err(error) => {
+        self.send_start()
+    }
+
+    /// Sends the stored `start_thread`. A lost connection keeps it for the next session.
+    pub(crate) fn send_start(&mut self) -> Cmd {
+        let Some(PendingStart { message, .. }) = self.starting.as_ref() else {
+            return Command::done();
+        };
+        match self.transmit(message.clone()) {
+            Ok(send) => send,
+            Err(FrameError::TooLarge) => {
                 self.starting = None;
-                if error == FrameError::TooLarge {
-                    self.start_error = Some("Too long to send.".into());
-                }
+                self.start_error = Some("Too long to send.".into());
                 Command::done()
             }
+            Err(_) => Command::done(),
         }
     }
 
@@ -588,7 +624,7 @@ impl Model {
                 if let Some(cmd) = self.on_project_result(&id, ok, error.clone(), run) {
                     return cmd;
                 }
-                if self.starting.as_deref() == Some(id.as_str()) {
+                if self.starting.as_ref().and_then(|s| s.id.as_deref()) == Some(id.as_str()) {
                     self.starting = None;
                     return match (ok, thread) {
                         (true, Some(thread)) => self.open_thread(thread),
@@ -911,6 +947,7 @@ impl Model {
             Event::Foreground => self.on_foreground(),
             Event::NetworkChanged => self.on_network_changed(),
             Event::Socket { conn, event } => self.on_socket(conn, event),
+            Event::StartId(bytes) => self.on_start_id(&bytes),
             Event::Seed { epoch, bytes } => self.on_seed(epoch, bytes),
             Event::Jitter { generation, bytes } => self.on_jitter(generation, bytes),
             Event::Proof { conn, output } => self.on_proof(conn, output),

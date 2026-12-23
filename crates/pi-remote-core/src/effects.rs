@@ -463,6 +463,10 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     PhoneKey(Vec<u8>),
+    /// The shell returned random bytes for a thread start id.
+    #[serde(skip)]
+    #[facet(skip)]
+    StartId(Vec<u8>),
     /// The shell returned random bytes for a handshake.
     #[serde(skip)]
     #[facet(skip)]
