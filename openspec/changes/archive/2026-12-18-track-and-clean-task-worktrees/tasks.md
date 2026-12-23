@@ -91,20 +91,21 @@ The contract does not change: every scenario's text and Verified by command stay
   - Why not `git show-ref --exists`: it needs git 2.43 or newer. pi-gui runs the user's system git, and the git that ships with Xcode on macOS can be older than that. Here, 2.54 is installed, and CI uses the git of the GitHub ubuntu, macos and windows images. `rev-parse --verify --quiet` works on every git version.
   - Spike (2026-12-18, git 2.54) of `rev-parse --verify --quiet refs/heads/<b>`:
 
-    | Ref | Exit | stderr |
-    |---|---|---|
-    | missing | 1 | empty |
-    | malformed loose ref (`garbage`) | 1 | `warning: ignoring broken ref` |
-    | dangling symref | 1 | `warning: ignoring dangling symref` |
-    | malformed `packed-refs` line | 128 | (fatal) |
-    | loose ref to an unknown object | 0 | empty (read as present) |
+    | Ref                             | Exit | stderr                              |
+    | ------------------------------- | ---- | ----------------------------------- |
+    | missing                         | 1    | empty                               |
+    | malformed loose ref (`garbage`) | 1    | `warning: ignoring broken ref`      |
+    | dangling symref                 | 1    | `warning: ignoring dangling symref` |
+    | malformed `packed-refs` line    | 128  | (fatal)                             |
+    | loose ref to an unknown object  | 0    | empty (read as present)             |
 
     So only a truly missing ref passes. A stray unrelated warning on stderr makes a real removal count as not removed. That is the conservative side, and it shows in the gap.
+
   - Add the unit test "a broken or dangling branch ref is not read as missing" to `apps/desktop/tests/unit/worktree-manager.spec.ts`. In a temp git repo:
     - write `garbage\n` to `.git/refs/heads/pi/bad`, and expect `confirmBranchMissing(repo, "pi/bad")` to reject;
     - write `ref: refs/heads/nowhere\n` to `.git/refs/heads/pi/sym`, and expect `confirmBranchMissing(repo, "pi/sym")` to reject;
     - expect `confirmBranchMissing(repo, "pi/none")` to resolve `true`.
-    It fails before the fix, because exit 1 alone reads as missing.
+      It fails before the fix, because exit 1 alone reads as missing.
 - [x] R3.2 (new finding, rule 2: `archiveFinishedLeads` saves `leadArchived: true` for a lead whose archive is still in progress; if that archive fails, the lead is never retried and keeps its worktree) Split "archived" from "archiving" on the workflow host.
   - `apps/desktop/electron/workflows/app-store-workflows.ts`: add `isArchiving(ref: SessionRef): boolean` to the host interface, next to `isArchived`.
   - `apps/desktop/electron/application/app-store.ts`: `isArchived` goes back to `!session || Boolean(session.archivedAt)`. The new `isArchiving` is `this.archivingThreads.has(sessionKey(ref))`.

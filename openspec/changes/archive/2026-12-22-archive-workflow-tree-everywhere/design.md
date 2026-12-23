@@ -11,11 +11,13 @@
 ## Goals / Non-Goals
 
 Goals:
+
 - The agent tool archives a workflow child with its whole tree, or archives nothing of it.
 - On the phone, a live lead of an archived workflow is a top-level row. It and its workers stay read-only with the workflow notice. There is no Workflow pill and no "Chat with Workflow" button.
 - A lead of a live workflow keeps today's phone behaviour.
 
 Non-Goals:
+
 - Unarchiving, the desktop sidebar, the desktop composer.
 - Archiving leftover live leads automatically.
 - Changing the existing rule that the tool skips a child with its own unarchived child threads.
@@ -31,7 +33,11 @@ Add to `apps/desktop/electron/workspace/archive-family.ts`:
 /** A workflow thread's subtask leads, each followed by its descendants. Empty when `target` runs no workflow. */
 export function workflowTreeOf(
   state: {
-    readonly workflows?: readonly { readonly workspaceId: string; readonly sessionId: string; readonly nodes: readonly { readonly lead?: WorkspaceSessionTarget }[] }[];
+    readonly workflows?: readonly {
+      readonly workspaceId: string;
+      readonly sessionId: string;
+      readonly nodes: readonly { readonly lead?: WorkspaceSessionTarget }[];
+    }[];
     readonly childThreadLinks?: readonly ThreadLink[];
   },
   target: WorkspaceSessionTarget,
@@ -109,6 +115,7 @@ pub struct ReadOnlyButton {
 `ReadOnlyButton` derives the same traits as `ReadOnlyView`.
 
 In `crates/pi-remote-core/src/app.rs`:
+
 - `thread_allows`: read-only when `task_lead.is_some() || workflow_thread.is_some() || workflow_archived`.
 - `read_only`, in this order: `workflow_thread` set -> workflow notice, button "Chat with Workflow" to it. Else `workflow_archived` -> workflow notice, no button. Else `task_lead` set -> lead notice, button "Chat with Lead" to it. Else none.
 
@@ -146,12 +153,14 @@ All checked by reading the code on `jk` and PR #206's branch (`origin/pi/task-36
 ## Review bar
 
 The checks prove:
+
 - The tool's decision and order: which threads it archives, that it archives none when one is busy, and that each archived thread goes through the workspace owner's idle archive, which retires its worktree and deletes its scheduled tasks. The real `workflowTreeOf` is used.
 - The projection's fields for leads and workers of archived and live workflows.
 - The core's list, pills and read-only view for both cases.
 - The iOS list shows the lead and its screen is read-only with no button.
 
 They leave out (accepted risks):
+
 - The `AppStore` wiring of the three new host members. Typecheck covers the shape only.
 - The race in Decision 2 where a member starts a turn between the check and its write.
 - A real git worktree removal by the tool. The unit test checks that `retireOwnedWorktree` is called. The existing core test "archiving the workflow thread removes each lead's worktree" covers real removal for `archiveSession`.
