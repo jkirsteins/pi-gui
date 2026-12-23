@@ -426,7 +426,7 @@ test("the add card is shown and approved in the app", async () => {
   try {
     await approveWorkflow(s.window);
     const listPath = join(s.project, "backlog", "fixture", "list.json");
-    const list = JSON.parse(await readFile(listPath, "utf8"));
+    const list = JSON.parse(await readFile(listPath, "utf8")) as { tasks: unknown[] };
     list.tasks.push(backlogTask("TASK-1.4", "Late", "To Do", "TASK-1", 5));
     await writeFile(listPath, JSON.stringify(list));
     const composer = s.window.getByTestId("composer");

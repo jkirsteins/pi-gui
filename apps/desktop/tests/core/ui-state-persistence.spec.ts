@@ -282,9 +282,7 @@ test("children in an older ui-state file move into the child store", async () =>
     const readOnlyRun = await launchSeeded(userDataDir, agentDir, workspacePath);
     try {
       const window = await readOnlyRun.firstWindow();
-      await expect(await openStartupProblems(window)).toContainText(
-        "could not be fully migrated",
-      );
+      await expect(await openStartupProblems(window)).toContainText("could not be fully migrated");
       await window.keyboard.press("Escape");
     } finally {
       await readOnlyRun.close();

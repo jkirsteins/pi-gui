@@ -351,7 +351,7 @@ The core SHALL parse the text of a user or assistant entry as CommonMark with Gi
 #### Scenario: Inline styles become span flags
 
 - **WHEN** `markdown::render` gets the paragraph ``Some **bold**, *italic*, ~~gone~~ and `code`.``
-- **THEN** the paragraph's spans are `Some ` plain, `bold` bold, `, ` plain, `italic` italic, `, ` plain, `gone` strikethrough, ` and ` plain, `code` code, and `.` plain
+- **THEN** the paragraph's spans are `Some ` plain, `bold` bold, `, ` plain, `italic` italic, `, ` plain, `gone` strikethrough, `  and  ` plain, `code` code, and `.` plain
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_inline_styles`
 
 #### Scenario: Only http and https links stay links
@@ -609,7 +609,7 @@ The view model SHALL have a New thread part: each project with its offers and ic
 - **THEN** the core sends `subscribe` with thread "P1:s9", the New thread part is not pending, and the open thread view is "P1:s9"
 - **WHEN** the user starts a thread in P2 with worktree and Plan, and one in P3 with worktree and Spec, each answered `ok`
 - **THEN** the core sends `start_thread` for P2 with environment `worktree` and kind `spec`, and for P3 with environment `local` and kind `spec`
-- **WHEN** the user starts a thread with the text "  ", or for the unknown project "nope"
+- **WHEN** the user starts a thread with the text `"  "`, or for the unknown project "nope"
 - **THEN** the core sends nothing
 - **WHEN** the desktop goes offline, and separately a core is paired on a session of version 3
 - **THEN** in each the New thread part is not possible and a start sends nothing
@@ -755,9 +755,9 @@ While header actions are possible (online and fresh on version 5 or higher, not 
 
 - **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with P1 (icon "aaa", offers Run) and P2 (offers Remove worktree), each with one thread
 - **THEN** P1's menu offers Hide icon and Run and not Remove worktree, and P2's menu offers Remove worktree and neither Hide icon nor Run
-- **WHEN** the user renames P1 to "  " and to "P1", its current name
+- **WHEN** the user renames P1 to `"  "` and to "P1", its current name
 - **THEN** the core sends nothing
-- **WHEN** the user renames P1 to "  New  ", then asks to detect P1's icon, then asks to detect P2's icon
+- **WHEN** the user renames P1 to `"  New  "`, then asks to detect P1's icon, then asks to detect P2's icon
 - **THEN** the core sends exactly two `project_command` messages: "c1" for P1 with `rename` "New", and "c2" for P2 with `detect_icon`
 - **AND** P1 and P2 are pending
 - **WHEN** the desktop answers "c1" with `ok` false and the error "Workspace name cannot be empty."
@@ -851,6 +851,7 @@ The run view SHALL show the run's header and its output as plain text: ANSI esca
 - **WHEN** the user closes the run view
 - **THEN** the core sends `watch_run` with no run, and no run view is open
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core runs the_run_view_shows_clean_live_output_stops_the_run_and_follows_it_after_a_reconnect`
+
 ### Requirement: Threads of an archived workflow are listed by their lead and read-only without a button
 
 A summary with `workflow_archived` and no `task_lead` SHALL be listed as a row. A summary with `workflow_archived` SHALL be read-only: the composer SHALL allow nothing, and `read_only` SHALL have the workflow notice and no button. `pills` SHALL have no "Workflow" pill for it. A summary with `workflow_thread` SHALL keep its existing behaviour: hidden from the list, a "Workflow" pill first, and the button "Chat with Workflow".

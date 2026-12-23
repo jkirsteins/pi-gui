@@ -45,7 +45,10 @@
     - Next to `let lastCard ...`, add `let awaitedQuestion = "";` and this helper:
 
       ```ts
-      const armReply = (run: number, card: { question: string; option?: string; typedBefore: number }) => {
+      const armReply = (
+        run: number,
+        card: { question: string; option?: string; typedBefore: number },
+      ) => {
         if (replyRun !== run) lastCard = card;
         replyRun = run;
       };

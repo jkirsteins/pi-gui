@@ -85,7 +85,7 @@ Add one function inside `lifecycle()`:
 
 ```ts
 /** Sets the table's lead model and effort, except for what the user picked in New thread. */
-async function applyLeadModel(ctx: ExtensionContext): Promise<void>
+async function applyLeadModel(ctx: ExtensionContext): Promise<void>;
 ```
 
 Steps, in this order:
