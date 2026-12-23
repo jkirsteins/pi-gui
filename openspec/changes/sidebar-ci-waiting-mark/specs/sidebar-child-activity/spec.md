@@ -37,9 +37,9 @@ When a thread's title carries the "[CI]" tag and no higher-priority mark applies
 
 #### Scenario: CI mark priority
 
-- **WHEN** the status logic is given each of these cases: an idle "[CI] Ship it" thread; a running "[CI] Ship it" thread; an idle "[CI] Ship it" thread with a running child; an idle "[CI] Ship it" thread with a child that has an open question; an idle "[CI] Ship it" thread with a child waiting for a slot; a "[CI] Ship it" thread whose own pause state is "paused"; a "[CI] Ship it" thread whose own pause state is "pausing"; a failed "[CI] Ship it" thread; a "[CI] Ship it" thread with an unseen update; an idle "Epic" parent whose child is an idle "[CI] Ship it"; an idle "Epic" parent whose child is "[CI] Ship it" and whose other child is running; an idle "[Ready] Ship it" parent with an idle "[CI] Fix it" child; an idle "[Merge] Ship it" thread
-- **THEN** the indicators are, in order: "ci", "running", "running", "waiting", "slot", "user-paused", "pausing", "ci", "ci", "ci", "running", "ready", "none"
-- **AND** `ciSource` is "own" for the first case, "rolled-up" for the tenth case, and undefined for the second and the last
+- **WHEN** the status logic is given each of these cases: an idle "[CI] Ship it" thread; a running "[CI] Ship it" thread; an idle "[CI] Ship it" thread with a running child; an idle "[CI] Ship it" thread with a child that has an open question; an idle "[CI] Ship it" thread with a child waiting for a slot; a "[CI] Ship it" thread that itself waits for a slot; a "[CI] Ship it" thread whose own pause state is "paused"; a "[CI] Ship it" thread whose own pause state is "pausing"; a failed "[CI] Ship it" thread; a "[CI] Ship it" thread with an unseen update; an idle "Epic" parent whose child is an idle "[CI] Ship it"; an idle "Epic" parent whose child is "[CI] Ship it" and whose other child is running; an idle "[Ready] Ship it" parent with an idle "[CI] Fix it" child; an idle "[Merge] Ship it" thread
+- **THEN** the indicators are, in order: "ci", "running", "running", "waiting", "slot", "slot", "user-paused", "pausing", "ci", "ci", "ci", "running", "ready", "none"
+- **AND** `ciSource` is "own" for the first case, "rolled-up" for the eleventh case, and undefined for the second and the last
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "ci mark priority"`
 
 #### Scenario: The CI mark on the real sidebar

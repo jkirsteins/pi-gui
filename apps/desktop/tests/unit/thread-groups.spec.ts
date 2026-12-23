@@ -755,6 +755,7 @@ test("ci mark priority", () => {
     { title: ci, parent: {}, child: { extra: { status: "running" } }, expected: "running" },
     { title: ci, parent: {}, child: { asks: true }, expected: "waiting" },
     { title: ci, parent: {}, child: { extra: { turnWait: "slot" } }, expected: "slot" },
+    { title: ci, parent: { turnWait: "slot" }, expected: "slot" },
     { title: ci, parent: { pause: { state: "paused" } }, expected: "user-paused" },
     { title: ci, parent: { pause: { state: "pausing" } }, expected: "pausing" },
     { title: ci, parent: { status: "failed" }, expected: "ci" },
@@ -811,9 +812,9 @@ test("ci mark priority", () => {
   });
   expect(results.map((entry) => entry.indicator)).toEqual(cases.map((entry) => entry.expected));
   expect(results[0]?.source).toBe("own");
-  expect(results[9]?.source).toBe("rolled-up");
+  expect(results[10]?.source).toBe("rolled-up");
   expect(results[1]?.source).toBeUndefined();
-  expect(results[12]?.source).toBeUndefined();
+  expect(results[13]?.source).toBeUndefined();
 });
 
 test("ready mark priority", () => {

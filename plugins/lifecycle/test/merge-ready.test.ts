@@ -61,6 +61,7 @@ test("checks pending rule", () => {
   assert.equal(isCiPending(pr({}, [run("SUCCESS"), status("SUCCESS")])), false);
   assert.equal(isCiPending(pr({}, [run("FAILURE"), inProgress])), false);
   assert.equal(isCiPending(pr({}, [status("ERROR"), inProgress])), false);
+  assert.equal(isCiPending(pr({}, [status("FAILURE"), inProgress])), false);
   assert.equal(isCiPending(pr({ state: "CLOSED" }, [inProgress])), false);
   assert.equal(isCiPending(pr({ state: "MERGED" }, [inProgress])), false);
   assert.equal(isCiPending("not json"), false);
