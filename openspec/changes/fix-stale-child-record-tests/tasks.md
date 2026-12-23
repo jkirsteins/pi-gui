@@ -101,7 +101,7 @@ Rule for every test edit: keep every `expect` and its expected value. Change onl
 
 ## 7. Stand-down test races
 
-- [ ] 7.1 `apps/desktop/tests/core/task-done-stand-down.spec.ts`, `moveToDone`: before filling the composer, add a two-line comment and the wait:
+- [x] 7.1 `apps/desktop/tests/core/task-done-stand-down.spec.ts`, `moveToDone`: before filling the composer, add a two-line comment and the wait:
 
   ```ts
   // The composer belongs to the thread the window shows, which can lag the selection. Both task
@@ -109,7 +109,7 @@ Rule for every test edit: keep every `expect` and its expected value. Change onl
   await expect(rig.window.getByTestId("transcript")).toContainText("Lead this task.");
   ```
 
-- [ ] 7.2 `apps/desktop/tests/helpers/electron-app.ts`, `startThreadFromSurface`: between `await expect(startButton).toBeEnabled({ timeout: 15_000 });` and `await startButton.click();`, insert:
+- [x] 7.2 `apps/desktop/tests/helpers/electron-app.ts`, `startThreadFromSurface`: between `await expect(startButton).toBeEnabled({ timeout: 15_000 });` and `await startButton.click();`, insert:
 
   ```ts
   // Right after launch the composer drops its "Starting pi..." line and can flash a model notice,
@@ -130,7 +130,7 @@ Rule for every test edit: keep every `expect` and its expected value. Change onl
     .toBe(true);
   ```
 
-- [ ] 7.3 Verify:
+- [x] 7.3 Verify:
   - both task-stages delta checks pass (each runs 5 times at 3 workers);
   - `task-done-stand-down.spec.ts` with `--repeat-each=25 --workers=5` passes 50 of 50;
   - every core file that calls `startThreadFromSurface` passes in one run at 4 workers. List them with `rg -l startThreadFromSurface apps/desktop/tests/core`. Report any failure with its step and say whether it also fails without 7.2.

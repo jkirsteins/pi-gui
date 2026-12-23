@@ -117,6 +117,9 @@ async function launchTask(): Promise<{ rig: StopWorkRig; lead: SessionRef }> {
 }
 
 async function moveToDone(rig: StopWorkRig): Promise<void> {
+  // The composer belongs to the thread the window shows, which can lag the selection. Both task
+  // threads are titled "Ship it", so wait for the lead's own first message.
+  await expect(rig.window.getByTestId("transcript")).toContainText("Lead this task.");
   await rig.window.getByTestId("composer").fill(MOVE_TO_DONE);
   await rig.window.keyboard.press("Enter");
   const card = rig.window.getByRole("region", { name: "PR #7 merged. Mark Ship it done?" });

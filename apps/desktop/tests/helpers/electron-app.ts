@@ -2154,6 +2154,22 @@ export async function startThreadFromSurface(
     await window.getByLabel("New thread prompt").fill(prompt);
   }
   await expect(startButton).toBeEnabled({ timeout: 15_000 });
+  // Right after launch the composer drops its "Starting pi..." line and can flash a model notice,
+  // which moves the button by up to 27 px. A press that lands before the move releases outside
+  // the button, so no click fires. Click only once the button has stopped moving.
+  await expect
+    .poll(
+      async () => {
+        const boxes: string[] = [];
+        for (let read = 0; read < 3; read += 1) {
+          if (read > 0) await window.waitForTimeout(100);
+          boxes.push(JSON.stringify(await startButton.boundingBox()));
+        }
+        return new Set(boxes).size === 1;
+      },
+      { message: "The Start thread button kept moving", timeout: 10_000 },
+    )
+    .toBe(true);
   await startButton.click();
   const pending = window.getByRole("button", { name: "Starting thread...", exact: true });
   const composer = window.getByTestId("composer");
