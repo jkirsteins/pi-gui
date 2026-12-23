@@ -779,3 +779,107 @@ fn pill_row_gives_the_selected_and_needs_you_pill_indexes() {
     shell.send(Event::OpenThread { thread: "P".into() });
     assert_eq!(indexes(&shell), (None, None, None));
 }
+
+#[test]
+fn worker_and_helper_pills_get_the_model_mark_of_their_provider() {
+    use ModelMarkView::{Claude, Generic, Openai};
+    let with = |id: &str, label: &str, provider: Option<&str>| TaskThread {
+        provider: provider.map(str::to_owned),
+        ..pill(id, label, ThreadStatus::Idle, false)
+    };
+    let model_marks = |shell: &Shell| -> Vec<(String, Option<ModelMarkView>)> {
+        shell
+            .view()
+            .thread
+            .unwrap()
+            .pills
+            .iter()
+            .map(|p| (p.label.clone(), p.model_mark))
+            .collect()
+    };
+    let (mut shell, mut desktop) = online(vec![
+        ThreadSummary {
+            workflow_threads: vec![
+                with("L", "Workflow", Some("claude-bridge")),
+                with("S1", "TASK-9.1", Some("claude-bridge")),
+            ],
+            ..lead(
+                "L",
+                ThreadStatus::Idle,
+                vec![
+                    with("L", "Lead", Some("claude-bridge")),
+                    with("D", "Designer", Some("anthropic")),
+                    with("B", "PR Babysitter", Some("claude-bridge")),
+                    with("I", "Implementer", Some("openai")),
+                    with("R", "Reviewer", Some("openai-codex")),
+                    with("H", "Check docs", Some("openrouter")),
+                    with("O", "Old helper", None),
+                ],
+            )
+        },
+        member("D", "L"),
+        member("B", "L"),
+        member("I", "L"),
+        member("R", "L"),
+        member("H", "L"),
+        member("O", "L"),
+        ThreadSummary {
+            workflow_thread: Some("L".into()),
+            ..lead(
+                "S1",
+                ThreadStatus::Idle,
+                vec![
+                    with("S1", "Lead", Some("claude-bridge")),
+                    with("I1", "Implementer", Some("openai-codex")),
+                ],
+            )
+        },
+        member("I1", "S1"),
+    ]);
+    shell.send(Event::OpenThread { thread: "L".into() });
+    desktop.read(&shell);
+    let expected = |labels: &[&str], marks: &[Option<ModelMarkView>]| -> Vec<_> {
+        labels
+            .iter()
+            .map(|l| (*l).to_owned())
+            .zip(marks.iter().copied())
+            .collect()
+    };
+    assert_eq!(
+        model_marks(&shell),
+        expected(
+            &[
+                "Lead",
+                "Designer",
+                "PR Babysitter",
+                "Implementer",
+                "Reviewer",
+                "Check docs",
+                "Old helper",
+                "TASK-9.1"
+            ],
+            &[
+                None,
+                Some(Claude),
+                Some(Claude),
+                Some(Openai),
+                Some(Openai),
+                Some(Generic),
+                None,
+                None
+            ]
+        )
+    );
+
+    shell.send(Event::OpenThread {
+        thread: "S1".into(),
+    });
+    desktop.read(&shell);
+    assert_eq!(
+        model_marks(&shell),
+        expected(
+            &["Workflow", "Lead", "Implementer"],
+            &[None, None, Some(Openai)]
+        )
+    );
+}

@@ -13,10 +13,10 @@
 
 ## 3. Core: pills carry a model mark
 
-- [ ] 3.1 In `crates/pi-remote-core/tests/task_threads.rs`, add `worker_and_helper_pills_get_the_model_mark_of_their_provider` as its scenario says. Confirm it fails.
-- [ ] 3.2 In `crates/pi-remote-core/src/view.rs`, add `pub enum ModelMarkView { Claude, Openai, Generic }` (derive `Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq`, `#[repr(C)]`, doc comments) and the field `pub model_mark: Option<ModelMarkView>` on `PillView`.
-- [ ] 3.3 In `crates/pi-remote-core/src/mirror.rs`, add `fn model_mark(provider: Option<&str>) -> Option<ModelMarkView>` with the map in design.md. In `pills_view`, set `model_mark` to `model_mark(pill.provider.as_deref())` for pills from `lead.task_threads` whose id is not `lead.id`, and `None` for the lead's own pill, pills from `workflow_threads` and the "Workflow" pill.
-- [ ] 3.4 Run the scenario's `Verified by` command in `specs/remote-client-core/spec.md`, then `cargo test -p pi-remote-core --test task_threads`, then `pnpm check:rust`. Commit and push.
+- [x] 3.1 In `crates/pi-remote-core/tests/task_threads.rs`, add `worker_and_helper_pills_get_the_model_mark_of_their_provider` as its scenario says. Confirm it fails.
+- [x] 3.2 In `crates/pi-remote-core/src/view.rs`, add `pub enum ModelMarkView { Claude, Openai, Generic }` (derive `Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq`, `#[repr(C)]`, doc comments) and the field `pub model_mark: Option<ModelMarkView>` on `PillView`.
+- [x] 3.3 In `crates/pi-remote-core/src/mirror.rs`, add `fn model_mark(provider: Option<&str>) -> Option<ModelMarkView>` with the map in design.md. In `pills_view`, set `model_mark` to `model_mark(pill.provider.as_deref())` for pills from `lead.task_threads` whose id is not `lead.id`, and `None` for the lead's own pill, pills from `workflow_threads` and the "Workflow" pill.
+- [x] 3.4 Run the scenario's `Verified by` command in `specs/remote-client-core/spec.md`, then `cargo test -p pi-remote-core --test task_threads`, then `pnpm check:rust`. Commit and push.
 
 ## 4. iOS: the pill row draws the mark
 
