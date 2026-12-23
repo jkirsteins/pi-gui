@@ -2871,3 +2871,17 @@ export async function getMainQueuedMessages(
     return hooks.queuedMessages(ref);
   }, sessionRef);
 }
+
+/** Accepts the next native dialog (window.confirm) the page opens. */
+export function acceptNextDialog(window: Page): void {
+  window.once("dialog", async (dialog) => {
+    await dialog.accept();
+  });
+}
+
+/** Accepts every native dialog (window.confirm) the page opens from now on. */
+export function acceptDialogs(window: Page): void {
+  window.on("dialog", async (dialog) => {
+    await dialog.accept();
+  });
+}

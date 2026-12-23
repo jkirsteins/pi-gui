@@ -19,6 +19,8 @@ import {
   waitForWorkspaceByPath,
   writeTinyPng,
   type DesktopHarness,
+  acceptDialogs,
+  acceptNextDialog,
 } from "../helpers/electron-app";
 import { emitCompletedEvent, emitRunningEvent } from "../helpers/notification-events";
 import {
@@ -84,6 +86,7 @@ test("a slowed archive shows progress on the thread row", async () => {
 
     const row = threadRow(window, "Archive me");
     await row.hover();
+    acceptNextDialog(window);
     await row.getByLabel("Archive Archive me").click();
     await waitForMainIpcCalls(harness, desktopIpc.archiveSession, 1);
 
@@ -112,6 +115,7 @@ test("archiving twice while pending calls main once", async () => {
 
     const row = threadRow(window, "Archive me");
     await row.hover();
+    acceptDialogs(window);
     await row.getByLabel("Archive Archive me").dblclick();
     await window.keyboard.press(`${desktopShortcut("Shift+A")}`);
     await waitForMainIpcCalls(harness, desktopIpc.archiveSession, 1);
@@ -137,6 +141,7 @@ test("a forced archive failure shows the error under the thread row", async () =
 
     const row = threadRow(window, "Archive me");
     await row.hover();
+    acceptNextDialog(window);
     await row.getByLabel("Archive Archive me").click();
     await waitForMainIpcCalls(harness, desktopIpc.archiveSession, 1);
     await release(harness, desktopIpc.archiveSession);
@@ -306,6 +311,7 @@ test("restore and mark as read show progress on the thread row", async () => {
     await createNamedThread(window, "Current");
     const row = threadRow(window, "Restore me");
     await row.hover();
+    acceptNextDialog(window);
     await row.getByLabel("Archive Restore me").click();
     await window.locator(".archived-thread-group__toggle").click();
 
@@ -671,6 +677,7 @@ test("a pending action does not hide the error of another action on the same thr
     await hold(harness, desktopIpc.archiveSession);
     const failedRow = threadRow(window, "Busy thread");
     await failedRow.hover();
+    acceptNextDialog(window);
     await failedRow.getByLabel("Archive Busy thread").click();
     await waitForMainIpcCalls(harness, desktopIpc.archiveSession, 1);
 
