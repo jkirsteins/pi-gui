@@ -541,7 +541,6 @@ The desktop SHALL refuse a phone `send`, `steer` or `queue` command for a thread
 - **AND** the message for P is submitted, and the answer for D1's card goes to `answerCard`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a phone message to a read-only thread is refused, a card answer is not"`
 
-<<<<<<< HEAD
 ### Requirement: A phone-started thread is listened to before its first message is sent
 
 A phone start SHALL subscribe main to the new thread's session before it sends the first message, in Local and Worktree mode, whatever the window shows. The run's text, tool calls and questions SHALL reach the phone and the Mac live. Mac and agent starts SHALL work as before.
@@ -564,7 +563,6 @@ A phone start SHALL subscribe main to the new thread's session before it sends t
 - **THEN** the window shows the `step-one` output and the "Which colour?" card while the run waits, and after the user answers it shows "All done"
 - **AND** every existing test of the agent `start_thread` tool still passes
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-start-live.spec.ts -g "a thread started on the New thread screen still shows its work and its question live" && env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/start-thread-tool.spec.ts`
-=======
 ### Requirement: The desktop sends a project's New thread options like its New thread picker
 
 The desktop SHALL answer a `new_thread_options_request` for a sidebar project with one `new_thread_options`: the models of `pickerModels` for the project's effective runtime, in order, and the defaults and levels of `newThreadDefaults` and `THINKING_OPTIONS`. The message SHALL fit the plaintext limit. A request for an unknown project or with an invalid shape SHALL get no answer. Details are in design.md, decision 2.
@@ -606,4 +604,3 @@ A `start_thread` MAY name a model, a thinking level and attachments; with an att
 - **AND** the errors are "This model is not enabled on the desktop." for the three models and for "c6", "Unknown thinking level." for "turbo", "An attachment is missing. Send again." for "c9-0", "An attachment is listed twice" for the twice-listed one, and "The message is empty" for the empty text
 - **AND** the fake records no start, and afterwards the upload folder holds no file
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a phone start with a bad model, thinking level or attachment is refused and starts nothing"`
->>>>>>> origin/jk
