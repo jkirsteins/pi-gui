@@ -1,10 +1,10 @@
 ---
 id: TASK-360.14
 title: iOS app released on the App Store
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:50Z'
-updated_date: '2026-12-23T10:29:28Z'
+updated_date: '2026-12-23T10:30:44Z'
 labels:
   - remote
   - ios
@@ -48,4 +48,6 @@ Decided by the user on 2026-12-17, for every future task in this epic: no end-to
 From TASK-360.33 (2026-12-17): merman, the Rust Mermaid renderer in the phone core, adds about 21 MB to the core library on iPhone (3.3 -> 24.5 MB; about +9 MB compressed) with the repository's current release settings. Adding LTO and opt-level for size on dependencies brought it to about +17 MB (+7 MB compressed), at the cost of slower release builds of the core and the desktop addon, which share the workspace profile. Before release, decide on size tuning: LTO, a size profile for the iOS target only, or trimming merman features or diagram types.
 
 Decided by the user on 2026-12-23: "This task ends when we're ready to submit but I will submit and deal with follow up manually." Criterion #5 becomes: everything is uploaded to App Store Connect and ready to submit, with App Review notes explaining demo mode. The user submits by hand and handles App Review. Also decided: app name PadPi (store name and home screen label); the desktop pi-gui icon stays; the App Store text is drafted by the designer and approved by the user on the design card; the privacy and support pages go on a generic host under kirsteins.me; no size tuning (TASK-360.51).
+
+OpenSpec change: ios-app-store-ready. Scope decided 2026-12-23: name PadPi (existing ASC record, no rename), home screen label PadPi, desktop icon kept; pages on a generic kirsteins.me host; task ends when ready to submit, the user submits and handles App Review by hand; no core size tuning (TASK-360.51).
 <!-- SECTION:NOTES:END -->
