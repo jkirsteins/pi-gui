@@ -7,7 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { loadBrand, renderStoreText } from "../../../branding/brand.mjs";
-import { screenshotProblems, storeRequest } from "./store.mjs";
+import { planUpload, screenshotProblems, statusProblems, storeRequest } from "./store.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -218,4 +218,301 @@ test("the store text fits the App Store limits and names no other product", () =
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
+});
+
+const territories = ["USA", "DEU", "FRA", "CHN"];
+const contact = {
+  firstName: "Fixture",
+  lastName: "Person",
+  phone: "+1 555 0100",
+  email: "fix@example.test",
+};
+const displayTypes = {
+  APP_IPHONE_67: ["01-threads", "02-streaming", "03-approval", "04-reply"],
+  APP_IPHONE_61: ["01-threads", "02-streaming", "03-approval", "04-reply"],
+  APP_IPAD_PRO_3GEN_129: ["01-approval", "02-streaming", "03-reply"],
+};
+const localShots = Object.fromEntries(
+  Object.entries(displayTypes).map(([type, names]) => [
+    type,
+    names.map((name) => ({
+      fileName: `${name}.jpg`,
+      checksum: `md5-${type}-${name}`,
+      file: `/x/${type}/${name}.jpg`,
+    })),
+  ]),
+);
+
+// The state as the spike read it: every listing field empty, an iOS and a macOS version.
+function emptyState() {
+  return {
+    app: { id: "6848133447", contentRightsDeclaration: null },
+    appInfo: { id: "info-1", primaryCategory: null },
+    appInfoLocalization: { id: "info-loc", name: null, subtitle: null, privacyPolicyUrl: null },
+    ageRating: {
+      id: "info-1",
+      advertising: null,
+      gambling: null,
+      contests: null,
+      ageRatingOverride: null,
+      ageRatingOverrideV2: null,
+      koreaAgeRatingOverride: null,
+    },
+    version: {
+      id: "ios-version",
+      versionString: "1.0",
+      appStoreState: "PREPARE_FOR_SUBMISSION",
+      copyright: null,
+      releaseType: "AFTER_APPROVAL",
+    },
+    macVersion: { id: "mac-version", localizationId: "mac-loc" },
+    versionLocalization: {
+      id: "ios-loc",
+      description: null,
+      keywords: null,
+      promotionalText: null,
+      supportUrl: null,
+    },
+    reviewDetail: null,
+    price: { free: false, freePointId: "free-point" },
+    territories,
+    availability: null,
+    screenshotSets: {},
+    build: {
+      attached: null,
+      candidate: { id: "build-70", version: "70", buildAudienceType: "APP_STORE_ELIGIBLE" },
+    },
+    submissions: [],
+  };
+}
+
+// The state after the upload: it holds exactly what the brand file and the fixed values say.
+function matchingState(brand) {
+  const text = renderStoreText(brand);
+  const state = emptyState();
+  Object.assign(state.app, { contentRightsDeclaration: "DOES_NOT_USE_THIRD_PARTY_CONTENT" });
+  state.appInfo.primaryCategory = "DEVELOPER_TOOLS";
+  Object.assign(state.appInfoLocalization, {
+    name: text.name,
+    subtitle: text.subtitle,
+    privacyPolicyUrl: brand.privacyUrl,
+  });
+  const none = {};
+  for (const key of [
+    "alcoholTobaccoOrDrugUseOrReferences",
+    "contests",
+    "gamblingSimulated",
+    "gunsOrOtherWeapons",
+    "medicalOrTreatmentInformation",
+    "profanityOrCrudeHumor",
+    "sexualContentGraphicAndNudity",
+    "sexualContentOrNudity",
+    "horrorOrFearThemes",
+    "matureOrSuggestiveThemes",
+    "violenceCartoonOrFantasy",
+    "violenceRealisticProlongedGraphicOrSadistic",
+    "violenceRealistic",
+    "ageRatingOverride",
+    "ageRatingOverrideV2",
+    "koreaAgeRatingOverride",
+  ])
+    none[key] = "NONE";
+  for (const key of [
+    "advertising",
+    "gambling",
+    "healthOrWellnessTopics",
+    "lootBox",
+    "messagingAndChat",
+    "parentalControls",
+    "ageAssurance",
+    "socialMedia",
+    "unrestrictedWebAccess",
+    "userGeneratedContent",
+  ])
+    none[key] = false;
+  state.ageRating = { id: "info-1", kidsAgeBand: null, ...none };
+  Object.assign(state.version, { copyright: text.copyright, releaseType: "MANUAL" });
+  Object.assign(state.versionLocalization, {
+    description: text.description,
+    keywords: text.keywords,
+    promotionalText: text.promotionalText,
+    supportUrl: brand.supportUrl,
+  });
+  state.reviewDetail = {
+    id: "review-1",
+    notes: text.reviewNotes,
+    demoAccountRequired: false,
+    contactFirstName: contact.firstName,
+    contactLastName: contact.lastName,
+    contactPhone: contact.phone,
+    contactEmail: contact.email,
+  };
+  state.price = { free: true, freePointId: "free-point" };
+  state.availability = {
+    id: "avail",
+    availableInNewTerritories: true,
+    territories: Object.fromEntries(
+      territories.map((code) => [
+        code,
+        {
+          available: code !== "CHN",
+          contentStatuses: code === "CHN" ? ["CANNOT_SELL_NOT_AVAILABLE"] : ["AVAILABLE"],
+        },
+      ]),
+    ),
+  };
+  state.screenshotSets = Object.fromEntries(
+    Object.entries(localShots).map(([type, shots]) => [
+      type,
+      {
+        id: `set-${type}`,
+        screenshots: shots.map((shot) => ({
+          id: `shot-${shot.fileName}`,
+          fileName: shot.fileName,
+          checksum: shot.checksum,
+          state: "COMPLETE",
+        })),
+      },
+    ]),
+  );
+  state.build.attached = { ...state.build.candidate };
+  return state;
+}
+
+test("the upload plan sets every listing field from the brand file and only on the iOS version", () => {
+  const brand = loadBrand();
+  const text = renderStoreText(brand);
+  const plan = planUpload(brand, emptyState(), contact, localShots);
+  const request = (method, apiPath) =>
+    plan.find((step) => step.method === method && step.path === apiPath);
+  const attributes = (step) => step.body.data.attributes;
+  assert.deepEqual(attributes(request("PATCH", "/v1/appInfoLocalizations/info-loc")), {
+    name: text.name,
+    subtitle: text.subtitle,
+    privacyPolicyUrl: brand.privacyUrl,
+  });
+  assert.deepEqual(attributes(request("PATCH", "/v1/appStoreVersionLocalizations/ios-loc")), {
+    description: text.description,
+    keywords: text.keywords,
+    promotionalText: text.promotionalText,
+    supportUrl: brand.supportUrl,
+  });
+  assert.deepEqual(attributes(request("PATCH", "/v1/appStoreVersions/ios-version")), {
+    copyright: text.copyright,
+    releaseType: "MANUAL",
+  });
+  assert.equal(
+    request("PATCH", "/v1/appInfos/info-1").body.data.relationships.primaryCategory.data.id,
+    "DEVELOPER_TOOLS",
+  );
+  assert.equal(
+    attributes(request("PATCH", "/v1/apps/6848133447")).contentRightsDeclaration,
+    "DOES_NOT_USE_THIRD_PARTY_CONTENT",
+  );
+  const age = attributes(request("PATCH", "/v1/ageRatingDeclarations/info-1"));
+  assert.ok(Object.keys(age).length >= 20);
+  for (const [key, value] of Object.entries(age)) {
+    assert.ok(
+      value === false || value === "NONE" || (key === "kidsAgeBand" && value === null),
+      `${key}=${value}`,
+    );
+  }
+  assert.equal(age.ageRatingOverride, "NONE");
+  assert.equal(age.ageRatingOverrideV2, "NONE");
+  assert.equal(age.koreaAgeRatingOverride, "NONE");
+  const price = request("POST", "/v1/appPriceSchedules").body;
+  assert.equal(price.data.relationships.baseTerritory.data.id, "USA");
+  assert.equal(price.included[0].relationships.appPricePoint.data.id, "free-point");
+  const availability = request("POST", "/v2/appAvailabilities").body;
+  assert.equal(availability.data.attributes.availableInNewTerritories, true);
+  const available = availability.included.filter((item) => item.attributes.available);
+  assert.deepEqual(
+    available.map((item) => item.relationships.territory.data.id),
+    ["USA", "DEU", "FRA"],
+  );
+  const review = attributes(request("POST", "/v1/appStoreReviewDetails"));
+  assert.equal(review.notes, text.reviewNotes);
+  assert.equal(review.demoAccountRequired, false);
+  assert.equal(review.contactPhone, contact.phone);
+  assert.equal(
+    request("POST", "/v1/appStoreReviewDetails").body.data.relationships.appStoreVersion.data.id,
+    "ios-version",
+  );
+  const shots = plan.filter((step) => step.kind === "screenshots");
+  assert.deepEqual(
+    shots.map((step) => step.displayType),
+    Object.keys(displayTypes),
+  );
+  for (const step of shots) {
+    assert.deepEqual(
+      step.files.map((file) => file.fileName),
+      displayTypes[step.displayType].map((name) => `${name}.jpg`),
+    );
+    assert.equal(step.localizationId, "ios-loc");
+  }
+  const build = request("PATCH", "/v1/appStoreVersions/ios-version/relationships/build");
+  assert.equal(build.body.data.id, "build-70");
+
+  const serialised = JSON.stringify(plan);
+  assert.ok(!serialised.includes("mac-version") && !serialised.includes("mac-loc"));
+  for (const step of plan) {
+    if (step.path)
+      assert.ok(
+        !/reviewSubmission|Submission|ReleaseRequest|PhasedRelease/.test(step.path),
+        step.path,
+      );
+  }
+  const withoutContact = planUpload(brand, emptyState(), null, localShots);
+  assert.equal(
+    attributes(withoutContact.find((step) => step.path === "/v1/appStoreReviewDetails"))
+      .contactPhone,
+    undefined,
+  );
+
+  assert.deepEqual(planUpload(brand, matchingState(brand), contact, localShots), []);
+});
+
+test("the status names every missing item and a submitted version", () => {
+  const brand = loadBrand();
+  const names = {};
+  assert.deepEqual(statusProblems(brand, matchingState(brand), names), []);
+  const broken = (edit) => {
+    const state = matchingState(brand);
+    edit(state);
+    return statusProblems(brand, state, names);
+  };
+  const one = (edit, pattern) => {
+    const problems = broken(edit);
+    assert.equal(problems.length, 1, problems.join(" | "));
+    assert.match(problems[0], pattern);
+    return problems[0];
+  };
+  one((s) => (s.appInfoLocalization.subtitle = "Something else"), /subtitle/i);
+  one((s) => (s.versionLocalization.supportUrl = ""), /support URL.*empty/i);
+  one((s) => (s.appInfo.primaryCategory = null), /primary category/i);
+  one((s) => (s.ageRating.gambling = null), /gambling/);
+  one((s) => (s.price = { free: false, freePointId: null }), /price/i);
+  const phone = one((s) => (s.reviewDetail.contactPhone = ""), /phone/i);
+  for (const value of Object.values(contact)) assert.ok(!phone.includes(value));
+  one((s) => delete s.screenshotSets.APP_IPAD_PRO_3GEN_129, /APP_IPAD_PRO_3GEN_129/);
+  one((s) => (s.screenshotSets.APP_IPHONE_67.screenshots[1].state = "FAILED"), /FAILED/);
+  one((s) => (s.build.attached = null), /No build/i);
+  one(
+    (s) => (s.build.attached = { id: "old", version: "60", buildAudienceType: "INTERNAL_ONLY" }),
+    /INTERNAL_ONLY/,
+  );
+  one((s) => (s.version.appStoreState = "WAITING_FOR_REVIEW"), /WAITING_FOR_REVIEW/);
+  one(
+    (s) =>
+      s.submissions.push({
+        id: "r1",
+        state: "WAITING_FOR_REVIEW",
+        submittedDate: "2026-12-24T00:00:00Z",
+      }),
+    /submitted/i,
+  );
+  one(
+    (s) => (s.availability.territories.DEU.contentStatuses = ["TRADER_STATUS_NOT_PROVIDED"]),
+    /DEU.*TRADER_STATUS_NOT_PROVIDED/,
+  );
 });
