@@ -19,6 +19,18 @@ private final class RecordingCenter: PushCenter {
 }
 
 @MainActor
+private final class FakeDelivered: DeliveredNotifications {
+    var notifications: [(id: String, thread: String?)]
+    var removed: [[String]] = []
+
+    init(_ notifications: [(id: String, thread: String?)]) { self.notifications = notifications }
+
+    func delivered() async -> [(id: String, thread: String?)] { notifications }
+
+    func remove(ids: [String]) { removed.append(ids) }
+}
+
+@MainActor
 final class PushRoutingTests: XCTestCase {
     func testTokenAndTapBecomeCoreEventsInOrderAfterAttach() {
         let token = PushRouting.tokenEvent(Data([0x00, 0xAB, 0xFF, 0x10]))
@@ -59,5 +71,48 @@ final class PushRoutingTests: XCTestCase {
         await PushRegistrar(center: seams, environment: ["PI_TEST_SEAMS": "1"])
             .viewChanged(screen: .threads, connection: .online)
         XCTAssertEqual(seams.calls, [])
+    }
+
+    func testPermissionIncludesTheBadgeAndAForegroundPushOnlySetsTheBadge() {
+        XCTAssertEqual(PushRouting.authorizationOptions, [.alert, .sound, .badge])
+        XCTAssertEqual(PushRouting.foregroundPresentation, [.badge])
+    }
+
+    private var delivered: [(id: String, thread: String?)] {
+        [("n1", "w1:a"), ("n2", "w1:b"), ("n3", "w1:a"), ("n4", nil)]
+    }
+
+    /// The app's Info.plist: the built app next to the test runner, else the checked-in source file.
+    private func appInfoPlist() throws -> [String: Any] {
+        let built = Bundle(for: Self.self).bundleURL
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Pi.app/Info.plist")
+        let source = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Pi/Info.plist")
+        let url = FileManager.default.fileExists(atPath: built.path) ? built : source
+        let data = try Data(contentsOf: url)
+        return try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+    }
+
+    func testBackgroundModeIsDeclaredAndDismissRemovesOnlyTheDoneThreads() async throws {
+        let modes = try XCTUnwrap(appInfoPlist()["UIBackgroundModes"] as? [String])
+        XCTAssertTrue(modes.contains("remote-notification"))
+
+        let center = FakeDelivered(delivered)
+        await NotificationSweeper(center: center).dismiss(done: ["w1:a", "w1:c"])
+        XCTAssertEqual(center.removed, [["n1", "n3"]])
+    }
+
+    func testSweepKeepsWaitingThreadsAndRemovesTheRest() async {
+        let center = FakeDelivered(delivered)
+        let sweeper = NotificationSweeper(center: center)
+        await sweeper.sweep(waiting: ["w1:b"])
+        XCTAssertEqual(center.removed, [["n1", "n3"]])
+
+        center.notifications = [("n2", "w1:b")]
+        await sweeper.sweep(waiting: [])
+        XCTAssertEqual(center.removed, [["n1", "n3"], ["n2"]])
     }
 }

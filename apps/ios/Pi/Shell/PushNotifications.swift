@@ -5,7 +5,8 @@ import UserNotifications
 /// The real permission prompt and APNs registration.
 @MainActor struct SystemPushCenter: PushCenter {
     func requestAuthorization() async -> Bool {
-        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+        (try? await UNUserNotificationCenter.current()
+            .requestAuthorization(options: PushRouting.authorizationOptions)) ?? false
     }
 
     func registerForRemoteNotifications() {
@@ -13,8 +14,21 @@ import UserNotifications
     }
 }
 
-/// Gets the APNs token and notification taps from iOS and passes them to the core.
-/// No `willPresent`: a notification that arrives while the app is in the foreground is not shown.
+/// The real Notification Center, matched on the `thread` of each delivered notification.
+@MainActor struct SystemDeliveredNotifications: DeliveredNotifications {
+    func delivered() async -> [(id: String, thread: String?)] {
+        await UNUserNotificationCenter.current().deliveredNotifications().map {
+            ($0.request.identifier, $0.request.content.userInfo["thread"] as? String)
+        }
+    }
+
+    func remove(ids: [String]) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+    }
+}
+
+/// Gets the APNs token, notification taps and silent updates from iOS and passes them on.
+/// A notification that arrives in the foreground only sets the badge: no banner and no sound.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     @MainActor private let buffer = PushEventBuffer()
 
@@ -43,6 +57,32 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
         }
         completionHandler()
+    }
+
+    // Not `async`, like the tap handler: the thunk of an async one calls UIKit's handler off the main thread.
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler(PushRouting.foregroundPresentation)
+    }
+
+    // A silent update with `done` thread ids: remove the notifications of those threads.
+    nonisolated func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        guard let done = userInfo["done"] as? [String] else {
+            completionHandler(.noData)
+            return
+        }
+        nonisolated(unsafe) let finish = completionHandler
+        Task { @MainActor in
+            await NotificationSweeper(center: SystemDeliveredNotifications()).dismiss(done: done)
+            finish(.newData)
+        }
     }
 
     @MainActor func attach(_ core: CoreShell) {
