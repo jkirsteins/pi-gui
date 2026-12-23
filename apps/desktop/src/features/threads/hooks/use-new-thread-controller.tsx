@@ -46,10 +46,10 @@ import type { SettingsSection } from "../../settings/settings-view";
 import { useMentionMenu } from "../../conversation/hooks/use-mention-menu";
 import { useSlashMenu } from "../../conversation/hooks/use-slash-menu";
 import { resolveRepoWorkspaceId } from "../../../../contracts/workspace-roots";
-import { pickerFlags } from "../picker-flags";
 import { usePromptRefine } from "./use-prompt-refine";
 import {
   newThreadDefaults,
+  pickerFlags,
   newThreadStartInput,
   showsTaskKindChoice,
   type TaskKind,
