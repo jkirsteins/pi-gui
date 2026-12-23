@@ -110,7 +110,13 @@ fn after_a_relay_redeploy_the_phone_reconnects_and_asserts() {
     assert_eq!(view.connection, ConnectionView::Reconnecting { attempt: 1 });
     assert!(view.stale);
     assert_eq!(view.thread.unwrap().entries.len(), 1);
-    shell.advance(500);
+    shell.advance(499);
+    assert_eq!(
+        shell.log.connects.len(),
+        connects,
+        "no connect before 500 ms"
+    );
+    shell.advance(1);
     assert_eq!(shell.log.connects.len(), connects + 1);
     assert_eq!(shell.log.connects.last().unwrap().1, url);
     shell.socket(SocketEvent::Opened);
@@ -120,10 +126,10 @@ fn after_a_relay_redeploy_the_phone_reconnects_and_asserts() {
         shell.log.attests[0],
         AttestOperation::Attest { .. }
     ));
-    assert!(matches!(
-        shell.log.attests[1],
-        AttestOperation::Assert { .. }
-    ));
+    let AttestOperation::Assert { key, .. } = &shell.log.attests[1] else {
+        panic!("the core asked for no assertion");
+    };
+    assert_eq!(key, &vec![7u8; 32], "the assertion uses the saved key");
     shell.attested(AttestOutput::Asserted { assertion: vec![1] });
     shell.presence(false);
     assert_eq!(shell.state(), ConnectionView::DesktopOffline);

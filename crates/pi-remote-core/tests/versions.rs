@@ -78,6 +78,11 @@ fn a_paired_phone_shows_update_needed_both_ways_and_recovers_by_itself() {
         );
         assert_eq!(view.screen, ScreenView::Threads);
         assert!(view.stale);
+        assert_eq!(view.projects.len(), 1);
+        assert_eq!(view.projects[0].id, "p");
+        assert_eq!(view.projects[0].threads.len(), 1);
+        assert_eq!(view.projects[0].threads[0].id, "t");
+        assert_eq!(view.projects[0].threads[0].title, "T");
         let thread = view.thread.unwrap();
         assert_eq!(thread.entries.last().unwrap().text, "hello");
         let c = thread.composer;
