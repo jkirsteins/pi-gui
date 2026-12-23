@@ -25,6 +25,7 @@ export const MAX_REMEMBERED_STARTS = 100;
 
 // Lives as long as the main process, so a repeat on a new phone connection finds the first answer.
 const answers = new Map<string, Promise<Message>>();
+const RETRY_START_ID = /^s-[A-Za-z0-9_-]{22}$/;
 
 export interface PhoneStartHost {
   snapshot(): DesktopAppState;
@@ -71,7 +72,8 @@ export function handlePhoneStart(
   if (typeof id !== "string" || id === "" || Array.from(id).length > MAX_COMMAND_ID_CHARS) {
     return undefined;
   }
-  const known = answers.get(id);
+  const retry = RETRY_START_ID.test(id);
+  const known = retry ? answers.get(id) : undefined;
   if (known) return known;
   let start: ReturnType<typeof expectPhoneStartThread>;
   try {
@@ -152,6 +154,7 @@ export function handlePhoneStart(
     );
   };
   const answer = launch();
+  if (!retry) return answer;
   answers.set(id, answer);
   while (answers.size > MAX_REMEMBERED_STARTS) {
     answers.delete(answers.keys().next().value as string);

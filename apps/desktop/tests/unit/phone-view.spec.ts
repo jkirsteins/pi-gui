@@ -526,7 +526,13 @@ test("a start repeated on a new phone connection gets the first start's answer",
   };
   const startMessage: Message = {
     type: "start_thread",
-    content: { id: "view-a", project: "ws", environment: "local", kind: "spec", text: "Hi" },
+    content: {
+      id: "s-0000000000000000view-a",
+      project: "ws",
+      environment: "local",
+      kind: "spec",
+      text: "Hi",
+    },
   };
   const first = new PhoneView(fake.host);
   first.receive(startMessage);
@@ -538,7 +544,10 @@ test("a start repeated on a new phone connection gets the first start's answer",
   await flush();
   expect(starts).toBe(1);
   expect(fake.sent.map((entry) => entry.message)).toEqual([
-    { type: "command_result", content: { id: "view-a", ok: true, thread: "ws:started" } },
+    {
+      type: "command_result",
+      content: { id: "s-0000000000000000view-a", ok: true, thread: "ws:started" },
+    },
   ]);
   second.dispose();
 });

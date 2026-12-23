@@ -469,6 +469,8 @@ test("a phone start with a bad model, thinking level or attachment is refused an
   await rig.until(async () => (await rig.files()).length === 0, "no files left");
 });
 
+const R = (name: string) => `s-${name.padStart(22, "0")}`;
+
 test("a repeated start id starts one thread and every repeat gets its answer", async () => {
   const held = (reject?: Error) => {
     const starts: StartThreadInput[] = [];
@@ -494,31 +496,44 @@ test("a repeated start id starts one thread and every repeat gets its answer", a
     content: { id, ok: true, thread },
   });
   const one = held();
-  const first = handlePhoneStart(start("repeat-a", {}), one.host);
-  const second = handlePhoneStart(start("repeat-a", {}), one.host);
+  const first = handlePhoneStart(start(R("repeat-a"), {}), one.host);
+  const second = handlePhoneStart(start(R("repeat-a"), {}), one.host);
   one.release();
-  expect(await first).toEqual(ok("repeat-a"));
-  expect(await second).toEqual(ok("repeat-a"));
+  expect(await first).toEqual(ok(R("repeat-a")));
+  expect(await second).toEqual(ok(R("repeat-a")));
   expect(one.starts).toHaveLength(1);
-  expect(await answer(start("repeat-a", {}), one.host)).toEqual(ok("repeat-a"));
-  expect(await answer(start("repeat-b", {}), one.host)).toEqual(ok("repeat-b"));
+  expect(await answer(start(R("repeat-a"), {}), one.host)).toEqual(ok(R("repeat-a")));
+  expect(await answer(start(R("repeat-b"), {}), one.host)).toEqual(ok(R("repeat-b")));
   expect(one.starts).toHaveLength(2);
 
   const failing = held(new Error("git worktree add failed"));
   failing.release();
   const failed = {
     type: "command_result",
-    content: { id: "repeat-f", ok: false, error: "git worktree add failed" },
+    content: { id: R("repeat-f"), ok: false, error: "git worktree add failed" },
   };
-  expect(await answer(start("repeat-f", {}), failing.host)).toEqual(failed);
-  expect(await answer(start("repeat-f", {}), failing.host)).toEqual(failed);
+  expect(await answer(start(R("repeat-f"), {}), failing.host)).toEqual(failed);
+  expect(await answer(start(R("repeat-f"), {}), failing.host)).toEqual(failed);
   expect(failing.starts).toHaveLength(1);
 
   one.starts.length = 0;
-  for (let n = 0; n < 100; n += 1) await answer(start(`fill-${n}`, {}), one.host);
+  for (let n = 0; n < 100; n += 1) await answer(start(R(`fill-${n}`), {}), one.host);
   expect(one.starts).toHaveLength(100);
-  await answer(start("fill-99", {}), one.host);
+  await answer(start(R("fill-0"), {}), one.host);
   expect(one.starts).toHaveLength(100);
-  await answer(start("repeat-a", {}), one.host);
+  await answer(start(R("repeat-f"), {}), failing.host);
+  expect(failing.starts).toHaveLength(2);
+  await answer(start(R("repeat-a"), {}), one.host);
   expect(one.starts).toHaveLength(101);
+
+  const legacyA = fakeStart();
+  const legacyB = fakeStart();
+  expect(await answer(start("c1", { text: "First" }), legacyA.host)).toMatchObject({
+    content: { id: "c1", ok: true },
+  });
+  expect(await answer(start("c1", { project: "P2", text: "Second" }), legacyB.host)).toMatchObject({
+    content: { id: "c1", ok: true },
+  });
+  expect(legacyA.starts).toHaveLength(1);
+  expect(legacyB.starts).toHaveLength(1);
 });
