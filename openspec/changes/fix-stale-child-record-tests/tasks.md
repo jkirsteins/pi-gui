@@ -139,8 +139,8 @@ Rule for every test edit: keep every `expect` and its expected value. Change onl
 
 ## 8. Lint runs to completion and passes
 
-- [ ] 8.1 Root `package.json`: change the `lint` script to `"pnpm build:shared && node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js . --max-warnings 0"`. In `docs/ci-baseline.md`, item 2 (`pnpm lint`), add one sentence: "ESLint runs with an 8 GB heap: the typed-lint programs need about 5 GB, more than Node's default limit."
-- [ ] 8.2 Fix every error `pnpm lint` then reports, without disabling a rule or loosening the config. On b78a056b these are the 10 errors below. If the branch has merged a newer `jk`, fix the new ones in the same way: type the value, or handle the promise.
+- [x] 8.1 Root `package.json`: change the `lint` script to `"pnpm build:shared && node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js . --max-warnings 0"`. In `docs/ci-baseline.md`, item 2 (`pnpm lint`), add one sentence: "ESLint runs with an 8 GB heap: the typed-lint programs need about 5 GB, more than Node's default limit."
+- [x] 8.2 Fix every error `pnpm lint` then reports, without disabling a rule or loosening the config. On b78a056b these are the 10 errors below. If the branch has merged a newer `jk`, fix the new ones in the same way: type the value, or handle the promise.
   - `apps/desktop/tests/core/epic-workflow.spec.ts`, "the add card is shown and approved in the app": `const list = JSON.parse(await readFile(listPath, "utf8")) as { tasks: unknown[] };`.
   - `apps/desktop/tests/unit/lag-workload.spec.ts`: both `const workload = JSON.parse(...)` lines get `as { extensions: unknown }`.
   - `apps/desktop/tests/unit/workflow-plan.spec.ts`, "adds that are refused, declined or out of date change nothing": replace `const expected = structuredClone(before);` and the `expected[0]!.nodes.push({...})` call with `const expected = before.map((workflow, index) => index === 0 ? { ...workflow, nodes: [...workflow.nodes, { taskId: "TASK-1.8", title: "Title TASK-1.8", ordinal: 8000, waitsOn: [], status: "waiting" as const }] } : workflow);`.

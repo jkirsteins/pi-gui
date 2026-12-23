@@ -108,12 +108,11 @@ await test("a phone message keeps its mark after the session file is reopened", 
     if (calls === 3) {
       const out = createAssistantMessageEventStream();
       modelStarted();
-      void held.then(() => {
-        const next = reply(model, text);
-        void (async () => {
-          for await (const event of next) out.push(event);
-        })();
-      });
+      held
+        .then(async () => {
+          for await (const event of reply(model, text)) out.push(event);
+        })
+        .catch(() => undefined);
       return out;
     }
     return reply(model, text);

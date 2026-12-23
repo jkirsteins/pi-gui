@@ -20,6 +20,8 @@ Run `pnpm check` locally and in the existing CI typecheck job. It runs:
    files or ban explicit `any`. Type-aware rules also reject unhandled/misused
    promises and unsafe assignment, argument, call, member access, and return
    operations on `any`. A bare `void` does not silence the promise rule.
+   ESLint runs with an 8 GB heap: the typed-lint programs need about 5 GB, more than
+   Node's default limit.
    Compiler escape comments `@ts-nocheck` and `@ts-ignore` fail lint;
    `@ts-expect-error` requires a description. Guard tests compare pnpm's discovered
    workspaces with the real typed-lint configuration, so adding a workspace
