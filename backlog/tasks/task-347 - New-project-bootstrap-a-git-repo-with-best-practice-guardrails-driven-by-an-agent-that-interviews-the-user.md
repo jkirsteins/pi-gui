@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:33:07Z'
-updated_date: '2026-12-12T11:34:15Z'
+updated_date: '2026-12-23T19:54:43Z'
 labels:
   - desktop
   - ux
@@ -65,10 +65,13 @@ Fits with existing pieces: the New thread project picker and its "Add folder..."
 - [ ] #11 End-to-end tests cover the entry point, the remembered base folder, the non-empty folder refusal, and that the bootstrap thread starts inside the new git repository
 - [ ] #12 The bootstrap thread can use the user's MCP servers (bundled and user-added), so setup steps such as generating an app icon through OpenRouter, or buying a domain and pointing it at Vercel, can be part of the initial setup
 - [ ] #13 Any bootstrap step that spends money or changes an external account (for example buying a domain or changing DNS) is shown to the user with its cost and effect, and runs only after the user approves it
+- [ ] #14 A paired phone can start a New project the same way: location (prefilled with the remembered base folder), name and description; the desktop creates the repo and starts the bootstrap thread, and the phone opens that thread
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-12: User asked that bootstrap threads have access to MCP servers, so the initial setup can go beyond local files. Examples from the user: an iOS project that generates its app icon with OpenRouter; a web project that buys a domain through a Namecheap MCP server and configures it on Vercel. The interview should offer such steps as opt-ins where they fit the goal, with tradeoffs and a recommendation like any other choice. Spending money and changing external accounts needs the user's explicit approval (see TASK-25, limits on what agents may do without asking). A server the user lacks (for example Namecheap) can be added on the spot through TASK-344 (add an MCP server from just a name or URL).
+
+2026-12-23: User asked that New project also works from the phone app, registering the new repo in pi-gui so it shows on both desktop and phone. Run as an epic, split into subtasks TASK-347.1 (UX pass), TASK-347.2 (desktop entry point and repo creation), TASK-347.3 (bootstrap agent and guardrails), TASK-347.4 (phone). Related tasks: TASK-360.11 (start a new thread from the phone, Done), TASK-360 (iOS companion epic).
 <!-- SECTION:NOTES:END -->
