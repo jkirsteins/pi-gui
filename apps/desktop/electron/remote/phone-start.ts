@@ -21,6 +21,10 @@ import { cutChars } from "./phone-questions";
 import type { TakeResult } from "./phone-uploads";
 
 export const MODEL_LABEL_MAX_CHARS = 120;
+export const MAX_REMEMBERED_STARTS = 100;
+
+// Lives as long as the main process, so a repeat on a new phone connection finds the first answer.
+const answers = new Map<string, Promise<Message>>();
 
 export interface PhoneStartHost {
   snapshot(): DesktopAppState;
@@ -67,6 +71,8 @@ export function handlePhoneStart(
   if (typeof id !== "string" || id === "" || Array.from(id).length > MAX_COMMAND_ID_CHARS) {
     return undefined;
   }
+  const known = answers.get(id);
+  if (known) return known;
   let start: ReturnType<typeof expectPhoneStartThread>;
   try {
     start = expectPhoneStartThread(raw);
@@ -145,5 +151,10 @@ export function handlePhoneStart(
       },
     );
   };
-  return launch();
+  const answer = launch();
+  answers.set(id, answer);
+  while (answers.size > MAX_REMEMBERED_STARTS) {
+    answers.delete(answers.keys().next().value as string);
+  }
+  return answer;
 }
