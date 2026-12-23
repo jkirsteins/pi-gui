@@ -9,6 +9,7 @@ import {
 } from "../../contracts/desktop-state";
 import {
   buildThreadSidebarModel,
+  ciSource,
   flattenThreadTrees,
   folderActivity,
   runningSource,
@@ -738,6 +739,83 @@ test("nested turn-gate waits mark the parent", () => {
     return indicators.parent;
   });
   expect(actual).toEqual(cases.map((entry) => entry.expected));
+});
+
+test("ci mark priority", () => {
+  const ci = "[CI] Ship it";
+  const cases: ReadonlyArray<{
+    title?: string;
+    parent: Partial<SessionRecord>;
+    child?: { title?: string; extra?: Partial<SessionRecord>; asks?: boolean };
+    other?: Partial<SessionRecord>;
+    expected: string;
+  }> = [
+    { title: ci, parent: {}, expected: "ci" },
+    { title: ci, parent: { status: "running" }, expected: "running" },
+    { title: ci, parent: {}, child: { extra: { status: "running" } }, expected: "running" },
+    { title: ci, parent: {}, child: { asks: true }, expected: "waiting" },
+    { title: ci, parent: {}, child: { extra: { turnWait: "slot" } }, expected: "slot" },
+    { title: ci, parent: { pause: { state: "paused" } }, expected: "user-paused" },
+    { title: ci, parent: { pause: { state: "pausing" } }, expected: "pausing" },
+    { title: ci, parent: { status: "failed" }, expected: "ci" },
+    { title: ci, parent: { hasUnseenUpdate: true }, expected: "ci" },
+    { title: "Epic", parent: {}, child: { title: ci }, expected: "ci" },
+    {
+      title: "Epic",
+      parent: {},
+      child: { title: ci },
+      other: { status: "running" },
+      expected: "running",
+    },
+    { title: "[Ready] Ship it", parent: {}, child: { title: "[CI] Fix it" }, expected: "ready" },
+    { title: "[Merge] Ship it", parent: {}, expected: "none" },
+  ];
+  const results = cases.map(({ title, parent, child, other }) => {
+    const sessions = [
+      session("parent", title ?? "Parent", { updatedAt: isoDaysAgo(0), ...(parent as object) }),
+      ...(child
+        ? [
+            session("child", child.title ?? "Child", {
+              updatedAt: isoDaysAgo(0),
+              ...child.extra,
+            }),
+          ]
+        : []),
+      ...(other ? [session("other", "Other", { updatedAt: isoDaysAgo(0), ...other })] : []),
+    ];
+    const links = [
+      ...(child ? [link("a", "parent", "child")] : []),
+      ...(other ? [link("b", "parent", "other")] : []),
+    ];
+    const askingIds = child?.asks ? ["child"] : [];
+    const model = buildThreadSidebarModel(
+      state([workspace("ws", "Main", sessions)], {
+        childThreadLinks: links,
+        sessionExtensionUiBySession: Object.fromEntries(
+          askingIds.map((id) => [
+            `ws:${id}`,
+            {
+              statuses: [],
+              widgets: [],
+              notices: [],
+              pendingDialogs: [
+                { kind: "select", requestId: "q", title: "Which?", options: ["A"] },
+              ],
+            },
+          ]),
+        ),
+      }),
+      nowMs,
+    );
+    const thread = model.recencyOrder.find((entry) => entry.session.id === "parent");
+    if (!thread) throw new Error("parent missing");
+    return { indicator: threadIndicator(thread), source: ciSource(thread) };
+  });
+  expect(results.map((entry) => entry.indicator)).toEqual(cases.map((entry) => entry.expected));
+  expect(results[0]?.source).toBe("own");
+  expect(results[9]?.source).toBe("rolled-up");
+  expect(results[1]?.source).toBeUndefined();
+  expect(results[12]?.source).toBeUndefined();
 });
 
 test("ready mark priority", () => {
