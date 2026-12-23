@@ -918,7 +918,8 @@ export async function seedNamedTextSessionFixture(
   workspacePath: string,
   session: {
     readonly title: string;
-    readonly userText: string;
+    /** Left out: the session has no user message. */
+    readonly userText?: string;
     readonly assistantText: string;
     /** Saved as the session's last model selection. */
     readonly model?: { readonly provider: string; readonly modelId: string };
@@ -949,11 +950,13 @@ export async function seedNamedTextSessionFixture(
       timestamp += 1_000;
       return timestamp;
     };
-    sessionManager.appendMessage({
-      role: "user",
-      content: session.userText,
-      timestamp: nextTimestamp(),
-    });
+    if (session.userText !== undefined) {
+      sessionManager.appendMessage({
+        role: "user",
+        content: session.userText,
+        timestamp: nextTimestamp(),
+      });
+    }
     sessionManager.appendMessage({
       role: "assistant",
       content: session.assistantText,
