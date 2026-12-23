@@ -8,7 +8,7 @@ The repository's own check suite, run with `pnpm check`, passes on the base bran
 
 ### Requirement: Source files are Prettier-formatted
 
-Every file that `pnpm format:check` inspects SHALL already match Prettier's output.
+Every file that `pnpm format:check` inspects SHALL already match Prettier's output. Markdown under `openspec/` SHALL be left out of the check, because Prettier changes its meaning: it strips spaces inside code spans and joins words around escaped backticks.
 
 #### Scenario: Formatting check passes
 

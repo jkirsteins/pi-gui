@@ -10,7 +10,7 @@ it does not change those boundaries.
 Run `pnpm check` locally and in the existing CI typecheck job. It runs:
 
 1. `pnpm format:check`: pinned Prettier checks source, tests, scripts, styles,
-   configuration, and Markdown. `pnpm format` fixes formatting locally. Generated
+   configuration, and Markdown outside `openspec/` (Prettier would change what OpenSpec documents say). `pnpm format` fixes formatting locally. Generated
    output, lockfiles, dependencies, and local artifacts are excluded. The
    100-column print width is a wrapping target, not a hard length limit.
 2. `pnpm lint`: builds shared package declarations first so a clean checkout
@@ -20,6 +20,8 @@ Run `pnpm check` locally and in the existing CI typecheck job. It runs:
    files or ban explicit `any`. Type-aware rules also reject unhandled/misused
    promises and unsafe assignment, argument, call, member access, and return
    operations on `any`. A bare `void` does not silence the promise rule.
+   ESLint runs with an 8 GB heap: the typed-lint programs need about 5 GB, more than
+   Node's default limit.
    Compiler escape comments `@ts-nocheck` and `@ts-ignore` fail lint;
    `@ts-expect-error` requires a description. Guard tests compare pnpm's discovered
    workspaces with the real typed-lint configuration, so adding a workspace

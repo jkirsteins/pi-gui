@@ -15,6 +15,7 @@ import {
   waitForWorkspaceByPath,
   writeProjectExtension,
   getDesktopState,
+  getMainChildRecords,
 } from "../helpers/electron-app";
 
 const execFileAsync = promisify(execFile);
@@ -147,7 +148,7 @@ test("a 50-file turn blocks main for less than 20 ms", async () => {
   try {
     const window = await harness.firstWindow();
     await waitForWorkspaceByPath(window, workspacePath);
-    const loaded = (await getDesktopState(window)).orchestrationChildren;
+    const loaded = await getMainChildRecords(harness);
     expect(loaded).toHaveLength(CHILDREN);
     expect(loaded.map((child) => child.evidence.length)).toEqual(Array(CHILDREN).fill(EVIDENCE));
     await window

@@ -20,6 +20,7 @@ const scriptRunStore = "apps/desktop/electron/project-runs/script-run-store.ts";
 const workspaceIconStore = "apps/desktop/electron/workspace/workspace-icons/store.ts";
 const orchestrationChildStore = "apps/desktop/electron/persistence/orchestration-child-store.ts";
 const threadPauseStore = "apps/desktop/electron/thread-pause/pause-store.ts";
+const worktreeTracker = "apps/desktop/electron/platform/worktrees/worktree-tracking.ts";
 // Durable files and the atomic writer may appear only in the modules that own them.
 const durableStateOwners = [
   { token: /reviewed-files\.json/, name: "reviewed-files.json", owners: [reviewedStore] },
@@ -48,6 +49,11 @@ const durableStateOwners = [
     token: /thread-pauses\.json|thread-pause-queues/,
     name: "the thread pause files",
     owners: [threadPauseStore],
+  },
+  {
+    token: /tracked-worktrees\.json/,
+    name: "tracked-worktrees.json",
+    owners: [worktreeTracker],
   },
   {
     token: /\bwriteFileAtomicQueued\b/,
@@ -167,6 +173,19 @@ test("the state-owner guard rejects durable review and checkpoint state outside 
   );
   assert.deepEqual(
     durableStateViolations(checkpointStore, 'join(directory, "checkpoints.json")'),
+    [],
+  );
+  assert.deepEqual(
+    durableStateViolations(
+      "apps/desktop/electron/application/app-store.ts",
+      'new WorktreeTracker(join(userDataDir, "tracked-worktrees.json"))',
+    ),
+    [
+      "apps/desktop/electron/application/app-store.ts: uses tracked-worktrees.json outside its owner module",
+    ],
+  );
+  assert.deepEqual(
+    durableStateViolations(worktreeTracker, 'join(userDataDir, "tracked-worktrees.json")'),
     [],
   );
 });
