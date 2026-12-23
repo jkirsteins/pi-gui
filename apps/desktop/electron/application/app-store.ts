@@ -4638,13 +4638,16 @@ export class DesktopAppStore {
     sessionRef: SessionRef,
     options: { readonly refreshCommands?: boolean } = {},
   ): Promise<SessionSnapshot | undefined> {
-    if (this.transcriptsToReload.delete(sessionKey(sessionRef))) {
+    const opening = !this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef));
+    if (
+      this.transcriptsToReload.delete(sessionKey(sessionRef)) ||
+      (opening && !this.inRemovedWorktree(sessionRef))
+    ) {
       this.sessionState.loadedTranscriptKeys.delete(sessionKey(sessionRef));
     }
     await this.ensureTranscriptLoaded(sessionRef);
     if (this.inRemovedWorktree(sessionRef)) return undefined;
     let snapshot: SessionSnapshot | undefined;
-    const opening = !this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef));
     if (opening) {
       snapshot = await this.driver.openSession(sessionRef);
       this.updateSessionConfig(sessionRef, snapshot.config);
@@ -6680,6 +6683,16 @@ export class DesktopAppStore {
   /** Test hook: resolves when every completion notice delivery that has begun is over. */
   childNoticesSettled(): Promise<void> {
     return this.orchestrationOwner.childNoticesSettled();
+  }
+
+  /** Test hook: main stops listening to the thread, then the runtime runs a message main never hears. */
+  sendUnheardForTest(sessionRef: SessionRef, text: string): void {
+    const key = sessionKey(sessionRef);
+    this.sessionState.sessionSubscriptions.get(key)?.();
+    this.sessionState.sessionSubscriptions.delete(key);
+    void this.driver
+      .sendUserMessage(sessionRef, { text })
+      .catch((error: unknown) => console.error(error));
   }
 
   sessionEventsReceivedForTest(sessionRef: SessionRef): number {
