@@ -58,7 +58,7 @@ fn restarted(shell: &Shell, prefs: Option<Vec<u8>>, desktop: &mut FakeDesktop) -
 fn folding_stays_on_the_phone_and_survives_a_restart() {
     let mut desktop = FakeDesktop::new();
     let mut shell = paired_online(&mut desktop);
-    assert_eq!(desktop.session.as_ref().map(Session::version), Some(6));
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(8));
     shell.deliver(&mut desktop, &folding_snapshot());
     desktop.read(&shell);
 
@@ -342,11 +342,17 @@ fn removes_ask_first_and_header_actions_need_an_online_version_5_desktop() {
     let mut demo = Shell::new();
     demo.send(Event::Start);
     demo.send(Event::StartDemo);
-    assert!(demo.view().projects.iter().all(|p| p.menu.is_none()));
-    act(&mut demo, "demo-pi-gui", HeaderAction::Remove);
-    assert!(demo.view().confirm.is_none());
+    let view = demo.view();
+    let menu_of = |id: &str| {
+        view.projects
+            .iter()
+            .find(|p| p.id == id)
+            .and_then(|p| p.menu.clone())
+    };
+    assert!(menu_of("demo-pi-gui").is_some_and(|m| m.run));
+    assert!(menu_of("demo-website").is_none_or(|m| !m.run));
     demo.send(Event::OpenRunMenu {
-        project: "demo-pi-gui".into(),
+        project: "demo-website".into(),
     });
     assert!(demo.view().run_menu.is_none());
 }

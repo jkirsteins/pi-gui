@@ -1,0 +1,33 @@
+---
+id: TASK-466
+title: >-
+  Electron takes up to minutes to exit after will-quit on a heavily loaded
+  machine, failing desktop e2e teardown
+status: To Do
+assignee: []
+created_date: '2026-12-23T21:20:44Z'
+labels: []
+dependencies: []
+priority: low
+type: bug
+ordinal: 619000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Found while fixing the flaky start_thread delivery check (OpenSpec change fix-start-thread-delivery-race, see its design.md "Scope round 2").
+
+What: under very high machine load (load average 600 to 1000 from other threads), the pi-gui desktop app sometimes takes a long time to exit after `will-quit` in e2e teardown: median 10s, max 174s, 21 of 103 quits over 60s. The harness quit bound is 120s, so tests fail in teardown (for example in apps/desktop/tests/core/start-thread-tool.spec.ts).
+
+Evidence it is outside pi-gui: the hung main process is alone in its process group, runnable at 0% CPU, all threads waiting, no file I/O; Node already emitted `exit` at will-quit. A bare Electron 37.10.3 app with no pi-gui code (one hidden window, then quit), run under the same load, took 11s to 310s after will-quit (0.5s to 114s with the DIPS switch off, as pi-gui runs).
+
+Rejected: a watchdog kill after will-quit (TASK-62 rejected it: Chromium writes renderer Local Storage - theme, pane widths, thread switcher order - after will-quit, so a kill can lose or corrupt it). Longer test bounds do not help (bare app took up to 310s).
+
+Possible directions: check a newer Electron, report upstream, or make e2e teardown tolerate a slow exit after will-quit without hiding real pi-gui quit bugs. Also: the harness has a TypeError in its own "did not quit" reporting path, seen once.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Either the slow exit is fixed or worked around without killing main before Chromium flushes Local Storage, or e2e teardown tells a slow Electron exit after will-quit apart from a pi-gui quit hang, with evidence
+<!-- AC:END -->
