@@ -527,6 +527,7 @@ function lifecycle(
       state.backlogTask,
       state.mergeReady,
       state.outcome,
+      state.ciPending,
     );
     if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   }
