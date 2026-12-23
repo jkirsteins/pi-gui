@@ -858,3 +858,52 @@ fn a_thread_of_5000_entries_loads_older_entries_page_by_page() {
     shell.send(Event::LoadOlder);
     assert!(desktop.read(&shell).is_empty());
 }
+
+fn waiting_snapshot(seq: u32) -> Message {
+    let mut worker = full_thread("w:k", "p", "K", ThreadStatus::Idle, None, None, true);
+    worker.task_lead = Some("w:b".into());
+    snapshot(
+        seq,
+        vec![project("p", "P")],
+        vec![
+            full_thread("w:a", "p", "A", ThreadStatus::Idle, None, None, true),
+            thread("w:b", "p", "B", ThreadStatus::Idle),
+            worker,
+        ],
+        None,
+    )
+}
+
+#[test]
+fn waiting_threads_follow_the_mirror_only_while_it_is_current() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    assert_eq!(shell.view().waiting_threads, None, "no data yet");
+
+    shell.deliver(&mut desktop, &waiting_snapshot(1));
+    assert_eq!(shell.view().waiting_threads, Some(ids(&["w:a", "w:k"])));
+
+    let mut two = change(2, 1);
+    two.threads = vec![thread("w:a", "p", "A", ThreadStatus::Idle)];
+    shell.deliver(&mut desktop, &Message::StateChange(two));
+    assert_eq!(shell.view().waiting_threads, Some(ids(&["w:k"])));
+
+    shell.presence(false);
+    assert_eq!(shell.view().waiting_threads, None);
+    shell.closed(1006);
+    shell.advance(500);
+    shell.socket(SocketEvent::Opened);
+    shell.presence(true);
+    let mut desktop = desktop.restarted();
+    assert_eq!(shell.handshake(&mut desktop), Ok(false));
+    assert_eq!(shell.view().waiting_threads, None, "still stale");
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &waiting_snapshot(1));
+    assert_eq!(shell.view().waiting_threads, Some(ids(&["w:a", "w:k"])));
+
+    let mut fresh = Shell::new();
+    fresh.send(Event::Start);
+    fresh.send(Event::StartDemo);
+    assert_eq!(fresh.view().connection, ConnectionView::Demo);
+    assert_eq!(fresh.view().waiting_threads, None);
+}

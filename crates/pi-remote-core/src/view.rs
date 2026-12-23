@@ -566,6 +566,8 @@ pub struct ViewModel {
     pub icons: Vec<ImageStatusView>,
     /// The thread, when there is one.
     pub thread: Option<ThreadView>,
+    /// The sorted ids of the threads that wait for the user, only while online with current data.
+    pub waiting_threads: Option<Vec<String>>,
     /// The confirmation of a header action, when one waits.
     pub confirm: Option<ConfirmView>,
     /// The Run menu, when it is open.
