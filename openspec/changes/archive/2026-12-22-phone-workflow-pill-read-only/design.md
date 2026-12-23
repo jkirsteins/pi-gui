@@ -21,11 +21,13 @@
 ## Goals / Non-Goals
 
 Goals:
+
 - A Workflow pill first in the pill row of a subtask lead and of each of its workers and helpers. It opens the workflow thread.
 - The same threads are read-only on the phone, with the desktop's notice and a "Chat with Workflow" button. The same rule decides it, through `readOnlyEntryOf`.
 - Workflow threads, task leads outside a workflow and plain threads keep the composer. No way to unlock.
 
 Non-Goals:
+
 - Any desktop UI change (TASK-228.1).
 - The main process refusing user messages to read-only threads (TASK-228.2). A phone with an old build could still send to a subtask lead.
 - A new wire field. `workflow_thread` already exists.
@@ -168,11 +170,13 @@ Nine scenarios in the delta: one new (core), seven existing scenarios that chang
 ## Review bar
 
 The checks prove:
+
 - the projection: a subtask lead and its implementer, designer and helper carry the workflow thread's id, and the workflow thread, a plain child of it and an unrelated thread do not (desktop unit);
 - the core: the Workflow pill first with the workflow thread's own mark and the waiting index; `read_only` with the exact notice, the button label and the target, for a subtask lead and its worker, idle and running; no frame for send, steer, queue or stop; the target opens the workflow thread with a working composer; a Workflow pill with no mark when the workflow thread is missing; a worker outside a workflow keeps "Chat with Lead"; a lead that runs a workflow keeps its combined row (cargo);
 - on the simulator demo: the Workflow pill first on one line, the notice, the "Chat with Workflow" button, no composer field, and that both the pill and the button open the workflow thread with a composer field (one UI test per scenario).
 
 The checks leave out, as accepted risk:
+
 - the look of the read-only box and of the Workflow pill (unchanged styles);
 - a phone against a real desktop or relay (epic rule: no end-to-end runs);
 - user messages that reach a read-only thread without the phone's composer (TASK-228.2).

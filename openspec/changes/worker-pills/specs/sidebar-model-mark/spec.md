@@ -15,4 +15,3 @@ The system SHALL draw the mark on the sidebar row of every child thread with a s
 - **WHEN** the app is open, a child thread shows the Claude mark, and that thread's model is switched to a model of provider `openai` through the composer's model picker
 - **THEN** the child's row shows the mark labelled "OpenAI model" and no longer the Claude mark
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:sidebar-model-mark --grep "a child thread's mark follows a model change"`
-

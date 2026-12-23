@@ -270,8 +270,10 @@ test("the merge card shows the pull request the app tracks", async () => {
     await sendMessage(window, "Any news?");
     await expect(assistantReplies(window)).toHaveText(["Reply 1.", "Reply 2."]);
     await expect(card).toBeVisible();
-    await expect(card.getByRole("link", { name: "#21" })).toHaveAttribute("href", PR_URL);
-    await expect(card).toContainText("Ships it.");
+    const record = window.locator('[data-testid="question-record"][data-open="true"]');
+    await expect(record.getByTestId("question-record-heading")).toHaveText(QUESTION);
+    await expect(record.getByRole("link", { name: "#21" })).toHaveAttribute("href", PR_URL);
+    await expect(record.getByTestId("question-record-body")).toContainText("Ships it.");
   } finally {
     await harness.close();
   }

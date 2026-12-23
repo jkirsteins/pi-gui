@@ -3,10 +3,10 @@ id: TASK-244.4
 title: >-
   Intent tab in the right side panel: every thread shows what it is trying to
   achieve
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T11:19:02Z'
-updated_date: '2026-12-12T11:19:17Z'
+updated_date: '2026-12-23T10:34:01Z'
 labels:
   - desktop
   - ux
@@ -47,8 +47,20 @@ Related: TASK-305.12 (source of the confirmed summary), TASK-344 (user-chosen ch
 <!-- AC:BEGIN -->
 - [ ] #1 Every thread has an Intent tab in the right side panel that shows what the thread is trying to achieve
 - [ ] #2 In a lifecycle thread, the tab shows the confirmed understanding summary with its diagram, the same in the task lead and in every worker thread of that task
-- [ ] #3 In a lifecycle thread before the summary is confirmed, the tab says the intent is not confirmed yet
-- [ ] #4 In other threads, the tab shows a short intent written by the user-chosen cheap model, never by the thread's main model, and it is updated when the conversation changes the goal
-- [ ] #5 A new thread with no messages yet shows an empty-state line, not an error
-- [ ] #6 End-to-end tests on the Electron app cover a lifecycle thread with a confirmed summary and a plain thread with a stubbed model-written intent
+- [ ] #3 A plain thread, or a lifecycle thread before the summary is confirmed, shows the thread's first user message; a lifecycle thread marks it as not confirmed yet
+- [ ] #4 A new thread with no messages yet shows an empty-state line, not an error
+- [ ] #5 The iPhone app's thread screen has a button that opens the side panel content, showing the same Intent
+- [ ] #6 End-to-end tests cover a lifecycle thread with a confirmed summary, a plain thread and the phone view
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-23T10:34:01Z
+
+---
+
+Plan change agreed with the user (2026-12-23): plain threads show the first user message; the cheap-model intent is dropped, not deferred. Scope extended with an iPhone button that opens the side panel content (Intent only for now). OpenSpec change: thread-intent-tab.
+
+---
+<!-- COMMENTS:END -->

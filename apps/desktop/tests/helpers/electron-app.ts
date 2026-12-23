@@ -2160,17 +2160,37 @@ export async function startThreadFromSurface(
     await window.getByLabel("New thread prompt").fill(prompt);
   }
   await expect(startButton).toBeEnabled({ timeout: 15_000 });
+  // Right after launch the composer drops its "Starting pi..." line and can flash a model notice,
+  // which moves the button by up to 27 px. A press that lands before the move releases outside
+  // the button, so no click fires. Click only once the button has stopped moving.
+  await expect
+    .poll(
+      async () => {
+        const boxes: string[] = [];
+        for (let read = 0; read < 3; read += 1) {
+          if (read > 0) await window.waitForTimeout(100);
+          boxes.push(JSON.stringify(await startButton.boundingBox()));
+        }
+        return new Set(boxes).size === 1;
+      },
+      { message: "The Start thread button kept moving", timeout: 10_000 },
+    )
+    .toBe(true);
   await startButton.click();
   const pending = window.getByRole("button", { name: "Starting thread...", exact: true });
   const composer = window.getByTestId("composer");
   const startError = window.getByTestId("composer-error-banner");
-  // A registered click shows the start as pending, opens the thread, or shows why it failed.
+  const startView = window.getByTestId("thread-start");
+  // A registered click shows the start as pending, shows the starting thread, opens the thread, or shows why it failed.
   await expect(
-    pending.or(composer).or(startError),
+    pending.or(startView).or(composer).or(startError).first(),
     "The Start thread click did not register: the button never showed the start as pending",
   ).toBeVisible();
+  const failedStart = startView.locator('[role="alert"]');
   try {
-    await expect(composer.or(startError)).toBeVisible({ timeout: 15_000 });
+    await expect(composer.or(startError).or(failedStart).first()).toBeVisible({
+      timeout: 15_000,
+    });
   } catch (error) {
     if (await pending.isVisible()) {
       throw new Error(
@@ -2178,10 +2198,17 @@ export async function startThreadFromSurface(
         { cause: error },
       );
     }
+    if (await startView.isVisible()) {
+      throw new Error(
+        "The thread is still being set up 15 s after clicking Start thread (the starting thread is still shown)",
+        { cause: error },
+      );
+    }
     throw error;
   }
   if (!(await composer.isVisible())) {
-    throw new Error(`The thread start failed: ${(await startError.innerText()).trim()}`);
+    const failure = (await startError.isVisible()) ? startError : failedStart;
+    throw new Error(`The thread start failed: ${(await failure.innerText()).trim()}`);
   }
   await expect(composer).toBeFocused({ timeout: 15_000 });
 }
@@ -2807,4 +2834,54 @@ export async function openSkillsViaPalette(window: Page): Promise<void> {
 export async function openExtensionsViaPalette(window: Page): Promise<void> {
   await runPaletteAction(window, "Extensions");
   await expect(window.getByTestId("extensions-surface")).toBeVisible();
+}
+
+/** Test mode: main's full child records, which the window no longer receives. */
+export async function getMainChildRecords(
+  harness: DesktopHarness,
+): Promise<DesktopAppState["orchestrationChildren"]> {
+  await harness.firstWindow();
+  return harness.electronApp.evaluate(() => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: {
+          orchestrationChildren?: () => DesktopAppState["orchestrationChildren"];
+        };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.orchestrationChildren) throw new Error("Child-record hook is unavailable");
+    return hooks.orchestrationChildren();
+  });
+}
+
+/** Test mode: main's whole queue of a thread, thread messages included. */
+export async function getMainQueuedMessages(
+  harness: DesktopHarness,
+  sessionRef: SessionRef,
+): Promise<DesktopAppState["queuedComposerMessages"]> {
+  return harness.electronApp.evaluate((_, ref) => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: {
+          queuedMessages?: (ref: SessionRef) => DesktopAppState["queuedComposerMessages"];
+        };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.queuedMessages) throw new Error("Queue hook is unavailable");
+    return hooks.queuedMessages(ref);
+  }, sessionRef);
+}
+
+/** Accepts the next native dialog (window.confirm) the page opens. */
+export function acceptNextDialog(window: Page): void {
+  window.once("dialog", async (dialog) => {
+    await dialog.accept();
+  });
+}
+
+/** Accepts every native dialog (window.confirm) the page opens from now on. */
+export function acceptDialogs(window: Page): void {
+  window.on("dialog", async (dialog) => {
+    await dialog.accept();
+  });
 }

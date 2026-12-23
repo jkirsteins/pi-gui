@@ -329,9 +329,7 @@ test("rejects malformed nested state without overwriting it and resumes after re
   const secondRun = await launchDesktop(userDataDir, { testMode: "background" });
   try {
     const window = await secondRun.firstWindow();
-    await expect(await openStartupProblems(window)).toContainText(
-      /ui-state|compatibility/i,
-    );
+    await expect(await openStartupProblems(window)).toContainText(/ui-state|compatibility/i);
     await window.keyboard.press("Escape");
     expect(await readFile(uiStatePath, "utf8")).toBe(malformedSnapshot);
     expect(await readFile(sessionFilePath, "utf8")).toContain(
@@ -498,8 +496,7 @@ test("preserves durable ui state when one startup workspace is unavailable", asy
     ]);
     expect(
       (await getDesktopState(window)).startupDiagnostics.some(
-        (item) =>
-          item.scope === "workspace" && item.workspacePath === unavailableWorkspacePath,
+        (item) => item.scope === "workspace" && item.workspacePath === unavailableWorkspacePath,
       ),
     ).toBe(true);
 
@@ -565,8 +562,7 @@ test("preserves durable ui state when one startup workspace is unavailable", asy
     expect(state.workspaces.some((entry) => entry.id === healthyWorkspaceId)).toBe(true);
     expect(
       (await getDesktopState(window)).startupDiagnostics.some(
-        (item) =>
-          item.scope === "workspace" && item.workspacePath === unavailableWorkspacePath,
+        (item) => item.scope === "workspace" && item.workspacePath === unavailableWorkspacePath,
       ),
     ).toBe(true);
 

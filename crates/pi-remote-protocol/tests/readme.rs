@@ -1,8 +1,9 @@
 //! Tests that the protocol README matches the protocol.
 
+use pi_remote_protocol::SUPPORTED_VERSIONS;
 use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 
-const PROJECTION_NAMES: [&str; 17] = [
+const PROJECTION_NAMES: [&str; 19] = [
     "subscribe",
     "state_snapshot",
     "state_change",
@@ -18,6 +19,8 @@ const PROJECTION_NAMES: [&str; 17] = [
     "upload_chunk",
     "upload_ack",
     "upload_result",
+    "new_thread_options_request",
+    "new_thread_options",
     "seq",
     "base",
 ];
@@ -90,18 +93,19 @@ fn readme_documents_the_protocol_and_threat_model() {
 
 #[test]
 fn readme_check_ignores_headings_inside_code_fences() {
-    let valid = "## Protocol\n\ntext\n\n### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss upload_start upload_chunk upload_ack upload_result command command_result seq base\n\n## Threat model\n\ntext\n\n### What the relay can see\n\ntext\n\n### What the relay cannot see\n\ntext\n";
+    let valid = "## Protocol\n\ntext\n\n### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss upload_start upload_chunk upload_ack upload_result new_thread_options_request new_thread_options command command_result seq base\n\n## Threat model\n\ntext\n\n### What the relay can see\n\ntext\n\n### What the relay cannot see\n\ntext\n";
     assert_eq!(check_readme(valid), Ok(()));
     assert!(check_readme(&valid.replace("base", "bas")).is_err());
     assert!(
         check_readme(&valid.replace(
-            "### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss upload_start upload_chunk upload_ack upload_result command command_result seq base\n\n",
+            "### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss upload_start upload_chunk upload_ack upload_result new_thread_options_request new_thread_options command command_result seq base\n\n",
             ""
         ))
         .is_err()
     );
     assert!(
-        check_readme(&valid.replace("upload_result command ", "upload_result request ")).is_err()
+        check_readme(&valid.replace("new_thread_options command ", "new_thread_options request "))
+            .is_err()
     );
     let hide = |before: &str, after: &str| {
         valid.replace(
@@ -124,5 +128,95 @@ fn readme_check_ignores_headings_inside_code_fences() {
         ),
     ] {
         assert!(check_readme(&text).is_err(), "{name} was accepted");
+    }
+}
+
+/// Whether a rendered Markdown link under the level-2 "Threat model" heading points at the threat model document.
+fn links_threat_model(readme: &str) -> bool {
+    let mut heading: Option<(HeadingLevel, String)> = None;
+    let mut h2 = String::new();
+    for event in Parser::new(readme) {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                if matches!(level, HeadingLevel::H1 | HeadingLevel::H2) {
+                    h2.clear();
+                }
+                heading = Some((level, String::new()));
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                if let Some((HeadingLevel::H2, title)) = heading.take() {
+                    h2 = title;
+                }
+            }
+            Event::Text(text) | Event::Code(text) => {
+                if let Some((_, title)) = heading.as_mut() {
+                    title.push_str(&text);
+                }
+            }
+            Event::Start(Tag::Link { dest_url, .. })
+                if heading.is_none()
+                    && h2 == "Threat model"
+                    && dest_url.as_ref() == "../../docs/remote-threat-model.md" =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn check_policy(readme: &str) -> Result<(), String> {
+    let sections = sections(readme);
+    let (_, _, text) = sections
+        .iter()
+        .find(|(l, t, _)| *l == HeadingLevel::H3 && t == "Compatibility policy")
+        .ok_or("missing Compatibility policy")?;
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let range = format!(
+        "versions {} to {}",
+        SUPPORTED_VERSIONS.min, SUPPORTED_VERSIONS.max
+    );
+    for needle in [
+        "SUPPORTED_VERSIONS",
+        range.as_str(),
+        "every older protocol version",
+        "backward compatible",
+        "earlier release of both the app and the desktop",
+    ] {
+        if !text.contains(needle) {
+            return Err(format!("policy lacks {needle}"));
+        }
+    }
+    if readme.contains("version 1 only") {
+        return Err("stale version 1 only".into());
+    }
+    if !links_threat_model(readme) {
+        return Err("no threat model link".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn readme_states_the_compatibility_policy_and_the_supported_range() {
+    const LINK_LINE: &str = "The full threat model, with the test behind each mitigation, is in [docs/remote-threat-model.md](../../docs/remote-threat-model.md).";
+    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md"))
+        .expect("README.md is readable");
+    assert_eq!(check_policy(&readme), Ok(()));
+    let range = format!(
+        "versions {} to {}",
+        SUPPORTED_VERSIONS.min, SUPPORTED_VERSIONS.max
+    );
+    assert!(check_policy(&readme.replace(&range, "versions 1 to 3")).is_err());
+    assert!(check_policy(&readme.replace("### Compatibility policy", "")).is_err());
+    assert!(
+        check_policy(&readme.replace("../../docs/remote-threat-model.md", "../../docs/other.md"))
+            .is_err()
+    );
+    assert!(readme.contains(LINK_LINE));
+    let fenced = readme.replace(LINK_LINE, &format!("```markdown\n{LINK_LINE}\n```"));
+    assert!(check_policy(&fenced).is_err());
+    for moved in [format!("## {LINK_LINE}"), format!("# Other\n\n{LINK_LINE}")] {
+        assert!(check_policy(&readme.replace(LINK_LINE, &moved)).is_err());
     }
 }

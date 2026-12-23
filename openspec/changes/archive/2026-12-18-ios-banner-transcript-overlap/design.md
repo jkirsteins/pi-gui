@@ -18,6 +18,7 @@ All spikes ran in a throwaway clone at `/tmp/banner-spike` on its own `pi-ios-te
 Goals: the banner takes its own space on the thread screen; the transcript starts below it, with the keyboard closed and open.
 
 Non-goals:
+
 - The thread list and the pairing screen keep `.safeAreaInset` and their layout. No one reported a problem there, and each would need its own check.
 - `ThreadScreen.swift` stays unchanged. Open PR #195 edits it.
 - The UI test workarounds in PR #195 (drag from 0.45 of the transcript height, option rows dragged below y 180) stay. They live in an unmerged PR.

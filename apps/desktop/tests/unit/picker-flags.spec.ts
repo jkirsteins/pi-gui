@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { pickerFlags } from "../../src/features/threads/picker-flags";
+import { pickerFlags } from "../../contracts/new-thread";
 
 test("only the pickers the user touched are marked", () => {
   expect(pickerFlags({ modelId: undefined, thinkingLevel: undefined })).toEqual({});

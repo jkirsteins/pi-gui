@@ -8,7 +8,7 @@ struct ThreadListView: View {
     var body: some View {
         List {
             ForEach(core.view.projects, id: \.id) { project in
-                ProjectHeaderView(project: project)
+                ProjectHeaderView(project: project, core: core) { composing = true }
                     .listRowInsets(
                         EdgeInsets(
                             top: Theme.Space.md, leading: Theme.Space.lg, bottom: Theme.Space.xs,
@@ -37,6 +37,7 @@ struct ThreadListView: View {
             if core.view.newThread.available {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        core.send(.openNewThread(project: nil))
                         composing = true
                     } label: {
                         Image(systemName: Theme.Icon.newThread)
@@ -51,5 +52,37 @@ struct ThreadListView: View {
             NewThreadSheet(core: core)
                 .environmentObject(core)
         }
+        .sheet(isPresented: runMenuShown) {
+            RunMenuSheet(core: core)
+        }
+        .sheet(isPresented: runShown) {
+            RunOutputSheet(core: core)
+        }
+        .confirmationDialog(
+            core.view.confirm?.title ?? "", isPresented: confirmShown, titleVisibility: .visible
+        ) {
+            if let confirm = core.view.confirm {
+                Button(confirm.button, role: .destructive) { core.send(.confirmProjectAction) }
+            }
+            Button("Cancel", role: .cancel) { core.send(.cancelProjectAction) }
+        }
+    }
+
+    private var runMenuShown: Binding<Bool> {
+        Binding(
+            get: { core.view.runMenu != nil },
+            set: { if !$0 && core.view.runMenu != nil { core.send(.closeRunMenu) } })
+    }
+
+    private var runShown: Binding<Bool> {
+        Binding(
+            get: { core.view.run != nil },
+            set: { if !$0 && core.view.run != nil { core.send(.closeRun) } })
+    }
+
+    private var confirmShown: Binding<Bool> {
+        Binding(
+            get: { core.view.confirm != nil },
+            set: { if !$0 && core.view.confirm != nil { core.send(.cancelProjectAction) } })
     }
 }

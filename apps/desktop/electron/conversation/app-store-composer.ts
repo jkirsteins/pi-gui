@@ -1480,6 +1480,8 @@ async function sendMessageToSession(
     /** The text is never run as a shell or extension command. */
     readonly literal?: boolean;
     readonly sentFrom?: "phone";
+    /** Called once the message is handed to the driver, before the driver's answer. */
+    readonly onDispatched?: () => void;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -1527,13 +1529,15 @@ async function sendMessageToSession(
     await store.persistComposerAttachments(key, attachments);
   }
   try {
-    await store.driver.sendUserMessage(sessionRef, {
+    const sending = store.driver.sendUserMessage(sessionRef, {
       text,
       attachments: shell ? [] : toSessionAttachments(attachments),
       ...(options.restoresArchived === true ? { restoresArchived: true } : {}),
       ...(options.literal === true ? { literal: true } : {}),
       ...(options.sentFrom ? { sentFrom: options.sentFrom } : {}),
     });
+    options.onDispatched?.();
+    await sending;
   } catch (error) {
     if (rollbackOptimisticMessageOnError && optimisticMessageId) {
       const transcript = store.conversationState.transcriptCache.get(key) ?? [];

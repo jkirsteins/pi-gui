@@ -131,11 +131,15 @@ No protocol version bump. Nothing is released: the desktop, the core and the app
 New file `apps/desktop/electron/conversation/card-claims.ts`:
 
 ```ts
-type CardClaim = { readonly by: "desktop" | "phone"; readonly outcome: QuestionRecordOutcome; done: boolean };
+type CardClaim = {
+  readonly by: "desktop" | "phone";
+  readonly outcome: QuestionRecordOutcome;
+  done: boolean;
+};
 class CardClaims {
   take(key: string, claim: Omit<CardClaim, "done">): CardClaim | undefined; // undefined = taken now; else the claim that holds or decided the card
-  release(key: string): void;   // the answer left the card open
-  finish(key: string): void;    // the card closed; keep the claim, at most 100 finished claims (oldest dropped)
+  release(key: string): void; // the answer left the card open
+  finish(key: string): void; // the card closed; keep the claim, at most 100 finished claims (oldest dropped)
   decided(key: string): CardClaim | undefined; // the claim that holds or decided the card, if any
 }
 function lostMessage(claim: CardClaim | undefined): string;
@@ -222,11 +226,11 @@ This change has 7 new or changed scenarios. The specs hold 10, because the modif
 
 Estimate: about 1050 lines of product code, 1100 lines of tests and 250 generated lines.
 
-| Part | Product | Tests |
-| --- | --- | --- |
-| Protocol crate (envelope, README, generated) | 150 + 250 generated | 40 |
-| Desktop (reader, projection, view, commands, validation, claims, composer, store, main) | 650 | 1050 (4 unit specs, 1 e2e spec) |
-| Phone core stopgap (decision 8) | 30 | 0 |
+| Part                                                                                    | Product             | Tests                           |
+| --------------------------------------------------------------------------------------- | ------------------- | ------------------------------- |
+| Protocol crate (envelope, README, generated)                                            | 150 + 250 generated | 40                              |
+| Desktop (reader, projection, view, commands, validation, claims, composer, store, main) | 650                 | 1050 (4 unit specs, 1 e2e spec) |
+| Phone core stopgap (decision 8)                                                         | 30                  | 0                               |
 
 ## Review fix round 1
 

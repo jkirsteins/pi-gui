@@ -47,6 +47,7 @@ export const workspaceActionKeys = (
   ...(worktreeId ? [worktreeRemoveKey(worktreeId)] : []),
 ];
 
+export const threadStartKey = (startId: string) => `thread-start:${startId}`;
 export const scriptRunKey = (runId: string) => `script-run:${runId}`;
 export const projectScriptKey = (workspaceId: string, scriptId: string) =>
   `project-script:${workspaceId}:${scriptId}`;
@@ -58,6 +59,8 @@ export const composerSendKey = (workspaceId: string, sessionId: string) =>
   `composer-send:${workspaceId}:${sessionId}`;
 export const composerStopKey = (workspaceId: string, sessionId: string) =>
   `composer-stop:${workspaceId}:${sessionId}`;
+export const composerClearAnsweredDraftKey = (workspaceId: string, sessionId: string) =>
+  `composer-clear-answered-draft:${workspaceId}:${sessionId}`;
 export const composerPickAttachmentsKey = (workspaceId: string, sessionId: string) =>
   `composer-pick-attachments:${workspaceId}:${sessionId}`;
 export const composerAddAttachmentsKey = (workspaceId: string, sessionId: string) =>

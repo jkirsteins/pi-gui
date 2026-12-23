@@ -16,6 +16,7 @@ import {
   seedAgentDir,
   selectSession,
   waitForTimelineLayout,
+  acceptNextDialog,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -115,6 +116,7 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
       .filter({ has: window.getByLabel(`Archive ${title}`) })
       .first();
     await row.hover();
+    acceptNextDialog(window);
     await row.getByLabel(`Archive ${title}`).click();
   };
   const otherId = other
@@ -475,8 +477,7 @@ test("a parent and its child message each other with the origin header", async (
     const child = listed(await tool(s.harness, parent, "list_threads", {})).find(
       (t) => t.relationship === "child",
     )!;
-    const before = await getDesktopState(s.window);
-    const record = before.orchestrationChildren[0]!;
+    const record = (await getDesktopState(s.window)).childThreadLinks[0]!;
     const childRef = { workspaceId: record.childWorkspaceId, sessionId: record.childSessionId };
     const sent = await tool(s.harness, parent, "send_message_to_thread", {
       thread_id: child.threadId,

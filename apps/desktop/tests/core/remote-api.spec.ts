@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
@@ -50,6 +50,7 @@ async function launchPhoneApp(options: {
   seed?: (agentDir: string, workspacePath: string) => Promise<void>;
   userDataDir?: string;
   workspacePath?: string;
+  envOverrides?: Readonly<Record<string, string | undefined>>;
 }) {
   const relay = await startLocalRelay();
   const userDataDir = options.userDataDir ?? (await makeUserDataDir());
@@ -59,6 +60,7 @@ async function launchPhoneApp(options: {
     workspacePath,
     userDataDir,
     reply: options.reply ?? (() => ({ text: "Scripted reply" })),
+    ...(options.envOverrides ? { envOverrides: options.envOverrides } : {}),
     ...(options.seed ? { seed: (agentDir) => options.seed!(agentDir, workspacePath) } : {}),
   });
   return { rig, harness: rig.harness, window: rig.window, workspacePath, userDataDir };
@@ -482,5 +484,82 @@ test("a message from the phone is marked in the desktop transcript after a resta
     await phone?.close();
     await second?.rig.close();
     await first.rig.close().catch(() => undefined);
+  }
+});
+
+test("a phone start answers while pi is held, shows its setup, then gets its reply under the same id", async () => {
+  test.setTimeout(180_000);
+  const userDataDir = await makeUserDataDir();
+  const gate = join(userDataDir, "start-gate");
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-start",
+    userDataDir,
+    envOverrides: { PI_APP_TEST_RUNTIME_START_GATE: gate },
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Alpha");
+    const alphaId = (await threadContext(window, "Alpha")).sessionRef.sessionId;
+    const expectWindowOnAlpha = async () => {
+      await expect(window.locator(".chat-header__title")).toHaveText("Alpha");
+      expect((await getDesktopState(window)).selectedSessionId).toBe(alphaId);
+    };
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    const first = (await phone.next(isSnapshot)) as Snapshot;
+    const project = first.content.projects[0]!.id;
+
+    await writeFile(gate, "");
+    phone.send({
+      type: "start_thread",
+      content: { id: "s1", project, environment: "local", kind: "spec", text: "Say hello" },
+    } as Message);
+    const result = (await phone.next(
+      (message) => message.type === "command_result" && message.content.id === "s1",
+    )) as Extract<Message, { type: "command_result" }>;
+    expect(result.content.ok).toBe(true);
+    const thread = result.content.thread!;
+    expect(thread).toBeTruthy();
+    const listedAs = (message: Message, status: string) =>
+      (isSnapshot(message) || isChange(message)) &&
+      (message.content.threads ?? []).some(
+        (entry) => entry.id === thread && entry.title === "New thread" && entry.status === status,
+      );
+    await phone.next((message) => listedAs(message, "running"));
+    await expectWindowOnAlpha();
+
+    phone.send({ type: "subscribe", content: { thread } });
+    const held = (await phone.next(
+      (message) => isSnapshot(message) && message.content.transcript?.thread === thread,
+    )) as Snapshot;
+    const entries = held.content.transcript!.entries;
+    expect(entries[0]).toMatchObject({ kind: "user", text: "Say hello" });
+    expect(entries.slice(1).every((entry) => entry.kind === "tool")).toBe(true);
+    const startingPi = (message: Message) =>
+      (isSnapshot(message) || isChange(message)) &&
+      message.content.transcript?.thread === thread &&
+      message.content.transcript.entries.some(
+        (entry) => entry.text === "Starting pi" && entry.streaming,
+      );
+    if (!startingPi(held)) await phone.next(startingPi);
+    await expectWindowOnAlpha();
+
+    await rm(gate);
+    await phone.next(
+      (message) =>
+        (isSnapshot(message) || isChange(message)) &&
+        message.content.transcript?.thread === thread &&
+        message.content.transcript.entries.some(
+          (entry) => entry.kind === "assistant" && entry.text === "Scripted reply",
+        ),
+      90_000,
+    );
+    await phone.next((message) => listedAs(message, "idle"), 90_000);
+    expect(phone.received.filter((message) => message.type === "subscribe")).toEqual([]);
+    await expectWindowOnAlpha();
+  } finally {
+    await rm(gate, { force: true });
+    await phone?.close();
+    await rig.close();
   }
 });

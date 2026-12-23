@@ -977,7 +977,11 @@ export class SessionSupervisor {
     const createOptions: PiCreateAgentSessionOptions = {
       ...this.baseCreateOptions(
         workspace,
-        SessionManager.create(workspace.path),
+        SessionManager.create(
+          workspace.path,
+          undefined,
+          options?.sessionId ? { id: options.sessionId } : undefined,
+        ),
         options?.extensionFlagValues,
       ),
       ...(initialModel
@@ -2210,8 +2214,13 @@ export class SessionSupervisor {
     }
     record.runningRunId = undefined;
     record.status = "idle";
+    // Updates the stopped run queued before this point still say "running". The idle update
+    // goes after them, and Stop returns only once it is sent, so main never sees the stopped
+    // thread running again.
+    // A failed save rejects Stop, as before, instead of being swallowed by the queue.
     await this.persistSnapshot(record);
-    await this.emit(record, sessionUpdatedEvent(record));
+    this.queueDriverEvents(record, [sessionUpdatedEvent(record)], { persistSnapshot: false });
+    await record.eventQueue;
     this.whenIdle(record);
   }
 

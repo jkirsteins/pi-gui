@@ -52,12 +52,16 @@ final class CoreShell: ObservableObject {
         }
     }
 
+    /// Publishes the view only when it changed, so an open menu is not rebuilt on every demo tick.
+    private func publishView() {
+        guard let model = try? ViewModel.bincodeDeserialize(input: [UInt8](core.view())), model != view else { return }
+        view = model
+    }
+
     private func perform(_ effect: Effect, id: UInt32) {
         switch effect {
         case .render:
-            if let model = try? ViewModel.bincodeDeserialize(input: [UInt8](core.view())) {
-                view = model
-            }
+            publishView()
         case .timer(let operation):
             Task {
                 try? await Task.sleep(for: .milliseconds(operation.ms))
@@ -66,7 +70,9 @@ final class CoreShell: ObservableObject {
         case .random(let operation):
             resolveRandom(operation, id: id)
         case .store(let operation):
-            if let bytes = try? storeOutput(for: operation).bincodeSerialize() { resolve(id, bytes) }
+            answer(id) { try storeOutput(for: operation).bincodeSerialize() }
+        case .prefs(let operation):
+            answer(id) { try prefsOutput(for: operation).bincodeSerialize() }
         case .socket(let operation):
             sockets.perform(operation, request: id)
         case .image(let operation):
@@ -77,6 +83,10 @@ final class CoreShell: ObservableObject {
                 if let bytes = try? output.bincodeSerialize() { resolve(id, bytes) }
             }
         }
+    }
+
+    private func answer(_ id: UInt32, _ encode: () throws -> [UInt8]) {
+        if let bytes = try? encode() { resolve(id, bytes) }
     }
 
     private func resolveRandom(_ operation: RandomOperation, id: UInt32) {
@@ -98,6 +108,16 @@ final class CoreShell: ObservableObject {
             broken.insert(operation.key)
         }
         imageVersion += 1
+    }
+
+    private func prefsOutput(for operation: PrefsOperation) -> PrefsOutput {
+        switch operation {
+        case .load:
+            return .loaded(value: UserDefaults.standard.data(forKey: "pi.prefs").map { [UInt8]($0) })
+        case .save(let value):
+            UserDefaults.standard.set(Data(value), forKey: "pi.prefs")
+            return .done
+        }
     }
 
     private func storeOutput(for operation: StoreOperation) -> StoreOutput {

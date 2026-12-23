@@ -15,6 +15,7 @@ import {
   waitForMainIpcCalls,
   waitForWorkspaceByPath,
   type DesktopHarness,
+  acceptNextDialog,
 } from "../helpers/electron-app";
 
 const proofDir = process.env.PI_APP_RESPONSIVE_PROOF_DIR;
@@ -110,6 +111,7 @@ test("a slowed archive shows its progress text on the thread row", async () => {
 
     const row = threadRow(window, "Archive me");
     await row.hover();
+    acceptNextDialog(window);
     await row.getByLabel("Archive Archive me").click();
     await waitForMainIpcCalls(harness, desktopIpc.archiveSession, 1);
     await window.getByTestId("composer").hover();
@@ -196,6 +198,7 @@ test("two pending actions on a thread row at the narrowest sidebar show one prog
 
     const row = threadRow(window, "Archive me");
     await row.hover();
+    acceptNextDialog(window);
     await row.getByLabel("Archive Archive me").click();
     await waitForMainIpcCalls(harness, desktopIpc.archiveSession, 1);
     await row.hover();
