@@ -124,10 +124,22 @@ export function trimEntryText(text: string): string {
   return trimText(text, ENTRY_MAX_BYTES);
 }
 
+/** Cuts on a character boundary so the text's JSON string form (escapes included) fits `maxBytes`. */
+function trimJsonText(text: string, maxBytes: number): string {
+  let used = 0;
+  let end = 0;
+  for (const char of text) {
+    used += Buffer.byteLength(JSON.stringify(char), "utf8") - 2;
+    if (used > maxBytes) return text.slice(0, end) + TRIMMED_SUFFIX;
+    end += char.length;
+  }
+  return text;
+}
+
 export function projectIntent(intent: IntentOfThread): PhoneIntent {
   return intent.kind === "empty"
     ? { kind: IntentKind.Empty, text: "" }
-    : { kind: INTENT_KINDS[intent.kind], text: trimText(intent.text, INTENT_MAX_BYTES) };
+    : { kind: INTENT_KINDS[intent.kind], text: trimJsonText(intent.text, INTENT_MAX_BYTES) };
 }
 
 function ownPill(entry: ThreadListEntry | undefined, id: string, label: string): TaskThread {
@@ -511,7 +523,9 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
   const intentFollowUp: Message[] = [];
   if (intent && messageBytes(snapshot) > MAX_PLAINTEXT_BYTES) {
     snapshot = buildSnapshot(baseWithout);
-    intentFollowUp.push(shell({ intent }));
+    const followUp = shell({ intent });
+    if (messageBytes(followUp) <= MAX_PLAINTEXT_BYTES) intentFollowUp.push(followUp);
+    else console.error("[phone] intent does not fit a message and is left out");
   }
   const rest = threads.flatMap((thread, index) => (taken.has(index) ? [] : [index]));
   const fullProjects = projects.length !== snapshotProjects.length;

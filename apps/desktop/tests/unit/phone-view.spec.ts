@@ -629,3 +629,46 @@ test("a long intent is cut and every message still fits", async () => {
   expect(intent.text.slice(0, -" [trimmed]".length)).toMatch(/^é+$/);
   view.dispose();
 });
+
+test("an intent of control characters is cut by its JSON size", async () => {
+  const time = fakeClock();
+  const sessions = [idle("T", "t0", 10)];
+  const base = stateOf(sessions, { revision: 1 });
+  const task = (revision: number) => ({
+    ...base,
+    revision,
+    workspaces: [{ ...base.workspaces[0]!, kind: "worktree" as const, usesOpenSpec: true }],
+  });
+  const fake = fakeHost(task(1), time.at);
+  fake.transcripts.set("ws:t0", [userRow("first")]);
+  fake.taskStates.set("/tmp/project", { understanding: "\u001b".repeat(16384) });
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:t0" } });
+  await flush();
+  time.advanceTo(100);
+  await flush();
+  fake.taskStates.set("/tmp/project", {
+    understanding: "x".repeat(16384) + "\u001b".repeat(16384),
+  });
+  fake.setState(task(2));
+  await flush();
+  time.advanceTo(200);
+  await flush();
+  const messages = fake.sent.map((entry) => entry.message);
+  for (const message of messages) {
+    expect(Buffer.byteLength(JSON.stringify(message), "utf8")).toBeLessThanOrEqual(65519);
+  }
+  const intents = messages.flatMap((message) =>
+    (message.type === "state_snapshot" || message.type === "state_change") && message.content.intent
+      ? [message.content.intent]
+      : [],
+  );
+  expect(intents).toHaveLength(2);
+  for (const intent of intents) {
+    expect(intent.text.endsWith(" [trimmed]")).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(intent.text), "utf8")).toBeLessThanOrEqual(
+      16384 + 2 + " [trimmed]".length,
+    );
+  }
+  view.dispose();
+});

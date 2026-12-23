@@ -48,8 +48,8 @@ pub(crate) struct Mirror {
     pub intent: Option<ThreadIntent>,
     /// The text of the intent and its blocks, rendered once per text.
     pub intent_blocks: Option<(String, Vec<BlockView>)>,
-    /// A snapshot for the open thread arrived since it was opened, so changes may set its cards.
-    pub cards_for_open: bool,
+    /// A snapshot for the open thread arrived since it was opened, so changes may set its cards and intent.
+    pub open_snapshot_seen: bool,
     pub sections: HashMap<(String, u32), SectionText>,
 }
 
@@ -80,7 +80,7 @@ impl Mirror {
         self.older_in_flight = None;
         self.cards.clear();
         self.intent = None;
-        self.cards_for_open = false;
+        self.open_snapshot_seen = false;
         self.sections.clear();
     }
 
@@ -100,7 +100,7 @@ impl Mirror {
         self.cards = snapshot.cards;
         self.limits = snapshot.limits;
         self.intent = snapshot.intent;
-        self.cards_for_open = true;
+        self.open_snapshot_seen = true;
         self.sections.retain(|_, s| s.blocks.is_some());
         if let Some(page) = snapshot.transcript {
             self.apply_transcript(page);
@@ -138,13 +138,13 @@ impl Mirror {
             ordered.append(&mut self.threads);
             self.threads = ordered;
         }
-        if let Some(cards) = change.cards.filter(|_| self.cards_for_open) {
+        if let Some(cards) = change.cards.filter(|_| self.open_snapshot_seen) {
             self.cards = cards;
         }
         if let Some(limits) = change.limits {
             self.limits = limits;
         }
-        if let Some(intent) = change.intent {
+        if let Some(intent) = change.intent.filter(|_| self.open_snapshot_seen) {
             self.intent = Some(intent);
         }
         if let Some(page) = change.transcript {

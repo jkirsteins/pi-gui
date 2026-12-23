@@ -172,3 +172,36 @@ fn a_diagram_in_the_intent_draws_like_a_transcript_diagram() {
     assert_eq!(drawn[0].key, key);
     assert_eq!(drawn[0].bytes[..8], PNG);
 }
+
+#[test]
+fn an_intent_change_for_the_old_thread_does_not_reach_a_new_one() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = opened(&mut desktop);
+    shell.deliver(
+        &mut desktop,
+        &with_intent(2, "T", Some(intent(IntentKind::Message, "Old thread"))),
+    );
+    shell.send(Event::OpenThread { thread: "U".into() });
+    assert_eq!(open_intent(&shell), None);
+
+    shell.deliver(
+        &mut desktop,
+        &intent_change(3, 2, Some(intent(IntentKind::Message, "Changed for T"))),
+    );
+    assert_eq!(open_intent(&shell), None);
+
+    shell.deliver(
+        &mut desktop,
+        &with_intent(4, "U", Some(intent(IntentKind::Message, "New thread"))),
+    );
+    let view = open_intent(&shell).expect("an intent");
+    assert_eq!(view.kind, IntentKindView::Message);
+    shell.deliver(
+        &mut desktop,
+        &intent_change(5, 4, Some(intent(IntentKind::Empty, ""))),
+    );
+    assert_eq!(
+        open_intent(&shell).expect("an intent").kind,
+        IntentKindView::Empty
+    );
+}

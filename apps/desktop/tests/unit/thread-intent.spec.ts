@@ -78,3 +78,30 @@ test("a lead and its worker get the same intent", async () => {
     kind: "empty",
   });
 });
+
+test("only a lifecycle task state makes a thread a task thread", async () => {
+  const transcripts: Record<string, TranscriptMessage[]> = {
+    lead: [user("Lead first")],
+    worker: [user("Worker first")],
+  };
+  const io = {
+    transcript: async (ref: SessionRef) => transcripts[ref.sessionId],
+    taskState: (path: string) =>
+      path === "/tmp/task" ? { understanding: "Confirmed" } : undefined,
+  };
+  const plain = {
+    ...taskState(),
+    workspaces: taskState().workspaces.map((workspace) => ({ ...workspace, path: "/tmp/plain" })),
+  };
+  expect(await readThreadIntent(plain, { workspaceId: "wt", sessionId: "lead" }, io)).toEqual({
+    kind: "message",
+    text: "Lead first",
+  });
+  expect(await readThreadIntent(plain, { workspaceId: "wt", sessionId: "worker" }, io)).toEqual({
+    kind: "message",
+    text: "Worker first",
+  });
+  expect(
+    await readThreadIntent(taskState(), { workspaceId: "wt", sessionId: "ghost" }, io),
+  ).toEqual({ kind: "empty" });
+});

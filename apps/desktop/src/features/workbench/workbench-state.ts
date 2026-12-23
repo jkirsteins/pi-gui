@@ -179,6 +179,10 @@ export function reduceWorkbench(
       if (tools.length === 0) {
         return { ...view, tools, selection: { kind: "chooser" } };
       }
+      const selected = view.selection.kind === "tool" && view.selection.toolId === action.toolId;
+      if (selected && tools.every(isPinnedTool)) {
+        return { ...view, tools, selection: { kind: "tool", toolId: INTENT_TOOL_ID } };
+      }
       if (view.selection.kind !== "tool" || view.selection.toolId !== action.toolId) {
         return { ...view, tools };
       }

@@ -15,15 +15,19 @@ export async function readThreadIntent(
   ref: SessionRef,
   io: ThreadIntentIo,
 ): Promise<IntentOfThread> {
+  const listed = state.workspaces
+    .find((workspace) => workspace.id === ref.workspaceId)
+    ?.sessions.some((session) => session.id === ref.sessionId);
+  if (!listed) return { kind: "empty" };
   const lead = taskLeadOf(state, ref);
-  const source = lead ?? ref;
   const leadWorkspace =
     lead && state.workspaces.find((workspace) => workspace.id === lead.workspaceId);
   const task = leadWorkspace ? io.taskState(leadWorkspace.path) : undefined;
+  const source = lead && task ? lead : ref;
   const transcript = await io.transcript(source);
   const first = transcript?.find((item) => item.kind === "message" && item.role === "user");
   return threadIntentOf({
-    inTask: Boolean(lead),
+    inTask: task !== undefined,
     understanding: task?.understanding,
     firstMessage: first?.kind === "message" ? first.text : undefined,
   });
