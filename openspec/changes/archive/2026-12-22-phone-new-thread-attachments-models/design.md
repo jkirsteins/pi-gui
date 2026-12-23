@@ -97,7 +97,7 @@ New file `apps/desktop/contracts/model-options.ts`, pure, type-only imports:
 New function in `phone-start.ts`:
 
 ```ts
-export function newThreadOptionsMessage(raw: unknown, state: DesktopAppState): Message | undefined
+export function newThreadOptionsMessage(raw: unknown, state: DesktopAppState): Message | undefined;
 ```
 
 - `project` must be a non-empty string naming a folder of `buildThreadSidebarModel(state).folders`, else `undefined`.
@@ -137,14 +137,19 @@ Then the input is:
 
 ```ts
 newThreadStartInput({
-  rootWorkspaceId: folder.id, environment, prompt: text, attachments: taken,
+  rootWorkspaceId: folder.id,
+  environment,
+  prompt: text,
+  attachments: taken,
   provider: start.model?.provider ?? defaults.provider,
   modelId: start.model?.model ?? defaults.modelId,
   thinkingLevel: start.thinking_level ?? defaults.thinkingLevel,
-  flags: { ...(state.extensionFlagsByWorkspace[folder.id] ?? {}),
-           ...pickerFlags({ modelId: start.model?.model, thinkingLevel: start.thinking_level }) },
+  flags: {
+    ...(state.extensionFlagsByWorkspace[folder.id] ?? {}),
+    ...pickerFlags({ modelId: start.model?.model, thinkingLevel: start.thinking_level }),
+  },
   plan: start.kind === "plan",
-})
+});
 ```
 
 The handler becomes `async` for step 7. Its result stays `Message | Promise<Message> | undefined`.
@@ -181,7 +186,8 @@ enum Target {
 }
 ```
 
-  `Target::Start` holds the `StartThread` message without attachments. `upload_start` has `thread: None` for it. `finish_upload` sends the message with the upload ids for `Target::Start`, and the existing command dispatch for `Target::Thread`. `sending_from` matches only `Target::Thread`.
+`Target::Start` holds the `StartThread` message without attachments. `upload_start` has `thread: None` for it. `finish_upload` sends the message with the upload ids for `Target::Start`, and the existing command dispatch for `Target::Thread`. `sending_from` matches only `Target::Thread`.
+
 - `abort_upload` gives the drafts of a `Target::Start` back to `new_thread_drafts`, sets `start_error` to the message and clears `starting`.
 
 `app.rs` `start_thread`:
