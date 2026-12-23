@@ -1,6 +1,8 @@
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { ComposerAttachment, DesktopAppState } from "../../contracts/desktop-state";
+import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { readOnlyEntryOf } from "../../contracts/task-threads";
 import { expectPhoneCommand } from "../ipc/request-validation";
 import { findSessionByKey } from "./phone-projection";
@@ -22,6 +24,8 @@ export interface PhoneCommandHost {
   /** True when main's thread links make this thread a sub-thread (not top-level). */
   isSubThread(sessionRef: SessionRef): boolean;
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
+  setModel(sessionRef: SessionRef, provider: string, modelId: string): Promise<unknown>;
+  setThinkingLevel(sessionRef: SessionRef, level: string): Promise<unknown>;
 }
 
 export type PhoneCardAnswer =
@@ -129,6 +133,36 @@ export function handlePhoneCommand(
   }
   if (readOnlyEntryOf(host.snapshot(), found.ref)) {
     return commandResult(id, "This thread is read-only.");
+  }
+  if (action.type === "set_model" || action.type === "set_thinking_level") {
+    if (found.session.status === "running") return commandResult(id, "The thread is running.");
+    const workspace = state.workspaces.find((entry) => entry.id === found.ref.workspaceId);
+    let change: (() => Promise<unknown>) | undefined;
+    if (action.type === "set_model") {
+      const { provider, model } = action.content;
+      const offered = pickerModels(getEffectiveModelRuntime(state, workspace)).some(
+        (entry) => entry.providerId === provider && entry.modelId === model,
+      );
+      if (offered) change = () => host.setModel(found.ref, provider, model);
+    } else {
+      const { level } = action.content;
+      if (THINKING_OPTIONS.some((option) => option.value === level)) {
+        change = () => host.setThinkingLevel(found.ref, level);
+      }
+    }
+    if (!change) {
+      return commandResult(
+        id,
+        action.type === "set_model"
+          ? "This model is not enabled on the desktop."
+          : "Unknown thinking level.",
+      );
+    }
+    return change().then(
+      () => commandResult(id),
+      (error: unknown) =>
+        commandResult(id, error instanceof Error ? error.message : "The change failed."),
+    );
   }
   const text = action.content.text;
   const ids = action.content.attachments ?? [];

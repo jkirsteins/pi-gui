@@ -232,6 +232,17 @@ export interface ConversationOwner {
   closeQuestionCard(sessionRef: SessionRef, response: HostUiResponse): Promise<DesktopAppState>;
   /** Answers or closes a card for the phone with the same effect as the window. */
   answerCardFromPhone(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
+  /** Rejects when the runtime refuses the change. */
+  setSessionModelFromPhone(
+    sessionRef: SessionRef,
+    provider: string,
+    modelId: string,
+  ): Promise<DesktopAppState>;
+  /** Rejects when the runtime refuses the change. */
+  setSessionThinkingLevelFromPhone(
+    sessionRef: SessionRef,
+    thinkingLevel: string,
+  ): Promise<DesktopAppState>;
   /**
    * Runs an extension command for a card button. It is not a user message: nothing is added
    * to the thread or taken from the composer, and the driver refuses anything that is not an
@@ -309,6 +320,10 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       answerQuestionCard(store, sessionRef, answer, attachmentsFrom),
     closeQuestionCard: (sessionRef, response) => closeQuestionCard(store, sessionRef, response),
     answerCardFromPhone: (sessionRef, answer) => answerCardFromPhone(store, sessionRef, answer),
+    setSessionModelFromPhone: (sessionRef, provider, modelId) =>
+      setSessionModelFromPhone(store, sessionRef, provider, modelId),
+    setSessionThinkingLevelFromPhone: (sessionRef, thinkingLevel) =>
+      setSessionThinkingLevelFromPhone(store, sessionRef, thinkingLevel),
     composerSubmitNeedsSenderView: (sessionRef, text) =>
       sessionRef
         ? composerSubmitNeedsSenderView(
@@ -1284,14 +1299,31 @@ async function setSessionModel(
   modelId: string,
 ): Promise<DesktopAppState> {
   await store.initialize();
-  const sessionRef = toSessionRef(target);
-  const key = sessionKey(sessionRef);
+  return store.withErrorHandling(() =>
+    applySessionModel(store, toSessionRef(target), provider, modelId),
+  );
+}
 
-  return store.withErrorHandling(async () => {
-    await store.driver.setSessionModel(sessionRef, { provider, modelId });
-    syncSessionConfig(store, key, { provider, modelId });
-    return finishSessionChange(store, sessionRef, key, `Model set to ${provider}:${modelId}`);
-  });
+async function setSessionModelFromPhone(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  provider: string,
+  modelId: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  return applySessionModel(store, sessionRef, provider, modelId);
+}
+
+async function applySessionModel(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  provider: string,
+  modelId: string,
+): Promise<DesktopAppState> {
+  const key = sessionKey(sessionRef);
+  await store.driver.setSessionModel(sessionRef, { provider, modelId });
+  syncSessionConfig(store, key, { provider, modelId });
+  return finishSessionChange(store, sessionRef, key, `Model set to ${provider}:${modelId}`);
 }
 
 async function setSessionThinkingLevel(
@@ -1300,12 +1332,27 @@ async function setSessionThinkingLevel(
   thinkingLevel: string,
 ): Promise<DesktopAppState> {
   await store.initialize();
+  return store.withErrorHandling(() => applySessionThinkingLevel(store, sessionRef, thinkingLevel));
+}
+
+async function setSessionThinkingLevelFromPhone(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  thinkingLevel: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  return applySessionThinkingLevel(store, sessionRef, thinkingLevel);
+}
+
+async function applySessionThinkingLevel(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  thinkingLevel: string,
+): Promise<DesktopAppState> {
   const key = sessionKey(sessionRef);
-  return store.withErrorHandling(async () => {
-    await store.driver.setSessionThinkingLevel(sessionRef, thinkingLevel);
-    syncSessionConfig(store, key, { thinkingLevel });
-    return finishSessionChange(store, sessionRef, key, `Thinking set to ${thinkingLevel}`);
-  });
+  await store.driver.setSessionThinkingLevel(sessionRef, thinkingLevel);
+  syncSessionConfig(store, key, { thinkingLevel });
+  return finishSessionChange(store, sessionRef, key, `Thinking set to ${thinkingLevel}`);
 }
 
 async function cancelCurrentRun(

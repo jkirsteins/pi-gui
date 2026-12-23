@@ -259,11 +259,19 @@ impl Model {
 
     fn start_upload(&mut self, target: Target, drafts: Vec<Draft>) -> Cmd {
         let total_bytes = drafts.iter().map(|draft| u64::from(size_of(draft))).sum();
-        self.command_counter += 1;
+        let command = if let Target::Start {
+            message: Message::StartThread { id, .. },
+        } = &target
+        {
+            id.clone()
+        } else {
+            self.command_counter += 1;
+            format!("c{}", self.command_counter)
+        };
         self.composer_error = None;
         self.uploads.outgoing = Some(Outgoing {
             target,
-            command: format!("c{}", self.command_counter),
+            command,
             drafts,
             index: 0,
             started: false,
@@ -402,6 +410,9 @@ impl Model {
                 let mut message = message.clone();
                 if let Message::StartThread { attachments, .. } = &mut message {
                     *attachments = ids;
+                }
+                if let Some(starting) = self.starting.as_mut() {
+                    starting.message = message.clone();
                 }
                 self.transmit(message)
             }

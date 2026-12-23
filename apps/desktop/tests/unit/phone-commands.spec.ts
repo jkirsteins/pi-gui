@@ -45,6 +45,8 @@ function fakeConversation() {
     },
     isSubThread: () => false,
     answerCard: async () => ({ ok: false, error: "unused" }),
+    setModel: async () => undefined,
+    setThinkingLevel: async () => undefined,
   };
   return { host, calls };
 }
@@ -109,6 +111,8 @@ test("a phone message to a read-only thread is refused, a card answer is not", a
       answered.push(r.sessionId);
       return { ok: true };
     },
+    setModel: async () => undefined,
+    setThinkingLevel: async () => undefined,
   };
   const send = async (id: string, thread: string, action: unknown) =>
     handlePhoneCommand({ id, thread: `ws:${thread}`, action }, host);
@@ -151,6 +155,8 @@ test("a phone stop for a sub-thread is refused", async () => {
     archive: async () => stateOf([]),
     isSubThread: (r) => r.sessionId === "sub",
     answerCard: async () => ({ ok: false, error: "unused" }),
+    setModel: async () => undefined,
+    setThinkingLevel: async () => undefined,
   };
   expect(handlePhoneCommand(command("1", "ws:sub", { type: "stop" }), host)).toEqual({
     type: "command_result",
@@ -638,6 +644,8 @@ test("a command to a starting thread is refused", () => {
     stop: async () => undefined,
     archive: async () => stateOf([]),
     answerCard: async () => ({ ok: false, error: "unused" }),
+    setModel: async () => undefined,
+    setThinkingLevel: async () => undefined,
   };
   expect(handlePhoneCommand(command("1", "ws:s1", text("send", "hi")), host)).toEqual({
     type: "command_result",

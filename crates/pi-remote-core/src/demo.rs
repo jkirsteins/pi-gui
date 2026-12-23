@@ -1,7 +1,7 @@
 use pi_remote_protocol::{
     Card, CardClose, EntryKind, ImagePage, ImageSource, Message, ModelChoice, ModelRef, Project,
-    QuestionEntry, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadStatus,
-    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
+    QuestionEntry, ScriptList, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction,
+    ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
 };
 use std::sync::OnceLock;
 
@@ -214,7 +214,7 @@ impl DemoHost {
                     offers_worktree: true,
                     offers_task_kind: true,
                     icon: Some("demo".into()),
-                    offers_run: false,
+                    offers_run: true,
                     offers_remove_worktree: false,
                 },
                 Project {
@@ -553,6 +553,39 @@ impl DemoHost {
                 .then(|| Self::new_thread_options(project))
                 .into_iter()
                 .collect(),
+            Message::ScriptsRequest { project } => self
+                .projects
+                .iter()
+                .any(|p| p.id == project)
+                .then(|| {
+                    Message::Scripts(ScriptList {
+                        project,
+                        folder: String::new(),
+                        branch: None,
+                        groups: Vec::new(),
+                        error: Some("The demo has no scripts.".into()),
+                    })
+                })
+                .into_iter()
+                .collect(),
+            Message::ProjectCommand { id, .. } => vec![Message::CommandResult {
+                id,
+                ok: false,
+                error: Some("The demo cannot change projects.".into()),
+                thread: None,
+                run: None,
+            }],
+            Message::ThreadModelOptionsRequest { thread } => self
+                .threads
+                .iter()
+                .any(|t| t.summary.id == thread)
+                .then(|| Message::ThreadModelOptions {
+                    thread,
+                    models: Self::thread_models(),
+                    thinking_levels: Self::demo_levels(),
+                })
+                .into_iter()
+                .collect(),
             Message::ImageRequest {
                 thread,
                 image,
@@ -809,25 +842,43 @@ impl DemoHost {
         })
     }
 
-    fn new_thread_options(project: String) -> Message {
+    fn demo_models() -> Vec<ModelChoice> {
         let model = |id: &str, label: &str| ModelChoice {
             provider: "claude-bridge".into(),
             model: id.into(),
             label: label.into(),
         };
+        vec![
+            model("claude-opus-5-5", "Claude Opus 5.5"),
+            model("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+        ]
+    }
+
+    fn thread_models() -> Vec<ModelChoice> {
+        let mut models = Self::demo_models();
+        models.push(ModelChoice {
+            provider: "anthropic".into(),
+            model: "claude-sonnet-5-5".into(),
+            label: "Anthropic: Claude Sonnet 5.5".into(),
+        });
+        models
+    }
+
+    fn demo_levels() -> Vec<String> {
+        ["low", "medium", "high", "xhigh", "max"]
+            .map(str::to_owned)
+            .to_vec()
+    }
+
+    fn new_thread_options(project: String) -> Message {
         Message::NewThreadOptions {
             project,
-            models: vec![
-                model("claude-opus-5-5", "Claude Opus 5.5"),
-                model("claude-sonnet-5-5", "Claude Sonnet 5.5"),
-            ],
+            models: Self::demo_models(),
             default_model: Some(ModelRef {
                 provider: "claude-bridge".into(),
                 model: "claude-opus-5-5".into(),
             }),
-            thinking_levels: ["low", "medium", "high", "xhigh", "max"]
-                .map(str::to_owned)
-                .to_vec(),
+            thinking_levels: Self::demo_levels(),
             default_thinking_level: Some("medium".into()),
         }
     }
@@ -1024,6 +1075,24 @@ impl DemoHost {
                 from = CARD_ENTRY;
                 closed_card = true;
                 thread.summary.needs_you = false;
+            }
+            ThreadAction::SetModel { .. } | ThreadAction::SetThinkingLevel { .. } if running => {
+                return refuse("The thread is running.");
+            }
+            ThreadAction::SetModel { provider, model } => {
+                if !Self::thread_models()
+                    .iter()
+                    .any(|m| m.provider == provider && m.model == model)
+                {
+                    return refuse("This model is not enabled on the desktop.");
+                }
+                thread.summary.model = Some(format!("{provider}:{model}"));
+            }
+            ThreadAction::SetThinkingLevel { level } => {
+                if !Self::demo_levels().contains(&level) {
+                    return refuse("Unknown thinking level.");
+                }
+                thread.summary.thinking_level = Some(level);
             }
             ThreadAction::Send { .. } if running => {
                 return refuse("The thread is running. Steer or queue instead.");

@@ -380,6 +380,23 @@ pub struct ComposerView {
     pub attachments: Vec<ComposerAttachmentView>,
     /// The upload of a running send, when there is one.
     pub upload: Option<UploadView>,
+    /// The models the picker offers for the open thread; empty when the desktop offers none.
+    pub models: Vec<ModelOptionView>,
+    /// The thinking levels the picker offers for the open thread.
+    pub thinking_levels: Vec<String>,
+    /// Whether the user can pick a model or thinking level now.
+    pub can_pick: bool,
+}
+
+/// A model the composer picker offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ModelOptionView {
+    /// The provider id.
+    pub provider: String,
+    /// The model id.
+    pub model: String,
+    /// The label.
+    pub label: String,
 }
 
 /// An attachment in the composer.

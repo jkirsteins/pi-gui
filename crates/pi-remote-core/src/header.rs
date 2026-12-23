@@ -71,9 +71,10 @@ impl Header {
 impl Model {
     /// Whether header actions are possible: online, fresh and on a desktop that has them.
     pub(crate) fn can_header(&self) -> bool {
-        self.state == crate::view::ConnectionView::Online
-            && !self.stale()
-            && self.peer_version >= Some(PROJECT_ACTIONS_SINCE_VERSION)
+        self.demo.is_some()
+            || (self.state == crate::view::ConnectionView::Online
+                && !self.stale()
+                && self.peer_version >= Some(PROJECT_ACTIONS_SINCE_VERSION))
     }
 
     /// A project the phone's list shows: it has at least one thread.
@@ -338,6 +339,9 @@ impl Model {
         error: Option<String>,
         run: Option<String>,
     ) -> Option<Cmd> {
+        if self.on_archive_result(id, ok, error.clone()) {
+            return Some(Command::done());
+        }
         let at = self.header.pending.iter().position(|c| c.id == id)?;
         let pending = self.header.pending.remove(at);
         if !ok {

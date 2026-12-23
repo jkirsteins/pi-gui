@@ -133,14 +133,14 @@ fn all_rows(shell: &Shell, can: bool) {
 }
 
 #[test]
-fn archive_is_offered_only_on_a_fresh_online_version_7_desktop_or_the_demo() {
+fn archive_is_offered_only_on_a_fresh_online_version_9_desktop_or_the_demo() {
     let mut old = FakeDesktop::new();
-    old.versions = VersionRange { min: 1, max: 6 };
-    let mut v6 = online(&mut old);
-    assert_eq!(old.session.as_ref().map(Session::version), Some(6));
-    all_rows(&v6, false);
-    archive(&mut v6, "D");
-    assert!(old.read(&v6).is_empty());
+    old.versions = VersionRange { min: 1, max: 8 };
+    let mut v8 = online(&mut old);
+    assert_eq!(old.session.as_ref().map(Session::version), Some(8));
+    all_rows(&v8, false);
+    archive(&mut v8, "D");
+    assert!(old.read(&v8).is_empty());
 
     let mut desktop = FakeDesktop::new();
     let mut stale = online(&mut desktop);
@@ -162,7 +162,7 @@ fn archive_is_offered_only_on_a_fresh_online_version_7_desktop_or_the_demo() {
 
     let mut desktop = FakeDesktop::new();
     let mut shell = online(&mut desktop);
-    assert_eq!(desktop.session.as_ref().map(Session::version), Some(7));
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(9));
     all_rows(&shell, true);
     archive(&mut shell, "D");
     assert_eq!(archive_targets(&desktop.read(&shell)), ["D"]);
