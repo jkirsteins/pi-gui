@@ -5,7 +5,6 @@ struct PiApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var core: CoreShell
     @StateObject private var network: NetworkReporter
-    @Environment(\.scenePhase) private var phase
 
     init() {
         #if DEBUG
@@ -22,28 +21,10 @@ struct PiApp: App {
         _network = StateObject(wrappedValue: NetworkReporter { shell.send(.networkChanged) })
     }
 
-    private var root: some View {
-        RootView(core: core, network: network)
-            .onAppear {
-                core.send(.start)
-                delegate.attach(core)
-            }
-            .onChange(of: phase) { _, new in
-                if new == .active { core.send(.foreground) }
-            }
-    }
-
     var body: some Scene {
-        WindowGroup {
-            #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("--record-app-attest") {
-                    AppAttestRecorderView()
-                } else {
-                    root
-                }
-            #else
-                root
-            #endif
+        let (core, network, delegate) = (core, network, delegate)
+        WindowGroup { @Sendable in
+            PiWindow(core: core, network: network, delegate: delegate)
         }
     }
 }
