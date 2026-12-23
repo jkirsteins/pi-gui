@@ -41,10 +41,7 @@ async function exchange(room, first) {
     phone.send(frame(room.n, seq, 1));
     desktop.send(frame(room.n, seq, 2));
   }
-  await Promise.all([
-    readFrames(desktop, room.n, first, 1),
-    readFrames(phone, room.n, first, 2),
-  ]);
+  await Promise.all([readFrames(desktop, room.n, first, 1), readFrames(phone, room.n, first, 2)]);
 }
 
 test("100 rooms in parallel keep their frames apart and the frame size and rate limits hold", async () => {
