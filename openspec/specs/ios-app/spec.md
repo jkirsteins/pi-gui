@@ -626,3 +626,38 @@ The thread screen's read-only box SHALL show the core's notice. It SHALL show th
 - **WHEN** the demo app shows the thread list and the user taps the row "Write the migration guide"
 - **THEN** the thread opens, the read-only notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary." is shown, there is no `chat-with-lead` button and no message field, and the pill row shows "Lead" and "Designer" with no "Workflow" pill
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testArchivedWorkflowLeadIsListedAndReadOnly`
+
+### Requirement: The window content does not depend on the main actor
+
+The closure that `PiApp.body` passes to `WindowGroup` SHALL not be isolated to the main actor, so SwiftUI may run it on any thread. Main-actor work SHALL run in view actions that SwiftUI calls on the main thread. Swift's runtime isolation checks SHALL stay on.
+
+#### Scenario: The closure passed to WindowGroup carries no main-actor runtime check
+
+- **WHEN** `node apps/ios/scripts/ios.mjs build` has built the app, and the test disassembles every object file of the `Pi` target with `xcrun objdump -d -r` and demangles the output with `xcrun swift-demangle --simplified`
+- **THEN** at least one function of the app (not of `WindowGroup` itself) calls a `WindowGroup.init(` initializer
+- **AND** the closures that those functions pass to it are found: every relocation target of those functions whose name contains `closure #`, `partial apply` or `thunk for` and that the scanned objects define, and, repeated, the same kind of targets of each found function; at least one found name contains `closure #`
+- **AND** no found function refers to `swift_task_isCurrentExecutor` or `swift_task_reportUnexpectedExecutor`
+- **AND** at least one function of the `Pi` target refers to `swift_task_isCurrentExecutor`, which shows that the scan sees the check
+- **Verified by:** `node apps/ios/scripts/ios.mjs build && node --test apps/ios/scripts/scene-isolation.test.mjs`
+
+#### Scenario: Long typing in the New thread sheet does not stop the app
+
+- **WHEN** the app runs the demo, the user taps `new-thread`, picks the project `new-thread-project-demo-pi-gui` and taps `new-thread-field`
+- **AND** the user types "hello world " 50 times
+- **THEN** after every round the app's state is running in the foreground
+- **AND** at the end `new-thread-field` exists and `new-thread-send` is enabled
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadSheetTypingDoesNotCrash`
+
+### Requirement: The New thread sheet has attachments, a model picker and a thinking picker
+
+The New thread sheet SHALL tell the core the chosen project, and SHALL have the composer's attach menu and chips, a model picker and a thinking picker. Each picker starts on "Default" and names the default. Send SHALL work with an attachment and no text, and pass only what the user picked. The demo SHALL offer two models, and a demo start SHALL put the picked model and level, else the defaults, on the new thread. Details are in design.md, decision 5.
+
+#### Scenario: The sheet shows attachments and sends the picked model and thinking level
+
+- **WHEN** the app runs the demo with `PI_TEST_NEW_THREAD` set to "attachments" and the user taps `new-thread`
+- **THEN** `new-thread-attach` is enabled, `attachment-1` reads "photo.jpg" and `attachment-2` contains "notes.txt", and `new-thread-send` is enabled while `new-thread-field` is empty
+- **WHEN** the app runs the demo without that setting, the user taps `new-thread` and picks "pi-gui"
+- **THEN** `new-thread-model` reads "Default (Claude Opus 5.5)" and `new-thread-thinking` reads "Default (medium)"
+- **WHEN** the user picks "Claude Sonnet 5.5" in `new-thread-model` and "high" in `new-thread-thinking`, types "Use sonnet" and taps Send
+- **THEN** the thread screen opens with the navigation title "Use sonnet", `composer-model` reads "claude-bridge:claude-sonnet-5-5" and `composer-thinking` reads "high"
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadAttachmentsModelAndThinking`

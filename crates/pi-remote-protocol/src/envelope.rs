@@ -44,6 +44,28 @@ pub enum HelloReply {
     Refused,
 }
 
+/// A model, named by its provider and id.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ModelRef {
+    /// The provider id.
+    pub provider: String,
+    /// The model id.
+    pub model: String,
+}
+
+/// A model the New thread picker offers.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ModelChoice {
+    /// The provider id.
+    pub provider: String,
+    /// The model id.
+    pub model: String,
+    /// The name shown in the picker.
+    pub label: String,
+}
+
 /// A project that groups threads.
 #[allow(
     clippy::struct_excessive_bools,
@@ -676,6 +698,37 @@ pub enum Message {
         kind: StartKind,
         /// The first message.
         text: String,
+        /// The picked model. Needs protocol version 6.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<ModelRef>,
+        /// The picked thinking level. Needs protocol version 6.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thinking_level: Option<String>,
+        /// The ids of the uploads to attach. Needs protocol version 6.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<String>,
+    },
+    /// Asks for a project's New thread options. Needs protocol version 6.
+    NewThreadOptionsRequest {
+        /// The project id.
+        project: String,
+    },
+    /// A project's New thread options. Needs protocol version 6.
+    NewThreadOptions {
+        /// The project id.
+        project: String,
+        /// The models the New thread picker offers.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        models: Vec<ModelChoice>,
+        /// The model a start without a pick uses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_model: Option<ModelRef>,
+        /// The thinking levels the picker offers.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        thinking_levels: Vec<String>,
+        /// The thinking level a start without a pick uses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_thinking_level: Option<String>,
     },
     /// A header action for a project. Needs protocol version 5.
     ProjectCommand {
@@ -741,8 +794,9 @@ pub enum Message {
         upload: String,
         /// The id of the command the attachment belongs to.
         command: String,
-        /// The thread the attachment is for.
-        thread: String,
+        /// The thread the attachment is for; none for the attachments of a `start_thread`, whose id is the command.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread: Option<String>,
         /// The kind of the attachment.
         kind: UploadKind,
         /// The name of the attachment.
