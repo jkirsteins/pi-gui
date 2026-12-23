@@ -4,6 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
 import { contrastRatio, themePresets, type ResolvedTheme } from "../../contracts/theme";
 import {
+  acceptDialogs,
   desktopShortcut,
   launchDesktop,
   makeUserDataDir,
@@ -169,7 +170,7 @@ async function launchSidebar(
       window.locator(`.session-list--pinned .session-row[data-session-id="${idOf(thread.title)}"]`),
     ).toBeVisible();
   }
-  window.on("dialog", (dialog) => void dialog.accept());
+  acceptDialogs(window);
   for (const thread of threads.filter((entry) => entry.archive)) {
     await row(thread.title).hover();
     await row(thread.title)

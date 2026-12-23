@@ -102,9 +102,9 @@ test("the archive icon archives a done, merged or closed thread with no dialog",
   const { harness, window } = await launch("archive-confirm-finished", titles);
   try {
     const dialogs: Dialog[] = [];
-    window.on("dialog", (dialog) => {
+    window.on("dialog", async (dialog) => {
       dialogs.push(dialog);
-      void dialog.accept();
+      await dialog.accept();
     });
     for (const title of titles) {
       const shown = title.replace(/^\[\w+\] /, "");
@@ -123,9 +123,9 @@ test("the thread menu and the shortcut archive a thread that is not done with no
   const { harness, window } = await launch("archive-confirm-other", titles);
   try {
     const dialogs: Dialog[] = [];
-    window.on("dialog", (dialog) => {
+    window.on("dialog", async (dialog) => {
       dialogs.push(dialog);
-      void dialog.accept();
+      await dialog.accept();
     });
     const row = activeRow(window, "Menu thread");
     await row.click({ button: "right" });

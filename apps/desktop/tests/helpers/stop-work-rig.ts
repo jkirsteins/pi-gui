@@ -15,6 +15,7 @@ import {
   runScheduledTaskRuntimeTool,
   seedAgentDir,
   type DesktopHarness,
+  acceptNextDialog,
 } from "./electron-app";
 import {
   startScriptedOpenAiServer,
@@ -213,7 +214,7 @@ export async function createWakeUp(
 export async function archiveFromSidebar(window: Page, title: string): Promise<void> {
   const row = window.locator(".session-list .session-row").filter({ hasText: title }).first();
   await row.hover();
-  window.once("dialog", (dialog) => void dialog.accept());
+  acceptNextDialog(window);
   await row.getByLabel(`Archive ${title}`).click();
 }
 
