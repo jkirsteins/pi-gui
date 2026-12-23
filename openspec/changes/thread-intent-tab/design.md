@@ -1,6 +1,6 @@
 ## Context
 
-- The side panel is the workbench in `apps/desktop/src/features/workbench/`. Its layout is a `TaskWorkbenchTemplate` (`apps/desktop/contracts/workbench.ts`): `tools`, `selection`, `visibility`. TASK-244.3 added a pinned Workflow tab: `withWorkflowTab` and `effectiveWorkbenchView` in `workbench-state.ts` add it at render time, `use-workbench.ts` applies them, and `App.tsx` draws `WorkflowPane` for `activeTool.kind === "workflow"`.
+- The side panel is the workbench in `apps/desktop/src/features/workbench/`. Its layout is a `TaskWorkbenchTemplate` (`apps/desktop/contracts/workbench.ts`): `tools`, `selection`, `visibility`. TASK-244.3 added a pinned Workflow tab: `withWorkflowTab` and `effectiveWorkbenchView` in `workbench-state.ts` add it at render time, `use-workbench.ts` calls `effectiveWorkbenchView` (it needs no change, since that function now adds Intent), and `App.tsx` draws `WorkflowPane` for `activeTool.kind === "workflow"`.
 - The lifecycle plugin writes the confirmed understanding to `understanding` in `<worktree>/.pi-gui/bundled-plugins/lifecycle/state.json` (`plugins/lifecycle/src/state.ts`, `readState(root)`). Main already imports `readState` (`electron/workflows/app-store-workflows.ts`). The renderer cannot read files.
 - In `set_stage`, the plugin writes the state and then calls `nameLead`, which sets the lead's title from the new state (`[Discuss] …` becomes `[Design] …`). So a confirmed understanding always comes with a title change of the lead in `DesktopAppState`.
 - The lead and its workers share one task worktree. `taskLeadOf(state, ref)` (`contracts/task-threads.ts`) gives the lead of any task thread.
@@ -28,10 +28,10 @@
 
 ### 1. Intent model and one computing function
 
-`apps/desktop/contracts/thread-intent.ts` (pure, shared by main, renderer and tests):
+`apps/desktop/contracts/thread-intent.ts` (pure, shared by main, renderer and tests). The desktop type is `IntentOfThread`, because a repo test forbids reusing a generated protocol type name (`ThreadIntent`):
 
 ```ts
-export type ThreadIntent =
+export type IntentOfThread =
   | { readonly kind: "understanding"; readonly text: string }
   | { readonly kind: "unconfirmed"; readonly text: string }
   | { readonly kind: "message"; readonly text: string }
@@ -45,7 +45,7 @@ export function threadIntentOf(input: {
   readonly inTask: boolean;
   readonly understanding?: string;
   readonly firstMessage?: string;
-}): ThreadIntent;
+}): IntentOfThread;
 ```
 
 Rules: trim both texts. `inTask` and a non-empty understanding gives `understanding`. Else a non-empty first message gives `unconfirmed` in a task and `message` outside. Else `empty`.
@@ -58,7 +58,7 @@ export interface ThreadIntentIo {
   /** undefined when the folder has no lifecycle task state. */
   taskState(workspacePath: string): { readonly understanding?: string } | undefined;
 }
-export async function readThreadIntent(state: DesktopAppState, ref: SessionRef, io: ThreadIntentIo): Promise<ThreadIntent>;
+export async function readThreadIntent(state: DesktopAppState, ref: SessionRef, io: ThreadIntentIo): Promise<IntentOfThread>;
 ```
 
 - `lead = taskLeadOf(state, ref)`. When there is a lead, `task = io.taskState(<lead's workspace path>)`, and the source thread is the lead. Otherwise there is no task and the source is `ref`.
@@ -68,10 +68,10 @@ export async function readThreadIntent(state: DesktopAppState, ref: SessionRef, 
 
 ### 2. IPC
 
-- `desktopIpc.getThreadIntent = "pi-gui:get-thread-intent"`, `PiDesktopApi.getThreadIntent(target: SessionRef): Promise<ThreadIntent>`.
+- `desktopIpc.getThreadIntent = "pi-gui:get-thread-intent"`, `PiDesktopApi.getThreadIntent(target: SessionRef): Promise<IntentOfThread>`.
 - Preload like `getTaskWorkbenchTemplate`.
 - `main.ts` builds one owner next to the other hosts: `const threadIntents = { read: (ref: SessionRef) => readThreadIntent(store.snapshot(), ref, { transcript: (r) => store.getThreadTranscript(r), taskState: (path) => readState(path) }) }`. `store.snapshot()` (`DesktopAppStore.snapshot`, `app-store.ts`) is the sync state the phone view already uses.
-- `RegisterDesktopIpcOptions["owners"]` gains `threadIntent: { read(ref: SessionRef): Promise<ThreadIntent> }`; `main.ts` passes `threadIntent: threadIntents` in the `registerDesktopIpc({ owners: … })` call. `register-desktop-ipc.ts`: `handleMainFrame(desktopIpc.getThreadIntent, expectSessionTarget, (target) => owners.threadIntent.read(target))`.
+- `RegisterDesktopIpcOptions["owners"]` gains `threadIntent: { read(ref: SessionRef): Promise<IntentOfThread> }`; `main.ts` passes `threadIntent: threadIntents` in the `registerDesktopIpc({ owners: … })` call. `register-desktop-ipc.ts`: `handleMainFrame(desktopIpc.getThreadIntent, expectSessionTarget, (target) => owners.threadIntent.read(target))`.
 - The `PhoneView` host in `main.ts` gets `threadIntent: (ref) => threadIntents.read(ref)` (Decision 5).
 - An unknown thread gives `{ kind: "empty" }`.
 
@@ -127,7 +127,7 @@ export function effectiveWorkbenchView(view, { workflowThread, hasSavedLayout })
 ### 5. Phone projection
 
 - `phone-projection.ts`: `PhoneProjection` gains `intent?: ThreadIntent` (the generated protocol type). Add `INTENT_MAX_BYTES = 16384` and `projectIntent(intent)`, which maps kinds one to one and cuts `text` with the same rule as `trimEntryText` but at `INTENT_MAX_BYTES`. Make the cut a shared helper of both.
-- `PhoneViewHost` gains `threadIntent(ref: SessionRef): Promise<ThreadIntent>` (contracts type). Main wires it to `readThreadIntent(store snapshot, ref, io)`.
+- `PhoneViewHost` gains `threadIntent(ref: SessionRef): Promise<IntentOfThread>` (contracts type). Main wires it to `readThreadIntent(store snapshot, ref, io)`.
 - `PhoneView.refresh()`: for a listed open thread, read the transcript and the intent together (`Promise.all`); the projection gets `intent`. On an intent failure, log and leave `intent` out.
 - `diffProjection`: `if (!sameJson(previous.intent, next.intent) && next.intent) change.intent = next.intent;`
 - `snapshotMessages`: put `intent` in `base`. When even the smallest snapshot (no transcript entries) is too big, build it without `intent` and push a follow-up `shell({ intent })` right after the snapshot.
@@ -187,14 +187,15 @@ pub struct ThreadIntent {
 
 ## Risks / Trade-offs
 
-- **Size.** This is one desktop slice and one phone slice. They share only `readThreadIntent`. If review time matters, split after task group 3: the phone slice (groups 4 to 6) can be its own pull request on top.
+- **Size.** One desktop half and one phone half in one pull request, as the user chose (see Size). They share only `readThreadIntent`.
 - **Existing tests move.** Checked against the test code. These assertions change, because they expect Review first or selected on a first open, or an empty chooser after closing every tab:
   - `tests/core/workbench-tabs.spec.ts`: in "adds singleton tool tabs, closes to a neighbor, and keeps an empty chooser", the first open selects Intent (line 130), the tab texts become ["Intent", "Review", "Files", "Terminal"] (line 155) and the count after the second Terminal add becomes 4; closing Review selects Intent, leaves the one tab "Intent" and shows no chooser (lines 164 to 169), and the test then opens Files with "Add tab"; rename the test to "…, and closes to the Intent tab". In "Cmd/Ctrl+T opens the Add tab chooser…", the tab texts become ["Intent", "Review"] and ["Intent", "Review", "Files"] (lines 219 and 230). In "restores each task's tabs…", the first open of TASK_B selects Intent (line 273). In "an invalid or orphaned task layout…", the tab texts become ["Intent", "Review", "Terminal"] (line 368). Add "Intent" to `type ToolName` (line 22). "closing the Terminal view preserves its live shell" keeps Review (its neighbour) and does not change.
   - `tests/core/side-panel-tab-shortcuts.spec.ts`: there are 4 tabs; slot 1 is Intent, Review is 2, Files 3, Terminal 4. Each `tabLabel(n)`, `+n` key press and `toHaveCount(3)` of `[data-tab-shortcut]` moves by one.
   - `tests/core/mentions-diff.spec.ts`, "toggles the diff panel from the keyboard shortcut…": after the first toggle, the Intent tab is selected and `.diff-panel` has count 0 (line 106); the Cmd/Ctrl+R step that follows still opens Review.
   - `tests/core/epic-workflow.spec.ts`: the two scenarios in `specs/epic-workflow/spec.md` (tab texts at line 1930 and the first open of the workflow thread).
+  - `tests/core/side-panel-picker.spec.ts`: its tab count check becomes 4 instead of 3, because Intent is added.
   - `tests/unit/workbench-state.spec.ts`: `withWorkflowTab` becomes `withPinnedTabs`, as `specs/epic-workflow/spec.md` says.
-- **Tests that do not change.** Checked: `selectSidePanel` (`tests/helpers/electron-app.ts:2048`) opens the panel, clicks the tab with the given name when it exists, else adds it from the chooser. Its names are only Files, Review and Terminal, and a new thread still lists Review, so it works unchanged. `tests/unit/side-panel-tab-shortcuts.spec.ts` only maps key chords to slot numbers and does not change. `side-panel-picker.spec.ts`, `instant-layout-toggles.spec.ts`, `runtime-process.spec.ts`, the extension view tests and `helpers/desktop-extension-fixture.ts` open the panel and then use "Add tab" or a named tab, so they do not change.
+- **Tests that do not change.** Checked: `selectSidePanel` (`tests/helpers/electron-app.ts:2048`) opens the panel, clicks the tab with the given name when it exists, else adds it from the chooser. Its names are only Files, Review and Terminal, and a new thread still lists Review, so it works unchanged. `tests/unit/side-panel-tab-shortcuts.spec.ts` only maps key chords to slot numbers and does not change. `instant-layout-toggles.spec.ts`, `runtime-process.spec.ts`, the extension view tests and `helpers/desktop-extension-fixture.ts` open the panel and then use "Add tab" or a named tab, so they do not change.
 - **A trimmed intent on the phone** can cut a Mermaid fence in half; the core then shows it as code. 16 KiB is far above a normal understanding.
 - **Refetch key.** The desktop tab refreshes on the source thread's title or `updatedAt`. An understanding written by anything other than `set_stage` would show only after the next change of those. Only `set_stage` writes it.
 

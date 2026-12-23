@@ -7,14 +7,14 @@
 ## 1. Intent model and main (Decisions 1 and 2)
 
 - [x] 1.1 Create `apps/desktop/tests/unit/thread-intent.spec.ts` with "each kind of thread gets its intent" from `specs/thread-intent/spec.md`. See it fail.
-- [x] 1.2 Create `apps/desktop/contracts/thread-intent.ts` with `ThreadIntent`, the two texts and `threadIntentOf`. Run the scenario's `Verified by` command.
+- [x] 1.2 Create `apps/desktop/contracts/thread-intent.ts` with `IntentOfThread`, the two texts and `threadIntentOf`. Run the scenario's `Verified by` command.
 - [x] 1.3 Create `apps/desktop/electron/workbench/thread-intent.ts` with `ThreadIntentIo` and `readThreadIntent`. Add a unit test in the same spec file that a lead and its worker get the same intent from a fake `io`.
 - [x] 1.4 Add the IPC call `getThreadIntent` to `contracts/ipc.ts`, `electron/preload.ts`, `electron/ipc/register-desktop-ipc.ts` and `electron/main.ts`, as Decision 2 says. Run `pnpm --dir apps/desktop run typecheck`.
 
 ## 2. Workbench pinned tabs (Decision 3)
 
 - [x] 2.1 In `apps/desktop/tests/unit/workbench-state.spec.ts`, write "layout rules put the intent tab first" from `specs/thread-intent/spec.md`, and change "a saved workflow tab is kept for workflow threads only and cannot be closed" to its new text in `specs/epic-workflow/spec.md`. See both fail.
-- [x] 2.2 Change `contracts/workbench.ts`, `workbench-state.ts`, `use-workbench.ts` and `workbench.tsx` as Decision 3 says. Run both scenarios' `Verified by` commands, then the whole `apps/desktop/tests/unit/workbench-state.spec.ts`.
+- [x] 2.2 Change `contracts/workbench.ts`, `workbench-state.ts` and `workbench.tsx` as Decision 3 says. Run both scenarios' `Verified by` commands, then the whole `apps/desktop/tests/unit/workbench-state.spec.ts`.
 
 ## 3. Intent panel and desktop e2e (Decision 4)
 

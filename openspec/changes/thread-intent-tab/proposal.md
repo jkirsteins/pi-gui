@@ -34,7 +34,7 @@ Out of scope: changes to the other tabs, phone versions of other tabs, any model
 
 ## Impact
 
-- Desktop: `apps/desktop/contracts/workbench.ts`, new `apps/desktop/contracts/thread-intent.ts`, `contracts/ipc.ts`, `electron/preload.ts`, `electron/ipc/register-desktop-ipc.ts`, new `electron/workbench/thread-intent.ts`, `electron/main.ts`, `electron/remote/phone-view.ts`, `electron/remote/phone-projection.ts`, `src/features/workbench/workbench-state.ts`, `workbench.tsx`, `use-workbench.ts`, new `intent-panel.tsx` and `use-thread-intent.ts`, `src/app/App.tsx`.
+- Desktop: `apps/desktop/contracts/workbench.ts`, new `apps/desktop/contracts/thread-intent.ts`, `contracts/ipc.ts`, `electron/preload.ts`, `electron/ipc/register-desktop-ipc.ts`, new `electron/workbench/thread-intent.ts`, `electron/main.ts`, `electron/remote/phone-view.ts`, `electron/remote/phone-projection.ts`, `src/features/workbench/workbench-state.ts`, `workbench.tsx`, new `intent-panel.tsx` and `use-thread-intent.ts`, `src/app/App.tsx`.
 - Protocol: `crates/pi-remote-protocol/src/envelope.rs`, its README, the generated TypeScript and Swift types, and every `StateSnapshot`/`StateChange` struct literal in the crates' tests and the demo.
 - Core: `crates/pi-remote-core/src/mirror.rs`, `view.rs`, `app.rs`, `images.rs`, `demo.rs`, new test `tests/intent.rs`.
 - iOS: `apps/ios/Pi/Views/ThreadScreen.swift`, new `IntentSheet.swift`, new UI tests `apps/ios/PiUITests/DemoTests+Intent.swift`.
