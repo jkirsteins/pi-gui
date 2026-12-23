@@ -137,7 +137,12 @@ fn links_threat_model(readme: &str) -> bool {
     let mut h2 = String::new();
     for event in Parser::new(readme) {
         match event {
-            Event::Start(Tag::Heading { level, .. }) => heading = Some((level, String::new())),
+            Event::Start(Tag::Heading { level, .. }) => {
+                if matches!(level, HeadingLevel::H1 | HeadingLevel::H2) {
+                    h2.clear();
+                }
+                heading = Some((level, String::new()));
+            }
             Event::End(TagEnd::Heading(_)) => {
                 if let Some((HeadingLevel::H2, title)) = heading.take() {
                     h2 = title;
@@ -149,7 +154,8 @@ fn links_threat_model(readme: &str) -> bool {
                 }
             }
             Event::Start(Tag::Link { dest_url, .. })
-                if h2 == "Threat model"
+                if heading.is_none()
+                    && h2 == "Threat model"
                     && dest_url.as_ref() == "../../docs/remote-threat-model.md" =>
             {
                 return true;
@@ -210,4 +216,7 @@ fn readme_states_the_compatibility_policy_and_the_supported_range() {
     assert!(readme.contains(LINK_LINE));
     let fenced = readme.replace(LINK_LINE, &format!("```markdown\n{LINK_LINE}\n```"));
     assert!(check_policy(&fenced).is_err());
+    for moved in [format!("## {LINK_LINE}"), format!("# Other\n\n{LINK_LINE}")] {
+        assert!(check_policy(&readme.replace(LINK_LINE, &moved)).is_err());
+    }
 }

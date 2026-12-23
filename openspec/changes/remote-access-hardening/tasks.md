@@ -134,3 +134,58 @@ Every finding below is accepted. No scenario text and no `Verified by` command c
   - Verify with `node scripts/check-cargo-test.mjs pi-remote-protocol threat_model the_threat_model_links_every_mitigation_to_an_existing_test`.
 
 Not in this round: the review NOTE about literal ranges in the specs (1 to 4, 5 to 5). The lead files it as a backlog task.
+
+## Review fix round 2
+
+Both findings are accepted. No scenario text and no `Verified by` command changes. Both fixes replace text matching with a real parser or the real list of registered tests, so the same kind of mutation cannot pass again. Commit and push after each task.
+
+- [x] R2.1 (Rule 3, `crates/pi-remote-protocol/tests/readme.rs`) `links_threat_model` sets `h2` only at the end of a level-2 heading. So a link inside a new level-2 heading, or in the text right after it, still counts for the previous section "Threat model". Rewrite the function's loop:
+  - On `Event::Start(Tag::Heading { level, .. })`: when `matches!(level, HeadingLevel::H1 | HeadingLevel::H2)`, call `h2.clear()` at once. Then set `heading = Some((level, String::new()))` as today. So a level-1 or level-2 heading ends the "Threat model" section where it starts.
+  - On `Event::End(TagEnd::Heading(_))`: unchanged. A finished level-2 heading sets `h2` to its title.
+  - On `Event::Start(Tag::Link { dest_url, .. })`: count the link only when `heading.is_none()` (the link is not inside any heading), `h2 == "Threat model"` and `dest_url.as_ref() == "../../docs/remote-threat-model.md"`.
+  - In `readme_states_the_compatibility_policy_and_the_supported_range`, add two more copies that must be `Err`, each built from `LINK_LINE`: `readme.replace(LINK_LINE, &format!("## {LINK_LINE}"))` (the reviewer's mutation: the link becomes a level-2 heading), and `readme.replace(LINK_LINE, &format!("# Other\n\n{LINK_LINE}"))` (the link moves under a level-1 heading). Both pass the current code, so the test fails before the fix.
+  - Verify with `node scripts/check-cargo-test.mjs pi-remote-protocol readme readme_states_the_compatibility_policy_and_the_supported_range`.
+
+- [ ] R2.2 (Rule 3, `crates/pi-remote-protocol/tests/threat_model.rs`) The Rust matcher reads lines, so a `#[test]` declaration inside `/* ... */` counts. The `.mjs` matcher has the same weakness with a block comment, a string or a template literal. Replace both matchers with sources that cannot be fooled by comments:
+  - **Rust: parse with `syn`.** Add `syn = { version = "2", default-features = false, features = ["parsing", "full"] }` to `[dev-dependencies]` in `crates/pi-remote-protocol/Cargo.toml`. Run `cargo test -p pi-remote-protocol --test threat_model` once without `--locked`, so `Cargo.lock` adds the line `"syn 2.0.119",` to the `pi-remote-protocol` entry and changes nothing else. Check that with `git diff Cargo.lock`, and commit it. Add:
+    ```rust
+    /// Whether `items`, or an inline module among them, has a function `name` with a `#[test]` attribute.
+    fn has_rust_test(items: &[syn::Item], name: &str) -> bool {
+        items.iter().any(|item| match item {
+            syn::Item::Fn(f) => f.sig.ident == name && f.attrs.iter().any(|a| a.path().is_ident("test")),
+            syn::Item::Mod(m) => m.content.as_ref().is_some_and(|(_, items)| has_rust_test(items, name)),
+            _ => false,
+        })
+    }
+    ```
+    For a `.rs` path, `defines_test` returns `Err` when `syn::parse_file(text)` fails, else `Ok` exactly when `has_rust_test(&file.items, name)` holds. Comments are not items, so a commented-out test never counts.
+  - **`.mjs`: list the tests the file registers.** Add `scripts/list-node-tests.mjs`. It imports one test file with `node:test` replaced by a recorder, and prints the registered test names as a JSON array. It runs no test:
+    ```js
+    // Prints, as JSON, the names of the node:test tests that a test file registers, without running them.
+    import { register } from "node:module";
+    import path from "node:path";
+    import { pathToFileURL } from "node:url";
+
+    const recorder = `const names = (globalThis.__registeredTests ??= []);
+    export default function test(name) { if (typeof name === "string") names.push(name); }`;
+    const hooks = `export async function resolve(specifier, context, next) {
+      if (specifier === "node:test") return { url: "data:text/javascript," + encodeURIComponent(${JSON.stringify(recorder)}), shortCircuit: true };
+      return next(specifier, context);
+    }`;
+    register("data:text/javascript," + encodeURIComponent(hooks));
+    await import(pathToFileURL(path.resolve(process.argv[2])).href);
+    process.stdout.write(JSON.stringify(globalThis.__registeredTests ?? []) + "\n");
+    process.exit(0);
+    ```
+    A spike ran this on all six files in `apps/relay/test/`. It listed every test, including the multi-line `test(\n  "name"` form. It ran no test and took 0.1 to 0.8 s per file. A file that uses anything else from `node:test`, such as `test.skip`, makes the import throw, so the check fails closed. Today all six files use only `import test from "node:test"`.
+  - Split `defines_test` into `fn rust_defines_test(text: &str, name: &str) -> Result<bool, String>` (the `syn` part above) and `fn node_tests(root: &Path, file: &Path) -> Result<Vec<String>, String>`. `node_tests` runs `std::process::Command::new("node")` with the arguments `root.join("scripts/list-node-tests.mjs")` and `file`. It returns `Err` with the stderr when the exit status is not success, and otherwise parses stdout with `serde_json::from_str::<Vec<String>>`. `test_exists` reads `.rs` files and calls `rust_defines_test`. For `.mjs` it calls `node_tests` and checks that the list contains `name`. Keep a `HashMap<String, Vec<String>>` in `check`, so each `.mjs` file is listed once. Any other extension stays an error.
+  - Replace the self-test table at the end of the test:
+    - `rust_defines_test` is `Ok(false)` for `"/* #[test]\nfn gone() {} */\nfn other() {}\n"` with name `gone`. This is the reviewer's mutation, and it fails before the fix.
+    - `Ok(false)` for `"// #[test]\n// fn gone() {}\nfn other() {}\n"` with name `gone`.
+    - `Ok(false)` for `"fn helper() {}\n"` with name `helper`.
+    - `Ok(true)` for `"#[test]\nfn here() {}\n"`, for `"#[test]\n#[allow(\n    clippy::too_many_lines,\n    reason = \"r\"\n)]\nfn here() {}\n"`, and for `"mod inner {\n    #[test]\n    fn here() {}\n}\n"`, each with name `here`.
+    - For `.mjs`: write `std::env::temp_dir().join(format!("pi-threat-model-{}.test.mjs", std::process::id()))` with `"import test from \"node:test\";\n/* test(\"gone\", () => {}); */\nconst text = 'test(\"also gone\", () => {})';\ntest(\n  \"here\",\n  async () => {},\n);\n"`. `node_tests` on it must be exactly `vec!["here"]`. Remove the file afterwards.
+    - Keep the existing `check` copies: the renamed test, the moved path, the mitigation without a reference, the missing section, and the dangling residual-risk reference.
+  - Run `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` and `cargo machete crates/pi-remote-protocol`. Verify with `node scripts/check-cargo-test.mjs pi-remote-protocol threat_model the_threat_model_links_every_mitigation_to_an_existing_test`. This test now needs `node` on `PATH` and the workspace's `node_modules`, because the relay test files import helpers from them. `pnpm check:rust`, `scripts/check-cargo-test.mjs` and CI (which runs `pnpm install` first) all have both.
+
+- [ ] R2.3 Run `pnpm check:rust` and every `Verified by` command of `specs/remote-protocol/spec.md` and `specs/remote-threat-model/spec.md`, and report each result.
