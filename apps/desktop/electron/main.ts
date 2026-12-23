@@ -1426,7 +1426,6 @@ app
         state.workspaces.filter((workspace) => isTaskWorkspace(workspace)).map((w) => w.path),
       );
     });
-    app.on("before-quit", () => taskStateWatcher.dispose());
     app.on("will-quit", () => taskStateWatcher.dispose());
     const bridgeOwner: RemoteBridgeOwner = new RemoteBridgeOwner({
       platform: process.platform,

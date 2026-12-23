@@ -347,3 +347,77 @@ test("an open intent tab follows task state writes that change no title", async 
     await harness.close();
   }
 });
+
+test("a cancelled quit keeps the intent following the task state file", async () => {
+  test.setTimeout(240_000);
+  const project = await makeProject("thread-intent-cancel-quit", true);
+  const { harness, window } = await launch(project);
+  try {
+    await openNewThread(window);
+    await window.getByRole("button", { name: "Worktree", exact: true }).click();
+    await window.getByLabel("New thread prompt").fill("Hold the reply.");
+    const start = window.getByRole("button", { name: "Start thread" });
+    await expect(start).toBeEnabled({ timeout: 15_000 });
+    await start.click();
+    await expect(window.getByTestId("composer")).toBeVisible({ timeout: 60_000 });
+    await expect
+      .poll(
+        async () => {
+          const state = await getDesktopState(window);
+          return state.workspaces
+            .find((entry) => entry.id === state.selectedWorkspaceId)
+            ?.sessions.find((entry) => entry.id === state.selectedSessionId)?.status;
+        },
+        { timeout: 60_000 },
+      )
+      .toBe("running");
+
+    await toggle(window).click();
+    const panel = intentPanel(window);
+    await expect(panel).toHaveAttribute("data-intent-kind", "unconfirmed");
+
+    await harness.electronApp.evaluate(({ app, dialog }) => {
+      const state = globalThis as { __quitAnswer?: string; __quitAsked?: number };
+      state.__quitAnswer = "Cancel";
+      state.__quitAsked = 0;
+      dialog.showMessageBox = (async (...args: unknown[]) => {
+        const options = (args.length > 1 ? args[1] : args[0]) as { buttons?: string[] };
+        state.__quitAsked = (state.__quitAsked ?? 0) + 1;
+        return {
+          response: options.buttons?.indexOf(state.__quitAnswer ?? "Cancel") ?? 2,
+          checkboxChecked: false,
+        };
+      }) as never;
+      app.quit();
+    });
+    await expect
+      .poll(() =>
+        harness.electronApp.evaluate(
+          () => (globalThis as { __quitAsked?: number }).__quitAsked ?? 0,
+        ),
+      )
+      .toBeGreaterThan(0);
+
+    const before = await getDesktopState(window);
+    const workspace = before.workspaces.find((entry) => entry.id === before.selectedWorkspaceId)!;
+    expect(workspace.sessions.map((entry) => entry.status)).toEqual(["running"]);
+    const revision = workspace.taskStateRevision ?? 0;
+    const stateFile = join(taskDir(workspace.path), "state.json");
+    const current = JSON.parse(await readFile(stateFile, "utf8")) as Record<string, unknown>;
+    await writeFile(stateFile, JSON.stringify({ ...current, understanding: "## After cancel" }));
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        return state.workspaces.find((entry) => entry.id === workspace.id)?.taskStateRevision ?? 0;
+      })
+      .toBeGreaterThan(revision);
+    await expect(panel).toHaveAttribute("data-intent-kind", "understanding");
+    await expect(panel.getByRole("heading", { name: "After cancel" })).toBeVisible();
+
+    await harness.electronApp.evaluate(() => {
+      (globalThis as { __quitAnswer?: string }).__quitAnswer = "Quit now";
+    });
+  } finally {
+    await harness.close();
+  }
+});
