@@ -182,3 +182,81 @@ test("a run that fails after its prompt call returns is still reported as not de
   expect(details?.error).toContain("its prompt was not delivered");
   expect(details?.error).toContain("scripted failure");
 });
+
+test("a run that fails more than a second after its prompt shows is still reported as not delivered", async () => {
+  let showPrompt!: () => void;
+  let failRun!: () => void;
+  const f = fixture(async (emit, state) => {
+    emit(update("running"), () => (state.status = "running"));
+    showPrompt = () =>
+      emit(update("running"), () => {
+        state.transcript = [
+          {
+            kind: "custom",
+            id: "tm",
+            createdAt: at,
+            customType: "pi-gui.thread-message",
+            text: "x",
+            threadMessage: { id: state.threadMessageId },
+          } as unknown as TranscriptMessage,
+        ];
+      });
+    failRun = () =>
+      emit(
+        {
+          type: "runFailed",
+          sessionRef: started,
+          timestamp: at,
+          error: { message: "scripted failure" },
+        } as unknown as SessionDriverEvent,
+        () => (state.status = "failed"),
+      );
+  });
+  const result = f.run();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  showPrompt();
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  failRun();
+  const details = (await result).details;
+  expect(details?.error).toContain("its prompt was not delivered");
+  expect(details?.error).toContain("scripted failure");
+});
+
+test("a thread that stops running without showing the prompt is still reported as not delivered", async () => {
+  let stop!: () => void;
+  const f = fixture(async (emit, state) => {
+    emit(update("running"), () => (state.status = "running"));
+    stop = () => emit(update("idle"), () => (state.status = "idle"));
+  });
+  const result = f.run();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  stop();
+  const details = (await result).details;
+  expect(details?.error).toContain("its prompt was not delivered");
+});
+
+test("a shown prompt whose run's last update is still on its way at the time limit is reported as started", async () => {
+  test.setTimeout(30_000);
+  let showPrompt!: () => void;
+  const f = fixture(async (emit, state) => {
+    emit(update("running"), () => (state.status = "running"));
+    showPrompt = () =>
+      emit(update("running"), () => {
+        state.transcript = [
+          {
+            kind: "custom",
+            id: "tm",
+            createdAt: at,
+            customType: "pi-gui.thread-message",
+            text: "x",
+            threadMessage: { id: state.threadMessageId },
+          } as unknown as TranscriptMessage,
+        ];
+      });
+  });
+  const result = f.run();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  showPrompt();
+  const details = (await result).details;
+  expect(details?.error).toBeUndefined();
+});

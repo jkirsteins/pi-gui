@@ -1607,9 +1607,11 @@ async function launchPromptDelivery(
     let runningTimer: ReturnType<typeof setTimeout> | undefined;
     const timeout = setTimeout(() => {
       finish(
-        new Error(
-          `The ${subject} did not acknowledge its prompt within ${CHILD_START_TIMEOUT_MS}ms.`,
-        ),
+        submissionEnded && promptShown()
+          ? "running"
+          : new Error(
+              `The ${subject} did not acknowledge its prompt within ${CHILD_START_TIMEOUT_MS}ms.`,
+            ),
       );
     }, CHILD_START_TIMEOUT_MS);
     const unsubscribe = store.subscribeToSessionEvents((event) => {
@@ -1624,16 +1626,27 @@ async function launchPromptDelivery(
         finish(new Error(`Failed to start ${subject}: the session closed.`));
         return;
       }
-      acknowledgeCurrentState();
-      if (
-        submissionEnded &&
-        !settled &&
-        !runningTimer &&
-        store.sessionFromState(childRef)?.status !== "running"
-      ) {
-        finish(new Error(noRunMessage));
-      }
+      if (submissionEnded) acknowledgeAfterSubmission();
+      else acknowledgeCurrentState();
     });
+
+    function promptShown(): boolean {
+      return store.transcriptFor(childRef).some(isPrompt);
+    }
+
+    // The turn is over, so only the run's own events are left; they end with its idle or failure update.
+    function acknowledgeAfterSubmission(): void {
+      try {
+        const status = initialPromptDeliveryStatus(store, childRef, isPrompt, subject);
+        if (status === "responded") {
+          finish(status);
+        } else if (store.sessionFromState(childRef)?.status !== "running") {
+          finish(promptShown() ? "running" : new Error(noRunMessage));
+        }
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(errorMessage(error)));
+      }
+    }
 
     function cleanup(): void {
       clearTimeout(timeout);
@@ -1680,15 +1693,12 @@ async function launchPromptDelivery(
         if (settled) {
           return;
         }
-        acknowledgeCurrentState();
-        if (!settled && !runningTimer) {
-          if (store.sessionFromState(childRef)?.status === "running") {
-            // The run's events are still on their way; they end with its idle or failure update.
-            submissionEnded = true;
-            return;
-          }
-          finish(new Error(noRunMessage));
+        submissionEnded = true;
+        if (runningTimer) {
+          clearTimeout(runningTimer);
+          runningTimer = undefined;
         }
+        acknowledgeAfterSubmission();
       },
       (error) => {
         if (settled && waitingFinished) {
