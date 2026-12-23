@@ -4,8 +4,8 @@ use crate::view::{
     ThreadIndicatorView, ThreadRow, ThreadStatusView,
 };
 use pi_remote_protocol::{
-    Card, EntryKind, LimitLine, Project, SectionPage, StateChange, StateSnapshot, TaskThread,
-    ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
+    Card, EntryKind, IntentKind, LimitLine, Project, SectionPage, StateChange, StateSnapshot,
+    TaskThread, ThreadIntent, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
 };
 
 use std::collections::HashMap;
@@ -44,6 +44,10 @@ pub(crate) struct Mirror {
     pub replies: HashMap<u32, CachedReply>,
     pub cards: Vec<Card>,
     pub limits: Vec<LimitLine>,
+    /// The open thread's intent, from its newest snapshot or change.
+    pub intent: Option<ThreadIntent>,
+    /// The text of the intent and its blocks, rendered once per text.
+    pub intent_blocks: Option<(String, Vec<BlockView>)>,
     /// A snapshot for the open thread arrived since it was opened, so changes may set its cards.
     pub cards_for_open: bool,
     pub sections: HashMap<(String, u32), SectionText>,
@@ -75,6 +79,7 @@ impl Mirror {
         self.entries.clear();
         self.older_in_flight = None;
         self.cards.clear();
+        self.intent = None;
         self.cards_for_open = false;
         self.sections.clear();
     }
@@ -94,6 +99,7 @@ impl Mirror {
         self.entries.clear();
         self.cards = snapshot.cards;
         self.limits = snapshot.limits;
+        self.intent = snapshot.intent;
         self.cards_for_open = true;
         self.sections.retain(|_, s| s.blocks.is_some());
         if let Some(page) = snapshot.transcript {
@@ -138,6 +144,9 @@ impl Mirror {
         if let Some(limits) = change.limits {
             self.limits = limits;
         }
+        if let Some(intent) = change.intent {
+            self.intent = Some(intent);
+        }
         if let Some(page) = change.transcript {
             self.apply_transcript(page);
         }
@@ -180,6 +189,17 @@ impl Mirror {
                 e.index == *index && matches!(e.kind, EntryKind::Assistant | EntryKind::User)
             })
         });
+    }
+
+    /// Renders the intent's text when it changed, and forgets the blocks once there is no intent.
+    pub fn refresh_intent_blocks(&mut self) {
+        let Some(intent) = self.intent.as_ref().filter(|i| i.kind != IntentKind::Empty) else {
+            self.intent_blocks = None;
+            return;
+        };
+        if self.intent_blocks.as_ref().map(|(text, _)| text) != Some(&intent.text) {
+            self.intent_blocks = Some((intent.text.clone(), markdown::render(&intent.text, false)));
+        }
     }
 
     /// Marks the first section of each waiting record as in flight and returns the requests to send.

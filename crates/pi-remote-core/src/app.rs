@@ -11,13 +11,13 @@ use crate::mirror::{ChangeOutcome, Mirror, status_view};
 use crate::runs::{OpenRun, RunMenu};
 use crate::uploads::Uploads;
 use crate::view::{
-    CardView, ComposerView, ConnectionView, NewThreadModelView, NewThreadProjectView,
-    NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView,
-    ThreadIndicatorView, ThreadView, ViewModel, banner,
+    CardView, ComposerView, ConnectionView, INTENT_EMPTY, INTENT_NOT_CONFIRMED, IntentKindView,
+    IntentView, NewThreadModelView, NewThreadProjectView, NewThreadView, PairingError, PillView,
+    ReadOnlyButton, ReadOnlyView, ScreenView, ThreadIndicatorView, ThreadView, ViewModel, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
-    CardClose, FrameError, Initiator, Message, ModelChoice, ModelRef,
+    CardClose, FrameError, Initiator, IntentKind, Message, ModelChoice, ModelRef,
     NEW_THREAD_OPTIONS_SINCE_VERSION, NEW_THREAD_SINCE_VERSION, PairingPayload, Project, Session,
     StartEnvironment, StartKind, StateChange, ThreadAction, ThreadStatus,
 };
@@ -937,6 +937,7 @@ impl App for RemoteCore {
         );
         let command = model.handle(event);
         model.mirror.refresh_blocks();
+        model.mirror.refresh_intent_blocks();
         if quiet {
             command
         } else {
@@ -986,6 +987,7 @@ impl App for RemoteCore {
                 },
                 read_only: read_only_of(summary),
                 images: model.images.view(),
+                intent: intent_view(&model.mirror),
                 card: model.mirror.cards.first().map(|card| CardView {
                     id: card.id.clone(),
                     subtask: card.subtask.clone(),
@@ -1020,6 +1022,25 @@ impl App for RemoteCore {
             run: model.run_view(),
         }
     }
+}
+
+fn intent_view(mirror: &Mirror) -> Option<IntentView> {
+    let intent = mirror.intent.as_ref()?;
+    let (kind, note) = match intent.kind {
+        IntentKind::Understanding => (IntentKindView::Understanding, None),
+        IntentKind::Unconfirmed => (IntentKindView::Unconfirmed, Some(INTENT_NOT_CONFIRMED)),
+        IntentKind::Message => (IntentKindView::Message, None),
+        IntentKind::Empty => (IntentKindView::Empty, Some(INTENT_EMPTY)),
+    };
+    Some(IntentView {
+        kind,
+        note: note.map(str::to_owned),
+        blocks: mirror
+            .intent_blocks
+            .as_ref()
+            .map(|(_, blocks)| blocks.clone())
+            .unwrap_or_default(),
+    })
 }
 
 fn read_only_of(summary: &pi_remote_protocol::ThreadSummary) -> Option<ReadOnlyView> {
