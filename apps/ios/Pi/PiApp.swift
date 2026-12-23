@@ -7,6 +7,15 @@ struct PiApp: App {
     @StateObject private var network: NetworkReporter
 
     init() {
+        #if DEBUG
+            if let text = ProcessInfo.processInfo.environment["PI_TEST_LEGACY_PAIRING"] {
+                if let data = Data(base64Encoded: text), !data.isEmpty {
+                    Keychain.saveLegacy([UInt8](data))
+                } else {
+                    Keychain.delete()
+                }
+            }
+        #endif
         let shell = CoreShell()
         _core = StateObject(wrappedValue: shell)
         _network = StateObject(wrappedValue: NetworkReporter { shell.send(.networkChanged) })

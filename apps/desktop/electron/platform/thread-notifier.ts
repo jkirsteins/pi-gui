@@ -14,6 +14,13 @@ export interface ThreadNotification {
   readonly body: string;
 }
 
+/** What the phone push carries: the thread id and the desktop notification's text. */
+export interface PhonePush {
+  readonly thread: string;
+  readonly title: string;
+  readonly body: string;
+}
+
 export interface ThreadNotifierOptions {
   readonly store: Pick<DesktopAppStore, "subscribeToSessionEvents">;
   /** Ids of sessions that must never notify (the lifecycle plugin's silence). */
@@ -21,7 +28,7 @@ export interface ThreadNotifierOptions {
   /** Whether the user is looking at the thread now (focused window, selected thread). */
   readonly isActivelyViewed: (state: DesktopAppState, target: SessionRef) => boolean;
   readonly showOnDesktop: (notification: ThreadNotification) => Promise<void>;
-  readonly pushToPhone: (thread: string) => void;
+  readonly pushToPhone: (push: PhonePush) => void;
   readonly now?: () => number;
 }
 
@@ -42,7 +49,11 @@ export class ThreadNotifier {
       if (!pick) return;
       const shown = this.options.showOnDesktop(pick);
       try {
-        this.options.pushToPhone(sessionKey(pick.target));
+        this.options.pushToPhone({
+          thread: sessionKey(pick.target),
+          title: pick.title,
+          body: pick.body,
+        });
       } catch (error) {
         console.error("[thread-notifier] pushToPhone failed", error);
       }

@@ -76,6 +76,50 @@ final class DesktopE2ETests: XCTestCase {
         waitForLabel(banner, equals: "Reconnecting (attempt 7)", timeout: 4)
     }
 
+    func testNotificationTapOpensItsThread() throws {
+        guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
+            XCTFail("PI_E2E_PAYLOAD is missing")
+            return
+        }
+        let app = XCUIApplication()
+        app.launch()
+        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 30)
+        let field = app.textFields["Pairing code"]
+        field.tap()
+        field.typeText(payload)
+        app.buttons["Pair"].tap()
+        XCTAssertTrue(alphaRow(app).waitForExistence(timeout: 180), "the thread Alpha shows after Allow")
+
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 30), "the permission alert shows")
+        allow.tap()
+
+        XCUIDevice.shared.press(.home)
+        tapBanner(springboard, timeout: 60)
+        assertOpensAlpha(app, timeout: 30)
+
+        app.terminate()
+        tapBanner(springboard, timeout: 90)
+        assertOpensAlpha(app, timeout: 90)
+    }
+
+    private func tapBanner(_ springboard: XCUIApplication, timeout: TimeInterval) {
+        let banner = springboard.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS 'needs your attention'")
+        )
+        .firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: timeout), "a notification banner shows")
+        banner.tap()
+    }
+
+    private func assertOpensAlpha(_ app: XCUIApplication, timeout: TimeInterval) {
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "the app comes to the front")
+        XCTAssertTrue(app.navigationBars["Alpha"].waitForExistence(timeout: timeout), "the Alpha thread opens")
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertEqual(app.state, .runningForeground, "the app still runs")
+    }
+
     func testAnswersCards() throws {
         guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
             XCTFail("PI_E2E_PAYLOAD is missing")
