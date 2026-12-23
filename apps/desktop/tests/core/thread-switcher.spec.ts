@@ -101,6 +101,7 @@ test("Ctrl-Tab switches threads in most-recently-used order and keeps it across 
       .filter({ hasText: "Thread two" })
       .first();
     await threadTwoRow.hover();
+    window.once("dialog", (dialog) => void dialog.accept());
     await threadTwoRow.getByLabel("Archive Thread two").click();
     await expect(
       window.locator(".session-list > .session-row").filter({ hasText: "Thread two" }),

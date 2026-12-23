@@ -32,6 +32,7 @@ test("archives a hovered thread into a restorable sidebar section", async () => 
     await expect(timeLabel).toHaveCSS("opacity", "1");
 
     await activeRow.hover();
+    window.once("dialog", (dialog) => void dialog.accept());
     await archiveButton.click();
     await expect(window.locator(".chat-header__title")).toHaveText("Thread one");
     const archivedGroup = window.locator(".archived-thread-group");

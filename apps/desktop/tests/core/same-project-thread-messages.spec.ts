@@ -121,6 +121,7 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
       .filter({ has: window.getByLabel(`Archive ${title}`) })
       .first();
     await row.hover();
+    window.once("dialog", (dialog) => void dialog.accept());
     await row.getByLabel(`Archive ${title}`).click();
   };
   const otherId = other

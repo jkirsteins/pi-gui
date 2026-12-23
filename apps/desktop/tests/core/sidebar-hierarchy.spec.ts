@@ -169,6 +169,7 @@ async function launchSidebar(
       window.locator(`.session-list--pinned .session-row[data-session-id="${idOf(thread.title)}"]`),
     ).toBeVisible();
   }
+  window.on("dialog", (dialog) => void dialog.accept());
   for (const thread of threads.filter((entry) => entry.archive)) {
     await row(thread.title).hover();
     await row(thread.title)
