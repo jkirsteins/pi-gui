@@ -24,8 +24,8 @@
 
 ## 4. Protocol (Decision 6)
 
-- [ ] 4.1 Create `crates/pi-remote-protocol/tests/intent.rs` with `the_intent_round_trips_and_a_snapshot_without_it_is_unchanged`. See it fail to compile.
-- [ ] 4.2 Add `IntentKind`, `ThreadIntent` and the two `intent` fields. Fix every `StateSnapshot`/`StateChange` struct literal (`rg "StateSnapshot \{|StateChange \{" crates`). Regenerate the generated types. Add the README line. Run the scenario's `Verified by` command, then `cargo test -p pi-remote-protocol`, then `pnpm check:rust`.
+- [x] 4.1 Create `crates/pi-remote-protocol/tests/intent.rs` with `the_intent_round_trips_and_a_snapshot_without_it_is_unchanged`. See it fail to compile.
+- [x] 4.2 Add `IntentKind`, `ThreadIntent` and the two `intent` fields. Fix every `StateSnapshot`/`StateChange` struct literal (`rg "StateSnapshot \{|StateChange \{" crates`). Regenerate the generated types. Add the README line. Run the scenario's `Verified by` command, then `cargo test -p pi-remote-protocol`, then `pnpm check:rust`.
 
 ## 5. Desktop phone projection (Decision 5)
 

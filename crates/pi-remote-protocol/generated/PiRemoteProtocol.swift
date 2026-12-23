@@ -558,6 +558,31 @@ public struct TranscriptPage: Codable {
 	}
 }
 
+/// How a thread's intent was found.
+public enum IntentKind: String, Codable {
+	/// The understanding the user confirmed.
+	case understanding
+	/// The first message of a task whose understanding is not confirmed yet.
+	case unconfirmed
+	/// The first message of a thread outside a task.
+	case message
+	/// There is no message yet.
+	case empty
+}
+
+/// What a thread is trying to achieve.
+public struct ThreadIntent: Codable {
+	/// How the intent was found.
+	public let kind: IntentKind
+	/// The markdown text; empty for `empty`.
+	public let text: String?
+
+	public init(kind: IntentKind, text: String?) {
+		self.kind = kind
+		self.text = text
+	}
+}
+
 /// A numbered change that applies to the push numbered `base`.
 public struct StateChange: Codable {
 	/// The sequence number of this change.
@@ -578,8 +603,10 @@ public struct StateChange: Codable {
 	public let cards: [Card]?
 	/// The new limit lines, when they changed; empty once none shows.
 	public let limits: [LimitLine]?
+	/// The new intent of the subscribed thread, when it changed.
+	public let intent: ThreadIntent?
 
-	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?) {
+	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?, intent: ThreadIntent?) {
 		self.seq = seq
 		self.base = base
 		self.projects = projects
@@ -589,6 +616,7 @@ public struct StateChange: Codable {
 		self.transcript = transcript
 		self.cards = cards
 		self.limits = limits
+		self.intent = intent
 	}
 }
 
@@ -606,14 +634,17 @@ public struct StateSnapshot: Codable {
 	public let cards: [Card]?
 	/// The provider limit lines to show, if any.
 	public let limits: [LimitLine]?
+	/// The intent of the subscribed thread, when there is one.
+	public let intent: ThreadIntent?
 
-	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?) {
+	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?, intent: ThreadIntent?) {
 		self.seq = seq
 		self.projects = projects
 		self.threads = threads
 		self.transcript = transcript
 		self.cards = cards
 		self.limits = limits
+		self.intent = intent
 	}
 }
 

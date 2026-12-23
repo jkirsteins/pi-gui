@@ -335,6 +335,26 @@ export interface TranscriptPage {
 	entries: TranscriptEntry[];
 }
 
+/** How a thread's intent was found. */
+export enum IntentKind {
+	/** The understanding the user confirmed. */
+	Understanding = "understanding",
+	/** The first message of a task whose understanding is not confirmed yet. */
+	Unconfirmed = "unconfirmed",
+	/** The first message of a thread outside a task. */
+	Message = "message",
+	/** There is no message yet. */
+	Empty = "empty",
+}
+
+/** What a thread is trying to achieve. */
+export interface ThreadIntent {
+	/** How the intent was found. */
+	kind: IntentKind;
+	/** The markdown text; empty for `empty`. */
+	text?: string;
+}
+
 /** A numbered change that applies to the push numbered `base`. */
 export interface StateChange {
 	/** The sequence number of this change. */
@@ -355,6 +375,8 @@ export interface StateChange {
 	cards?: Card[];
 	/** The new limit lines, when they changed; empty once none shows. */
 	limits?: LimitLine[];
+	/** The new intent of the subscribed thread, when it changed. */
+	intent?: ThreadIntent;
 }
 
 /** The full projection, sent for every `subscribe`. */
@@ -371,6 +393,8 @@ export interface StateSnapshot {
 	cards?: Card[];
 	/** The provider limit lines to show, if any. */
 	limits?: LimitLine[];
+	/** The intent of the subscribed thread, when there is one. */
+	intent?: ThreadIntent;
 }
 
 /** The payload of the desktop's handshake reply. */

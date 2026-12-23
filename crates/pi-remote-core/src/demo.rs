@@ -491,6 +491,7 @@ impl DemoHost {
                     transcript: self.open.as_deref().and_then(|id| self.latest_page(id)),
                     cards: self.cards_for(self.open.as_deref()),
                     limits: Vec::new(),
+                    intent: None,
                 })]
             }
             Message::PageRequest { thread, before } => self
@@ -780,6 +781,7 @@ impl DemoHost {
             transcript,
             cards: None,
             limits: None,
+            intent: None,
         })
     }
 

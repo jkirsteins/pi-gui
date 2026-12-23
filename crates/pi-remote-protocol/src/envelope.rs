@@ -397,6 +397,32 @@ pub struct LimitLine {
     pub detail: String,
 }
 
+/// How a thread's intent was found.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum IntentKind {
+    /// The understanding the user confirmed.
+    Understanding,
+    /// The first message of a task whose understanding is not confirmed yet.
+    Unconfirmed,
+    /// The first message of a thread outside a task.
+    Message,
+    /// There is no message yet.
+    Empty,
+}
+
+/// What a thread is trying to achieve.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ThreadIntent {
+    /// How the intent was found.
+    pub kind: IntentKind,
+    /// The markdown text; empty for `empty`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+}
+
 /// The full projection, sent for every `subscribe`.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -416,6 +442,9 @@ pub struct StateSnapshot {
     /// The provider limit lines to show, if any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<LimitLine>,
+    /// The intent of the subscribed thread, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<ThreadIntent>,
 }
 
 /// A numbered change that applies to the push numbered `base`.
@@ -447,6 +476,9 @@ pub struct StateChange {
     /// The new limit lines, when they changed; empty once none shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<Vec<LimitLine>>,
+    /// The new intent of the subscribed thread, when it changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<ThreadIntent>,
 }
 
 /// The kind of an uploaded attachment.
