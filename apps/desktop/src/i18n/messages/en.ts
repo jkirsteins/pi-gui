@@ -326,6 +326,7 @@ export const en = {
   "settings.general.phoneAccess.phone.connected": "Connected",
   "settings.general.phoneAccess.phone.lastSeen": "Last seen {time}",
   "settings.general.phoneAccess.phone.revoke": "Revoke",
+  "settings.general.phoneAccess.appStore.link": "Get {name} for iPhone and iPad",
   "settings.general.phoneAccess.pair.button": "Pair a phone",
   "settings.general.phoneAccess.pair.title": "New phone",
   "settings.general.phoneAccess.pair.scan": "Scan with your phone",

@@ -122,8 +122,10 @@ export function useStateActionRunner(deps: StateActionDeps): RunStateAction {
 
 /** Every pending or failed status among the keys; keeps its identity until one changes. */
 export function useActionStatuses(keys: readonly string[]): readonly ActionStatus[] {
-  const signature = useSyncExternalStore(desktopActionTracker.subscribe, () =>
-    JSON.stringify(desktopActionTracker.statuses(keys)),
+  const signature = useSyncExternalStore(
+    desktopActionTracker.subscribe,
+    () => JSON.stringify(desktopActionTracker.statuses(keys)),
+    () => "[]",
   );
   return useMemo(() => desktopActionTracker.statuses(keys), [signature]);
 }

@@ -2199,6 +2199,14 @@
   font-weight: var(--font-medium);
 }
 
+.settings-row__link {
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: var(--font-medium);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .settings-row__description {
   font-size: 12px;
   color: var(--muted-soft);
