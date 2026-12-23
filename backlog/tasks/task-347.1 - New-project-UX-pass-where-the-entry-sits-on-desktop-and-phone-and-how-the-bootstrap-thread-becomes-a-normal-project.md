@@ -3,9 +3,10 @@ id: TASK-347.1
 title: >-
   New project UX pass: where the entry sits on desktop and phone, and how the
   bootstrap thread becomes a normal project
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-23T19:55:04Z'
+updated_date: '2026-12-23T20:43:15Z'
 labels:
   - desktop
   - ios
@@ -34,3 +35,9 @@ Why first: TASK-347 asks for an agreed UX before building. Placement decides the
 - [ ] #4 The form fields are decided: location (remembered default base folder), name, description, and how the phone picks a location on the desktop's disk
 - [ ] #5 The agreed outcome is recorded in a backlog document linked from TASK-347, with mockups or screenshots
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Plan task. UX decisions agreed in the epic workflow thread on 2026-12-23: desktop quiet row + picker entry; phone row in New thread sheet; create folder + git init first, normal local thread; form with remembered base folder, phone picks from suggested base folders only.
+<!-- SECTION:NOTES:END -->
