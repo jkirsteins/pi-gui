@@ -6675,7 +6675,9 @@ export class DesktopAppStore {
     const key = sessionKey(sessionRef);
     this.sessionState.sessionSubscriptions.get(key)?.();
     this.sessionState.sessionSubscriptions.delete(key);
-    void this.driver.sendUserMessage(sessionRef, { text }).catch((error: unknown) => console.error(error));
+    void this.driver
+      .sendUserMessage(sessionRef, { text })
+      .catch((error: unknown) => console.error(error));
   }
 
   sessionEventsReceivedForTest(sessionRef: SessionRef): number {
