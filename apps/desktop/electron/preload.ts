@@ -60,6 +60,7 @@ import type { ExtensionActionEffect, ExtensionActionRequest } from "../contracts
 import type { ClipboardImageRead } from "../contracts/composer-attachments";
 import type { DesktopEditorList } from "../contracts/editors";
 import type { PromptRefineResult } from "../contracts/prompt-refine";
+import type { ThreadIntent } from "../contracts/thread-intent";
 import type { SaveTaskWorkbenchTemplateInput, TaskWorkbenchTemplate } from "../contracts/workbench";
 import type {
   TurnChangesInput,
@@ -171,6 +172,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<TaskWorkbenchTemplate | null>,
   saveTaskWorkbenchTemplate: (input: SaveTaskWorkbenchTemplateInput) =>
     ipcRenderer.invoke(desktopIpc.saveTaskWorkbenchTemplate, input) as Promise<void>,
+  getThreadIntent: (target: SessionRef) =>
+    ipcRenderer.invoke(desktopIpc.getThreadIntent, target) as Promise<ThreadIntent>,
   listExtensionViews: (target: SessionRef) =>
     ipcRenderer.invoke(desktopIpc.listExtensionViews, target) as Promise<
       readonly DesktopExtensionViewInfo[]

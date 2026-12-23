@@ -48,6 +48,8 @@ import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mc
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
 import { imageBufferSize } from "./ipc/composer-attachment-pixels";
+import { readState } from "../../../plugins/lifecycle/src/state";
+import { readThreadIntent } from "./workbench/thread-intent";
 import { PhoneView } from "./remote/phone-view";
 import { phonePushSink, RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
@@ -1405,6 +1407,13 @@ app
     themeManager.setMode(store.snapshot().themeMode);
     let phoneView: PhoneView | undefined;
     let heldPhoneMessages: Parameters<PhoneView["receive"]>[0][] | undefined;
+    const threadIntents = {
+      read: (ref: SessionRef) =>
+        readThreadIntent(store.snapshot(), ref, {
+          transcript: (target) => store.getThreadTranscript(target),
+          taskState: (workspacePath) => readState(workspacePath),
+        }),
+    };
     const bridgeOwner: RemoteBridgeOwner = new RemoteBridgeOwner({
       platform: process.platform,
       userDataDir: configuredUserDataDir,
@@ -1683,6 +1692,7 @@ app
       owners: {
         state: store,
         workbench: store,
+        threadIntent: threadIntents,
         backlog: backlogOwner,
         extensionViews,
         review: new ReviewOwner({

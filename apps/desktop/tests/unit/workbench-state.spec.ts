@@ -13,7 +13,7 @@ import {
   effectiveWorkbenchView,
   reduceWorkbench,
   restoreWorkbenchView,
-  withWorkflowTab,
+  withPinnedTabs,
 } from "../../src/features/workbench/workbench-state";
 
 test("tasks without a saved layout keep the workbench hidden with Changes ready", () => {
@@ -166,11 +166,11 @@ test("a saved workflow tab is kept for workflow threads only and cannot be close
   expect(saved.tools).toEqual([{ kind: "changes" }, { kind: "workflow" }]);
   expect(saved.selection).toEqual({ kind: "tool", toolId: "workflow" });
 
-  const inWorkflow = withWorkflowTab(saved, true);
-  expect(inWorkflow.tools).toEqual([{ kind: "workflow" }, { kind: "changes" }]);
+  const inWorkflow = withPinnedTabs(saved, true);
+  expect(inWorkflow.tools.map(toolRefId)).toEqual(["intent", "workflow", "changes"]);
   expect(inWorkflow.selection).toEqual({ kind: "tool", toolId: "workflow" });
-  const elsewhere = withWorkflowTab(saved, false);
-  expect(elsewhere.tools).toEqual([{ kind: "changes" }]);
+  const elsewhere = withPinnedTabs(saved, false);
+  expect(elsewhere.tools.map(toolRefId)).toEqual(["intent", "changes"]);
   expect(elsewhere.selection).toEqual({ kind: "tool", toolId: "changes" });
 
   const firstOpen = effectiveWorkbenchView(initial, {
@@ -179,18 +179,21 @@ test("a saved workflow tab is kept for workflow threads only and cannot be close
   });
   expect(firstOpen).toMatchObject({
     visibility: "hidden",
-    tools: [{ kind: "workflow" }, { kind: "changes" }],
     selection: { kind: "tool", toolId: "workflow" },
   });
+  expect(firstOpen.tools.map(toolRefId)).toEqual(["intent", "workflow", "changes"]);
   const later = effectiveWorkbenchView(initial, { workflowThread: true, hasSavedLayout: true });
   expect(later).toMatchObject({
     visibility: "hidden",
-    tools: [{ kind: "workflow" }, { kind: "changes" }],
     selection: { kind: "tool", toolId: "changes" },
   });
-  expect(effectiveWorkbenchView(initial, { workflowThread: false, hasSavedLayout: false })).toBe(
-    initial,
-  );
+  expect(later.tools.map(toolRefId)).toEqual(["intent", "workflow", "changes"]);
+  const plain = effectiveWorkbenchView(initial, { workflowThread: false, hasSavedLayout: false });
+  expect(plain).toMatchObject({
+    visibility: "hidden",
+    selection: { kind: "tool", toolId: "intent" },
+  });
+  expect(plain.tools.map(toolRefId)).toEqual(["intent", "changes"]);
 
   expect(reduceWorkbench(saved, { type: "close-tool", toolId: "workflow" })).toBe(saved);
   const activated = reduceWorkbench(initial, { type: "activate-tool", toolId: "workflow" });
@@ -199,6 +202,39 @@ test("a saved workflow tab is kept for workflow threads only and cannot be close
     tools: [{ kind: "changes" }, { kind: "workflow" }],
     selection: { kind: "tool", toolId: "workflow" },
   });
+});
+
+test("layout rules put the intent tab first", () => {
+  const initial = initialWorkbenchView("checkout");
+  const decoded = decodeTaskWorkbenchTemplate({
+    ...initial,
+    tools: [{ kind: "intent" }, { kind: "workflow" }, { kind: "changes" }],
+    selection: { kind: "tool", toolId: "intent" },
+  });
+  expect(decoded.tools.map(toolRefId)).toEqual(["intent", "workflow", "changes"]);
+  expect(decoded.selection).toEqual({ kind: "tool", toolId: "intent" });
+
+  const first = effectiveWorkbenchView(initial, { workflowThread: false, hasSavedLayout: false });
+  expect(first.visibility).toBe("hidden");
+  expect(first.tools.map(toolRefId)).toEqual(["intent", "changes"]);
+  expect(first.selection).toEqual({ kind: "tool", toolId: "intent" });
+
+  const savedFiles = effectiveWorkbenchView(
+    {
+      ...initial,
+      tools: [{ kind: "files" }],
+      selection: { kind: "tool", toolId: "files" },
+    },
+    { workflowThread: false, hasSavedLayout: true },
+  );
+  expect(savedFiles.tools.map(toolRefId)).toEqual(["intent", "files"]);
+  expect(savedFiles.selection).toEqual({ kind: "tool", toolId: "files" });
+
+  expect(reduceWorkbench(first, { type: "close-tool", toolId: "intent" })).toBe(first);
+  const selectedChanges = reduceWorkbench(first, { type: "activate-tool", toolId: "changes" });
+  const closed = reduceWorkbench(selectedChanges, { type: "close-tool", toolId: "changes" });
+  expect(closed.tools.map(toolRefId)).toEqual(["intent"]);
+  expect(closed.selection).toEqual({ kind: "tool", toolId: "intent" });
 });
 
 test("the workflow tab does not count toward the tool limit", () => {
@@ -216,8 +252,8 @@ test("the workflow tab does not count toward the tool limit", () => {
     effectiveWorkbenchView(full, { workflowThread: true, hasSavedLayout: true }),
     { type: "set-visibility", visibility: "visible" },
   );
-  expect(epic.tools).toHaveLength(33);
-  expect(decodeTaskWorkbenchTemplate(epic).tools).toHaveLength(33);
+  expect(epic.tools).toHaveLength(34);
+  expect(decodeTaskWorkbenchTemplate(epic).tools).toHaveLength(34);
   expect(() =>
     decodeTaskWorkbenchTemplate({ ...full, tools: [...full.tools, { kind: "files" }] }),
   ).toThrow("Invalid workbench template: tools");

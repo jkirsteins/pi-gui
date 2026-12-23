@@ -1,0 +1,30 @@
+import type { SessionRef } from "@pi-gui/session-driver";
+import type { DesktopAppState, TranscriptMessage } from "../../contracts/desktop-state";
+import { taskLeadOf } from "../../contracts/task-threads";
+import { threadIntentOf, type ThreadIntent } from "../../contracts/thread-intent";
+
+export interface ThreadIntentIo {
+  transcript(ref: SessionRef): Promise<readonly TranscriptMessage[] | undefined>;
+  /** undefined when the folder has no lifecycle task state. */
+  taskState(workspacePath: string): { readonly understanding?: string } | undefined;
+}
+
+/** The thread's intent from the lifecycle task state and the transcript only; no model is called. */
+export async function readThreadIntent(
+  state: Pick<DesktopAppState, "workspaces" | "childThreadLinks">,
+  ref: SessionRef,
+  io: ThreadIntentIo,
+): Promise<ThreadIntent> {
+  const lead = taskLeadOf(state, ref);
+  const source = lead ?? ref;
+  const leadWorkspace =
+    lead && state.workspaces.find((workspace) => workspace.id === lead.workspaceId);
+  const task = leadWorkspace ? io.taskState(leadWorkspace.path) : undefined;
+  const transcript = await io.transcript(source);
+  const first = transcript?.find((item) => item.kind === "message" && item.role === "user");
+  return threadIntentOf({
+    inTask: Boolean(lead),
+    understanding: task?.understanding,
+    firstMessage: first?.kind === "message" ? first.text : undefined,
+  });
+}

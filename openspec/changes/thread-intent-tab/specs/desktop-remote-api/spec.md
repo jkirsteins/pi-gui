@@ -1,0 +1,20 @@
+## ADDED Requirements
+
+### Requirement: The phone gets the open thread's intent and its changes
+
+Main SHALL put the listed subscribed thread's intent, from the same `readThreadIntent`, in the snapshot's `intent`, and SHALL send a change with the new `intent` whenever it differs from the last one sent. Without a listed subscribed thread there SHALL be no `intent`. The text SHALL be cut to 16384 UTF-8 bytes on a character boundary, followed by " [trimmed]". An intent that makes the snapshot too big SHALL go in a follow-up change on the snapshot's `seq`.
+
+#### Scenario: The phone gets the worker's intent and the confirmed understanding live
+
+- **WHEN** a phone view's fake store has a task lead L in a task worktree with a worker W (a child link from L with role "designer"); L's first user message is "Show the goal."; the fake task state of that worktree has no `understanding`; the phone sends `subscribe` with W's id; then the fake task state gets the `understanding` "## Goal\n\nShow it." and the store renames L to "[Design] Intent demo"; then the phone sends `subscribe` with no thread
+- **THEN** the first snapshot's `intent` is `{ kind: "unconfirmed", text: "Show the goal." }`
+- **AND** after the rename, one change is sent whose `intent` is `{ kind: "understanding", text: "## Goal\n\nShow it." }`
+- **AND** the snapshot for no thread has no `intent`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "the phone gets the worker's intent and the confirmed understanding live"`
+
+#### Scenario: A long intent is cut and every message still fits
+
+- **WHEN** a subscribed thread in a fake store with 400 listed threads has the understanding of 20000 bytes of "é" characters, and the phone sends `subscribe` with that thread's id
+- **THEN** every message sent is at most 65519 bytes
+- **AND** exactly one of the messages with that snapshot's `seq` carries `intent`, whose `kind` is "understanding" and whose `text` ends with " [trimmed]", is at most 16394 bytes, and before the suffix is a whole number of "é" characters
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a long intent is cut and every message still fits"`
