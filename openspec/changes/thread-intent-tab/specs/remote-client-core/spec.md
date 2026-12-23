@@ -14,6 +14,13 @@ The mirror SHALL keep the open thread's `intent` from its newest snapshot, repla
 - **AND** with U open, before and after U's snapshot, the view has no `intent`
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core intent the_open_thread_shows_its_intent_and_follows_changes`
 
+#### Scenario: An intent change for the old thread does not reach a newly opened one
+
+- **WHEN** the online core with thread A open applies A's snapshot with `intent` `{ kind: message, text: "A goal" }`; then the user opens thread B; then, before B's snapshot, a change arrives on the current `base` whose `intent` is `{ kind: understanding, text: "A confirmed" }`; then B's snapshot arrives with `intent` `{ kind: message, text: "B goal" }`
+- **THEN** after the change, with B open, the view has no `intent`
+- **AND** after B's snapshot, the view's `intent` has kind message and one paragraph block "B goal"
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core intent an_intent_change_for_the_old_thread_does_not_reach_a_new_one`
+
 #### Scenario: A diagram in the intent draws like a transcript diagram
 
 - **WHEN** thread T is open with no reply that holds a diagram, and a snapshot gives T the `intent` `{ kind: understanding, text: "```mermaid\nflowchart TD\n  A-->B\n```" }`; the shell sends `Appearance` light and `LoadImage` for the diagram's key
@@ -26,7 +33,7 @@ The demo host SHALL send an `intent` for the subscribed thread in every snapshot
 
 #### Scenario: The demo sends each kind of intent
 
-- **WHEN** the demo starts and the user opens, in turn, "Add a pricing page", its Designer, "Write the release notes", and "Add an offline banner"
+- **WHEN** the demo starts and the user opens, in turn, "Add a pricing page" from the "TASK-30.1" pill of "Run epic TASK-30", its Designer, "Write the release notes", and "Add an offline banner"
 - **THEN** the lead and the Designer show the same intent of kind understanding with a diagram block
 - **AND** "Write the release notes" shows kind unconfirmed with the note "Not confirmed yet." and the blocks of its first user entry's text
 - **AND** "Add an offline banner" shows kind message with one paragraph block "Question 0" and no note

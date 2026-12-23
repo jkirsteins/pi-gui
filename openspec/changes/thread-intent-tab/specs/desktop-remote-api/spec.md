@@ -2,7 +2,7 @@
 
 ### Requirement: The phone gets the open thread's intent and its changes
 
-Main SHALL put the listed subscribed thread's intent, from the same `readThreadIntent`, in the snapshot's `intent`, and SHALL send a change with the new `intent` whenever it differs from the last one sent. Without a listed subscribed thread there SHALL be no `intent`. The text SHALL be cut to 16384 UTF-8 bytes on a character boundary, followed by " [trimmed]". An intent that makes the snapshot too big SHALL go in a follow-up change on the snapshot's `seq`.
+Main SHALL put the listed subscribed thread's intent, from the same `readThreadIntent`, in the snapshot's `intent`, and SHALL send a change with the new `intent` whenever it differs from the last one sent. Without a listed subscribed thread there SHALL be no `intent`. The text SHALL be cut on a character boundary so that its JSON string form is at most 16384 bytes, followed by " [trimmed]". An intent that makes the snapshot too big SHALL go in a follow-up change on the snapshot's `seq`.
 
 #### Scenario: The phone gets the worker's intent and the confirmed understanding live
 
@@ -18,3 +18,10 @@ Main SHALL put the listed subscribed thread's intent, from the same `readThreadI
 - **THEN** every message sent is at most 65519 bytes
 - **AND** exactly one of the messages with that snapshot's `seq` carries `intent`, whose `kind` is "understanding" and whose `text` ends with " [trimmed]", is at most 16394 bytes, and before the suffix is a whole number of "é" characters
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a long intent is cut and every message still fits"`
+
+#### Scenario: An intent of control characters is cut by its JSON size
+
+- **WHEN** a subscribed thread's understanding is 16384 ESC characters (U+001B, 6 bytes each in JSON), and the phone sends `subscribe` with that thread's id; then the understanding becomes 16384 "x" characters followed by 16384 ESC characters and the store emits a state
+- **THEN** every message sent is at most 65519 bytes
+- **AND** the snapshot's `intent` and the following change's `intent` each have a `text` ending with " [trimmed]" whose `JSON.stringify` is at most 16384 bytes plus the bytes of the suffix
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "an intent of control characters is cut by its JSON size"`

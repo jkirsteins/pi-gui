@@ -6,10 +6,10 @@ When the open thread's view has an `intent`, the thread screen's navigation bar 
 
 #### Scenario: The sheet shows the confirmed understanding with its diagram, the same in the lead and its worker
 
-- **WHEN** the user starts the demo, opens "Add a pricing page", taps "Intent", taps "Done", taps the "Designer" pill and taps "Intent" again
+- **WHEN** the user starts the demo, opens "Run epic TASK-30", taps the "TASK-30.1" pill (the subtask lead "Add a pricing page"), taps "Intent", taps "Done", taps the "Designer" pill and taps "Intent" again
 - **THEN** both times `intent-sheet` shows a text containing "pricing page", no `intent-note`, and one element whose identifier starts with `diagram-mermaid:` with the value "loaded"
 - **AND** both times the diagram element has the same identifier
-- **AND** after "Done" the sheet is gone and the composer shows
+- **AND** after "Done" the sheet is gone and `read-only-notice` shows
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testIntentSheetShowsTheUnderstandingInLeadAndWorker`
 
 #### Scenario: The sheet marks an unconfirmed task and shows a plain thread's first message

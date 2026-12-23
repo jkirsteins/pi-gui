@@ -201,7 +201,7 @@ pub struct ThreadIntent {
 
 ## Size
 
-The change has 19 scenarios: 7 desktop (`thread-intent`, `epic-workflow`) and 12 phone (`remote-protocol`, `desktop-remote-api`, `remote-client-core`, `ios-app`). The two halves meet only at `readThreadIntent` (Decision 1).
+The change has 22 scenarios: 8 desktop (`thread-intent`, `epic-workflow`) and 14 phone (`remote-protocol`, `desktop-remote-api`, `remote-client-core`, `ios-app`). The two halves meet only at `readThreadIntent` (Decision 1).
 
 Decision: one change, one pull request. The designer offered two slices (desktop, then iPhone); the user chose to keep one change. Tasks run desktop first (groups 1 to 3), then phone (groups 4 to 6), so the desktop half is complete and green before the phone work starts.
 
@@ -219,3 +219,53 @@ What they leave out:
 - No test runs a real phone against a real desktop for the intent. The bridge only forwards protocol messages, and each side is tested at its edge.
 - Refreshing on a change written to `state.json` by anything other than `set_stage` (see Risks).
 - Visual styling of the panel and the sheet beyond the listed elements.
+
+## Review fix round 1
+
+### R1. JSON escaping makes the trimmed intent too big: accepted
+
+The reviewer's repro is right. `trimText` counts UTF-8 bytes, but the wire carries JSON, where a control character such as ESC is `\u001b` (6 bytes). 16 KiB of ESC is about 98 KB on the wire. Then `snapshotMessages` and `changeMessage` send the intent-only follow-up without measuring it, and the bridge drops it.
+
+Fix in `apps/desktop/electron/remote/phone-projection.ts`:
+- `projectIntent` cuts `text` so that `Buffer.byteLength(JSON.stringify(text)) - 2` is at most `INTENT_MAX_BYTES`, on a character boundary (find the largest end by binary search over code-point positions, as `sectionMessage` does), then adds " [trimmed]". Leave `trimEntryText` as it is.
+- With that bound, an intent-only change is at most about 16.5 KB, so it always fits. Still check the follow-up with `messageBytes` and, if it does not fit, log an error and leave the intent out rather than send an oversized frame.
+- Contract: the `desktop-remote-api` requirement now says the cut is by JSON string size, and a new scenario "An intent of control characters is cut by its JSON size" covers the snapshot and a change. The existing scenario "A long intent is cut and every message still fits" missed this because "é" has no JSON escape.
+
+### R2. An in-flight change puts the old thread's intent on the new thread: accepted
+
+`Mirror::open_thread` clears `intent` but keeps `fresh` and `seq`, so a change for thread A that was already in flight passes the `base` check and sets `intent` while B is open. Cards avoid this with `cards_for_open`.
+
+Fix in `crates/pi-remote-core/src/mirror.rs`: in `apply_change`, apply `change.intent` only when `self.cards_for_open` is true, like cards. Rename the flag to `open_snapshot_seen` with a doc comment that it guards cards and the intent. New scenario "An intent change for the old thread does not reach a newly opened one" in `specs/remote-client-core/spec.md`, test `an_intent_change_for_the_old_thread_does_not_reach_a_new_one` in `tests/intent.rs`.
+
+### R3. Closing the last closable tab in a workflow thread selects Workflow: accepted
+
+In `reduceWorkbench` `close-tool`, the neighbour of the closed tab can be the pinned Workflow tab. The requirement says closing the last closable tab selects Intent.
+
+Fix in `apps/desktop/src/features/workbench/workbench-state.ts`: when every remaining tool is pinned (`tools.every(isPinnedTool)`), the selection becomes `{ kind: "tool", toolId: INTENT_TOOL_ID }`; otherwise keep the neighbour rule. Also replace the `tools.length === 0` chooser branch with this rule; keep the chooser only for a layout that has no tools at all (an un-pinned raw layout). The scenario "Layout rules put the Intent tab first" gains the workflow case ([intent, workflow, changes], close `changes`, expect selection `intent`).
+
+### R4. A plain OpenSpec worktree thread counts as a task, and an unknown session gets the worktree's understanding: accepted
+
+The implementation sets `inTask: Boolean(lead)`, where `taskLeadOf` only checks that the workspace is an OpenSpec worktree. Decision 1 says `inTask` means a lifecycle task state exists. It also reads the state for a session no workspace lists.
+
+Fix in `apps/desktop/electron/workbench/thread-intent.ts`:
+- When no workspace lists `ref`'s session, return `{ kind: "empty" }` before any read.
+- `task = lead ? io.taskState(<lead's workspace path>) : undefined`; `inTask = task !== undefined`.
+- The source of the first message is the lead only when `inTask`; otherwise it is `ref` itself.
+- New scenario "Only a lifecycle task state makes a thread a task thread" in `specs/thread-intent/spec.md`, in `apps/desktop/tests/unit/thread-intent.spec.ts`. The requirement text now says the task state decides and an unknown thread gets the empty line.
+
+### R5. Raised timeouts without a found race: accepted
+
+`apps/desktop/tests/AGENTS.md` forbids raising timeouts to get a flaky test green, and no cause was found.
+
+Plan:
+1. Revert the five `timeout: 30_000` options from `8336186df` in `apps/desktop/tests/core/thread-intent.spec.ts`. Keep the default waits.
+2. Find the race. The gate's check ledger keeps only exit codes, so reproduce it: run the scenario's `Verified by` command with `--repeat-each=15` (and once under load, with another e2e lane running) with Playwright's trace kept on failure, and read the trace of a failing run.
+3. The suspect to confirm or rule out first: the test clicks the Designer pill and then clicks "Toggle side panel" at once. Thread selection is async, so the click can hit the lead's open panel and hide it; then the worker has no visible panel and `workbench-tab-intent` never shows. The kept `aria-selected` wait on the Designer pill fixes exactly this. A second suspect: the worker's `create_child_thread` run starts a turn whose title change refetches the intent while the assertion runs.
+4. Fix the race found, with a wait on the state it depends on (for example the chat header showing the worker's title before the toggle), not a longer timeout. Write the cause in the commit message and in the review log reply.
+5. Prove it: the scenario's `Verified by` command passes 15 times in a row with `--repeat-each=15` and default timeouts.
+
+### Contract changes in this round
+
+- Added: "Only a lifecycle task state makes a thread a task thread" (`thread-intent`), "An intent of control characters is cut by its JSON size" (`desktop-remote-api`), "An intent change for the old thread does not reach a newly opened one" (`remote-client-core`).
+- Reworded: the `thread-intent` requirement "The Intent tab shows the thread's intent without a model" (task state decides, unknown thread gets the empty line); the `desktop-remote-api` requirement (cut by JSON size); "Layout rules put the Intent tab first" (adds the workflow close case); ios-app "The sheet shows the confirmed understanding with its diagram, the same in the lead and its worker" (opens "Run epic TASK-30" and taps the "TASK-30.1" pill, and checks `read-only-notice` after "Done", because the pricing-page lead is a read-only workflow subtask lead with no list row); core "The demo sends each kind of intent" (names the same path to "Add a pricing page").
+- Removed: none.

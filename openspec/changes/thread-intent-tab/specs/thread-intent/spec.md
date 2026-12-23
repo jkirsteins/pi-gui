@@ -25,17 +25,18 @@ The side panel SHALL show an "Intent" tab first in every thread. It SHALL have n
 
 #### Scenario: Layout rules put the Intent tab first
 
-- **WHEN** `decodeTaskWorkbenchTemplate` gets a saved layout with the tools `intent`, `workflow` and `changes` and the selection `intent`; `effectiveWorkbenchView` gets the default layout from `initialWorkbenchView` with `workflowThread` false and `hasSavedLayout` false, and a saved layout with the tools [files] and the selection `files` with `workflowThread` false and `hasSavedLayout` true; `reduceWorkbench` gets a `close-tool` action for `intent` on the first effective layout, and a `close-tool` action for `changes` on the layout with the tools [intent, changes] and the selection `changes`
+- **WHEN** `decodeTaskWorkbenchTemplate` gets a saved layout with the tools `intent`, `workflow` and `changes` and the selection `intent`; `effectiveWorkbenchView` gets the default layout from `initialWorkbenchView` with `workflowThread` false and `hasSavedLayout` false, and a saved layout with the tools [files] and the selection `files` with `workflowThread` false and `hasSavedLayout` true; `reduceWorkbench` gets a `close-tool` action for `intent` on the first effective layout, a `close-tool` action for `changes` on the layout with the tools [intent, changes] and the selection `changes`, and a `close-tool` action for `changes` on the layout with the tools [intent, workflow, changes] and the selection `changes`
 - **THEN** the decoded layout has the tools [intent, workflow, changes] and the selection `intent`
 - **AND** the first effective layout is hidden, with the tools [intent, changes] and the selection `intent`
 - **AND** the second effective layout has the tools [intent, files] and the selection `files`
 - **AND** the `close-tool` action for `intent` returns the same layout object
 - **AND** the `close-tool` action for `changes` returns the tools [intent] and the selection `intent`
+- **AND** on the workflow layout it returns the tools [intent, workflow] and the selection `intent`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workbench-state.spec.ts -g "layout rules put the intent tab first"`
 
 ### Requirement: The Intent tab shows the thread's intent without a model
 
-Main SHALL compute the intent in `readThreadIntent` from the lifecycle task state and the transcript only, and SHALL never call a model for it. The renderer SHALL read it with `getThreadIntent`. Every thread of a lifecycle task SHALL get the confirmed understanding, or before that the lead's first user message under the note "Not confirmed yet.". Any other thread SHALL get its first user message. Without one, the tab SHALL show the empty line, not an error.
+Main SHALL compute the intent in `readThreadIntent` from the lifecycle task state and the transcript only, and SHALL never call a model for it. The renderer SHALL read it with `getThreadIntent`. A thread whose lead's worktree has a lifecycle task state SHALL get its understanding, or before that the lead's first user message under "Not confirmed yet.". Any other thread SHALL get its own first user message. Without one, or for an unknown thread, the tab SHALL show the empty line, not an error.
 
 #### Scenario: A thread with no user message shows the empty line
 
@@ -49,6 +50,14 @@ Main SHALL compute the intent in `readThreadIntent` from the lifecycle task stat
 - **WHEN** `threadIntentOf` gets: a task state with `understanding` "U" and the first message "M"; a task state without `understanding` and the first message "M"; a task state without `understanding` and no first message; no task state and the first message "  M  "; and no task state and no first message
 - **THEN** it returns, in order: `{ kind: "understanding", text: "U" }`, `{ kind: "unconfirmed", text: "M" }`, `{ kind: "empty" }`, `{ kind: "message", text: "M" }` and `{ kind: "empty" }`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-intent.spec.ts -g "each kind of thread gets its intent"`
+
+#### Scenario: Only a lifecycle task state makes a thread a task thread
+
+- **WHEN** `readThreadIntent` gets, with a fake `io`: a lead L in a worktree with `usesOpenSpec: true` whose task state has no `understanding`, and its worker W (a child link from L); a thread P in another worktree with `usesOpenSpec: true` that has no task state, and its child PC; and a session id that no workspace lists, in L's workspace; L's first user message is "L goal", W's is "W brief", P's is "P goal" and PC's is "PC brief"
+- **THEN** L and W both get `{ kind: "unconfirmed", text: "L goal" }`
+- **AND** P gets `{ kind: "message", text: "P goal" }` and PC gets `{ kind: "message", text: "PC brief" }`
+- **AND** the unknown session gets `{ kind: "empty" }`, even after L's task state gets the `understanding` "U"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-intent.spec.ts -g "only a lifecycle task state makes a thread a task thread"`
 
 #### Scenario: A lifecycle task shows its first message, then the confirmed understanding live, in the lead and its worker
 
