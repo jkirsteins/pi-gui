@@ -995,7 +995,7 @@ export class DesktopAppStore {
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
       beginArchiving: (sessionRef) => void this.archivingThreads.add(sessionKey(sessionRef)),
       endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
-      clearArchivePending: (target) => void this.archivePending.delete(sessionKey(target)),
+      clearArchivePending: (target) => this.clearArchivePending(target),
       withError: (error) => this.withError(error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       selectSessionFast: (target) => this.selectSessionFast(target),
@@ -5181,6 +5181,10 @@ export class DesktopAppStore {
       ...selectionAfterArchive(state, sessionRef, family),
       clearLastError: true,
     });
+  }
+
+  clearArchivePending(target: WorkspaceSessionTarget): void {
+    this.archivePending.delete(sessionKey(target));
   }
 
   /** A run that ends with no archive request will get no archive, so the threads are listed again. */

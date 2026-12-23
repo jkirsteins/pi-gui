@@ -287,11 +287,11 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
         taskArchiveWaiting = false;
       }
       const state = await withActionErrorScope(() =>
-        windowOwner.runStateAction(window, () =>
-          gate?.failWith !== undefined
-            ? store.withError(new Error(gate.failWith))
-            : store.archiveSession(sessionRef),
-        ),
+        windowOwner.runStateAction(window, () => {
+          if (gate?.failWith === undefined) return store.archiveSession(sessionRef);
+          store.clearArchivePending(sessionRef);
+          return store.withError(new Error(gate.failWith));
+        }),
       );
       if (state.actionError !== undefined) {
         store.settleQuickAnswer(sessionRef, state.actionError);
