@@ -1,0 +1,48 @@
+{
+  "appName": "PadPi",
+  "publisher": "Janis Kirsteins",
+  "supportEmail": "adorables.ambassade_0z@icloud.com",
+  "appStoreUrl": "https://apps.apple.com/app/id6848133447",
+  "privacyUrl": "https://apps.kirsteins.me/privacy",
+  "supportUrl": "https://apps.kirsteins.me/support",
+  "store": {
+    "locale": "en-US",
+    "subtitle": "Steer your Mac's coding agents",
+    "promotionalText": "Answer your agents' questions, approve their designs and start new work from your iPhone or iPad while your Mac does the work. End-to-end encrypted. No account.",
+    "description": [
+      "{appName} puts the coding agents on your Mac in your pocket.",
+      "",
+      "Agents stop to ask a question, wait for you to approve a design, or finish while you are away from your desk. With {appName} you follow and steer them from your iPhone or iPad, and your Mac keeps doing the work.",
+      "",
+      "WHAT YOU CAN DO",
+      "• See every thread by project, with its status, its stage and a mark when it needs you",
+      "• Follow a reply as it streams, with formatted text, code and diagrams",
+      "• Send a message, steer or queue while an agent runs, or stop it",
+      "• Answer every card: questions, design and plan approvals, changes and merges",
+      "• Start a new thread in any project, and attach photos and files",
+      "• Get a notification when a thread needs you or finishes",
+      "",
+      "PRIVATE BY DESIGN",
+      "Your phone talks to your Mac through a small relay. Everything between them is end-to-end encrypted, so the relay passes on data it cannot read. There is no account and no sign-up. You pair by scanning a code on your Mac, and your Mac can remove the phone at any time.",
+      "",
+      "YOUR MAC STAYS IN CHARGE",
+      "{appName} keeps no work of its own. It shows what your Mac shows and sends what you type to your Mac, which checks every request. When your Mac is offline, {appName} shows the last view, marked as out of date.",
+      "",
+      "WHAT YOU NEED",
+      "A Mac with the desktop app that {appName} pairs with, and Phone access turned on in its Settings. To look around first, tap Try demo on the first screen. The demo needs no Mac."
+    ],
+    "keywords": ["coding agent", "AI", "assistant", "remote", "Mac", "developer", "LLM", "approve", "prompt", "companion", "worktree", "notifications"],
+    "copyright": "2026 {publisher}",
+    "primaryCategory": "DEVELOPER_TOOLS",
+    "reviewNotes": [
+      "{appName} is a companion app for a desktop app on the Mac that runs coding agents. After pairing with that Mac by scanning a QR code, it follows and steers the agent threads on the Mac.",
+      "",
+      "You do not need a Mac to review the app. It has a built-in demo mode that needs no Mac, no account and no network:",
+      "1. Open the app. The first screen is the pairing screen.",
+      "2. Tap \"Try demo\".",
+      "3. The thread list shows sample projects and threads. Tap a thread to open it. One thread streams a reply, one waits for a design approval that you can answer, and others show finished work. You can send messages, steer, stop, answer the cards and start a new thread. In the demo, nothing leaves the device.",
+      "",
+      "The app has no account, no sign-in and no in-app purchases. It uses the camera only to scan the pairing code and to take photos to attach to a thread. It asks for notification permission only after it is paired with a Mac, so the demo never asks."
+    ]
+  }
+}

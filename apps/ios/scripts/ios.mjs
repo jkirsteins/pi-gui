@@ -6,6 +6,7 @@ import fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ascAll, ascAppId, ascGet, ascRequest } from "./asc.mjs";
 import { ensureSwiftTools, swiftFormatVersion, swiftlintVersion } from "./swift-tools.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -715,68 +716,6 @@ async function simulator(argv) {
     else fail(`Unknown option ${argv[i]}`);
   }
   process.stdout.write(`${await ensureSimulator(runtime)}\n`);
-}
-
-const ascAppId = "6848133447";
-const ascKeyId = process.env.ASC_KEY_ID ?? "3VV9UBJX9L";
-const ascIssuerId = process.env.ASC_ISSUER_ID ?? "7c4a2934-306b-4167-b087-30af3e9dea1c";
-const ascKeyPath = path.join(
-  homedir(),
-  ".appstoreconnect",
-  "private_keys",
-  `AuthKey_${ascKeyId}.p8`,
-);
-function requireAscKey() {
-  if (!fs.existsSync(ascKeyPath)) fail(`The App Store Connect API key is missing: ${ascKeyPath}`);
-}
-
-// Calls the App Store Connect API with an ES256 token made from the key file. Prints no key material.
-async function ascRequest(method, apiPath, body, { allow404 = false } = {}) {
-  requireAscKey();
-  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const now = Math.floor(Date.now() / 1000);
-  const head = `${encode({ alg: "ES256", kid: ascKeyId, typ: "JWT" })}.${encode({
-    iss: ascIssuerId,
-    iat: now,
-    exp: now + 1200,
-    aud: "appstoreconnect-v1",
-  })}`;
-  const signature = crypto
-    .sign("sha256", Buffer.from(head), {
-      key: crypto.createPrivateKey(fs.readFileSync(ascKeyPath)),
-      dsaEncoding: "ieee-p1363",
-    })
-    .toString("base64url");
-  const url = apiPath.startsWith("https://")
-    ? apiPath
-    : `https://api.appstoreconnect.apple.com${apiPath}`;
-  const response = await fetch(url, {
-    method,
-    headers: {
-      Authorization: `Bearer ${head}.${signature}`,
-      ...(body ? { "Content-Type": "application/json" } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (allow404 && response.status === 404) return null;
-  const json = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const details = (json.errors ?? []).map((error) => error.detail).join("; ");
-    fail(`App Store Connect answered ${response.status} for ${method} ${apiPath}: ${details}`);
-  }
-  return json;
-}
-
-const ascGet = (apiPath) => ascRequest("GET", apiPath);
-
-async function ascAll(apiPath) {
-  const items = [];
-  for (let next = apiPath; next;) {
-    const page = await ascGet(next);
-    items.push(...(page.data ?? []));
-    next = page.links?.next;
-  }
-  return items;
 }
 
 // Reads the workflow whose id apps/ios/xcode-cloud.json names. Never looks it up by name.
