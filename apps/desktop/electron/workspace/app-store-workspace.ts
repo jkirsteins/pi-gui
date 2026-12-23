@@ -23,11 +23,12 @@ import type {
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
-import { descendantThreads, selectionAfterArchivingFamily } from "./archive-family";
+import { descendantThreads, selectionAfterArchivingFamily, workflowTreeOf } from "./archive-family";
 import type { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
 import type { PendingAutoTitle } from "../conversation/session-state-map";
 import * as worktree from "./app-store-worktree";
+import type { ThreadStartRecord } from "../../contracts/thread-start";
 import type { ResolvedExtensionFlags } from "./extension-flags";
 
 export interface WorkspaceStateView {
@@ -43,6 +44,7 @@ type WorkspaceDriver = Pick<
   RuntimeDriver,
   | "archiveSession"
   | "archiveSessionIfIdle"
+  | "closeSession"
   | "createSession"
   | "forkSession"
   | "generateThreadTitle"
@@ -70,6 +72,14 @@ export interface WorkspaceOwnerHost {
     hide(workspaceId: string): Promise<void>;
   };
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
+  /** Adds or replaces a starting thread. */
+  putThreadStart(record: ThreadStartRecord): void;
+  removeThreadStart(id: string): void;
+  /** Opens the real thread in each window that shows the starting thread. */
+  handOverThreadStart(id: string, ref: SessionRef): Promise<void>;
+  ensureSessionSubscription(sessionRef: SessionRef): Promise<void>;
+  /** Selects the starting thread in the calling window. */
+  showThreadStart(id: string): Promise<DesktopAppState>;
   emit(): DesktopAppState;
   /** Records a worktree made together with its owner thread. */
   recordWorktree(entry: {
@@ -135,7 +145,10 @@ export interface WorkspaceOwnerHost {
     sessionRef: SessionRef,
     text: string,
     attachments: readonly ComposerAttachment[],
-    options?: { readonly rollbackOptimisticMessageOnError?: boolean },
+    options?: {
+      readonly rollbackOptimisticMessageOnError?: boolean;
+      readonly onDispatched?: () => void;
+    },
   ): Promise<void>;
 }
 
@@ -170,6 +183,7 @@ export interface WorkspaceOwner {
   }) => Promise<{ readonly ref: SessionRef; readonly path: string }>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   reconcileWorktrees(): Promise<void>;
+  tieLeftoverWorktreeEntries(): Promise<void>;
   syncAndListWorktrees(
     workspaces: Parameters<typeof worktree.syncAndListWorktrees>[1],
   ): ReturnType<typeof worktree.syncAndListWorktrees>;
@@ -202,6 +216,7 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     startWorktreeThread: (input) => worktree.startWorktreeThread(store, input),
     forkThread: (input) => worktree.forkThread(store, input),
     reconcileWorktrees: () => worktree.reconcileWorktrees(store),
+    tieLeftoverWorktreeEntries: () => worktree.tieLeftoverWorktreeEntries(store),
     syncAndListWorktrees: (workspaces) =>
       section("workspace.sync", () => worktree.syncAndListWorktrees(store, workspaces)),
   };
@@ -394,16 +409,9 @@ async function archiveSession(
           ?.sessions.some((session) => session.id === thread.sessionId && !session.archivedAt) ??
         false;
       // An epic workflow thread's subtask leads and their workers go too, so each lead's worktree is removed.
-      const links = before.childThreadLinks ?? [];
-      const leads = (before.workflows ?? [])
-        .filter(
-          (workflow) =>
-            workflow.workspaceId === target.workspaceId && workflow.sessionId === target.sessionId,
-        )
-        .flatMap((workflow) => workflow.nodes.flatMap((node) => (node.lead ? [node.lead] : [])));
       const children = [
-        ...descendantThreads(links, target),
-        ...leads.flatMap((lead) => [lead, ...descendantThreads(links, lead)]),
+        ...descendantThreads(before.childThreadLinks ?? [], target),
+        ...workflowTreeOf(before, target),
       ].filter(isOpen);
       await archiveThreads(store, [...children.reverse(), target], target);
       const targetWorkspace = before.workspaces.find(

@@ -236,7 +236,12 @@ export async function readFakeBacklogCalls(
 }
 
 /** Adds a task to a repository's fixture backlog the way a new `backlog task create` would show up. */
-export async function addFixtureTask(repoPath: string, id: string, title: string): Promise<void> {
+export async function addFixtureTask(
+  repoPath: string,
+  id: string,
+  title: string,
+  patch: Record<string, unknown> = {},
+): Promise<void> {
   const dir = join(repoPath, "backlog", "fixture");
   const list = JSON.parse(await readFile(join(dir, "list.json"), "utf8")) as {
     tasks: Record<string, unknown>[];
@@ -244,7 +249,15 @@ export async function addFixtureTask(repoPath: string, id: string, title: string
   const template = list.tasks[0];
   if (!template) throw new Error("fixture has no task to copy");
   const now = new Date().toISOString();
-  const summary = { ...template, id, title, status: "To Do", createdAt: now, updatedAt: now };
+  const summary = {
+    ...template,
+    id,
+    title,
+    status: "To Do",
+    createdAt: now,
+    updatedAt: now,
+    ...patch,
+  };
   list.tasks.push(summary);
   await writeFile(
     join(dir, `task-${id.toLowerCase()}.json`),

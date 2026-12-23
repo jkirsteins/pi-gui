@@ -20,6 +20,7 @@ import {
 import type { ClipboardImageRead } from "../../../../contracts/composer-attachments";
 import {
   composerAddAttachmentsKey,
+  composerClearAnsweredDraftKey,
   composerPickAttachmentsKey,
   composerRemoveAttachmentKey,
   composerSendKey,
@@ -199,7 +200,14 @@ export function useSessionComposer(params: UseSessionComposerParams) {
 
   const stopCurrentRun = () => {
     const sessionTarget = target();
-    if (!api || !sessionTarget || selectedSession?.status !== "running") return;
+    if (
+      !api ||
+      !sessionTarget ||
+      selectedSession?.status !== "running" ||
+      selectedSession.subThread
+    ) {
+      return;
+    }
     void runStateAction({
       key: composerStopKey(sessionTarget.workspaceId, sessionTarget.sessionId),
       label: "Stopping...",
@@ -244,9 +252,15 @@ export function useSessionComposer(params: UseSessionComposerParams) {
             if (latestTargetRef.current && targetKey(latestTargetRef.current) === sendKey) {
               if (composerDraftRef.current === sent) setComposerDraft("");
             } else {
-              void api
-                .clearAnsweredComposerDraft(sessionTarget, sent)
-                .catch(logUnexpectedActionError);
+              void runStateAction({
+                key: composerClearAnsweredDraftKey(
+                  sessionTarget.workspaceId,
+                  sessionTarget.sessionId,
+                ),
+                label: "Clearing draft...",
+                replacePending: true,
+                run: () => api.clearAnsweredComposerDraft(sessionTarget, sent),
+              }).catch(logUnexpectedActionError);
             }
           } else {
             taken?.undo();

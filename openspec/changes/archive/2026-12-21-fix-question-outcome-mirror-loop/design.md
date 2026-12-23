@@ -7,10 +7,12 @@
 ## Goals / Non-Goals
 
 **Goals:**
+
 - Each mirrored question gets at most one outcome write.
 - The question copy keeps working as today.
 
 **Non-Goals:**
+
 - Cleaning up or trimming existing session files.
 - The lifecycle plugin's ask_user guard.
 - Phone list truncation.

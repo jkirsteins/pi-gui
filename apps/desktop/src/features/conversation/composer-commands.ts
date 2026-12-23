@@ -6,6 +6,7 @@ import type {
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
 import type { ExtensionCommandCompatibilityRecord } from "../../../contracts/desktop-state";
+import { THINKING_OPTIONS, pickerModels, providerRank } from "../../../contracts/model-options";
 import { titleCase } from "../../lib/string-utils";
 
 export type ComposerSlashCommandKind =
@@ -190,34 +191,6 @@ const HOST_ACTION_SLASH_COMMANDS: readonly ComposerSlashCommand[] = [
   },
 ] as const;
 
-export const THINKING_OPTIONS: readonly ComposerSlashOption[] = [
-  {
-    value: "low",
-    label: "Low",
-    description: "Fast responses with lighter reasoning",
-  },
-  {
-    value: "medium",
-    label: "Medium",
-    description: "Balances speed and reasoning depth for everyday tasks",
-  },
-  {
-    value: "high",
-    label: "High",
-    description: "Greater reasoning depth for complex problems",
-  },
-  {
-    value: "xhigh",
-    label: "Extra High",
-    description: "Extra high reasoning depth for complex problems",
-  },
-  {
-    value: "max",
-    label: "Max",
-    description: "Maximum reasoning depth for supported models",
-  },
-] as const;
-
 export function buildSlashCommandSections(
   query: string,
   runtime: RuntimeSnapshot | undefined,
@@ -306,30 +279,13 @@ export function buildProviderOptions(
 export function buildModelOptions(
   runtime: RuntimeSnapshot | undefined,
 ): readonly ComposerModelOption[] {
-  if (!runtime) {
-    return [];
-  }
-
-  return runtime.models
-    .filter((model) => model.available && model.scope !== "off")
-    .sort((left: RuntimeSnapshot["models"][number], right: RuntimeSnapshot["models"][number]) => {
-      const providerCompare =
-        providerRankForId(runtime.providers, left.providerId) -
-        providerRankForId(runtime.providers, right.providerId);
-      if (providerCompare !== 0) {
-        return providerCompare;
-      }
-      return `${left.providerName} ${left.label}`.localeCompare(
-        `${right.providerName} ${right.label}`,
-      );
-    })
-    .map((model: RuntimeSnapshot["models"][number]) => ({
-      value: model.modelId,
-      label: `${model.providerName} · ${model.label}`,
-      description: model.modelId,
-      providerId: model.providerId,
-      modelId: model.modelId,
-    }));
+  return pickerModels(runtime).map((model) => ({
+    value: model.modelId,
+    label: model.label,
+    description: model.modelId,
+    providerId: model.providerId,
+    modelId: model.modelId,
+  }));
 }
 
 export function slashOptionsForCommand(
@@ -445,27 +401,6 @@ function compareProviders(left: RuntimeProviderRecord, right: RuntimeProviderRec
     return leftRank - rightRank;
   }
   return left.name.localeCompare(right.name);
-}
-
-function providerRank(provider: RuntimeProviderRecord): number {
-  if (provider.hasAuth) {
-    return 0;
-  }
-  if (provider.id === "openai" || provider.id === "openai-codex" || provider.id === "anthropic") {
-    return 1;
-  }
-  if (provider.oauthSupported) {
-    return 2;
-  }
-  return 3;
-}
-
-function providerRankForId(
-  providers: readonly RuntimeProviderRecord[],
-  providerId: string,
-): number {
-  const provider = providers.find((entry) => entry.id === providerId);
-  return provider ? providerRank(provider) : 99;
 }
 
 function summarizeSkillDescription(value: string): string {

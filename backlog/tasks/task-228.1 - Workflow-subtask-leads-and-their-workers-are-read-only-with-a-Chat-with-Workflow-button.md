@@ -3,10 +3,10 @@ id: TASK-228.1
 title: >-
   Workflow subtask leads and their workers are read-only, with a Chat with
   Workflow button
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T16:01:54Z'
-updated_date: '2026-12-21T14:25:59Z'
+updated_date: '2026-12-21T21:43:21Z'
 labels:
   - lifecycle
   - desktop
@@ -29,14 +29,22 @@ What: when a lead started by an epic workflow, or one of its workers or helpers,
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When a lead started by an epic workflow is shown, the composer cannot send and shows a read-only notice with a Chat with Workflow button that opens the workflow thread
-- [ ] #2 When a worker or helper of such a lead is shown, the same notice and Chat with Workflow button show
-- [ ] #3 Workflow threads and task leads outside a workflow keep an enabled composer
-- [ ] #4 The UI offers no way to unlock a read-only thread
+- [x] #1 When a lead started by an epic workflow is shown, the composer cannot send and shows a read-only notice with a Chat with Workflow button that opens the workflow thread
+- [x] #2 When a worker or helper of such a lead is shown, the same notice and Chat with Workflow button show
+- [x] #3 Workflow threads and task leads outside a workflow keep an enabled composer
+- [x] #4 The UI offers no way to unlock a read-only thread
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-21: Picked up as OpenSpec change workflow-subtasks-read-only (Spec task).
+
+2026-12-21: Merged in PR #203 (merge commit 6619f9ec) into jk. OpenSpec change workflow-subtasks-read-only archived. Review NOTE filed as TASK-448.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #203: https://github.com/jkirsteins/pi-gui/pull/203
+<!-- SECTION:FINAL_SUMMARY:END -->

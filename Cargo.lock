@@ -2690,8 +2690,10 @@ dependencies = [
 name = "pi-remote-protocol"
 version = "0.1.0"
 dependencies = [
+ "chacha20poly1305",
  "curve25519-dalek",
  "data-encoding",
+ "hkdf",
  "pulldown-cmark",
  "qrcode",
  "rand_chacha",
@@ -2701,6 +2703,7 @@ dependencies = [
  "sha2",
  "snow",
  "subtle",
+ "syn 2.0.119",
  "typeshare",
  "typeshare-core",
 ]

@@ -283,6 +283,9 @@ fn demo_starts_threads_and_serves_a_project_icon() {
         worktree: false,
         plan: false,
         text: "fail".into(),
+        provider: None,
+        model: None,
+        thinking_level: None,
     });
     let view = shell.view();
     assert_eq!(
@@ -296,6 +299,9 @@ fn demo_starts_threads_and_serves_a_project_icon() {
         worktree: true,
         plan: true,
         text: "Build it".into(),
+        provider: None,
+        model: None,
+        thinking_level: None,
     });
     let view = shell.view();
     assert!(view.new_thread.error.is_none() && !view.new_thread.pending);

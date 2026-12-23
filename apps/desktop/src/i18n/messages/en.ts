@@ -333,6 +333,13 @@ export const en = {
   "settings.general.phoneAccess.pair.expiresIn": "Expires in {time}",
   "settings.general.phoneAccess.pair.expired": "This code expired.",
   "settings.general.phoneAccess.pair.close": "Close",
+  "startupProblems.entry": "{count} startup problems",
+  "startupProblems.entry_one": "{count} startup problem",
+  "startupProblems.entry_other": "{count} startup problems",
+  "startupProblems.title": "Startup problems",
+  "startupProblems.foldersHeading": "Saved projects not found",
+  "startupProblems.close": "Close",
+  "startupProblems.toggleLabel": "Toggle sidebar (startup problems)",
   "phoneConfirm.title": "Allow this phone?",
   "phoneConfirm.unnamed": "Unnamed phone",
   "phoneConfirm.warning":

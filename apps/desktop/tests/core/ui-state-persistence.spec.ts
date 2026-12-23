@@ -12,6 +12,7 @@ import {
   makeWorkspace,
   seedAgentDir,
   seedNamedTextSessionFixture,
+  openStartupProblems,
 } from "../helpers/electron-app";
 import { readRecordings } from "../helpers/lag-probe-records";
 
@@ -290,9 +291,8 @@ test("children in an older ui-state file move into the child store", async () =>
     const readOnlyRun = await launchSeeded(userDataDir, agentDir, workspacePath);
     try {
       const window = await readOnlyRun.firstWindow();
-      await expect(window.getByTestId("startup-diagnostics")).toContainText(
-        "could not be fully migrated",
-      );
+      await expect(await openStartupProblems(window)).toContainText("could not be fully migrated");
+      await window.keyboard.press("Escape");
     } finally {
       await readOnlyRun.close();
     }

@@ -1,0 +1,36 @@
+---
+id: TASK-454
+title: >-
+  Roll back a worktree that git created but reported as failed (new thread and
+  fork)
+status: To Do
+assignee: []
+created_date: '2026-12-22T07:23:03Z'
+labels:
+  - desktop
+  - worktree
+dependencies: []
+priority: medium
+type: bug
+ordinal: 601000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Found in review of PR #213 (TASK-281.24, change instant-new-thread-start); pre-existing on jk, so it was not fixed there.
+
+`git worktree add` can create the checkout folder and the branch and still exit non-zero, for example when the project's `post-checkout` hook exits 1. Reproduced: `git -C "$tmp/repo" worktree add -b pi/test "$tmp/wt" HEAD` exits 1, yet `git worktree list --porcelain`, `git show-ref --verify refs/heads/pi/test` and `test -d "$tmp/wt"` show both exist.
+
+In `apps/desktop/electron/workspace/app-store-worktree.ts`, `createThreadSession` (new thread start) and `forkThread` (fork into a worktree) install the rollback only after `worktreeManager.createWorktree` resolves (jk lines 126-127 and 348-349). So a failed-but-partial `git worktree add` leaves the folder and branch behind, and the start reports a failed worktree step. A catalog failure right after git succeeded has the same gap.
+
+Fix direction: install the rollback before calling createWorktree (or have createWorktree clean up what it made on failure), for both callers.
+
+Related tasks: TASK-281.24.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A new thread start whose git worktree add fails after creating the folder and branch leaves neither behind, checked by a test with a failing post-checkout hook
+- [ ] #2 A fork into a worktree in the same situation leaves neither behind, checked by a test
+<!-- AC:END -->

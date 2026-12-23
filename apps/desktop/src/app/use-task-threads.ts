@@ -5,7 +5,7 @@ import type {
   WorkspaceRecord,
 } from "../../contracts/desktop-state";
 import { modelMark, type ModelMark } from "../features/threads/model-mark";
-import { taskThreadsOf } from "../../contracts/task-threads";
+import { readOnlyEntryOf, taskThreadsOf } from "../../contracts/task-threads";
 import {
   sessionThreadKey,
   threadIndicator,
@@ -35,6 +35,16 @@ export function useTaskThreads(
     });
     return threads?.length ? threads : undefined;
   }, [snapshot, selectedWorkspace, selectedSession]);
+  const readOnlyEntry = useMemo(
+    () =>
+      snapshot && selectedWorkspace && selectedSession
+        ? readOnlyEntryOf(snapshot, {
+            workspaceId: selectedWorkspace.id,
+            sessionId: selectedSession.id,
+          })
+        : undefined,
+    [snapshot, selectedWorkspace, selectedSession],
+  );
   const sidebarSelected = useMemo(() => {
     const lead = taskThreads?.[0];
     if (!snapshot || !lead || lead.sessionId === selectedSession?.id) return undefined;
@@ -80,6 +90,7 @@ export function useTaskThreads(
     threadFlags: { taskMember, worktreeRemoved },
     composer: {
       taskThreads,
+      readOnlyEntry,
       worktreeRemoved,
       taskIndicators,
       taskMarks,

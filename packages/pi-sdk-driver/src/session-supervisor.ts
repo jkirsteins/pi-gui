@@ -974,7 +974,11 @@ export class SessionSupervisor {
     const createOptions: PiCreateAgentSessionOptions = {
       ...this.baseCreateOptions(
         workspace,
-        SessionManager.create(workspace.path),
+        SessionManager.create(
+          workspace.path,
+          undefined,
+          options?.sessionId ? { id: options.sessionId } : undefined,
+        ),
         options?.extensionFlagValues,
       ),
       ...(initialModel
@@ -4262,6 +4266,7 @@ export class SessionSupervisor {
       lastOpenedAt: nowIso(),
       sortOrder: current?.sortOrder ?? (await this.deriveWorkspaceSortOrder(workspace.workspaceId)),
       pinned: current?.pinned ?? false,
+      ...(current?.removedWorktreeOf ? { removedWorktreeOf: current.removedWorktreeOf } : {}),
     });
   }
 

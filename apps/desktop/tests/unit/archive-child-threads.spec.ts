@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type { OrchestrationChildThread, TranscriptMessage } from "../../contracts/desktop-state";
 import { createOrchestrationOwner } from "../../electron/orchestration/app-store-orchestration";
+import { workflowArchiveOrderOf } from "../../electron/workspace/archive-family";
 import { createWorkspaceOwner } from "../../electron/workspace/app-store-workspace";
 import {
   createOrchestrationRuntimeTools,
@@ -39,6 +40,13 @@ interface FixtureOptions {
   readonly queuedMessages?: number;
   readonly transcript?: readonly TranscriptMessage[];
   readonly archiveIdleSession?: (ref: SessionRef) => Promise<void>;
+  readonly workflow?: {
+    readonly leads: readonly string[];
+    readonly workerLinks: readonly { parent: string; child: string }[];
+    readonly archived?: readonly string[];
+    readonly titles?: Readonly<Record<string, string>>;
+    readonly running?: readonly string[];
+  };
 }
 
 function fixture(options: FixtureOptions = {}) {
@@ -46,8 +54,27 @@ function fixture(options: FixtureOptions = {}) {
     link("child", "parent"),
     link("grandchild", "child"),
   ];
-  const archivedAt = new Map<string, string>([["grandchild", timestamp]]);
+  const archivedAt = new Map<string, string>([
+    ["grandchild", timestamp],
+    ...(options.workflow?.archived ?? []).map((id): [string, string] => [id, timestamp]),
+  ]);
+  const workflowState = options.workflow && {
+    workflows: [
+      {
+        workspaceId: "ws",
+        sessionId: "child",
+        nodes: options.workflow.leads.map((id) => ({ lead: { workspaceId: "ws", sessionId: id } })),
+      },
+    ],
+    childThreadLinks: options.workflow.workerLinks.map((entry) => ({
+      parentWorkspaceId: "ws",
+      parentSessionId: entry.parent,
+      childWorkspaceId: "ws",
+      childSessionId: entry.child,
+    })),
+  };
   const archiveWrites: string[] = [];
+  const archiving = new Set<string>();
   const host = {
     initialize: async () => undefined,
     orchestrationChildren: () => children,
@@ -55,9 +82,14 @@ function fixture(options: FixtureOptions = {}) {
     replaceOrchestrationChildren: (next: readonly OrchestrationChildThread[]) => {
       children = next;
     },
+    workflowArchiveOrderOf: (ref: SessionRef) => workflowArchiveOrderOf(workflowState ?? {}, ref),
+    beginArchiving: (ref: SessionRef) => void archiving.add(sessionKey(ref)),
+    endArchiving: (ref: SessionRef) => void archiving.delete(sessionKey(ref)),
     sessionFromState: (ref: SessionRef) => ({
-      title: ref.sessionId,
-      status: options.status ?? "idle",
+      title: options.workflow?.titles?.[ref.sessionId] ?? ref.sessionId,
+      status: options.workflow?.running?.includes(ref.sessionId)
+        ? "running"
+        : (options.status ?? "idle"),
       updatedAt: timestamp,
       ...(archivedAt.has(ref.sessionId) ? { archivedAt: archivedAt.get(ref.sessionId) } : {}),
     }),
@@ -87,6 +119,7 @@ function fixture(options: FixtureOptions = {}) {
     ),
     archivedAt,
     archiveWrites,
+    archiving,
   };
 }
 
@@ -202,6 +235,98 @@ test("a child that starts a turn before the write is refused", async () => {
   expect(guardedWrites).toEqual([]);
   expect(unguardedWrites).toEqual([]);
 });
+
+const workflowOptions = {
+  leads: ["lead-1", "lead-2", "lead-3"],
+  workerLinks: [{ parent: "lead-1", child: "designer-1" }],
+  archived: ["lead-3"],
+};
+
+test("an idle workflow child is archived with its leads and their workers", async () => {
+  const retired: string[] = [];
+  const deleted: string[] = [];
+  const writes: string[] = [];
+  const driver = {
+    archiveSessionIfIdle: async (ref: SessionRef) => {
+      writes.push(ref.sessionId);
+    },
+  };
+  const workspaceOwner = createWorkspaceOwner({
+    driver,
+    initialize: async () => undefined,
+    clearPendingAutoTitle: () => undefined,
+    unpinSession: () => undefined,
+    refreshState: async () => ({}),
+    retireOwnedWorktree: (ref: SessionRef) => void retired.push(ref.sessionId),
+    deleteScheduledTasksOfThreads: async (refs: readonly SessionRef[]) => {
+      deleted.push(...refs.map((ref) => ref.sessionId));
+    },
+  } as unknown as Parameters<typeof createWorkspaceOwner>[0]);
+  const f = fixture({
+    workflow: workflowOptions,
+    archiveIdleSession: async (ref) => {
+      await workspaceOwner.archiveIdleSession(ref);
+    },
+  });
+  const result = await f.owner.archiveChildThreadsToolResult(parentRef, ["child"]);
+  expect(result.details.archived).toEqual(["child"]);
+  expect(result.details.skipped).toEqual([]);
+  const order = ["designer-1", "lead-1", "lead-2", "child"];
+  expect(writes).toEqual(order);
+  expect(retired).toEqual(order);
+  expect([...deleted].sort()).toEqual([...order].sort());
+});
+
+test("a workflow child with no live leads is archived under the archiving mark", async () => {
+  const marks: [string, boolean][] = [];
+  const f = fixture({
+    workflow: { leads: ["lead-3"], workerLinks: [], archived: ["lead-3"] },
+    archiveIdleSession: async (ref) => {
+      marks.push([ref.sessionId, f.archiving.has("ws:child")]);
+    },
+  });
+  const result = await f.owner.archiveChildThreadsToolResult(parentRef, ["child"]);
+  expect(result.details.archived).toEqual(["child"]);
+  expect(marks).toEqual([["child", true]]);
+  expect(f.archiving.size).toBe(0);
+});
+
+for (const [name, busy, title] of [
+  ["a worker", "designer-1", "Designer: Add a page"],
+  ["the last lead", "lead-2", "TASK-1.2 Second subtask"],
+] as const) {
+  test(`a workflow child with a busy thread in its tree is skipped whole (${name})`, async () => {
+    const writes: string[] = [];
+    const workspaceOwner = createWorkspaceOwner({
+      driver: {
+        archiveSessionIfIdle: async (ref: SessionRef) => {
+          writes.push(ref.sessionId);
+        },
+      },
+      initialize: async () => undefined,
+      clearPendingAutoTitle: () => undefined,
+      unpinSession: () => undefined,
+      refreshState: async () => ({}),
+      retireOwnedWorktree: () => undefined,
+      deleteScheduledTasksOfThreads: async () => undefined,
+    } as unknown as Parameters<typeof createWorkspaceOwner>[0]);
+    const f = fixture({
+      workflow: { ...workflowOptions, titles: { [busy]: title }, running: [busy] },
+      archiveIdleSession: async (ref) => {
+        await workspaceOwner.archiveIdleSession(ref);
+      },
+    });
+    const result = await f.owner.archiveChildThreadsToolResult(parentRef, ["child"]);
+    expect(result.details.archived).toEqual([]);
+    expect(result.details.skipped).toEqual([
+      {
+        threadId: "child",
+        reason: `Subtask thread "${title}" is running or has queued messages; nothing in the workflow was archived.`,
+      },
+    ]);
+    expect(writes).toEqual([]);
+  });
+}
 
 function tools() {
   const done = { content: [{ type: "text" as const, text: "ok" }], details: {} as never };

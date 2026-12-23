@@ -3,10 +3,10 @@ id: TASK-395
 title: >-
   Core tests broken on jk since PR #151 stopped sending orchestrationChildren to
   the window
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T14:47:46Z'
-updated_date: '2026-12-15T15:14:26Z'
+updated_date: '2026-12-21T21:27:17Z'
 labels:
   - bug
   - tests
@@ -39,3 +39,9 @@ Related tasks: TASK-394 (window state payload test: assert childThreadLinks stil
 <!-- AC:BEGIN -->
 - [ ] #1 Every core test named in the description passes on jk without weakening what it checks
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: fix-stale-child-record-tests. Scope widened to also cover two tests in apps/desktop/tests/core/ui-state-persistence.spec.ts ("drafts, settings and child changes survive a quit right after the change" and "children in an older ui-state file move into the child store"), which fail for the same reason.
+<!-- SECTION:NOTES:END -->

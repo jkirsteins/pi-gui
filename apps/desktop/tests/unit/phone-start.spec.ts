@@ -1,4 +1,8 @@
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
+import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import {
@@ -8,9 +12,17 @@ import {
   type WorkspaceRecord,
 } from "../../contracts/desktop-state";
 import { TASK_KIND_FLAG } from "../../contracts/extension-flags";
-import { newThreadStartInput } from "../../contracts/new-thread";
-import { handlePhoneStart, type PhoneStartHost } from "../../electron/remote/phone-start";
-import { startThreadFromPhone } from "../../electron/workspace/app-store-worktree";
+import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
+import { newThreadStartInput, pickerFlags } from "../../contracts/new-thread";
+import { MAX_PLAINTEXT_BYTES, messageBytes } from "../../electron/remote/phone-projection";
+import {
+  MODEL_LABEL_MAX_CHARS,
+  handlePhoneStart,
+  type PhoneStartHost,
+} from "../../electron/remote/phone-start";
+import { cutChars } from "../../electron/remote/phone-questions";
+import { fakeHost } from "./phone-fake-host";
+import { PhoneView, type PhoneViewHost } from "../../electron/remote/phone-view";
 
 function workspace(id: string, extra: Partial<WorkspaceRecord> = {}): WorkspaceRecord {
   return {
@@ -34,10 +46,27 @@ const lifecycle = {
   flagDetails: [{ name: TASK_KIND_FLAG, type: "string" }],
 };
 
-function stateOf(): DesktopAppState {
+const model = (providerId: string, modelId: string, label: string, extra = {}) => ({
+  available: true,
+  scope: "on",
+  providerId,
+  providerName: providerId === "anthropic" ? "Anthropic" : "OpenAI",
+  modelId,
+  label,
+  ...extra,
+});
+
+function stateOf(extraModels: unknown[] = []): DesktopAppState {
   const runtime = {
     extensions: [lifecycle],
-    models: [{ available: true, scope: "on", providerId: "anthropic", modelId: "claude-x" }],
+    providers: [],
+    models: [
+      model("anthropic", "claude-x", "Claude X"),
+      model("anthropic", "claude-b", "Claude B"),
+      model("anthropic", "claude-off", "Claude Off", { scope: "off" }),
+      model("openai", "gone", "Gone", { available: false }),
+      ...extraModels,
+    ],
     settings: {
       defaultProvider: "anthropic",
       defaultModelId: "claude-x",
@@ -68,6 +97,8 @@ function fakeStart(reject?: Error) {
       if (reject) throw reject;
       return { workspaceId: "P1", sessionId: "s9" } satisfies SessionRef;
     },
+    takeAttachments: async () => ({ attachments: [] }),
+    dropAttachments: () => undefined,
   };
   return { host, starts };
 }
@@ -163,96 +194,277 @@ test("a refused phone start answers with the desktop's error and starts nothing"
   expect(await answer(start("x".repeat(129), {}), host)).toBeUndefined();
   expect(starts).toEqual([]);
 
-  const failing = fakeStart(new Error("git worktree add failed"));
+  const failing = fakeStart(new Error("Unknown workspace: P1"));
   expect(await answer(start("f", {}), failing.host)).toEqual({
     type: "command_result",
-    content: { id: "f", ok: false, error: "git worktree add failed" },
+    content: { id: "f", ok: false, error: "Unknown workspace: P1" },
   });
 });
 
-test("a phone start keeps the window where it is and a failed start removes its worktree", async () => {
-  const calls: string[] = [];
-  const refreshes: Record<string, unknown>[] = [];
-  const messages: { ref: SessionRef; text: string }[] = [];
-  const root = workspace("P1");
-  const ref: SessionRef = { workspaceId: "P1", sessionId: "s1" };
-  const makeStore = (failSession: boolean, failRefresh = false) =>
-    ({
-      initialize: async () => {
-        calls.push("initialize");
-      },
-      workspaceRefFromState: (id: string) =>
-        id === "P1" ? { workspaceId: "P1", path: root.path } : undefined,
-      resolveExtensionFlags: async () => ({}),
-      worktreeRoot: "/tmp/worktrees",
-      worktreeManager: {
-        createWorktree: async () => {
-          calls.push("createWorktree");
-          return { path: "/tmp/wt", displayName: "wt" };
-        },
-        destroyWorktree: async () => {
-          calls.push("destroyWorktree");
-        },
-      },
-      driver: {
-        syncWorkspace: async () => ({ workspace: { workspaceId: "wt1", path: "/tmp/wt" } }),
-        createSession: async () => {
-          calls.push("createSession");
-          if (failSession) throw new Error("session failed");
-          return { ref, title: "New thread", status: "idle" };
-        },
-        generateThreadTitle: async () => undefined,
-      },
-      buildCreateSessionOptions: async () => ({}),
-      seedSession: async () => undefined,
-      recordExtensionFlags: async () => undefined,
-      refreshState: async (options: Record<string, unknown>) => {
-        refreshes.push(options);
-        if (failRefresh) throw new Error("list failed");
-        return stateOf();
-      },
-      setActiveSession: async () => {
-        calls.push("setActiveSession");
-      },
-      sendMessageToSession: async (sessionRef: SessionRef, text: string) => {
-        messages.push({ ref: sessionRef, text });
-      },
-      setPendingAutoTitle: () => undefined,
-      getPendingAutoTitle: () => undefined,
-      clearPendingAutoTitle: () => undefined,
-      sessionFromState: () => undefined,
-      withError: async () => stateOf(),
-    }) as never;
+const PNG = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.from("pi-png-bytes"),
+]);
 
-  const input: StartThreadInput = {
-    rootWorkspaceId: "P1",
-    environment: "local",
-    prompt: "Hi",
-    attachments: [],
+async function phoneRig(models: unknown[] = []) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "phone-start-"));
+  const root = path.join(dir, "remote-uploads");
+  const state = stateOf(models);
+  const sent: Message[] = [];
+  const starts: StartThreadInput[] = [];
+  const fake = fakeHost(state).host;
+  const host: PhoneViewHost = {
+    projects: fake.projects,
+    runs: fake.runs,
+    snapshot: () => state,
+    subscribe: () => () => undefined,
+    subscribeToExtensionUi: () => () => undefined,
+    getThreadTranscript: async () => undefined,
+    send: (message) => sent.push(message),
+    uploads: { root, measure: () => undefined },
+    readProjectIcon: async () => undefined,
+    start: {
+      snapshot: () => state,
+      startThread: async (input) => {
+        starts.push(input);
+        return { workspaceId: "P1", sessionId: "s9" } satisfies SessionRef;
+      },
+    },
+    commands: {
+      snapshot: () => state,
+      submit: async () => undefined,
+      stop: async () => undefined,
+    },
   };
-  const started = await startThreadFromPhone(makeStore(false), input);
-  expect(started).toEqual(ref);
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(calls.filter((call) => call === "createSession")).toHaveLength(1);
-  expect(messages).toEqual([{ ref, text: "Hi" }]);
-  expect(calls).not.toContain("setActiveSession");
-  for (const refresh of refreshes) {
-    for (const key of ["selectedWorkspaceId", "selectedSessionId", "activeView", "composerDraft"]) {
-      expect(refresh).not.toHaveProperty(key);
+  const view = new PhoneView(host);
+  const until = async (check: () => boolean | Promise<boolean>, what: string) => {
+    for (let tries = 0; tries < 400; tries += 1) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+  const uploadResults = () =>
+    sent.flatMap((message) => (message.type === "upload_result" ? [message.content] : []));
+  const uploaded = async (id: string) => {
+    await until(() => uploadResults().some((entry) => entry.upload === id), `upload ${id}`);
+    return uploadResults().find((entry) => entry.upload === id)!;
+  };
+  const upload = async (
+    id: string,
+    command: string,
+    name: string,
+    kind: "image" | "file",
+    bytes: Buffer,
+  ) => {
+    view.receive({
+      type: "upload_start",
+      content: { upload: id, command, kind, name, size: bytes.length },
+    });
+    view.receive({
+      type: "upload_chunk",
+      content: { upload: id, offset: 0, data: bytes.toString("base64") },
+    });
+    expect(await uploaded(id)).toMatchObject({ ok: true });
+  };
+  const startMessage = (id: string, extra: Record<string, unknown>) =>
+    ({
+      type: "start_thread",
+      content: { id, project: "P1", environment: "local", kind: "spec", text: "Hi", ...extra },
+    }) as unknown as Message;
+  const results = () =>
+    sent.flatMap((message) => (message.type === "command_result" ? [message.content] : []));
+  const answered = async (id: string) => {
+    await until(() => results().some((entry) => entry.id === id), `result ${id}`);
+    return results().find((entry) => entry.id === id)!;
+  };
+  const files = async (): Promise<string[]> => {
+    const found: string[] = [];
+    const walk = async (folder: string): Promise<void> => {
+      for (const entry of await fs.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+        const full = path.join(folder, entry.name);
+        if (entry.isDirectory()) await walk(full);
+        else found.push(full);
+      }
+    };
+    await walk(root);
+    return found;
+  };
+  return { view, sent, starts, until, upload, startMessage, results, answered, files, root, state };
+}
+
+test("new thread options list the desktop picker's models and thinking levels", async () => {
+  const rig = await phoneRig();
+  const request = (project: unknown) =>
+    rig.view.receive({ type: "new_thread_options_request", content: { project } } as never);
+  request("P1");
+  const options = rig.sent.filter((message) => message.type === "new_thread_options");
+  expect(options).toHaveLength(1);
+  const runtime = rig.state.runtimeByWorkspace.P1;
+  const expected = pickerModels(runtime).map((entry) => ({
+    provider: entry.providerId,
+    model: entry.modelId,
+    label: entry.label,
+  }));
+  expect(expected.map((entry) => entry.model)).toEqual(["claude-b", "claude-x"]);
+  expect(options[0]).toEqual({
+    type: "new_thread_options",
+    content: {
+      project: "P1",
+      models: expected,
+      default_model: { provider: "anthropic", model: "claude-x" },
+      thinking_levels: THINKING_OPTIONS.map((option) => option.value),
+      default_thinking_level: "high",
+    },
+  });
+
+  const many = Array.from({ length: 2000 }, (_, index) =>
+    model("anthropic", `m-${String(index).padStart(4, "0")}`, "L".repeat(100)),
+  );
+  const big = await phoneRig(many);
+  big.view.receive({ type: "new_thread_options_request", content: { project: "P1" } });
+  const answer = big.sent.find((message) => message.type === "new_thread_options");
+  expect(answer?.type).toBe("new_thread_options");
+  const models = (answer as Extract<Message, { type: "new_thread_options" }>).content.models ?? [];
+  const all = pickerModels(big.state.runtimeByWorkspace.P1);
+  expect(models.length).toBeGreaterThan(0);
+  expect(models.length).toBeLessThan(2000);
+  expect(models).toEqual(
+    all.slice(0, models.length).map((entry) => ({
+      provider: entry.providerId,
+      model: entry.modelId,
+      label: cutChars(entry.label, MODEL_LABEL_MAX_CHARS),
+    })),
+  );
+  expect(messageBytes(answer as Message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+
+  const quiet = await phoneRig();
+  quiet.view.receive({ type: "new_thread_options_request", content: { project: "nope" } });
+  quiet.view.receive({ type: "new_thread_options_request", content: { project: 7 } } as never);
+  expect(quiet.sent).toEqual([]);
+});
+
+test("a phone start with an image, a file, a model and a thinking level starts the thread with all of them", async () => {
+  const rig = await phoneRig();
+  const note = Buffer.from("note one");
+  await rig.upload("c1-0", "c1", "a.png", "image", PNG);
+  await rig.upload("c1-1", "c1", "n.txt", "file", note);
+  rig.view.receive(
+    rig.startMessage("c1", {
+      text: "",
+      model: { provider: "anthropic", model: "claude-b" },
+      thinking_level: "low",
+      attachments: ["c1-0", "c1-1"],
+    }),
+  );
+  await rig.answered("c1");
+  expect(rig.results()).toEqual([{ id: "c1", ok: true, thread: "P1:s9" }]);
+  expect(rig.starts).toHaveLength(1);
+  const file = path.join(rig.root, "new-thread", "P1", "n.txt");
+  const withoutIds = (input: StartThreadInput) => ({
+    ...input,
+    attachments: input.attachments.map(({ id: _id, ...rest }) => rest),
+  });
+  expect(withoutIds(rig.starts[0]!)).toEqual(
+    withoutIds(
+      newThreadStartInput({
+        rootWorkspaceId: "P1",
+        environment: "local",
+        prompt: "",
+        attachments: [
+          {
+            id: "x",
+            kind: "image",
+            name: "a.png",
+            mimeType: "image/png",
+            data: PNG.toString("base64"),
+          },
+          {
+            id: "y",
+            kind: "file",
+            name: "n.txt",
+            mimeType: "application/octet-stream",
+            fsPath: file,
+            sizeBytes: note.length,
+          },
+        ],
+        provider: "anthropic",
+        modelId: "claude-b",
+        thinkingLevel: "low",
+        flags: {
+          "some-flag": true,
+          ...pickerFlags({ modelId: "claude-b", thinkingLevel: "low" }),
+        },
+        plan: false,
+      }),
+    ),
+  );
+  expect(await fs.readFile(file)).toEqual(note);
+
+  await rig.upload("c2-0", "c2", "m.txt", "file", Buffer.from("m"));
+  rig.view.receive(rig.startMessage("c2", { attachments: ["c2-0"] }));
+  await rig.answered("c2");
+  expect(rig.starts).toHaveLength(2);
+  const second = rig.starts[1]!;
+  expect([second.provider, second.modelId, second.thinkingLevel]).toEqual([
+    "anthropic",
+    "claude-x",
+    "high",
+  ]);
+  expect(second.extensionFlags).toEqual({ "some-flag": true });
+  expect(second.attachments.map((entry) => ("fsPath" in entry ? entry.fsPath : ""))).toEqual([
+    path.join(rig.root, "new-thread", "P1", "m.txt"),
+  ]);
+});
+
+test("a phone start with a bad model, thinking level or attachment is refused and starts nothing", async () => {
+  const rig = await phoneRig();
+  await rig.upload("c5-0", "c5", "x.txt", "file", Buffer.from("x"));
+  const cases: [string, Record<string, unknown>, string | undefined][] = [
+    [
+      "a1",
+      { model: { provider: "anthropic", model: "claude-off" } },
+      "This model is not enabled on the desktop.",
+    ],
+    [
+      "a2",
+      { model: { provider: "openai", model: "gone" } },
+      "This model is not enabled on the desktop.",
+    ],
+    [
+      "a3",
+      { model: { provider: "anthropic", model: "nope" } },
+      "This model is not enabled on the desktop.",
+    ],
+    ["a4", { thinking_level: "turbo" }, "Unknown thinking level."],
+    ["c9", { attachments: ["c9-0"] }, "An attachment is missing. Send again."],
+    ["c5", { attachments: ["c5-0", "c5-0"] }, "An attachment is listed twice"],
+    ["a7", { text: "" }, "The message is empty"],
+    ["a8", { model: { model: "claude-x" } }, undefined],
+    ["a9", { attachments: "c1-0" }, undefined],
+  ];
+  for (const [id, extra, error] of cases) {
+    rig.view.receive(rig.startMessage(id, extra));
+    const result = await rig.answered(id);
+    expect(result, id).toMatchObject({ ok: false });
+    expect(result).not.toHaveProperty("thread");
+    if (error === undefined) {
+      expect(typeof result.error === "string" && result.error.length > 0, id).toBe(true);
+    } else {
+      expect(result.error, id).toBe(error);
     }
   }
-
-  messages.length = 0;
-  const again = await startThreadFromPhone(makeStore(false, true), { ...input, prompt: "Again" });
-  expect(again).toEqual(ref);
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(messages).toEqual([{ ref, text: "Again" }]);
-
-  calls.length = 0;
-  messages.length = 0;
-  await expect(
-    startThreadFromPhone(makeStore(true), { ...input, environment: "worktree" }),
-  ).rejects.toThrow("session failed");
-  expect(calls.filter((call) => call === "destroyWorktree")).toHaveLength(1);
-  expect(messages).toEqual([]);
+  await rig.upload("c6-0", "c6", "k.txt", "file", Buffer.from("k"));
+  rig.view.receive(
+    rig.startMessage("c6", {
+      model: { provider: "anthropic", model: "claude-off" },
+      attachments: ["c6-0"],
+    }),
+  );
+  await rig.answered("c6");
+  expect(rig.results().find((entry) => entry.id === "c6")?.error).toBe(
+    "This model is not enabled on the desktop.",
+  );
+  expect(rig.starts).toEqual([]);
+  await rig.until(async () => (await rig.files()).length === 0, "no files left");
 });

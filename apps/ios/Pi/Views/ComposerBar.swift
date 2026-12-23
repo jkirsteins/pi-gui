@@ -33,7 +33,9 @@ struct ComposerBar: View {
             }
             VStack(alignment: .leading, spacing: Theme.Space.sm) {
                 if !composer.attachments.isEmpty {
-                    ComposerAttachments(core: core, attachments: composer.attachments)
+                    ComposerAttachments(core: core, attachments: composer.attachments) {
+                        core.send(.removeAttachment(id: $0))
+                    }
                 }
                 TextField(
                     "Ask pi to inspect the repo, run a fix, or continue the current thread...",
@@ -70,7 +72,12 @@ struct ComposerBar: View {
                     .accessibilityIdentifier("composer-running")
             }
             Spacer(minLength: 0)
-            AttachMenu(core: core, thread: thread, enabled: composer.canAttach)
+            AttachMenu(identifier: "composer-attach", enabled: composer.canAttach) { picked in
+                core.send(
+                    .attach(
+                        thread: thread, kind: picked.kind == .image ? .image : .file, name: picked.name,
+                        bytes: [UInt8](picked.bytes)))
+            }
             let action = primaryAction(composer: composer, hasInput: hasInput)
             if case .steer(queue: true) = action {
                 Button("Queue") { submit(.queue(text: text)) }

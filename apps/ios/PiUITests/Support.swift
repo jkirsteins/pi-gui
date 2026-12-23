@@ -16,6 +16,17 @@ extension XCTestCase {
     }
 }
 
+extension XCUIElement {
+    func waitForSelected(timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if exists, isSelected { return true }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        return false
+    }
+}
+
 extension XCUIApplication {
     func element(_ identifier: String) -> XCUIElement {
         descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", identifier)).firstMatch

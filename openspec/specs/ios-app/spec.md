@@ -170,14 +170,16 @@ The app SHALL draw each block of a reply: headings, paragraphs, list items with 
 
 ### Requirement: The app is development-signed for team FN5YR78T7X with the App Attest entitlement
 
-The `Pi` target SHALL use automatic signing with team `FN5YR78T7X` and bundle id `me.kirsteins.pi`. Its entitlements SHALL hold only `com.apple.developer.devicecheck.appattest-environment` and `aps-environment`: both `development` in Debug (`Pi/Pi.entitlements`), both `production` in Release (`Pi/PiRelease.entitlements`). `PiUITests` SHALL have no team. Simulator builds SHALL stay signed to run locally with no team.
+The `Pi` target (bundle id `me.kirsteins.pi`) and the `PiNotifications` extension target (bundle id `me.kirsteins.pi.notifications`) SHALL use automatic signing with team `FN5YR78T7X`. Both SHALL be entitled to the keychain group `$(AppIdentifierPrefix)me.kirsteins.pi.shared`. The app SHALL also hold the App Attest and push entitlements, `development` in Debug and `production` in Release. `PiUITests` SHALL have no team. Simulator builds SHALL stay signed to run locally with no team.
 
 #### Scenario: Only the app target signs with the team and the App Attest entitlement
 
-- **WHEN** `node apps/ios/scripts/ios.mjs signing` generates the project and reads the build settings of both targets in Debug and Release, and the files `apps/ios/Pi/Pi.entitlements` and `apps/ios/Pi/PiRelease.entitlements`
+- **WHEN** `node apps/ios/scripts/ios.mjs signing` generates the project and reads the build settings of the three targets in Debug and Release, and the files `apps/ios/Pi/Pi.entitlements`, `apps/ios/Pi/PiRelease.entitlements` and `apps/ios/PiNotifications/PiNotifications.entitlements`
 - **THEN** target `Pi` has `DEVELOPMENT_TEAM` `FN5YR78T7X`, `CODE_SIGN_STYLE` `Automatic` and `PRODUCT_BUNDLE_IDENTIFIER` `me.kirsteins.pi` in both configurations
 - **AND** target `Pi` has `CODE_SIGN_ENTITLEMENTS` `Pi/Pi.entitlements` in Debug and `Pi/PiRelease.entitlements` in Release
-- **AND** `Pi.entitlements` holds exactly two keys, `com.apple.developer.devicecheck.appattest-environment` and `aps-environment`, both with the value `development`, and `PiRelease.entitlements` holds exactly those two keys, both with the value `production`
+- **AND** target `PiNotifications` has `DEVELOPMENT_TEAM` `FN5YR78T7X`, `CODE_SIGN_STYLE` `Automatic`, `PRODUCT_BUNDLE_IDENTIFIER` `me.kirsteins.pi.notifications` and `CODE_SIGN_ENTITLEMENTS` `PiNotifications/PiNotifications.entitlements` in both configurations
+- **AND** `Pi.entitlements` holds exactly three keys: `com.apple.developer.devicecheck.appattest-environment` and `aps-environment`, both with the value `development`, and `keychain-access-groups` with the one value `$(AppIdentifierPrefix)me.kirsteins.pi.shared`; `PiRelease.entitlements` holds the same three keys with `production` instead of `development`
+- **AND** `PiNotifications.entitlements` holds exactly one key, `keychain-access-groups`, with the one value `$(AppIdentifierPrefix)me.kirsteins.pi.shared`
 - **AND** target `PiUITests` has an empty `DEVELOPMENT_TEAM` in both configurations
 - **AND** the command exits 0, and it exits 1 when any of these differs
 - **Verified by:** `node apps/ios/scripts/ios.mjs signing`
@@ -357,7 +359,7 @@ The composer SHALL show each image attachment as a thumbnail and each file as a 
 
 ### Requirement: The thread screen shows pill rows and a read-only box for workers
 
-The thread screen SHALL draw the core's `pills` as a row of buttons right above the composer, with the selected pill marked. A tap SHALL open that thread. When the view has `read_only`, the screen SHALL draw the notice and a "Chat with Lead" button in place of the composer. A list row SHALL draw rolled-up running as a grey spinner labelled "Running in subthreads". The demo SHALL have a workflow "Run epic TASK-30" whose subtask lead "Add a pricing page" has a designer and a running implementer.
+The thread screen SHALL draw the core's `pills` as a row of buttons above the composer, with the selected pill marked. A tap SHALL open that thread. For `read_only`, the screen SHALL draw its notice and one button with its `button` label that opens its `target`, in place of the composer. A list row SHALL draw rolled-up running as a grey spinner. The demo SHALL have a workflow "Run epic TASK-30" whose subtask lead has a designer and a running implementer, all three with `workflow_thread`.
 
 #### Scenario: Workflow pills open the subtask lead, a worker pill is read-only, and Chat with Lead returns
 
@@ -366,11 +368,15 @@ The thread screen SHALL draw the core's `pills` as a row of buttons right above 
 - **WHEN** the user opens "Run epic TASK-30"
 - **THEN** the pills "Workflow" and "TASK-30.1" show in that order above the composer field, only "Workflow" is selected, and the "TASK-30.1" pill has the value `running-rolled-up`
 - **WHEN** the user taps the "TASK-30.1" pill
-- **THEN** within 10 seconds the pills "Lead", "Designer" and "Implementer" show in that order above the composer field, only "Lead" is selected, and the "Implementer" pill has the value `running`
+- **THEN** within 10 seconds the pills `pill-demo-8` "Workflow", `pill-demo-5` "Lead", `pill-demo-6` "Designer" and `pill-demo-7` "Implementer" show in that order on one line (the same vertical centre) above the notice, only "Lead" is selected, the "Implementer" pill has the value `running`, the notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary." and the "Chat with Workflow" button show, and neither the composer field nor a "Chat with Lead" button exists
+- **WHEN** the user taps the "Designer" pill
+- **THEN** within 10 seconds only "Designer" is selected, `pill-demo-8` "Workflow" is still the leftmost pill, the same notice and the "Chat with Workflow" button show, and neither the composer field nor a "Chat with Lead" button exists
 - **WHEN** the user taps the "Implementer" pill
-- **THEN** within 10 seconds only "Implementer" is selected, the notice "Subagents are read-only. The Lead Agent coordinates with them as necessary." and the "Chat with Lead" button show, and the composer field does not exist
-- **WHEN** the user taps "Chat with Lead"
-- **THEN** within 10 seconds only "Lead" is selected, the composer field shows, and the notice does not exist
+- **THEN** within 10 seconds only "Implementer" is selected, `pill-demo-8` "Workflow" is still the leftmost pill, the same notice and the "Chat with Workflow" button show, and neither the composer field nor a "Chat with Lead" button exists
+- **WHEN** the user taps the "Workflow" pill
+- **THEN** within 10 seconds the composer field shows, `pill-demo-8` is labelled "Workflow" and is selected, `pill-demo-5` is labelled "TASK-30.1", and the notice does not exist
+- **WHEN** the user taps the "TASK-30.1" pill and then "Chat with Workflow"
+- **THEN** within 10 seconds the composer field shows, `pill-demo-8` is selected, and the notice does not exist
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testTaskPillsAndReadOnlyWorker`
 
 ### Requirement: A pill row wider than the screen scrolls on one line
@@ -410,7 +416,7 @@ The thread list SHALL have a New thread button when a start is possible. Its she
 
 ### Requirement: The demo has a task lead that runs a workflow, and its row holds both lists
 
-The demo SHALL have a task lead "Plan the docs site" that also runs a workflow. Its pill row SHALL show the core's combined `pills`: its own pills, then its subtask lead pills, on the one sideways-scrolling line of the existing pill row.
+The demo SHALL have a task lead "Plan the docs site" that also runs a workflow. Its pill row SHALL show the core's combined `pills`: its own pills, then its subtask lead pills, on the one sideways-scrolling line of the existing pill row. Its subtask lead SHALL show the "Workflow" pill of "Plan the docs site" first and SHALL be read-only.
 
 #### Scenario: The combined row opens a worker read-only and a subtask lead with its own pills
 
@@ -419,7 +425,7 @@ The demo SHALL have a task lead "Plan the docs site" that also runs a workflow. 
 - **WHEN** the user taps the "Designer" pill
 - **THEN** within 10 seconds only "Designer" is selected, the "Lead" and "TASK-40.1" pills still show, the "Chat with Lead" button shows, and the composer field does not exist
 - **WHEN** the user taps the "TASK-40.1" pill
-- **THEN** within 10 seconds the composer field shows, that thread's pill is labelled "Lead" and is selected, and the "Designer" pill of "Plan the docs site" does not exist
+- **THEN** within 10 seconds the "Chat with Workflow" button shows, the composer field does not exist, `pill-demo-14` is labelled "Lead" and is selected, `pill-demo-12` is labelled "Workflow" and lies left of it on the same line, and the "Designer" pill of "Plan the docs site" does not exist
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testLeadThatRunsAWorkflowShowsBothListsInOneRow`
 
 ### Requirement: A downward drag on the transcript closes the keyboard
@@ -546,3 +552,112 @@ The app SHALL turn each APNs device token into the core event `pushToken` with t
 - **WHEN** a `PushRegistrar` with the environment `PI_TEST_SEAMS=1` sees the thread list while online
 - **THEN** the fake records no request and no registration
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testPermissionIsAskedOnceWhenPairedAndRegistrationFollowsOnlyAYes`
+
+### Requirement: A tapped notification opens its thread and the app keeps running
+
+When the user taps a notification for a thread, the app SHALL open that thread and SHALL keep running, both when the app was in the background and when it was not running.
+
+#### Scenario: A tap opens its thread from the background and from a cold launch
+
+- **WHEN** the desktop end-to-end harness pairs the app on an iOS 26.3 simulator with a desktop that has the thread "Alpha", the app shows Alpha and asks for notification permission, and the test allows it
+- **AND** from then on the harness sends the simulator, every 5 seconds with `xcrun simctl push`, the payload `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default","mutable-content":1},"thread":"<Alpha's thread id>"}`
+- **AND** the test sends the app to the background and taps the next banner
+- **THEN** the app comes to the front and shows the thread screen titled "Alpha", and 3 seconds later it still runs in the foreground
+- **WHEN** the test ends the app and taps the next banner
+- **THEN** the app starts, shows the thread screen titled "Alpha", and 3 seconds later it still runs in the foreground
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "a notification tap opens its thread from the background and from a cold launch"`
+
+### Requirement: The notification extension shows the thread title and the reason
+
+The app SHALL ship a Notification Service Extension that reads the stored pairing from a keychain group it shares with the app. For a push whose `sealed` notice opens for its `thread`, the extension SHALL show the notice's title and body. Otherwise it SHALL leave the generic title and body. It SHALL never change the push's `thread` value, so a tap opens the thread either way.
+
+#### Scenario: A sealed notice from the desktop shows its title and reason
+
+- **WHEN** the extension's content step gets a notification content with the title "pi-gui", the body "A thread needs your attention.", and the `thread` and `sealed` values of the fixture `apps/ios/PiUITests/Fixtures/sealed-notice.json`, together with that fixture's stored pairing bytes
+- **THEN** the content it returns has the title "Fix login" and the body "Approve the design?", and its `thread` value is unchanged
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/NoticeOpenerTests/testSealedNoticeShowsTitleAndReason`
+
+#### Scenario: A notice that does not open keeps the generic text
+
+- **WHEN** the extension's content step gets the same content as above, but in turn: without `sealed`; with one character of `sealed` changed; with `thread` set to another thread id; with no stored pairing; with stored pairing bytes that are not JSON; and with the stored pairing of another phone key
+- **THEN** each content it returns has the title "pi-gui" and the body "A thread needs your attention.", and its `thread` value is unchanged
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/NoticeOpenerTests/testUnopenableNoticeKeepsTheGenericText`
+
+### Requirement: An existing pairing moves into the shared keychain group
+
+The app SHALL keep the pairing in the keychain group it shares with the notification extension. When it loads a pairing that an older build saved in the app's own keychain group, it SHALL move the pairing into the shared group and stay paired, so the user does not pair again.
+
+#### Scenario: A pairing saved by an older build moves into the shared group and the app stays paired
+
+- **WHEN** a debug build launches on an iOS 26.3 simulator with `PI_TEST_SEAMS=1` and `PI_TEST_LEGACY_PAIRING` set to the standard base64 `pairing` value of `apps/ios/PiUITests/Fixtures/sealed-notice.json`, so that before the core starts the app saves those bytes as its pairing in the app's own keychain group, where builds without the shared group saved it
+- **THEN** within 20 seconds the debug label `test-pairing-group`, which shows the keychain group of the stored pairing, ends with `me.kirsteins.pi.shared`
+- **AND** the app shows the thread list, not the pairing screen: the banner does not say "Not paired" and no "Pairing code" field shows
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --runtime 26.3 --only PiUITests/PairingTests/testOlderPairingMovesToTheSharedGroup`
+
+### Requirement: The New thread field stays above the keyboard
+
+While the user types in the New thread field and the field grows, the sheet SHALL scroll so that the whole field stays above the keyboard.
+
+#### Scenario: The field grows above the keyboard while the user types many lines
+
+- **WHEN** the demo runs on an iOS 26.3 simulator with the text size Accessibility Large, the user opens New thread, taps the field and types "line 1" to "line 10", each followed by a new line
+- **THEN** after each line from the third to the ninth, the field's height on screen is greater than after the line before
+- **AND** after the tenth line, the field's bottom edge is at or above the keyboard's top edge
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --runtime 26.3 --only PiUITests/DemoTests/testNewThreadFieldStaysAboveTheKeyboard`
+
+### Requirement: The iOS shell handles every effect of the core
+
+The shell's effect switch in `CoreShell.perform` SHALL name every case of the core's `Effect`, including the new `Prefs` effect, and SHALL have no `default` case, so the app does not compile when a core effect has no handler. Because the `Prefs` handler uses `UserDefaults`, the app's privacy manifest `Pi/PrivacyInfo.xcprivacy` SHALL declare the API category `NSPrivacyAccessedAPICategoryUserDefaults` with the reason `CA92.1`, as App Store Connect requires.
+
+#### Scenario: The app builds with a handler for every core effect and declares its UserDefaults use
+
+- **WHEN** the iOS app and its core are built from the command line, with the Swift types generated from the core
+- **THEN** the build succeeds, so `CoreShell.perform` has a case for `prefs` and for every other effect of the core
+- **AND** `apps/ios/Pi/Shell/CoreShell.swift` has no `default:` in the switch of `perform`
+- **AND** `apps/ios/Pi/PrivacyInfo.xcprivacy` lists, in `NSPrivacyAccessedAPITypes`, the type `NSPrivacyAccessedAPICategoryUserDefaults` with the reason `CA92.1`, and keeps its file timestamp entry
+- **Verified by:** `node apps/ios/scripts/ios.mjs build && ! awk '/func perform\(_ effect: Effect/,/^    }$/' apps/ios/Pi/Shell/CoreShell.swift | grep -q 'default:' && node apps/ios/scripts/check-privacy-manifest.mjs`
+
+### Requirement: The read-only box shows a button only when the core gives one
+
+The thread screen's read-only box SHALL show the core's notice. It SHALL show the "Chat with ..." button only when `read_only.button` is set, with its label, and a tap SHALL open its target.
+
+#### Scenario: A lead of an archived workflow opens from the list and is read-only
+
+- **WHEN** the demo app shows the thread list and the user taps the row "Write the migration guide"
+- **THEN** the thread opens, the read-only notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary." is shown, there is no `chat-with-lead` button and no message field, and the pill row shows "Lead" and "Designer" with no "Workflow" pill
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testArchivedWorkflowLeadIsListedAndReadOnly`
+
+### Requirement: The window content does not depend on the main actor
+
+The closure that `PiApp.body` passes to `WindowGroup` SHALL not be isolated to the main actor, so SwiftUI may run it on any thread. Main-actor work SHALL run in view actions that SwiftUI calls on the main thread. Swift's runtime isolation checks SHALL stay on.
+
+#### Scenario: The closure passed to WindowGroup carries no main-actor runtime check
+
+- **WHEN** `node apps/ios/scripts/ios.mjs build` has built the app, and the test disassembles every object file of the `Pi` target with `xcrun objdump -d -r` and demangles the output with `xcrun swift-demangle --simplified`
+- **THEN** at least one function of the app (not of `WindowGroup` itself) calls a `WindowGroup.init(` initializer
+- **AND** the closures that those functions pass to it are found: every relocation target of those functions whose name contains `closure #`, `partial apply` or `thunk for` and that the scanned objects define, and, repeated, the same kind of targets of each found function; at least one found name contains `closure #`
+- **AND** no found function refers to `swift_task_isCurrentExecutor` or `swift_task_reportUnexpectedExecutor`
+- **AND** at least one function of the `Pi` target refers to `swift_task_isCurrentExecutor`, which shows that the scan sees the check
+- **Verified by:** `node apps/ios/scripts/ios.mjs build && node --test apps/ios/scripts/scene-isolation.test.mjs`
+
+#### Scenario: Long typing in the New thread sheet does not stop the app
+
+- **WHEN** the app runs the demo, the user taps `new-thread`, picks the project `new-thread-project-demo-pi-gui` and taps `new-thread-field`
+- **AND** the user types "hello world " 50 times
+- **THEN** after every round the app's state is running in the foreground
+- **AND** at the end `new-thread-field` exists and `new-thread-send` is enabled
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadSheetTypingDoesNotCrash`
+
+### Requirement: The New thread sheet has attachments, a model picker and a thinking picker
+
+The New thread sheet SHALL tell the core the chosen project, and SHALL have the composer's attach menu and chips, a model picker and a thinking picker. Each picker starts on "Default" and names the default. Send SHALL work with an attachment and no text, and pass only what the user picked. The demo SHALL offer two models, and a demo start SHALL put the picked model and level, else the defaults, on the new thread. Details are in design.md, decision 5.
+
+#### Scenario: The sheet shows attachments and sends the picked model and thinking level
+
+- **WHEN** the app runs the demo with `PI_TEST_NEW_THREAD` set to "attachments" and the user taps `new-thread`
+- **THEN** `new-thread-attach` is enabled, `attachment-1` reads "photo.jpg" and `attachment-2` contains "notes.txt", and `new-thread-send` is enabled while `new-thread-field` is empty
+- **WHEN** the app runs the demo without that setting, the user taps `new-thread` and picks "pi-gui"
+- **THEN** `new-thread-model` reads "Default (Claude Opus 5.5)" and `new-thread-thinking` reads "Default (medium)"
+- **WHEN** the user picks "Claude Sonnet 5.5" in `new-thread-model` and "high" in `new-thread-thinking`, types "Use sonnet" and taps Send
+- **THEN** the thread screen opens with the navigation title "Use sonnet", `composer-model` reads "claude-bridge:claude-sonnet-5-5" and `composer-thinking` reads "high"
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadAttachmentsModelAndThinking`

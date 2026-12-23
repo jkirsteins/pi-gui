@@ -105,6 +105,10 @@
   height: 15px;
 }
 
+.sidebar__nav-item--warning {
+  color: var(--error-ink);
+}
+
 .sidebar__nav-item--active {
   background: var(--overlay-hover);
   border-color: transparent;

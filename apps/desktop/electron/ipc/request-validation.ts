@@ -689,12 +689,29 @@ export function expectPhoneStartThread(value: unknown): PhoneStartInput {
   }
   const kind = record.kind;
   if (kind !== "spec" && kind !== "plan") throw new TypeError("kind must be spec or plan");
+  const model = record.model;
+  let picked: PhoneStartInput["model"];
+  if (model !== undefined) {
+    const entry = expectRecord(model, "model");
+    picked = {
+      provider: expectNonEmptyString(entry.provider, "model.provider"),
+      model: expectNonEmptyString(entry.model, "model.model"),
+    };
+  }
+  const thinkingLevel =
+    record.thinking_level === undefined
+      ? undefined
+      : expectString(record.thinking_level, "thinking_level");
+  const attachments = expectPhoneAttachmentIds(record.attachments);
   return {
     id,
     project: expectNonEmptyString(record.project, "project"),
     environment: environment as PhoneStartInput["environment"],
     kind: kind as PhoneStartInput["kind"],
     text: expectString(record.text, "text"),
+    ...(picked ? { model: picked } : {}),
+    ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),
+    ...(attachments.length > 0 ? { attachments } : {}),
   };
 }
 
@@ -754,6 +771,44 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
         action: { type: "dismiss", content: { card: expectNonEmptyString(content.card, "card") } },
       };
     }
+    default:
+      throw new TypeError("Unknown action");
+  }
+}
+
+export type PhoneProjectCommandInput = Extract<Message, { type: "project_command" }>["content"];
+
+export function expectPhoneProjectCommand(value: unknown): PhoneProjectCommandInput {
+  const record = expectRecord(value, "project_command");
+  const id = expectString(record.id, "project_command.id");
+  if (id === "") throw new TypeError("project_command.id must not be empty");
+  const base = { id, project: expectNonEmptyString(record.project, "project") };
+  const action = expectRecord(record.action, "project_command.action");
+  const content = () => expectRecord(action.content, "project_command.action.content");
+  switch (action.type) {
+    case "rename":
+      return {
+        ...base,
+        action: { type: "rename", content: { name: expectString(content().name, "name") } },
+      };
+    case "hide_icon":
+    case "detect_icon":
+    case "remove_worktree":
+    case "remove":
+      return { ...base, action: { type: action.type } };
+    case "run_script":
+      return {
+        ...base,
+        action: {
+          type: "run_script",
+          content: { script: expectNonEmptyString(content().script, "script") },
+        },
+      };
+    case "stop_run":
+      return {
+        ...base,
+        action: { type: "stop_run", content: { run: expectNonEmptyString(content().run, "run") } },
+      };
     default:
       throw new TypeError("Unknown action");
   }

@@ -33,6 +33,65 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(app.textFields["Pairing code"].exists)
     }
 
+    func testOlderPairingMovesToTheSharedGroup() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "sealed-notice", withExtension: "json"))
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_TEST_SEAMS"] = "1"
+        app.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = try XCTUnwrap(fixture["pairing"] as? String)
+        app.launch()
+        let group = app.staticTexts["test-pairing-group"]
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline, !(group.exists && group.label.hasSuffix("me.kirsteins.pi.shared")) {
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertTrue(group.exists && group.label.hasSuffix("me.kirsteins.pi.shared"), "group: \(group.label)")
+        let banner = app.staticTexts["banner-title"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        XCTAssertNotEqual(banner.label, "Not paired")
+        XCTAssertFalse(app.textFields["Pairing code"].exists, "the app stays paired")
+
+        // An empty value forgets the pairing, so the next test starts unpaired.
+        app.terminate()
+        app.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = ""
+        app.launch()
+        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 20)
+    }
+
+    func testFailedMoveKeepsTheOlderPairing() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "sealed-notice", withExtension: "json"))
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_TEST_SEAMS"] = "1"
+        app.launchEnvironment["PI_TEST_KEYCHAIN_GROUP"] = "me.kirsteins.pi.unentitled"
+        app.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = try XCTUnwrap(fixture["pairing"] as? String)
+        app.launch()
+        assertStillPaired(app)
+
+        app.terminate()
+        app.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = nil
+        app.launch()
+        assertStillPaired(app)
+
+        app.terminate()
+        app.launchEnvironment["PI_TEST_KEYCHAIN_GROUP"] = nil
+        app.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = ""
+        app.launch()
+        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 20)
+    }
+
+    private func assertStillPaired(_ app: XCUIApplication) {
+        let banner = app.staticTexts["banner-title"]
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
+            if banner.exists, banner.label.hasPrefix("Connecting") || banner.label.hasPrefix("Reconnecting") { break }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertTrue(banner.label.hasPrefix("Connecting") || banner.label.hasPrefix("Reconnecting"), banner.label)
+        XCTAssertTrue(app.staticTexts["test-pairing-group"].label.hasSuffix("me.kirsteins.pi"))
+        XCTAssertFalse(app.textFields["Pairing code"].exists, "the app stays paired")
+    }
+
     func testFailedRandomnessDoesNotPair() {
         let payload =
             "PIR:AEDQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOCIJBEEQSCIJBEEQSCIJBEEQSCIG"

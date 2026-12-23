@@ -35,7 +35,7 @@ function setup() {
     },
     notifyMain: () => undefined,
   } as never;
-  const { observer, handlers } = createRuntimeViewHost(services);
+  const { observer, handlers, pendingRemovals } = createRuntimeViewHost(services);
 
   let release: () => void = () => undefined;
   const declare = (
@@ -84,6 +84,7 @@ function setup() {
   return {
     observer,
     handlers,
+    pendingRemovals,
     changes,
     disposed,
     declare,
@@ -236,4 +237,111 @@ await test("re-registering the same declaration object gives it a new id and a w
   await Promise.resolve(handlers["views.connect"]!(["c2", "g1", id2], signal));
   await collect();
   assert.deepEqual(disposed, ["view-a"]);
+});
+
+await test("a removed view leaves no pending removal behind", async () => {
+  const { observer, handlers, pendingRemovals, activateById, changes } = setup();
+  const target = targetOf("t1");
+  const generation = "g1";
+  const publish = (list: DesktopViewDeclaration[]) =>
+    observer.onChanged({ target, generation, extensions: [], declarations: list });
+  const view = (
+    id: string,
+    backend: () => ReturnType<typeof defineFacet>,
+  ): DesktopViewDeclaration => ({
+    id,
+    title: id,
+    source: `test:${id}`,
+    frontend: "frontend.html",
+    backend,
+  });
+  const idOf = (id: string): string => {
+    const found = changes.at(-1)?.declarations.find((entry) => entry.id === id);
+    assert.ok(found, `declaration ${id} was published`);
+    return found.declarationId;
+  };
+
+  for (let n = 0; n < 10; n += 1) {
+    const failing = view(`failing-${n}`, () =>
+      defineFacet({
+        id: `failing-backend-${n}`,
+        setup() {
+          throw new Error("fixture activation failed");
+        },
+      }),
+    );
+    await publish([failing]);
+    await assert.rejects(activateById(generation, idOf(failing.id)), /fixture activation failed/);
+    await publish([]);
+  }
+  await sleep(20);
+  assert.equal(pendingRemovals(), 0);
+
+  const broken = view("broken-disposal", () =>
+    defineFacet({
+      id: "broken-disposal-backend",
+      setup(env) {
+        env.own(() => {
+          throw new Error("fixture disposal failed");
+        });
+      },
+    }),
+  );
+  await publish([broken]);
+  const brokenId = idOf(broken.id);
+  await activateById(generation, brokenId);
+  await publish([]);
+  await sleep(20);
+  assert.equal(pendingRemovals(), 1);
+  await assert.rejects(
+    handlers["views.dispose"]!([generation, brokenId], new AbortController().signal),
+    /fixture disposal failed/,
+  );
+  assert.equal(pendingRemovals(), 0);
+});
+
+await test("a disposal error survives an invalidation until main collects it", async () => {
+  const { observer, handlers, pendingRemovals, activateById, changes } = setup();
+  const target = targetOf("t1");
+  const generation = "g1";
+  let started!: () => void;
+  const startedPromise = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const declaration: DesktopViewDeclaration = {
+    id: "late",
+    title: "late",
+    source: "test:late",
+    frontend: "frontend.html",
+    backend: () =>
+      defineFacet({
+        id: "late-backend",
+        setup(env) {
+          env.onActivate(() => {
+            started();
+            return gate;
+          });
+          env.own(() => {
+            throw new Error("fixture disposal failed");
+          });
+        },
+      }),
+  };
+  await observer.onChanged({ target, generation, extensions: [], declarations: [declaration] });
+  const id = changes.at(-1)!.declarations.find((entry) => entry.id === "late")!.declarationId;
+  const activation = activateById(generation, id);
+  await startedPromise;
+  await observer.onChanged({ target, generation, extensions: [], declarations: [] });
+  await observer.onInvalidated({ target, generation });
+  open();
+  await activation;
+  await assert.rejects(
+    handlers["views.dispose"]!([generation, id], new AbortController().signal),
+    /fixture disposal failed/,
+  );
+  assert.equal(pendingRemovals(), 0);
 });

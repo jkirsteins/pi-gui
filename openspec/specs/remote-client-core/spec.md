@@ -351,7 +351,7 @@ The core SHALL parse the text of a user or assistant entry as CommonMark with Gi
 #### Scenario: Inline styles become span flags
 
 - **WHEN** `markdown::render` gets the paragraph ``Some **bold**, *italic*, ~~gone~~ and `code`.``
-- **THEN** the paragraph's spans are `Some ` plain, `bold` bold, `, ` plain, `italic` italic, `, ` plain, `gone` strikethrough, ` and ` plain, `code` code, and `.` plain
+- **THEN** the paragraph's spans are `Some ` plain, `bold` bold, `, ` plain, `italic` italic, `, ` plain, `gone` strikethrough, `  and  ` plain, `code` code, and `.` plain
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_inline_styles`
 
 #### Scenario: Only http and https links stay links
@@ -533,7 +533,7 @@ The core's thread list SHALL leave out every thread whose summary has `task_lead
 
 ### Requirement: An open task thread shows the lead's pill row
 
-The open thread's view SHALL have `pills`: the `task_threads` of its task's lead, in the sent order, with label, the mark rule applied to each pill, and the open thread's pill selected. The lead's summary SHALL be the open thread's own when it has `task_threads`, or the summary named by its `task_lead`. When the lead's summary also has `workflow_threads`, `pills` SHALL continue after the `task_threads` with each pill of `workflow_threads`, in the sent order, whose id is not already in the row. So the lead appears once, as "Lead", and its "Workflow" pill is left out. `pills` SHALL be empty when there is no such summary. A pill SHALL open its thread with `OpenThread`.
+The open thread's `pills` SHALL be the `task_threads` of its task's lead, in the sent order, with the mark rule applied and the open thread's pill selected. The lead's summary SHALL be the open one when it has `task_threads`, else the one named by `task_lead`. When it also has `workflow_threads`, `pills` SHALL continue with each of those whose id is not already in the row. A `workflow_thread` SHALL put its "Workflow" pill first. Otherwise `pills` SHALL be empty. A pill SHALL open its thread with `OpenThread`.
 
 #### Scenario: The lead and a worker show the same pills with their own pill selected
 
@@ -547,37 +547,37 @@ The open thread's view SHALL have `pills`: the `task_threads` of its task's lead
 
 #### Scenario: A lead that runs a workflow shows its own pills, then its subtask leads, in one row
 
-- **WHEN** the desktop sends a snapshot with lead L (idle; `task_threads`: L "Lead" idle; D "Designer" idle; H "Check docs" idle needing the user; `workflow_threads`: L "Workflow" idle; S1 "TASK-9.1" idle; S2 "TASK-9.2" idle needing the user), D and H with `task_lead` L, subtask leads S1 and S2 with `workflow_thread` L, and S1 with `task_threads` S1 "Lead", I1 "Implementer", and I1 with `task_lead` S1
+- **WHEN** the desktop sends a snapshot with lead L (idle; `task_threads`: L "Lead" idle; D "Designer" idle; H "Check docs" idle needing the user; `workflow_threads`: L "Workflow" idle; S1 "TASK-9.1" idle; S2 "TASK-9.2" idle needing the user), D and H with `task_lead` L, subtask leads S1 and S2 with `workflow_thread` L, and S1 with `task_threads` S1 "Lead", I1 "Implementer", and I1 with `task_lead` S1 and `workflow_thread` L
 - **AND** the user opens L, then opens D with `OpenThread`, then opens S1 with `OpenThread`
 - **THEN** with L open, the pill ids are L, D, H, S1, S2 and the labels "Lead", "Designer", "Check docs", "TASK-9.1", "TASK-9.2" in that order, no pill is labelled "Workflow", only "Lead" is selected, `selected_pill` is 0, `first_waiting_pill` is 2, `last_waiting_pill` is 4, there is no `read_only`, and the composer allows send
-- **AND** with D open, the view shows the same five pills, only "Designer" is selected, `selected_pill` is 1, the waiting indexes are still 2 and 4, `read_only` names lead L, and the composer allows nothing
-- **AND** with S1 open, the pills are "Lead", "Implementer" with only "Lead" selected, there is no `read_only`, and the composer allows send
+- **AND** with D open, the view shows the same five pills, only "Designer" is selected, `selected_pill` is 1, the waiting indexes are still 2 and 4, `read_only` has the button "Chat with Lead" and the target L, and the composer allows nothing
+- **AND** with S1 open, the pill ids are L, S1, I1 with the labels "Workflow", "Lead", "Implementer", only "Lead" is selected, `read_only` has the button "Chat with Workflow" and the target L, and the composer allows nothing
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads lead_that_runs_a_workflow_shows_both_lists_in_one_row`
 
 ### Requirement: An open workflow thread shows its subtask leads as pills
 
-When the open summary has `workflow_threads` and no `task_threads`, the view's `pills` SHALL be that list, in the sent order, with the mark rule applied to each pill and the open thread's pill selected. A subtask lead SHALL open with its own `task_threads` as pills. The workflow thread and a subtask lead SHALL keep the normal composer.
+When the open summary has `workflow_threads` and no `task_threads`, the view's `pills` SHALL be that list, in the sent order, with the mark rule applied to each pill and the open thread's pill selected. A pill SHALL open its subtask lead with `OpenThread`. The workflow thread SHALL keep the normal composer.
 
 #### Scenario: The workflow's pills open a subtask lead with its own pills
 
-- **WHEN** the desktop sends a snapshot with a workflow thread F (idle, `workflow_threads`: F "Workflow" idle; S1 "TASK-9.1" idle with `rolled_up_running`; S2 "TASK-9.2" idle needing the user), subtask leads S1 and S2 (each with `workflow_thread` F; S1 with `task_threads` S1 "Lead", I1 "Implementer"), and I1 with `task_lead` S1
+- **WHEN** the desktop sends a snapshot with a workflow thread F (idle, `workflow_threads`: F "Workflow" idle; S1 "TASK-9.1" idle with `rolled_up_running`; S2 "TASK-9.2" idle needing the user), subtask leads S1 and S2 (each with `workflow_thread` F; S1 with `task_threads` S1 "Lead", I1 "Implementer"), and I1 with `task_lead` S1 and `workflow_thread` F
 - **AND** the user opens F, then opens S1 with `OpenThread`
 - **THEN** with F open, the pills are "Workflow", "TASK-9.1", "TASK-9.2" in that order, only "Workflow" is selected, the marks are none, `RunningRolledUp` and `Waiting`, there is no `read_only`, and the composer allows send
-- **AND** opening S1 sends `subscribe` for S1, and the view shows S1 with the pills "Lead", "Implementer", only "Lead" selected, no `read_only`, and a composer that allows send
+- **AND** opening S1 sends `subscribe` for S1, and the view shows S1
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads workflow_pills_open_a_subtask_lead_with_its_own_pills`
 
 ### Requirement: A worker or helper is read-only and Chat with Lead returns to the lead
 
-When the open thread's summary has `task_lead`, the view SHALL have `read_only` with the notice "Subagents are read-only. The Lead Agent coordinates with them as necessary." and the lead's id. Its composer SHALL allow nothing, idle or running, and the core SHALL send no command for send, steer, queue or stop. Opening the lead with `OpenThread` (the "Chat with Lead" button) SHALL show the lead with its normal composer.
+When the open thread's summary has `task_lead` and no `workflow_thread`, the view SHALL have `read_only` with the notice "Subagents are read-only. The Lead Agent coordinates with them as necessary.", the button "Chat with Lead" and the lead's id as `target`. Its composer SHALL allow nothing, idle or running, and the core SHALL send no command for send, steer, queue or stop. Opening the target with `OpenThread` (the "Chat with Lead" button) SHALL show the lead with its normal composer.
 
 #### Scenario: A worker cannot send and Chat with Lead opens the lead
 
 - **WHEN** the desktop sends a snapshot with lead L (idle, with `task_threads`) and its implementer I (idle, `task_lead` L), and the user opens I
 - **AND** the user sends "Hi"; then a change makes I running and the user steers "Use X", queues "Then Y" and stops
-- **AND** the user then opens `read_only.lead` with `OpenThread`
-- **THEN** with I open, `read_only` has the notice "Subagents are read-only. The Lead Agent coordinates with them as necessary." and lead L, and the composer allows neither send, steer, queue nor stop, both idle and running
+- **AND** the user then opens `read_only.target` with `OpenThread`
+- **THEN** with I open, `read_only` has the notice "Subagents are read-only. The Lead Agent coordinates with them as necessary.", the button "Chat with Lead" and the target L, and the composer allows neither send, steer, queue nor stop, both idle and running
 - **AND** no `command` frame is sent for any of the four actions
-- **AND** opening the lead sends `subscribe` for L, the view shows L with no `read_only`, and its composer allows send
+- **AND** opening the target sends `subscribe` for L, the view shows L with no `read_only`, and its composer allows send
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads worker_is_read_only_and_chat_with_lead_opens_the_lead`
 
 ### Requirement: The pill row names its selected and needs-you pills by index
@@ -609,7 +609,7 @@ The view model SHALL have a New thread part: each project with its offers and ic
 - **THEN** the core sends `subscribe` with thread "P1:s9", the New thread part is not pending, and the open thread view is "P1:s9"
 - **WHEN** the user starts a thread in P2 with worktree and Plan, and one in P3 with worktree and Spec, each answered `ok`
 - **THEN** the core sends `start_thread` for P2 with environment `worktree` and kind `spec`, and for P3 with environment `local` and kind `spec`
-- **WHEN** the user starts a thread with the text "  ", or for the unknown project "nope"
+- **WHEN** the user starts a thread with the text `"  "`, or for the unknown project "nope"
 - **THEN** the core sends nothing
 - **WHEN** the desktop goes offline, and separately a core is paired on a session of version 3
 - **THEN** in each the New thread part is not possible and a start sends nothing
@@ -695,3 +695,239 @@ A change whose `base` and `seq` both equal the sequence number of the last appli
 - **THEN** the thread list shows P1 with C, A and B in that order, and P2 with D
 - **AND** the core sends no `subscribe`
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror a_snapshot_and_its_same_sequence_changes_give_the_whole_list`
+
+### Requirement: A workflow subtask shows a Workflow pill first and is read-only
+
+When the open summary has `workflow_thread`, `pills` SHALL start with an unselected "Workflow" pill for that thread, with the mark of its own pill, or none. `read_only` SHALL have the workflow notice, the button "Chat with Workflow" and that thread as `target`, winning over `task_lead`. The composer SHALL allow nothing and the core SHALL send no command. Opening `target` SHALL show the workflow thread with its composer.
+
+#### Scenario: A subtask lead and its worker lead back to the workflow thread and cannot send
+
+- **WHEN** the desktop sends a snapshot with a workflow thread F (idle, `workflow_threads`: F "Workflow" idle needing the user; S1 "TASK-9.1" idle), a subtask lead S1 (idle, `workflow_thread` F, `task_threads`: S1 "Lead" idle; I1 "Implementer" idle) and its implementer I1 (idle, `task_lead` S1, `workflow_thread` F), and a subtask lead S9 (idle, `workflow_thread` X, `task_threads`: S9 "Lead" idle) where the snapshot has no thread X
+- **AND** the user opens S1 and sends "Hi"; then opens I1 and sends "Hi"; then a change makes I1 running and the user steers "Use X", queues "Then Y" and stops; then a change makes S1 running, the user opens S1 and steers "Use X", queues "Then Y" and stops
+- **AND** the user then opens `read_only.target` with `OpenThread`
+- **THEN** with S1 open, the pill ids are F, S1, I1 with the labels "Workflow", "Lead", "Implementer", only "Lead" is selected, the "Workflow" pill has the mark `Waiting`, `selected_pill` is 1 and `first_waiting_pill` is 0
+- **AND** with I1 open, the pills are the same, only "Implementer" is selected and `selected_pill` is 2
+- **AND** with S1 open and with I1 open, idle and running, `read_only` has the notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.", the button "Chat with Workflow" and the target F, and the composer allows neither send, steer, queue nor stop
+- **AND** no `command` frame is sent for any of these actions
+- **AND** opening the target sends `subscribe` for F, the view shows F with no `read_only`, and its composer allows send
+- **AND** when the user then opens S9, the pill ids are X, S9 with the labels "Workflow", "Lead", the "Workflow" pill has no mark, and `read_only` has the target X
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads workflow_subtask_shows_a_workflow_pill_and_is_read_only`
+
+### Requirement: Projects fold on the phone only, and the phone remembers them
+
+`ToggleProject` SHALL fold or unfold a listed project in every state and send nothing to the desktop. A folded project SHALL list no threads and count its waiting, running and rolled-up running rows; an unfolded one SHALL count 0. The core SHALL save the folded ids through the `Prefs` effect as `{"folded":[...]}`, sorted, after each toggle, and load them at start. Preferences that do not decode SHALL fold nothing.
+
+#### Scenario: Folding stays on the phone and survives a restart
+
+- **WHEN** a core with stored credentials and no saved preferences starts, is paired on a session of version 5, and the desktop sends a snapshot where P1 has the threads A (idle, needs you), B (running), C (idle, rolled-up running), D (failed) and E (idle), and P2 has the idle thread F
+- **AND** the user toggles P1
+- **THEN** P1 is folded, lists no threads and has the active count 3, and P2 is not folded, lists F and has the active count 0
+- **AND** the desktop reads no message from the core after the snapshot, and the core's last preference save is `{"folded":["P1"]}`
+- **WHEN** the desktop goes offline and the user toggles P2 twice
+- **THEN** P2 is folded after the first toggle and not folded after the second, and the last preference save is `{"folded":["P1"]}`
+- **WHEN** a new core starts with the same credentials and the saved preferences, and the desktop sends the same snapshot
+- **THEN** P1 is folded with the active count 3, and P2 is not folded
+- **WHEN** a new core starts with the saved preferences "not json" and gets the same snapshot
+- **THEN** no project is folded
+- **WHEN** a core runs the demo and the user toggles "demo-pi-gui"
+- **THEN** "demo-pi-gui" is folded and lists no threads
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core project_header folding_stays_on_the_phone_and_survives_a_restart`
+
+### Requirement: "+" opens the New thread sheet with its project chosen
+
+The New thread part SHALL have the project the sheet opens with. `OpenNewThread` with a project the New thread part lists SHALL choose that project. `OpenNewThread` with no project or with a project it does not list, and no `OpenNewThread` yet, SHALL choose the first listed project.
+
+#### Scenario: "+" chooses its project for the New thread sheet
+
+- **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with the projects P1, P2 and P3
+- **THEN** the New thread part's project is P1
+- **WHEN** the user sends `OpenNewThread` with P2
+- **THEN** the New thread part's project is P2
+- **WHEN** the user sends `OpenNewThread` with no project, and then with the project "nope"
+- **THEN** the New thread part's project is P1 after each
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core project_header plus_chooses_its_project_for_the_new_thread_sheet`
+
+### Requirement: The header menu sends one project command at a time and shows the desktop's answer
+
+While header actions are possible (online and fresh on version 5 or higher, not the demo), each project SHALL have a menu with only its actions. Each action SHALL send one `project_command`; removes only once confirmed. A project SHALL have at most one pending command. A refusal or lost session SHALL show where the action was taken, or on the project's header once that Run menu or run view is gone. Otherwise header actions SHALL send nothing.
+
+#### Scenario: Header actions send one command per project and show the desktop's answer
+
+- **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with P1 (icon "aaa", offers Run) and P2 (offers Remove worktree), each with one thread
+- **THEN** P1's menu offers Hide icon and Run and not Remove worktree, and P2's menu offers Remove worktree and neither Hide icon nor Run
+- **WHEN** the user renames P1 to `"  "` and to "P1", its current name
+- **THEN** the core sends nothing
+- **WHEN** the user renames P1 to `"  New  "`, then asks to detect P1's icon, then asks to detect P2's icon
+- **THEN** the core sends exactly two `project_command` messages: "c1" for P1 with `rename` "New", and "c2" for P2 with `detect_icon`
+- **AND** P1 and P2 are pending
+- **WHEN** the desktop answers "c1" with `ok` false and the error "Workspace name cannot be empty."
+- **THEN** P1 is not pending and shows that error, and P2 is still pending
+- **WHEN** the user asks to hide P1's icon
+- **THEN** P1 shows no error, and the core sends "c3" for P1 with `hide_icon`
+- **WHEN** the connection is lost before "c2" and "c3" are answered
+- **THEN** P1 and P2 are not pending and both show "Not confirmed: the connection was lost."
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core project_header header_actions_send_one_command_per_project_and_show_the_answer`
+
+#### Scenario: Removes ask first, and header actions need an online version 5 desktop
+
+- **WHEN** the core is paired on a session of version 5 with the snapshot of the previous scenario, and the user asks to remove P1
+- **THEN** the confirmation has the title "Remove P1 from pi-gui? This will not delete any files." and the button "Remove", and the core sends nothing
+- **WHEN** the user cancels
+- **THEN** there is no confirmation and the core has sent nothing
+- **WHEN** the user asks to remove P1's worktree, which P1 does not offer
+- **THEN** there is no confirmation and the core sends nothing
+- **WHEN** the user asks to remove P2's worktree
+- **THEN** the confirmation has the title "Remove worktree P2? This removes the git worktree from disk." and the button "Remove worktree"
+- **WHEN** the user confirms
+- **THEN** the core sends one `project_command` for P2 with `remove_worktree`, and there is no confirmation
+- **WHEN** the user asks to remove P1, the desktop goes offline, and the user confirms
+- **THEN** the core sends nothing and there is no confirmation
+- **WHEN** the core is offline; a second core on a session of version 5 had the same snapshot, lost its connection and reconnected, and has had its new handshake but no snapshot on the new session, so its view is stale; a core is paired on a session of version 4 with the same snapshot; and a core runs the demo
+- **THEN** in each no project has a menu
+- **AND** in the offline core, the stale core and the version 4 core, a rename, hide icon, detect icon, remove, remove worktree, confirm and opening the Run menu send nothing
+- **AND** in each, asking to remove shows no confirmation and opening the Run menu shows no Run menu
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core project_header removes_ask_first_and_header_actions_need_an_online_version_5_desktop`
+
+### Requirement: The Run menu lists a project's scripts and starts a run that the phone opens
+
+Opening the Run menu of a project that offers Run SHALL send `scripts_request` and show the answer for that project: the folder and branch line, the groups and each script's running run, or a message when there are no scripts or there is an error. Run SHALL send `run_script` and open the started run. Show SHALL open a running run. Stop SHALL send `stop_run`.
+
+#### Scenario: The Run menu lists scripts, starts one and opens its run
+
+- **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with P1 (offers Run), P2 (no Run) and P3 (offers Run), each with one thread
+- **AND** the user opens P2's Run menu
+- **THEN** the core sends nothing and no Run menu shows
+- **WHEN** the user opens P1's Run menu
+- **THEN** the core sends `scripts_request` for P1, and P1's Run menu is loading
+- **WHEN** the desktop answers `scripts` for P2, and then `scripts` for P1 with the folder "pi-gui", the branch "main" and the group "package.json" holding "root:dev" ("dev", "vite", run "run-a") and "root:build" ("build", "tsc -b")
+- **THEN** the menu is still loading after the first answer
+- **AND** after the second it is not loading, its subtitle is "Runs in pi-gui on main", and it lists "package.json" with "dev" (run "run-a") and "build" (no run)
+- **WHEN** the user stops "run-a" from the menu and the desktop answers `ok` true
+- **THEN** the core sent one `project_command` for P1 with `stop_run` "run-a"
+- **WHEN** the user runs "root:build" twice before an answer
+- **THEN** the core sends exactly one `project_command` for P1 with `run_script` "root:build", and the menu is pending
+- **WHEN** the desktop answers `ok` false with the error "build is already running in pi-gui"
+- **THEN** the menu shows that error, is not pending, and no run view is open
+- **WHEN** the user runs "root:build" again and the desktop answers `ok` true with run "run-b"
+- **THEN** no Run menu shows, the run view of "run-b" for P1 is open and loading, and the core sends `watch_run` "run-b"
+- **WHEN** the user closes the run view, opens P1's Run menu, and the desktop answers `scripts` for P1 with the folder "pi-gui", no branch and no groups
+- **THEN** the subtitle is "Runs in pi-gui" and the message is "No scripts found in package.json or Makefile"
+- **WHEN** the user closes and opens P1's Run menu again and the desktop answers with the error "Scripts can only run in a project folder"
+- **THEN** the message is "Scripts can only run in a project folder"
+- **WHEN** the user taps Show on "run-a" of P1
+- **THEN** no Run menu shows, the run view of "run-a" is open, and the core sends `watch_run` "run-a"
+- **WHEN** the user closes the run view, opens P1's Run menu, runs "root:build", closes the menu and opens P3's Run menu, and the desktop then answers the run with `ok` false and the error "build is already running in pi-gui"
+- **THEN** P3's Run menu shows no error, and P1's header shows "build is already running in pi-gui"
+- **WHEN** the user closes P3's Run menu, opens P1's Run menu, runs "root:build", closes the menu and opens P3's Run menu, and the connection is lost before the answer
+- **THEN** P3's Run menu shows no error, and P1's header shows "Not confirmed: the connection was lost."
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core runs the_run_menu_lists_scripts_starts_one_and_opens_its_run`
+
+### Requirement: The run view shows the run's live output as plain text and stops the run
+
+The run view SHALL show the run's header and its output as plain text: ANSI escapes removed, also when split over two messages, and carriage returns applied. It SHALL hold at most 65536 bytes, dropping the oldest whole lines first. Stop SHALL send `stop_run` only while the run runs. `run_missing` SHALL show that the run is gone. Closing SHALL end the watch, and a reconnect on version 5 or higher SHALL watch the open run again.
+
+#### Scenario: The run view shows clean live output, stops the run and follows it after a reconnect
+
+- **WHEN** the core is paired on a session of version 5, the snapshot of the previous scenario is applied, the user taps Show on "run-a" of P1, and the desktop sends `run_output` for "run-a" named "dev" with command "pnpm run dev", state `running`, `replace` true and the text "\u{1b}[31mRED\u{1b}[0m\r\n50%\r100%\n\u{1b}]0;title\u{7}x\u{1b}[3"
+- **THEN** the run view is not loading, shows "dev", "pnpm run dev" and the state running, can stop, and its text is "RED\n100%\nx"
+- **WHEN** the desktop sends `run_output` for "run-a" with `replace` false and the text "1mY\n", and one for "run-b" with the text "other"
+- **THEN** the text is "RED\n100%\nxY\n"
+- **WHEN** the desktop sends `run_output` for "run-a" with `replace` false and 700 lines of 99 "a" characters, each ending with "\n"
+- **THEN** the text is at most 65536 bytes, does not contain "RED", starts with a whole line of 99 "a" characters, and ends with "\n"
+- **WHEN** the user stops the run twice before an answer
+- **THEN** the core sends exactly one `project_command` for P1 with `stop_run` "run-a", and the run view is pending and cannot stop
+- **WHEN** the desktop answers `ok` false with the error "Unknown run"
+- **THEN** the run view shows "Unknown run" and is not pending
+- **WHEN** the user stops the run again, taps Show on the run "run-c" of P1 before the answer, and the desktop answers `ok` false with the error "Unknown run"
+- **THEN** the run view of "run-c" is open and shows no error, P1's header shows "Unknown run", and the core sent `watch_run` "run-c"
+- **WHEN** the user taps Show on "run-a" of P1 again
+- **THEN** the run view of "run-a" is open and the core sends `watch_run` "run-a"
+- **WHEN** the desktop sends `run_output` for "run-a" with state `failed`, the end label "Exit code 3", `replace` false and the text ""
+- **THEN** the run view shows the state failed and "Exit code 3", cannot stop, and a stop sends nothing
+- **WHEN** the connection is lost and the core reconnects to a desktop of version 5
+- **THEN** on the new session the core sends `subscribe` and then `watch_run` "run-a"
+- **WHEN** the desktop sends `run_missing` for "run-a"
+- **THEN** the run view shows "This run is no longer available."
+- **WHEN** the user closes the run view
+- **THEN** the core sends `watch_run` with no run, and no run view is open
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core runs the_run_view_shows_clean_live_output_stops_the_run_and_follows_it_after_a_reconnect`
+
+### Requirement: Threads of an archived workflow are listed by their lead and read-only without a button
+
+A summary with `workflow_archived` and no `task_lead` SHALL be listed as a row. A summary with `workflow_archived` SHALL be read-only: the composer SHALL allow nothing, and `read_only` SHALL have the workflow notice and no button. `pills` SHALL have no "Workflow" pill for it. A summary with `workflow_thread` SHALL keep its existing behaviour: hidden from the list, a "Workflow" pill first, and the button "Chat with Workflow".
+
+#### Scenario: A lead of an archived workflow is listed, read-only and has no Workflow pill or button
+
+- **WHEN** the desktop sends a snapshot with a subtask lead L1 (`workflow_archived`, `task_threads`: L1 "Lead" idle; D1 "Designer" idle), its designer D1 (`task_lead` L1, `workflow_archived`), a workflow thread G (`workflow_threads`: G "Workflow"; L2 "TASK-9.1") and its subtask lead L2 (`workflow_thread` G, `task_threads`: L2 "Lead")
+- **AND** the user opens L1 and sends "Hi", then opens D1 and sends "Hi"
+- **THEN** the list rows are L1 and G, and not D1 or L2
+- **AND** with L1 open, the pill labels are "Lead", "Designer", and with D1 open they are the same
+- **AND** with L1 open and with D1 open, `read_only` has the notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary." and no button, and the composer allows neither send, steer, queue nor stop
+- **AND** no `command` frame is sent
+- **AND** with L2 open, the pill labels start with "Workflow" and `read_only` has the button "Chat with Workflow" with the target G
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads lead_of_an_archived_workflow_is_listed_and_read_only_without_a_button`
+
+### Requirement: The New thread part holds the chosen project's models and thinking levels
+
+When the shell chooses a project, the core SHALL ask for its New thread options on version 6 or higher and in the demo. The New thread part SHALL list the chosen project's models with the default marked, its thinking levels, its default level, and whether attaching is possible. An answer for another project SHALL be ignored. Below version 6 the core SHALL ask nothing and offer none of these. Details are in design.md, decision 4.
+
+#### Scenario: New thread options follow the chosen project
+
+- **WHEN** the core is paired on a session of version 6, the desktop sends a snapshot with the projects P1 and P2, and the shell chooses P1
+- **THEN** the core sends `new_thread_options_request` for P1
+- **WHEN** the desktop answers `new_thread_options` for P1 with the models "anthropic" / "claude-x" "Claude X" and "anthropic" / "claude-b" "Claude B", the default model "anthropic" / "claude-x", the thinking levels "low" and "high" and the default thinking level "high"
+- **THEN** the New thread part lists those two models in that order, only "claude-x" marked as the default, the thinking levels "low" and "high", the default thinking level "high", and attaching is possible
+- **WHEN** the shell chooses P2, and the desktop then answers a second `new_thread_options` for P1
+- **THEN** the core sends `new_thread_options_request` for P2, and the New thread part lists no models and no thinking levels
+- **WHEN** a core is paired on a session of version 5 and the shell chooses P1
+- **THEN** it sends no `new_thread_options_request`, and its New thread part lists no models and no thinking levels and attaching is not possible
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread new_thread_options_follow_the_chosen_project`
+
+### Requirement: A start uploads its attachments and then sends its picks
+
+The New thread part SHALL hold its own attachments. A start SHALL upload them like a composer send, with its id as the command and no thread, then send `start_thread` with the upload ids and, on version 6 or higher, the picks. It SHALL be pending with the upload progress meanwhile. A refused upload or a lost connection SHALL send no `start_thread`, show the error and give the attachments back. Details are in design.md, decision 4.
+
+#### Scenario: A start with attachments uploads them and then starts with the picks
+
+- **WHEN** the core is paired on a session of version 6 with the projects P1, the shell chooses P1, adds the image "a.png" (3 bytes) and the file "n.txt" (60000 bytes) to the New thread part, adds the file "x.txt" and removes it again
+- **THEN** the New thread part lists "a.png" and "n.txt" and nothing else, and the open thread's composer has no attachment
+- **WHEN** the shell starts a thread in P1 with environment local, the text "", the model "anthropic" / "claude-b" and the thinking level "low"
+- **THEN** the core sends `upload_start` "c1-0" with command "c1", no thread, kind image, name "a.png" and size 3, and its chunk, and the New thread part is pending with the upload "1 of 2"
+- **WHEN** the desktop answers `upload_result` "c1-0" `ok` true, the core sends "c1-1" in two chunks, and the desktop answers `upload_result` "c1-1" `ok` true
+- **THEN** the core sends one `start_thread` with id "c1", project "P1", environment `local`, kind `spec`, text "", model "anthropic" / "claude-b", thinking level "low" and the attachments "c1-0" and "c1-1"
+- **WHEN** the desktop answers `command_result` "c1" `ok` true with thread "P1:s9"
+- **THEN** the core opens "P1:s9", and the New thread part has no attachment and no upload
+- **WHEN** the shell adds the file "big.txt", starts a thread, and the desktop answers its `upload_result` `ok` false with "big.txt: File is larger than 25 MB."
+- **THEN** the core sends no `start_thread`, and the New thread part is not pending, shows that error and lists "big.txt"
+- **WHEN** the shell starts again and the connection is lost before the upload ends
+- **THEN** the core sends no `start_thread`, and the New thread part is not pending, shows "Not sent: the connection was lost." and lists "big.txt"
+- **WHEN** a core paired on a session of version 5 starts a thread in P1 with the text "Hi", the model "anthropic" / "claude-b" and the thinking level "low"
+- **THEN** it sends `start_thread` with no model, no thinking level and no attachments
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread a_start_with_attachments_uploads_them_and_then_starts_with_the_picks`
+
+### Requirement: A paired phone keeps its pairing on an incompatible desktop and recovers by itself
+
+When a phone with saved credentials gets an incompatible reply, the core SHALL show incompatible with both ranges, keep its credentials, keep the relay socket open and start no retry. The view SHALL keep the last thread list and transcript, stale and read-only. After the next `online` presence it SHALL run a new handshake, as after any `online` presence. A pairing attempt (no saved credentials) that gets an incompatible reply SHALL still close the socket, as today.
+
+#### Scenario: A phone older and a phone newer than the desktop both get the update screen, and recover when the desktop is compatible again
+
+- **WHEN** in two runs a paired core is online with thread T open and a snapshot that shows T's transcript, the relay sends `offline` presence, and then `online` presence for a restarted fake desktop with the same keys and registry whose versions are (a) 5 to 5, a desktop newer than the phone, and (b) 0 to 0, a desktop older than the phone
+- **THEN** the desktop refuses the handshake as incompatible, and the core's state is incompatible with the phone range `SUPPORTED_VERSIONS` and the desktop range of that run
+- **AND** the banner is "Update needed" with the detail (a) "Update this app. It speaks protocol 1 to 4, and the desktop speaks 5 to 5." and (b) "Update pi-gui on your Mac. This app speaks protocol 1 to 4, and the desktop speaks 0 to 0.", with the numbers 1 and 4 taken from `SUPPORTED_VERSIONS`, and the tone error
+- **AND** the screen is threads, the view keeps the thread list and T's transcript and is stale, and every composer action is disabled
+- **AND** the core requests no socket close and no new socket, also when the shell then reports foreground, and it neither writes nor deletes storage
+- **AND** when the relay then sends `offline` presence, and then `online` presence for a restarted fake desktop with versions `SUPPORTED_VERSIONS`, the core sends a handshake message without a pairing secret, the desktop accepts it as a known device, the state is online, the core's first frame is `subscribe` for T, and storage is still not written
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core versions a_paired_phone_shows_update_needed_both_ways_and_recovers_by_itself`
+
+### Requirement: A large thread loads older entries page by page
+
+The core SHALL hold only the transcript pages the desktop sent and the pages it asked for. It SHALL ask for older entries only when the shell asks, with one `page_request` at a time, for the entries just before the lowest index it holds.
+
+#### Scenario: A thread of 5000 entries pages older entries and never loads them all at once
+
+- **WHEN** a paired core opens thread T, whose transcript has 5000 entries; the fake desktop's snapshot carries T's latest page, entries 4950 to 4999; and then, in each round, the shell sends the load-older event twice and the fake desktop answers the `page_request { thread, before }` it got with a `transcript_page` of the 50 entries `before - 50` to `before - 1`
+- **THEN** before the first round the core has sent nothing after its `subscribe` for T, and the view holds 50 entries and has older entries
+- **AND** in each round the core sends exactly one `page_request`, for T with `before` equal to the lowest index it holds; the view shows loading older until the page arrives; after it the view holds 50 more entries, in index order with no gap
+- **AND** after 99 rounds the view holds entries 0 to 4999 in order, has no older entries and does not show loading older, and a further load-older event sends nothing
+- **AND** every frame the core sent in the run is its one `subscribe` for T or one of the 99 `page_request` messages
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror a_thread_of_5000_entries_loads_older_entries_page_by_page`

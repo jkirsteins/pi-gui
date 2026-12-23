@@ -22,6 +22,7 @@ import {
   writeProjectExtension,
   type DesktopHarness,
 } from "../helpers/electron-app";
+import { createChild } from "../helpers/stop-work-rig";
 import { answerCard } from "../helpers/question-cards";
 import { existsSync } from "node:fs";
 import { readOptionalLog } from "../helpers/notification-events";
@@ -149,6 +150,8 @@ async function setup(
     /** TASK-1.1 Done, TASK-1.2 to 1.4, "TASK-1.4 waits on TASK-1.3", one card in TASK-1.2's lead. */
     readonly progress?: boolean;
     readonly twice?: boolean;
+    /** TASK-1.2's lead opens a "Which store?" question before its first step and waits for it. */
+    readonly storeTool?: boolean;
     /** TASK-1.2's lead asks a question; the workflow agent answers it once this resolves. */
     readonly questionGate?: Promise<void>;
     readonly notificationLogPath?: string;
@@ -192,6 +195,18 @@ async function setup(
       options.askCards === "mixed"
         ? mixedCardsSource(cardLog)
         : askCardsSource(cardLog, options.progress === true),
+    );
+  if (options.storeTool)
+    await writeProjectExtension(
+      project,
+      "pick-store.ts",
+      `export default function pickStore(pi) {
+  pi.on("before_agent_start", async (event, ctx) => {
+    const prompt = event.prompt ?? event.message?.content ?? "";
+    if (prompt.includes("Work on backlog task TASK-1.2")) await ctx.ui.select("Which store?", ["Disk", "Memory"]);
+  });
+}
+`,
     );
   await git(project, "add", "-A");
   await git(project, "commit", "-q", "-m", "epic project");
@@ -1012,6 +1027,51 @@ test("a lead's question is answered through the workflow thread", async () => {
   }
 });
 
+test("stop on a workflow thread ends a lead that waits on a question", async () => {
+  test.setTimeout(180_000);
+  const s = await setup({ storeTool: true });
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    await expect
+      .poll(async () => {
+        const lead = leadOf(await getDesktopState(s.window), "TASK-1.2");
+        return lead
+          ? (await getDesktopState(s.window)).workspaces
+              .flatMap((workspace) => workspace.sessions)
+              .find((session) => session.id === lead.sessionId)?.status
+          : undefined;
+      })
+      .toBe("running");
+    await s.window.evaluate(async (target) => {
+      await globalThis.window.piApp?.selectSession(target);
+    }, workflowRef);
+    await expect(s.window.locator("[data-question-card]")).toContainText("Which store?", {
+      timeout: 60_000,
+    });
+    await s.window.evaluate(() => {
+      globalThis.window.piApp?.cancelCurrentRun().catch(() => undefined);
+    });
+    await expect
+      .poll(
+        async () => {
+          const state = await getDesktopState(s.window);
+          const lead = leadOf(state, "TASK-1.2");
+          return state.workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((session) => session.id === lead?.sessionId)?.status;
+        },
+        { timeout: 15_000 },
+      )
+      .toBe("idle");
+    await expect(
+      s.window.locator("[data-question-card]").filter({ hasText: "Which store?" }),
+    ).toHaveCount(0);
+  } finally {
+    await s.harness.close().catch(() => undefined);
+    await s.server.close();
+  }
+});
+
 test("a lead's cards are answered in the workflow thread", async () => {
   test.setTimeout(180_000);
   const s = await setup({ noEdges: true, askCards: "mixed" });
@@ -1146,7 +1206,7 @@ test("a lead thread shows no card and no waiting mark", async () => {
 
     const workflowRow = s.window.locator(`[data-session-id="${workflowRef.sessionId}"]`);
     await expandWorkflow(s.window);
-    const leadRow = s.window.locator(`[data-session-id="${lead.sessionId}"]`);
+    const leadRow = s.window.locator(`.session-row[data-session-id="${lead.sessionId}"]`);
     await leadRow.click();
     await expect
       .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
@@ -1163,16 +1223,6 @@ test("a lead thread shows no card and no waiting mark", async () => {
           ?.pendingDialogs ?? []
       ).map((dialog) => dialog.requestId);
     };
-    const composer = s.window.getByTestId("composer");
-    await composer.fill("Just looking.");
-    await composer.press("Enter");
-    await expect
-      .poll(async () =>
-        ((await getSelectedTranscript(s.window))?.transcript ?? []).some(
-          (item) => (item as { text?: string }).text === "Just looking.",
-        ),
-      )
-      .toBe(true);
     await workflowRow.click();
     await expect
       .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
@@ -1187,6 +1237,100 @@ test("a lead thread shows no card and no waiting mark", async () => {
     await dialog.getByTestId("extension-dialog-submit").click();
     await expect.poll(leadDialogIds).toEqual([]);
     await expect(workflowRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a subtask lead and its worker are read-only, and chat with workflow returns", async () => {
+  test.setTimeout(180_000);
+  const s = await setup();
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    const lead = leadOf(await getDesktopState(s.window), "TASK-1.2")!;
+    const created = await createChild(
+      s.harness,
+      lead,
+      "Role: implementer | Effort: low | Task: Second",
+    );
+    const childSessionId = String(created.details?.childSessionId);
+    await expect
+      .poll(async () =>
+        (await getDesktopState(s.window)).childThreadLinks.some(
+          (entry) =>
+            entry.parentSessionId === lead.sessionId && entry.childSessionId === childSessionId,
+        ),
+      )
+      .toBe(true);
+
+    const window = s.window;
+    const tablist = window.getByRole("tablist", { name: "Task threads" });
+    const readOnly = window.getByTestId("composer-read-only");
+    const expectReadOnly = async () => {
+      await expect(readOnly).toBeVisible();
+      await expect(readOnly.locator(".composer__read-only-notice")).toHaveCount(1);
+      await expect(readOnly.locator(".composer__read-only-notice")).toHaveText(
+        "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary.",
+      );
+      const badges = readOnly.locator(".model-selector__badge");
+      expect(await badges.count()).toBeGreaterThan(0);
+      for (const badge of await badges.all()) await expect(badge).toBeDisabled();
+      await expect(readOnly.locator(".context-meter")).toHaveCount(1);
+      await expect(readOnly.getByRole("button", { name: "Chat with Workflow" })).toBeVisible();
+      await expect(tablist.getByRole("tab")).toHaveText(["Lead", "Implementer"]);
+      await expect(window.getByRole("button", { name: "Chat with Lead" })).toHaveCount(0);
+      await expect(window.getByTestId("composer")).toHaveCount(0);
+      await expect(window.getByTestId("send")).toHaveCount(0);
+      await expect(window.locator("footer.composer textarea")).toHaveCount(0);
+      await expect(window.locator("footer.composer input")).toHaveCount(0);
+      await expect(
+        window.locator('footer.composer [contenteditable]:not([contenteditable="false"])'),
+      ).toHaveCount(0);
+      for (const name of ["Attach files", "Send message", "Stop run"]) {
+        await expect(window.getByRole("button", { name, exact: true })).toHaveCount(0);
+      }
+      const enabled = await readOnly.locator("button:not([disabled])").evaluateAll((nodes) =>
+        nodes.map((node) => ({
+          chat: node.textContent?.trim() === "Chat with Workflow",
+          ring: node.classList.contains("context-meter__ring"),
+        })),
+      );
+      expect(enabled.every((item) => item.chat || item.ring)).toBe(true);
+    };
+
+    await expandWorkflow(window);
+    const leadRow = window.locator(`.session-row[data-session-id="${lead.sessionId}"]`);
+    await leadRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(window)).selectedSessionId)
+      .toBe(lead.sessionId);
+    await expectReadOnly();
+    await readOnly.getByRole("button", { name: "Chat with Workflow" }).click();
+    await expect
+      .poll(async () => (await getDesktopState(window)).selectedSessionId)
+      .toBe(workflowRef.sessionId);
+    await expect(readOnly).toHaveCount(0);
+    await expect(window.getByTestId("composer")).toBeVisible();
+    await expect(window.getByTestId("composer")).toBeEditable();
+    await leadRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(window)).selectedSessionId)
+      .toBe(lead.sessionId);
+    await tablist.getByRole("tab", { name: "Implementer", exact: true }).click();
+    await expect
+      .poll(async () => (await getDesktopState(window)).selectedSessionId)
+      .toBe(childSessionId);
+    await expectReadOnly();
+
+    await window.getByRole("button", { name: "Chat with Workflow" }).click();
+    await expect
+      .poll(async () => (await getDesktopState(window)).selectedSessionId)
+      .toBe(workflowRef.sessionId);
+    await expect(readOnly).toHaveCount(0);
+    await expect(window.getByTestId("composer")).toBeVisible();
+    await expect(window.getByTestId("composer")).toBeEditable();
   } finally {
     await s.harness.close();
     await s.server.close();

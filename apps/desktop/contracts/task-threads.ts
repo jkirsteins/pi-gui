@@ -1,5 +1,6 @@
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppState, WorkspaceRecord } from "./desktop-state";
+import { workflowLeadOf } from "./workflow-cards";
 
 export const WORKER_ROLES = ["designer", "implementer", "reviewer", "babysitter"] as const;
 export type WorkerRole = (typeof WORKER_ROLES)[number];
@@ -13,7 +14,7 @@ export const WORKER_ROLE_LABELS: Readonly<Record<WorkerRole, string>> = {
   babysitter: "PR Babysitter",
 };
 
-export interface TaskThread {
+export interface TaskThreadEntry {
   readonly workspaceId: string;
   readonly sessionId: string;
   readonly role: TaskThreadRole;
@@ -35,12 +36,13 @@ function workspaceOf(input: TaskThreadsInput, ref: SessionRef): WorkspaceRecord 
   return input.workspaces.find((workspace) => workspace.id === ref.workspaceId);
 }
 
-/** The task's lead, or undefined when the thread is not a task thread. */
-export function taskLeadOf(input: TaskThreadsInput, ref: SessionRef): SessionRef | undefined {
-  const workspace = workspaceOf(input, ref);
-  if (!workspace || !isTaskWorkspace(workspace)) return undefined;
+/** The thread at the top of `ref`'s child links: `ref` itself when it has no parent. */
+export function topThreadOf(
+  links: DesktopAppState["childThreadLinks"],
+  ref: SessionRef,
+): SessionRef {
   const parentByChild = new Map<string, SessionRef>();
-  for (const link of input.childThreadLinks) {
+  for (const link of links) {
     parentByChild.set(keyOf(link.childWorkspaceId, link.childSessionId), {
       workspaceId: link.parentWorkspaceId,
       sessionId: link.parentSessionId,
@@ -58,11 +60,47 @@ export function taskLeadOf(input: TaskThreadsInput, ref: SessionRef): SessionRef
   }
 }
 
+/** The task's lead, or undefined when the thread is not a task thread. */
+export function taskLeadOf(input: TaskThreadsInput, ref: SessionRef): SessionRef | undefined {
+  const workspace = workspaceOf(input, ref);
+  if (!workspace || !isTaskWorkspace(workspace)) return undefined;
+  return topThreadOf(input.childThreadLinks, ref);
+}
+
+export interface ReadOnlyEntry {
+  readonly kind: "workflow" | "lead";
+  /** The thread the user chats with instead. */
+  readonly thread: SessionRef;
+}
+
+/** Whether a task or workflow thread is read-only, and the thread to chat with instead. Undefined means writable. */
+export function readOnlyEntryOf(
+  input: Pick<DesktopAppState, "workspaces" | "childThreadLinks" | "workflows">,
+  ref: SessionRef,
+): ReadOnlyEntry | undefined {
+  const match = workflowLeadOf(input.workflows, topThreadOf(input.childThreadLinks, ref));
+  if (match) {
+    return {
+      kind: "workflow",
+      thread: { workspaceId: match.workflow.workspaceId, sessionId: match.workflow.sessionId },
+    };
+  }
+  const lead = taskLeadOf(input, ref);
+  if (
+    lead &&
+    keyOf(lead.workspaceId, lead.sessionId) !== keyOf(ref.workspaceId, ref.sessionId) &&
+    workspaceOf(input, lead)?.sessions.some((session) => session.id === lead.sessionId)
+  ) {
+    return { kind: "lead", thread: lead };
+  }
+  return undefined;
+}
+
 /** The pill list: the lead, then unarchived workers in WORKER_ROLES order, then unarchived helpers oldest first (childThreadLinks lists the newest child first). Undefined outside a task, empty when the lead's session is missing. */
 export function taskThreadsOf(
   input: TaskThreadsInput,
   ref: SessionRef,
-): readonly TaskThread[] | undefined {
+): readonly TaskThreadEntry[] | undefined {
   const lead = taskLeadOf(input, ref);
   if (!lead) return undefined;
   const sessionOf = (workspaceId: string, sessionId: string) =>
@@ -98,7 +136,11 @@ export function taskThreadsOf(
     if (!session) return false;
     return !session.archivedAt || keyOf(link.childWorkspaceId, link.childSessionId) === selectedKey;
   });
-  const entry = (link: (typeof live)[number], role: TaskThreadRole, label: string): TaskThread => ({
+  const entry = (
+    link: (typeof live)[number],
+    role: TaskThreadRole,
+    label: string,
+  ): TaskThreadEntry => ({
     workspaceId: link.childWorkspaceId,
     sessionId: link.childSessionId,
     role,

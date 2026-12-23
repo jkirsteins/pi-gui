@@ -6,6 +6,7 @@ import type { BridgeProcess } from "../../electron/remote/bridge-process";
 import { phonePushSink, RemoteBridgeOwner } from "../../electron/remote/remote-bridge-owner";
 import {
   ThreadNotifier,
+  type PhonePush,
   type ThreadNotification,
   type ThreadNotifierOptions,
 } from "../../electron/platform/thread-notifier";
@@ -87,7 +88,7 @@ function workflowState(): DesktopAppState {
   return { ...createEmptyDesktopAppState(), workflows: [workflow] };
 }
 
-function recordingNotifier(pushToPhone: (thread: string) => void) {
+function recordingNotifier(pushToPhone: (push: PhonePush) => void) {
   const { store, emit } = fakeStore();
   const desktop: ThreadNotification[] = [];
   const stop = new ThreadNotifier({
@@ -103,8 +104,8 @@ function recordingNotifier(pushToPhone: (thread: string) => void) {
 }
 
 test("the phone push follows the desktop notification decision", () => {
-  const phone: string[] = [];
-  const { emit, desktop, stop } = recordingNotifier((thread) => phone.push(thread));
+  const phone: PhonePush[] = [];
+  const { emit, desktop, stop } = recordingNotifier((push) => phone.push(push));
   const state = workflowState();
 
   emit(runCompleted(A), state);
@@ -124,7 +125,10 @@ test("the phone push follows the desktop notification decision", () => {
   stop();
 
   expect(desktop.map((n) => n.target)).toEqual([A, A, A, F]);
-  expect(phone).toEqual(["w1:a", "w1:a", "w1:a", "w1:f"]);
+  expect(phone.map((push) => push.thread)).toEqual(["w1:a", "w1:a", "w1:a", "w1:f"]);
+  expect(phone.map(({ title, body }) => ({ title, body }))).toEqual(
+    desktop.map(({ title, body }) => ({ title, body })),
+  );
 });
 
 test("a pick reaches the running bridge process as a push input", async () => {
@@ -154,8 +158,15 @@ test("a pick reaches the running bridge process as a push input", async () => {
   running.emit(runFailed(A), state);
   running.emit(runCompleted(A), state);
   running.stop();
+  const failed = running.desktop[0];
   expect(posts.slice(1)).toEqual([
-    { type: "input", input: { type: "push", content: { thread: "w1:a" } } },
+    {
+      type: "input",
+      input: {
+        type: "push",
+        content: { thread: "w1:a", title: failed?.title, body: failed?.body },
+      },
+    },
   ]);
   owner.dispose();
 

@@ -155,6 +155,124 @@ pub struct ProjectView {
     pub threads: Vec<ThreadRow>,
     /// The image key of the project's icon, when it has one.
     pub icon: Option<String>,
+    /// Whether the user folded the project on this phone.
+    pub folded: bool,
+    /// The threads that wait, run or have running threads under them; counted only while folded.
+    pub active: u32,
+    /// The header menu, while header actions are possible.
+    pub menu: Option<ProjectMenuView>,
+    /// Whether a header command of the project waits for the desktop's answer.
+    pub pending: bool,
+    /// Why the last header action failed.
+    pub error: Option<String>,
+}
+
+/// What a project header's menu offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ProjectMenuView {
+    /// Whether the menu offers Hide icon: the project has an icon.
+    pub hide_icon: bool,
+    /// Whether the menu offers Remove worktree.
+    pub remove_worktree: bool,
+    /// Whether the header has a Run button.
+    pub run: bool,
+}
+
+/// A question the phone asks before a header action.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ConfirmView {
+    /// The project id.
+    pub project: String,
+    /// The question.
+    pub title: String,
+    /// The label of the destructive button.
+    pub button: String,
+}
+
+/// One script of the Run menu.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ScriptRowView {
+    /// The script id.
+    pub id: String,
+    /// The name.
+    pub name: String,
+    /// The command.
+    pub command: String,
+    /// The id of the script's active run, when it runs.
+    pub run: Option<String>,
+}
+
+/// The scripts of one source in the Run menu.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ScriptGroupView {
+    /// `package.json`, a package name or `Makefile`.
+    pub label: String,
+    /// The scripts.
+    pub scripts: Vec<ScriptRowView>,
+}
+
+/// A project's Run menu.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RunMenuView {
+    /// The project id.
+    pub project: String,
+    /// The project name.
+    pub name: String,
+    /// "Runs in <folder> on <branch>", or "Runs in <folder>"; none while loading.
+    pub subtitle: Option<String>,
+    /// Whether the script list is still on its way.
+    pub loading: bool,
+    /// Whether a start or stop waits for the desktop's answer.
+    pub pending: bool,
+    /// The scripts, grouped.
+    pub groups: Vec<ScriptGroupView>,
+    /// "No scripts found in package.json or Makefile", or the desktop's error.
+    pub message: Option<String>,
+    /// Why the last start or stop failed.
+    pub error: Option<String>,
+}
+
+/// The state of a script run.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum RunStateView {
+    /// The run is going.
+    Running,
+    /// The run ended with exit code 0.
+    Succeeded,
+    /// The run ended with an error.
+    Failed,
+    /// The run was stopped.
+    Stopped,
+}
+
+/// The open run's output.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RunScreenView {
+    /// The run id.
+    pub id: String,
+    /// The project id.
+    pub project: String,
+    /// The script name.
+    pub name: Option<String>,
+    /// The command line.
+    pub command: Option<String>,
+    /// The state of the run.
+    pub state: Option<RunStateView>,
+    /// The desktop's end label.
+    pub ended: Option<String>,
+    /// The output as plain text.
+    pub text: String,
+    /// True until the first output arrives.
+    pub loading: bool,
+    /// Why the run cannot be shown.
+    pub missing: Option<String>,
+    /// Whether Stop is possible now.
+    pub can_stop: bool,
+    /// Whether a command for the run's project waits for the desktop's answer.
+    pub pending: bool,
+    /// Why the last stop failed.
+    pub error: Option<String>,
 }
 
 /// A project the New thread sheet offers.
@@ -183,6 +301,37 @@ pub struct NewThreadView {
     pub pending: bool,
     /// Why the last start failed.
     pub error: Option<String>,
+    /// The project the sheet starts on.
+    pub project: Option<String>,
+    /// Whether the user can add attachments.
+    pub can_attach: bool,
+    /// The attachments waiting to be sent, in order.
+    pub attachments: Vec<ComposerAttachmentView>,
+    /// The upload of a running start, when there is one.
+    pub upload: Option<UploadView>,
+    /// The models of the chosen project.
+    pub models: Vec<NewThreadModelView>,
+    /// The model the user picked, when the shown models hold it.
+    pub picked_model: Option<NewThreadModelView>,
+    /// The thinking levels of the chosen project.
+    pub thinking_levels: Vec<String>,
+    /// The thinking level the user picked, when the shown levels hold it.
+    pub picked_thinking_level: Option<String>,
+    /// The thinking level a start without a pick uses.
+    pub default_thinking_level: Option<String>,
+}
+
+/// A model the New thread sheet offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NewThreadModelView {
+    /// The provider id.
+    pub provider: String,
+    /// The model id.
+    pub model: String,
+    /// The name shown in the picker.
+    pub label: String,
+    /// Whether a start without a pick uses it.
+    pub is_default: bool,
 }
 
 /// One transcript entry.
@@ -307,13 +456,22 @@ pub struct PillView {
     pub indicator: ThreadIndicatorView,
 }
 
-/// What a read-only worker or helper shows in place of the composer.
+/// What a read-only workflow subtask, worker or helper shows in place of the composer.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ReadOnlyView {
     /// The notice to show.
     pub notice: String,
-    /// The lead's thread id; "Chat with Lead" opens it with `Event::OpenThread`.
-    pub lead: String,
+    /// The button under the notice, if its thread is on the phone.
+    pub button: Option<ReadOnlyButton>,
+}
+
+/// The button of a read-only thread's notice.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ReadOnlyButton {
+    /// "Chat with Workflow" or "Chat with Lead".
+    pub label: String,
+    /// The thread the button opens with `Event::OpenThread`.
+    pub target: String,
 }
 
 /// Where loading an image stands.
@@ -391,6 +549,12 @@ pub struct ViewModel {
     pub icons: Vec<ImageStatusView>,
     /// The thread, when there is one.
     pub thread: Option<ThreadView>,
+    /// The confirmation of a header action, when one waits.
+    pub confirm: Option<ConfirmView>,
+    /// The Run menu, when it is open.
+    pub run_menu: Option<RunMenuView>,
+    /// The open run's output, when there is one.
+    pub run: Option<RunScreenView>,
 }
 
 /// The screen the shell shows.

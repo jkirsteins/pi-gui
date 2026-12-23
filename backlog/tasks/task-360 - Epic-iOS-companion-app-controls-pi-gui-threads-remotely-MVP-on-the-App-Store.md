@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T00:07:16Z'
-updated_date: '2026-12-17T16:41:40Z'
+updated_date: '2026-12-23T07:23:26Z'
 labels:
   - ios
   - remote
@@ -79,4 +79,6 @@ Decided by the user on 2026-12-15 (TASK-360.6): phone handover is keyed to the p
 Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
 
 Updated by the user on 2026-12-17, replacing the 'no simulator UI tests' part of the earlier no-e2e rule: "you can use the simulator. Just don't run the entire e2e suite, and reuse simulators, instead of spawning new ones all the time". iOS screen work may be checked by one focused UI test per scenario (`ios.mjs test --only <Target/Class/test>`). Never run the whole PiUITests or DesktopE2ETests suite, as a check or by hand. `ios.mjs test` reuses one named simulator per worktree (TASK-360.32 makes this change). Logic is still checked with cargo, desktop unit and Workers-runtime tests. Where a later subtask's criteria say 'no simulator UI tests', this rule applies instead.
+
+From the user on 2026-12-23: "We have CI checks now on latest jk so local full suites don't matter anymore." Leads and workers run only the scenario checks and focused tests for what they changed. They never run a full suite locally, and rely on the pull request's CI checks for the rest. Merge `jk` into a task branch so its pull request picks up CI.
 <!-- SECTION:NOTES:END -->
