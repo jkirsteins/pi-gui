@@ -11,7 +11,7 @@ extension DemoTests {
         let field = app.element("composer-field")
         XCTAssertEqual(
             placeholder(field), "Ask pi to inspect the repo, run a fix, or continue the current thread...")
-        XCTAssertEqual(app.element("composer-model").label, "claude-bridge:claude-opus-5-5")
+        XCTAssertEqual(app.element("composer-model").label, "demo:large")
         XCTAssertEqual(app.element("composer-thinking").label, "medium")
         XCTAssertTrue(app.buttons["composer-attach"].exists)
         XCTAssertFalse(app.buttons["composer-attach"].isEnabled)

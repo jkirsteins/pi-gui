@@ -253,33 +253,29 @@ fn demo_starts_threads_and_serves_a_project_icon() {
             .unwrap()
             .clone()
     };
-    let (app, site) = (find("demo-pi-gui"), find("demo-website"));
+    let (app, site) = (find("demo-app"), find("demo-website"));
     assert!(app.worktree && app.task_kind);
-    assert_eq!(app.icon.as_deref(), Some("icon:demo-pi-gui:demo"));
+    assert_eq!(app.icon.as_deref(), Some("icon:demo-app:demo"));
     assert!(!site.worktree && !site.task_kind && site.icon.is_none());
-    let listed = view
-        .projects
-        .iter()
-        .find(|p| p.id == "demo-pi-gui")
-        .unwrap();
+    let listed = view.projects.iter().find(|p| p.id == "demo-app").unwrap();
     assert_eq!(listed.icon, app.icon);
 
     shell.send(Event::LoadImage {
-        key: "icon:demo-pi-gui:demo".into(),
+        key: "icon:demo-app:demo".into(),
     });
     assert_eq!(shell.images.len(), 1);
-    assert_eq!(shell.images[0].key, "icon:demo-pi-gui:demo");
+    assert_eq!(shell.images[0].key, "icon:demo-app:demo");
     assert!(shell.images[0].bytes.starts_with(&[0x89, b'P', b'N', b'G']));
     assert!(
         shell
             .view()
             .icons
             .iter()
-            .any(|i| i.key == "icon:demo-pi-gui:demo" && i.state == ImageStateView::Ready)
+            .any(|i| i.key == "icon:demo-app:demo" && i.state == ImageStateView::Ready)
     );
 
     shell.send(Event::StartThread {
-        project: "demo-pi-gui".into(),
+        project: "demo-app".into(),
         worktree: false,
         plan: false,
         text: "fail".into(),
@@ -295,7 +291,7 @@ fn demo_starts_threads_and_serves_a_project_icon() {
     assert!(view.thread.is_none());
 
     shell.send(Event::StartThread {
-        project: "demo-pi-gui".into(),
+        project: "demo-app".into(),
         worktree: true,
         plan: true,
         text: "Build it".into(),
@@ -311,4 +307,106 @@ fn demo_starts_threads_and_serves_a_project_icon() {
     assert_eq!(opened.entries.len(), 1);
     assert_eq!(opened.entries[0].kind, EntryKindView::User);
     assert_eq!(opened.entries[0].text, "Build it");
+}
+
+#[test]
+fn demo_names_no_other_product() {
+    let mut shell = Shell::new();
+    shell.send(Event::Start);
+    shell.send(Event::StartDemo);
+    let view = shell.view();
+    let projects: Vec<(&str, &str)> = view
+        .new_thread
+        .projects
+        .iter()
+        .map(|p| (p.id.as_str(), p.name.as_str()))
+        .collect();
+    assert_eq!(
+        projects,
+        vec![("demo-app", "my-app"), ("demo-website", "website")]
+    );
+
+    let mut texts: Vec<String> = Vec::new();
+    for project in &view.projects {
+        texts.push(project.id.clone());
+        texts.push(project.name.clone());
+    }
+    let ids: Vec<String> = view
+        .projects
+        .iter()
+        .flat_map(|p| &p.threads)
+        .map(|t| {
+            texts.push(t.title.clone());
+            t.id.clone()
+        })
+        .collect();
+    assert!(ids.len() >= 6);
+
+    let filler = regex_free_filler;
+    for id in &ids {
+        shell.send(Event::OpenThread { thread: id.clone() });
+        while thread_view(&shell).has_older {
+            shell.send(Event::LoadOlder);
+        }
+        let opened = thread_view(&shell);
+        texts.push(opened.title.clone());
+        texts.extend(opened.composer.model.clone());
+        for entry in &opened.entries {
+            assert!(!filler(&entry.text), "{id}: filler text {:?}", entry.text);
+            texts.push(entry.text.clone());
+        }
+        if id == "demo-1" {
+            assert_eq!(opened.entries.len(), 45);
+            assert_eq!(
+                opened.entries[0].text,
+                "Run the tests for the settings screen."
+            );
+        }
+    }
+
+    shell.send(Event::NewThreadProject {
+        project: "demo-app".into(),
+    });
+    let sheet = shell.view().new_thread;
+    let models: Vec<(&str, &str, &str, bool)> = sheet
+        .models
+        .iter()
+        .map(|m| {
+            (
+                m.provider.as_str(),
+                m.model.as_str(),
+                m.label.as_str(),
+                m.is_default,
+            )
+        })
+        .collect();
+    assert_eq!(
+        models,
+        vec![
+            ("demo", "large", "Large model", true),
+            ("demo", "fast", "Fast model", false)
+        ]
+    );
+    for model in &sheet.models {
+        texts.extend([
+            model.provider.clone(),
+            model.model.clone(),
+            model.label.clone(),
+        ]);
+    }
+
+    for text in &texts {
+        let lower = text.to_lowercase();
+        assert!(
+            !lower.contains("pi-gui") && !lower.contains("claude"),
+            "{text:?}"
+        );
+    }
+}
+
+fn regex_free_filler(text: &str) -> bool {
+    ["Question ", "Answer ", "Ran step "].iter().any(|prefix| {
+        text.strip_prefix(prefix)
+            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
+    })
 }

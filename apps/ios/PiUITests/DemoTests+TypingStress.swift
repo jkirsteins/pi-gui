@@ -6,7 +6,7 @@ extension DemoTests {
         let newThread = app.buttons["new-thread"]
         XCTAssertTrue(newThread.waitForExistence(timeout: 10))
         newThread.tap()
-        let project = app.element("new-thread-project-demo-pi-gui")
+        let project = app.element("new-thread-project-demo-app")
         XCTAssertTrue(project.waitForExistence(timeout: 10))
         project.tap()
         let field = app.element("new-thread-field")

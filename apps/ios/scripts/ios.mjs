@@ -7,6 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ascAll, ascAppId, ascGet, ascRequest } from "./asc.mjs";
+import { loadBrand } from "../../../branding/brand.mjs";
 import { ensureSwiftTools, swiftFormatVersion, swiftlintVersion } from "./swift-tools.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -81,9 +82,18 @@ function swiftWarningPattern(projectDir) {
   );
 }
 
+// Writes generated/Brand.xcconfig with the home screen label from the brand file.
+export function writeBrandConfig(projectDir, brandFile) {
+  const { appName } = loadBrand(brandFile);
+  const generated = path.join(projectDir, "generated");
+  fs.mkdirSync(generated, { recursive: true });
+  fs.writeFileSync(path.join(generated, "Brand.xcconfig"), `APP_DISPLAY_NAME = ${appName}\n`);
+}
+
 // Generates the Xcode project and builds the app and its UI tests for the simulator.
 // Fails when xcodebuild fails and when the compiler warns about a Swift file of the app or its tests.
 export async function buildApp(projectDir, derivedDataPath) {
+  writeBrandConfig(projectDir);
   await must("xcodegen", ["generate", "--quiet"], { cwd: projectDir });
   const result = await run("xcodebuild", [
     "build-for-testing",
@@ -153,11 +163,30 @@ async function generateCore() {
 // Makes the core, its bindings and the Xcode project (also run by Xcode Cloud after the clone).
 async function generate() {
   await generateCore();
+  writeBrandConfig(iosDir);
   await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
+}
+
+// One text per problem of the built Info.plist; empty when it is right.
+export function builtAppProblems(plist) {
+  const read = (key) =>
+    spawnSync("plutil", ["-extract", key, "raw", "-o", "-", plist], {
+      encoding: "utf8",
+    }).stdout.trim();
+  const problems = [];
+  if (read("CFBundleIdentifier") !== "me.kirsteins.pi")
+    problems.push("The built app's bundle id is not me.kirsteins.pi.");
+  if (read("NSCameraUsageDescription") === "")
+    problems.push("The built app has no NSCameraUsageDescription.");
+  const { appName } = loadBrand();
+  if (read("CFBundleDisplayName") !== appName)
+    problems.push(`The built app's CFBundleDisplayName is not ${appName}.`);
+  return problems;
 }
 
 async function build() {
   await generateCore();
+  writeBrandConfig(iosDir);
   const built = await buildApp(iosDir, path.join(repoRoot, "target", "ios"));
   if (built.code !== 0) fail("The app build failed.");
   const plist = path.join(
@@ -170,20 +199,15 @@ async function build() {
     "Pi.app",
     "Info.plist",
   );
-  const read = (key) =>
-    spawnSync("plutil", ["-extract", key, "raw", "-o", "-", plist], {
-      encoding: "utf8",
-    }).stdout.trim();
-  if (read("CFBundleIdentifier") !== "me.kirsteins.pi")
-    fail("The built app's bundle id is not me.kirsteins.pi.");
-  if (read("NSCameraUsageDescription") === "")
-    fail("The built app has no NSCameraUsageDescription.");
+  const problems = builtAppProblems(plist);
+  if (problems.length > 0) fail(problems.join("\n"));
   process.stdout.write("ok: the app and its UI tests build\n");
 }
 
 // Generates the project and checks that only `Pi` signs, with the team and the App Attest entitlement.
 async function signing() {
   if (!fs.existsSync(path.join(iosDir, "generated", "PiRemoteCore"))) await generateCore();
+  writeBrandConfig(iosDir);
   await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
   const settings = async (target, configuration) => {
     const { output } = await must(
@@ -338,6 +362,7 @@ async function recordAppAttest(argv) {
     }
     const startedAt = Date.now();
     await generateCore();
+    writeBrandConfig(iosDir);
     await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
     const derived = path.join(repoRoot, "target", "ios-device");
     await must("xcodebuild", [
@@ -752,10 +777,10 @@ export function workflowProblems(attributes) {
     action.actionType !== "ARCHIVE" ||
     action.scheme !== "Pi" ||
     action.platform !== "IOS" ||
-    action.buildDistributionAudience !== "INTERNAL_ONLY"
+    action.buildDistributionAudience !== "APP_STORE_ELIGIBLE"
   )
     problems.push(
-      "The workflow must have exactly one action: an iOS archive of scheme Pi for internal testing only.",
+      "The workflow must have exactly one action: an iOS archive of scheme Pi for TestFlight and the App Store.",
     );
   return problems;
 }
@@ -897,7 +922,9 @@ async function testflightStatus() {
     fail(`Run git fetch: commit ${commit} is not here.`);
   const paths = [
     "apps/ios/Pi",
+    "apps/ios/PiNotifications",
     "apps/ios/project.yml",
+    "branding/brand.json",
     "crates/pi-remote-core",
     "crates/pi-remote-protocol",
   ];

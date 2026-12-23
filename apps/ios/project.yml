@@ -6,6 +6,9 @@ packages:
     path: ./generated/PiRemoteTypes
 options:
   bundleIdPrefix: me.kirsteins
+configFiles:
+  Debug: generated/Brand.xcconfig
+  Release: generated/Brand.xcconfig
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -26,6 +29,7 @@ targets:
     info:
       path: Pi/Info.plist
       properties:
+        CFBundleDisplayName: $(APP_DISPLAY_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -62,7 +66,7 @@ targets:
     info:
       path: PiNotifications/Info.plist
       properties:
-        CFBundleDisplayName: Pi Notifications
+        CFBundleDisplayName: $(APP_DISPLAY_NAME) Notifications
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
