@@ -3736,7 +3736,10 @@ export class DesktopAppStore {
       await this.worktreeTracker.load();
       this.state = { ...this.state, worktreeTotals: this.worktreeTracker.getTotals() };
     } catch (error) {
-      console.error("[app-store] the tracked worktrees file is invalid; worktree tracking off", error);
+      console.error(
+        "[app-store] the tracked worktrees file is invalid; worktree tracking off",
+        error,
+      );
     }
 
     try {

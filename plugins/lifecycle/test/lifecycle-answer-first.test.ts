@@ -4,7 +4,11 @@ import { ANSWER_REPLY_FIRST, questionTitle } from "../src/ask.ts";
 import { harness } from "./support/harness.ts";
 
 const FLAG = "pi-gui-workflow-lead";
-const ASK = { question: "Which way?", context: "Two ways.", options: ["Lazy picker", "Eager picker"] };
+const ASK = {
+  question: "Which way?",
+  context: "Two ways.",
+  options: ["Lazy picker", "Eager picker"],
+};
 const STEER = { source: "interactive", streamingBehavior: "steer" };
 
 type Pick = string | undefined;
@@ -66,10 +70,17 @@ test("the answer to the reply is shown first on the next card", async () => {
   await h.call("ask_user", { ...ASK, answer_to_reply: "It costs 3 dollars." });
   const title = h.selected.at(-1)!.title;
   assert.equal(title, questionTitle("Which way?", "Two ways.", "It costs 3 dollars."));
-  const at = ["Which way?", "### Answer to your reply", "It costs 3 dollars.", "---", "Two ways."].map(
-    (part) => title.indexOf(part),
+  const at = [
+    "Which way?",
+    "### Answer to your reply",
+    "It costs 3 dollars.",
+    "---",
+    "Two ways.",
+  ].map((part) => title.indexOf(part));
+  assert.ok(
+    at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!)),
+    title,
   );
-  assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!)), title);
 });
 
 test("a reply counts as answered after a card with the answer or at the end of its run", async () => {
@@ -108,7 +119,10 @@ test("a dismissed card, a thread message, an extension message and a workflow an
   await extension.call("ask_user", ASK);
   assert.equal(extension.selected.length, 2);
 
-  for (const [pick, steer] of [["Lazy picker", undefined], [undefined, STEER]] as const) {
+  for (const [pick, steer] of [
+    ["Lazy picker", undefined],
+    [undefined, STEER],
+  ] as const) {
     const wf = setup(pick, steer, { [FLAG]: "wf-1" });
     await firstCard(wf);
     await wf.call("ask_user", ASK);

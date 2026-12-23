@@ -10,7 +10,7 @@ it does not change those boundaries.
 Run `pnpm check` locally and in the existing CI typecheck job. It runs:
 
 1. `pnpm format:check`: pinned Prettier checks source, tests, scripts, styles,
-   configuration, and Markdown. `pnpm format` fixes formatting locally. Generated
+   configuration, and Markdown outside `openspec/` (Prettier would change what OpenSpec documents say). `pnpm format` fixes formatting locally. Generated
    output, lockfiles, dependencies, and local artifacts are excluded. The
    100-column print width is a wrapping target, not a hard length limit.
 2. `pnpm lint`: builds shared package declarations first so a clean checkout

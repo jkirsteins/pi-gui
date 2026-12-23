@@ -156,7 +156,7 @@ Rule for every test edit: keep every `expect` and its expected value. Change onl
 
 ## 9. Formatting (its own commit, made last)
 
-- [ ] 9.1 Do this after every other task, so no later edit needs a reformat. Append to `.prettierignore`:
+- [x] 9.1 Do this after every other task, so no later edit needs a reformat. Append to `.prettierignore`:
 
   ```
   # OpenSpec documents: Prettier strips spaces inside code spans (`` `, ` `` becomes `,`) and
@@ -165,7 +165,7 @@ Rule for every test edit: keep every `expect` and its expected value. Change onl
   ```
 
   In `docs/ci-baseline.md`, item 1, change "configuration, and Markdown" to "configuration, and Markdown outside `openspec/` (Prettier would change what OpenSpec documents say)".
-- [ ] 9.2 Run `pnpm format`. Check with `git diff --stat` that it changed no Markdown file and only reformatted code (on b78a056b: 12 files). Verify:
+- [x] 9.2 Run `pnpm format`. Check with `git diff --stat` that it changed no Markdown file and only reformatted code (on b78a056b: 12 files). Verify:
   - the repo-checks scenario check `pnpm format:check` exits 0;
   - `node --test scripts/format-guard.test.mjs` passes;
   - `pnpm lint` still exits 0.

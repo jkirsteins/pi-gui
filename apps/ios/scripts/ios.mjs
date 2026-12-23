@@ -232,7 +232,11 @@ async function signing() {
     if (json.status !== 0) fail(`${file} is not a property list: ${json.stderr}`);
     const parsed = JSON.parse(json.stdout);
     const found = JSON.stringify(
-      Object.fromEntries(Object.keys(parsed).sort().map((key) => [key, parsed[key]])),
+      Object.fromEntries(
+        Object.keys(parsed)
+          .sort()
+          .map((key) => [key, parsed[key]]),
+      ),
     );
     const wanted = JSON.stringify({
       "aps-environment": environment,
@@ -240,7 +244,9 @@ async function signing() {
     });
     if (found !== wanted) fail(`${file} holds ${found}, expected ${wanted}.`);
   }
-  process.stdout.write("ok: only Pi signs, with team FN5YR78T7X and the App Attest and push entitlements\n");
+  process.stdout.write(
+    "ok: only Pi signs, with team FN5YR78T7X and the App Attest and push entitlements\n",
+  );
 }
 
 const bundleId = "me.kirsteins.pi";
