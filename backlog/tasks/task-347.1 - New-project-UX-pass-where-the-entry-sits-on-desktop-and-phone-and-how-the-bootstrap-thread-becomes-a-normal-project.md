@@ -1,0 +1,36 @@
+---
+id: TASK-347.1
+title: >-
+  New project UX pass: where the entry sits on desktop and phone, and how the
+  bootstrap thread becomes a normal project
+status: To Do
+assignee: []
+created_date: '2026-12-23T19:55:04Z'
+labels:
+  - desktop
+  - ios
+  - ux
+  - projects
+dependencies: []
+parent_task_id: TASK-347
+priority: high
+type: feature
+ordinal: 613000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Part of TASK-347 (read its description, acceptance criteria and notes first). The user wants to start a brand new project from pi-gui, on the desktop and on the paired phone: pi-gui makes the folder, runs git init, registers it as a project (so it shows on desktop and phone), and starts an agent thread there that bootstraps the repo with best-practice guardrails after interviewing the user. Prefer simple solutions for the common cases.
+
+Why first: TASK-347 asks for an agreed UX before building. Placement decides the shape of every later slice, and the phone must offer the same flow without diverging from the desktop.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 The desktop placement of New project is decided and agreed with the user: near New thread and visibly less prominent
+- [ ] #2 The phone placement of New project is decided and agreed with the user, consistent with the phone's existing New thread screen
+- [ ] #3 It is decided where the bootstrap thread lives before the repo exists, and how the new folder shows up as a normal project in the desktop sidebar and in the phone's project list
+- [ ] #4 The form fields are decided: location (remembered default base folder), name, description, and how the phone picks a location on the desktop's disk
+- [ ] #5 The agreed outcome is recorded in a backlog document linked from TASK-347, with mockups or screenshots
+<!-- AC:END -->
