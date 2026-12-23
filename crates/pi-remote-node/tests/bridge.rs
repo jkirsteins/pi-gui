@@ -1224,6 +1224,7 @@ fn push_input(thread: &str) -> BridgeInput {
         thread: thread.into(),
         title: "Fix login".into(),
         body: "Approve the design?".into(),
+        badge: 2,
     }
 }
 
@@ -1232,7 +1233,8 @@ fn assert_sealed(push: &serde_json::Value, phone: &StaticKeypair, thread: &str, 
     let object = push.as_object().expect("a push is an object");
     let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["sealed", "thread", "token", "type"]);
+    assert_eq!(keys, ["badge", "sealed", "thread", "token", "type"]);
+    assert_eq!(push["badge"], 2);
     assert_eq!(push["type"], "push");
     assert_eq!(push["token"], token);
     assert_eq!(push["thread"], thread);
@@ -1484,4 +1486,129 @@ fn after_a_network_switch_the_bridge_drops_the_silent_socket_and_reconnects() {
     assert_eq!(connect_of(&out).0, 2);
     sign_in_again(&mut rig, 2, true);
     has_phone_back(reconnect_phone(&mut rig, 2, &phone, 12));
+}
+
+fn badge_input(count: u32, done: &[&str]) -> BridgeInput {
+    BridgeInput::Badge {
+        count,
+        done: done.iter().map(|id| (*id).to_string()).collect(),
+    }
+}
+
+/// The texts of the outputs that carry a badge, in order: `badge` texts and `push` texts.
+fn badge_texts(outputs: &[BridgeOutput]) -> Vec<serde_json::Value> {
+    control_texts(outputs)
+        .into_iter()
+        .filter(|v| v["type"] == "badge" || v["type"] == "push")
+        .collect()
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
+fn a_badge_text_goes_out_only_when_the_phone_is_out_of_date() {
+    let t1 = "ab".repeat(32);
+    let t2 = "0f".repeat(40);
+    let b = StaticKeypair::from_private([12; 32]);
+    let mut rig = Rig::new("wss://relay.test", None);
+    rig.sign_in();
+    let (mut session, _) = pair_phone(&mut rig, 1, &b, Some("B"), 7, 40);
+    let frame = session
+        .encrypt(&Message::PushRegistration { token: t1.clone() })
+        .unwrap();
+    rig.binary(1, &frame);
+    rig.feed(BridgeInput::Confirm {
+        device: key_text(&b),
+    });
+    let token = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+    let mut sent = Vec::new();
+    for input in [
+        badge_input(2, &[]),
+        badge_input(2, &[]),
+        push_input_with("w1:s1", 3),
+        badge_input(3, &[]),
+        badge_input(2, &["w1:s1"]),
+        badge_input(2, &["w1:s2"]),
+    ] {
+        sent.extend(badge_texts(&rig.feed(input)));
+    }
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    assert_eq!(
+        sent[0],
+        token(&format!(r#"{{"type":"badge","token":"{t1}","badge":2}}"#))
+    );
+    assert_eq!(sent[1]["type"], "push");
+    assert_eq!(sent[1]["badge"], 3);
+    assert_eq!(
+        sent[2],
+        token(&format!(
+            r#"{{"type":"badge","token":"{t1}","badge":2,"done":["w1:s1"]}}"#
+        ))
+    );
+    assert_eq!(
+        sent[3],
+        token(&format!(
+            r#"{{"type":"badge","token":"{t1}","badge":2,"done":["w1:s2"]}}"#
+        ))
+    );
+
+    let out = rig.closed(1);
+    let (retry, _) = timer_of(&out);
+    assert!(badge_texts(&out).is_empty());
+    assert!(badge_texts(&rig.feed(badge_input(1, &["w1:s3"]))).is_empty());
+    assert!(badge_texts(&rig.feed(badge_input(1, &["w1:s4"]))).is_empty());
+    let out = rig.timer(retry);
+    let (conn, _) = connect_of(&out);
+    let (heartbeat, _) = timer_of(&out);
+    assert!(badge_texts(&rig.feed(BridgeInput::Opened { conn })).is_empty());
+    assert!(badge_texts(&rig.text(conn, r#"{"type":"challenge","nonce":"n2"}"#)).is_empty());
+    let out = rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
+    assert_eq!(
+        badge_texts(&out),
+        vec![token(&format!(
+            r#"{{"type":"badge","token":"{t1}","badge":1,"done":["w1:s3","w1:s4"]}}"#
+        ))]
+    );
+
+    let ids: Vec<String> = (0..25).map(|i| format!("w9:{i:02}")).collect();
+    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let first = badge_texts(&rig.feed(badge_input(0, &refs)));
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0]["badge"], 0);
+    assert_eq!(first[0]["done"], serde_json::json!(&ids[..20]));
+    let rest = badge_texts(&rig.timer(heartbeat));
+    assert_eq!(rest.len(), 1);
+    assert_eq!(rest[0]["badge"], 0);
+    assert_eq!(rest[0]["done"], serde_json::json!(&ids[20..]));
+
+    let desktop = StaticKeypair::from_private(NOISE_KEY).public;
+    let (initiator, first) = initiate(&b, &desktop, SUPPORTED_VERSIONS, None, [60; 32]).unwrap();
+    let out = rig.binary(conn, &first);
+    let mut session = initiator.finish(&reply_of(&out)).unwrap();
+    let frame = session
+        .encrypt(&Message::PushRegistration { token: t2.clone() })
+        .unwrap();
+    let out = rig.binary(conn, &frame);
+    assert_eq!(
+        badge_texts(&out),
+        vec![token(&format!(
+            r#"{{"type":"badge","token":"{t2}","badge":0}}"#
+        ))]
+    );
+
+    rig.feed(BridgeInput::Revoke {
+        device: key_text(&b),
+    });
+    assert!(badge_texts(&rig.feed(badge_input(4, &["w1:s5"]))).is_empty());
+}
+
+fn push_input_with(thread: &str, badge: u32) -> BridgeInput {
+    BridgeInput::Push {
+        thread: thread.into(),
+        title: "Fix login".into(),
+        body: "Approve the design?".into(),
+        badge,
+    }
 }
