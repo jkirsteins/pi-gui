@@ -10,7 +10,7 @@ So a lost connection during the roughly 60 seconds of a worktree start loses the
 
 ## Goals / Non-Goals
 
-**Goals:** the confirmed understanding: unique ids across app restarts, a pending start that survives a connection loss and is sent again with the same id, and a desktop that answers a repeated id with the first answer.
+**Goals:** the confirmed understanding: unique ids across app restarts, a pending start that survives a connection loss and is sent again with the same id, and a desktop that answers a repeated version 7 id with the first answer while other ids always start fresh.
 
 **Non-Goals:**
 
@@ -58,8 +58,8 @@ Random ids need no store, so they are unique after a restart without any saved c
   const answers = new Map<string, Promise<Message>>();
   ```
   The map lives as long as the main process. `PhoneView` is made new on every phone connection, but every view calls the same `handlePhoneStart`, so the memory lasts across connections. `PhoneStartHost` and `main.ts` do not change.
-- `handlePhoneStart`, right after the id check and before any other check: `const known = answers.get(id); if (known) return known;`. The lookup comes first so that a repeat still gets the thread even if the project state changed since the first start. A repeat needs no uploads: the first start already took them.
-- Only a start that passes every check is remembered. In place of `return launch();`: `const answer = launch(); answers.set(id, answer);`, then, while `answers.size > MAX_REMEMBERED_STARTS`, delete the first key (the oldest; a `Map` keeps insertion order), then `return answer;`. `launch()` never rejects. A start refused by a check is not stored. A repeat of it is checked again and gets the same refusal.
+- `handlePhoneStart`, right after the id check and before any other check: `const retry = RETRY_START_ID.test(id); const known = retry ? answers.get(id) : undefined; if (known) return known;`. The lookup comes first so that a repeat still gets the thread even if the project state changed since the first start. A repeat needs no uploads: the first start already took them.
+- Only a start that passes every check is remembered. In place of `return launch();`: `const answer = launch(); if (!retry) return answer; answers.set(id, answer);`, then, while `answers.size > MAX_REMEMBERED_STARTS`, delete the first key (the oldest; a `Map` keeps insertion order), then `return answer;`. `launch()` never rejects. A start refused by a check is not stored. A repeat of it is checked again and gets the same refusal.
 - Only ids of the version 7 form are looked up and stored: `const RETRY_START_ID = /^s-[A-Za-z0-9_-]{22}$/;`. A phone older than version 7 sends `c<counter>`, and its counter starts again at `c1` after an app restart. So its ids repeat for new starts and must never be remembered (review fix round 1).
 - The map is shared by all tests in one test file. New tests use version 7 ids that no other test uses (R(repeat-a), `s-0000000000000000view-a`, R(fill-0) and so on). The existing tests keep their ids; those are not of the version 7 form, so they are not remembered.
 - Memory only, not persisted. A repeat only comes from a phone that lost its connection during one start. A desktop restart in that window is rare, and a restart usually breaks the start anyway. Persisting would need a file, a format and cleanup for little gain. This is an accepted risk: if the desktop restarts after the thread was created but before the phone got the answer, the resend starts a second thread.
@@ -126,7 +126,7 @@ All spikes ran in throwaway copies outside the worktree. Each copy was deleted a
 The scenario checks prove:
 
 - The phone core's logic and state with a fake desktop: the random id, also as the upload command, one pending start, the resend with the same id and attachments after an offline desktop and after a socket close, opening the answered thread, and giving up on replaced, revoked, incompatible and version 6.
-- The desktop handler with a fake host: one start for a repeated id, also while the first runs, the same answer for every repeat, the same error for a failed start, two starts for two ids, and the 100-entry limit.
+- The desktop handler with a fake host: one start for a repeated version 7 id, a fresh start for each repeated `c1` of an older phone, also while the first runs, the same answer for every repeat, the same error for a failed start, two starts for two ids, and the 100-entry limit.
 - That a repeat on a new `PhoneView`, after the first was disposed, gets the first start's answer with one start.
 - The protocol constants and the version agreement.
 
