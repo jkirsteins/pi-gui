@@ -2,7 +2,7 @@
 
 ### Requirement: The composer has a model picker and a thinking picker
 
-When the core lists models, the composer's model chip SHALL be a menu of the model labels, and when it lists thinking levels, the thinking chip SHALL be a menu of the levels. Each menu SHALL show the thread's current value and SHALL be disabled when the user cannot pick. With no lists, the chips stay read-only as today. The demo SHALL offer its two models and five levels for every thread, and SHALL put a pick on the thread. Details are in design.md, decisions 4 and 5.
+When the core lists models or thinking levels, the composer's chips SHALL be menus of them, one row per offered entry. Each menu SHALL show the thread's current value and SHALL be disabled when the user cannot pick. With no lists, the chips stay read-only. The demo SHALL offer three models for every thread, two with the same model id under different providers, and five levels, and SHALL put a pick on the thread. Details are in design.md, decisions 4 and 5.
 
 #### Scenario: The composer picks a model and a thinking level in the demo
 
@@ -12,6 +12,10 @@ When the core lists models, the composer's model chip SHALL be a menu of the mod
 - **THEN** `composer-model` and `composer-thinking` are enabled
 - **WHEN** the user picks "Claude Sonnet 5.5" in `composer-model` and "high" in `composer-thinking`
 - **THEN** `composer-model` reads "claude-bridge:claude-sonnet-5-5" and `composer-thinking` reads "high"
+- **WHEN** the user opens `composer-model` again
+- **THEN** the menu has exactly one "Claude Sonnet 5.5" row and one "Anthropic: Claude Sonnet 5.5" row
+- **WHEN** the user picks "Anthropic: Claude Sonnet 5.5"
+- **THEN** `composer-model` reads "anthropic:claude-sonnet-5-5"
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testComposerPicksModelAndThinking`
 
 ### Requirement: A project header button fires only on its own tap

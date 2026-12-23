@@ -5153,6 +5153,21 @@ export class DesktopAppStore {
     return this.conversationOwner.closeQuestionCard(sessionRef, response);
   }
 
+  async setSessionModelFromPhone(
+    sessionRef: SessionRef,
+    provider: string,
+    modelId: string,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.setSessionModelFromPhone(sessionRef, provider, modelId);
+  }
+
+  async setSessionThinkingLevelFromPhone(
+    sessionRef: SessionRef,
+    thinkingLevel: string,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.setSessionThinkingLevelFromPhone(sessionRef, thinkingLevel);
+  }
+
   async answerCardFromPhone(
     sessionRef: SessionRef,
     answer: PhoneCardAnswer,

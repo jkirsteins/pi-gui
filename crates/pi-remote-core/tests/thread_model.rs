@@ -107,12 +107,12 @@ fn thread_model_options_follow_the_open_thread() {
     assert_eq!(listed(&shell), (vec![], vec![], false));
 }
 
-fn commands(desktop: &mut FakeDesktop, shell: &Shell) -> Vec<(String, ThreadAction)> {
+fn commands(desktop: &mut FakeDesktop, shell: &Shell) -> Vec<(String, String, ThreadAction)> {
     desktop
         .read(shell)
         .into_iter()
         .filter_map(|m| match m {
-            Message::Command { id, action, .. } => Some((id, action)),
+            Message::Command { id, thread, action } => Some((id, thread, action)),
             _ => None,
         })
         .collect()
@@ -151,6 +151,7 @@ fn a_pick_sends_its_command_and_waits_for_the_desktops_answer() {
         commands(&mut desktop, &shell),
         vec![(
             "c1".to_owned(),
+            "P1:t1".to_owned(),
             ThreadAction::SetModel {
                 provider: "anthropic".into(),
                 model: "claude-b".into()
@@ -170,6 +171,7 @@ fn a_pick_sends_its_command_and_waits_for_the_desktops_answer() {
         commands(&mut desktop, &shell),
         vec![(
             "c2".to_owned(),
+            "P1:t1".to_owned(),
             ThreadAction::SetThinkingLevel {
                 level: "high".into()
             }

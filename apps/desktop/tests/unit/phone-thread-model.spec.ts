@@ -11,6 +11,9 @@ import { MAX_PLAINTEXT_BYTES, messageBytes } from "../../electron/remote/phone-p
 import { MODEL_LABEL_MAX_CHARS } from "../../electron/remote/phone-start";
 import { cutChars } from "../../electron/remote/phone-questions";
 import { PhoneView } from "../../electron/remote/phone-view";
+import { sessionKey } from "@pi-gui/session-driver";
+import { createConversationOwner } from "../../electron/conversation/app-store-composer";
+import { handlePhoneCommand } from "../../electron/remote/phone-commands";
 import { fakeHost, session } from "./phone-fake-host";
 
 const model = (providerId: string, modelId: string, label: string, extra = {}) => ({
@@ -40,6 +43,22 @@ function stateOf(extraModels: unknown[] = []): DesktopAppState {
       enabledModelPatterns: [],
     },
   } as unknown as RuntimeSnapshot;
+  const otherRuntime = {
+    extensions: [],
+    providers: [],
+    models: [model("openai", "other", "Other")],
+    settings: { defaultProvider: "openai", defaultModelId: "other", enabledModelPatterns: [] },
+  } as unknown as RuntimeSnapshot;
+  const first: WorkspaceRecord = {
+    id: "W0",
+    name: "W0",
+    path: "/tmp/W0",
+    lastOpenedAt: "2026-01-01T00:00:00.000Z",
+    kind: "primary",
+    isGitRepository: true,
+    usesOpenSpec: false,
+    sessions: [session("s0", "Zero")],
+  };
   const workspace: WorkspaceRecord = {
     id: "W1",
     name: "W1",
@@ -57,10 +76,10 @@ function stateOf(extraModels: unknown[] = []): DesktopAppState {
   };
   return {
     ...createEmptyDesktopAppState(),
-    workspaces: [workspace],
-    workspaceOrder: ["W1"],
+    workspaces: [first, workspace],
+    workspaceOrder: ["W0", "W1"],
     modelSettingsScopeMode: "per-repo",
-    runtimeByWorkspace: { W1: runtime },
+    runtimeByWorkspace: { W0: otherRuntime, W1: runtime },
     childThreadLinks: [
       {
         id: "d1",
@@ -106,6 +125,9 @@ test("thread model options list the desktop composer picker's models and thinkin
   expect(sent).toHaveLength(1);
   const all = pickerModels(r.state.runtimeByWorkspace.W1);
   expect(all.map((entry) => entry.modelId)).toEqual(["claude-b", "claude-x"]);
+  expect(pickerModels(r.state.runtimeByWorkspace.W0).map((entry) => entry.modelId)).toEqual([
+    "other",
+  ]);
   expect(sent[0]).toEqual({
     type: "thread_model_options",
     content: {
@@ -182,9 +204,55 @@ test("a phone pick changes the thread, and a pick the desktop picker would not a
     const result = r.results().at(-1) as Extract<Message, { type: "command_result" }>;
     expect(result.content.id).toBe(id);
     expect(result.content.ok, id).toBe(false);
-    expect(String(result.content.error).length, id).toBeGreaterThan(0);
+    expect(typeof result.content.error, id).toBe("string");
+    expect((result.content.error ?? "").length, id).toBeGreaterThan(0);
     if (error) expect(result.content.error, id).toBe(error);
   }
   expect(r.fake.modelChanges).toHaveLength(1);
   expect(r.fake.thinkingChanges).toHaveLength(1);
+});
+
+test("a pick the runtime refuses answers with the runtime's reason", async () => {
+  const sessionConfigBySession = new Map<string, unknown>();
+  const host = {
+    initialize: async () => undefined,
+    conversationState: { sessionConfigBySession },
+    driver: {
+      setSessionModel: async () => {
+        throw new Error("No API key for anthropic.");
+      },
+      setSessionThinkingLevel: async () => {
+        throw new Error("The model has no thinking levels.");
+      },
+    },
+    withErrorHandling: async (task: () => Promise<unknown>) => {
+      try {
+        return await task();
+      } catch {
+        return { error: "snapshot" };
+      }
+    },
+  };
+  const owner = createConversationOwner(host as never);
+  const commands = {
+    ...fakeHost(stateOf()).host.commands,
+    snapshot: () => stateOf(),
+    setModel: (ref, provider, modelId) => owner.setSessionModelFromPhone(ref, provider, modelId),
+    setThinkingLevel: (ref, level) => owner.setSessionThinkingLevelFromPhone(ref, level),
+  } as Parameters<typeof handlePhoneCommand>[1];
+  const send = (id: string, action: unknown) =>
+    handlePhoneCommand({ id, thread: "W1:s1", action }, commands);
+  expect(
+    await send("c1", { type: "set_model", content: { provider: "anthropic", model: "claude-b" } }),
+  ).toEqual({
+    type: "command_result",
+    content: { id: "c1", ok: false, error: "No API key for anthropic." },
+  });
+  expect(await send("c2", { type: "set_thinking_level", content: { level: "high" } })).toEqual({
+    type: "command_result",
+    content: { id: "c2", ok: false, error: "The model has no thinking levels." },
+  });
+  expect(sessionConfigBySession.get(sessionKey({ workspaceId: "W1", sessionId: "s1" }))).toBe(
+    undefined,
+  );
 });
