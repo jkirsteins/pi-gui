@@ -48,7 +48,11 @@ function reply(request: ScriptedChatRequest): ScriptedReply {
   if (tools.length === 1) {
     return {
       tool: "ask_user",
-      args: { question: "Which colour?", context: "Pick one.", options: ["Red (recommended)", "Blue"] },
+      args: {
+        question: "Which colour?",
+        context: "Pick one.",
+        options: ["Red (recommended)", "Blue"],
+      },
     };
   }
   return { text: "All done" };
@@ -81,7 +85,11 @@ for (const environment of ["local", "worktree"] as const) {
       await createNamedThread(window, "Other thread");
       await turnOnPhoneAccess(window);
       const payload = await createRemotePairing(harness);
-      phone = await startInteractivePhone({ payload, identity: newTestPhoneIdentity(), pair: true });
+      phone = await startInteractivePhone({
+        payload,
+        identity: newTestPhoneIdentity(),
+        pair: true,
+      });
       await allowAwaitingPhone(window);
       phone.send({ type: "subscribe", content: {} });
       const first = (await phone.next(isSnapshot)) as Snapshot;
@@ -105,7 +113,9 @@ for (const environment of ["local", "worktree"] as const) {
           const card = content.cards?.find((candidate) => candidate.heading === "Which colour?");
           if (card) seen.card = card;
           if (JSON.stringify(content.transcript ?? {}).includes("step-one")) seen.step = true;
-          if (content.threads?.some((candidate) => candidate.id === thread && candidate.needs_you)) {
+          if (
+            content.threads?.some((candidate) => candidate.id === thread && candidate.needs_you)
+          ) {
             seen.needs = true;
           }
         }
@@ -171,9 +181,11 @@ test("opening a thread the desktop missed shows its output so far and an answera
     await createNamedThread(window, "Other thread");
     await harness.electronApp.evaluate(
       (_electron, args: { ref: SessionRef; text: string }) =>
-        (globalThis as unknown as {
-          __PI_APP_TEST_HOOKS: { sendUnheard(ref: SessionRef, text: string): void };
-        }).__PI_APP_TEST_HOOKS.sendUnheard(args.ref, args.text),
+        (
+          globalThis as unknown as {
+            __PI_APP_TEST_HOOKS: { sendUnheard(ref: SessionRef, text: string): void };
+          }
+        ).__PI_APP_TEST_HOOKS.sendUnheard(args.ref, args.text),
       { ref: missed.sessionRef, text: "go" },
     );
     await expect
