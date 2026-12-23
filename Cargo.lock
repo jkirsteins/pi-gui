@@ -2703,6 +2703,7 @@ dependencies = [
  "sha2",
  "snow",
  "subtle",
+ "syn 2.0.119",
  "typeshare",
  "typeshare-core",
 ]

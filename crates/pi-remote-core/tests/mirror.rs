@@ -789,3 +789,72 @@ fn a_snapshot_and_its_same_sequence_changes_give_the_whole_list() {
     );
     assert!(desktop.read(&shell).is_empty());
 }
+
+#[test]
+fn a_thread_of_5000_entries_loads_older_entries_page_by_page() {
+    const PAGE: u32 = 50;
+    let page_of = |start: u32| {
+        let entries = (start..start + PAGE)
+            .map(|i| entry(i, EntryKind::Assistant, &format!("e{i}"), false))
+            .collect();
+        page("t", start, entries)
+    };
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            0,
+            vec![project("p", "P")],
+            vec![thread("t", "p", "T", ThreadStatus::Idle)],
+            None,
+        ),
+    );
+    shell.send(Event::OpenThread { thread: "t".into() });
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::Subscribe {
+            thread: Some("t".into())
+        }]
+    );
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            1,
+            vec![project("p", "P")],
+            vec![thread("t", "p", "T", ThreadStatus::Idle)],
+            Some(page_of(4950)),
+        ),
+    );
+    assert!(desktop.read(&shell).is_empty());
+    let view = shell.view().thread.unwrap();
+    assert_eq!(view.entries.len(), 50);
+    assert!(view.has_older);
+
+    let mut rounds = 0;
+    while indexes(&shell)[0] > 0 {
+        let lowest = indexes(&shell)[0];
+        shell.send(Event::LoadOlder);
+        shell.send(Event::LoadOlder);
+        assert_eq!(
+            desktop.read(&shell),
+            vec![Message::PageRequest {
+                thread: "t".into(),
+                before: lowest
+            }]
+        );
+        assert!(shell.view().thread.unwrap().loading_older);
+        shell.deliver(
+            &mut desktop,
+            &Message::TranscriptPage(page_of(lowest - PAGE)),
+        );
+        assert!(!shell.view().thread.unwrap().loading_older);
+        assert_eq!(indexes(&shell), ((lowest - PAGE)..5000).collect::<Vec<_>>());
+        rounds += 1;
+    }
+    assert_eq!(rounds, 99);
+    assert_eq!(indexes(&shell), (0..5000).collect::<Vec<_>>());
+    assert!(!shell.view().thread.unwrap().has_older);
+    shell.send(Event::LoadOlder);
+    assert!(desktop.read(&shell).is_empty());
+}
