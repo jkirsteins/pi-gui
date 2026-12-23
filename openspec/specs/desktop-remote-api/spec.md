@@ -605,30 +605,44 @@ A `start_thread` MAY name a model, a thinking level and attachments; with an att
 - **AND** the fake records no start, and afterwards the upload folder holds no file
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a phone start with a bad model, thinking level or attachment is refused and starts nothing"`
 
-### Requirement: A repeated phone start gets the first start's answer
+### Requirement: The desktop sends a thread's model options like its composer picker
 
-Main SHALL remember the answer of each phone start that passed its checks and has a version 7 id (`s-` and 22 base64url characters), across phone connections, at most the 100 newest. A remembered id SHALL start nothing and get the first answer, before any other check. A repeat during the first start SHALL wait for it. A failed start SHALL give the repeat the same error. Other ids, and different ids with the same text, SHALL each start.
+The desktop SHALL answer a `thread_model_options_request` for a known thread with one `thread_model_options`: the models of `pickerModels` for the effective runtime of the thread's workspace, in order, and the values of `THINKING_OPTIONS`. The message SHALL fit the plaintext limit. A request for an unknown thread or with an invalid shape SHALL get no answer. Details are in design.md, decision 2.
 
-#### Scenario: A repeated start id starts one thread and every repeat gets its answer
+#### Scenario: Thread model options list the desktop composer picker's models and thinking levels
 
-- **GIVEN** each id below written as R(name) is `s-` followed by the name padded at the start with `0` to 22 characters, for example R(repeat-a) is `s-00000000000000repeat-a`
-- **WHEN** the phone start handler, with a fake host whose start waits until the test releases it and then returns the session ref `P1:s9`, gets a valid `start_thread` with id R(repeat-a) for P1 with text "Hi"
-- **AND** it gets the same `start_thread` with id R(repeat-a) again before the start is released
-- **THEN** after the release both get `command_result` R(repeat-a) with `ok` true and `thread` "P1:s9", and the fake records one start
-- **WHEN** it gets the `start_thread` with id R(repeat-a) a third time, and then one with id R(repeat-b) and the same project and text
-- **THEN** the third gets `command_result` R(repeat-a) with `ok` true and `thread` "P1:s9", R(repeat-b) gets its own `ok` answer, and the fake records two starts
-- **WHEN** a host whose start rejects with the error "git worktree add failed" gets a valid `start_thread` with id R(repeat-f) twice
-- **THEN** both get `command_result` R(repeat-f) with `ok` false and the error "git worktree add failed", and that fake records one start
-- **WHEN** the first host then gets valid starts with the 100 ids R(fill-0) to R(fill-99), then R(fill-0) again, then the failing host gets R(repeat-f) again, then the first host gets R(repeat-a) again
-- **THEN** the first fake records 100 more starts for the fill ids and none for the second R(fill-0), the failing fake records a second start for R(repeat-f), and the first fake records one more for R(repeat-a), because the 100 newer ids pushed both answers out
-- **WHEN** a fresh fake host gets a valid `start_thread` with id "c1" for P1 with text "First", and a second fresh fake host gets one with id "c1" for P2 with text "Second", as an older phone sends after an app restart
-- **THEN** each fake records one start, and each gets its own `ok` answer
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a repeated start id starts one thread and every repeat gets its answer"`
+- **WHEN** a phone view with a fake host gets a state where the thread "W1:s1" belongs to the workspace W1, and W1's effective runtime has the models "anthropic" / "claude-x" (available, on), "anthropic" / "claude-b" (available, on), "anthropic" / "claude-off" (available, scope off) and "openai" / "gone" (not available, on)
+- **AND** the phone sends `thread_model_options_request` for "W1:s1"
+- **THEN** the view sends one `thread_model_options` for "W1:s1" whose models are, in order, the provider, model id and label of each entry of `pickerModels` for W1's runtime, which are "claude-b" and "claude-x" and nothing else
+- **AND** its `thinking_levels` are the values of `THINKING_OPTIONS` in order
+- **WHEN** W1's runtime has 2000 available, enabled models with labels of 100 characters and the phone asks again
+- **THEN** the answer has fewer than 2000 models, they are the first ones of `pickerModels` in order, and the message is at most `MAX_PLAINTEXT_BYTES` bytes
+- **WHEN** the phone sends `thread_model_options_request` for "nope" and one with a number as thread
+- **THEN** the view sends nothing for them
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-thread-model.spec.ts -g "thread model options list the desktop composer picker's models and thinking levels"`
 
-#### Scenario: A start repeated on a new phone connection gets the first start's answer
+### Requirement: A phone model or thinking pick takes the desktop picker's path
 
-- **WHEN** a `PhoneView` on the fake host of `phone-fake-host.ts`, whose start waits until the test releases it, gets a valid `start_thread` with id `s-0000000000000000view-a` for the project "ws" with text "Hi"
-- **AND** that view is disposed, as on a phone disconnect, and a new `PhoneView` on the same host gets the same `start_thread`
-- **WHEN** the test releases the start
-- **THEN** the host records one start, and the host sent exactly one message: `command_result` `s-0000000000000000view-a` with `ok` true and `thread` "ws:started"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a start repeated on a new phone connection gets the first start's answer"`
+The desktop SHALL apply a `set_model` or `set_thinking_level` through the runtime calls of the desktop composer picker. It SHALL answer `ok` true when the runtime takes the change, and `ok` false with the runtime's reason when the runtime refuses it. It SHALL refuse, with a reason and no change, what the desktop picker does not allow: a model it does not offer, an unknown level, a running thread and a read-only thread. Details are in design.md, decision 3 and tasks.md, R1.1.
+
+#### Scenario: A phone pick changes the thread, and a pick the desktop picker would not allow changes nothing
+
+- **WHEN** a phone view with a fake host that records each model and thinking change gets the state of the scenario above, with "W1:s1" idle
+- **AND** the phone sends the command "c1" for "W1:s1" with `set_model` "anthropic" / "claude-b", and the command "c2" with `set_thinking_level` "high"
+- **THEN** it gets `command_result` "c1" and "c2" with `ok` true
+- **AND** the fake records the model change "anthropic" / "claude-b" and the thinking change "high", both for the session ref of "W1:s1"
+- **WHEN** the phone sends for "W1:s1", each with its own id, `set_model` "anthropic" / "claude-off", "openai" / "gone" and "anthropic" / "nope", and `set_thinking_level` "turbo"
+- **AND** it sends `set_model` "anthropic" / "claude-b" for a running thread of W1, and for a worker thread whose task lead is "W1:s1"
+- **AND** it sends `set_model` with an empty provider, and `set_thinking_level` with no level
+- **THEN** each gets one `command_result` with its id, `ok` false and a non-empty `error`
+- **AND** the errors are "This model is not enabled on the desktop." for the three models, "Unknown thinking level." for "turbo", "The thread is running." for the running thread and "This thread is read-only." for the worker
+- **AND** the fake records no further model or thinking change
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-thread-model.spec.ts -g "a phone pick changes the thread, and a pick the desktop picker would not allow changes nothing"`
+
+#### Scenario: A pick the runtime refuses answers with the runtime's reason
+
+- **WHEN** a phone command host's `setModel` and `setThinkingLevel` call a conversation owner (`createConversationOwner`) whose driver rejects `setSessionModel` with "No API key for anthropic." and `setSessionThinkingLevel` with "The model has no thinking levels."
+- **AND** the phone sends, for the idle thread "W1:s1" of the scenario above, the command "c1" with `set_model` "anthropic" / "claude-b" and the command "c2" with `set_thinking_level` "high"
+- **THEN** it gets `command_result` "c1" with `ok` false and the error "No API key for anthropic.", and `command_result` "c2" with `ok` false and the error "The model has no thinking levels."
+- **AND** the owner's session config of "W1:s1" still has no model and no thinking level
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-thread-model.spec.ts -g "a pick the runtime refuses answers with the runtime's reason"`

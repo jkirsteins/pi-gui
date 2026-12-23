@@ -2,7 +2,7 @@
 
 ### Requirement: A repeated phone start gets the first start's answer
 
-Main SHALL remember the answer of each phone start that passed its checks and has a version 7 id (`s-` and 22 base64url characters), across phone connections, at most the 100 newest. A remembered id SHALL start nothing and get the first answer, before any other check. A repeat during the first start SHALL wait for it. A failed start SHALL give the repeat the same error. Other ids, and different ids with the same text, SHALL each start.
+Main SHALL remember the answer of each phone start that passed its checks and has a version 8 id (`s-` and 22 base64url characters), across phone connections, at most the 100 newest. A remembered id SHALL start nothing and get the first answer, before any other check. A repeat during the first start SHALL wait for it. A failed start SHALL give the repeat the same error. Other ids, and different ids with the same text, SHALL each start.
 
 #### Scenario: A repeated start id starts one thread and every repeat gets its answer
 
