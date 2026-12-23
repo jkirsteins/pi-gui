@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:33:07Z'
-updated_date: '2026-12-23T19:54:43Z'
+updated_date: '2026-12-23T20:46:32Z'
 labels:
   - desktop
   - ux
@@ -27,6 +27,10 @@ references:
     backlog/tasks/task-344 -
     Add-an-MCP-server-from-just-a-name-or-a-URL-a-cheap-model-works-out-the-setup-no-config-fields.md
   - backlog/tasks/task-25 - Limits-on-what-agents-may-do-without-asking.md
+documentation:
+  - >-
+    backlog/docs/doc-3 -
+    New-project-UX-entry-points-bootstrap-thread-and-form-TASK-347.1.md
 priority: high
 type: feature
 ordinal: 390000
@@ -52,7 +56,7 @@ Fits with existing pieces: the New thread project picker and its "Add folder..."
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A UX pass is done first and its outcome agreed with the user and recorded: where the New project entry sits, where its thread lives before the repo exists, and how the folder becomes a normal project
+- [x] #1 A UX pass is done first and its outcome agreed with the user and recorded: where the New project entry sits, where its thread lives before the repo exists, and how the folder becomes a normal project
 - [ ] #2 A New project entry point exists near New thread and is visually less prominent than it
 - [ ] #3 The entry point asks for the location (prefilled with the remembered default base folder), the project name, and a description or prompt
 - [ ] #4 The chosen base folder is remembered and prefilled next time
@@ -74,4 +78,5 @@ Fits with existing pieces: the New thread project picker and its "Add folder..."
 2026-12-12: User asked that bootstrap threads have access to MCP servers, so the initial setup can go beyond local files. Examples from the user: an iOS project that generates its app icon with OpenRouter; a web project that buys a domain through a Namecheap MCP server and configures it on Vercel. The interview should offer such steps as opt-ins where they fit the goal, with tradeoffs and a recommendation like any other choice. Spending money and changing external accounts needs the user's explicit approval (see TASK-25, limits on what agents may do without asking). A server the user lacks (for example Namecheap) can be added on the spot through TASK-344 (add an MCP server from just a name or URL).
 
 2026-12-23: User asked that New project also works from the phone app, registering the new repo in pi-gui so it shows on both desktop and phone. Run as an epic, split into subtasks TASK-347.1 (UX pass), TASK-347.2 (desktop entry point and repo creation), TASK-347.3 (bootstrap agent and guardrails), TASK-347.4 (phone). Related tasks: TASK-360.11 (start a new thread from the phone, Done), TASK-360 (iOS companion epic).
+2026-12-23: The UX pass (TASK-347.1) is agreed and recorded in backlog doc-3, with mockups. Subtasks TASK-347.2, .3 and .4 follow it.
 <!-- SECTION:NOTES:END -->
