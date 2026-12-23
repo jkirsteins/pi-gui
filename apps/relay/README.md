@@ -11,7 +11,7 @@ Version 1 (the phone must prove itself, see below). URLs:
 
 The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 relay key (43 characters, `^[A-Za-z0-9_-]{43}$`). The phone id is the first 16 bytes of SHA-256(`pi-remote-phone-id-v1\n` followed by the 16-byte pairing secret) as unpadded base64url (22 characters). It is the same for every connection of one pairing. An older phone core may use 16 random bytes instead. Other paths get HTTP 404, and a request without `Upgrade: websocket` gets HTTP 426.
 
-**Frames.** Binary frames are data: one Noise message each, forwarded unchanged and with no header, in both directions. Text frames are control: the relay sends JSON objects with a `type` field, and clients send only `ping`, and from a desktop one `auth` message, then `admit`, `drop` and `push`, and from a phone one proof (below). Any other text from a desktop is ignored (it still counts toward the rate limit), except that a desktop's first message must be `auth`. A phone's first message must be a proof.
+**Frames.** Binary frames are data: one Noise message each, forwarded unchanged and with no header, in both directions. Text frames are control: the relay sends JSON objects with a `type` field, and clients send only `ping`, and from a desktop one `auth` message, then `admit`, `drop`, `push` and `badge`, and from a phone one proof (below). Any other text from a desktop is ignored (it still counts toward the rate limit), except that a desktop's first message must be `auth`. A phone's first message must be a proof.
 
 **Heartbeat.** Every client sends the text `ping` as soon as its socket opens, and then every 5 seconds. The runtime answers `pong`, which clients ignore. The first `ping` matters: a socket that the relay closes before the client sent anything may not see the close code. A client with no `ping` for 15 seconds is closed with 4408.
 
@@ -25,6 +25,7 @@ The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 r
 6. Desktop to relay, after `ready`: `{"type":"admit","phone":"<phone id>","ms":<n>}`. For `n` milliseconds, at most 300000 (`ADMIT_MAX_MS`), a phone with that id that connects replaces the connected phone, which is closed with 4403. An admit replaces the earlier one, and `ms` 0 or less ends it. The relay keeps it only in the desktop socket's attachment, never in storage. Text from a phone is never an admit.
 7. Desktop to relay: `{"type":"drop","phone":"<phone id>"}`. When the connected phone has that id, it is closed with 4410 and the desktop gets `phone-left`. The relay deletes the stored key of that phone id, whether or not it is connected, and ends the desktop's admit for that id, so the phone cannot prove itself again until a new admit and a new attestation. A drop for an id with no socket and no stored key does nothing.
 8. Desktop to relay: `{"type":"push","token":"<APNs device token, lowercase hex>","thread":"<thread id>","sealed":"<optional sealed notice>"}`. `sealed` is 1 to 3000 base64url characters (`A-Z a-z 0-9 - _`): the notice's title and body, sealed by the desktop for the phone. The relay cannot open it and passes it on unchanged. The relay sends a notification with fixed generic text, the thread id and `sealed` to APNs (see [Push](#push)) and answers `{"type":"push-result","status":<n>}`, plus `"reason":"<text>"` when there is one: the APNs status and reason, `400` `invalid` for a token that is not 64 to 200 lowercase hex digits a thread that is not 1 to 200 characters, or a `sealed` that is present and not 1 to 3000 base64url characters, `429` `rate limited` over the room's push limit, `503` `not configured` without APNs settings, and `502` `unreachable` when APNs cannot be reached. Pushes are answered in order. Text from a phone is never a push.
+   `push` may also carry `"badge":<integer 0 to 9999>`; the relay adds it as `aps.badge` (any other `badge` answers `400` `invalid`). The desktop also sends `{"type":"badge","token":"<token>","badge":<n>,"done":["<thread id>",...]}`: a silent update with no text and no sound. `done` is optional, 1 to 20 thread ids. It is answered with `push-result` like `push`, with its own room limit (`BADGE_BURST`, `BADGE_REFILL_MS`) that alerts do not spend and that does not spend alerts. The relay stores and logs neither the count nor the ids.
 9. A desktop frame while no phone is connected is dropped. A new authenticated desktop replaces the old one, which is closed with 4409. A room has at most one desktop waiting for auth: a newer connection closes an older unauthenticated one with 4401.
 
 **Phone connection.**
@@ -63,17 +64,19 @@ A phone holds the room while its app is connected. A new phone takes over the ro
 
 ## Limits
 
-| Name                   | Value  | Meaning                                                     |
-| ---------------------- | ------ | ----------------------------------------------------------- |
-| `MAX_FRAME_BYTES`      | 65535  | Largest frame in bytes, in both directions                  |
-| `RATE_BURST`           | 100    | Messages a client may send at once (token bucket size)      |
-| `RATE_PER_SECOND`      | 50     | Messages per second that refill the bucket                  |
-| `PING_INTERVAL_MS`     | 5000   | How often a client sends `ping`                             |
-| `HEARTBEAT_TIMEOUT_MS` | 15000  | A client with no `ping` for this long is closed             |
-| `HEARTBEAT_CHECK_MS`   | 10000  | How often the relay checks while a desktop and phone are in |
-| `ADMIT_MAX_MS`         | 300000 | Longest time one admit lasts                                |
-| `PUSH_BURST`           | 10     | Pushes a room may send at once (token bucket size)          |
-| `PUSH_REFILL_MS`       | 60000  | Milliseconds that refill one push of the room's bucket      |
+| Name                   | Value  | Meaning                                                       |
+| ---------------------- | ------ | ------------------------------------------------------------- |
+| `MAX_FRAME_BYTES`      | 65535  | Largest frame in bytes, in both directions                    |
+| `RATE_BURST`           | 100    | Messages a client may send at once (token bucket size)        |
+| `RATE_PER_SECOND`      | 50     | Messages per second that refill the bucket                    |
+| `PING_INTERVAL_MS`     | 5000   | How often a client sends `ping`                               |
+| `HEARTBEAT_TIMEOUT_MS` | 15000  | A client with no `ping` for this long is closed               |
+| `HEARTBEAT_CHECK_MS`   | 10000  | How often the relay checks while a desktop and phone are in   |
+| `ADMIT_MAX_MS`         | 300000 | Longest time one admit lasts                                  |
+| `PUSH_BURST`           | 10     | Pushes a room may send at once (token bucket size)            |
+| `PUSH_REFILL_MS`       | 60000  | Milliseconds that refill one push of the room's bucket        |
+| `BADGE_BURST`          | 30     | Silent `badge` pushes a room may send at once (own bucket)    |
+| `BADGE_REFILL_MS`      | 10000  | Milliseconds that refill one silent push of the room's bucket |
 
 The two rate rows count per attested device (its key) for a phone, and per socket for a desktop and for a phone that has not proven itself. A new socket of the same device goes on with the same bucket, so a reconnect does not refill it. A device has one live socket: a new socket of the same phone id replaces the old one.
 
@@ -144,7 +147,7 @@ RELAY_LOAD_OK rooms=100 pair_ms=2272 forward_ms=1394 limits_ms=584 control_ms=45
 
 ## Push
 
-On `push` from the authenticated desktop, the relay posts to `https://<APNs host>/3/device/<token>` with `apns-topic` `me.kirsteins.pi`, `apns-push-type` `alert`, `apns-priority` `10` and the body `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default"},"thread":"<thread id>"}`. With `sealed`, the body is `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default","mutable-content":1},"thread":"<thread id>","sealed":"<sealed>"}`, and the phone's notification extension opens `sealed`. The visible text is fixed: only the thread id and `sealed` come from the request. The request is signed with an ES256 JWT (`kid` the key id, `iss` the team id `FN5YR78T7X`), reused for 30 minutes.
+On `push` from the authenticated desktop, the relay posts to `https://<APNs host>/3/device/<token>` with `apns-topic` `me.kirsteins.pi`, `apns-push-type` `alert`, `apns-priority` `10` and the body `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default"},"thread":"<thread id>"}`. With `sealed`, the body is `{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default","mutable-content":1},"thread":"<thread id>","sealed":"<sealed>"}`, and the phone's notification extension opens `sealed`. A `badge` message posts `{"aps":{"badge":<n>}}`, or with `done` `{"aps":{"badge":<n>,"content-available":1},"done":[...]}`, also as `alert` with priority `10`. The visible text is fixed: only the thread id and `sealed` come from the request. The request is signed with an ES256 JWT (`kid` the key id, `iss` the team id `FN5YR78T7X`), reused for 30 minutes.
 
 Settings, all Worker secrets:
 

@@ -275,3 +275,104 @@ test("a full push bucket keeps no time", () => {
   assert.equal(spendPushToken(bucket, 2 * PUSH_REFILL_MS - 1), true, "one interval later");
   assert.equal(spendPushToken(bucket, 2 * PUSH_REFILL_MS - 1), false, "only one refilled");
 });
+
+const sendBadge = (desktop, fields) => desktop.send(JSON.stringify({ type: "badge", ...fields }));
+
+test("a badge rides on a push a silent push carries only the badge and the stopped threads and invalid values reach no apns", async () => {
+  const key = throwawayKey();
+  const mock = await startMockApns();
+  const relay = await startRelay({ vars: apnsVars(key, mock) });
+  try {
+    const roomKey = relayKey();
+    const id = phoneId();
+    const desktop = await connectDesktop(relay.url, roomKey);
+    assert.deepEqual(await desktop.nextJson(), ready(false));
+    desktop.admit(id);
+    const phone = await connectPhone(relay.url, roomKey.room, id, { dev: "attest", key: id });
+    assert.deepEqual(await desktop.nextJson(), { type: "phone-joined" });
+    assert.deepEqual(await phone.nextJson(), { type: "presence", desktop: "online" });
+
+    const t = hexToken();
+    const sealed = randomBytes(300).toString("base64url").slice(0, 400);
+    desktop.send(JSON.stringify({ type: "push", token: t, thread: "w1:s1", sealed, badge: 3 }));
+    sendBadge(desktop, { token: t, badge: 0 });
+    sendBadge(desktop, { token: t, badge: 2, done: ["w1:s1", "w1:s2"] });
+    for (const badge of [-1, 1.5, "2", 10000]) sendBadge(desktop, { token: t, badge });
+    desktop.send(JSON.stringify({ type: "push", token: t, thread: "w1:s1", badge: -1 }));
+    for (const done of [[], "w1:s1", [5], Array.from({ length: 21 }, (_, i) => `w1:s${i}`)]) {
+      sendBadge(desktop, { token: t, badge: 1, done });
+    }
+
+    const got = await results(desktop, 12);
+    assert.deepEqual(got.slice(0, 3), Array(3).fill({ type: "push-result", status: 200 }));
+    assert.deepEqual(
+      got.slice(3),
+      Array(9).fill({ type: "push-result", status: 400, reason: "invalid" }),
+    );
+    await sleep(300);
+    assert.equal(mock.requests.length, 3);
+    for (const request of mock.requests) {
+      assert.equal(`${request.method} ${request.path}`, `POST /3/device/${t}`);
+      assert.equal(request.headers["apns-topic"], "me.kirsteins.pi");
+      assert.equal(request.headers["apns-push-type"], "alert");
+      assert.equal(request.headers["apns-priority"], "10");
+    }
+    assert.equal(
+      mock.requests[0].body,
+      JSON.stringify({
+        aps: {
+          alert: { title: "pi-gui", body: "A thread needs your attention." },
+          sound: "default",
+          "mutable-content": 1,
+          badge: 3,
+        },
+        thread: "w1:s1",
+        sealed,
+      }),
+    );
+    assert.equal(mock.requests[1].body, '{"aps":{"badge":0}}');
+    assert.equal(
+      mock.requests[2].body,
+      '{"aps":{"badge":2,"content-available":1},"done":["w1:s1","w1:s2"]}',
+    );
+    const output = relay.output();
+    for (const secret of [t, sealed, "w1:s2"]) {
+      assert.equal(output.includes(secret), false, `${secret} in the runtime output`);
+    }
+    desktop.close();
+    phone.close();
+  } finally {
+    await relay.stop();
+    mock.close();
+  }
+});
+
+test("an empty silent bucket refuses no alert and alerts spend no silent pushes", async () => {
+  const key = throwawayKey();
+  const mock = await startMockApns();
+  const relay = await startRelay({ vars: apnsVars(key, mock) });
+  try {
+    const a = await connectDesktop(relay.url, relayKey());
+    const b = await connectDesktop(relay.url, relayKey());
+    assert.deepEqual(await a.nextJson(), ready(false));
+    assert.deepEqual(await b.nextJson(), ready(false));
+    for (let i = 0; i < 31; i += 1) sendBadge(a, { token: hexToken(), badge: i });
+    push(a, hexToken(), "w1:a");
+    for (let i = 0; i < 11; i += 1) push(b, hexToken(), `w2:s${i}`);
+    sendBadge(b, { token: hexToken(), badge: 1 });
+    const gotA = await results(a, 32);
+    const limited = { type: "push-result", status: 429, reason: "rate limited" };
+    const ok = { type: "push-result", status: 200 };
+    assert.deepEqual(gotA, [...Array(30).fill(ok), limited, ok]);
+    const gotB = await results(b, 12);
+    assert.deepEqual(gotB, [...Array(10).fill(ok), limited, ok]);
+    await sleep(300);
+    assert.equal(a.socket.readyState, WebSocket.OPEN, "the socket stays open");
+    assert.equal(mock.requests.length, 42);
+    a.close();
+    b.close();
+  } finally {
+    await relay.stop();
+    mock.close();
+  }
+});
