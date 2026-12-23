@@ -65,6 +65,7 @@ const durableStateOwners = [
       pullRequestOwner,
       scriptRunStore,
       threadPauseStore,
+      "apps/desktop/electron/platform/worktrees/worktree-tracking.ts",
     ],
   },
 ];

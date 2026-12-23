@@ -177,6 +177,7 @@ The UI tests run against the demo host inside the core (`crates/pi-remote-core/s
 These are the values the desktop would send for this tree (Decision 2): only `demo-7` runs itself, so `demo-5` and `demo-8` roll it up.
 
 A running thread with no stream is safe in the demo. `DemoHost::tick` changes only threads that have a `stream` (`stream_tick` skips the rest), and `Model::on_demo_tick` sends the next timer in every case, whatever a thread's status. So `demo-7` stays running, its summary is never sent again, and the timer runs as before. The cargo demo tests wait only on `demo-1` and `demo-3`. The core drops every composer action on `demo-7`, so no stop can reach the demo.
+
 - Each has `history(4)` as entries.
 
 The `summary` helper of the demo leaves every new field empty or false. The new threads set their fields after the call. The demo keeps answering commands for any thread. The core already drops composer actions on `demo-6` and `demo-7` (Decision 3).

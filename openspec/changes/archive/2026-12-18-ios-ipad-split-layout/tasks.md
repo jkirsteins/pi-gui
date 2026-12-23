@@ -44,7 +44,7 @@ Spiked on a scratch copy of `apps/ios` (2026-12-18). With every change below: th
                     .listRowBackground(Color.clear)
 ```
 
-  The guard does nothing in the stack, because the list is hidden while a thread is open. The test is in R1.2: its last two assertions fail before this fix, because today's row sends `openThread` with no guard.
+The guard does nothing in the stack, because the list is hidden while a thread is open. The test is in R1.2: its last two assertions fail before this fix, because today's row sends `openThread` with no guard.
 
 - [x] R1.2 (findings 2 and 3, rule 3: the check misses a layout swap and a dead Back setter) In `apps/ios/scripts/ipad-layout.test.mjs`, add this helper just above the "root view" test. Then replace the body of the "root view" test with the body below. Keep the test's name. The helper strips `/* */` and `//` comments, so commented-out code cannot satisfy a match. Neither `RootView.swift` nor `ThreadListView.swift` has `//` inside a string.
 
@@ -58,41 +58,47 @@ function swiftSource(...parts) {
 ```
 
 ```js
-  const source = swiftSource("Views", "RootView.swift");
-  assert.match(source, /@Environment\(\\\.horizontalSizeClass\)/);
-  assert.match(
-    source,
-    /RootLayout\(\s*horizontalSizeClass: horizontalSizeClass,\s*isPad: UIDevice\.current\.userInterfaceIdiom == \.pad\)/,
-  );
-  assert.match(source, /case \.split: split\s+case \.stack: stack/);
-  assert.match(
-    source,
-    /private var split: some View \{\s*NavigationSplitView\(columnVisibility: \$columns\) \{\s*ThreadListView\(core: core\)/,
-  );
-  assert.match(source, /\} else \{\s*ContentUnavailableView\("Select a thread"/);
-  assert.match(source, /ThreadScreen\(core: core, thread: thread\)\s*\.id\(thread\.id\)/);
-  assert.match(source, /private var stack: some View \{\s*NavigationStack \{/);
-  assert.match(
-    source,
-    /isPresented: Binding\(\s*get: \{ core\.view\.thread != nil \},\s*set: \{ if !\$0 \{ core\.send\(\.closeThread\) \} \}\s*\)/,
-  );
-  const list = swiftSource("Views", "ThreadListView.swift");
-  assert.equal(list.match(/\.openThread\(/g)?.length, 1, "ThreadListView sends openThread from one place only");
-  assert.match(
-    list,
-    /ThreadRowView\(thread: thread\) \{\s*if core\.view\.thread\?\.id != thread\.id \{ core\.send\(\.openThread\(thread: thread\.id\)\) \}\s*\}/,
-  );
+const source = swiftSource("Views", "RootView.swift");
+assert.match(source, /@Environment\(\\\.horizontalSizeClass\)/);
+assert.match(
+  source,
+  /RootLayout\(\s*horizontalSizeClass: horizontalSizeClass,\s*isPad: UIDevice\.current\.userInterfaceIdiom == \.pad\)/,
+);
+assert.match(source, /case \.split: split\s+case \.stack: stack/);
+assert.match(
+  source,
+  /private var split: some View \{\s*NavigationSplitView\(columnVisibility: \$columns\) \{\s*ThreadListView\(core: core\)/,
+);
+assert.match(source, /\} else \{\s*ContentUnavailableView\("Select a thread"/);
+assert.match(source, /ThreadScreen\(core: core, thread: thread\)\s*\.id\(thread\.id\)/);
+assert.match(source, /private var stack: some View \{\s*NavigationStack \{/);
+assert.match(
+  source,
+  /isPresented: Binding\(\s*get: \{ core\.view\.thread != nil \},\s*set: \{ if !\$0 \{ core\.send\(\.closeThread\) \} \}\s*\)/,
+);
+const list = swiftSource("Views", "ThreadListView.swift");
+assert.equal(
+  list.match(/\.openThread\(/g)?.length,
+  1,
+  "ThreadListView sends openThread from one place only",
+);
+assert.match(
+  list,
+  /ThreadRowView\(thread: thread\) \{\s*if core\.view\.thread\?\.id != thread\.id \{ core\.send\(\.openThread\(thread: thread\.id\)\) \}\s*\}/,
+);
 ```
 
-  The new tests fail before the fix. In a scratch copy, the reviewer's swap (`case .split: stack` / `case .stack: split`) and the reviewer's `set: { _ in }` with the old setter in a comment both fail them. Today, they pass both.
+The new tests fail before the fix. In a scratch copy, the reviewer's swap (`case .split: stack` / `case .stack: split`) and the reviewer's `set: { _ in }` with the old setter in a comment both fail them. Today, they pass both.
 
 - [x] R1.3 (finding 4, rule 3: the check misses an SDK-conditional iPhone-only override) In the "device family" test of `apps/ios/scripts/ipad-layout.test.mjs`, change the `families` line to:
 
 ```js
-    const families = [...pbx.matchAll(/"?TARGETED_DEVICE_FAMILY(?:\[[^\]]*\])?"? = "?([^";]+)"?;/g)].map((m) => m[1]);
+const families = [
+  ...pbx.matchAll(/"?TARGETED_DEVICE_FAMILY(?:\[[^\]]*\])?"? = "?([^";]+)"?;/g),
+].map((m) => m[1]);
 ```
 
-  XcodeGen writes an override as `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*]" = 1;`. The old regex skips that line, and the new one reads it. Prove it: in a scratch copy, add `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*]": "1"` under the Pi target. The test now fails on that copy; before this fix it passed.
+XcodeGen writes an override as `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*]" = 1;`. The old regex skips that line, and the new one reads it. Prove it: in a scratch copy, add `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*]": "1"` under the Pi target. The test now fails on that copy; before this fix it passed.
 
 - [x] R1.4 Commit the spec edits in `specs/ios-app/spec.md` with the fixes. Scenario 1 and scenario 3 are reworded; their `Verified by` commands are unchanged. Run `pnpm exec prettier --write apps/ios/scripts/ipad-layout.test.mjs` (run `pnpm install` first if the worktree has no `node_modules`). Run all three scenario `Verified by` commands and `pnpm check:ios`. Commit and push.
 
@@ -103,23 +109,26 @@ No finding was refuted.
 - [x] R2.1 (finding: an override with two qualifiers slips through; rule 3, the check misses a failure the review bar covers). The round 1 regex in the "device family" test of `apps/ios/scripts/ipad-layout.test.mjs` allows only one `[...]` qualifier. XcodeGen writes `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*][config=Release]" = 1;`, which the regex skips, so the test passes. Replace the whole `const families = ...` statement and the two lines after it (`assert.ok(families.length >= 2, ...)` and `for (const family of families) ...`) with:
 
 ```js
-    const lines = pbx.split("\n").filter((line) => line.includes("TARGETED_DEVICE_FAMILY"));
-    assert.ok(lines.length >= 2, "the generated project has no TARGETED_DEVICE_FAMILY");
-    for (const line of lines) {
-      const value = line.match(/^\s*"?TARGETED_DEVICE_FAMILY(?:\[[^\]]*\])*"?\s*=\s*"?([^";]*)"?;\s*$/)?.[1];
-      assert.equal(value, "1,2", `not iPhone and iPad: ${line.trim()}`);
-    }
+const lines = pbx.split("\n").filter((line) => line.includes("TARGETED_DEVICE_FAMILY"));
+assert.ok(lines.length >= 2, "the generated project has no TARGETED_DEVICE_FAMILY");
+for (const line of lines) {
+  const value = line.match(
+    /^\s*"?TARGETED_DEVICE_FAMILY(?:\[[^\]]*\])*"?\s*=\s*"?([^";]*)"?;\s*$/,
+  )?.[1];
+  assert.equal(value, "1,2", `not iPhone and iPad: ${line.trim()}`);
+}
 ```
 
-  Every line of the generated `project.pbxproj` that names the setting must now parse, with any number of qualifiers, and its value must be `1,2`. A line in an unknown form fails, so it cannot slip through. I did not use `xcodebuild -showBuildSettings`: on the copy with empty package folders, it fails to resolve the packages (seen in the design spike).
+Every line of the generated `project.pbxproj` that names the setting must now parse, with any number of qualifiers, and its value must be `1,2`. A line in an unknown form fails, so it cannot slip through. I did not use `xcodebuild -showBuildSettings`: on the copy with empty package folders, it fails to resolve the packages (seen in the design spike).
 
-  Proof, on a scratch copy of `apps/ios` with this change:
-  - `node --test --test-name-pattern "device family" scripts/ipad-layout.test.mjs` passes on the base project.
-  - It fails with each of these added under the Pi target: `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*]": "1"` (the round 1 mutation), `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*][config=Release]": "1"` (this finding), and `"TARGETED_DEVICE_FAMILY[config=Release][sdk=iphoneos*][arch=arm64]": "1"`.
-  - It still passes with a harmless `"TARGETED_DEVICE_FAMILY[sdk=*]": "1,2"`.
-  - All three tests of the file pass.
+Proof, on a scratch copy of `apps/ios` with this change:
 
-  The test fails before the fix: with the round 1 regex, the two-qualifier mutation passes.
+- `node --test --test-name-pattern "device family" scripts/ipad-layout.test.mjs` passes on the base project.
+- It fails with each of these added under the Pi target: `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*]": "1"` (the round 1 mutation), `"TARGETED_DEVICE_FAMILY[sdk=iphoneos*][config=Release]": "1"` (this finding), and `"TARGETED_DEVICE_FAMILY[config=Release][sdk=iphoneos*][arch=arm64]": "1"`.
+- It still passes with a harmless `"TARGETED_DEVICE_FAMILY[sdk=*]": "1,2"`.
+- All three tests of the file pass.
+
+The test fails before the fix: with the round 1 regex, the two-qualifier mutation passes.
 
 - [x] R2.2 Run `pnpm exec prettier --write apps/ios/scripts/ipad-layout.test.mjs`. Run all three scenario `Verified by` commands and `pnpm check:ios`. Commit and push.
 

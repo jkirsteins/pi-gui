@@ -6,6 +6,14 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 
+async function until(condition: () => boolean, timeoutMs = 5000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`condition not met within ${timeoutMs} ms`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 type Handler = (event: unknown, ctx: unknown) => unknown;
 /** The binary the lifecycle starts: the one a login shell finds, or the bare name. */
 const expectedCommand =
@@ -181,12 +189,11 @@ test("when the shared addresses are lost the backlog server is unregistered at o
   emit("pi-gui:shared-mcp-servers-lost");
   // The old address is dropped before anything else: no request can go to it.
   assert.deepEqual(timeline, [`register ${first.url}`, "unregister backlog"]);
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.equal(offers.length, 2);
+  await until(() => offers.length === 2);
   assert.deepEqual(timeline, [`register ${first.url}`, "unregister backlog"]);
 
   release(second);
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await until(() => timeline.length === 3);
   assert.deepEqual(timeline, [
     `register ${first.url}`,
     "unregister backlog",

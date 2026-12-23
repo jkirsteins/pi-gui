@@ -69,8 +69,17 @@ export interface ProviderLimitStatus {
   readonly model?: string;
   readonly stoppedThreads: number;
 }
-export interface LimitStatusLine { readonly tone: "error" | "warning"; readonly title: string; readonly detail: string }
-export function limitStatusLines(statuses: readonly ProviderLimitStatus[], nowMs: number, locale?: string, timeZone?: string): LimitStatusLine[];
+export interface LimitStatusLine {
+  readonly tone: "error" | "warning";
+  readonly title: string;
+  readonly detail: string;
+}
+export function limitStatusLines(
+  statuses: readonly ProviderLimitStatus[],
+  nowMs: number,
+  locale?: string,
+  timeZone?: string,
+): LimitStatusLine[];
 export function formatDuration(ms: number): string; // moved here from context-meter.tsx, which imports it
 ```
 
@@ -84,12 +93,12 @@ New main module `apps/desktop/electron/conversation/provider-limits.ts` holds a 
 
 All texts come from `limitStatusLines`, the one formatter used by the sidebar and the phone projection:
 
-| State | Title | Detail |
-| --- | --- | --- |
-| Refused, reset today | `Claude limit reached` | `Back at 17:00 (in 2 hr 15 min). 3 threads stopped.` |
-| Refused, later day | `Claude limit reached` | `Back on Wednesday at 09:00 (in 1 d 18 h). 1 thread stopped.` |
-| Refused, unknown reset | `Claude limit reached` | `Back time unknown.` |
-| Extra usage | `Claude extra usage is billed` | `Model: claude-opus-5-5. Responses cost money beyond your plan.` |
+| State                  | Title                          | Detail                                                           |
+| ---------------------- | ------------------------------ | ---------------------------------------------------------------- |
+| Refused, reset today   | `Claude limit reached`         | `Back at 17:00 (in 2 hr 15 min). 3 threads stopped.`             |
+| Refused, later day     | `Claude limit reached`         | `Back on Wednesday at 09:00 (in 1 d 18 h). 1 thread stopped.`    |
+| Refused, unknown reset | `Claude limit reached`         | `Back time unknown.`                                             |
+| Extra usage            | `Claude extra usage is billed` | `Model: claude-opus-5-5. Responses cost money beyond your plan.` |
 
 - The stopped count is left out when it is 0.
 - Time: `Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone })`. Weekday: `{ weekday: "long" }`. "Today" means the same calendar date in that time zone.
@@ -113,10 +122,10 @@ The title is semibold. The sidebar re-renders the strip every 30 seconds while i
 
 ### 5. Colours
 
-| Entry | Text | Left border (3px) | Background |
-| --- | --- | --- | --- |
-| Refused | `--text-strong` | `--error-ink` | `color-mix(in srgb, var(--error) 10%, var(--sidebar))` |
-| Extra usage | `--text-strong` | `--warning-ink` | `color-mix(in srgb, var(--warning) 12%, var(--sidebar))` |
+| Entry       | Text            | Left border (3px) | Background                                               |
+| ----------- | --------------- | ----------------- | -------------------------------------------------------- |
+| Refused     | `--text-strong` | `--error-ink`     | `color-mix(in srgb, var(--error) 10%, var(--sidebar))`   |
+| Extra usage | `--text-strong` | `--warning-ink`   | `color-mix(in srgb, var(--warning) 12%, var(--sidebar))` |
 
 Red means requests are refused and threads stopped. Amber means work goes on but costs money. This matches the status language in `tokens.css` (red = failed, amber = attention).
 

@@ -64,7 +64,10 @@ export function isTaskWorkspace(workspace: Pick<WorkspaceRecord, "kind" | "usesO
 /** The task's lead, or undefined when the thread is not a task thread. */
 export function taskLeadOf(input: TaskThreadsInput, ref: SessionRef): SessionRef | undefined;
 /** The pill list: the lead, then unarchived workers in WORKER_ROLES order, then unarchived helpers oldest first. Undefined outside a task. */
-export function taskThreadsOf(input: TaskThreadsInput, ref: SessionRef): readonly TaskThread[] | undefined;
+export function taskThreadsOf(
+  input: TaskThreadsInput,
+  ref: SessionRef,
+): readonly TaskThread[] | undefined;
 ```
 
 Rules:

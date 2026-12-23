@@ -38,6 +38,9 @@ test("a workflow lead gets the workflow rules, and other leads do not", async ()
   assert.ok(!without.systemPrompt.includes("You lead a subtask of an epic workflow"));
   assert.ok(!without.taskState.includes("Workflow thread: session id"));
   assert.ok(!without.systemPrompt.includes("Workflow thread: session id"));
-  assert.equal(without.reply, `The user answered "Which way?" with: Lazy picker. ${ANSWER_FIRST_RULE}`);
+  assert.equal(
+    without.reply,
+    `The user answered "Which way?" with: Lazy picker. ${ANSWER_FIRST_RULE}`,
+  );
   assert.equal(without.selected[0]?.opts?.askUser, true);
 });
