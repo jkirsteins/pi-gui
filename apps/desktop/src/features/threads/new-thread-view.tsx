@@ -231,16 +231,18 @@ export function NewThreadView({
               activeSlashCommand={activeSlashCommand}
               activeSlashCommandMeta={activeSlashCommandMeta}
               topNotice={
-                modelOnboarding.waitingForPi ? (
-                  <div className="runtime-status" role="status" data-testid="runtime-status">
-                    <span className="runtime-status__text">{t("runtime.starting")}</span>
-                  </div>
-                ) : (
-                  <ModelOnboardingNoticeBanner
-                    notice={modelOnboarding.notice}
-                    onOpenSettings={onOpenModelSettings}
-                  />
-                )
+                <div className="new-thread__notice-slot" data-testid="new-thread-notice-slot">
+                  {modelOnboarding.waitingForPi ? (
+                    <div className="runtime-status" role="status" data-testid="runtime-status">
+                      <span className="runtime-status__text">{t("runtime.starting")}</span>
+                    </div>
+                  ) : (
+                    <ModelOnboardingNoticeBanner
+                      notice={modelOnboarding.notice}
+                      onOpenSettings={onOpenModelSettings}
+                    />
+                  )}
+                </div>
               }
               queuedMessages={[]}
               composerDraft={prompt}
