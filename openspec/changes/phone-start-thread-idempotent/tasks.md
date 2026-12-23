@@ -1,28 +1,28 @@
 ## 0. Start
 
-- [ ] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Commit this change folder with the first scenario that passes. Open a draft pull request with `--base jk` at the first push. Commit and push after every scenario that passes.
-- [ ] 0.2 Read `design.md` first. It has the names, texts and file paths. Use them as written.
-- [ ] 0.3 Run `pnpm install` once in the worktree if it has no `node_modules`.
+- [x] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Commit this change folder with the first scenario that passes. Open a draft pull request with `--base jk` at the first push. Commit and push after every scenario that passes.
+- [x] 0.2 Read `design.md` first. It has the names, texts and file paths. Use them as written.
+- [x] 0.3 Run `pnpm install` once in the worktree if it has no `node_modules`.
 
 ## 1. Protocol version 7 (Decision 5)
 
-- [ ] 1.1 In `crates/pi-remote-protocol/tests/versions.rs`, change `overlapping_ranges_agree_on_the_highest_common_version` to its scenario in `specs/remote-protocol/spec.md` (range 1 to 7, version 7, `START_RETRY_SINCE_VERSION` is 7). See it fail.
-- [ ] 1.2 In `crates/pi-remote-protocol/src/lib.rs`, set `SUPPORTED_VERSIONS` to 1 to 7 and add `START_RETRY_SINCE_VERSION`. Give the range 1 to 7 and the meaning of version 7 in `crates/pi-remote-protocol/README.md`.
-- [ ] 1.3 Change the tests that Decision 5 lists in `pairing.rs`, `screen.rs` and `project_header.rs` exactly as it says. Run both `Verified by` commands of `specs/remote-protocol/spec.md`, then `cargo test --no-fail-fast -p pi-remote-protocol -p pi-remote-core -p pi-remote-node`.
+- [x] 1.1 In `crates/pi-remote-protocol/tests/versions.rs`, change `overlapping_ranges_agree_on_the_highest_common_version` to its scenario in `specs/remote-protocol/spec.md` (range 1 to 7, version 7, `START_RETRY_SINCE_VERSION` is 7). See it fail.
+- [x] 1.2 In `crates/pi-remote-protocol/src/lib.rs`, set `SUPPORTED_VERSIONS` to 1 to 7 and add `START_RETRY_SINCE_VERSION`. Give the range 1 to 7 and the meaning of version 7 in `crates/pi-remote-protocol/README.md`.
+- [x] 1.3 Change the tests that Decision 5 lists in `pairing.rs`, `screen.rs` and `project_header.rs` exactly as it says. Run both `Verified by` commands of `specs/remote-protocol/spec.md`, then `cargo test --no-fail-fast -p pi-remote-protocol -p pi-remote-core -p pi-remote-node`.
 
 ## 2. Desktop answer memory (Decisions 2 and 3)
 
-- [ ] 2.1 Write `a repeated start id starts one thread and every repeat gets its answer` in `apps/desktop/tests/unit/phone-start.spec.ts` and `a start repeated on a new phone connection gets the first start's answer` in `apps/desktop/tests/unit/phone-view.spec.ts`, from their scenarios in `specs/desktop-remote-api/spec.md`. Hold each start on a promise the test resolves. Give each fake host `takeAttachments` and `dropAttachments` like `fakeStart` does. In the view test, override `start.startThread` of `fakeHost(...)` and wait for the answer before you read `sent`. Use only the ids the scenarios name. See them fail.
-- [ ] 2.2 Implement Decision 2 in `apps/desktop/electron/remote/phone-start.ts`.
-- [ ] 2.3 Run both scenarios' `Verified by` commands, the two existing `desktop-remote-api` phone start commands, all of `apps/desktop/tests/unit/phone-view.spec.ts` and `pnpm typecheck`.
+- [x] 2.1 Write `a repeated start id starts one thread and every repeat gets its answer` in `apps/desktop/tests/unit/phone-start.spec.ts` and `a start repeated on a new phone connection gets the first start's answer` in `apps/desktop/tests/unit/phone-view.spec.ts`, from their scenarios in `specs/desktop-remote-api/spec.md`. Hold each start on a promise the test resolves. Give each fake host `takeAttachments` and `dropAttachments` like `fakeStart` does. In the view test, override `start.startThread` of `fakeHost(...)` and wait for the answer before you read `sent`. Use only the ids the scenarios name. See them fail.
+- [x] 2.2 Implement Decision 2 in `apps/desktop/electron/remote/phone-start.ts`.
+- [x] 2.3 Run both scenarios' `Verified by` commands, the two existing `desktop-remote-api` phone start commands, all of `apps/desktop/tests/unit/phone-view.spec.ts` and `pnpm typecheck`.
 
 ## 3. Phone core (Decisions 1 and 4)
 
-- [ ] 3.1 In `crates/pi-remote-core/tests/new_thread.rs`, change `a_start_sends_the_choices_and_opens_the_new_thread`, `a_refused_start_shows_the_error_and_opens_nothing` and `a_start_with_attachments_uploads_them_and_then_starts_with_the_picks` to their scenarios in `specs/remote-client-core/spec.md`. Take each expected id from the 16-byte entry of `shell.log.randoms`. Write `a_start_pending_at_a_connection_loss_is_sent_again_with_the_same_id` and `a_pending_start_is_given_up_when_the_core_stops_reconnecting_or_the_desktop_is_too_old`. For the incompatible case, set `desktop.versions` to `VersionRange { min: 8, max: 8 }` while the desktop is offline. For the old desktop, use `VersionRange { min: 1, max: 6 }`. See them fail.
-- [ ] 3.2 Implement Decision 1 in `crates/pi-remote-core/src/app.rs`, `crates/pi-remote-core/src/effects.rs` and `crates/pi-remote-core/src/uploads.rs`.
-- [ ] 3.3 Implement Decision 4 in `crates/pi-remote-core/src/connection.rs` and `app.rs`.
-- [ ] 3.4 Run the five `Verified by` commands of `specs/remote-client-core/spec.md`, `cargo test -p pi-remote-core` (the demo and typegen tests too) and `cargo clippy -p pi-remote-core --all-targets`.
+- [x] 3.1 In `crates/pi-remote-core/tests/new_thread.rs`, change `a_start_sends_the_choices_and_opens_the_new_thread`, `a_refused_start_shows_the_error_and_opens_nothing` and `a_start_with_attachments_uploads_them_and_then_starts_with_the_picks` to their scenarios in `specs/remote-client-core/spec.md`. Take each expected id from the 16-byte entry of `shell.log.randoms`. Write `a_start_pending_at_a_connection_loss_is_sent_again_with_the_same_id` and `a_pending_start_is_given_up_when_the_core_stops_reconnecting_or_the_desktop_is_too_old`. For the incompatible case, set `desktop.versions` to `VersionRange { min: 8, max: 8 }` while the desktop is offline. For the old desktop, use `VersionRange { min: 1, max: 6 }`. See them fail.
+- [x] 3.2 Implement Decision 1 in `crates/pi-remote-core/src/app.rs`, `crates/pi-remote-core/src/effects.rs` and `crates/pi-remote-core/src/uploads.rs`.
+- [x] 3.3 Implement Decision 4 in `crates/pi-remote-core/src/connection.rs` and `app.rs`.
+- [x] 3.4 Run the five `Verified by` commands of `specs/remote-client-core/spec.md`, `cargo test -p pi-remote-core` (the demo and typegen tests too) and `cargo clippy -p pi-remote-core --all-targets`.
 
 ## 4. Close
 
-- [ ] 4.1 Run `pnpm check`. Review the diff for unused code (for example `command_counter` use in starts) and simplify.
+- [x] 4.1 Run `pnpm check`. Review the diff for unused code (for example `command_counter` use in starts) and simplify.
