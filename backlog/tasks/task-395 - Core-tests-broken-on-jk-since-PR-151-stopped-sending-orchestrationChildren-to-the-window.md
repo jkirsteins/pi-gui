@@ -3,10 +3,10 @@ id: TASK-395
 title: >-
   Core tests broken on jk since PR #151 stopped sending orchestrationChildren to
   the window
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T14:47:46Z'
-updated_date: '2026-12-21T21:27:17Z'
+updated_date: '2026-12-23T10:43:19Z'
 labels:
   - bug
   - tests
@@ -45,3 +45,9 @@ Related tasks: TASK-394 (window state payload test: assert childThreadLinks stil
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: fix-stale-child-record-tests. Scope widened to also cover two tests in apps/desktop/tests/core/ui-state-persistence.spec.ts ("drafts, settings and child changes survive a quit right after the change" and "children in an older ui-state file move into the child store"), which fail for the same reason.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #212 merged. Core tests now read child records and queued messages from main through test-mode hooks, since windows no longer get them. The same PR fixed the state-owner guard (worktree tracker), the stale question-card tests, a driver bug where Stop let older running updates arrive after idle, two stand-down test races, the lint out-of-memory crash and its 10 errors, and formatting (OpenSpec Markdown is now in .prettierignore). Follow-ups: TASK-457, TASK-458.
+<!-- SECTION:FINAL_SUMMARY:END -->
