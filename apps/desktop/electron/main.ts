@@ -127,6 +127,7 @@ import type {
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import type { GenerateThreadTitleOptions, PickWorkspaceIconOptions } from "@pi-gui/pi-sdk-driver";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
+import type { RuntimeSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -1437,6 +1438,13 @@ app
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
+              setModel: (sessionRef, provider, modelId) =>
+                store.setSessionModel(sessionRef, provider, modelId),
+              setThinkingLevel: (sessionRef, level) =>
+                store.setSessionThinkingLevel(
+                  sessionRef,
+                  level as NonNullable<RuntimeSettingsSnapshot["defaultThinkingLevel"]>,
+                ),
             },
             readProjectIcon: (workspaceId) => store.readWorkspaceIcon(workspaceId),
             start: {
