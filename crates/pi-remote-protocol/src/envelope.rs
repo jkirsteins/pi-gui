@@ -507,6 +507,18 @@ pub enum ThreadAction {
         /// The request id of the card.
         card: String,
     },
+    /// Change the thread's model. Needs protocol version 7.
+    SetModel {
+        /// The provider id.
+        provider: String,
+        /// The model id.
+        model: String,
+    },
+    /// Change the thread's thinking level. Needs protocol version 7.
+    SetThinkingLevel {
+        /// The thinking level.
+        level: String,
+    },
 }
 
 /// What the phone asks a project header to do. Needs protocol version 5.
@@ -729,6 +741,22 @@ pub enum Message {
         /// The thinking level a start without a pick uses.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         default_thinking_level: Option<String>,
+    },
+    /// Asks for the model options of a thread. Needs protocol version 7.
+    ThreadModelOptionsRequest {
+        /// The thread id.
+        thread: String,
+    },
+    /// The models and thinking levels the desktop composer picker offers for a thread. Needs protocol version 7.
+    ThreadModelOptions {
+        /// The thread id.
+        thread: String,
+        /// The models the picker offers, in order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        models: Vec<ModelChoice>,
+        /// The thinking levels the picker offers, in order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        thinking_levels: Vec<String>,
     },
     /// A header action for a project. Needs protocol version 5.
     ProjectCommand {
