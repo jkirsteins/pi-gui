@@ -16,7 +16,12 @@ import { PhoneUploads } from "../../electron/remote/phone-uploads";
 import type { ComposerAttachment } from "../../contracts/desktop-state";
 import { session, stateOf } from "./phone-fake-host";
 
-type Call = { kind: "submit" | "stop"; ref: SessionRef; text?: string; deliverAs?: string };
+type Call = {
+  kind: "submit" | "stop" | "archive";
+  ref: SessionRef;
+  text?: string;
+  deliverAs?: string;
+};
 
 function fakeConversation() {
   const calls: Call[] = [];
@@ -33,6 +38,10 @@ function fakeConversation() {
     },
     stop: async (ref) => {
       calls.push({ kind: "stop", ref });
+    },
+    archive: async (ref) => {
+      calls.push({ kind: "archive", ref });
+      return { ...stateOf([]), ...(ref.sessionId === "busy" ? { actionError: "Disk full" } : {}) };
     },
     isSubThread: () => false,
     answerCard: async () => ({ ok: false, error: "unused" }),
@@ -94,6 +103,7 @@ test("a phone message to a read-only thread is refused, a card answer is not", a
       submitted.push(r.sessionId);
     },
     stop: async () => undefined,
+    archive: async () => stateOf([]),
     isSubThread: () => false,
     answerCard: async (r) => {
       answered.push(r.sessionId);
@@ -138,6 +148,7 @@ test("a phone stop for a sub-thread is refused", async () => {
     stop: async (r) => {
       calls.push(r);
     },
+    archive: async () => stateOf([]),
     isSubThread: (r) => r.sessionId === "sub",
     answerCard: async () => ({ ok: false, error: "unused" }),
   };
@@ -152,6 +163,29 @@ test("a phone stop for a sub-thread is refused", async () => {
 });
 const command = (id: unknown, thread: unknown, action: unknown) => ({ id, thread, action });
 const text = (type: string, value: unknown) => ({ type, content: { text: value } });
+
+test("a phone archive waits for the store, reports its error and skips archived threads", async () => {
+  const { host, calls } = fakeConversation();
+  const result = (id: string, error?: string): Message => ({
+    type: "command_result",
+    content: error === undefined ? { id, ok: true } : { id, ok: false, error },
+  });
+  const archive = { type: "archive" } as const;
+  expect(await handlePhoneCommand(command("1", "ws:idle", archive), host)).toEqual(result("1"));
+  expect(await handlePhoneCommand(command("2", "ws:busy", archive), host)).toEqual(
+    result("2", "Disk full"),
+  );
+  expect(await handlePhoneCommand(command("3", "ws:gone", archive), host)).toEqual(
+    result("3", "The thread is archived"),
+  );
+  expect(await handlePhoneCommand(command("4", "ws:nope", archive), host)).toEqual(
+    result("4", "Unknown thread"),
+  );
+  expect(calls).toEqual([
+    { kind: "archive", ref: ref("idle") },
+    { kind: "archive", ref: ref("busy") },
+  ]);
+});
 
 test("phone commands are checked and an invalid one changes nothing", async () => {
   const { host, calls } = fakeConversation();
@@ -602,6 +636,7 @@ test("a command to a starting thread is refused", () => {
       calls.push(args);
     },
     stop: async () => undefined,
+    archive: async () => stateOf([]),
     answerCard: async () => ({ ok: false, error: "unused" }),
   };
   expect(handlePhoneCommand(command("1", "ws:s1", text("send", "hi")), host)).toEqual({

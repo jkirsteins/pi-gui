@@ -29,7 +29,15 @@ import {
 } from "../helpers/remote-bridge";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 import { type ScriptedChatRequest, type ScriptedReply } from "../helpers/scripted-openai-server";
-import { archiveFromSidebar, startStopWorkRig, userMessages } from "../helpers/stop-work-rig";
+import {
+  archiveFromSidebar,
+  childOf,
+  childRef,
+  createChild,
+  selectedRef,
+  startStopWorkRig,
+  userMessages,
+} from "../helpers/stop-work-rig";
 import { threadContext, threadUpdate } from "../helpers/state-push-log";
 
 test.afterEach(stopStartedRelays);
@@ -384,6 +392,70 @@ test("phone commands drive a thread and invalid ones change nothing", async () =
     );
   } finally {
     release();
+    await phone?.close();
+    await rig.close();
+  }
+});
+
+test("a phone archives a thread with the thread it started and is refused an unknown or archived thread", async () => {
+  test.setTimeout(180_000);
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-archive",
+    reply: () => ({ text: "ok" }),
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Parent thread");
+    const parent = await selectedRef(window);
+    const created = await createChild(harness, parent, "CHILD: hello");
+    const child = childRef(await childOf(window, parent, String(created.details?.childSessionId)));
+    const idOf = (ref: { workspaceId: string; sessionId: string }) =>
+      `${ref.workspaceId}:${ref.sessionId}`;
+    const archivedAt = async (ref: { workspaceId: string; sessionId: string }) =>
+      (await getDesktopState(window)).workspaces
+        .flatMap((workspace) => workspace.sessions)
+        .find((session) => session.id === ref.sessionId)?.archivedAt;
+
+    await clickSession(window, "Parent thread");
+    const shown = await getDesktopState(window);
+    expect(shown.activeView).toBe("threads");
+    expect(shown.selectedSessionId).toBe(parent.sessionId);
+
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+
+    phone.send(sendCommand("c1", idOf(parent), { type: "archive" }));
+    expect(await resultOf(phone, "c1")).toEqual({
+      type: "command_result",
+      content: { id: "c1", ok: true },
+    });
+    await expect.poll(() => archivedAt(parent)).toBeTruthy();
+    await expect.poll(() => archivedAt(child)).toBeTruthy();
+    await expect.poll(async () => (await getDesktopState(window)).activeView).toBe("new-thread");
+    await expect(
+      window.locator(".session-list .session-row").filter({ hasText: "Parent thread" }),
+    ).toHaveCount(0);
+
+    const removedIds = () =>
+      new Set(
+        phone!.received.flatMap((message) =>
+          isChange(message) ? message.content.removed_threads : [],
+        ),
+      );
+    await expect
+      .poll(() => [idOf(parent), idOf(child)].every((id) => removedIds().has(id)))
+      .toBe(true);
+
+    phone.send(sendCommand("c2", idOf(parent), { type: "archive" }));
+    phone.send(sendCommand("c3", "nope:nope", { type: "archive" }));
+    const archived = await resultOf(phone, "c2");
+    expect(archived.content.ok).toBe(false);
+    expect(archived.content.error).toContain("The thread is archived");
+    const unknown = await resultOf(phone, "c3");
+    expect(unknown.content.ok).toBe(false);
+    expect(unknown.content.error).toContain("Unknown thread");
+  } finally {
     await phone?.close();
     await rig.close();
   }

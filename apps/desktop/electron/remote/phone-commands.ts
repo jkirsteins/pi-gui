@@ -17,6 +17,8 @@ export interface PhoneCommandHost {
   ): Promise<unknown>;
   takeAttachments(command: string, thread: string, ids: readonly string[]): Promise<TakeResult>;
   stop(sessionRef: SessionRef): Promise<unknown>;
+  /** Archives a thread like the sidebar's Archive, in the window action queue, inside an action error scope. */
+  archive(sessionRef: SessionRef): Promise<DesktopAppState>;
   /** True when main's thread links make this thread a sub-thread (not top-level). */
   isSubThread(sessionRef: SessionRef): boolean;
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
@@ -93,6 +95,15 @@ export function handlePhoneCommand(
   if (found.session.archivedAt) return commandResult(id, "The thread is archived");
 
   const { action } = command;
+  if (action.type === "archive") {
+    return host.archive(found.ref).then(
+      (state) => commandResult(id, state.actionError),
+      (error: unknown) => {
+        console.error("[phone] archive failed", error);
+        return commandResult(id, error instanceof Error ? error.message : "The archive failed.");
+      },
+    );
+  }
   if (action.type === "stop") {
     if (host.isSubThread(found.ref))
       return commandResult(id, "Stop works only on a top-level thread.");

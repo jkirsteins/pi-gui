@@ -1435,6 +1435,12 @@ app
               submit: (sessionRef, text, deliverAs, attachments) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs, attachments),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
+              archive: (sessionRef) =>
+                withActionErrorScope(() =>
+                  windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
+                    store.archiveSession(sessionRef),
+                  ),
+                ),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
             },

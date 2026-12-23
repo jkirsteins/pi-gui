@@ -741,6 +741,8 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
     }
     case "stop":
       return { ...base, action: { type: "stop" } };
+    case "archive":
+      return { ...base, action: { type: "archive" } };
     case "answer": {
       const content = expectRecord(action.content, "command.action.content");
       const card = expectNonEmptyString(content.card, "card");
