@@ -76,11 +76,15 @@ Archive from the UI runs `runStateAction` in `apps/desktop/src/features/threads/
 In `DesktopAppStore` (`apps/desktop/electron/application/app-store.ts`), next to `archivingThreads`:
 
 - `private readonly archivePending = new Map<string, { threads: ReadonlySet<string>; sawRunning: boolean; requested: boolean }>()`, keyed by the lead's `sessionKey`.
-- `async markTaskArchivePending(sessionRef: SessionRef): Promise<DesktopAppState>`: `await this.initialize()`; `state = this.workspaceState()`; `family = archiveFamilyOf(state, sessionRef)`; set the entry to `{ threads: new Set([sessionRef, ...family].map(sessionKey)), sawRunning: previous?.sawRunning === true || this.sessionFromState(sessionRef)?.status === "running", requested: false }`; return `this.refreshState({ ...selectionAfterArchive(state, sessionRef, family), clearLastError: true })`.
+- `async markTaskArchivePending(sessionRef: SessionRef): Promise<DesktopAppState>`: `await this.initialize()`; `state = this.workspaceState()`; `family = [...descendantThreads(state.childThreadLinks ?? [], sessionRef), ...workflowTreeOf(state, sessionRef)]`, with archived threads kept (not `archiveFamilyOf`, see "The stand-down on Done" below); set the entry to `{ threads: new Set([sessionRef, ...family].map(sessionKey)), sawRunning: previous?.sawRunning === true || this.sessionFromState(sessionRef)?.status === "running", requested: false }`; return `this.refreshState({ ...selectionAfterArchive(state, sessionRef, family), clearLastError: true })`.
 - `private withArchivePending(input: DesktopAppState): DesktopAppState`: the same shape as `withTurnWait`. It sets `archivePending: true` on every session in any entry's `threads` and removes the field from every other session, keeping unchanged records' identity. Add it to the publish chain: `this.withThreadPause(this.withTurnWait(this.withArchivePending(this.withPhoneAccess(...))))`. Keep a `projectedArchivePending` boolean like `projectedTurnWait`, so an empty map after a non-empty one still clears the fields once.
 - `noteTaskArchiveRequested(sessionRef)` also sets `requested = true` on the entry keyed by `sessionRef`.
 - New `private noteArchivePendingStatus(sessionRef: SessionRef, status: string): void`, called right after each of the two `noteQuickAnswerStatus` calls in the session event handler. For the entry keyed by `sessionRef`: when `status === "running"`, set `sawRunning = true`; otherwise, when `sawRunning && !requested`, delete the entry. The handler's publish then projects the change.
 - New host method `clearArchivePending(target: WorkspaceSessionTarget): void` on `WorkspaceOwnerHost`, wired in the store's workspace host object next to `beginArchiving`: it deletes the entry keyed by `target`. In `archiveSession`, wrap the `archiveThreads` call in `try { ... } finally { store.clearArchivePending(target); }`, so both the answer and the error state have no stale mark.
+- **The stand-down on Done.** When `set_stage` applies Done, the plugin emits `pi-gui:task-done` right after the pending event. Main's `standDownTask` (`app-store.ts`) then stops and archives every descendant of the lead (`archiveDescendants`) while the lead still runs. This change keeps that. So:
+  - A task's workers are archived during `set_stage`, not at the run's end. Only the lead waits for the run. A stopped run lists the lead again; its workers stay archived.
+  - The two calls race in main. If the stand-down archives the workers before `markTaskArchivePending` reads the state, an open-only family would be empty, the single-thread rule would apply, and the window could jump to another thread. Keeping archived threads in the family makes the family rule (New thread screen) apply either way.
+  - The mark on a worker has no visible effect: a worker is a task member, which has no sidebar row, and the stand-down archives it at once. The mark still matters for a workflow thread's subtask leads, which have rows and which the stand-down does not archive (it walks only `childThreadLinks`). So the mark keeps covering the whole family. A mark on an already archived thread hides it from the Archived group until the mark goes.
 - Why the run end, not a plugin "cancel" event: main already relies on the archive request arriving before main applies the run's end (`noteTaskArchiveRequested`; spike 2). So a run that ends with no request noted will get no archive. This also covers a plugin that fails before it emits.
 
 ### 6. The pending event and its bridge
@@ -126,6 +130,7 @@ All spikes ran in a throwaway copy of this commit (`git archive HEAD` into `/tmp
 5. **The window has the data for the family.** Pushed state carries `childThreadLinks` and `workflows` with each node's `lead` (`desktop-state.ts`, `workflows.ts`).
 6. **Card answers do not wait in main's action queue.** `answerQuestionCard` uses `immediate` in `register-desktop-ipc.ts`. The pending mark runs as a queued window action, which waits only for other window actions.
 7. **The core rigs can hold the lead's last reply.** `startStopWorkRig`'s `reply` may return a promise (`stop-work-rig.ts`), and the sidebar quick-answer rig holds its replies with release files.
+8. **Workers are archived at Done, before the run ends.** Found by the implementer and checked in code: `set_stage` emits `pi-gui:task-done` (`lifecycle.ts`, after the state write), and `standDownTask` calls `workspaceOwner.archiveDescendants(leadRef)` (`app-store.ts`). The scenarios therefore check only that the lead is not archived while its run goes on.
 
 ## Risks / Trade-offs
 
@@ -159,8 +164,8 @@ The scenario checks prove:
 - UI restore in the real app: the row is outside Archived while main's handler is held; no "Restoring" status after 400 ms; the thread has no `archivedAt` after the release.
 - A failed UI restore: the row is back in the Archived group with the error under it, and the thread is still archived.
 - The window's archive patch: the family is marked, the selection follows main's rules for one thread, a family and the New thread screen, a thread that is not selected leaves the selection alone, and threads that are archived or wait to be archived are skipped.
-- Done and archive in the real app: while the lead still runs, its row is gone, main marks the lead and the worker, nothing is archived yet and the New thread screen shows; after the run both are archived and unmarked.
-- A stopped run: the marks go and the lead's row is back, nothing archived.
+- Done and archive in the real app: while the lead still runs, its row is gone, main marks the lead and does not archive it, and the New thread screen shows; after the run the lead and the worker are archived and unmarked.
+- A stopped run: the marks go, the lead is not archived and its row is back.
 - Merge and archive from the sidebar: the row is gone from the click through the run and the held archive; after the archive the lead is archived and unmarked. A failed archive lists the row again with the error.
 - The plugin emits `pi-gui:archive-task-pending` at the right moments and not for "keep open" options.
 - The app accepts both events only for the thread that sent them.

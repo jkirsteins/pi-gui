@@ -1,8 +1,5 @@
 import { expect, test } from "@playwright/test";
-import {
-  descendantThreads,
-  selectionAfterArchivingFamily,
-} from "../../contracts/archive-family";
+import { descendantThreads, selectionAfterArchivingFamily } from "../../contracts/archive-family";
 
 const link = (parent: string, child: string, workspace = "ws") => ({
   parentWorkspaceId: workspace,

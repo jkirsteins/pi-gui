@@ -237,7 +237,8 @@ export function buildThreadSidebarModel(
     collectThreadEntries(state)
       .filter(
         (entry) =>
-          !startKeys.has(`${entry.workspaceId}:${entry.session.id}`) && !entry.session.archivePending,
+          !startKeys.has(`${entry.workspaceId}:${entry.session.id}`) &&
+          !entry.session.archivePending,
       )
       .map((entry) => {
         const key = `${entry.workspaceId}:${entry.session.id}`;

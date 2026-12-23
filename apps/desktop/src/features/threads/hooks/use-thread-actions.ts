@@ -7,10 +7,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import type {
-  DesktopAppState,
-  WorkspaceSessionTarget,
-} from "../../../../contracts/desktop-state";
+import type { DesktopAppState, WorkspaceSessionTarget } from "../../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import {
   nonCompletedBindingForSession,

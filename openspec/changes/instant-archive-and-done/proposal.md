@@ -2,11 +2,13 @@
 
 When the user archives a thread from the UI, the row shows "Archiving..." and stays until main has stopped the run, closed the dialogs, archived every thread of the family, retired the worktree, deleted the scheduled tasks and rebuilt the state. When the user picks "Done and archive" on the Done card or "Merge and archive" on the merge card, the thread stays in the list with a spinner for the rest of the lead's run, and then the slow archive runs on top. The user asked: "can archiving or marking threads as done - when initiated via the ui by the user - be instantaneous?"
 
+Restore is the undo of archive. It runs the same kind of slow action and shows "Restoring..." on the row until main answers. If archive became instant and its undo stayed slow, the two would feel inconsistent, and a user who archives by mistake would wait to get the thread back. The user's confirmed understanding covers both: "UI archive and restore: apply an optimistic patch at once".
+
 ## What Changes
 
 - Archive from the sidebar, the header menu, the shortcut or the command palette hides the thread, and the threads archived with it, at once. The window moves its selection at once, by the same rule main uses. Main does the archive in the background. No "Archiving..." progress shows. On failure the thread comes back with the error under its row, as today.
 - Restore from the UI lists the thread outside Archived at once, with no "Restoring..." progress. On failure the thread goes back to Archived with the error.
-- "Done and archive" and "Merge and archive" hide the lead and the threads it started as soon as the user picks the option, and the window showing the lead moves on at once. The lead's run goes on in the background. The archive itself still waits for the run to end, as today. If the run ends without asking for the archive (for example, it was stopped), or the archive fails, the threads show again.
+- "Done and archive" and "Merge and archive" hide the lead and the threads it started as soon as the user picks the option, and the window showing the lead moves on at once. The lead's run goes on in the background. The lead's archive still waits for the run to end, as today. The lead's workers are still archived at Done by the existing stand-down, as today. If the run ends without asking for the archive (for example, it was stopped), or the archive fails, the threads show again.
 - Main and the window share one copy of the rules for which threads go with an archived thread and where the selection goes.
 - A thread record can carry a new flag, `archivePending`. Every thread list built from the shared sidebar model leaves such a thread out: the desktop sidebar, the thread shortcuts and the phone.
 - The lifecycle plugin emits a new event, `pi-gui:archive-task-pending`, when the user picks an archive option. The app accepts it only for the thread that sent it.

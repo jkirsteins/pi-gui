@@ -955,7 +955,14 @@ export class DesktopAppStore {
       worktreeRoot: this.worktreeRoot,
       isAppWorktreePath: this.isAppWorktreePath,
       initialize: () => this.initialize(),
-      workspaceState: () => this.workspaceState(),
+      workspaceState: () => ({
+        selectedWorkspaceId: this.state.selectedWorkspaceId,
+        selectedSessionId: this.state.selectedSessionId,
+        activeView: this.state.activeView,
+        workspaces: structuredClone(this.state.workspaces),
+        childThreadLinks: structuredClone(this.state.childThreadLinks),
+        workflows: this.state.workflows,
+      }),
       setActiveSession: (sessionRef) => {
         this.state = {
           ...this.state,
@@ -5150,24 +5157,13 @@ export class DesktopAppStore {
     if (pending) pending.requested = true;
   }
 
-  private workspaceState(): ArchiveFamilyState {
-    return {
-      selectedWorkspaceId: this.state.selectedWorkspaceId,
-      selectedSessionId: this.state.selectedSessionId,
-      activeView: this.state.activeView,
-      workspaces: structuredClone(this.state.workspaces),
-      childThreadLinks: structuredClone(this.state.childThreadLinks),
-      workflows: this.state.workflows,
-    };
-  }
-
   /**
    * The thread's task will be archived when its run ends: it and the threads it started leave
    * every list now, and the window showing it moves on.
    */
   async markTaskArchivePending(sessionRef: SessionRef): Promise<DesktopAppState> {
     await this.initialize();
-    const state = this.workspaceState();
+    const state: ArchiveFamilyState = this.state;
     const family = archiveFamilyOf(state, sessionRef);
     const key = sessionKey(sessionRef);
     this.archivePending.set(key, {

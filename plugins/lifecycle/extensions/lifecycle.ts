@@ -570,7 +570,9 @@ function lifecycle(
           if (card.signal.aborted) return;
           if (choice === "Merge and archive" || choice === "Merge, keep open") {
             if (choice === "Merge and archive") {
-              pi.events.emit(ARCHIVE_PENDING_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
+              pi.events.emit(ARCHIVE_PENDING_EVENT, {
+                sessionId: ctx.sessionManager.getSessionId(),
+              });
             }
             const latest = root ? readState(root) : undefined;
             if (root && latest) {
