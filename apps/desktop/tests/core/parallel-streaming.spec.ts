@@ -84,11 +84,15 @@ test("24 parallel children keep drafts and final states without per-token full-s
     await expect.poll(async () => (await getDesktopState(window)).childThreadLinks.length).toBe(24);
     // The startup scan runs in the background; the workers' saved transcripts load after it.
     await expect
-      .poll(async () =>
-        (await getMainChildRecords(harness)).every((child) =>
-          child.transcript.some((message) => message.text.includes("Initial worker output")),
-        ),
-      )
+      .poll(async () => {
+        const records = await getMainChildRecords(harness);
+        return (
+          records.length === children.length &&
+          records.every((child) =>
+            child.transcript.some((message) => message.text.includes("Initial worker output")),
+          )
+        );
+      })
       .toBe(true);
     const identity = await harness.electronApp.evaluate(({ app }) => ({
       pid: process.pid,
@@ -146,8 +150,12 @@ test("24 parallel children keep drafts and final states without per-token full-s
     );
     await expect
       .poll(async () => {
-        return (await getMainChildRecords(harness)).every((child) =>
-          child.transcript.some((message) => message.text.includes("片段39")),
+        const records = await getMainChildRecords(harness);
+        return (
+          records.length === children.length &&
+          records.every((child) =>
+            child.transcript.some((message) => message.text.includes("片段39")),
+          )
         );
       })
       .toBe(true);

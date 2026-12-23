@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -152,6 +152,13 @@ async function setUp(t: TestContext, extensionFactories: ExtensionFactory[] = []
       return runningHeldStarted;
     },
     releaseRunning: () => releaseRunning(),
+    /** Makes catalog reads fail, so saving the session's state throws; returns the undo. */
+    corruptCatalog: async () => {
+      const file = join(root, "catalogs.json");
+      const saved = await readFile(file, "utf8");
+      await writeFile(file, "not valid JSON");
+      return () => writeFile(file, saved);
+    },
   };
 }
 
@@ -189,5 +196,31 @@ await test(
       after.slice(firstIdle).filter((status) => status === "running"),
       [],
     );
+  },
+);
+
+await test(
+  "a stop whose idle state cannot be saved fails instead of reporting success",
+  { timeout: 20_000 },
+  async (t) => {
+    let openModel!: () => void;
+    modelGate = new Promise<void>((resolve) => {
+      openModel = resolve;
+    });
+    t.after(() => {
+      openModel();
+      modelGate = undefined;
+    });
+    modelStarted = false;
+    const app = await setUp(t);
+    const held = app.holdRunning();
+    app.driver.sendUserMessage(app.ref, { text: "first" }).catch(() => undefined);
+    await held;
+    const restoreCatalog = await app.corruptCatalog();
+    const stopped = app.driver.cancelCurrentRun(app.ref);
+    setTimeout(app.releaseRunning, 50);
+    await assert.rejects(stopped, SyntaxError);
+    // The session closes after the test; it reads the catalog again.
+    await restoreCatalog();
   },
 );

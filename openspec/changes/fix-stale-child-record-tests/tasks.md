@@ -171,3 +171,27 @@ Rule for every test edit: keep every `expect` and its expected value. Change onl
   - `pnpm lint` still exits 0.
 
   Commit 9.1 and 9.2 alone, with the message "Format: leave OpenSpec Markdown out of Prettier, reformat code", and push.
+
+## Review fix round 1
+
+- [x] R1.1 (finding 1, accepted under rule 1: a demonstrated regression). In `packages/pi-sdk-driver/src/session-supervisor.ts`, `cancelCurrentRun`, the idle update now goes through `queueDriverEvents` with the default `persistSnapshot: true`. The queue step saves first. `chainRecoveringEventQueue` logs and swallows a save error, so the idle update is never sent, yet Stop resolves. Before this PR, `await this.persistSnapshot(record)` threw out of `cancelCurrentRun`, and the composer showed the error.
+  - Fix: save before queueing, outside the queue, and queue only the emit. Replace
+    ```ts
+    this.queueDriverEvents(record, [sessionUpdatedEvent(record)]);
+    await record.eventQueue;
+    ```
+    with
+    ```ts
+    await this.persistSnapshot(record);
+    this.queueDriverEvents(record, [sessionUpdatedEvent(record)], { persistSnapshot: false });
+    await record.eventQueue;
+    ```
+    Keep the comment above it and add one line to it: `// A failed save rejects Stop, as before, instead of being swallowed by the queue.`
+  - Ordering is unchanged: the idle update is still sent after every update queued before it. A save error now rejects Stop before anything is queued, as it did before this PR.
+  - Test: replace `packages/pi-sdk-driver/test/stop-after-lagging-events.test.mts` with `/tmp/fscrt-stop-test-r1.mts`. The file adds `readFile` to the `node:fs/promises` import and a `corruptCatalog()` helper to `setUp`, which writes "not valid JSON" over `catalogs.json` and returns an undo. It also adds a second test, "a stop whose idle state cannot be saved fails instead of reporting success". That test holds a "running" update, corrupts the catalog, stops the run, releases the hold after 50 ms, and expects Stop to reject with `SyntaxError`. Then it restores the catalog, because the session's cleanup reads it.
+  - Designer's spike: on the PR build (ea9ab1a8) the new test fails with "Missing expected rejection (SyntaxError)". With the fix, both tests in the file pass 4 of 4. The whole driver suite passes except two tests: the reviewer's own mutant, which now gets the rejection, and the compatibility-boundary test, which needs `src/` and fails only in a copy.
+  - Verify: the child-thread-control driver scenario check (it runs this file); the whole driver suite; the "Stop mid-tool-call, then archive" check (5 runs).
+- [x] R1.2 (finding 2, accepted under rule 3: the check misses a failure inside the review bar). In `apps/desktop/tests/core/parallel-streaming.spec.ts`, the 24 comes from the window's links, but the two `.every()` polls run on main's records. A hook that returns only one record makes both pass. The window-state-payload scenario requires the initial and the streamed text in all 24 records.
+  - Fix: in both polls, read `const records = await getMainChildRecords(harness);` and return `records.length === children.length && records.every(...)`, with the same `every` callback as now. `children` is the seeded array of 24; the test already uses `children.length`.
+  - Verify: the window-state-payload scenario check passes. Then prove the check: temporarily change the `orchestrationChildren` hook in `apps/desktop/electron/main.ts` to `store.snapshot().orchestrationChildren.slice(10, 11)`, run `pnpm --dir apps/desktop build`, and run "24 parallel children keep drafts and final states without per-token full-state clones". It must fail at the first `.every()` poll. Revert the hook, rebuild, and run it again: it must pass. Do not commit the mutation.
+- [x] R1.3 Commit R1.1 and R1.2 together and push. The contract does not change: no scenario text and no `Verified by` command changes. The new driver test lives in the file the existing driver scenario already runs.
