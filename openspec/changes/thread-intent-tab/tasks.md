@@ -37,8 +37,8 @@
 - [x] 6.1 Create `crates/pi-remote-core/tests/intent.rs` with both scenarios of the first requirement in `specs/remote-client-core/spec.md`. See them fail.
 - [x] 6.2 Change `mirror.rs`, `view.rs`, `app.rs` and `images.rs` as Decision 7 says. Run both `Verified by` commands, then `cargo test -p pi-remote-core --test diagrams`.
 - [x] 6.3 Write `the_demo_sends_each_kind_of_intent` and `the_demo_confirms_the_release_notes_understanding_while_open` in `crates/pi-remote-core/tests/demo.rs`, see them fail, then add the demo intents and the live confirm as Decision 8 says. Run both `Verified by` commands, then `cargo test -p pi-remote-core`, then `pnpm check:rust`.
-- [ ] 6.4 Create `apps/ios/PiUITests/DemoTests+Intent.swift` with the three tests named in `specs/ios-app/spec.md`, then `IntentSheet.swift` and the button in `ThreadScreen.swift` as Decision 9 says. Run each test's `Verified by` command only, then the LayoutTests command of "The Intent button keeps the layout and touch rules", then `node apps/ios/scripts/ios.mjs lint`. Never run the whole PiUITests or DesktopE2ETests suite.
+- [x] 6.4 Create `apps/ios/PiUITests/DemoTests+Intent.swift` with the three tests named in `specs/ios-app/spec.md`, then `IntentSheet.swift` and the button in `ThreadScreen.swift` as Decision 9 says. Run each test's `Verified by` command only, then the LayoutTests command of "The Intent button keeps the layout and touch rules", then `node apps/ios/scripts/ios.mjs lint`. Never run the whole PiUITests or DesktopE2ETests suite.
 
 ## 7. Finish
 
-- [ ] 7.1 Run `pnpm lint` and `pnpm typecheck`. Run every scenario's `Verified by` command once more.
+- [x] 7.1 Run `pnpm lint` and `pnpm typecheck`. Run every scenario's `Verified by` command once more.
