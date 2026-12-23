@@ -119,6 +119,13 @@ fn task_summary(id: &str, title: &str) -> ThreadSummary {
     )
 }
 
+fn with_provider(provider: &str, pill: TaskThread) -> TaskThread {
+    TaskThread {
+        provider: Some(provider.into()),
+        ..pill
+    }
+}
+
 fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: bool) -> TaskThread {
     TaskThread {
         id: id.into(),
@@ -335,9 +342,18 @@ impl DemoHost {
                         workflow_thread: Some("demo-8".into()),
                         workflow_archived: false,
                         task_threads: vec![
-                            task_thread("demo-5", "Lead", ThreadStatus::Idle, false),
-                            task_thread("demo-6", "Designer", ThreadStatus::Idle, false),
-                            task_thread("demo-7", "Implementer", ThreadStatus::Running, false),
+                            with_provider(
+                                "claude-bridge",
+                                task_thread("demo-5", "Lead", ThreadStatus::Idle, false),
+                            ),
+                            with_provider(
+                                "claude-bridge",
+                                task_thread("demo-6", "Designer", ThreadStatus::Idle, false),
+                            ),
+                            with_provider(
+                                "openai-codex",
+                                task_thread("demo-7", "Implementer", ThreadStatus::Running, false),
+                            ),
                         ],
                         ..task_summary("demo-5", "Add a pricing page")
                     },
@@ -370,11 +386,14 @@ impl DemoHost {
                         needs_you: true,
                         task_threads: vec![
                             task_thread("demo-9", "Lead", ThreadStatus::Idle, false),
-                            task_thread(
-                                "demo-10",
-                                "Check every link in the release notes draft",
-                                ThreadStatus::Idle,
-                                false,
+                            with_provider(
+                                "openrouter",
+                                task_thread(
+                                    "demo-10",
+                                    "Check every link in the release notes draft",
+                                    ThreadStatus::Idle,
+                                    false,
+                                ),
                             ),
                             TaskThread {
                                 needs_you: true,
