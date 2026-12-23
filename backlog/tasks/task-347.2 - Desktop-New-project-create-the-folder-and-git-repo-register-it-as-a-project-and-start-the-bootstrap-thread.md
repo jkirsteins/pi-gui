@@ -6,10 +6,12 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T19:55:18Z'
+updated_date: '2026-12-23T19:56:38Z'
 labels:
   - desktop
   - projects
-dependencies: []
+dependencies:
+  - TASK-347.1
 parent_task_id: TASK-347
 priority: high
 type: feature
