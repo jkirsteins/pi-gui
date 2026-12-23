@@ -245,12 +245,12 @@ impl Model {
 
     pub(crate) fn session_end(&mut self) {
         self.session = None;
+        self.abort_upload(NOT_SENT);
         if self.starting.take().is_some() {
             self.start_error = Some(NOT_CONFIRMED.into());
         }
         self.handshake = None;
         self.mirror.end_session();
-        self.abort_upload(NOT_SENT);
         if let Some(open) = self.mirror.open.clone()
             && self.commands.iter().any(|c| c.open == open)
         {
@@ -465,6 +465,11 @@ impl Model {
         match initiator.finish(bytes) {
             Ok(session) => {
                 self.peer_version = Some(session.version());
+                if session.version() < pi_remote_protocol::NEW_THREAD_OPTIONS_SINCE_VERSION {
+                    self.new_thread_pick_choice = None;
+                    self.new_thread_picked_thinking = None;
+                }
+                self.new_thread_options_asked = None;
                 self.session = Some(session);
                 self.state = ConnectionView::Online;
                 self.failed = 0;
@@ -511,7 +516,11 @@ impl Model {
                         max: u32::from(i.remote.max),
                     },
                 };
-                self.close_socket()
+                if self.creds.is_some() {
+                    Command::done()
+                } else {
+                    self.close_socket()
+                }
             }
             Err(InitiatorError::Refused) => self.refused(),
             Err(InitiatorError::Handshake) => self.drop_socket(),

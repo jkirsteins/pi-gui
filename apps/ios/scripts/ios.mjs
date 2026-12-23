@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | prune-simulators | generate | testflight | testflight-status. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | simulator | prune-simulators | generate | testflight | testflight-status. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -75,7 +75,9 @@ async function must(command, args, options) {
 function swiftWarningPattern(projectDir) {
   const dirs = new Set([projectDir, fs.realpathSync(projectDir)]);
   const escaped = [...dirs].map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`^(?:${escaped.join("|")})/(?:Pi|PiUITests)/.+\\.swift:\\d+:\\d+: warning:`);
+  return new RegExp(
+    `^(?:${escaped.join("|")})/(?:Pi|PiNotifications|PiUITests)/.+\\.swift:\\d+:\\d+: warning:`,
+  );
 }
 
 // Generates the Xcode project and builds the app and its UI tests for the simulator.
@@ -198,49 +200,78 @@ async function signing() {
     );
     return (key) => output.match(new RegExp(`^\\s+${key} = (.*)$`, "m"))?.[1] ?? "";
   };
+  const shared = "$(AppIdentifierPrefix)me.kirsteins.pi.shared";
   const expected = {
     Pi: {
       DEVELOPMENT_TEAM: "FN5YR78T7X",
       CODE_SIGN_STYLE: "Automatic",
       PRODUCT_BUNDLE_IDENTIFIER: "me.kirsteins.pi",
     },
+    PiNotifications: {
+      DEVELOPMENT_TEAM: "FN5YR78T7X",
+      CODE_SIGN_STYLE: "Automatic",
+      PRODUCT_BUNDLE_IDENTIFIER: "me.kirsteins.pi.notifications",
+    },
     PiUITests: { DEVELOPMENT_TEAM: "" },
   };
-  const entitlementFiles = { Debug: "Pi/Pi.entitlements", Release: "Pi/PiRelease.entitlements" };
+  const entitlementFiles = {
+    Pi: { Debug: "Pi/Pi.entitlements", Release: "Pi/PiRelease.entitlements" },
+    PiNotifications: {
+      Debug: "PiNotifications/PiNotifications.entitlements",
+      Release: "PiNotifications/PiNotifications.entitlements",
+    },
+  };
   for (const [target, values] of Object.entries(expected)) {
     for (const configuration of ["Debug", "Release"]) {
       const read = await settings(target, configuration);
-      const wantedValues =
-        target === "Pi"
-          ? { ...values, CODE_SIGN_ENTITLEMENTS: entitlementFiles[configuration] }
-          : values;
+      const file = entitlementFiles[target]?.[configuration];
+      const wantedValues = file ? { ...values, CODE_SIGN_ENTITLEMENTS: file } : values;
       for (const [key, value] of Object.entries(wantedValues)) {
         if (read(key) !== value)
           fail(`${target} ${configuration}: ${key} is "${read(key)}", expected "${value}".`);
       }
     }
   }
-  for (const [file, environment] of [
-    ["Pi.entitlements", "development"],
-    ["PiRelease.entitlements", "production"],
+  for (const [file, wanted] of [
+    [
+      "Pi/Pi.entitlements",
+      {
+        "aps-environment": "development",
+        "com.apple.developer.devicecheck.appattest-environment": "development",
+        "keychain-access-groups": [shared],
+      },
+    ],
+    [
+      "Pi/PiRelease.entitlements",
+      {
+        "aps-environment": "production",
+        "com.apple.developer.devicecheck.appattest-environment": "production",
+        "keychain-access-groups": [shared],
+      },
+    ],
+    ["PiNotifications/PiNotifications.entitlements", { "keychain-access-groups": [shared] }],
   ]) {
-    const entitlements = path.join(iosDir, "Pi", file);
-    if (!fs.existsSync(entitlements)) fail(`apps/ios/Pi/${file} does not exist.`);
+    const entitlements = path.join(iosDir, file);
+    if (!fs.existsSync(entitlements)) fail(`apps/ios/${file} does not exist.`);
     const json = spawnSync("plutil", ["-convert", "json", "-o", "-", entitlements], {
       encoding: "utf8",
     });
     if (json.status !== 0) fail(`${file} is not a property list: ${json.stderr}`);
     const parsed = JSON.parse(json.stdout);
-    const found = JSON.stringify(
-      Object.fromEntries(Object.keys(parsed).sort().map((key) => [key, parsed[key]])),
-    );
-    const wanted = JSON.stringify({
-      "aps-environment": environment,
-      "com.apple.developer.devicecheck.appattest-environment": environment,
-    });
-    if (found !== wanted) fail(`${file} holds ${found}, expected ${wanted}.`);
+    const sorted = (object) =>
+      JSON.stringify(
+        Object.fromEntries(
+          Object.keys(object)
+            .sort()
+            .map((key) => [key, object[key]]),
+        ),
+      );
+    if (sorted(parsed) !== sorted(wanted))
+      fail(`${file} holds ${sorted(parsed)}, expected ${sorted(wanted)}.`);
   }
-  process.stdout.write("ok: only Pi signs, with team FN5YR78T7X and the App Attest and push entitlements\n");
+  process.stdout.write(
+    "ok: Pi and PiNotifications sign with team FN5YR78T7X and the shared keychain group, and Pi has the App Attest and push entitlements\n",
+  );
 }
 
 const bundleId = "me.kirsteins.pi";
@@ -411,7 +442,7 @@ async function guardrails() {
     SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES",
     GCC_TREAT_WARNINGS_AS_ERRORS: "YES",
   };
-  for (const target of ["Pi", "PiUITests"]) {
+  for (const target of ["Pi", "PiNotifications", "PiUITests"]) {
     for (const configuration of ["Debug", "Release"]) {
       const { output } = await must(
         "xcodebuild",
@@ -433,11 +464,11 @@ async function guardrails() {
       }
     }
   }
-  process.stdout.write("ok: the build settings of both targets and both configurations\n");
+  process.stdout.write("ok: the build settings of the three targets and both configurations\n");
 
   const temp = fs.mkdtempSync(path.join(tmpdir(), "pi-ios-guardrails-"));
   try {
-    for (const name of ["project.yml", "Pi", "PiUITests"]) {
+    for (const name of ["project.yml", "Pi", "PiNotifications", "PiUITests"]) {
       fs.cpSync(path.join(iosDir, name), path.join(temp, name), { recursive: true });
     }
     fs.symlinkSync(path.join(iosDir, "generated"), path.join(temp, "generated"));
@@ -445,6 +476,7 @@ async function guardrails() {
     const unused = "func guardrailProbe() { let unused = 1 }\n";
     const probes = [
       ["Pi", unused],
+      ["PiNotifications", unused],
       ["PiUITests", unused],
       ["PiUITests", "import XCTest\nfunc guardrailProbe() { _ = XCUIApplication() }\n"],
     ];
@@ -475,7 +507,7 @@ async function lint(appFolder) {
   const { swiftlint, swiftFormat } = await ensureSwiftTools();
   process.stdout.write(`SwiftLint ${swiftlintVersion} (${swiftlint})\n`);
   process.stdout.write(`swift-format ${swiftFormatVersion} (${swiftFormat})\n`);
-  const sources = [path.join(folder, "Pi"), path.join(folder, "PiUITests")];
+  const sources = ["Pi", "PiNotifications", "PiUITests"].map((name) => path.join(folder, name));
   const lintResult = await run(swiftlint, [
     "lint",
     "--strict",
@@ -493,7 +525,15 @@ async function lint(appFolder) {
     path.join(folder, ".swift-format"),
     ...sources,
   ]);
-  if (lintResult.code !== 0 || formatResult.code !== 0) process.exit(1);
+  const skipped = [
+    ...new Set(
+      [...lintResult.output.matchAll(/Skipping enabled rule '([^']+)'/g)].map((m) => m[1]),
+    ),
+  ];
+  if (skipped.length > 0) {
+    process.stderr.write(`error: SwiftLint skipped enabled rules: ${skipped.join(", ")}\n`);
+  }
+  if (lintResult.code !== 0 || formatResult.code !== 0 || skipped.length > 0) process.exit(1);
   process.stdout.write("ok: SwiftLint and swift-format found nothing\n");
 }
 
@@ -511,18 +551,33 @@ function newestRuntime() {
   return usable[0];
 }
 
-function newestPhone() {
-  const runtime = newestRuntime();
+function runtimeFor(version) {
+  if (!version) return newestRuntime();
+  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" });
+  const found = JSON.parse(stdout).runtimes.find(
+    (r) =>
+      r.isAvailable &&
+      r.platform === "iOS" &&
+      (r.version === version || r.version.startsWith(`${version}.`)),
+  );
+  if (!found) fail(`No iOS ${version} simulator runtime is installed.`);
+  return found;
+}
+
+function newestPhone(version) {
+  const runtime = runtimeFor(version);
   const phone = runtime?.supportedDeviceTypes.find((d) => d.productFamily === "iPhone");
   if (!runtime || !phone) fail("No iOS runtime with an iPhone device type is installed.");
   return { runtime: runtime.identifier, deviceType: phone.identifier };
 }
 
 function parseTestArgs(argv) {
-  const options = { noBuild: false, only: null, testEnv: {} };
+  const options = { noBuild: false, only: null, runtime: null, testEnv: {} };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--no-build") options.noBuild = true;
     else if (argv[i] === "--only") options.only = argv[++i];
+    else if (argv[i] === "--runtime")
+      options.runtime = argv[++i] ?? fail("--runtime needs a version");
     else if (argv[i] === "--env") {
       const [name, ...rest] = (argv[++i] ?? "").split("=");
       if (!name) fail("--env needs NAME=VALUE");
@@ -532,7 +587,9 @@ function parseTestArgs(argv) {
   return options;
 }
 
-const simulatorName = `pi-ios-test ${repoRoot}`;
+function simulatorNameFor(runtime) {
+  return runtime ? `pi-ios-test@${runtime} ${repoRoot}` : `pi-ios-test ${repoRoot}`;
+}
 let simulatorHooks = false;
 
 function installSimulatorHooks() {
@@ -554,11 +611,12 @@ function listDevices() {
 }
 
 // Finds this worktree's simulator by name, or creates it, and boots it when it is not booted.
-async function ensureSimulator() {
+async function ensureSimulator(runtimeVersion = null) {
+  const simulatorName = simulatorNameFor(runtimeVersion);
   let device = listDevices().find((d) => d.name === simulatorName && d.isAvailable !== false);
   let udid = device?.udid;
   if (!udid) {
-    const { runtime, deviceType } = newestPhone();
+    const { runtime, deviceType } = newestPhone(runtimeVersion);
     const created = spawnSync("xcrun", ["simctl", "create", simulatorName, deviceType, runtime], {
       encoding: "utf8",
     });
@@ -581,9 +639,9 @@ async function resetApp(udid) {
 }
 
 // Runs the UI tests on the worktree's simulator, which stays for the next run. Resolves with the exit code.
-async function runOnSimulator({ only, testEnv }) {
+async function runOnSimulator({ only, runtime, testEnv }) {
   installSimulatorHooks();
-  const udid = await ensureSimulator();
+  const udid = await ensureSimulator(runtime);
   await resetApp(udid);
   const result = await run(
     "xcodebuild",
@@ -626,11 +684,12 @@ async function runOnSimulator({ only, testEnv }) {
 
 // Deletes the test simulators of worktrees that no longer exist.
 async function pruneSimulators() {
-  const prefix = "pi-ios-test /";
+  const pattern = /^pi-ios-test(?:@[0-9.]+)? (\/.*)$/;
   let failed = false;
   for (const device of listDevices()) {
-    if (!device.name.startsWith(prefix)) continue;
-    if (fs.existsSync(device.name.slice("pi-ios-test ".length))) continue;
+    const match = pattern.exec(device.name);
+    if (!match) continue;
+    if (fs.existsSync(match[1])) continue;
     spawnSync("xcrun", ["simctl", "shutdown", device.udid]);
     const deleted = spawnSync("xcrun", ["simctl", "delete", device.udid]);
     if (deleted.status === 0) process.stdout.write(`deleted ${device.name}\n`);
@@ -643,9 +702,19 @@ async function pruneSimulators() {
 }
 
 async function test(argv) {
-  const { noBuild, only, testEnv } = parseTestArgs(argv);
+  const { noBuild, only, runtime, testEnv } = parseTestArgs(argv);
   if (!noBuild) await build();
-  process.exit(await runOnSimulator({ only, testEnv }));
+  process.exit(await runOnSimulator({ only, runtime, testEnv }));
+}
+
+// Makes sure the simulator exists and is booted, and prints its UDID.
+async function simulator(argv) {
+  let runtime = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--runtime") runtime = argv[++i] ?? fail("--runtime needs a version");
+    else fail(`Unknown option ${argv[i]}`);
+  }
+  process.stdout.write(`${await ensureSimulator(runtime)}\n`);
 }
 
 const ascAppId = "6848133447";
@@ -932,13 +1001,14 @@ async function main() {
   else if (command === "guardrails") await guardrails();
   else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
+  else if (command === "simulator") await simulator(rest);
   else if (command === "prune-simulators") await pruneSimulators();
   else if (command === "generate") await generate();
   else if (command === "testflight") await testflight();
   else if (command === "testflight-status") await testflightStatus();
   else
     fail(
-      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]... | prune-simulators | generate | testflight | testflight-status",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--env NAME=VALUE]... | simulator [--runtime <version>] | prune-simulators | generate | testflight | testflight-status",
     );
 }
 

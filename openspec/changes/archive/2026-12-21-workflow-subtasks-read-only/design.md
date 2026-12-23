@@ -7,10 +7,12 @@ An epic workflow starts one lead per subtask. Leads are top-level threads: the w
 ## Goals / Non-Goals
 
 Goals:
+
 - A subtask lead and its workers and helpers are read-only and point to the workflow thread.
 - One shared, pure function holds the rule, so the phone (TASK-360.48) can reuse it.
 
 Non-Goals:
+
 - Refusing user messages in the main process or over IPC (TASK-228.2).
 - Any phone, iOS or remote API change (TASK-360.48).
 - Plain-thread pills and sidebar changes (TASK-228.3).
@@ -95,6 +97,7 @@ Three scenarios. No size concern.
 ## Review bar
 
 The checks prove:
+
 - the rule's result for a subtask lead, its worker, its helper and a helper's helper, a workflow thread, a task lead outside a workflow, its worker, a plain thread and its child (unit);
 - on the real Electron surface, for a subtask lead and one of its workers: the read-only box, its exact notice, the disabled model chip, the context meter, the Chat with Workflow button, the absence of every input and send control and of Chat with Lead, and that the button opens the workflow thread with a working message box;
 - that the lead's cards stay open after the lead is opened and left.
@@ -102,6 +105,7 @@ The checks prove:
 The existing `task-pills` checks keep proving that a task outside a workflow and a plain thread are unchanged.
 
 The checks leave out, as accepted risk:
+
 - a helper of a subtask lead on the real surface (the rule covers it in the unit test, and the composer has one path for both);
 - styling and layout of the read-only box (unchanged from `worker-pills`);
 - user messages that reach a read-only thread without the composer (TASK-228.2);

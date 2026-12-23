@@ -11,12 +11,12 @@ Without either, the record gets kind `primary` and the sidebar shows it as a top
 
 Four paths run `git worktree remove` today, all in `apps/desktop/electron/platform/worktrees/worktree-manager.ts`:
 
-| Path | Method | Git flags | Branch delete |
-| --- | --- | --- | --- |
-| Thread archive (tracker) | `forceRemoveAppWorktree` | `--force --force` | `branch -D` |
-| Manual "Remove worktree" | `removeWorktree` | none | `branch -d` |
-| Rollback of a failed worktree thread start | `destroyWorktree` | `--force` | `branch -D` |
-| Startup sweep | `pruneOrphanedWorktrees` | none | `branch -d` |
+| Path                                       | Method                   | Git flags         | Branch delete |
+| ------------------------------------------ | ------------------------ | ----------------- | ------------- |
+| Thread archive (tracker)                   | `forceRemoveAppWorktree` | `--force --force` | `branch -D`   |
+| Manual "Remove worktree"                   | `removeWorktree`         | none              | `branch -d`   |
+| Rollback of a failed worktree thread start | `destroyWorktree`        | `--force`         | `branch -D`   |
+| Startup sweep                              | `pruneOrphanedWorktrees` | none              | `branch -d`   |
 
 The manual path then calls `driver.removeWorkspace(worktree.path)`. That deletes the workspace entry and all its threads from the catalog (`JsonCatalogStore.workspaces.deleteWorkspace`). Session files stay on disk, but the app no longer lists them.
 

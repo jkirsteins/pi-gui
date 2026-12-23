@@ -125,6 +125,10 @@ pub enum BridgeInput {
     Push {
         /// The thread id.
         thread: String,
+        /// The notification title.
+        title: String,
+        /// The notification body.
+        body: String,
     },
 }
 

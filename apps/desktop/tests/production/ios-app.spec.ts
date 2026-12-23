@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
@@ -316,6 +317,105 @@ test("the simulator app shows a provider limit in its banner and clears it", asy
       throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
     }
   } finally {
+    if (child && child.exitCode === null) child.kill("SIGINT");
+    await rig.close().catch(() => undefined);
+  }
+});
+
+test("a notification tap opens its thread from the background and from a cold launch", async () => {
+  test.setTimeout(900_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+  // The iOS 27.0 simulator never shows the notification permission alert, so this runs on 26.3.
+  const simulator = spawnSync("node", [iosScript, "simulator", "--runtime", "26.3"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  if (simulator.status !== 0) {
+    throw new Error(
+      `ios.mjs simulator failed:\n${`${simulator.stdout}${simulator.stderr}`.slice(-4000)}`,
+    );
+  }
+  const udid = simulator.stdout.trim();
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("ios-tap");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  const rig = await startStopWorkRig({
+    workspacePath,
+    userDataDir,
+    reply: () => ({ text: "Scripted reply" }),
+  });
+  let child: ReturnType<typeof spawn> | undefined;
+  let output = "";
+  let pusher: ReturnType<typeof setInterval> | undefined;
+  try {
+    await createNamedThread(rig.window, "Alpha");
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+    const state = await getDesktopState(rig.window);
+    const workspace = state.workspaces.find((entry) => entry.path === workspacePath);
+    const alpha = workspace?.sessions.find((entry) => entry.title === "Alpha");
+    if (!workspace || !alpha) throw new Error("Expected the thread Alpha");
+    const apns = join(await mkdtemp(join(tmpdir(), "ios-tap-")), "push.apns");
+    await writeFile(
+      apns,
+      JSON.stringify({
+        aps: {
+          alert: { title: "pi-gui", body: "A thread needs your attention." },
+          sound: "default",
+          "mutable-content": 1,
+        },
+        thread: `${workspace.id}:${alpha.id}`,
+      }),
+    );
+
+    child = spawn(
+      "node",
+      [
+        iosScript,
+        "test",
+        "--no-build",
+        "--runtime",
+        "26.3",
+        "--only",
+        "PiUITests/DesktopE2ETests/testNotificationTapOpensItsThread",
+        "--env",
+        `PI_E2E_PAYLOAD=${payload}`,
+      ],
+      { cwd: repoRoot },
+    );
+    child.stdout?.on("data", (chunk) => (output += chunk));
+    child.stderr?.on("data", (chunk) => (output += chunk));
+    const exit = new Promise<number | null>((done) => {
+      child?.on("close", (code) => done(code));
+      child?.on("error", () => done(-1));
+    });
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    pusher = setInterval(() => {
+      spawn("xcrun", ["simctl", "push", udid, "me.kirsteins.pi", apns], { stdio: "ignore" });
+    }, 5_000);
+
+    const code = await Promise.race([
+      exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 600_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+    }
+  } catch (error) {
+    throw new Error(`${String(error)}\nXCUITest output:\n${output.slice(-4000)}`);
+  } finally {
+    if (pusher) clearInterval(pusher);
     if (child && child.exitCode === null) child.kill("SIGINT");
     await rig.close().catch(() => undefined);
   }

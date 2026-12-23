@@ -155,7 +155,10 @@ New in `apps/desktop/contracts/workspace-roots.ts`:
 
 ```ts
 /** The worktree record whose linked workspace is this workspace, as the sidebar's Remove worktree uses it. */
-export function linkedWorktreeOf(state: DesktopAppState, workspaceId: string): WorktreeRecord | undefined
+export function linkedWorktreeOf(
+  state: DesktopAppState,
+  workspaceId: string,
+): WorktreeRecord | undefined;
 ```
 
 It returns the first record of `Object.values(state.worktreesByWorkspace).flat()` whose `linkedWorkspaceId === workspaceId`. This is the same rule as `linkedWorktreeByWorkspaceId` in `apps/desktop/src/app/workspace-context.ts`. The renderer is not changed.
@@ -182,8 +185,14 @@ export interface PhoneProjectHost {
   stopScriptRun(runId: string): Promise<unknown>;
 }
 
-export function handlePhoneProjectCommand(raw: unknown, host: PhoneProjectHost): Message | Promise<Message> | undefined
-export function handlePhoneScriptsRequest(raw: unknown, host: PhoneProjectHost): Promise<Message> | undefined
+export function handlePhoneProjectCommand(
+  raw: unknown,
+  host: PhoneProjectHost,
+): Message | Promise<Message> | undefined;
+export function handlePhoneScriptsRequest(
+  raw: unknown,
+  host: PhoneProjectHost,
+): Promise<Message> | undefined;
 ```
 
 `handlePhoneProjectCommand`, stop at the first failure:
@@ -320,7 +329,7 @@ Events:
 - `ProjectAction { project: String, action: HeaderAction }`, with `#[repr(C)] pub enum HeaderAction { HideIcon, DetectIcon, RemoveWorktree, Remove }`. `HideIcon` needs `menu.hide_icon`, `RemoveWorktree` needs `menu.remove_worktree`; otherwise nothing happens. `HideIcon` and `DetectIcon` send at once. `Remove` and `RemoveWorktree` set `confirm` and send nothing:
   - Remove: title "Remove <name> from pi-gui? This will not delete any files.", button "Remove".
   - Remove worktree: title "Remove worktree <name>? This removes the git worktree from disk.", button "Remove worktree".
-  These are the desktop's `window.confirm` texts, with the project name for the worktree name.
+    These are the desktop's `window.confirm` texts, with the project name for the worktree name.
 - `ConfirmProjectAction`: clears `confirm` and sends its action when header actions are still possible; otherwise only clears it. `CancelProjectAction`: clears `confirm`.
 
 Sending: a project command gets the next `c<n>` id from `command_counter`, like other commands. It is recorded as `PendingProjectCommand { id, project, origin }`, with `origin` one of `Header`, `RunMenu` and `RunView`. While a project has a pending command, every new project command for that project sends nothing; other projects are not blocked. `ProjectView.pending` is true while the project has one. A new action clears that origin's error.
@@ -438,12 +447,12 @@ The change has 14 scenarios. The gate counts the two copied scenarios of the mod
 
 Estimate: about 4,000 changed lines with tests and generated files.
 
-| Part | Product | Tests |
-| --- | --- | --- |
-| Protocol crate (envelope, lib, README, generated) | 180 + 220 generated | 120 |
-| Desktop (projection, handler, run watcher, validation, store, view, main) | 650 | 750 (3 unit specs) |
-| Core (effects, view, app, runs, connection, test shell) | 900 | 900 (2 test files) |
-| iOS (header, two sheets, shell, New thread sheet) | 450 | 0 |
+| Part                                                                      | Product             | Tests              |
+| ------------------------------------------------------------------------- | ------------------- | ------------------ |
+| Protocol crate (envelope, lib, README, generated)                         | 180 + 220 generated | 120                |
+| Desktop (projection, handler, run watcher, validation, store, view, main) | 650                 | 750 (3 unit specs) |
+| Core (effects, view, app, runs, connection, test shell)                   | 900                 | 900 (2 test files) |
+| iOS (header, two sheets, shell, New thread sheet)                         | 450                 | 0                  |
 
 This is larger than pull request #192 (about 3,700 lines). The recommended split is two backlog subtasks of TASK-360. Each ships something usable on the phone:
 

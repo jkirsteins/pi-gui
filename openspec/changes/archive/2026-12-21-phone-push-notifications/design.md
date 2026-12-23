@@ -102,7 +102,13 @@ The bridge does not check whether the phone is connected. A connected phone in t
 The body is built only from constants and the thread id:
 
 ```json
-{"aps":{"alert":{"title":"pi-gui","body":"A thread needs your attention."},"sound":"default"},"thread":"<thread id>"}
+{
+  "aps": {
+    "alert": { "title": "pi-gui", "body": "A thread needs your attention." },
+    "sound": "default"
+  },
+  "thread": "<thread id>"
+}
 ```
 
 The text never comes from the request, so the relay cannot be used to send other text. The token and the thread id live only in local variables. They are not written to storage, to the socket attachment or to a log.
@@ -126,9 +132,16 @@ The README's limits table gets both rows. The existing readme check requires one
 `push.ts` exports:
 
 ```ts
-export interface ApnsSettings { origin: string; keyId: string; keyDer: Uint8Array }
+export interface ApnsSettings {
+  origin: string;
+  keyId: string;
+  keyDer: Uint8Array;
+}
 export function apnsSettings(env: {
-  APNS_KEY?: string; APNS_KEY_ID?: string; APNS_ENVIRONMENT?: string; APNS_ORIGIN?: string;
+  APNS_KEY?: string;
+  APNS_KEY_ID?: string;
+  APNS_ENVIRONMENT?: string;
+  APNS_ORIGIN?: string;
 }): ApnsSettings | undefined;
 ```
 
@@ -224,8 +237,8 @@ The README's `## Deployed run` gets a dated entry with the bundle's SHA-256, the
 2. **The keychain key works against both APNs hosts.** A Node script read the key from the login keychain into memory (never into a file), signed an ES256 JWT (`kid` `A73TG8U67Y`, `iss` `FN5YR78T7X`) and posted with HTTP/2 to `/3/device/<random 64 hex>` with topic `me.kirsteins.pi`. `api.push.apple.com` answered `400 {"reason":"BadDeviceToken"}`, and `api.sandbox.push.apple.com` answered the same. Result: key, key id, team and topic are accepted in production, and a random token is a safe live smoke check. Worker `fetch` reaching APNs over HTTP/2 was already proven in `docs/remote-architecture.md` section (d).
 3. **Tool calls are logged.** A codemode script made a random marker with one bash call, passed it to a second bash call inside the script and returned only its length. The marker was then found in the agent's session file (`$PI_SESSION_FILE`). Result: no agent may pass the APNs key through any tool call.
 4. **The Cloudflare connection cannot create API tokens.** `GET /user/tokens` and `GET /accounts/<id>/tokens` through the MCP `execute` tool answered `403` (code 9109). `GET /accounts/<id>/workers/scripts/pi-relay/secrets` answered `200` with no secrets. Result: a local script cannot get a short-lived token to upload the key itself.
-6. **The core's Swift types can be used in `PiUITests`.** `cargo run --locked -p pi-remote-core --bin codegen --features facet_typegen -- /tmp/push-spike/gen` wrote the pure-Swift package `PiRemoteTypes`. Its `PiRemoteTypes.swift` declares `indirect public enum Event: Hashable, Equatable`, and also `ScreenView` (`starting`, `pairing(busy:)`, `threads`) and `ConnectionView` (with `demo`), both `Equatable`. It holds no Rust binary. Result: `PushRouting` can return real `Event` values, and the test can compare them.
-5. **Existing check state.** `sh -c '! grep -n -w -i -E "lead|...|stage" apps/desktop/electron/platform/notification-manager.ts'` exits 1 today because of the comment on line 152. Decision 1 rewords it.
+5. **The core's Swift types can be used in `PiUITests`.** `cargo run --locked -p pi-remote-core --bin codegen --features facet_typegen -- /tmp/push-spike/gen` wrote the pure-Swift package `PiRemoteTypes`. Its `PiRemoteTypes.swift` declares `indirect public enum Event: Hashable, Equatable`, and also `ScreenView` (`starting`, `pairing(busy:)`, `threads`) and `ConnectionView` (with `demo`), both `Equatable`. It holds no Rust binary. Result: `PushRouting` can return real `Event` values, and the test can compare them.
+6. **Existing check state.** `sh -c '! grep -n -w -i -E "lead|...|stage" apps/desktop/electron/platform/notification-manager.ts'` exits 1 today because of the comment on line 152. Decision 1 rewords it.
 
 ## Risks / Trade-offs
 

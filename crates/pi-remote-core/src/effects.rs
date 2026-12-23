@@ -264,6 +264,43 @@ pub enum Event {
         plan: bool,
         /// The first message.
         text: String,
+        /// The provider of the picked model.
+        provider: Option<String>,
+        /// The id of the picked model.
+        model: Option<String>,
+        /// The picked thinking level.
+        thinking_level: Option<String>,
+    },
+    /// The user chose the project of the New thread sheet.
+    NewThreadProject {
+        /// The project id.
+        project: String,
+    },
+    /// The user picked a model for the New thread sheet; both none means Default.
+    PickNewThreadModel {
+        /// The provider id.
+        provider: Option<String>,
+        /// The model id.
+        model: Option<String>,
+    },
+    /// The user picked a thinking level for the New thread sheet; none means Default.
+    PickNewThreadThinking {
+        /// The level.
+        level: Option<String>,
+    },
+    /// The user picked a file or image for the New thread sheet.
+    AttachToNewThread {
+        /// Whether it is an image or a file.
+        kind: AttachKind,
+        /// The name.
+        name: String,
+        /// The bytes.
+        bytes: Vec<u8>,
+    },
+    /// The user removed an attachment of the New thread sheet.
+    RemoveNewThreadAttachment {
+        /// The id of the attachment.
+        id: u32,
     },
     /// The user opened the New thread sheet, from a project's "+" or the toolbar.
     OpenNewThread {

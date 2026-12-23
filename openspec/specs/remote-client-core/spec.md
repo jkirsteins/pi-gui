@@ -351,7 +351,7 @@ The core SHALL parse the text of a user or assistant entry as CommonMark with Gi
 #### Scenario: Inline styles become span flags
 
 - **WHEN** `markdown::render` gets the paragraph ``Some **bold**, *italic*, ~~gone~~ and `code`.``
-- **THEN** the paragraph's spans are `Some ` plain, `bold` bold, `, ` plain, `italic` italic, `, ` plain, `gone` strikethrough, ` and ` plain, `code` code, and `.` plain
+- **THEN** the paragraph's spans are `Some ` plain, `bold` bold, `, ` plain, `italic` italic, `, ` plain, `gone` strikethrough, `  and  ` plain, `code` code, and `.` plain
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core markdown markdown_inline_styles`
 
 #### Scenario: Only http and https links stay links
@@ -609,7 +609,7 @@ The view model SHALL have a New thread part: each project with its offers and ic
 - **THEN** the core sends `subscribe` with thread "P1:s9", the New thread part is not pending, and the open thread view is "P1:s9"
 - **WHEN** the user starts a thread in P2 with worktree and Plan, and one in P3 with worktree and Spec, each answered `ok`
 - **THEN** the core sends `start_thread` for P2 with environment `worktree` and kind `spec`, and for P3 with environment `local` and kind `spec`
-- **WHEN** the user starts a thread with the text "  ", or for the unknown project "nope"
+- **WHEN** the user starts a thread with the text `"  "`, or for the unknown project "nope"
 - **THEN** the core sends nothing
 - **WHEN** the desktop goes offline, and separately a core is paired on a session of version 3
 - **THEN** in each the New thread part is not possible and a start sends nothing
@@ -755,9 +755,9 @@ While header actions are possible (online and fresh on version 5 or higher, not 
 
 - **WHEN** the core is paired on a session of version 5 and the desktop sends a snapshot with P1 (icon "aaa", offers Run) and P2 (offers Remove worktree), each with one thread
 - **THEN** P1's menu offers Hide icon and Run and not Remove worktree, and P2's menu offers Remove worktree and neither Hide icon nor Run
-- **WHEN** the user renames P1 to "  " and to "P1", its current name
+- **WHEN** the user renames P1 to `"  "` and to "P1", its current name
 - **THEN** the core sends nothing
-- **WHEN** the user renames P1 to "  New  ", then asks to detect P1's icon, then asks to detect P2's icon
+- **WHEN** the user renames P1 to `"  New  "`, then asks to detect P1's icon, then asks to detect P2's icon
 - **THEN** the core sends exactly two `project_command` messages: "c1" for P1 with `rename` "New", and "c2" for P2 with `detect_icon`
 - **AND** P1 and P2 are pending
 - **WHEN** the desktop answers "c1" with `ok` false and the error "Workspace name cannot be empty."
@@ -851,6 +851,7 @@ The run view SHALL show the run's header and its output as plain text: ANSI esca
 - **WHEN** the user closes the run view
 - **THEN** the core sends `watch_run` with no run, and no run view is open
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core runs the_run_view_shows_clean_live_output_stops_the_run_and_follows_it_after_a_reconnect`
+
 ### Requirement: Threads of an archived workflow are listed by their lead and read-only without a button
 
 A summary with `workflow_archived` and no `task_lead` SHALL be listed as a row. A summary with `workflow_archived` SHALL be read-only: the composer SHALL allow nothing, and `read_only` SHALL have the workflow notice and no button. `pills` SHALL have no "Workflow" pill for it. A summary with `workflow_thread` SHALL keep its existing behaviour: hidden from the list, a "Workflow" pill first, and the button "Chat with Workflow".
@@ -865,3 +866,68 @@ A summary with `workflow_archived` and no `task_lead` SHALL be listed as a row. 
 - **AND** no `command` frame is sent
 - **AND** with L2 open, the pill labels start with "Workflow" and `read_only` has the button "Chat with Workflow" with the target G
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads lead_of_an_archived_workflow_is_listed_and_read_only_without_a_button`
+
+### Requirement: The New thread part holds the chosen project's models and thinking levels
+
+When the shell chooses a project, the core SHALL ask for its New thread options on version 6 or higher and in the demo. The New thread part SHALL list the chosen project's models with the default marked, its thinking levels, its default level, and whether attaching is possible. An answer for another project SHALL be ignored. Below version 6 the core SHALL ask nothing and offer none of these. Details are in design.md, decision 4.
+
+#### Scenario: New thread options follow the chosen project
+
+- **WHEN** the core is paired on a session of version 6, the desktop sends a snapshot with the projects P1 and P2, and the shell chooses P1
+- **THEN** the core sends `new_thread_options_request` for P1
+- **WHEN** the desktop answers `new_thread_options` for P1 with the models "anthropic" / "claude-x" "Claude X" and "anthropic" / "claude-b" "Claude B", the default model "anthropic" / "claude-x", the thinking levels "low" and "high" and the default thinking level "high"
+- **THEN** the New thread part lists those two models in that order, only "claude-x" marked as the default, the thinking levels "low" and "high", the default thinking level "high", and attaching is possible
+- **WHEN** the shell chooses P2, and the desktop then answers a second `new_thread_options` for P1
+- **THEN** the core sends `new_thread_options_request` for P2, and the New thread part lists no models and no thinking levels
+- **WHEN** a core is paired on a session of version 5 and the shell chooses P1
+- **THEN** it sends no `new_thread_options_request`, and its New thread part lists no models and no thinking levels and attaching is not possible
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread new_thread_options_follow_the_chosen_project`
+
+### Requirement: A start uploads its attachments and then sends its picks
+
+The New thread part SHALL hold its own attachments. A start SHALL upload them like a composer send, with its id as the command and no thread, then send `start_thread` with the upload ids and, on version 6 or higher, the picks. It SHALL be pending with the upload progress meanwhile. A refused upload or a lost connection SHALL send no `start_thread`, show the error and give the attachments back. Details are in design.md, decision 4.
+
+#### Scenario: A start with attachments uploads them and then starts with the picks
+
+- **WHEN** the core is paired on a session of version 6 with the projects P1, the shell chooses P1, adds the image "a.png" (3 bytes) and the file "n.txt" (60000 bytes) to the New thread part, adds the file "x.txt" and removes it again
+- **THEN** the New thread part lists "a.png" and "n.txt" and nothing else, and the open thread's composer has no attachment
+- **WHEN** the shell starts a thread in P1 with environment local, the text "", the model "anthropic" / "claude-b" and the thinking level "low"
+- **THEN** the core sends `upload_start` "c1-0" with command "c1", no thread, kind image, name "a.png" and size 3, and its chunk, and the New thread part is pending with the upload "1 of 2"
+- **WHEN** the desktop answers `upload_result` "c1-0" `ok` true, the core sends "c1-1" in two chunks, and the desktop answers `upload_result` "c1-1" `ok` true
+- **THEN** the core sends one `start_thread` with id "c1", project "P1", environment `local`, kind `spec`, text "", model "anthropic" / "claude-b", thinking level "low" and the attachments "c1-0" and "c1-1"
+- **WHEN** the desktop answers `command_result` "c1" `ok` true with thread "P1:s9"
+- **THEN** the core opens "P1:s9", and the New thread part has no attachment and no upload
+- **WHEN** the shell adds the file "big.txt", starts a thread, and the desktop answers its `upload_result` `ok` false with "big.txt: File is larger than 25 MB."
+- **THEN** the core sends no `start_thread`, and the New thread part is not pending, shows that error and lists "big.txt"
+- **WHEN** the shell starts again and the connection is lost before the upload ends
+- **THEN** the core sends no `start_thread`, and the New thread part is not pending, shows "Not sent: the connection was lost." and lists "big.txt"
+- **WHEN** a core paired on a session of version 5 starts a thread in P1 with the text "Hi", the model "anthropic" / "claude-b" and the thinking level "low"
+- **THEN** it sends `start_thread` with no model, no thinking level and no attachments
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread a_start_with_attachments_uploads_them_and_then_starts_with_the_picks`
+
+### Requirement: A paired phone keeps its pairing on an incompatible desktop and recovers by itself
+
+When a phone with saved credentials gets an incompatible reply, the core SHALL show incompatible with both ranges, keep its credentials, keep the relay socket open and start no retry. The view SHALL keep the last thread list and transcript, stale and read-only. After the next `online` presence it SHALL run a new handshake, as after any `online` presence. A pairing attempt (no saved credentials) that gets an incompatible reply SHALL still close the socket, as today.
+
+#### Scenario: A phone older and a phone newer than the desktop both get the update screen, and recover when the desktop is compatible again
+
+- **WHEN** in two runs a paired core is online with thread T open and a snapshot that shows T's transcript, the relay sends `offline` presence, and then `online` presence for a restarted fake desktop with the same keys and registry whose versions are (a) 5 to 5, a desktop newer than the phone, and (b) 0 to 0, a desktop older than the phone
+- **THEN** the desktop refuses the handshake as incompatible, and the core's state is incompatible with the phone range `SUPPORTED_VERSIONS` and the desktop range of that run
+- **AND** the banner is "Update needed" with the detail (a) "Update this app. It speaks protocol 1 to 4, and the desktop speaks 5 to 5." and (b) "Update pi-gui on your Mac. This app speaks protocol 1 to 4, and the desktop speaks 0 to 0.", with the numbers 1 and 4 taken from `SUPPORTED_VERSIONS`, and the tone error
+- **AND** the screen is threads, the view keeps the thread list and T's transcript and is stale, and every composer action is disabled
+- **AND** the core requests no socket close and no new socket, also when the shell then reports foreground, and it neither writes nor deletes storage
+- **AND** when the relay then sends `offline` presence, and then `online` presence for a restarted fake desktop with versions `SUPPORTED_VERSIONS`, the core sends a handshake message without a pairing secret, the desktop accepts it as a known device, the state is online, the core's first frame is `subscribe` for T, and storage is still not written
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core versions a_paired_phone_shows_update_needed_both_ways_and_recovers_by_itself`
+
+### Requirement: A large thread loads older entries page by page
+
+The core SHALL hold only the transcript pages the desktop sent and the pages it asked for. It SHALL ask for older entries only when the shell asks, with one `page_request` at a time, for the entries just before the lowest index it holds.
+
+#### Scenario: A thread of 5000 entries pages older entries and never loads them all at once
+
+- **WHEN** a paired core opens thread T, whose transcript has 5000 entries; the fake desktop's snapshot carries T's latest page, entries 4950 to 4999; and then, in each round, the shell sends the load-older event twice and the fake desktop answers the `page_request { thread, before }` it got with a `transcript_page` of the 50 entries `before - 50` to `before - 1`
+- **THEN** before the first round the core has sent nothing after its `subscribe` for T, and the view holds 50 entries and has older entries
+- **AND** in each round the core sends exactly one `page_request`, for T with `before` equal to the lowest index it holds; the view shows loading older until the page arrives; after it the view holds 50 more entries, in index order with no gap
+- **AND** after 99 rounds the view holds entries 0 to 4999 in order, has no older entries and does not show loading older, and a further load-older event sends nothing
+- **AND** every frame the core sent in the run is its one `subscribe` for T or one of the 99 `page_request` messages
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror a_thread_of_5000_entries_loads_older_entries_page_by_page`

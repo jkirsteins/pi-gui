@@ -215,7 +215,7 @@ An `answer` (an option index, a text, or both) and a `dismiss` SHALL go to the c
 
 - **WHEN** two fake conversation hosts that record every driver call each hold an idle thread with the open choice "Which database?" (options "Postgres" and "SQLite", taking no note) and a running thread with the open confirmation "Approve design: Kept", and on the first host the phone command handler gets, for fresh cards each time: `answer` option 1; `answer` option 1 with text "keep it small"; `answer` with text "neither" alone; `dismiss`; on the confirmation `answer` option 0 with text "/rename it"; and `dismiss` on the confirmation
 - **AND** on the second host the window's `answerQuestionCard` gets the option "SQLite"; "SQLite" with "keep it small"; "neither" alone; the window's Dismiss (`closeQuestionCard`) gets `cancelled`; `answerQuestionCard` gets "Confirm" with "/rename it"; and the window's Cancel (`closeQuestionCard`) gets `confirmed` false
-- **AND** then the phone handler gets `answer` with no option and the text "   ", option 2, option -1, option 1.5, option "1", a number as text, an empty card id, a card of an unknown thread, a card of an archived thread, and a card that is already closed
+- **AND** then the phone handler gets `answer` with no option and the text `"   "`, option 2, option -1, option 1.5, option "1", a number as text, an empty card id, a card of an unknown thread, a card of an archived thread, and a card that is already closed
 - **THEN** each of the first six gets `ok` true, and the two hosts record the same driver calls in the same order
 - **AND** each command of the last list gets `ok` false with a non-empty error, the closed card's error is "This card is already closed.", and the first host records no further driver call
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a card answer from the phone takes the window's path"`
@@ -354,7 +354,7 @@ Main SHALL check each `start_thread` in `request-validation.ts` and answer each 
 #### Scenario: A refused phone start answers with the desktop's error and starts nothing
 
 - **WHEN** the phone start handler gets a state with P1 (git, OpenSpec, lifecycle flag registered), P2 (git, no OpenSpec) and P3 (not git)
-- **AND** it gets `start_thread` for the unknown project "nope", for P1 with the texts "" and "  ", "/compact" and "!ls", for P3 with environment `worktree`, for P1 with environment `local` and kind `plan`, for P2 with environment `worktree` and kind `plan`, with the environment "cloud", with a number as text, with no project, and one with an id of 129 characters
+- **AND** it gets `start_thread` for the unknown project "nope", for P1 with the texts "" and `"  "`, "/compact" and "!ls", for P3 with environment `worktree`, for P1 with environment `local` and kind `plan`, for P2 with environment `worktree` and kind `plan`, with the environment "cloud", with a number as text, with no project, and one with an id of 129 characters
 - **THEN** each one except the last gets one `command_result` with its id, `ok` false, a non-empty `error` and no `thread`, and the errors are "Unknown project", "The message is empty" (twice), "Commands cannot be sent from the phone" (twice), "This project is not a git repository, so it has no worktree", and "Plan is offered only for a worktree thread of an OpenSpec project with the lifecycle on" (twice) for the named cases
 - **AND** the one with the 129-character id gets no answer, and the fake records no start
 - **WHEN** a valid start for P1 reaches a host whose start rejects with the error "Unknown workspace: P1"
@@ -363,7 +363,7 @@ Main SHALL check each `start_thread` in `request-validation.ts` and answer each 
 
 ### Requirement: The desktop sends a project's icon in pages
 
-An `image_request` with a `project_icon` source SHALL be answered whether or not a thread is open. When the project's stored icon has the requested version, main SHALL send its bytes in `image_page` pages like other images. Main SHALL send only bytes whose stored icon hashes to the requested version. A PNG icon SHALL go as stored and an SVG icon as a PNG of at most 128 pixels per side. Any other request SHALL get `image_missing`.
+An `image_request` with a `project_icon` source SHALL be answered whether or not a thread is open. When the project's stored icon has the requested version, main SHALL send its bytes in `image_page` pages like other images. Main SHALL send only bytes whose stored icon hashes to the requested version. A PNG icon SHALL go as stored. On macOS an SVG icon SHALL go as a PNG of at most 128 pixels per side. Elsewhere an SVG icon, and any other request, SHALL get `image_missing`.
 
 #### Scenario: A project's icon is sent in pages and an SVG icon goes as PNG
 
@@ -371,9 +371,9 @@ An `image_request` with a `project_icon` source SHALL be answered whether or not
 - **AND** the phone asks for P1's icon V1 from offset 0 and then from each next offset until it has every byte, with attempt 7 and thread ""
 - **THEN** every answer is an `image_page` with thread "", P1's `project_icon` source and attempt 7, the pages join to the stored 100000 bytes, and every answer is at most 65519 bytes as UTF-8 JSON
 - **WHEN** the phone asks for P2's icon V2 from offset 0
-- **THEN** the joined pages are a PNG image of 64 by 64 pixels whose first pixel is red
+- **THEN** on macOS the joined pages are a PNG image of 64 by 64 pixels whose first pixel is red, and on other platforms the answer is `image_missing` with thread "", P2's source, offset 0 and attempt 7
 - **WHEN** P2's stored icon and the state's version are instead those of an SVG of one red square declaring 30000 by 30000 pixels, and the phone asks for that version from offset 0
-- **THEN** within 3 seconds it gets an `image_page` whose joined pages are a PNG image whose longer side is 128 pixels
+- **THEN** within 3 seconds it gets an answer: on macOS an `image_page` whose joined pages are a PNG image whose longer side is 128 pixels, and on other platforms `image_missing`
 - **WHEN** the phone asks for P1's icon with the version "old", for P3's icon, for the project "nope", and for P1's icon V1 at offset 100000
 - **AND** the state still names V1 but P1's stored icon was replaced by another PNG of 100000 bytes before the read, and the phone asks for V1 from offset 0
 - **THEN** each gets `image_missing` with its thread, source, offset and attempt
@@ -439,7 +439,7 @@ Main SHALL check each `project_command` with a validator in `request-validation.
 - **AND** it gets, for P1, `rename` with the name "New name", `hide_icon`, `detect_icon` and `remove`, and for W `remove_worktree`
 - **THEN** each gets one `command_result` with its id and `ok` true
 - **AND** the fake records, in order, `renameWorkspace("P1", "New name")`, `hideWorkspaceIcon("P1")`, `detectWorkspaceIcon("P1")`, `removeWorkspace("P1")` and `removeWorktree({ workspaceId: "R", worktreeId: "wt1" })`, each inside `runAction`
-- **WHEN** the fake's `renameWorkspace` calls `recordActionError("Workspace name cannot be empty.")` and returns the state, and the handler gets `rename` "  " for P1
+- **WHEN** the fake's `renameWorkspace` calls `recordActionError("Workspace name cannot be empty.")` and returns the state, and the handler gets `rename` `"  "` for P1
 - **AND** the fake's `removeWorkspace` rejects with the error "disk full", and the handler gets `remove` for P1
 - **THEN** they get `ok` false with the errors "Workspace name cannot be empty." and "disk full"
 - **WHEN** it gets `hide_icon` for the unknown project "nope", `remove_worktree` for P1, `rename` for P1 with a number as the name, the action type `open_folder` for P1, a `hide_icon` with no project, a `hide_icon` for "nope" with an id of 128 four-byte characters, a command with no id, and one with an id of 129 characters
@@ -492,6 +492,7 @@ A `watch_run` SHALL get the run's header and the end of its output that fits, th
 - **THEN** only the `run_output` with `replace` true is sent, and nothing after the dispose
 - **AND** every message the watcher sent is at most 65519 bytes as UTF-8 JSON
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-run-watch.spec.ts -g "a watched run's output reaches the phone once, paced and within the limit"`
+
 ### Requirement: A phone start follows its setup and keeps every window where it is
 
 A phone start SHALL run like a window start, but it SHALL NOT select the thread or change any window's view, project or composer draft. The phone SHALL follow the setup under the thread id of the answer. The thread SHALL be listed as running at once, and its transcript SHALL show the prompt and the setup steps. Once setup ends, the same id SHALL carry the real thread's transcript without a new `subscribe`.
@@ -539,3 +540,45 @@ The desktop SHALL refuse a phone `send`, `steer` or `queue` command for a thread
 - **THEN** the three commands for L1 and D1 get `command_result` with ok false and the error "This thread is read-only.", and none of them is submitted
 - **AND** the message for P is submitted, and the answer for D1's card goes to `answerCard`
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a phone message to a read-only thread is refused, a card answer is not"`
+
+### Requirement: The desktop sends a project's New thread options like its New thread picker
+
+The desktop SHALL answer a `new_thread_options_request` for a sidebar project with one `new_thread_options`: the models of `pickerModels` for the project's effective runtime, in order, and the defaults and levels of `newThreadDefaults` and `THINKING_OPTIONS`. The message SHALL fit the plaintext limit. A request for an unknown project or with an invalid shape SHALL get no answer. Details are in design.md, decision 2.
+
+#### Scenario: New thread options list the desktop picker's models and thinking levels
+
+- **WHEN** a phone view with a fake host gets a state where P1's effective runtime has the models "anthropic" / "claude-x" (available, on, the default), "anthropic" / "claude-b" (available, on), "anthropic" / "claude-off" (available, scope off) and "openai" / "gone" (not available, on), and the default thinking level "high"
+- **AND** the phone sends `new_thread_options_request` for P1
+- **THEN** the view sends one `new_thread_options` for P1 whose models are, in order, the provider, model id and label of each entry of `pickerModels` for P1's runtime, which are "claude-b" and "claude-x" and nothing else
+- **AND** its `default_model` is "anthropic" / "claude-x", its `thinking_levels` are the values of `THINKING_OPTIONS` in order, and its `default_thinking_level` is "high"
+- **WHEN** P1's runtime has 2000 available, enabled models with labels of 100 characters and the phone asks again
+- **THEN** the answer has fewer than 2000 models, they are the first ones of `pickerModels` in order, and the message is at most `MAX_PLAINTEXT_BYTES` bytes
+- **WHEN** the phone sends `new_thread_options_request` for "nope" and one with a number as project
+- **THEN** the view sends nothing for them
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "new thread options list the desktop picker's models and thinking levels"`
+
+### Requirement: A phone start carries attachments and the picked model and thinking level
+
+A `start_thread` MAY name a model, a thinking level and attachments; with an attachment its text MAY be empty. Its uploads name no thread and use its id as their command. Main SHALL check the picks, take the uploads, save files under `remote-uploads/new-thread/<project folder>/`, and build the input with `newThreadStartInput` and `pickerFlags` like the desktop New thread screen. A refused start SHALL start nothing and drop its uploads. Details are in design.md, decision 3.
+
+#### Scenario: A phone start with an image, a file, a model and a thinking level starts the thread with all of them
+
+- **WHEN** a phone view with a fake host that records each start and returns `P1:s9`, an upload folder in a temporary folder, and the state of the scenario above with P1's remembered flags `{ "some-flag": true }`
+- **AND** the phone uploads, with no thread and command "c1", the PNG "a.png" as "c1-0" and the file "n.txt" as "c1-1"
+- **AND** it sends `start_thread` "c1" for P1 with environment `local`, kind `spec`, text "", model "anthropic" / "claude-b", thinking level "low" and the attachments "c1-0" and "c1-1"
+- **THEN** it gets one `command_result` "c1" with `ok` true and thread "P1:s9"
+- **AND** the fake records one input equal to `newThreadStartInput` for P1, `local`, prompt "", the image "a.png" (MIME type "image/png", the PNG's bytes as base64) and then the file whose path is `new-thread/P1/n.txt` under the upload folder, provider "anthropic", model "claude-b", thinking level "low", flags `{ "some-flag": true, ...pickerFlags({ modelId: "claude-b", thinkingLevel: "low" }) }` and plan false, apart from the attachments' random ids
+- **AND** that file holds the bytes of "n.txt"
+- **WHEN** the phone uploads the file "m.txt" for command "c2", and sends `start_thread` "c2" for P1 with text "Hi", no model, no thinking level and the attachment "c2-0"
+- **THEN** the fake records an input with provider "anthropic", model "claude-x", thinking level "high", flags `{ "some-flag": true }` and the file `new-thread/P1/m.txt`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a phone start with an image, a file, a model and a thinking level starts the thread with all of them"`
+
+#### Scenario: A phone start with a bad model, thinking level or attachment is refused and starts nothing
+
+- **WHEN** the phone view of the scenario above gets, each with its own id and text "Hi" for P1, a `start_thread` with the model "anthropic" / "claude-off", "openai" / "gone", "anthropic" / "nope", the thinking level "turbo", the attachment "c9-0" that was never uploaded, and the attachment "c5-0" listed twice
+- **AND** one with the model "anthropic" / "claude-off" whose id "c6" has a completed file upload "c6-0" that it names
+- **AND** one with text "" and no attachment, one with a model that has no provider, and one whose attachments are not a list
+- **THEN** each gets one `command_result` with its id, `ok` false, a non-empty `error` and no `thread`
+- **AND** the errors are "This model is not enabled on the desktop." for the three models and for "c6", "Unknown thinking level." for "turbo", "An attachment is missing. Send again." for "c9-0", "An attachment is listed twice" for the twice-listed one, and "The message is empty" for the empty text
+- **AND** the fake records no start, and afterwards the upload folder holds no file
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a phone start with a bad model, thinking level or attachment is refused and starts nothing"`
