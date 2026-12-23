@@ -17,7 +17,7 @@ const START = ".new-thread .composer__actions .button--primary";
 
 async function startSampling(window: Page): Promise<void> {
   await window.evaluate((selector) => {
-    const w = globalThis as unknown as { __boxes: Box[]; __sampling: boolean };
+    const w = globalThis as unknown as { __boxes: (Box | null)[]; __sampling: boolean };
     w.__boxes = [];
     w.__sampling = true;
     const tick = () => {
@@ -25,6 +25,8 @@ async function startSampling(window: Page): Promise<void> {
       if (el) {
         const r = el.getBoundingClientRect();
         w.__boxes.push({ x: r.x, y: r.y, width: r.width, height: r.height });
+      } else {
+        w.__boxes.push(null);
       }
       if (w.__sampling) requestAnimationFrame(tick);
     };
@@ -32,9 +34,9 @@ async function startSampling(window: Page): Promise<void> {
   }, START);
 }
 
-async function stopSampling(window: Page): Promise<Box[]> {
+async function stopSampling(window: Page): Promise<(Box | null)[]> {
   return window.evaluate(() => {
-    const w = globalThis as unknown as { __boxes: Box[]; __sampling: boolean };
+    const w = globalThis as unknown as { __boxes: (Box | null)[]; __sampling: boolean };
     w.__sampling = false;
     return w.__boxes;
   });
@@ -71,6 +73,7 @@ test("the Start thread button stays put from screen open until pi is ready", asy
     const boxes = await stopSampling(window);
     console.log("ready boxes", JSON.stringify([...new Set(boxes.map((b) => JSON.stringify(b)))]));
     expect(boxes.length).toBeGreaterThan(5);
+    expect(boxes[0]).not.toBeNull();
     for (const box of boxes) expect(box).toEqual(boxes[0]);
   } finally {
     await rm(startGate, { force: true });
@@ -107,6 +110,7 @@ test("the Start thread button stays put when a model notice appears and goes awa
     await window.waitForTimeout(300);
     const boxes = await stopSampling(window);
     console.log("notice boxes", JSON.stringify([...new Set(boxes.map((b) => JSON.stringify(b)))]));
+    expect(boxes[0]).not.toBeNull();
     for (const box of boxes) expect(box).toEqual(boxes[0]);
   } finally {
     await rm(startGate, { force: true });
@@ -183,6 +187,7 @@ test("a model notice longer than one line keeps to one line and keeps its full t
       text: el.textContent,
       title: el.getAttribute("title"),
     }));
+    expect(m.height).toBeGreaterThanOrEqual(m.lineHeight - 1);
     expect(m.height).toBeLessThan(m.lineHeight * 1.5);
     expect(m.title).toBe(m.text);
   } finally {
