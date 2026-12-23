@@ -580,6 +580,7 @@ export default function App() {
   const threadMenu = useThreadActions({
     api,
     runStateAction,
+    snapshot,
     scheduledTasks: snapshot?.scheduledTasks ?? [],
     sidebarCollapsed: snapshot?.sidebarCollapsed ?? false,
     openScheduledEditor: appActions.openScheduledEditor,

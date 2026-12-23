@@ -101,36 +101,6 @@ async function expectVisibleLabel(window: Page, status: Locator, text: string) {
   return label;
 }
 
-test("a slowed archive shows its progress text on the thread row", async () => {
-  test.setTimeout(90_000);
-  const { harness, window } = await launchWith([await makeWorkspace("visible-archive")]);
-  try {
-    await createNamedThread(window, "Keep me");
-    await createNamedThread(window, "Archive me");
-    await hold(harness, desktopIpc.archiveSession);
-
-    const row = threadRow(window, "Archive me");
-    await row.hover();
-    acceptNextDialog(window);
-    await row.getByLabel("Archive Archive me").click();
-    await waitForMainIpcCalls(harness, desktopIpc.archiveSession, 1);
-    await window.getByTestId("composer").hover();
-
-    const status = row.getByRole("status", { name: "Archiving..." });
-    await expectVisibleLabel(window, status, "Archiving...");
-    await captureProof(window, "visible-row.png");
-
-    await row.hover();
-    const label = await expectVisibleLabel(window, status, "Archiving...");
-    await expectLabelLeftOf(label, row.locator(".session-row__action-cluster"));
-    await captureProof(window, "visible-row-hovered.png");
-
-    await releaseMainIpc(harness, desktopIpc.archiveSession);
-  } finally {
-    await harness.close();
-  }
-});
-
 test("a slowed project rename shows its progress text on the folder row", async () => {
   test.setTimeout(90_000);
   const project = await makeWorkspace("visible-rename");
@@ -189,30 +159,34 @@ test("two pending actions on a thread row at the narrowest sidebar show one prog
   const { harness, window } = await launchWith([await makeWorkspace("visible-two")]);
   try {
     await createNamedThread(window, "Keep me");
-    await createNamedThread(window, "Archive me");
+    await createNamedThread(window, "Busy me");
     await setNarrowestSidebar(window);
     await slowMainIpc(harness, {
-      channels: [desktopIpc.archiveSession, desktopIpc.setSessionPinned],
+      channels: [desktopIpc.renameSession, desktopIpc.setSessionPinned],
       hold: true,
     });
 
-    const row = threadRow(window, "Archive me");
+    const first = threadRow(window, "Busy me");
+    const sessionId = await first.getAttribute("data-session-id");
+    const row = window.locator(`.session-row[data-session-id="${sessionId}"]`);
     await row.hover();
-    acceptNextDialog(window);
-    await row.getByLabel("Archive Archive me").click();
-    await waitForMainIpcCalls(harness, desktopIpc.archiveSession, 1);
-    await row.hover();
-    await row.getByRole("button", { name: /^Pin Archive me/ }).click();
+    await row.getByRole("button", { name: /^Pin Busy me/ }).click();
     await waitForMainIpcCalls(harness, desktopIpc.setSessionPinned, 1);
+    await row.click({ button: "right" });
+    await row.getByRole("menu").getByRole("button", { name: "Rename thread" }).click();
+    const input = window.getByRole("textbox", { name: "Rename thread Busy me" });
+    await input.fill("Busy renamed");
+    await input.press("Enter");
+    await waitForMainIpcCalls(harness, desktopIpc.renameSession, 1);
     await row.hover();
 
     await expect(row.getByRole("status", { name: "Pinning...", exact: true })).toHaveCount(1);
-    await expect(row.getByRole("status", { name: "Archiving...", exact: true })).toHaveCount(1);
+    await expect(row.getByRole("status", { name: "Renaming...", exact: true })).toHaveCount(1);
     await expect(row.locator(".action-indicator__spinner")).toHaveCount(1);
     await expectPainted(window, row.locator(".action-indicator__spinner"));
     const label = row.locator(".action-indicator__label");
     await expect(label).toHaveCount(1);
-    await expect(label).toHaveText("Archiving...");
+    await expect(label).toHaveText("Pinning...");
     await expectReadableText(window, label);
     const rowBox = await row.boundingBox();
     const labelBox = await label.boundingBox();
@@ -221,7 +195,7 @@ test("two pending actions on a thread row at the narrowest sidebar show one prog
     expect((await row.locator(".session-row__title").boundingBox())!.width).toBeGreaterThan(0);
     await captureProof(window, "visible-row-two-actions.png");
 
-    await releaseMainIpc(harness, desktopIpc.archiveSession);
+    await releaseMainIpc(harness, desktopIpc.renameSession);
     await releaseMainIpc(harness, desktopIpc.setSessionPinned);
   } finally {
     await harness.close();

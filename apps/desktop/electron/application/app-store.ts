@@ -218,7 +218,13 @@ import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { WorktreeTracker, type TrackedWorktree } from "../platform/worktrees/worktree-tracking";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
-import { descendantThreads, workflowArchiveOrderOf } from "../workspace/archive-family";
+import {
+  archiveFamilyOf,
+  type ArchiveFamilyState,
+  descendantThreads,
+  selectionAfterArchive,
+  workflowArchiveOrderOf,
+} from "../../contracts/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -487,6 +493,11 @@ export class DesktopAppStore {
   private readonly workflowsFilePath: string;
   private readonly worktreeTracker: WorktreeTracker;
   private readonly archivingThreads = new Set<string>();
+  /** Done and archive: threads hidden while the lead's run ends. Keyed by the lead's session key. */
+  private readonly archivePending = new Map<
+    string,
+    { threads: ReadonlySet<string>; sawRunning: boolean; requested: boolean }
+  >();
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
@@ -561,6 +572,7 @@ export class DesktopAppStore {
   private viewedThreads: () => ReadonlySet<string> = () => new Set();
   private threadStartHandOver: ((id: string, ref: SessionRef) => Promise<void>) | undefined;
   private projectedTurnWait = false;
+  private projectedArchivePending = false;
 
   constructor(options: DesktopAppStoreOptions) {
     this.turnGate = new TurnGate(this.turnGateFacts(), () => {
@@ -943,14 +955,7 @@ export class DesktopAppStore {
       worktreeRoot: this.worktreeRoot,
       isAppWorktreePath: this.isAppWorktreePath,
       initialize: () => this.initialize(),
-      workspaceState: () => ({
-        selectedWorkspaceId: this.state.selectedWorkspaceId,
-        selectedSessionId: this.state.selectedSessionId,
-        activeView: this.state.activeView,
-        workspaces: structuredClone(this.state.workspaces),
-        childThreadLinks: structuredClone(this.state.childThreadLinks),
-        workflows: this.state.workflows,
-      }),
+      workspaceState: () => this.workspaceState(),
       setActiveSession: (sessionRef) => {
         this.state = {
           ...this.state,
@@ -990,6 +995,7 @@ export class DesktopAppStore {
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
       beginArchiving: (sessionRef) => void this.archivingThreads.add(sessionKey(sessionRef)),
       endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
+      clearArchivePending: (target) => void this.archivePending.delete(sessionKey(target)),
       withError: (error) => this.withError(error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       selectSessionFast: (target) => this.selectSessionFast(target),
@@ -5140,6 +5146,50 @@ export class DesktopAppStore {
   noteTaskArchiveRequested(sessionRef: SessionRef): void {
     const waiter = this.quickAnswerWaiters.get(sessionKey(sessionRef));
     if (waiter) waiter.archiving = true;
+    const pending = this.archivePending.get(sessionKey(sessionRef));
+    if (pending) pending.requested = true;
+  }
+
+  private workspaceState(): ArchiveFamilyState {
+    return {
+      selectedWorkspaceId: this.state.selectedWorkspaceId,
+      selectedSessionId: this.state.selectedSessionId,
+      activeView: this.state.activeView,
+      workspaces: structuredClone(this.state.workspaces),
+      childThreadLinks: structuredClone(this.state.childThreadLinks),
+      workflows: this.state.workflows,
+    };
+  }
+
+  /**
+   * The thread's task will be archived when its run ends: it and the threads it started leave
+   * every list now, and the window showing it moves on.
+   */
+  async markTaskArchivePending(sessionRef: SessionRef): Promise<DesktopAppState> {
+    await this.initialize();
+    const state = this.workspaceState();
+    const family = archiveFamilyOf(state, sessionRef);
+    const key = sessionKey(sessionRef);
+    this.archivePending.set(key, {
+      threads: new Set([sessionRef, ...family].map(sessionKey)),
+      sawRunning:
+        this.archivePending.get(key)?.sawRunning === true ||
+        this.sessionFromState(sessionRef)?.status === "running",
+      requested: false,
+    });
+    return this.refreshState({
+      ...selectionAfterArchive(state, sessionRef, family),
+      clearLastError: true,
+    });
+  }
+
+  /** A run that ends with no archive request will get no archive, so the threads are listed again. */
+  private noteArchivePendingStatus(sessionRef: SessionRef, status: string): void {
+    const key = sessionKey(sessionRef);
+    const pending = this.archivePending.get(key);
+    if (!pending) return;
+    if (status === "running") pending.sawRunning = true;
+    else if (pending.sawRunning && !pending.requested) this.archivePending.delete(key);
   }
 
   private noteQuickAnswerStatus(sessionRef: SessionRef, status: string): void {
@@ -5620,6 +5670,7 @@ export class DesktopAppStore {
             });
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
+          this.noteArchivePendingStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
@@ -5632,6 +5683,7 @@ export class DesktopAppStore {
             this.threadPauses.runStarted(event.sessionRef);
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
+          this.noteArchivePendingStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
@@ -6391,8 +6443,10 @@ export class DesktopAppStore {
     this.turnGate.update();
     this.state = this.withThreadPause(
       this.withTurnWait(
-        this.withPhoneAccess(
-          this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+        this.withArchivePending(
+          this.withPhoneAccess(
+            this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+          ),
         ),
       ),
     );
@@ -6477,6 +6531,38 @@ export class DesktopAppStore {
       pauseAllAvailable: pausable.size > 0,
       ...(this.quitWait ? { quitWait: { threads: this.quitWaitRemaining() } } : {}),
     };
+  }
+
+  /** Projects the threads waiting for their archive onto their records; other rows keep their identity. */
+  private withArchivePending(input: DesktopAppState): DesktopAppState {
+    const pending = this.archivePending.size > 0;
+    if (!pending && !this.projectedArchivePending) {
+      return input;
+    }
+    this.projectedArchivePending = pending;
+    const hidden = new Set<string>();
+    for (const entry of this.archivePending.values()) {
+      for (const thread of entry.threads) hidden.add(thread);
+    }
+    let changed = false;
+    const workspaces = input.workspaces.map((workspace) => {
+      let sessionsChanged = false;
+      const sessions = workspace.sessions.map((session) => {
+        const marked = hidden.has(sessionKey({ workspaceId: workspace.id, sessionId: session.id }));
+        if (marked === (session.archivePending === true)) {
+          return session;
+        }
+        sessionsChanged = true;
+        const { archivePending: _previous, ...rest } = session;
+        return marked ? { ...rest, archivePending: true as const } : rest;
+      });
+      if (!sessionsChanged) {
+        return workspace;
+      }
+      changed = true;
+      return { ...workspace, sessions };
+    });
+    return changed ? { ...input, workspaces } : input;
   }
 
   /** Projects the turn gate's waiting threads onto their records; other rows keep their identity. */

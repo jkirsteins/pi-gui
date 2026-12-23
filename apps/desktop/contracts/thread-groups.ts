@@ -235,7 +235,10 @@ export function buildThreadSidebarModel(
   const startKeys = new Set(state.threadStarts.map((start) => start.id));
   const entries = nestThreads(
     collectThreadEntries(state)
-      .filter((entry) => !startKeys.has(`${entry.workspaceId}:${entry.session.id}`))
+      .filter(
+        (entry) =>
+          !startKeys.has(`${entry.workspaceId}:${entry.session.id}`) && !entry.session.archivePending,
+      )
       .map((entry) => {
         const key = `${entry.workspaceId}:${entry.session.id}`;
         const cards = threadCards(state, {

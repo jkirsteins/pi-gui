@@ -175,6 +175,8 @@ export interface SessionRecord {
   readonly lastViewedAt?: string;
   readonly lastInteractedAt?: string;
   readonly archivedAt?: string;
+  /** Set while the thread is being archived or waits for its run to end before it is archived. Thread lists leave it out. */
+  readonly archivePending?: true;
   /** Absent means unknown; empty means none. */
   readonly pullRequests?: readonly PullRequestRecord[];
   readonly preview: string;
