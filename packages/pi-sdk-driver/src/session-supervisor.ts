@@ -401,6 +401,7 @@ interface ManagedSessionRecord {
     {
       request: Extract<SessionDriverEvent, { type: "hostUiRequest" }>["request"];
       expiresAtMs: number | undefined;
+      replayed: boolean;
       resolve: (response: HostUiResponse) => void;
       reject: (error: Error) => void;
     }
@@ -2473,7 +2474,9 @@ export class SessionSupervisor {
     record.listeners.add(listener);
     void Promise.resolve(listener(sessionUpdatedEvent(record))).catch(() => {});
     this.replayExtensionUiState(record, listener);
-    for (const { request, expiresAtMs } of record.pendingHostUiRequests.values()) {
+    for (const pending of record.pendingHostUiRequests.values()) {
+      pending.replayed = true;
+      const { request, expiresAtMs } = pending;
       const replayed =
         expiresAtMs === undefined
           ? request
@@ -3110,8 +3113,10 @@ export class SessionSupervisor {
         const timeoutMs = opts?.timeout;
         if (timeoutMs !== undefined) {
           timeoutId = setTimeout(() => {
+            const replayed = record.pendingHostUiRequests.get(requestId)?.replayed === true;
             cleanup();
             resolve(defaultValue);
+            if (replayed) this.emitHostUiRequest(record, { kind: "dismiss", requestId });
             recorder?.closed({ type: "closed" });
           }, timeoutMs);
         }
@@ -3119,6 +3124,7 @@ export class SessionSupervisor {
         record.pendingHostUiRequests.set(requestId, {
           request,
           expiresAtMs: timeoutMs === undefined ? undefined : Date.now() + timeoutMs,
+          replayed: false,
           resolve: (response) => {
             cleanup();
             resolve(parseResponse(response));
