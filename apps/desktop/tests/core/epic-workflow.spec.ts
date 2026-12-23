@@ -143,6 +143,11 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   );
 }
 
+const isLifecycleNote = (content: string) =>
+  content.startsWith("Lifecycle:") ||
+  content.startsWith("# Task state") ||
+  /^The \w+( role)? runs on /.test(content);
+
 async function setup(
   options: {
     readonly noEdges?: boolean;
@@ -246,8 +251,9 @@ async function setup(
   const server = await startScriptedOpenAiServer(async (request) => {
     const last = [...request.messages]
       .reverse()
-      // A worktree thread under the lifecycle gets a "Lifecycle: ..." note after the user's message.
-      .find((m) => m.role === "tool" || (m.role === "user" && !m.content.startsWith("Lifecycle:")));
+      // A lead gets lifecycle notes around the user's message: "Lifecycle: ...", "# Task state",
+      // and, as the role table's lead model is not available here, "The lead runs on ...".
+      .find((m) => m.role === "tool" || (m.role === "user" && !isLifecycleNote(m.content)));
     if (!request.toolNames.includes("propose_epic_plan")) return { text: "Thread title" };
     if (last?.role === "user" && last.content.includes("HANG_WORKER")) return { hang: true };
     if (options.questionGate) {
@@ -941,7 +947,7 @@ test("a lead's question is answered through the workflow thread", async () => {
     const lead = leadOf(await getDesktopState(s.window), "TASK-1.2")!;
     await expect(row(s.window, "TASK-1.2")).toContainText("Running");
     await expandWorkflow(s.window);
-    const leadRow = s.window.locator(`[data-session-id="${lead.sessionId}"]`);
+    const leadRow = s.window.locator(`.session-row[data-session-id="${lead.sessionId}"]`);
     await expect(leadRow).not.toHaveAttribute("data-sidebar-indicator", "waiting");
     await leadRow.click();
     await expect
