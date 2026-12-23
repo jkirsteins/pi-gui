@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T19:55:44Z'
-updated_date: '2026-12-23T19:57:38Z'
+updated_date: '2026-12-23T20:46:32Z'
 labels:
   - remote
   - ios
@@ -37,3 +37,9 @@ Why: the user wants to begin new work away from the desk, not only new threads i
 - [ ] #4 A refused start (for example a non-empty folder) shows the desktop's error on the phone and creates nothing
 - [ ] #5 Focused tests cover every criterion above: desktop unit tests for the remote command and cargo tests for the phone core
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Follow the agreed UX in backlog doc-3 (New project UX: entry points, bootstrap thread and form).
+<!-- SECTION:NOTES:END -->
