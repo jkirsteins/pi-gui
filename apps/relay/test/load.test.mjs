@@ -47,6 +47,7 @@ async function exchange(room, first) {
 test("100 rooms in parallel keep their frames apart and the frame size and rate limits hold", async () => {
   const relay = await startRelay();
   const stops = [];
+  const clients = [];
   const rooms = [];
   try {
     const url = relay.url.replace(/^http/, "ws");
@@ -56,21 +57,25 @@ test("100 rooms in parallel keep their frames apart and the frame size and rate 
       mark = Date.now();
       return ms;
     };
-    await Promise.all(
+    const pairings = await Promise.allSettled(
       Array.from({ length: ROOMS }, async (_, n) => {
         const key = relayKey();
         const id = phoneId();
         const desktop = await connectDesktop(url, key);
+        clients.push(desktop);
         stops.push(startPings(desktop));
         assert.deepEqual(await desktop.nextJson(), { type: "ready", phone: false, version: 2 });
         desktop.admit(id);
         const phone = await connectPhone(url, key.room, id, { dev: "attest", key: id });
+        clients.push(phone);
         stops.push(startPings(phone));
         assert.deepEqual(await desktop.nextJson(), { type: "phone-joined" });
         assert.deepEqual(await phone.nextJson(), { type: "presence", desktop: "online" });
         rooms[n] = { n, desktop, phone };
       }),
     );
+    const failed = pairings.find((p) => p.status === "rejected");
+    if (failed) throw failed.reason;
     const pairMs = lap();
 
     await Promise.all(rooms.map((room) => exchange(room, 0)));
@@ -118,10 +123,7 @@ test("100 rooms in parallel keep their frames apart and the frame size and rate 
     );
   } finally {
     for (const stop of stops) stop();
-    for (const room of rooms) {
-      room?.desktop.close();
-      room?.phone.close();
-    }
+    for (const client of clients) client.close();
     await relay.stop();
   }
 });
