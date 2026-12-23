@@ -1,5 +1,6 @@
 //! Tests that every mitigation of the threat model names a test that exists.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 const SECTIONS: [&str; 4] = [
@@ -28,29 +29,58 @@ fn references(line: &str) -> Vec<(String, String)> {
     found
 }
 
-fn defines_test(text: &str, path: &str, name: &str) -> Result<(), String> {
-    let extension = Path::new(path).extension().and_then(|e| e.to_str());
-    let found = match extension {
+/// Whether `items`, or an inline module among them, has a function `name` with a `#[test]` attribute.
+fn has_rust_test(items: &[syn::Item], name: &str) -> bool {
+    items.iter().any(|item| match item {
+        syn::Item::Fn(f) => {
+            f.sig.ident == name && f.attrs.iter().any(|a| a.path().is_ident("test"))
+        }
+        syn::Item::Mod(m) => m
+            .content
+            .as_ref()
+            .is_some_and(|(_, items)| has_rust_test(items, name)),
+        _ => false,
+    })
+}
+
+fn rust_defines_test(text: &str, name: &str) -> Result<bool, String> {
+    let file = syn::parse_file(text).map_err(|e| e.to_string())?;
+    Ok(has_rust_test(&file.items, name))
+}
+
+fn node_tests(root: &Path, file: &Path) -> Result<Vec<String>, String> {
+    let output = std::process::Command::new("node")
+        .arg(root.join("scripts/list-node-tests.mjs"))
+        .arg(file)
+        .output()
+        .map_err(|e| format!("node did not start: {e}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+    }
+    serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())
+}
+
+fn test_exists(
+    root: &Path,
+    listed: &mut HashMap<String, Vec<String>>,
+    path: &str,
+    name: &str,
+) -> Result<(), String> {
+    let file = root.join(path);
+    let found = match Path::new(path).extension().and_then(|e| e.to_str()) {
         Some("rs") => {
-            let lines: Vec<&str> = text.lines().collect();
-            let signature = format!("fn {name}(");
-            lines.iter().enumerate().any(|(i, line)| {
-                line.trim_start().starts_with(&signature)
-                    && lines[..i]
-                        .iter()
-                        .rev()
-                        .take_while(|above| !above.starts_with('}'))
-                        .any(|above| above.trim() == "#[test]")
-            })
+            let text = std::fs::read_to_string(&file)
+                .map_err(|_| format!("{path} is not a readable file"))?;
+            rust_defines_test(&text, name).map_err(|e| format!("{path} does not parse: {e}"))?
         }
         Some("mjs") => {
-            let quoted = format!("\"{name}\"");
-            text.match_indices(&quoted).any(|(at, _)| {
-                text[..at]
-                    .trim_end()
-                    .strip_suffix("test(")
-                    .is_some_and(|before| before.is_empty() || before.ends_with('\n'))
-            })
+            if !file.is_file() {
+                return Err(format!("{path} is not a readable file"));
+            }
+            if !listed.contains_key(path) {
+                listed.insert(path.to_owned(), node_tests(root, &file)?);
+            }
+            listed[path].iter().any(|n| n == name)
         }
         _ => return Err(format!("{path} is not a .rs or .mjs file")),
     };
@@ -59,12 +89,6 @@ fn defines_test(text: &str, path: &str, name: &str) -> Result<(), String> {
     } else {
         Err(format!("{path} has no test {name}"))
     }
-}
-
-fn test_exists(root: &Path, path: &str, name: &str) -> Result<(), String> {
-    let text = std::fs::read_to_string(root.join(path))
-        .map_err(|_| format!("{path} is not a readable file"))?;
-    defines_test(&text, path, name)
 }
 
 fn check(doc: &str, root: &Path) -> Result<(), String> {
@@ -114,8 +138,9 @@ fn check(doc: &str, root: &Path) -> Result<(), String> {
     if !relay_risks.contains("TASK-374") {
         return Err("the relay operator risks do not name TASK-374".into());
     }
+    let mut listed = HashMap::new();
     for (path, name) in refs {
-        test_exists(root, &path, &name)?;
+        test_exists(root, &mut listed, &path, &name)?;
     }
     Ok(())
 }
@@ -163,24 +188,41 @@ fn the_threat_model_links_every_mitigation_to_an_existing_test() {
     assert!(risk != doc);
     assert!(check(&risk, root).is_err());
 
-    for (text, path, name, ok) in [
-        ("// fn gone() {}\nfn other() {}\n", "x.rs", "gone", false),
-        ("#[test]\nfn here() {}\n", "x.rs", "here", true),
+    for (text, name, ok) in [
+        (
+            "/* #[test]\nfn gone() {} */\nfn other() {}\n",
+            "gone",
+            false,
+        ),
+        (
+            "// #[test]\n// fn gone() {}\nfn other() {}\n",
+            "gone",
+            false,
+        ),
+        ("fn helper() {}\n", "helper", false),
+        ("#[test]\nfn here() {}\n", "here", true),
         (
             "#[test]\n#[allow(\n    clippy::too_many_lines,\n    reason = \"r\"\n)]\nfn here() {}\n",
-            "x.rs",
             "here",
             true,
         ),
-        ("fn helper() {}\n", "x.rs", "helper", false),
-        ("// test(\"gone\", () => {});\n", "x.mjs", "gone", false),
         (
-            "test(\n  \"here\",\n  async () => {},\n);\n",
-            "x.mjs",
+            "mod inner {\n    #[test]\n    fn here() {}\n}\n",
             "here",
             true,
         ),
     ] {
-        assert_eq!(defines_test(text, path, name).is_ok(), ok, "{text}");
+        assert_eq!(rust_defines_test(text, name), Ok(ok), "{text}");
     }
+
+    let scratch =
+        std::env::temp_dir().join(format!("pi-threat-model-{}.test.mjs", std::process::id()));
+    std::fs::write(
+        &scratch,
+        "import test from \"node:test\";\n/* test(\"gone\", () => {}); */\nconst text = 'test(\"also gone\", () => {})';\ntest(\n  \"here\",\n  async () => {},\n);\n",
+    )
+    .expect("the scratch file is written");
+    let listed = node_tests(root, &scratch);
+    std::fs::remove_file(&scratch).ok();
+    assert_eq!(listed, Ok(vec!["here".to_owned()]));
 }
