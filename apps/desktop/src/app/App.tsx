@@ -268,14 +268,17 @@ export default function App() {
     [snapshot?.workflows],
   );
   const workbench = useWorkbench({ api, target: workbenchTarget, workflowKeys });
+  const intentShown =
+    workbench.view.visibility === "visible" && workbench.activeTool?.kind === "intent";
   const intentRefreshKey = useMemo(() => {
     if (!snapshot || !workbenchTarget) return "";
     const source = taskLeadOf(snapshot, workbenchTarget) ?? workbenchTarget;
     const record = snapshot.workspaces
       .find((workspace) => workspace.id === source.workspaceId)
       ?.sessions.find((session) => session.id === source.sessionId);
-    return JSON.stringify([record?.title, record?.updatedAt]);
-  }, [snapshot, workbenchTarget]);
+    // The task state can be written after the last title or time change, so looking at the tab reads again.
+    return JSON.stringify([record?.title, record?.updatedAt, intentShown]);
+  }, [snapshot, workbenchTarget, intentShown]);
   const threadIntent = useThreadIntent(api, workbenchTarget, intentRefreshKey);
   // Tracked while the panel is closed too, so a chord that opens it shows the hints.
   const sidePanelTabHintsVisible = useSidePanelTabHintsVisible(api?.platform ?? "linux");

@@ -284,26 +284,18 @@ test("a lifecycle task shows its first message, then the confirmed understanding
       toolCallId: "worker",
       params: { prompt: "Role: designer | Effort: low | Task: Intent demo\nSay hello." },
     });
-    await expect
-      .poll(async () => (await getDesktopState(window)).childThreadLinks.length, {
-        timeout: 30_000,
-      })
-      .toBe(1);
+    await expect.poll(async () => (await getDesktopState(window)).childThreadLinks.length).toBe(1);
     const taskThreads = window.getByRole("tablist", { name: "Task threads" });
     const designerTab = taskThreads.getByRole("tab", { name: "Designer", exact: true });
-    await expect(designerTab).toBeVisible({ timeout: 30_000 });
     await designerTab.click();
-    await expect(designerTab).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
+    await expect(designerTab).toHaveAttribute("aria-selected", "true");
     await toggle(window).click();
     await expect(window.getByTestId("workbench-tab-intent")).toHaveAttribute(
       "aria-selected",
       "true",
-      { timeout: 30_000 },
     );
     const workerPanel = intentPanel(window);
-    await expect(workerPanel).toHaveAttribute("data-intent-kind", "understanding", {
-      timeout: 30_000,
-    });
+    await expect(workerPanel).toHaveAttribute("data-intent-kind", "understanding");
     await expect(workerPanel.getByTestId("mermaid-block")).toHaveAttribute(
       "data-state",
       "diagram",
