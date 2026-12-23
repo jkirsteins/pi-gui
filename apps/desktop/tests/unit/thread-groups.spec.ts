@@ -798,9 +798,7 @@ test("ci mark priority", () => {
               statuses: [],
               widgets: [],
               notices: [],
-              pendingDialogs: [
-                { kind: "select", requestId: "q", title: "Which?", options: ["A"] },
-              ],
+              pendingDialogs: [{ kind: "select", requestId: "q", title: "Which?", options: ["A"] }],
             },
           ]),
         ),

@@ -392,9 +392,7 @@ test("a lead waiting on CI shows the CI mark", async () => {
       probe.remove();
       return color;
     });
-    expect(await parentMark.evaluate((el) => getComputedStyle(el).borderTopColor)).toBe(
-      mutedColor,
-    );
+    expect(await parentMark.evaluate((el) => getComputedStyle(el).borderTopColor)).toBe(mutedColor);
 
     await setChildStatus(scene, "running", "ci-run");
     await expect(child).toHaveAttribute("data-sidebar-indicator", "running");
