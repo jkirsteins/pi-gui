@@ -555,7 +555,7 @@ impl DemoHost {
                 .any(|t| t.summary.id == thread)
                 .then(|| Message::ThreadModelOptions {
                     thread,
-                    models: Self::demo_models(),
+                    models: Self::thread_models(),
                     thinking_levels: Self::demo_levels(),
                 })
                 .into_iter()
@@ -828,6 +828,16 @@ impl DemoHost {
         ]
     }
 
+    fn thread_models() -> Vec<ModelChoice> {
+        let mut models = Self::demo_models();
+        models.push(ModelChoice {
+            provider: "anthropic".into(),
+            model: "claude-sonnet-5-5".into(),
+            label: "Anthropic: Claude Sonnet 5.5".into(),
+        });
+        models
+    }
+
     fn demo_levels() -> Vec<String> {
         ["low", "medium", "high", "xhigh", "max"]
             .map(str::to_owned)
@@ -996,7 +1006,7 @@ impl DemoHost {
                 return refuse("The thread is running.");
             }
             ThreadAction::SetModel { provider, model } => {
-                if !Self::demo_models()
+                if !Self::thread_models()
                     .iter()
                     .any(|m| m.provider == provider && m.model == model)
                 {

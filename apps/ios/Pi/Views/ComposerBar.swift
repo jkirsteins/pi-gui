@@ -93,7 +93,7 @@ struct ComposerBar: View {
     private func modelControl(_ composer: ComposerView) -> some View {
         if !composer.models.isEmpty {
             Menu {
-                ForEach(composer.models, id: \.model) { entry in
+                ForEach(Array(composer.models.enumerated()), id: \.offset) { _, entry in
                     Button(entry.label) {
                         core.send(.pickThreadModel(provider: entry.provider, model: entry.model))
                     }

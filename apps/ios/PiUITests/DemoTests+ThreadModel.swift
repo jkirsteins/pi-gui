@@ -26,6 +26,15 @@ extension DemoTests {
         app.buttons["high"].tap()
         waitForLabel(model, equals: "claude-bridge:claude-sonnet-5-5", timeout: 10)
         waitForLabel(thinking, equals: "high", timeout: 10)
+
+        model.tap()
+        let sameId = app.buttons.matching(NSPredicate(format: "label == %@", "Claude Sonnet 5.5"))
+        XCTAssertTrue(app.buttons["Claude Sonnet 5.5"].waitForExistence(timeout: 5))
+        XCTAssertEqual(sameId.count, 1, "one row for the same model id of the first provider")
+        let other = app.buttons["Anthropic: Claude Sonnet 5.5"]
+        XCTAssertTrue(other.waitForExistence(timeout: 5), "the row of the second provider shows")
+        other.tap()
+        waitForLabel(model, equals: "anthropic:claude-sonnet-5-5", timeout: 10)
     }
 
     func testProjectHeaderButtonsFireAlone() {
