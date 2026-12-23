@@ -49,7 +49,7 @@ export default function scriptedProvider(pi) {
       contextWindow: 128000,
       maxTokens: 4096,
     }],
-    streamSimple(model, context) {
+    streamSimple(model, context, options) {
       const last = context.messages.at(-1);
       appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ role: last?.role, text: lastText(last) }) + "\n");
       const base = {
@@ -66,6 +66,15 @@ export default function scriptedProvider(pi) {
       const stream = createAssistantMessageEventStream();
       const asked = context.messages.some((m) => m.role === "user" && lastText(m).includes("Show what the thread wants."));
       const staged = context.messages.some((m) => m.role === "toolResult" && m.toolName === "set_stage");
+      const held = context.messages.some((m) => m.role === "user" && lastText(m).includes("Hold the reply."));
+      if (held) {
+        // The reply never comes; an abort ends the stream like a real provider's would.
+        options?.signal?.addEventListener("abort", () => {
+          const error = { ...base, content: [], stopReason: "aborted", errorMessage: "Aborted" };
+          stream.push({ type: "error", reason: "aborted", error });
+        });
+        return stream;
+      }
       if (asked && !staged) {
         const message = {
           ...base,
@@ -413,6 +422,10 @@ test("a cancelled quit keeps the intent following the task state file", async ()
       .toBeGreaterThan(revision);
     await expect(panel).toHaveAttribute("data-intent-kind", "understanding");
     await expect(panel.getByRole("heading", { name: "After cancel" })).toBeVisible();
+    const after = await getDesktopState(window);
+    expect(
+      after.workspaces.find((entry) => entry.id === workspace.id)?.sessions.map((e) => e.status),
+    ).toEqual(["running"]);
 
     await harness.electronApp.evaluate(() => {
       (globalThis as { __quitAnswer?: string }).__quitAnswer = "Quit now";
