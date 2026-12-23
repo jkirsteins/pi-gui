@@ -23,3 +23,15 @@
 
 - [ ] 4.1 Run the scenario "Threads started on the Mac or by an agent still stream as before".
 - [ ] 4.2 Run the repository baseline checks named in `docs/ci-baseline.md` that cover the changed files.
+
+## Review fix round 1
+
+- [x] R1.1 (rule 2: a reachable trigger, a broken invariant and a material consequence) A late subscriber gets a timed question with only its remaining time.
+  - Cause: `SessionSupervisor.subscribe` (`packages/pi-sdk-driver/src/session-supervisor.ts`) replays each pending dialog with its original `timeoutMs`. Main (`scheduleExtensionDialogTimeout` in `app-store.ts`) then starts a full-length timer. But the runtime expires the dialog on its first deadline and sends no dismiss. Between the two deadlines the card is shown, and an answer to it is dropped by `respondToHostUiRequest`.
+  - Fix, in `session-supervisor.ts` only:
+    1. Add `expiresAtMs: number | undefined;` to the value type of `pendingHostUiRequests`, after `request`.
+    2. In `createDialogPromise`, where the entry is set, add `expiresAtMs: timeoutMs === undefined ? undefined : Date.now() + timeoutMs,` after `request`. `timeoutMs` is the existing `const timeoutMs = opts?.timeout;` in the same closure.
+    3. In `subscribe`, change the pending-dialog loop to `for (const { request, expiresAtMs } of record.pendingHostUiRequests.values())`. Send `request` unchanged when `expiresAtMs` is undefined. Otherwise send `{ ...request, timeoutMs: Math.max(1, expiresAtMs - Date.now()) }`. An expired dialog is never replayed, because its timeout callback already removes it from the map through `cleanup`.
+  - Test: new file `packages/pi-sdk-driver/test/replay-timed-question.test.mts`, test "a late subscriber gets a timed question with only its remaining time". Base it on `notice-before-subscribe.test.mts`: the same temp agent dir and `PI_CODING_AGENT_DIR` setup, and the same restore in `t.after`. Before the driver starts, delete `PI_GUI_PROCESS_ROLE` and `PI_GUI_RUNTIME_CONFIG` from `process.env` and restore them in `t.after`, as `question-records.test.mts` does. Without that, a run inside pi fails on the catalog write. Use one builtin extension whose factory runs `pi.on("session_start", (_e, ctx) => { void ctx.ui.select("Which colour?", ["Red", "Blue"], { timeout: 4000 }); })`. Create the session and wait 2000 ms. Subscribe, collect the events for 200 ms, then unsubscribe. Assert exactly one `hostUiRequest` of kind `select`, and that its `timeoutMs` is > 0 and <= 2100. Close the session in `t.after`.
+  - Why it fails today: the replay carries `timeoutMs` 4000. Spike result: on today's code the assertion failed with "timeoutMs 4000". With the fix it passed with 1970.
+  - Run `pnpm --filter @pi-gui/pi-sdk-driver test`, then the scenario "Opening a thread the desktop missed shows its output so far and an answerable question". Commit and push.
