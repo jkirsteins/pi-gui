@@ -1437,6 +1437,10 @@ app
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
+              setModel: (sessionRef, provider, modelId) =>
+                store.setSessionModelFromPhone(sessionRef, provider, modelId),
+              setThinkingLevel: (sessionRef, level) =>
+                store.setSessionThinkingLevelFromPhone(sessionRef, level),
             },
             readProjectIcon: (workspaceId) => store.readWorkspaceIcon(workspaceId),
             start: {

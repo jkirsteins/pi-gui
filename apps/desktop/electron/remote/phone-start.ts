@@ -13,6 +13,7 @@ import {
   pickerFlags,
   showsTaskKindChoice,
 } from "../../contracts/new-thread";
+import { findSessionByKey } from "./phone-projection";
 import { buildThreadSidebarModel } from "../../contracts/thread-groups";
 import { expectPhoneStartThread } from "../ipc/request-validation";
 import { MAX_COMMAND_ID_CHARS, commandResult } from "./phone-commands";
@@ -52,6 +53,33 @@ export function newThreadOptionsMessage(raw: unknown, state: DesktopAppState): M
         : {}),
       thinking_levels: THINKING_OPTIONS.map((option) => option.value),
       ...(defaults.thinkingLevel ? { default_thinking_level: defaults.thinkingLevel } : {}),
+    },
+  });
+  while (messageBytes(message()) > MAX_PLAINTEXT_BYTES && models.length > 0) models.pop();
+  return message();
+}
+
+/** A thread's model options as the desktop composer picker lists them. */
+export function threadModelOptionsMessage(
+  raw: unknown,
+  state: DesktopAppState,
+): Message | undefined {
+  const thread = (raw as { thread?: unknown } | null | undefined)?.thread;
+  if (typeof thread !== "string" || thread === "") return undefined;
+  const found = findSessionByKey(state, thread);
+  if (!found) return undefined;
+  const workspace = state.workspaces.find((entry) => entry.id === found.ref.workspaceId);
+  const models = pickerModels(getEffectiveModelRuntime(state, workspace)).map((model) => ({
+    provider: model.providerId,
+    model: model.modelId,
+    label: cutChars(model.label, MODEL_LABEL_MAX_CHARS),
+  }));
+  const message = (): Message => ({
+    type: "thread_model_options",
+    content: {
+      thread,
+      ...(models.length > 0 ? { models } : {}),
+      thinking_levels: THINKING_OPTIONS.map((option) => option.value),
     },
   });
   while (messageBytes(message()) > MAX_PLAINTEXT_BYTES && models.length > 0) models.pop();
