@@ -90,4 +90,29 @@ extension DemoTests {
         XCTAssertEqual(app.element("composer-model").label, "claude-bridge:claude-sonnet-5-5")
         XCTAssertEqual(app.element("composer-thinking").label, "high")
     }
+
+    func testNewThreadFieldStaysAboveTheKeyboard() {
+        let app = launchDemo(
+            arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        let newThread = app.buttons["new-thread"]
+        XCTAssertTrue(newThread.waitForExistence(timeout: 10))
+        newThread.tap()
+        let field = app.element("new-thread-field")
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+
+        var heights: [CGFloat] = []
+        for line in 1...10 {
+            field.typeText("line \(line)\n")
+            Thread.sleep(forTimeInterval: 0.5)
+            heights.append(field.frame.height)
+        }
+        for line in 3...9 {
+            XCTAssertGreaterThan(
+                heights[line - 1], heights[line - 2], "after line \(line) the field grows: \(heights)")
+        }
+        XCTAssertLessThanOrEqual(
+            field.frame.maxY, app.keyboards.firstMatch.frame.minY, "the field's bottom is above the keyboard")
+    }
 }

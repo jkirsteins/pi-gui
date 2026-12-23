@@ -1,5 +1,5 @@
 // APNs pushes from the Worker: settings from secrets, one reused ES256 JWT, a fixed generic body.
-// The token and the thread id live only in local variables: never stored, never logged.
+// The token, the thread id and the sealed notice live only in local variables: never stored, never logged.
 
 import { BUNDLE_ID, TEAM_ID } from "./attest.ts";
 
@@ -27,6 +27,10 @@ export function validPushToken(token: unknown): token is string {
 
 export function validThread(thread: unknown): thread is string {
   return typeof thread === "string" && thread.length >= 1 && thread.length <= 200;
+}
+
+export function validSealed(sealed: unknown): sealed is string {
+  return typeof sealed === "string" && /^[A-Za-z0-9_-]{1,3000}$/.test(sealed);
 }
 
 // `APNS_KEY` is the .p8 file's PEM text or just its base64 body.
@@ -108,6 +112,7 @@ export async function sendPush(
   settings: ApnsSettings,
   token: string,
   thread: string,
+  sealed?: string,
 ): Promise<PushOutcome> {
   let response: Response;
   try {
@@ -121,10 +126,22 @@ export async function sendPush(
         "apns-priority": "10",
         "content-type": "application/json",
       },
-      body: JSON.stringify({
-        aps: { alert: { title: PUSH_TITLE, body: PUSH_BODY }, sound: "default" },
-        thread,
-      }),
+      body: JSON.stringify(
+        sealed === undefined
+          ? {
+              aps: { alert: { title: PUSH_TITLE, body: PUSH_BODY }, sound: "default" },
+              thread,
+            }
+          : {
+              aps: {
+                alert: { title: PUSH_TITLE, body: PUSH_BODY },
+                sound: "default",
+                "mutable-content": 1,
+              },
+              thread,
+              sealed,
+            },
+      ),
     });
   } catch {
     return { status: 502, reason: "unreachable" };

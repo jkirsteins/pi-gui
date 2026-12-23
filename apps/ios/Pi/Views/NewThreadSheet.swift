@@ -37,24 +37,27 @@ struct NewThreadSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.lg) {
-                    projectList
-                    choices
-                    field
-                    attachmentsRow
-                    pickers
-                    if let upload = newThread.upload {
-                        uploadProgress(upload)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.Space.lg) {
+                        projectList
+                        choices
+                        field.id("new-thread-field")
+                        attachmentsRow
+                        pickers
+                        if let upload = newThread.upload {
+                            uploadProgress(upload)
+                        }
+                        if let error = newThread.error {
+                            Text(verbatim: error)
+                                .font(Theme.Font.meta)
+                                .foregroundStyle(Theme.Palette.error)
+                                .accessibilityIdentifier("new-thread-error")
+                        }
                     }
-                    if let error = newThread.error {
-                        Text(verbatim: error)
-                            .font(Theme.Font.meta)
-                            .foregroundStyle(Theme.Palette.error)
-                            .accessibilityIdentifier("new-thread-error")
-                    }
+                    .padding(Theme.Space.lg)
                 }
-                .padding(Theme.Space.lg)
+                .onChange(of: text) { proxy.scrollTo("new-thread-field", anchor: .bottom) }
             }
             .background(Theme.Palette.main)
             .navigationTitle("New thread")
