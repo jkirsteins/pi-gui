@@ -27,19 +27,19 @@ Non-Goals:
 
 ## Decisions
 
-### 1. Protocol version 7 and the `archive` action
+### 1. Protocol version 9 and the `archive` action
 
-An older desktop drops the session on a frame it cannot decode (spike S2). So the phone sends `archive` only to a desktop of version 7 or higher.
+An older desktop drops the session on a frame it cannot decode (spike S2). So the phone sends `archive` only to a desktop of version 9 or higher.
 
 `crates/pi-remote-protocol/src/lib.rs`:
 
-- `SUPPORTED_VERSIONS` becomes `{ min: 1, max: 7 }`.
-- New `pub const ARCHIVE_SINCE_VERSION: u16 = 7;` with the doc comment "The first protocol version that has the `archive` thread action."
+- `SUPPORTED_VERSIONS` becomes `{ min: 1, max: 9 }`.
+- New `pub const ARCHIVE_SINCE_VERSION: u16 = 9;` with the doc comment "The first protocol version that has the `archive` thread action."
 
 `crates/pi-remote-protocol/src/envelope.rs`, `ThreadAction` gets a unit variant after `Dismiss`:
 
 ```rust
-/// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 7.
+/// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9.
 Archive,
 ```
 
@@ -49,11 +49,11 @@ JSON (spike S1):
 {"type":"command","content":{"id":"c1","thread":"t","action":{"type":"archive"}}}
 ```
 
-Regenerate the TypeScript and Swift files. In `README.md`, add "Version 7 adds the `archive` thread action." after the version 6 sentence, and keep the version range sentence the README test reads in step with `SUPPORTED_VERSIONS`.
+Regenerate the TypeScript and Swift files. In `README.md`, add "Version 9 adds the `archive` thread action." after the version 8 sentence, and keep the version range sentence the README test reads in step with `SUPPORTED_VERSIONS`.
 
-Version 7 is the next free number on `jk` today (max 6). Open pull requests #225 (`START_RETRY_SINCE_VERSION`) and #228 (`THREAD_MODEL_SINCE_VERSION`) also take 7. If one merges first, the implementer merges `jk`, takes the next free number, and changes the numbers in this change's specs. The lead records that with `amend_contract`.
+Version 9 is the next free number on `jk`: pull requests #228 (`THREAD_MODEL_SINCE_VERSION` 7) and #225 (`START_RETRY_SINCE_VERSION` 8) merged first, so `jk` has max 8. The design first used 7; the lead records the move to 9 with `amend_contract`.
 
-Tests whose numbers follow the supported range move up by one: `ending_answers_stop_retrying` (`crates/pi-remote-core/tests/pairing.rs`, desktop 7 to 7 becomes 8 to 8, phone 1 to 6 becomes 1 to 7) and the texts in `crates/pi-remote-core/tests/screen.rs` that name "1 to 6" and "7 to 7". Their scenario texts do not name these numbers.
+Tests whose numbers follow the supported range move up by one: `ending_answers_stop_retrying` (`crates/pi-remote-core/tests/pairing.rs`, the incompatible desktop becomes 10 to 10 and the phone 1 to 9) and the texts in `crates/pi-remote-core/tests/screen.rs` that name the phone's range and the incompatible desktop's range ("1 to 9", "10 to 10"). Their scenario texts do not name these numbers.
 
 ### 2. Desktop: the phone archive command
 
@@ -196,7 +196,7 @@ New UI test file `apps/ios/PiUITests/DemoTests+Archive.swift` with `testThreadRo
 - S1, the JSON of the new variant: scratch crate `/tmp/spike-phone-archive/s` with a unit variant under the envelope's serde attributes (`tag = "type", content = "content", rename_all = "snake_case"`). `cargo run` printed `{"type":"archive"}` and parsed it back to `Archive`.
 - S2, older peers: the same scratch crate depends on the current `pi-remote-protocol`. `serde_json::from_str::<Message>` of the archive command above returned an error (`decodes archive: false`), and the same message with `stop` decoded (`true`). `Session::decrypt` (`crates/pi-remote-protocol/src/session.rs`) decodes with `serde_json::from_slice::<Message>`, and the desktop bridge (`crates/pi-remote-node/src/bridge.rs`, `Err(_) => self.drop_session(out)`) drops the session on any decrypt error. So the action needs a new version, and the phone must gate it.
 - S3, the desktop path: read `handlePhoneCommand` (it checks `threadStarts`, then `findSessionByKey` -> "Unknown thread", then `archivedAt` -> "The thread is archived"), `archiveSession` (children, workflow tree, `archiveThreads`), `withActionErrorScope` (returns the state with `actionError` instead of throwing) and `WindowOwner.runStateAction` / `windowShowingSession` (a `null` window queues the action and applies no view).
-- S4, version numbers in flight: `git show origin/jk:crates/pi-remote-protocol/src/lib.rs` has max 6. `origin/pi/sometimes-new-thre-ff37fb` (#225) and `origin/pi/i-thought-we-merge-a6cd0a` (#228) both set max 7. Decision 1 says how to resolve this.
+- S4, version numbers in flight: `git show origin/jk:crates/pi-remote-protocol/src/lib.rs` has max 6. `origin/pi/sometimes-new-thre-ff37fb` (#225) and `origin/pi/i-thought-we-merge-a6cd0a` (#228) both set max 7. Decision 1 says how to resolve this. Rechecked during build: both have merged, and `origin/jk` has max 8 (`THREAD_MODEL_SINCE_VERSION` 7, `START_RETRY_SINCE_VERSION` 8), so archive takes 9.
 - S6, full swipe in XCUITest: a throwaway worktree at `/tmp/spike-full-swipe` (removed afterwards, with its simulator) added `.swipeActions(edge: .trailing, allowsFullSwipe: true)` to the rows of `ThreadListView`, with an action that hid the row, and a UI test that dragged `row.coordinate(withNormalizedOffset: (0.95, 0.5))` to `(-0.3, 0.5)` with `press(forDuration: 0.05, thenDragTo:, withVelocity: .fast, thenHoldForDuration: 0)`. `node apps/ios/scripts/ios.mjs test --only PiUITests/SpikeFullSwipeTests/testFullSwipe` passed 5 rounds out of 5, each with a fresh launch of the demo. With `allowsFullSwipe: false` the same test failed (the row stayed). So the drag is a reliable check of the full swipe.
 - S5, the finished rule: `stage_badge` in `mirror.rs` maps "done", "merged" and "closed" to the three finished tones, the same set as `isFinishedStage`. The projection (`phone-projection.ts`) sends `split.stage.toLowerCase()` and `split.title`.
 
@@ -204,9 +204,9 @@ New UI test file `apps/ios/PiUITests/DemoTests+Archive.swift` with `testThreadRo
 
 The scenario checks prove:
 
-- The protocol: the exact JSON of the archive command, the supported range 1 to 7 and `ARCHIVE_SINCE_VERSION` 7.
+- The protocol: the exact JSON of the archive command, the supported range 1 to 9 and `ARCHIVE_SINCE_VERSION` 9.
 - The desktop, on the real Electron app with a test phone: an archive command archives the thread and the thread it started, the window that showed it moves to the New thread screen, the row leaves the sidebar, the phone gets `removed_threads` for both, and an archived or unknown thread gets "The thread is archived" or "Unknown thread".
-- The core, with the fake shell and fake desktop: a finished thread is sent at once; a thread that is not done asks with the exact title and button; Cancel sends nothing; confirming sends; errors and a lost connection show on the project header; `can_archive` follows online, fresh, version 7, the demo and pending archives.
+- The core, with the fake shell and fake desktop: a finished thread is sent at once; a thread that is not done asks with the exact title and button; Cancel sends nothing; confirming sends; errors and a lost connection show on the project header; `can_archive` follows online, fresh, version 9, the demo and pending archives.
 - iOS, on the simulator in the demo: the swipe button, the full swipe and the long press menu archive; a finished row archives with no dialog; a row that is not done shows the dialog with the exact text; Cancel keeps the row; Archive removes it.
 
 They leave out (accepted risk):
@@ -218,5 +218,5 @@ They leave out (accepted risk):
 ## Risks / Trade-offs
 
 - A thread that changes stage while the dialog is open is archived on confirm with the old answer. The sidebar has the same gap, and the user confirmed archiving that thread.
-- Two open pull requests take version 7. Decision 1 handles it at merge time.
+- Another change that takes protocol version 9 before this one merges would force one more renumber, as decision 1 describes.
 - The demo gets two more rows. UI tests that read the demo list are run in full (tasks) to catch any break.
