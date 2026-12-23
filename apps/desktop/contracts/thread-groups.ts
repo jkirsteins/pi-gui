@@ -17,7 +17,7 @@ import {
 import { THREAD_START_TITLE, type ThreadStartRecord } from "./thread-start";
 import { scriptRunActivityAt, type ScriptRunRecord } from "./project-runs";
 import { threadCards } from "./workflow-cards";
-import { splitStageTitle } from "./stage-title";
+import { isFinishedStage, splitStageTitle } from "./stage-title";
 import { workflowCounts, workflowProgressText } from "./workflow-progress";
 import { taskLeadOf } from "./task-threads";
 
@@ -79,7 +79,7 @@ function anyNested(
  */
 export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   const stage = splitStageTitle(thread.session.title).stage;
-  const finished = stage === "Done" || stage === "Merged" || stage === "Closed";
+  const finished = isFinishedStage(stage);
   if (!finished) {
     if (thread.awaitingAnswer) return "waiting";
     if (anyNested(thread, (entry) => Boolean(entry.awaitingAnswer))) return "waiting";

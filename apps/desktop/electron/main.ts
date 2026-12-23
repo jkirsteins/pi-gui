@@ -1560,6 +1560,8 @@ app
           childNoticesSettled: () => store.childNoticesSettled(),
           scriptRunNotificationsSettled: () =>
             notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
+          sendUnheard: (sessionRef: SessionRef, text: string) =>
+            store.sendUnheardForTest(sessionRef, text),
           sessionEventsReceived: (sessionRef: SessionRef) =>
             store.sessionEventsReceivedForTest(sessionRef),
           holdSessionEvents: () => {
