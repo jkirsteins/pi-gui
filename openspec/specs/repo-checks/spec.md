@@ -8,7 +8,7 @@ The repository's own check suite, run with `pnpm check`, passes on the base bran
 
 ### Requirement: Source files are Prettier-formatted
 
-Every file that `pnpm format:check` inspects SHALL already match Prettier's output.
+Every file that `pnpm format:check` inspects SHALL already match Prettier's output. Markdown under `openspec/` SHALL be left out of the check, because Prettier changes its meaning: it strips spaces inside code spans and joins words around escaped backticks.
 
 #### Scenario: Formatting check passes
 
@@ -56,3 +56,13 @@ This repository SHALL track no lifecycle task files, and none of these files add
 - **WHEN** the tracked files under these paths and the lifecycle's old and new task folders are listed
 - **THEN** the list is empty
 - **Verified by:** `files=$(git ls-files -- .pi/task .pi-gui f1 plans docs/pr-63 video/public/captures/debug-fresh-app.png video/public/captures/debug-pre-slash.png) && test -z "$files"`
+
+### Requirement: Lint runs to completion and passes
+
+`pnpm lint` SHALL finish without running out of memory and SHALL report no errors and no warnings, with every typed-lint program it has today.
+
+#### Scenario: Lint passes
+
+- **WHEN** `pnpm lint` runs at the root of the repository with dependencies installed
+- **THEN** ESLint finishes, reports no problems, and the command exits 0
+- **Verified by:** `pnpm lint`

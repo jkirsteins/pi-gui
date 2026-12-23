@@ -13,9 +13,9 @@ In every thread, pi-gui SHALL ask the user before an agent's shell command runs 
 #### Scenario: A forced command asks the user and runs only after Allow once
 
 - **WHEN** an agent in a thread on a git project that is not a lifecycle task runs `git add -f a.md && echo staged-a`
-- **THEN** a card shows the command and the project folder with the choices "Allow once" and "Refuse", and nothing is staged while it is open
+- **THEN** a question card titled "Allow a forced git command?" offers the choices "Allow once" and "Refuse", the thread's question record shows the command and the project folder, and nothing is staged while the card is open
 - **AND** after the user picks "Allow once", the command runs and `a.md` is staged
-- **AND** when the agent then runs `git add --force b.md`, a new card asks again and `b.md` is not staged
+- **AND** when the agent then runs `git add --force b.md`, a new card asks again, the newest question record shows that command, and `b.md` is not staged
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/runtime-process.spec.ts -g "an agent's forced git command asks the user and runs only after Allow once"`
 
 #### Scenario: A refused forced command does not run
