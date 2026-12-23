@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { loadBrand } from "../branding/brand.mjs";
+import { loadBrand, renderStoreText } from "../branding/brand.mjs";
+import { writeBrandConfig } from "../apps/ios/scripts/ios.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const brandFile = path.join(repoRoot, "branding", "brand.json");
@@ -69,3 +70,51 @@ test("the app name appears only in the brand file", () => {
 });
 
 export { brandFile, repoRoot, tmpdir };
+
+test("a new name in the brand file reaches every surface", () => {
+  const real = loadBrand(brandFile);
+  const temp = fs.mkdtempSync(path.join(tmpdir(), "brand-rename-"));
+  try {
+    const copy = path.join(temp, "brand.json");
+    fs.writeFileSync(
+      copy,
+      JSON.stringify({ ...real, appName: "Zzrename", publisher: "Test Publisher" }),
+    );
+    const iosDir = path.join(temp, "ios");
+    writeBrandConfig(iosDir, copy);
+    const xcconfig = fs.readFileSync(path.join(iosDir, "generated", "Brand.xcconfig"), "utf8");
+    assert.match(xcconfig, /^APP_DISPLAY_NAME = Zzrename$/m);
+
+    const text = renderStoreText(loadBrand(copy));
+    assert.ok(text.name === "Zzrename");
+    assert.ok(text.description.includes("Zzrename"));
+    assert.ok(text.reviewNotes.includes("Zzrename"));
+    assert.equal(text.copyright, "2026 Test Publisher");
+
+    const site = path.join(temp, "site");
+    const built = spawnSync(
+      process.execPath,
+      [path.join(repoRoot, "apps", "site", "build.mjs"), "--brand", copy, "--out", site],
+      { encoding: "utf8" },
+    );
+    assert.equal(built.status, 0, built.stderr);
+    for (const page of ["privacy.html", "support.html", "index.html"]) {
+      assert.ok(fs.readFileSync(path.join(site, page), "utf8").includes("Zzrename"), page);
+    }
+
+    const outputs = [
+      ["Brand.xcconfig", xcconfig],
+      ...Object.entries(text),
+      ...fs.readdirSync(site).map((name) => [name, fs.readFileSync(path.join(site, name), "utf8")]),
+    ];
+    for (const [name, value] of outputs) {
+      assert.ok(
+        !value.toLowerCase().includes(real.appName.toLowerCase()),
+        `${name} has the old name`,
+      );
+      assert.ok(!/\{appName\}|\{publisher\}|\{\{/.test(value), `${name} has a placeholder`);
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});

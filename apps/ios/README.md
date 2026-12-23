@@ -135,7 +135,7 @@ Finished Mermaid fences in replies are drawn to PNG in the Rust core (`merman` w
 | Added                    | 21.18 MB |
 | Added, `gzip -9`         | 9.26 MB  |
 
-Measured on 2026-12-17, MacBook Pro (Apple M1 Max), with the commands below, before being the base branch `jk` and after being this change. MB means 10^6 bytes. Size tuning (LTO, a smaller optimisation level for dependencies) is TASK-360.14.
+Measured on 2026-12-17, MacBook Pro (Apple M1 Max), with the commands below, before being the base branch `jk` and after being this change. MB means 10^6 bytes. Size tuning (LTO, a smaller optimisation level for dependencies) is TASK-360.51.
 
 ```sh
 # size: build from base branch `jk` and from this branch, then strip a copy
@@ -186,3 +186,62 @@ The Swift 6.4 optimizer (Xcode 27) crashes in Release on a `switch` over an opti
 
 - Relay: `wss://pi-relay.kirsteins.me`. Check with the relay's deployed-run test and `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 5`.
 - Desktop: `pnpm --filter @pi-gui/desktop package:dir` writes the commit into the app's `Info.plist` as `PiGuiCommit`. Swap the new app into `apps/desktop/release/mac-arm64/pi-gui.app` of the primary checkout with two renames (the old app becomes `pi-gui.app.previous`, kept for rollback), then quit and reopen pi-gui. `node apps/desktop/scripts/check-running-build.mjs` checks the running app. Turn on `Settings -> Phone access`.
+
+## App Store release
+
+The App Store text, the support and privacy URLs and the store id live in `branding/brand.json`, the one place for user-facing brand text. A new name there reaches the home screen label, the store text and the pages. Commands, run from the repository root:
+
+| Command                                                  | What it does                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node apps/ios/scripts/ios.mjs screenshots [--no-build]` | Runs only `PiUITests/StoreScreenshotTests/testCaptureStoreScreens` in demo mode on one reused simulator per display type and writes JPEGs to `target/store-screenshots/<display type>/`. Fails unless every file has the right name, size and no alpha channel. |
+| `node apps/ios/scripts/store.mjs upload [--dry-run]`     | Makes the iOS version's listing match the brand file: text, URLs, category, age rating, content rights, price, availability, review notes and contact, screenshots and build. It writes only what differs and touches no macOS version.                         |
+| `node apps/ios/scripts/store.mjs status`                 | Read only. Exits 0 only when nothing the API can read is missing and the version is not submitted. It always reminds that App Privacy is not readable.                                                                                                          |
+
+The review contact is copied once, read only, from the App Store Connect review details of another app of the same account into `~/.appstoreconnect/review-contact.json` (mode 600, outside the repository). Its values are never printed. Without the file, `upload` leaves the contact alone and `status` names it as missing.
+
+The user submits the version for review by hand in App Store Connect, and handles App Review and the release. No script submits, and `store.mjs` refuses every submission endpoint (`storeRequest`).
+
+By-hand steps:
+
+1. Only if App Store Connect refuses the API write of the Xcode Cloud workflow ("Deployment configured for unknown action"): Xcode > Product > Xcode Cloud > Manage Workflows > "TestFlight" > Archive - iOS > Deployment Preparation "TestFlight and App Store". Then run `pnpm ios:testflight` and `store.mjs upload`.
+2. App Privacy in App Store Connect: enter the answers below and publish.
+3. Submit for review, answer App Review and release (the release type is manual).
+
+### App Privacy
+
+The API cannot read or write App Privacy. Enter them by hand:
+
+1. Do you or your third-party partners collect data from this app? Yes.
+2. Data type: Identifiers > Device ID. No other type.
+3. Purpose: App Functionality only.
+4. Not linked to the user's identity.
+5. No tracking.
+
+Why: Apple counts data as collected when it leaves the device in a way that lets the developer keep it longer than needed to serve the request. Only the App Attest record is kept. It identifies one install of the app on one device, links to no person or account, and is used only for security.
+
+| Data                                                                      | Where it goes                                                                                                                                 | Kept by the publisher?                  |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| Prompts, replies, transcripts, cards, photos and files                    | Sealed with Noise end to end between the phone and the user's own Mac (`crates/pi-remote-protocol`); the relay forwards opaque frames         | No. The publisher cannot read them.     |
+| Pairing keys, desktop key, relay URL                                      | Keychain on the phone                                                                                                                         | No (on device)                          |
+| Preferences                                                               | `UserDefaults` key `pi.prefs` on the phone                                                                                                    | No (on device)                          |
+| Push device token                                                         | Sent end to end encrypted to the user's Mac; the Mac sends it with each push request; the relay passes it to APNs and stores and logs nothing | No: used only to serve that one request |
+| Notification text                                                         | The relay sends fixed generic text; the details are sealed for the phone and opened by the notification extension                             | No                                      |
+| IP address, connection times                                              | Seen by Cloudflare while it carries the connection; the relay Worker logs nothing and Workers Logs and traces are off                         | No                                      |
+| App Attest record: random phone id, key id, public key, assertion counter | Stored by the relay in the room's Durable Object while the phone is paired; deleted when the Mac revokes the phone                            | Yes                                     |
+| Camera                                                                    | Scans the pairing code on the phone; photos are attachments (first row)                                                                       | No                                      |
+
+`Pi/PrivacyInfo.xcprivacy` declares the same (`NSPrivacyCollectedDataTypeDeviceID`, not linked, no tracking, app functionality) and `check-privacy-manifest.mjs` requires it.
+
+### Export compliance
+
+`ITSAppUsesNonExemptEncryption` is `false` in `project.yml`, as in the user's other shipped apps (decided 2026-12-16). The encryption declaration `76f822d9-7101-4c1a-a5a8-ca120617619a` filed earlier is unused.
+
+### App size
+
+Read from `buildBundleFileSizes` of build 70 (the newest build when this was written; it is of the same app code), in MB (10^6 bytes). The App Store eligible build that `store.mjs` attaches replaces it once Xcode Cloud has made one; `store.mjs status` prints the size of the attached build.
+
+| Date       | Build | Download, universal | Install, universal | Download, iPhone 16 Pro | Install, iPhone 16 Pro |
+| ---------- | ----- | ------------------- | ------------------ | ----------------------- | ---------------------- |
+| 2026-12-23 | 70    | 26.2 MB             | 27.6 MB            | 12.0 MB                 | 26.9 MB                |
+
+Far below the 200 MB cellular download limit. No size tuning: TASK-360.51.

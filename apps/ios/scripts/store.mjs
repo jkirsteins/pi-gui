@@ -736,7 +736,8 @@ function sizeLine(sizes) {
 }
 
 export async function buildSizes(buildId) {
-  const bundles = (await get(`/v1/builds/${buildId}/buildBundles`)).data ?? [];
+  const build = await get(`/v1/builds/${buildId}?include=buildBundles`);
+  const bundles = build.included?.filter((item) => item.type === "buildBundles") ?? [];
   const sizes = [];
   for (const bundle of bundles.slice(0, 1)) {
     for (const item of await all(`/v1/buildBundles/${bundle.id}/buildBundleFileSizes?limit=200`)) {

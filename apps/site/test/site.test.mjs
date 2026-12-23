@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -69,7 +70,7 @@ test("the pages are built from the brand file", () => {
     for (const name of fs.readdirSync(out)) {
       const text = read(out, name);
       assert.ok(!text.includes("{{"), `${name} has a placeholder`);
-      assert.ok(!/pi-gui/i.test(text), `${name} names pi-gui`);
+      assert.ok(!new RegExp("pi" + "-gui", "i").test(text), `${name} names the upstream product`);
       assert.ok(!text.includes("<script"), `${name} has a script`);
       for (const url of text.match(/https?:\/\/[^\s"'<>)]+/g) ?? []) {
         if (name === "_headers") continue;
@@ -196,5 +197,31 @@ test("the local Workers runtime serves the pages with their headers", async () =
     assert.equal(await missing.text(), read(target, "404.html"));
   } finally {
     await server.stop();
+  }
+});
+
+test("the readme records the deploy", () => {
+  const readme = fs.readFileSync(path.join(siteDir, "README.md"), "utf8");
+  const start = readme.indexOf("\n## Deployed run");
+  assert.notEqual(start, -1, "README.md has no '## Deployed run' section");
+  const rest = readme.slice(start + 1);
+  const next = rest.slice(3).search(/\n## /);
+  const section = next === -1 ? rest : rest.slice(0, next + 3);
+  assert.match(section, /\d{4}-\d{2}-\d{2}/);
+  for (const text of ["Cloudflare MCP tools", "apps.kirsteins.me"])
+    assert.ok(section.includes(text), `the section does not name ${text}`);
+  const out = fs.mkdtempSync(path.join(tmpdir(), "site-readme-"));
+  try {
+    const built = spawnSync(process.execPath, [build, "--out", out], { encoding: "utf8" });
+    assert.equal(built.status, 0, built.stderr);
+    for (const name of fs.readdirSync(out)) {
+      const sha = crypto
+        .createHash("sha256")
+        .update(fs.readFileSync(path.join(out, name)))
+        .digest("hex");
+      assert.ok(section.includes(sha), `the section has no SHA-256 for ${name} (${sha})`);
+    }
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
   }
 });

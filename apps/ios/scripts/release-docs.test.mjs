@@ -86,3 +86,47 @@ test("the key-text search reads staged content", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+function sectionOf(readme, heading, level) {
+  const marker = `${"#".repeat(level)} ${heading}`;
+  const start = readme.indexOf(`\n${marker}\n`);
+  assert.notEqual(start, -1, `README.md has no '${marker}' section`);
+  const rest = readme.slice(start + 1 + marker.length);
+  const next = rest.search(new RegExp(`\\n#{1,${level}} `));
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+test("the readme describes the App Store release", () => {
+  const readme = fs.readFileSync(path.join(repoRoot, "apps", "ios", "README.md"), "utf8");
+  const release = sectionOf(readme, "App Store release", 2);
+  for (const text of [
+    "ios.mjs screenshots",
+    "store.mjs upload",
+    "store.mjs status",
+    "branding/brand.json",
+    "review-contact.json",
+    "The user submits the version for review by hand in App Store Connect",
+  ])
+    assert.ok(release.includes(text), `the section does not name ${text}`);
+  const privacy = sectionOf(readme, "App Privacy", 3);
+  for (const text of [
+    "Device ID",
+    "App Functionality",
+    "Not linked",
+    "No tracking",
+    "Enter them by hand",
+  ])
+    assert.ok(privacy.includes(text), `App Privacy does not name ${text}`);
+  const exportCompliance = sectionOf(readme, "Export compliance", 3);
+  for (const text of [
+    "ITSAppUsesNonExemptEncryption",
+    "false",
+    "76f822d9-7101-4c1a-a5a8-ca120617619a",
+  ])
+    assert.ok(exportCompliance.includes(text), `Export compliance does not name ${text}`);
+  const size = sectionOf(readme, "App size", 3);
+  assert.match(size, /\|\s*\d{4}-\d{2}-\d{2}\s*\|\s*\d+\s*\|[^\n]*\d+\.\d MB[^\n]*\d+\.\d MB/);
+  assert.ok(size.includes("TASK-360.51"));
+  const cost = sectionOf(readme, "Mermaid cost", 2);
+  assert.ok(cost.includes("TASK-360.51") && !cost.includes("TASK-360.14"));
+});
