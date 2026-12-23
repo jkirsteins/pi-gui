@@ -45,7 +45,7 @@ One owner SHALL write UI state and orchestration children, only through `request
 
 - **WHEN** the user data holds a parent thread, a child thread and a child-store file that links the child to the parent, a test hook keeps every scheduled save from running, and the user renames the child thread from the sidebar, types "draft survives restart" into the parent's composer, collapses the sidebar, and the app quits
 - **THEN** more than 1 s after the last change and before the quit, neither `ui-state.json` nor the child's file holds the changes
-- **AND** after a restart the parent's composer shows "draft survives restart", the sidebar is collapsed, and `orchestrationChildren` in the app state has the child with its new title
+- **AND** after a restart the parent's composer shows "draft survives restart", the sidebar is collapsed, and main's child records, read through the main-process test hook, hold exactly the child, with the title "Renamed child"
 - **AND** after the quit and before the restart, the child's file in the child store holds the title "Renamed child"
 - **AND** `ui-state.json` has no `orchestrationChildren` field
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:ui-state-persistence --grep "drafts, settings and child changes survive a quit right after the change"`
@@ -85,7 +85,7 @@ When `ui-state.json` holds `orchestrationChildren`, startup SHALL write each chi
 - **THEN** the read-only start shows a startup diagnostic that the legacy UI state could not be fully migrated, `ui-state.json` still equals the seeded bytes, and no `ui-state.pre-child-store.*.json` file exists
 - **AND** after the first writable start `ui-state.json` is version 19, has the draft and has no `orchestrationChildren` field, and the child store holds files for A, B and C
 - **AND** exactly one `ui-state.pre-child-store.*.json` file exists and its bytes equal the seeded `ui-state.json`
-- **AND** after the restart the app state holds A with the goal "Stored goal", and B and C with their seeded goals, and the draft is restored
+- **AND** after the restart main's child records, read through the main-process test hook, hold exactly A with the goal "Stored goal" and B and C with their seeded goals, and the draft is restored
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:ui-state-persistence --grep "children in an older ui-state file move into the child store"`
 
 ### Requirement: UI state writes are compact and validate the saved file once

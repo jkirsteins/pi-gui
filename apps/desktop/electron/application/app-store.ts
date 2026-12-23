@@ -722,7 +722,7 @@ export class DesktopAppStore {
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.workflowsFilePath = join(options.userDataDir, "workflows.json");
     this.worktreeTracker = new WorktreeTracker(
-      join(options.userDataDir, "tracked-worktrees.json"),
+      options.userDataDir,
       (worktree) => this.removeTrackedWorktree(worktree),
       () => {
         this.state = {
@@ -3897,7 +3897,10 @@ export class DesktopAppStore {
       await this.worktreeTracker.load();
       this.state = { ...this.state, worktreeTotals: this.worktreeTracker.getTotals() };
     } catch (error) {
-      console.error("[app-store] tracked-worktrees.json is invalid; worktree tracking off", error);
+      console.error(
+        "[app-store] the tracked worktrees file is invalid; worktree tracking off",
+        error,
+      );
     }
 
     try {

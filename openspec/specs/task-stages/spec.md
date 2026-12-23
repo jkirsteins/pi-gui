@@ -91,13 +91,13 @@ When a lead's task enters done, the system SHALL, without any agent tool call, s
 
 - **WHEN** a lead has started an idle implementer and a PR Babysitter that is mid-run with an active 10-minute wake-up, the lead has a scheduled task of its own with a new-thread target, the babysitter runs `git push` after the pull request is merged, and the lead then moves the task to done
 - **THEN** the babysitter's push is refused, the babysitter is stopped and idle, the implementer and the babysitter are both archived, the babysitter's wake-up no longer exists, the lead's own scheduled task is completed with no next run time, the lead is not archived and is still the selected thread, and the lead's `set_stage` call reports the stage as done
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/task-done-stand-down.spec.ts -g "entering done stops and archives the task's workers and deletes their schedules"`
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/task-done-stand-down.spec.ts -g "entering done stops and archives the task's workers and deletes their schedules" --repeat-each=5 --workers=3`
 
 #### Scenario: Other threads are left alone
 
 - **WHEN** a lead's task enters done while a thread the lead did not start is running and has an active scheduled task
 - **THEN** that thread keeps running, is not archived, and its scheduled task stays active
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/task-done-stand-down.spec.ts -g "entering done leaves threads, schedules and archive state outside the task alone"`
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/task-done-stand-down.spec.ts -g "entering done leaves threads, schedules and archive state outside the task alone" --repeat-each=5 --workers=3`
 
 #### Scenario: Only the lead signals done
 

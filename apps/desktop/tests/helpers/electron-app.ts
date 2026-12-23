@@ -2160,6 +2160,22 @@ export async function startThreadFromSurface(
     await window.getByLabel("New thread prompt").fill(prompt);
   }
   await expect(startButton).toBeEnabled({ timeout: 15_000 });
+  // Right after launch the composer drops its "Starting pi..." line and can flash a model notice,
+  // which moves the button by up to 27 px. A press that lands before the move releases outside
+  // the button, so no click fires. Click only once the button has stopped moving.
+  await expect
+    .poll(
+      async () => {
+        const boxes: string[] = [];
+        for (let read = 0; read < 3; read += 1) {
+          if (read > 0) await window.waitForTimeout(100);
+          boxes.push(JSON.stringify(await startButton.boundingBox()));
+        }
+        return new Set(boxes).size === 1;
+      },
+      { message: "The Start thread button kept moving", timeout: 10_000 },
+    )
+    .toBe(true);
   await startButton.click();
   const pending = window.getByRole("button", { name: "Starting thread...", exact: true });
   const composer = window.getByTestId("composer");
@@ -2818,4 +2834,40 @@ export async function openSkillsViaPalette(window: Page): Promise<void> {
 export async function openExtensionsViaPalette(window: Page): Promise<void> {
   await runPaletteAction(window, "Extensions");
   await expect(window.getByTestId("extensions-surface")).toBeVisible();
+}
+
+/** Test mode: main's full child records, which the window no longer receives. */
+export async function getMainChildRecords(
+  harness: DesktopHarness,
+): Promise<DesktopAppState["orchestrationChildren"]> {
+  await harness.firstWindow();
+  return harness.electronApp.evaluate(() => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: {
+          orchestrationChildren?: () => DesktopAppState["orchestrationChildren"];
+        };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.orchestrationChildren) throw new Error("Child-record hook is unavailable");
+    return hooks.orchestrationChildren();
+  });
+}
+
+/** Test mode: main's whole queue of a thread, thread messages included. */
+export async function getMainQueuedMessages(
+  harness: DesktopHarness,
+  sessionRef: SessionRef,
+): Promise<DesktopAppState["queuedComposerMessages"]> {
+  return harness.electronApp.evaluate((_, ref) => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: {
+          queuedMessages?: (ref: SessionRef) => DesktopAppState["queuedComposerMessages"];
+        };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.queuedMessages) throw new Error("Queue hook is unavailable");
+    return hooks.queuedMessages(ref);
+  }, sessionRef);
 }

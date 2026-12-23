@@ -41,6 +41,14 @@ A turn that an agent, an epic workflow, a scheduled task or a child completion n
 - **AND** when the user then selects "Slot skip 8S" and sends "User's later message" from its composer, a later model request of the new session holds that message, and the first model request of the new session does not
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/start-thread-tool.spec.ts -g "the start_thread prompt starts at once when every turn slot is taken"`
 
+#### Scenario: Follow-ups held at the gate all arrive in order
+
+- **WHEN** the limit is 1, the user's message in thread A gets a reply that the test holds open, the test runs `create_child_thread` for A with a brief whose reply the test also holds open, and then runs `send_message_to_thread` from A to that child six times, with "Burst one" to "Burst six"
+- **THEN** `create_child_thread` returns the initial prompt status `waiting` and each `send_message_to_thread` returns the status `waiting`
+- **AND** after A's reply is released, the child's turn starts, and main's queue of the child, read through the main-process test hook, ends with the message "Burst six" while the child's reply is still held
+- **AND** after the child's reply is released, the child goes idle within 30 s, and its user messages, counting each thread message by its body, are exactly the brief followed by "Burst one" to "Burst six" in that order
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/turn-gate.spec.ts -g "follow-ups held at the gate all arrive in order"`
+
 ### Requirement: A turn waiting for the user holds no slot
 
 The gate SHALL NOT count a running turn toward the limit while its thread has a question or prompt open for the user. This includes the `ask_user` question of an epic workflow's subtask lead, which the workflow thread answers. When the question closes, the turn SHALL go on without waiting and count again.
