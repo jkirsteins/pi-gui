@@ -3,10 +3,10 @@ id: TASK-360.13
 title: >-
   Remote access hardening: version compatibility, limits, large threads and a
   threat model
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T00:07:47Z'
-updated_date: '2026-12-22T05:32:26Z'
+updated_date: '2026-12-23T08:59:03Z'
 labels:
   - remote
   - ios
@@ -53,3 +53,15 @@ Decided by the user on 2026-12-17, for every future task in this epic: no end-to
 
 OpenSpec change: remote-access-hardening. Compatibility policy decided by the user: keep every older protocol version; raise the minimum only on a change that cannot be backward compatible, and only to a version that shipped in an earlier release of both app and desktop.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #220 merged. Changes:
+- **Compatibility policy:** written in crates/pi-remote-protocol/README.md. Every older protocol version stays accepted. The minimum is raised only for a breaking change, and only to a version that both the app and the desktop already shipped.
+- **Update screen fix:** a paired phone on an incompatible desktop now keeps its socket and recovers by itself.
+- **Threat model:** new docs/remote-threat-model.md, with every mitigation linked to a test that exists. The check parses Rust tests with syn and lists node tests without running them.
+- **Large threads:** a test shows a 5000-entry thread loads page by page.
+- **Reconnect:** core and bridge tests cover desktop restart, sleep and wake, relay redeploy, network switch and a long time in the background.
+- **Relay load test:** 100 rooms in parallel, with the run recorded in the relay README.
+<!-- SECTION:FINAL_SUMMARY:END -->
