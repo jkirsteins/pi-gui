@@ -92,9 +92,9 @@ A new phone with an old desktop must not resend: the old desktop has no memory a
 - Version 7 adds no message and no field. The generated TypeScript and Swift do not change.
 - The desktop's bridge (`crates/pi-remote-node`) uses `SUPPORTED_VERSIONS`, so a desktop built from this change speaks version 7. The desktop memory (Decision 2) ships in the same build.
 - `crates/pi-remote-protocol/README.md` gives the range 1 to 7 and what version 7 means.
-- These existing tests assume 6 as the top version and change with it (the spike below lists their failures):
+- These existing tests assume 6 as the top version and fail until the change is complete (the spike below lists their failures):
   - `crates/pi-remote-protocol/tests/versions.rs` `overlapping_ranges_agree_on_the_highest_common_version`: as its modified scenario says.
-  - `crates/pi-remote-protocol/tests/readme.rs` `readme_states_the_compatibility_policy_and_the_supported_range`: passes once the README says 1 to 7.
+  - `crates/pi-remote-protocol/tests/readme.rs` `readme_states_the_compatibility_policy_and_the_supported_range`: it builds the expected range from `SUPPORTED_VERSIONS`, so it passes once the README says 1 to 7. The test file does not change.
   - `crates/pi-remote-core/tests/pairing.rs` `ending_answers_stop_retrying` case (c): the unsupported desktop becomes `{ min: 8, max: 8 }`, and the phone range in its assertion becomes 1 to 7.
   - `crates/pi-remote-core/tests/screen.rs` `screen_and_banner_follow_the_connection`: the newer desktop becomes 8 to 8, and the detail becomes "Update this app. It speaks protocol 1 to 7, and the desktop speaks 8 to 8."; the older detail says "1 to 7".
   - `crates/pi-remote-core/tests/project_header.rs` `folding_stays_on_the_phone_and_survives_a_restart`: it asserts the session version `Some(6)`; it becomes `Some(7)`.

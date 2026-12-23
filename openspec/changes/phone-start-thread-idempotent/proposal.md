@@ -27,7 +27,7 @@ None.
 
 ## Impact
 
-- `crates/pi-remote-protocol/src/lib.rs`, its README and its `versions.rs` and `readme.rs` tests.
+- `crates/pi-remote-protocol/src/lib.rs`, its README and its `versions.rs` test. The `readme.rs` test reads the range from `SUPPORTED_VERSIONS`, so it passes with the new README and does not change.
 - `crates/pi-remote-core/src/app.rs`, `connection.rs`, `effects.rs`, `uploads.rs` and `tests/new_thread.rs`. `tests/pairing.rs`, `tests/screen.rs` and `tests/project_header.rs` assume 6 as the top version and move to 7 (unsupported: 8).
 - `apps/desktop/electron/remote/phone-start.ts`, `apps/desktop/tests/unit/phone-start.spec.ts` and `apps/desktop/tests/unit/phone-view.spec.ts`.
 - Not changed: the desktop New thread screen, phone sends into existing threads, the iOS views and the generated TypeScript and Swift types.
