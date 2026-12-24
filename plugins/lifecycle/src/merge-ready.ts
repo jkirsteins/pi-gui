@@ -19,12 +19,13 @@ function checkPassed(check: Check): boolean {
     : false;
 }
 
-/** Reads `gh pr view --json number,state,isDraft,mergeable,statusCheckRollup` output. */
+/** Reads `gh pr view --json number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup` output. A branch behind its base is not ready. */
 export function isMergeReady(json: string): boolean {
   let pr: {
     state?: unknown;
     isDraft?: unknown;
     mergeable?: unknown;
+    mergeStateStatus?: unknown;
     statusCheckRollup?: unknown;
   };
   try {
@@ -35,6 +36,7 @@ export function isMergeReady(json: string): boolean {
   if (!pr || pr.state !== "OPEN" || pr.isDraft !== false || pr.mergeable !== "MERGEABLE") {
     return false;
   }
+  if (pr.mergeStateStatus === "BEHIND") return false;
   const checks = Array.isArray(pr.statusCheckRollup) ? (pr.statusCheckRollup as Check[]) : [];
   return checks.every(checkPassed);
 }
@@ -75,7 +77,7 @@ export async function refreshMergeReady(
   }
   const result = await exec(
     "gh",
-    ["pr", "view", "--json", "number,state,isDraft,mergeable,statusCheckRollup"],
+    ["pr", "view", "--json", "number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup"],
     { cwd: root, timeoutMs: 30_000 },
   );
   const ready = result.code === 0 && isMergeReady(result.stdout);

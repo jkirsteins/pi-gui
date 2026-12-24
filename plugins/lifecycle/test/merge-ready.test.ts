@@ -36,6 +36,8 @@ test("pull request readiness", () => {
     ),
     true,
   );
+  assert.equal(isMergeReady(pr({ mergeStateStatus: "CLEAN" })), true);
+  assert.equal(isMergeReady(pr({ mergeStateStatus: "BEHIND" })), false);
   assert.equal(isMergeReady(pr({ isDraft: true })), false);
   assert.equal(isMergeReady(pr({ state: "CLOSED" })), false);
   assert.equal(isMergeReady(pr({ state: "MERGED" })), false);
@@ -73,6 +75,7 @@ test("merge readiness is refreshed only in monitor", async () => {
   });
   assert.equal(readState(root)?.mergeReady, true);
   assert.deepEqual(ready.calls[0].slice(0, 3), ["gh", "pr", "view"]);
+  assert.ok(ready.calls[0][ready.calls[0].indexOf("--json") + 1].split(",").includes("mergeStateStatus"));
 
   const numbered = fakeExec({ code: 0, stdout: pr({ number: 21 }) });
   assert.equal((await refreshMergeReady(root, "ship it", "monitor", numbered.exec)).number, 21);
