@@ -139,6 +139,7 @@ export interface WorkspaceOwnerHost {
     requested: ExtensionFlagValues | undefined,
   ): Promise<ResolvedExtensionFlags>;
   extensionFlagsForSession(sessionRef: SessionRef): ExtensionFlagValues | undefined;
+  isBuiltinExtensionEnabled(name: string): boolean;
   /** Record what a thread's pi session started with and, when chosen in New thread, the workspace's next defaults. */
   recordExtensionFlags(
     sessionRef: SessionRef,
