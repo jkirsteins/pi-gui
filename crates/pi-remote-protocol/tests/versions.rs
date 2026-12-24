@@ -30,6 +30,7 @@ fn overlapping_ranges_agree_on_the_highest_common_version() {
     assert_eq!(SUPPORTED_VERSIONS, range(1, 12));
     assert_eq!(ARCHIVE_SINCE_VERSION, 9);
     assert_eq!(BACKLOG_SINCE_VERSION, 10);
+    assert_eq!(NEW_PROJECT_SINCE_VERSION, 11);
     assert_eq!(QUEUE_SINCE_VERSION, 12);
     assert_eq!(NEW_THREAD_SINCE_VERSION, 4);
     assert_eq!(PROJECT_ACTIONS_SINCE_VERSION, 5);

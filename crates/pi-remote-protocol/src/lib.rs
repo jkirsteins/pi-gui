@@ -11,11 +11,11 @@ mod session;
 
 pub use envelope::{
     BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
-    BacklogProject, BacklogTask, BacklogTaskDetail, Card, CardClose, EntryKind, Hello, HelloReply,
-    ImagePage, ImageSource, IntentKind, LimitLine, LimitTone, Message, ModelChoice, ModelRef,
-    Project, ProjectAction, QuestionEntry, QueuedMessage, RunOutput, RunState, Script, ScriptGroup,
-    ScriptList, SectionPage, StartEnvironment, StartKind, StateChange, StateSnapshot, TaskThread,
-    ThreadAction, ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry,
+    BacklogProject, BacklogTask, BacklogTaskDetail, BaseFolder, Card, CardClose, EntryKind, Hello,
+    HelloReply, ImagePage, ImageSource, IntentKind, LimitLine, LimitTone, Message, ModelChoice,
+    ModelRef, Project, ProjectAction, QuestionEntry, QueuedMessage, RunOutput, RunState, Script,
+    ScriptGroup, ScriptList, SectionPage, StartEnvironment, StartKind, StateChange, StateSnapshot,
+    TaskThread, ThreadAction, ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry,
     TranscriptPage, UploadKind, VersionRange,
 };
 pub use handshake::{
@@ -63,6 +63,9 @@ pub const ARCHIVE_SINCE_VERSION: u16 = 9;
 
 /// The first protocol version that has the backlog messages.
 pub const BACKLOG_SINCE_VERSION: u16 = 10;
+
+/// The first protocol version that has the New project messages.
+pub const NEW_PROJECT_SINCE_VERSION: u16 = 11;
 
 /// The first protocol version that has the queue actions.
 pub const QUEUE_SINCE_VERSION: u16 = 12;

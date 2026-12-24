@@ -239,6 +239,7 @@ import {
   type CardAnswerResult,
   type PhoneCardAnswer,
 } from "../remote/phone-commands";
+import { createPhoneCreateHost, type PhoneCreateHost } from "../remote/phone-start";
 import {
   flagsForOpening,
   startedByFlag,
@@ -2169,6 +2170,11 @@ export class DesktopAppStore {
 
   async startThread(input: StartThreadInput): Promise<DesktopAppState> {
     return this.workspaceOwner.startThread(input);
+  }
+
+  /** The phone's New project host, over this store's workspace owner. */
+  phoneCreateHost(): PhoneCreateHost {
+    return createPhoneCreateHost(this.workspaceOwner);
   }
 
   async startThreadFromPhone(input: StartThreadInput): Promise<SessionRef> {

@@ -16,17 +16,17 @@ use crate::queue::QueuedEdit;
 use crate::runs::{OpenRun, RunMenu};
 use crate::uploads::Uploads;
 use crate::view::{
-    CardView, ComposerFillView, ComposerView, ConnectionView, INTENT_EMPTY, INTENT_NOT_CONFIRMED,
-    IntentKindView, IntentView, ModelOptionView, NewThreadModelView, NewThreadProjectView,
-    NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView,
-    ThreadIndicatorView, ThreadView, ViewModel, banner,
+    BaseFolderView, CardView, ComposerFillView, ComposerView, ConnectionView, INTENT_EMPTY,
+    INTENT_NOT_CONFIRMED, IntentKindView, IntentView, ModelOptionView, NewProjectView,
+    NewThreadModelView, NewThreadProjectView, NewThreadView, PairingError, PillView,
+    ReadOnlyButton, ReadOnlyView, ScreenView, ThreadIndicatorView, ThreadView, ViewModel, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
-    CardClose, FrameError, Initiator, IntentKind, Message, ModelChoice, ModelRef,
-    NEW_THREAD_OPTIONS_SINCE_VERSION, NEW_THREAD_SINCE_VERSION, PairingPayload, Project, Session,
-    StartEnvironment, StartKind, StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction,
-    ThreadStatus,
+    BaseFolder, CardClose, FrameError, Initiator, IntentKind, Message, ModelChoice, ModelRef,
+    NEW_PROJECT_SINCE_VERSION, NEW_THREAD_OPTIONS_SINCE_VERSION, NEW_THREAD_SINCE_VERSION,
+    PairingPayload, Project, Session, StartEnvironment, StartKind, StateChange,
+    THREAD_MODEL_SINCE_VERSION, ThreadAction, ThreadStatus,
 };
 
 const NEW_THREAD_ATTACH_UNSUPPORTED: &str = "This desktop cannot take attachments for a new thread. Update pi-gui on the desktop, or remove the attachments to start.";
@@ -104,6 +104,10 @@ pub struct Model {
     pub(crate) starting: Option<PendingStart>,
     /// Why the last thread start failed.
     pub(crate) start_error: Option<String>,
+    /// The suggested base folders of the New project form, once the desktop sent them.
+    pub(crate) new_project_folders: Vec<BaseFolder>,
+    /// Why the last create failed.
+    pub(crate) new_project_error: Option<String>,
     /// The project the New thread sheet shows.
     pub(crate) new_thread_project: Option<String>,
     /// The New thread options of that project, once the desktop sent them.
@@ -206,6 +210,71 @@ impl Model {
             || (self.state == ConnectionView::Online
                 && !self.stale()
                 && self.peer_version >= Some(NEW_THREAD_SINCE_VERSION))
+    }
+
+    /// Whether New project is possible now.
+    fn can_create_project(&self) -> bool {
+        self.state == ConnectionView::Online
+            && !self.stale()
+            && self.peer_version >= Some(NEW_PROJECT_SINCE_VERSION)
+    }
+
+    fn new_project_view(&self) -> NewProjectView {
+        NewProjectView {
+            available: self.can_create_project(),
+            folders: self
+                .new_project_folders
+                .iter()
+                .enumerate()
+                .map(|(at, folder)| BaseFolderView {
+                    path: folder.path.clone(),
+                    hint: folder_hint(folder),
+                    is_default: at == 0,
+                })
+                .collect(),
+            pending: self.starting.is_some(),
+            error: self.new_project_error.clone(),
+        }
+    }
+
+    fn open_new_project(&mut self) -> Cmd {
+        if !self.can_create_project() {
+            return Command::done();
+        }
+        self.new_project_folders.clear();
+        self.transmit(Message::NewProjectOptionsRequest)
+            .unwrap_or_else(|_| Command::done())
+    }
+
+    fn create_project(&mut self, base_folder: String, name: String, text: String) -> Cmd {
+        if !self.can_create_project() || self.starting.is_some() || name.trim().is_empty() {
+            return Command::done();
+        }
+        self.new_project_error = None;
+        self.starting = Some(PendingStart {
+            id: None,
+            message: Message::CreateProject {
+                id: String::new(),
+                base_folder,
+                name,
+                text,
+            },
+        });
+        Command::request_from_shell(RandomOperation { len: 16 }).then_send(Event::StartId)
+    }
+
+    /// Ends the pending start with an error, shown in the part the start came from.
+    pub(crate) fn fail_start(&mut self, error: String) {
+        let creating = self.starting.take().is_some_and(|start| is_create(&start));
+        self.show_start_error(creating, error);
+    }
+
+    fn show_start_error(&mut self, creating: bool, error: String) {
+        if creating {
+            self.new_project_error = Some(error);
+        } else {
+            self.start_error = Some(error);
+        }
     }
 
     /// The image key of a project's icon.
@@ -394,20 +463,19 @@ impl Model {
             return Command::done();
         };
         if bytes.len() != 16 {
-            self.starting = None;
-            self.start_error = Some("The thread did not start.".into());
+            self.fail_start("The thread did not start.".into());
             return Command::done();
         }
         let start_id = format!("s-{}", data_encoding::BASE64URL_NOPAD.encode(bytes));
         *id = Some(start_id.clone());
-        if let Message::StartThread { id, .. } = message {
-            *id = start_id;
+        match message {
+            Message::StartThread { id, .. } | Message::CreateProject { id, .. } => *id = start_id,
+            _ => {}
         }
         let message = message.clone();
-        if self.uploads.has_new_thread_drafts() {
+        if matches!(message, Message::StartThread { .. }) && self.uploads.has_new_thread_drafts() {
             if self.session.is_none() && self.demo.is_none() {
-                self.starting = None;
-                self.start_error = Some(NOT_SENT.into());
+                self.fail_start(NOT_SENT.into());
                 return Command::done();
             }
             return self.start_thread_upload(message);
@@ -423,8 +491,7 @@ impl Model {
         match self.transmit(message.clone()) {
             Ok(send) => send,
             Err(FrameError::TooLarge) => {
-                self.starting = None;
-                self.start_error = Some("Too long to send.".into());
+                self.fail_start("Too long to send.".into());
                 Command::done()
             }
             Err(_) => Command::done(),
@@ -640,6 +707,7 @@ impl Model {
                 });
                 self.new_thread_options_asked = None;
             }
+            Message::NewProjectOptions { folders } => self.new_project_folders = folders,
             Message::ThreadModelOptions {
                 thread,
                 models,
@@ -673,14 +741,20 @@ impl Model {
                     return cmd;
                 }
                 if self.starting.as_ref().and_then(|s| s.id.as_deref()) == Some(id.as_str()) {
-                    self.starting = None;
+                    let creating = self.starting.take().is_some_and(|start| is_create(&start));
                     return match (ok, thread) {
                         (true, Some(thread)) => self.open_thread(thread),
                         (true, None) => Command::done(),
                         (false, _) => {
-                            self.start_error = Some(error.unwrap_or_else(|| {
-                                "The desktop refused to start the thread.".to_owned()
-                            }));
+                            let refusal = if creating {
+                                "The desktop refused to create the project."
+                            } else {
+                                "The desktop refused to start the thread."
+                            };
+                            self.show_start_error(
+                                creating,
+                                error.unwrap_or_else(|| refusal.to_owned()),
+                            );
                             Command::done()
                         }
                     };
@@ -726,6 +800,26 @@ impl Model {
             })
             .collect();
         Command::all(commands)
+    }
+
+    fn card_view(&self) -> Option<CardView> {
+        self.mirror.cards.first().map(|card| CardView {
+            id: card.id.clone(),
+            subtask: card.subtask.clone(),
+            heading: card.heading.clone(),
+            options: card.options.clone(),
+            ticked: self
+                .ticked
+                .as_ref()
+                .filter(|(id, _)| *id == card.id)
+                .map(|(_, option)| *option),
+            close_label: match card.close {
+                CardClose::Dismiss => "Dismiss",
+                CardClose::Cancel => "Cancel",
+            }
+            .into(),
+            pending: self.card_pending(&card.id),
+        })
     }
 
     fn shown_card(&self) -> Option<&pi_remote_protocol::Card> {
@@ -1147,6 +1241,12 @@ impl Model {
     fn handle_project(&mut self, event: Event) -> Cmd {
         match event {
             Event::PrefsLoaded(value) => self.on_prefs_loaded(value),
+            Event::OpenNewProject => self.open_new_project(),
+            Event::CreateProject {
+                base_folder,
+                name,
+                text,
+            } => self.create_project(base_folder, name, text),
             Event::OpenNewThread { project } => {
                 self.header.new_thread_project = project;
                 Command::done()
@@ -1262,23 +1362,7 @@ impl App for RemoteCore {
                 read_only: read_only_of(summary),
                 images: model.images.view(),
                 intent: intent_view(&model.mirror),
-                card: model.mirror.cards.first().map(|card| CardView {
-                    id: card.id.clone(),
-                    subtask: card.subtask.clone(),
-                    heading: card.heading.clone(),
-                    options: card.options.clone(),
-                    ticked: model
-                        .ticked
-                        .as_ref()
-                        .filter(|(id, _)| *id == card.id)
-                        .map(|(_, option)| *option),
-                    close_label: match card.close {
-                        CardClose::Dismiss => "Dismiss",
-                        CardClose::Cancel => "Cancel",
-                    }
-                    .into(),
-                    pending: model.card_pending(&card.id),
-                }),
+                card: model.card_view(),
             }
         });
         ViewModel {
@@ -1289,6 +1373,7 @@ impl App for RemoteCore {
             banner: banner(&model.state, stale, &model.mirror.limits),
             projects: model.project_views(),
             new_thread: model.new_thread_view(),
+            new_project: model.new_project_view(),
             icons: model.images.icons(),
             thread,
             settled_threads: model.settled_threads(),
@@ -1299,6 +1384,26 @@ impl App for RemoteCore {
             backlog: model.backlog_view(),
         }
     }
+}
+
+fn is_create(start: &PendingStart) -> bool {
+    matches!(start.message, Message::CreateProject { .. })
+}
+
+/// Which projects a base folder holds, for example "Has one, two and 3 more".
+fn folder_hint(folder: &BaseFolder) -> Option<String> {
+    let names = &folder.projects;
+    if names.is_empty() {
+        return None;
+    }
+    let more = (folder.project_count as usize).saturating_sub(names.len());
+    let list = match (names.as_slice(), more) {
+        ([only], 0) => only.clone(),
+        ([first, second], 0) => format!("{first} and {second}"),
+        ([first, second, third], 0) => format!("{first}, {second} and {third}"),
+        (names, more) => format!("{} and {more} more", names.join(", ")),
+    };
+    Some(format!("Has {list}"))
 }
 
 fn intent_view(mirror: &Mirror) -> Option<IntentView> {
