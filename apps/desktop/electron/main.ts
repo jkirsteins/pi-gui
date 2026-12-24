@@ -1517,6 +1517,7 @@ app
               snapshot: () => store.snapshot(),
               startThread: (input) => store.startThreadFromPhone(input),
             },
+            create: store.phoneCreateHost(),
             projects: {
               snapshot: () => store.snapshot(),
               runAction: (action) =>

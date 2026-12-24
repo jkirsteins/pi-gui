@@ -188,6 +188,28 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+/// A base folder the New project form suggests. Needs protocol version 11.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BaseFolder {
+    /// The absolute path of the folder.
+    pub path: String,
+    /// The names of up to three projects in the folder, in project list order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<String>,
+    /// How many projects the folder holds.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub project_count: u32,
+}
+
 /// One thread of a task, as the desktop's pill row shows it.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -990,6 +1012,25 @@ pub enum Message {
     },
     /// The text of one task, or why the desktop cannot read it. Needs protocol version 10.
     BacklogTaskDetail(BacklogTaskDetail),
+    /// Asks for the New project form's suggested base folders. Needs protocol version 11.
+    NewProjectOptionsRequest,
+    /// The suggested base folders; the first is the default. Needs protocol version 11.
+    NewProjectOptions {
+        /// The folders, default first.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        folders: Vec<BaseFolder>,
+    },
+    /// Creates a project like the desktop New project form; answered by `command_result`. Needs protocol version 11.
+    CreateProject {
+        /// The id that ties the result to the command.
+        id: String,
+        /// The base folder.
+        base_folder: String,
+        /// The folder name.
+        name: String,
+        /// What the user wants to build: the first message of the bootstrap thread.
+        text: String,
+    },
     /// A header action for a project. Needs protocol version 5.
     ProjectCommand {
         /// The id that ties the result to the command.
