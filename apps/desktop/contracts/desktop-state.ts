@@ -210,8 +210,8 @@ export interface SessionRecord {
   /** Set on a thread of a pausing or paused tree; `root` names the top-level thread, on any other. */
   readonly pause?: {
     readonly state: "pausing" | "paused";
-    /** Set only for a tree the disk pause paused. */
-    readonly cause?: "disk";
+    /** Set only for a tree the disk pause paused; "disk-cleared" once the level is no longer critical. */
+    readonly cause?: "disk" | "disk-cleared";
     readonly root?: {
       readonly workspaceId: string;
       readonly sessionId: string;

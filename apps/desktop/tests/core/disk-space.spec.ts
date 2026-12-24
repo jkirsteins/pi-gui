@@ -174,7 +174,7 @@ async function expectPausedFor(rig: Rig, ref: SessionRef, mark: string): Promise
   await select(rig, ref);
 }
 
-test("a full disk stops a running turn, holds new messages, and both go on when space returns", async () => {
+test("a full disk stops a running turn and holds new messages; the messages go on when space returns, the stopped thread on Resume", async () => {
   test.setTimeout(180_000);
   const hold = deferred();
   const rig = await startRig((request) => {
@@ -233,11 +233,28 @@ test("a full disk stops a running turn, holds new messages, and both go on when 
 
     await feedDisk(rig, 13);
     await expect
-      .poll(async () => (await messagesOf(rig, a, "assistant")).join("|"), { timeout: 60_000 })
-      .toContain("A reply");
-    await expect
       .poll(async () => (await messagesOf(rig, b, "assistant")).join("|"), { timeout: 60_000 })
       .toContain("B reply");
+    for (const request of requestsOf(rig, "hello B 2")) {
+      expect(countOf(request, "hello B 2")).toBe(1);
+    }
+    const aTitle = (await sessionOf(rig, a))?.title ?? "";
+    const aRow = sidebarRow(rig, aTitle);
+    await expect(aRow).toHaveAttribute("data-sidebar-indicator", "user-paused");
+    await expect(aRow.locator('[title="Paused - disk was almost full"]')).toHaveCount(1);
+    await select(rig, a);
+    await expect(rig.window.getByTestId("thread-pause")).toContainText(
+      "Paused - disk was almost full",
+    );
+    await expect(rig.window.getByTestId("thread-resume")).toHaveText("Resume");
+    const aBefore = requestsOf(rig, "Ask A").length;
+    await rig.window.waitForTimeout(3000);
+    expect(requestsOf(rig, "Ask A")).toHaveLength(aBefore);
+
+    await rig.window.getByTestId("thread-resume").click();
+    await expect
+      .poll(async () => (await messagesOf(rig, a, "assistant")).join("|"), { timeout: 60_000 })
+      .toContain("A reply");
     const aRequests = requestsOf(rig, "Ask A");
     const holding = (text: string) => aRequests.filter((request) => countOf(request, text) > 0);
     expect(holding(DISK_NOTE).length).toBeGreaterThan(0);
@@ -246,16 +263,14 @@ test("a full disk stops a running turn, holds new messages, and both go on when 
       expect(countOf(request, DISK_NOTE)).toBeLessThanOrEqual(1);
       expect(countOf(request, "queued A 1")).toBeLessThanOrEqual(1);
     }
-    const bRequests = requestsOf(rig, "hello B 2");
-    for (const request of bRequests) expect(countOf(request, "hello B 2")).toBe(1);
-    await expect(rig.window.locator('[data-sidebar-indicator="paused"]')).toHaveCount(0);
+    await expect(aRow).not.toHaveAttribute("data-sidebar-indicator", /^(paused|user-paused)$/);
   } finally {
     hold.resolve();
     await rig.close();
   }
 });
 
-test("a disk-paused thread continues after a restart when the disk is fine", async () => {
+test("a disk-paused thread stays paused after a restart and continues on Resume", async () => {
   test.setTimeout(180_000);
   const hold = deferred();
   const rig = await startRig((request) => {
@@ -272,6 +287,15 @@ test("a disk-paused thread continues after a restart when the disk is fine", asy
     await feedDisk(rig, 8);
     await expectPausedFor(rig, a, "Paused - disk almost full");
     await rig.relaunch();
+    await select(rig, a);
+    await expect(rig.window.getByTestId("thread-pause")).toContainText(
+      "Paused - disk was almost full",
+    );
+    await expect(rig.window.getByTestId("thread-resume")).toHaveText("Resume");
+    const before = requestsOf(rig, "Ask A").length;
+    await rig.window.waitForTimeout(3000);
+    expect(requestsOf(rig, "Ask A")).toHaveLength(before);
+    await rig.window.getByTestId("thread-resume").click();
     await expect
       .poll(() => requestsOf(rig, "Ask A").filter((r) => countOf(r, DISK_NOTE) > 0).length, {
         timeout: 30_000,

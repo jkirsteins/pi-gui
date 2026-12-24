@@ -165,3 +165,57 @@ All three findings are accepted. I ran the reviewer's probes on the current bran
   - In `beginThreadStart`, the condition `store.diskLevel() === "critical" && !parseShellCommand(prompt)` becomes `store.diskLevel() === "critical"`. Its options become `parseShellCommand(prompt) ? { userSubmit: true, allowCommands: false } : { startedBy: "user", allowCommands: false }`. A shell prompt needs `userSubmit: true`, because the composer refuses a shell command that is not the user's own submit (`SHELL_FROM_AGENT_ERROR`). This prompt is the text the user typed in New thread. At the critical level the composer then queues it as a follow-up (Decision 5), and the gate holds it.
   - Test: add `test("a shell prompt whose disk turned critical during setup is queued, not run", ...)` to `thread-start.spec.ts`. In `makeHost`, add a `submitComposerToSession` that records `{ text, options }` in a new `submitted` list and resolves. Use a `diskLevel` that returns `"normal"` until `refreshState` has been called once, and `"critical"` after. Run `beginThreadStart(host, input({ prompt: "!echo hi" }))` and await `done`. Expect `messages` (the `sendMessageToSession` recorder) to be empty, and `submitted` to equal `[{ text: "!echo hi", options: { userSubmit: true, allowCommands: false } }]`. Before the fix, `messages` holds `"!echo hi"`.
 - [x] R2.4 Run every `Verified by` command of both spec files, the three new tests, the whole `thread-pause.spec.ts`, `thread-start.spec.ts`, `disk-space.spec.ts` (unit and core) and `new-thread-start.spec.ts` files, and the reviewer's three probes above. Commit and push.
+
+## Review fix round 3
+
+The user authorized this round. They decided to drop the automatic continue after a critical stop. A tree that the disk paused (cause `"disk"`) now stays paused until the user presses Resume. Both new findings were in the automatic-continue race handling: the missed second resume at pause-owner.ts:412, and the double stop by `stopNow` and `holdResumed` at pause-owner.ts:450. So this round removes that machinery and does not patch it. Both findings go away with the code.
+
+Unchanged: starts the gate holds at low or critical, and a new thread waiting for disk space, still go on by themselves when the level falls. Queued messages are kept. Resume and "Resume anyway" work as before, with the disk note.
+
+The contract changed: two requirements and two scenarios of `specs/disk-space-pause/spec.md` are reworded (see the report). `proposal.md` and `design.md` (Decisions 6 and 9, goals, review bar, risks) are updated. Commit these openspec edits with R3.1.
+
+- [x] R3.1 Remove the automatic continue from `apps/desktop/electron/thread-pause/pause-owner.ts`. Use `git show origin/jk:apps/desktop/electron/thread-pause/pause-owner.ts` as the reference for "the base version".
+  - Delete `continueDiskTrees()`, and its calls in `runEnded` and `setDiskCritical`.
+  - Delete `holdResumed()`. In the keep path (`else` branch) of `resumeNow`, call `await this.requestPause(ref);` for each resumed thread, as the base version does.
+  - Make `runStarted` equal to the base version: no disk branch, always `this.requestPause(ref).catch(() => undefined);`.
+  - `resume(root: ThreadRef): Promise<void>` loses its `options` parameter, and `resumeNow(root)` loses its parameter too.
+  - Make `resumeNow` equal to the base version, except for the note expression `listed.cut ? (tree.cause === "disk" ? DISK_NOTE : CUT_NOTE) : RESUMED_NOTE`. This removes `tree.stopping = false`, `gaveWay`, `interrupted`, the loop guard, the check after the loop, the `!tree.stopping` branch test and the late `tree.stopping` re-save.
+  - `setDiskCritical(critical)` becomes:
+
+    ```ts
+    /** Only the change into critical stops threads; nothing continues on its own when it ends. */
+    async setDiskCritical(critical: boolean): Promise<void> {
+      const was = this.diskCritical;
+      this.diskCritical = critical;
+      if (!critical || was) return;
+      // pause() adds its tree before it awaits, so the stop does not wait for the steps to end.
+      const pausing = this.pausableRoots().map((root) => this.pause(root, "disk"));
+      // A Resume in progress is the user's: the critical change leaves it alone.
+      const stopping = [...this.trees.values()]
+        .filter((tree) => !tree.resuming && this.isTreeRunning(tree))
+        .map((tree) => this.stopNow(tree.root));
+      await Promise.all([...pausing, ...stopping]);
+    }
+    ```
+
+    Delete the line that set `tree.stopping = true` for resuming trees. Skipping a resuming tree replaces all the earlier race handling. A user's Resume that meets a new critical level finishes, and its runs go on as after "Resume anyway". The tree is never stopped while it resumes, so it is never deleted with stopped threads in it.
+- [x] R3.2 In `apps/desktop/electron/application/app-store.ts`, delete `settleDiskTrees()` and its call in `initializeInternal()`. After a restart the owner starts with `diskCritical` false. A first reading at the critical level then stops what runs (nothing), and a normal reading continues nothing.
+- [x] R3.3 Display of a disk tree after the level falls (Decision 9):
+  - `SessionRecord.pause.cause` in `apps/desktop/contracts/desktop-state.ts` becomes `cause?: "disk" | "disk-cleared"`.
+  - In `withThreadPause` (`app-store.ts`), project a view with `cause === "disk"` as `"disk"` while `this.diskMonitor.level() === "critical"`, else as `"disk-cleared"`. Compare that projected value in `sameView`. Level changes already emit (R1.5), so the record changes when the level falls.
+  - `threadIndicator` (`apps/desktop/contracts/thread-groups.ts`): `"disk"` keeps giving `"pausing"` or `"paused"`. `"disk-cleared"` falls through to the user-pause rule (`"pausing"` or `"user-paused"`).
+  - `thread-pause-chip.tsx`: `"disk"` stays as it is ("Paused - disk almost full" and "Resume anyway"). For `"disk-cleared"`, show `t("threadPause.pausedDiskWasFull")` and the usual "Resume" button, with `data-cause="disk-cleared"`.
+  - `sidebar.tsx`: the title helper at line 224 maps only `"disk"` to `"disk-critical"`. The `user-paused` mark's title becomes `thread.session.pause?.cause === "disk-cleared" ? t("threadPause.pausedDiskWasFull") : t("threadPause.paused")`.
+  - `apps/desktop/src/i18n/messages/en.ts`: add `"threadPause.pausedDiskWasFull": "Paused - disk was almost full"`. Change `settings.turns.diskPause.description` to "While free space is low, scheduled runs, reviewers and babysitters wait. When the disk is almost full, running threads stop and nothing new starts. Held work goes on once space is free; stopped threads wait for you to resume them."
+- [x] R3.4 Tests in `apps/desktop/tests/unit/thread-pause.spec.ts`:
+  - Rename and rewrite the test "a critical disk level stops every running tree and later continues only the trees it paused" to "a critical disk level stops every running tree and keeps the trees it paused until Resume", following the reworded scenario.
+    - After the runs end, call `setDiskCritical(false)` (low), then `setDiskCritical(false)` again (normal), and `await owner.flush()`. Expect `host.resumed` to be empty, and A, B, U and Q still paused.
+    - Then `await owner.resume(ref("A"))`. Expect `host.resumed` to equal A and A1 with `DISK_NOTE.text`, `isPaused(ref("A"))` to be false, and `isPaused(ref("B"))` to be true.
+    - A new owner loaded from the file saved while critical has A and B with the cause `"disk"`. After `setDiskCritical(false)` and `flush()`, its host's `resumed` is empty.
+  - Delete the tests "an automatic continue that meets a new critical level leaves the tree paused" and "a critical level that arrives while a continue is dispatched keeps the tree paused and stops the run". They test code that no longer exists.
+  - Keep "a second critical reading does not stop a thread the user resumed anyway".
+  - Add `test("a critical level during the user's Resume leaves the resume alone", ...)`. Make disk tree A (critical, A stopped, A not running), then call `setDiskCritical(false)`. Make `resumeAfterPause` for A add A to `host.running` and call `void owner.setDiskCritical(true)` before it resolves. `await owner.resume(ref("A"))` and `await owner.flush()`. Expect `host.resumed` to equal `[{ id: "A", text: DISK_NOTE.text }]`, `host.stopped.map((s) => s.id)` to equal `["A"]` (the first stop only), and `isPaused(ref("A"))` to be false. Before R3.1, the critical change stops A a second time.
+- [x] R3.5 Tests in `apps/desktop/tests/core/disk-space.spec.ts`:
+  - Rename the test "a full disk stops a running turn, holds new messages, and both go on when space returns" to "a full disk stops a running turn and holds new messages; the messages go on when space returns, the stopped thread on Resume". Rewrite its end after the 13 GB reading as the reworded scenario says. B gets "hello B 2" once. A's row has `data-sidebar-indicator="user-paused"` with a mark titled "Paused - disk was almost full". A's header shows that text and "Resume". There is no request for A within 3 seconds. Then the user clicks "Resume", A's next request holds the disk note once, then "queued A 1" once, and A's row is neither `paused` nor `user-paused`.
+  - Rename "a disk-paused thread continues after a restart when the disk is fine" to "a disk-paused thread stays paused after a restart and continues on Resume". After `rig.relaunch()`, with no reading fed, A's header shows "Paused - disk was almost full" and "Resume", and the model gets no request for A within 3 seconds. After the user clicks "Resume", A's next request holds the disk note exactly once, and A gets its reply.
+- [x] R3.6 Run every `Verified by` command of both spec files, the whole `thread-pause.spec.ts`, `turn-gate.spec.ts`, `thread-start.spec.ts`, `disk-space.spec.ts` (unit and core), `thread-pause.spec.ts` (core) and `new-thread-start.spec.ts` files, and `pnpm --dir apps/desktop run typecheck`. Confirm with `grep -n "continueDiskTrees\|holdResumed\|automatic\|settleDiskTrees" apps/desktop/electron` that nothing is left. Commit and push.

@@ -256,7 +256,7 @@ export const en = {
   "settings.turns.groupDisk": "Disk space",
   "settings.turns.diskPause.title": "Pause when disk space is low",
   "settings.turns.diskPause.description":
-    "While free space is low, scheduled runs, reviewers and babysitters wait. When the disk is almost full, running threads stop, nothing new starts, and they continue once space is free.",
+    "While free space is low, scheduled runs, reviewers and babysitters wait. When the disk is almost full, running threads stop and nothing new starts. Held work goes on once space is free; stopped threads wait for you to resume them.",
   "settings.turns.diskPause.label": "Pause when disk space is low",
   "settings.turns.diskLow.title": "Low disk space below",
   "settings.turns.diskLow.description": "Free space in GB.",
@@ -274,6 +274,7 @@ export const en = {
   "threadPause.pause": "Pause",
   "threadPause.pausing": "Pausing - finishing current step",
   "threadPause.paused": "Paused",
+  "threadPause.pausedDiskWasFull": "Paused - disk was almost full",
   "threadPause.stopNow": "Stop now",
   "threadPause.resume": "Resume",
   "threadPause.pauseAll": "Pause all",

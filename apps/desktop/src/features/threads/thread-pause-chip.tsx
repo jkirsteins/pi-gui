@@ -58,19 +58,22 @@ export function ThreadPauseChip({
 
   const { state, root, cause } = session.pause;
   const disk = cause === "disk";
+  const cleared = cause === "disk-cleared";
   return (
     <>
       <span
         className="meta-chip thread-pause"
         data-testid="thread-pause"
         data-state={state}
-        {...(disk ? { "data-cause": "disk" } : {})}
+        {...(cause ? { "data-cause": cause } : {})}
       >
         {disk
           ? t("turnSlots.pausedDiskFull")
-          : state === "pausing"
-            ? t("threadPause.pausing")
-            : t("threadPause.paused")}
+          : cleared
+            ? t("threadPause.pausedDiskWasFull")
+            : state === "pausing"
+              ? t("threadPause.pausing")
+              : t("threadPause.paused")}
         {root ? (
           <button
             className="thread-pause__button thread-pause__link"

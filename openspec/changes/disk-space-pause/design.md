@@ -16,7 +16,7 @@ What exists today:
 **Goals:**
 
 - Two disk levels that pause work on their own, end with a margin, and are visible on the desktop and the phone.
-- At the critical level: nothing new starts and running turns stop, with queues kept, and the stopped threads continue on their own.
+- At the critical level: nothing new starts and running turns stop, with queues kept. Held starts go on by themselves later, and stopped threads continue on the user's Resume.
 - A failed setup step reads in plain words on both surfaces, and the phone opens the full raw error.
 
 **Non-Goals:**
@@ -123,7 +123,7 @@ let paused = store.isThreadPaused(sessionRef) || store.diskLevel() === "critical
 
 So at the critical level a user message to an idle thread is queued as for a paused tree. The driver then asks the gate (`acquireTurnSlot`), and the gate holds it with `"disk-critical"`. "Resume anyway" grants it. When the level falls, the gate grants it, and it starts once. Runtime slash commands keep their path. `store.diskLevel()` is a new method of the composer host that returns the monitor's level.
 
-### 6. Stop at the critical level, and continue
+### 6. Stop at the critical level, and Resume after it
 
 `ThreadPauseOwner` gets a cause per tree and a disk switch:
 
@@ -132,9 +132,10 @@ So at the critical level a user message to an idle thread is queued as for a pau
 - `ThreadPauseView` gets `cause: "user" | "disk"`, and the app store copies it to the session record's `pause` view (`pause.cause`, set only for `"disk"`).
 - New `async setDiskCritical(critical: boolean): Promise<void>`:
   - On `true` after `false`: for each root in `pausableRoots()`, `await this.pause(root, "disk")`. Then for every tree in `this.trees` that has a running thread, `await this.stopNow(tree.root)`. This stops user trees that are still pausing too, and they keep the cause `"user"`.
-  - On `false`: call `continueDiskTrees()`.
-  - The owner keeps the value in `diskCritical`. The app store calls `setDiskCritical(level === "critical")` from the monitor's `onChange`, and once after `load()` with the monitor's current level.
-- New private `continueDiskTrees()`: when `diskCritical` is false, call `this.resume(tree.root)` for every tree with `cause === "disk"` and no running thread. Also call it at the end of `runEnded`. Errors are logged with `console.warn` and do not throw.
+  - On `true` after `true`: nothing. Only the change into critical stops threads.
+  - The stop skips a tree that is resuming: a Resume in progress is the user's, and its runs go on as after "Resume anyway".
+  - On `false`: nothing but the stored value. No tree continues on its own.
+  - The owner keeps the value in `diskCritical`. The app store calls `setDiskCritical(level === "critical")` from the monitor's `onChange`.
 - `resumeNow` passes `DISK_NOTE` instead of `CUT_NOTE` for a cut thread of a disk tree:
 
 ```ts
@@ -146,7 +147,7 @@ export const DISK_NOTE = {
 
 Why the pause owner, not a new stop list: it already stops with the queue kept, saves trees and queues across a restart and a crash, keeps a stopped child from waking its parent with a completion notice, keeps the workflow runner from starting leads, and continues runs with a note. A plain Stop (`stopTree`) would drop the queues, which the user ruled out.
 
-How a stopped thread goes on: when the level is no longer critical, the owner resumes the disk tree, exactly as the user's Resume does. Each thread whose step was stopped gets one run from its saved session with the disk note, then its waiting thread messages, then its queued messages, each once. "Resume anyway" on a disk tree calls the same Resume at once. A tree the user paused is never resumed by the disk.
+How a stopped thread goes on: only by the user's Resume. The user decided this in review, after two race findings in the automatic continue. A disk tree stays paused after the level falls and after a restart. Resume, or "Resume anyway" while the level is still critical, continues it as the user's Resume always does. Each thread whose step was stopped gets one run from its saved session with the disk note, then its waiting thread messages, then its queued messages, each once. Starts the gate held, and a new thread that waits for disk space, still go on by themselves when the level falls: they never started, so nothing was cut off.
 
 ### 7. A new thread waits for disk space
 
@@ -168,9 +169,10 @@ How a stopped thread goes on: when the level is no longer critical, the owner re
 ### 9. Thread marks and headers
 
 - `turn-wait-chip.tsx`: `"disk-low"` -> `"Paused - low disk space"`, `"disk-critical"` -> `"Paused - disk almost full"`, keeping the "Resume anyway" button.
-- `threadIndicator` (`apps/desktop/contracts/thread-groups.ts`): a session whose `pause.cause === "disk"` gives `"pausing"` while pausing and `"paused"` when paused. A `turnWait` of `"load"`, `"disk-low"` or `"disk-critical"` gives `"paused"`, also for the nested rule.
+- The app store projects a disk tree's `pause.cause` as `"disk"` while the level is critical and as `"disk-cleared"` after that (`SessionRecord.pause.cause?: "disk" | "disk-cleared"`). The saved cause stays `"disk"`.
+- `threadIndicator` (`apps/desktop/contracts/thread-groups.ts`): a session whose `pause.cause === "disk"` gives `"pausing"` while pausing and `"paused"` when paused. `"disk-cleared"` gives `"pausing"` or `"user-paused"`, like a user pause. A `turnWait` of `"load"`, `"disk-low"` or `"disk-critical"` gives `"paused"`, also for the nested rule.
 - The sidebar mark of `"paused"` takes its title from the reason: own `turnWait`, else `pause.cause === "disk"`, else the first nested child's reason. New strings: `"Paused - low disk space"`, `"Paused - disk almost full"`, `"A child thread is paused - low disk space"`, `"A child thread is paused - disk almost full"`.
-- The pause header (`apps/desktop/src/features/threads/thread-pause-chip.tsx`): for `pause.cause === "disk"` it shows `"Paused - disk almost full"` and a "Resume anyway" button that calls the existing `resumeThread`. A child of a disk tree shows the text and the link to its top-level thread, with no button, as a paused child does.
+- The pause header (`apps/desktop/src/features/threads/thread-pause-chip.tsx`): for `pause.cause === "disk"` it shows `"Paused - disk almost full"` and a "Resume anyway" button that calls the existing `resumeThread`. For `"disk-cleared"` it shows `"Paused - disk was almost full"` and the usual "Resume" button. The `user-paused` sidebar mark of a `"disk-cleared"` session is titled `"Paused - disk was almost full"`. A child of a disk tree shows the text and the link to its top-level thread, with no button, as a paused child does.
 
 ### 10. The desktop banner
 
@@ -226,7 +228,7 @@ All spikes ran in `/tmp/disk-spike`, outside the worktree.
 - **The real `git worktree add` failure has a noise line before `fatal:`.** With `.git/worktrees` as a file, the error message was `"Command failed: git -C ... worktree add -b pi/x-1 ... HEAD\nPreparing worktree (new branch 'pi/x-1')\nfatal: could not create leading directories of '.git/worktrees/wt1': Not a directory\n"`. So the summary prefers a `fatal:` or `error:` line over the first line (Decision 12, step 3), and the e2e of the failed start expects the `fatal:` line.
 - **The phone banner already covers both screens.** The provider limit e2e on the simulator (`provider-limit-status` spec) shows the first limit line on the thread list and after opening a thread. So the disk line needs no iOS change.
 - **The pause owner can stop at once after a pause.** `pause()` adds the tree to `this.trees` before its first `await`, and `stopNow()` reads only `this.trees`. So `pause(root, "disk")` followed by `stopNow(root)` works without waiting for the step.
-- **A user Resume skips the turn gate.** The `thread-pause` e2e "a parent and its child pause together and resume together" resumes three threads while another thread holds the only slot. So the continue in Decision 6 is not held by the gate at the low level or by the turn limit.
+- **A user Resume skips the turn gate.** The `thread-pause` e2e "a parent and its child pause together and resume together" resumes three threads while another thread holds the only slot. So the Resume in Decision 6 is not held by the gate at the low level or by the turn limit.
 - **Test mode has no automatic readings.** `main.ts` passes `turnLoadSampleMs` only outside `appTestMode`. Decision 1 does the same for the disk, so existing e2e tests keep a normal level.
 
 ## Review bar
@@ -235,8 +237,8 @@ The checks prove:
 
 - the level logic, the margin and the lowest-folder rule, with a fake reader and timer;
 - which starts the gate holds at each level, "Resume anyway", and the order of the grants;
-- that the pause owner stops every running tree at the critical level, keeps queues, saves the cause, continues only the disk trees, also after a restart, with the disk note;
-- in the real Electron window: the stop of a running turn, the queued user messages, "Resume anyway", the continue with each message once, the wait of a new worktree start, the low-level pause of a scheduled run, the banner text and level in the Threads view and in Settings, and the settings defaults, refusals and restart;
+- that the pause owner stops every running tree at the critical level, keeps queues, saves the cause, continues no tree on its own (also after a restart), and continues a disk tree on Resume with the disk note;
+- in the real Electron window: the stop of a running turn, the queued user messages, "Resume anyway", the held messages going on when space returns, the stopped thread's "Paused - disk was almost full" and its Resume with each message once, the wait of a new worktree start, the low-level pause of a scheduled run, the banner text and level in the Threads view and in Settings, and the settings defaults, refusals and restart;
 - the decode of saved settings;
 - the phone projection of the disk line and of failed setup steps, with the summary rules and the raw error;
 - on the iOS simulator: the tap on a failed row opens the full error.
@@ -253,7 +255,8 @@ They leave out, as an accepted risk:
 ## Risks / Trade-offs
 
 - `start_thread`, `create_child_thread`, forks and epic workflow lead starts still create their thread, and a worktree for some, at the critical level. Their first turn waits at the gate. An agent can only call these tools in a turn the user resumed anyway, or in a turn that started before the level. The workflow runner starts no lead while its tree is paused, which is the case whenever a lead ran when the level turned critical.
-- A disk tree continues even when the turn limit is full, as the user's Resume does. Those threads ran before the stop, so they held slots then.
+- A disk tree continues even when the turn limit is full, as the user's Resume does.
+- A stopped thread waits for the user after the disk recovers. Its work does not go on unattended. The user chose this over the automatic continue, whose races review found twice.
 - At 10 GB free the pause files can still be written. Below that, writes may fail. The pause owner then logs the failed save and tries again on the next change, as it does today.
 - The low level holds reviewers and babysitters even when nothing else runs. That is the user's choice: low priority work waits until space is free.
 - "Resume anyway" opens only the starts waiting at that moment. A later queued message of the same thread waits again at the critical level. This matches the load pause.

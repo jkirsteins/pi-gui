@@ -2190,7 +2190,11 @@ const ThreadSessionRow = memo(
               {indicatorVariant === "user-paused" ? (
                 <span
                   className="session-row__status session-row__status--user-paused"
-                  title={t("threadPause.paused")}
+                  title={t(
+                    thread.session.pause?.cause === "disk-cleared"
+                      ? "threadPause.pausedDiskWasFull"
+                      : "threadPause.paused",
+                  )}
                 />
               ) : null}
               {indicatorVariant === "running" ? (

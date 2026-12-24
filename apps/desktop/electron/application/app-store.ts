@@ -560,7 +560,6 @@ export class DesktopAppStore {
   private readonly turnGate: TurnGate;
   private readonly loadMonitor: LoadMonitor;
   private readonly diskMonitor: DiskMonitor;
-  private readonly diskSampleMs: number | undefined;
   private readonly turnRefs = new Map<string, SessionRef>();
   private readonly finishedThreadStartIds = new Set<string>();
   private viewedThreads: () => ReadonlySet<string> = () => new Set();
@@ -581,7 +580,6 @@ export class DesktopAppStore {
       sampleEveryMs: options.turnLoadSampleMs,
       onChange: (high) => this.turnGate.setLoadHigh(high),
     });
-    this.diskSampleMs = options.diskSampleMs;
     this.diskMonitor = new DiskMonitor({
       paths: () => [
         options.userDataDir,
@@ -2718,24 +2716,6 @@ export class DesktopAppStore {
     return this.diskMonitor.level();
   }
 
-  /** After the saved pauses load: continue the disk trees once the first reading says the disk is fine. */
-  private settleDiskTrees(): void {
-    const settle = () =>
-      this.threadPauses
-        .setDiskCritical(this.diskMonitor.level() === "critical")
-        .catch((error: unknown) =>
-          console.warn("[disk-space] settling the disk pause failed", error),
-        );
-    if (this.diskSampleMs === undefined) {
-      settle().catch(() => undefined);
-      return;
-    }
-    this.diskMonitor
-      .sample()
-      .finally(settle)
-      .catch(() => undefined);
-  }
-
   private readonly diskWaiters: (() => void)[] = [];
 
   waitForDiskSpace(): Promise<void> {
@@ -4130,7 +4110,6 @@ export class DesktopAppStore {
       this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
       this.workflowTimer.unref?.();
       this.tickWorkflowsInBackground();
-      this.settleDiskTrees();
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
         console.error("[app-store] reporting interrupted child runs failed", error);
       });
@@ -6525,13 +6504,20 @@ export class DesktopAppStore {
       return input;
     }
     this.projectedThreadPause = active || marked;
+    const critical = this.diskMonitor.level() === "critical";
+    const diskCauseOf = (view: ThreadPauseView | undefined) =>
+      view?.cause === "disk"
+        ? critical
+          ? ("disk" as const)
+          : ("disk-cleared" as const)
+        : undefined;
     const sameView = (
       a: ThreadPauseView | undefined,
       b: DesktopAppState["workspaces"][number]["sessions"][number]["pause"],
     ) =>
       a?.state === b?.state &&
       a?.root?.sessionId === b?.root?.sessionId &&
-      (a?.cause === "disk" ? "disk" : undefined) === b?.cause;
+      diskCauseOf(a) === b?.cause;
     let changed = false;
     const workspaces = input.workspaces.map((workspace) => {
       let sessionsChanged = false;
@@ -6555,7 +6541,7 @@ export class DesktopAppStore {
             ? {
                 pause: {
                   state: view.state,
-                  ...(view.cause === "disk" ? { cause: "disk" as const } : {}),
+                  ...(diskCauseOf(view) ? { cause: diskCauseOf(view)! } : {}),
                   ...(view.root
                     ? {
                         root: {

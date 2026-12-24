@@ -257,23 +257,7 @@ export class ThreadPauseOwner {
       tree.threads.set(key, { ref, cut: true });
       this.saveTrees().catch(() => undefined);
     }
-    if (this.diskCritical && tree.cause === "disk") {
-      const listed = tree.threads.get(key);
-      if (listed) listed.cut = true;
-      this.host.stopRun(ref).catch(() => undefined);
-    } else {
-      this.requestPause(ref).catch(() => undefined);
-    }
-  }
-
-  /** A resumed thread of a tree that stays paused: stopped at once while critical, else paused after its step. */
-  private async holdResumed(ref: ThreadRef): Promise<void> {
-    if (!this.diskCritical) return this.requestPause(ref);
-    if (this.host.isRunning(ref)) {
-      await this.host.stopRun(ref).catch((error: unknown) => {
-        console.warn("[thread-pause] stopping a resumed thread failed", error);
-      });
-    }
+    this.requestPause(ref).catch(() => undefined);
   }
 
   /** A run ended. `endedByPause` says the pause ended it after its step. */
@@ -286,35 +270,20 @@ export class ThreadPauseOwner {
     else if (!tree.stopping) tree.threads.delete(key);
     this.saveTrees().catch(() => undefined);
     this.host.changed();
-    this.continueDiskTrees();
   }
 
-  /** The disk level is critical: every running tree stops with its queues kept. Else the disk trees continue. */
+  /** Only the change into critical stops threads; nothing continues on its own when it ends. */
   async setDiskCritical(critical: boolean): Promise<void> {
     const was = this.diskCritical;
     this.diskCritical = critical;
-    if (!critical) {
-      this.continueDiskTrees();
-      return;
-    }
-    if (was) return;
-    for (const tree of this.trees.values()) if (tree.resuming) tree.stopping = true;
+    if (!critical || was) return;
     // pause() adds its tree before it awaits, so the stop does not wait for the steps to end.
     const pausing = this.pausableRoots().map((root) => this.pause(root, "disk"));
+    // A Resume in progress is the user's: the critical change leaves it alone.
     const stopping = [...this.trees.values()]
-      .filter((tree) => this.isTreeRunning(tree))
+      .filter((tree) => !tree.resuming && this.isTreeRunning(tree))
       .map((tree) => this.stopNow(tree.root));
     await Promise.all([...pausing, ...stopping]);
-  }
-
-  private continueDiskTrees(): void {
-    if (this.diskCritical) return;
-    for (const tree of [...this.trees.values()]) {
-      if (tree.cause !== "disk" || tree.resuming || this.isTreeRunning(tree)) continue;
-      this.resume(tree.root, { automatic: true }).catch((error: unknown) => {
-        console.warn("[thread-pause] continuing a disk-paused tree failed", error);
-      });
-    }
   }
 
   /** Runtime processes ended: their threads stay in the tree as they were, and need their queue again. */
@@ -345,10 +314,8 @@ export class ThreadPauseOwner {
   }
 
   /** Continues every thread whose run the pause ended, as the user's start. */
-  resume(root: ThreadRef, options: { readonly automatic?: boolean } = {}): Promise<void> {
-    const run = this.resumeInProgress
-      .catch(() => undefined)
-      .then(() => this.resumeNow(root, options));
+  resume(root: ThreadRef): Promise<void> {
+    const run = this.resumeInProgress.catch(() => undefined).then(() => this.resumeNow(root));
     this.resumeInProgress = run;
     return run;
   }
@@ -378,10 +345,7 @@ export class ThreadPauseOwner {
     await this.store.flush();
   }
 
-  private async resumeNow(
-    root: ThreadRef,
-    options: { readonly automatic?: boolean },
-  ): Promise<void> {
+  private async resumeNow(root: ThreadRef): Promise<void> {
     const tree = this.trees.get(sessionKey(root));
     if (!tree) return;
     this.store.assertWritable();
@@ -392,9 +356,6 @@ export class ThreadPauseOwner {
       if (error) throw new Error(error);
     }
     tree.resuming = true;
-    tree.stopping = false;
-    // An automatic continue gives way to a new critical level; the user's Resume does not.
-    const gaveWay = () => options.automatic === true && this.diskCritical;
     try {
       for (const ref of threads) {
         if (tree.threads.has(sessionKey(ref)) || this.host.queueOf(ref).length > 0) {
@@ -406,13 +367,8 @@ export class ThreadPauseOwner {
       throw error;
     }
     let firstError: unknown;
-    let interrupted = false;
     const resumed: ThreadRef[] = [];
     for (const listed of tree.threads.values()) {
-      if (gaveWay() || tree.stopping) {
-        interrupted = true;
-        break;
-      }
       try {
         await this.host.resumeAfterPause(
           listed.ref,
@@ -423,23 +379,14 @@ export class ThreadPauseOwner {
         firstError ??= error;
       }
     }
-    if (gaveWay()) interrupted = true;
-    if (firstError === undefined && !interrupted && !tree.stopping) {
-      const cleared: ThreadRef[] = [];
+    if (firstError === undefined) {
       for (const ref of threads) {
         this.unhanded.delete(sessionKey(ref));
         await this.store.writeQueue(sessionKey(ref), []).catch((error: unknown) => {
           console.warn("[thread-pause] removing a saved queue failed", error);
         });
-        cleared.push(ref);
-        if (tree.stopping) break;
       }
-      if (tree.stopping) {
-        tree.resuming = false;
-        for (const ref of cleared) await this.saveQueue(ref, this.savedQueueOf(ref));
-      } else {
-        this.trees.delete(sessionKey(root));
-      }
+      this.trees.delete(sessionKey(root));
     } else {
       // Keep the tree and every queue file. The threads that did resume stop after their first
       // step, so the tree is paused again and the failed ones can be resumed next time.
@@ -447,7 +394,7 @@ export class ThreadPauseOwner {
       for (const ref of resumed) {
         const listed = tree.threads.get(sessionKey(ref));
         if (listed) listed.cut = true;
-        await this.holdResumed(ref);
+        await this.requestPause(ref);
       }
     }
     await this.saveTrees();

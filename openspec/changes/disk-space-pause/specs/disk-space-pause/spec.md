@@ -26,33 +26,35 @@ At the low level the gate SHALL hold, with the reason "disk-low", the starts the
 - **AND** after the level turns low, L2 and V2 are granted and S and Y are held with the reason "disk-low", and after the level turns normal, S and Y are granted in that order
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/turn-gate.spec.ts -g "the low disk level holds low-priority starts and the critical level holds every start"`
 
-### Requirement: The critical level stops running turns and the stopped threads continue when space returns
+### Requirement: The critical level stops running turns and keeps them paused until Resume
 
-When the level turns critical, main SHALL pause every running top-level tree that is not paused, with the cause "disk", and stop every running thread at once, as "Stop now" does, keeping its queue. A tree the user paused SHALL keep its cause. The cause SHALL survive a restart. While the level is not critical, main SHALL continue every idle tree with the cause "disk", each stopped thread with the disk note, and SHALL NOT continue a tree the user paused.
+When the level turns critical, main SHALL pause every running top-level tree that is not paused, with the cause "disk", and stop every running thread at once, as "Stop now" does, keeping its queue. A tree the user paused SHALL keep its cause. The cause SHALL survive a restart. A tree with the cause "disk" SHALL NOT continue on its own when the level falls, also after a restart. It SHALL stay paused until Resume, which SHALL continue each stopped thread with the disk note.
 
-#### Scenario: A critical level stops every running tree and later continues only the trees it paused
+#### Scenario: A critical level stops every running tree and keeps the trees it paused until Resume
 
 - **WHEN** the pause owner has these top-level trees: A runs, and its child A1 runs with one queued message; B runs; U was paused by the user and is idle; Q runs and the user asked it to pause; and top-level thread I is idle; and the owner is told the level is critical
 - **THEN** A and B are paused with the cause "disk", U and Q keep the cause "user", and I is in no tree
 - **AND** the owner stops exactly A, A1, B and Q, each with its queue kept, and A1's queued message is unchanged
 - **AND** the saved pause file lists A and B with the cause "disk" and U and Q with no cause
-- **AND** after the runs of A, A1, B and Q end and the owner is told the level is low, the owner continues A, A1 and B, each with the note "Resumed after the disk was almost full: the current step was stopped before it finished.", continues neither U nor Q, and A and B are no longer paused
-- **AND** a new owner that loads the file saved while the level was critical has A and B paused with the cause "disk", and when it is told the level is normal it continues A, A1 and B and neither U nor Q
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-pause.spec.ts -g "a critical disk level stops every running tree and later continues only the trees it paused"`
+- **AND** after the runs of A, A1, B and Q end and the owner is told the level is low, then normal, the owner continues no thread, and A, B, U and Q are still paused
+- **AND** after Resume for A, the owner continues A and A1, each with the note "Resumed after the disk was almost full: the current step was stopped before it finished.", and A is no longer paused while B is still paused
+- **AND** a new owner that loads the file saved while the level was critical has A and B paused with the cause "disk", and when it is told the level is normal it continues no thread
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-pause.spec.ts -g "a critical disk level stops every running tree and keeps the trees it paused until Resume"`
 
-### Requirement: Held and stopped threads show the disk pause and can be resumed anyway
+### Requirement: Held and stopped threads show the disk pause and can be resumed
 
-A thread held for the disk, and every thread of a disk tree, SHALL show in its sidebar row (`data-sidebar-indicator="paused"`) and header "Paused - low disk space" (reason "disk-low") or "Paused - disk almost full" (reason "disk-critical", or a disk tree), with "Resume anyway" in the header. A child of a disk tree links to its top-level thread instead. At the critical level a user message to an idle thread SHALL wait in its queue. Each held message SHALL arrive exactly once.
+A thread held for the disk SHALL show in its sidebar row (`data-sidebar-indicator="paused"`) and header "Paused - low disk space" or "Paused - disk almost full", with "Resume anyway". A thread of a disk tree SHALL show "Paused - disk almost full" with "Resume anyway" while the level is critical, then "Paused - disk was almost full" with "Resume" (`data-sidebar-indicator="user-paused"`). At the critical level a user message to an idle thread SHALL wait in its queue, and arrive once.
 
-#### Scenario: A full disk stops a running turn, holds new messages, and both go on when space returns
+#### Scenario: A full disk stops a running turn and holds new messages; the messages go on when space returns, the stopped thread on Resume
 
 - **WHEN** thread A's model reply with one tool call is held, the user sends "queued A 1" in A's composer, threads B and C are idle, and the test feeds a free-space reading of 8 GB through the main-process test hook
 - **THEN** A's sidebar row has `data-sidebar-indicator="paused"` and a status mark titled "Paused - disk almost full", A's header shows "Paused - disk almost full" and a "Resume anyway" button, and A's view shows "queued A 1" as a `queued-composer-message` row
 - **AND** after the user sends "hello B 2" in B's composer and "hello C 3" in C's composer, each view shows its message as a `queued-composer-message` row, the headers of B and C show "Paused - disk almost full" and "Resume anyway", and the model gets no request for A, B or C within 3 seconds
 - **AND** after the user clicks "Resume anyway" in C's header, C's requests hold "hello C 3" exactly once and C gets its reply, while the test has fed no other reading
 - **AND** after the test feeds 11 GB, the model gets no request for A or B within 3 seconds
-- **AND** after the test feeds 13 GB, A's next request holds "Resumed after the disk was almost full: the current step was stopped before it finished." exactly once, A's requests then hold "queued A 1" exactly once, B's requests hold "hello B 2" exactly once, and no sidebar row has `data-sidebar-indicator="paused"`
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/disk-space.spec.ts -g "a full disk stops a running turn, holds new messages, and both go on when space returns"`
+- **AND** after the test feeds 13 GB, B's requests hold "hello B 2" exactly once, A's sidebar row has `data-sidebar-indicator="user-paused"` and a status mark titled "Paused - disk was almost full", A's header shows "Paused - disk was almost full" and a "Resume" button, and the model gets no request for A within 3 seconds
+- **AND** after the user clicks "Resume" in A's header, A's next request holds "Resumed after the disk was almost full: the current step was stopped before it finished." exactly once, A's requests then hold "queued A 1" exactly once, and A's row has no `data-sidebar-indicator` of `paused` or `user-paused`
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/disk-space.spec.ts -g "a full disk stops a running turn and holds new messages; the messages go on when space returns, the stopped thread on Resume"`
 
 ### Requirement: A new thread waits before its setup while the disk is almost full
 

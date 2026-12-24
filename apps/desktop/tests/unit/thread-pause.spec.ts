@@ -765,7 +765,7 @@ test("idle threads of a paused tree show Paused at once and the top-level thread
   }
 });
 
-test("a critical disk level stops every running tree and later continues only the trees it paused", async () => {
+test("a critical disk level stops every running tree and keeps the trees it paused until Resume", async () => {
   const setup = async () => {
     const dir = await userDataDir();
     const host = new FakeHost();
@@ -805,13 +805,16 @@ test("a critical disk level stops every running tree and later continues only th
 
   for (const name of ["A", "A1", "B", "Q"]) owner.runEnded(ref(name), { endedByPause: false });
   await owner.setDiskCritical(false);
+  await owner.setDiskCritical(false);
   await owner.flush();
-  expect(host.resumed.map((entry) => entry.id).sort()).toEqual(["A", "A1", "B"]);
+  expect(host.resumed).toEqual([]);
+  for (const name of ["A", "B", "U", "Q"]) expect(owner.isPaused(ref(name))).toBe(true);
+  await owner.resume(ref("A"));
+  await owner.flush();
+  expect(host.resumed.map((entry) => entry.id).sort()).toEqual(["A", "A1"]);
   expect(host.resumed.every((entry) => entry.text === DISK_TEXT)).toBe(true);
   expect(owner.isPaused(ref("A"))).toBe(false);
-  expect(owner.isPaused(ref("B"))).toBe(false);
-  expect(owner.isPaused(ref("U"))).toBe(true);
-  expect(owner.isPaused(ref("Q"))).toBe(true);
+  expect(owner.isPaused(ref("B"))).toBe(true);
 
   const again = await setup();
   const restartedHost = new FakeHost();
@@ -823,9 +826,7 @@ test("a critical disk level stops every running tree and later continues only th
   expect(restarted.viewOf(ref("B"))?.cause).toBe("disk");
   await restarted.setDiskCritical(false);
   await restarted.flush();
-  expect(restartedHost.resumed.map((entry) => entry.id).sort()).toEqual(["A", "A1", "B"]);
-  expect(restarted.isPaused(ref("U"))).toBe(true);
-  expect(restarted.isPaused(ref("Q"))).toBe(true);
+  expect(restartedHost.resumed).toEqual([]);
 });
 
 test("a second critical reading does not stop a thread the user resumed anyway", async () => {
@@ -842,76 +843,21 @@ test("a second critical reading does not stop a thread the user resumed anyway",
   expect(host.stopped.map((entry) => entry.id)).toEqual(["A"]);
 });
 
-test("an automatic continue that meets a new critical level leaves the tree paused", async () => {
-  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-  {
-    const dir = await userDataDir();
-    const host = new FakeHost();
-    host.running.add(key(ref("A")));
-    const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
-    await owner.load();
-    await owner.setDiskCritical(true);
-    let release!: () => void;
-    host.prepareHold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const continuing = owner.setDiskCritical(false);
-    await flush();
-    await owner.setDiskCritical(true);
-    release();
-    await continuing;
-    await owner.flush();
-    expect(host.resumed).toEqual([]);
-    expect(owner.viewOf(ref("A"))?.state).toBe("paused");
-    host.prepareHold = undefined;
-    await owner.setDiskCritical(false);
-    await owner.flush();
-    expect(host.resumed).toEqual([{ id: "A", text: DISK_NOTE.text }]);
-  }
-  {
-    const dir = await userDataDir();
-    const host = new FakeHost();
-    host.running.add(key(ref("B")));
-    const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
-    await owner.load();
-    await owner.setDiskCritical(true);
-    host.onResumeAfterPause = (thread) => {
-      host.running.add(key(thread));
-      owner.setDiskCritical(true).catch(() => undefined);
-    };
-    await owner.setDiskCritical(false);
-    await owner.flush();
-    expect(owner.isPaused(ref("B"))).toBe(true);
-    await expect
-      .poll(() => host.stopped.filter((entry) => entry.id === "B").length)
-      .toBeGreaterThanOrEqual(2);
-  }
-});
-
-test("a critical level that arrives while a continue is dispatched keeps the tree paused and stops the run", async () => {
+test("a critical level during the user's Resume leaves the resume alone", async () => {
   const dir = await userDataDir();
   const host = new FakeHost();
-  host.running.add(key(ref("B")));
+  host.running.add(key(ref("A")));
   const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
   await owner.load();
   await owner.setDiskCritical(true);
-  host.stopped.length = 0;
-  let release!: () => void;
-  host.resumeHold = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const continuing = owner.setDiskCritical(false);
-  await expect.poll(() => host.resumed.length).toBe(1);
-  await owner.setDiskCritical(true);
-  release();
-  await continuing;
+  await owner.setDiskCritical(false);
+  host.onResumeAfterPause = (thread) => {
+    host.running.add(key(thread));
+    owner.setDiskCritical(true).catch(() => undefined);
+  };
+  await owner.resume(ref("A"));
   await owner.flush();
-  host.running.add(key(ref("B")));
-  owner.runStarted(ref("B"));
-  expect(owner.isPaused(ref("B"))).toBe(true);
-  expect(owner.viewOf(ref("B"))?.cause).toBe("disk");
-  const saved = await savedTrees(dir);
-  expect(saved.trees).toHaveLength(1);
-  expect(saved.trees[0]!.threads).toEqual([{ workspaceId: "w", sessionId: "B", cut: true }]);
-  await expect.poll(() => host.stopped.map((entry) => entry.id)).toContain("B");
+  expect(host.resumed).toEqual([{ id: "A", text: DISK_NOTE.text }]);
+  expect(host.stopped.map((entry) => entry.id)).toEqual(["A"]);
+  expect(owner.isPaused(ref("A"))).toBe(false);
 });
