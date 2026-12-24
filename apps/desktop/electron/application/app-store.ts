@@ -4302,6 +4302,10 @@ export class DesktopAppStore {
             selectedWorkspaceId,
             options.selectedSessionId ?? this.state.selectedSessionId,
             sessionsSnapshot.sessions,
+            (sessionId) =>
+              this.archivePending.isMarked(
+                sessionKey({ workspaceId: selectedWorkspaceId, sessionId }),
+              ),
           );
 
       if (selectedWorkspaceId && selectedSessionId && options.hydrateSelectedSession !== false) {
@@ -5185,7 +5189,6 @@ export class DesktopAppStore {
     return this.refreshState({
       ...selection,
       clearLastError: true,
-      ...(selection.selectedSessionId === "" ? { selectNoSession: true } : {}),
     });
   }
 

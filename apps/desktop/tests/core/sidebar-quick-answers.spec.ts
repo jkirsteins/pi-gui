@@ -596,11 +596,23 @@ test("merge and archive from the sidebar removes the row at once", async () => {
 
 test("merge and archive from the open lead moves the window off it", async () => {
   test.setTimeout(120_000);
-  const { harness, window, lead, card } = await launchLead("monitor", { quickAnswers: false });
+  const { harness, window, lead, card, readTaskState, releaseReply, releaseFinalReply } =
+    await launchLead("monitor", { quickAnswers: false });
   try {
+    await holdTaskArchive(harness);
     await answerCard(window, "Merge and archive", undefined, card);
     await expect.poll(() => archivePendingOf(window, lead.sessionId)).toBe(true);
     await expect.poll(async () => (await getDesktopState(window)).selectedSessionId).toBe("");
+
+    await releaseReply();
+    await expect.poll(async () => (await readTaskState()).stage).toBe("done");
+    await releaseFinalReply();
+    await expect.poll(() => taskArchiveHeld(harness)).toBe(true);
+    expect((await getDesktopState(window)).selectedSessionId).toBe("");
+    expect(await archivePendingOf(window, lead.sessionId)).toBe(true);
+
+    await releaseTaskArchive(harness);
+    await expect.poll(() => archivedAtOf(window, lead.sessionId)).toBeTruthy();
   } finally {
     await harness.close();
   }
