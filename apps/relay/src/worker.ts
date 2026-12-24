@@ -7,12 +7,23 @@ import {
   HEARTBEAT_CHECK_MS,
   HEARTBEAT_TIMEOUT_MS,
   MAX_FRAME_BYTES,
+  BADGE_BURST,
   PUSH_BURST,
   RATE_BURST,
   RATE_PER_SECOND,
+  spendBadgeToken,
   spendPushToken,
 } from "./limits.ts";
-import { apnsSettings, sendPush, validPushToken, validSealed, validThread } from "./push.ts";
+import {
+  apnsSettings,
+  sendBadge,
+  sendPush,
+  validBadge,
+  validDone,
+  validPushToken,
+  validSealed,
+  validThread,
+} from "./push.ts";
 
 interface Client {
   role: "desktop" | "phone";
@@ -92,6 +103,7 @@ export class Room extends DurableObject<Env> {
   // The room's push bucket, in memory like the message buckets: it refills when the object sleeps.
   private readonly pushBucket = { tokens: PUSH_BURST, at: Date.now() };
   // Pushes are answered in the order they came, one after another.
+  private readonly badgeBucket = { tokens: BADGE_BURST, at: Date.now() };
   private pushChain: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -429,6 +441,8 @@ export class Room extends DurableObject<Env> {
       token?: unknown;
       thread?: unknown;
       sealed?: unknown;
+      badge?: unknown;
+      done?: unknown;
     };
     try {
       control = JSON.parse(text) as typeof control;
@@ -437,9 +451,17 @@ export class Room extends DurableObject<Env> {
     }
     if (typeof control !== "object" || control === null) return;
     if (control.type === "push") {
-      const { token, thread, sealed } = control;
+      const { token, thread, sealed, badge } = control;
       this.pushChain = this.pushChain
-        .then(() => this.push(ws, token, thread, sealed))
+        .then(() => this.push(ws, token, thread, sealed, badge))
+        .catch(() => {});
+      await this.pushChain;
+      return;
+    }
+    if (control.type === "badge") {
+      const { token, badge, done } = control;
+      this.pushChain = this.pushChain
+        .then(() => this.silentPush(ws, token, badge, done))
         .catch(() => {});
       await this.pushChain;
       return;
@@ -472,13 +494,15 @@ export class Room extends DurableObject<Env> {
     token: unknown,
     thread: unknown,
     sealed: unknown,
+    badge: unknown,
   ): Promise<void> {
     const answer = (result: { status: number; reason?: string }) =>
       this.send(ws, JSON.stringify({ type: "push-result", ...result }));
     if (
       !validPushToken(token) ||
       !validThread(thread) ||
-      (sealed !== undefined && !validSealed(sealed))
+      (sealed !== undefined && !validSealed(sealed)) ||
+      (badge !== undefined && !validBadge(badge))
     ) {
       answer({ status: 400, reason: "invalid" });
       return;
@@ -492,7 +516,31 @@ export class Room extends DurableObject<Env> {
       answer({ status: 503, reason: "not configured" });
       return;
     }
-    answer(await sendPush(settings, token, thread, sealed));
+    answer(await sendPush(settings, token, thread, sealed, badge));
+  }
+
+  private async silentPush(
+    ws: WebSocket,
+    token: unknown,
+    badge: unknown,
+    done: unknown,
+  ): Promise<void> {
+    const answer = (result: { status: number; reason?: string }) =>
+      this.send(ws, JSON.stringify({ type: "push-result", ...result }));
+    if (!validPushToken(token) || !validBadge(badge) || (done !== undefined && !validDone(done))) {
+      answer({ status: 400, reason: "invalid" });
+      return;
+    }
+    if (!spendBadgeToken(this.badgeBucket, Date.now())) {
+      answer({ status: 429, reason: "rate limited" });
+      return;
+    }
+    const settings = await apnsSettings(this.vars);
+    if (!settings) {
+      answer({ status: 503, reason: "not configured" });
+      return;
+    }
+    answer(await sendBadge(settings, token, badge, done));
   }
 
   private async authenticate(

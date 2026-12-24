@@ -119,6 +119,13 @@ fn task_summary(id: &str, title: &str) -> ThreadSummary {
     )
 }
 
+fn with_provider(provider: &str, pill: TaskThread) -> TaskThread {
+    TaskThread {
+        provider: Some(provider.into()),
+        ..pill
+    }
+}
+
 fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: bool) -> TaskThread {
     TaskThread {
         id: id.into(),
@@ -126,6 +133,7 @@ fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: b
         status,
         needs_you: false,
         rolled_up_running,
+        provider: None,
     }
 }
 
@@ -314,6 +322,32 @@ impl DemoHost {
                     None,
                 ),
                 thread(
+                    summary(
+                        "demo-17",
+                        "demo-website",
+                        "Publish the changelog",
+                        ThreadStatus::Idle,
+                        Some("done"),
+                        None,
+                        false,
+                    ),
+                    history(4),
+                    None,
+                ),
+                thread(
+                    summary(
+                        "demo-18",
+                        "demo-website",
+                        "Ship the docs",
+                        ThreadStatus::Idle,
+                        Some("merged"),
+                        None,
+                        false,
+                    ),
+                    history(4),
+                    None,
+                ),
+                thread(
                     ThreadSummary {
                         stage: None,
                         backlog_task: None,
@@ -334,9 +368,18 @@ impl DemoHost {
                         workflow_thread: Some("demo-8".into()),
                         workflow_archived: false,
                         task_threads: vec![
-                            task_thread("demo-5", "Lead", ThreadStatus::Idle, false),
-                            task_thread("demo-6", "Designer", ThreadStatus::Idle, false),
-                            task_thread("demo-7", "Implementer", ThreadStatus::Running, false),
+                            with_provider(
+                                "claude-bridge",
+                                task_thread("demo-5", "Lead", ThreadStatus::Idle, false),
+                            ),
+                            with_provider(
+                                "claude-bridge",
+                                task_thread("demo-6", "Designer", ThreadStatus::Idle, false),
+                            ),
+                            with_provider(
+                                "openai-codex",
+                                task_thread("demo-7", "Implementer", ThreadStatus::Running, false),
+                            ),
                         ],
                         ..task_summary("demo-5", "Add a pricing page")
                     },
@@ -369,11 +412,14 @@ impl DemoHost {
                         needs_you: true,
                         task_threads: vec![
                             task_thread("demo-9", "Lead", ThreadStatus::Idle, false),
-                            task_thread(
-                                "demo-10",
-                                "Check every link in the release notes draft",
-                                ThreadStatus::Idle,
-                                false,
+                            with_provider(
+                                "openrouter",
+                                task_thread(
+                                    "demo-10",
+                                    "Check every link in the release notes draft",
+                                    ThreadStatus::Idle,
+                                    false,
+                                ),
                             ),
                             TaskThread {
                                 needs_you: true,
@@ -916,6 +962,50 @@ impl DemoHost {
         ]
     }
 
+    fn archive(&mut self, id: String, thread_id: &str) -> Vec<Message> {
+        if self.thread(thread_id).is_none() {
+            return vec![Message::CommandResult {
+                id,
+                ok: false,
+                error: Some("Unknown thread.".to_owned()),
+                thread: None,
+                run: None,
+            }];
+        }
+        let removed: Vec<String> = self
+            .threads
+            .iter()
+            .filter(|t| {
+                t.summary.id == thread_id
+                    || t.summary.task_lead.as_deref() == Some(thread_id)
+                    || t.summary.workflow_thread.as_deref() == Some(thread_id)
+            })
+            .map(|t| t.summary.id.clone())
+            .collect();
+        self.threads.retain(|t| !removed.contains(&t.summary.id));
+        if self
+            .open
+            .as_ref()
+            .is_some_and(|open| removed.contains(open))
+        {
+            self.open = None;
+        }
+        let mut change = self.change(Vec::new(), None);
+        if let Message::StateChange(change) = &mut change {
+            change.removed_threads = removed;
+        }
+        vec![
+            Message::CommandResult {
+                id,
+                ok: true,
+                error: None,
+                thread: None,
+                run: None,
+            },
+            change,
+        ]
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "one arm for each action of the protocol"
@@ -930,6 +1020,9 @@ impl DemoHost {
                 run: None,
             }]
         };
+        if action == ThreadAction::Archive {
+            return self.archive(id, thread_id);
+        }
         let card_open = self.card_open;
         let Some(thread) = self.threads.iter_mut().find(|t| t.summary.id == thread_id) else {
             return refuse("Unknown thread.");
@@ -943,6 +1036,7 @@ impl DemoHost {
         let first_new = thread.entries.len() as u32;
         let mut from = first_new;
         match action {
+            ThreadAction::Archive => return refuse("Unknown action."),
             ThreadAction::Answer { card, .. } | ThreadAction::Dismiss { card }
                 if !card_open || thread_id != CARD_THREAD || card != CARD_ID =>
             {

@@ -3,10 +3,10 @@ id: TASK-347.1
 title: >-
   New project UX pass: where the entry sits on desktop and phone, and how the
   bootstrap thread becomes a normal project
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-23T19:55:04Z'
-updated_date: '2026-12-23T20:46:32Z'
+updated_date: '2026-12-23T21:31:05Z'
 labels:
   - desktop
   - ios
@@ -46,3 +46,9 @@ Why first: TASK-347 asks for an agreed UX before building. Placement decides the
 Plan task. UX decisions agreed in the epic workflow thread on 2026-12-23: desktop quiet row + picker entry; phone row in New thread sheet; create folder + git init first, normal local thread; form with remembered base folder, phone picks from suggested base folders only.
 Recorded in backlog doc-3 (backlog/docs/doc-3 - New-project-UX-entry-points-bootstrap-thread-and-form-TASK-347.1.md) with 7 mockups in backlog/docs/assets/doc-3/.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #232: https://github.com/jkirsteins/pi-gui/pull/232
+<!-- SECTION:FINAL_SUMMARY:END -->

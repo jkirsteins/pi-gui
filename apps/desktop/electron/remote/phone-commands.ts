@@ -9,6 +9,30 @@ import { findSessionByKey } from "./phone-projection";
 import { cutChars } from "./phone-questions";
 import type { TakeResult } from "./phone-uploads";
 
+/** Why a queued archive must not run: the thread is gone or already archived in the live state. */
+export function archiveRefusal(state: DesktopAppState, ref: SessionRef): string | undefined {
+  const session = state.workspaces
+    .find((workspace) => workspace.id === ref.workspaceId)
+    ?.sessions.find((candidate) => candidate.id === ref.sessionId);
+  if (!session) return "Unknown thread";
+  return session.archivedAt ? "The thread is archived" : undefined;
+}
+
+/**
+ * The queued part of a phone archive. It checks the live state again and throws a refusal,
+ * so the refusal reaches only the phone and never the desktop's own error state.
+ */
+export function archiveIfLive(
+  store: {
+    snapshot(): DesktopAppState;
+    archiveSession(ref: SessionRef): Promise<DesktopAppState>;
+  },
+  ref: SessionRef,
+): Promise<DesktopAppState> {
+  const refusal = archiveRefusal(store.snapshot(), ref);
+  return refusal ? Promise.reject(new Error(refusal)) : store.archiveSession(ref);
+}
+
 export interface PhoneCommandHost {
   snapshot(): DesktopAppState;
   submit(
@@ -19,6 +43,8 @@ export interface PhoneCommandHost {
   ): Promise<unknown>;
   takeAttachments(command: string, thread: string, ids: readonly string[]): Promise<TakeResult>;
   stop(sessionRef: SessionRef): Promise<unknown>;
+  /** Archives a thread like the sidebar's Archive, in the window action queue, inside an action error scope. */
+  archive(sessionRef: SessionRef): Promise<DesktopAppState>;
   /** True when main's thread links make this thread a sub-thread (not top-level). */
   isSubThread(sessionRef: SessionRef): boolean;
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
@@ -97,6 +123,15 @@ export function handlePhoneCommand(
   if (found.session.archivedAt) return commandResult(id, "The thread is archived");
 
   const { action } = command;
+  if (action.type === "archive") {
+    return host.archive(found.ref).then(
+      (state) => commandResult(id, state.actionError),
+      (error: unknown) => {
+        console.error("[phone] archive failed", error);
+        return commandResult(id, error instanceof Error ? error.message : "The archive failed.");
+      },
+    );
+  }
   if (action.type === "stop") {
     if (host.isSubThread(found.ref))
       return commandResult(id, "Stop works only on a top-level thread.");

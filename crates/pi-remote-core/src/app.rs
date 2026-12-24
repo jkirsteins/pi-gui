@@ -113,6 +113,7 @@ pub struct Model {
     /// A tapped notification's thread that came while the core was starting.
     pub(crate) tapped: Option<String>,
     pub(crate) header: Header,
+    pub(crate) archiving: Vec<crate::archive::PendingArchive>,
     pub(crate) run_menu: Option<RunMenu>,
     pub(crate) run: Option<OpenRun>,
 }
@@ -144,6 +145,21 @@ impl Model {
             ConnectionView::Online => !self.mirror.fresh,
             _ => true,
         }
+    }
+
+    /// The sorted ids of the threads that do not wait for the user, only while online with current data.
+    fn settled_threads(&self) -> Option<Vec<String>> {
+        (self.state == ConnectionView::Online && !self.stale()).then(|| {
+            let mut ids: Vec<String> = self
+                .mirror
+                .threads
+                .iter()
+                .filter(|t| !t.needs_you)
+                .map(|t| t.id.clone())
+                .collect();
+            ids.sort();
+            ids
+        })
     }
 
     fn screen(&self) -> ScreenView {
@@ -814,7 +830,8 @@ impl Model {
             ThreadAction::Answer { .. }
             | ThreadAction::Dismiss { .. }
             | ThreadAction::SetModel { .. }
-            | ThreadAction::SetThinkingLevel { .. } => (false, None),
+            | ThreadAction::SetThinkingLevel { .. }
+            | ThreadAction::Archive => (false, None),
         };
         let attaching = text.is_some() && !self.uploads.view().is_empty();
         let blank = text.is_some_and(|t| t.trim().is_empty()) && !attaching;
@@ -1053,8 +1070,9 @@ impl Model {
             Event::ToggleProject { project } => self.toggle_project(project),
             Event::RenameProject { project, name } => self.rename_project(&project, &name),
             Event::ProjectAction { project, action } => self.header_action(&project, action),
-            Event::ConfirmProjectAction => self.confirm_project_action(),
-            Event::CancelProjectAction => {
+            Event::ConfirmAction => self.confirm_action(),
+            Event::ArchiveThread { thread } => self.archive_thread(&thread),
+            Event::CancelConfirm => {
                 self.header.confirm = None;
                 Command::done()
             }
@@ -1183,6 +1201,7 @@ impl App for RemoteCore {
             new_thread: model.new_thread_view(),
             icons: model.images.icons(),
             thread,
+            settled_threads: model.settled_threads(),
             confirm: model.confirm_view(),
             run_menu: model.run_menu_view(),
             run: model.run_view(),

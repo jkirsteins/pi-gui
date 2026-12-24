@@ -142,6 +142,8 @@ pub struct ThreadRow {
     pub backlog_task: Option<String>,
     /// Whether needs you.
     pub needs_you: bool,
+    /// Whether the row offers Archive now.
+    pub can_archive: bool,
 }
 
 /// A project and its threads.
@@ -181,8 +183,6 @@ pub struct ProjectMenuView {
 /// A question the phone asks before a header action.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ConfirmView {
-    /// The project id.
-    pub project: String,
     /// The question.
     pub title: String,
     /// The label of the destructive button.
@@ -471,6 +471,20 @@ pub struct PillView {
     pub selected: bool,
     /// The status mark.
     pub indicator: ThreadIndicatorView,
+    /// The model mark after the label; none for leads, the Workflow pill and unknown providers.
+    pub model_mark: Option<ModelMarkView>,
+}
+
+/// The model logo a worker or helper pill shows after its label.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum ModelMarkView {
+    /// The Claude logo.
+    Claude,
+    /// The `OpenAI` logo.
+    Openai,
+    /// The generic model glyph.
+    Generic,
 }
 
 /// What a read-only workflow subtask, worker or helper shows in place of the composer.
@@ -566,6 +580,8 @@ pub struct ViewModel {
     pub icons: Vec<ImageStatusView>,
     /// The thread, when there is one.
     pub thread: Option<ThreadView>,
+    /// The sorted ids of the threads that do not wait for the user, only while online with current data.
+    pub settled_threads: Option<Vec<String>>,
     /// The confirmation of a header action, when one waits.
     pub confirm: Option<ConfirmView>,
     /// The Run menu, when it is open.

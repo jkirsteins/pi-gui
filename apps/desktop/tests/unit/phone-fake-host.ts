@@ -138,6 +138,7 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
         submitted.push({ ref, text, deliverAs });
       },
       stop: async () => undefined,
+      archive: async () => current,
       setModel: async (ref, provider, modelId) => {
         modelChanges.push({ ref, provider, modelId });
       },

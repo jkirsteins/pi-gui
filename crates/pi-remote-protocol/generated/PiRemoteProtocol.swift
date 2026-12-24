@@ -423,13 +423,16 @@ public struct TaskThread: Codable {
 	public let needs_you: Bool
 	/// Whether the pill shows the grey running mark: threads under it run, the thread itself does not.
 	public let rolled_up_running: Bool?
+	/// The provider id of the thread, for example "claude-bridge". Left out when unknown.
+	public let provider: String?
 
-	public init(id: String, label: String, status: ThreadStatus, needs_you: Bool, rolled_up_running: Bool?) {
+	public init(id: String, label: String, status: ThreadStatus, needs_you: Bool, rolled_up_running: Bool?, provider: String?) {
 		self.id = id
 		self.label = label
 		self.status = status
 		self.needs_you = needs_you
 		self.rolled_up_running = rolled_up_running
+		self.provider = provider
 	}
 }
 
@@ -1620,6 +1623,8 @@ public enum ThreadAction: Codable {
 	case answer(ThreadActionAnswerInner)
 	/// Dismiss a choice or cancel a confirmation.
 	case dismiss(ThreadActionDismissInner)
+	/// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9.
+	case archive
 	/// Change the thread's model. Needs protocol version 7.
 	case setModel(ThreadActionSetModelInner)
 	/// Change the thread's thinking level. Needs protocol version 7.
@@ -1632,6 +1637,7 @@ public enum ThreadAction: Codable {
 			stop,
 			answer,
 			dismiss,
+			archive,
 			setModel = "set_model",
 			setThinkingLevel = "set_thinking_level"
 	}
@@ -1672,6 +1678,9 @@ public enum ThreadAction: Codable {
 					self = .dismiss(content)
 					return
 				}
+			case .archive:
+				self = .archive
+				return
 			case .setModel:
 				if let content = try? container.decode(ThreadActionSetModelInner.self, forKey: .content) {
 					self = .setModel(content)
@@ -1707,6 +1716,8 @@ public enum ThreadAction: Codable {
 		case .dismiss(let content):
 			try container.encode(CodingKeys.dismiss, forKey: .type)
 			try container.encode(content, forKey: .content)
+		case .archive:
+			try container.encode(CodingKeys.archive, forKey: .type)
 		case .setModel(let content):
 			try container.encode(CodingKeys.setModel, forKey: .type)
 			try container.encode(content, forKey: .content)

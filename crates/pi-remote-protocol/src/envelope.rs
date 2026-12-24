@@ -200,6 +200,9 @@ pub struct TaskThread {
     /// Whether the pill shows the grey running mark: threads under it run, the thread itself does not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub rolled_up_running: bool,
+    /// The provider id of the thread, for example "claude-bridge". Left out when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// Who wrote a transcript entry.
@@ -507,6 +510,8 @@ pub enum ThreadAction {
         /// The request id of the card.
         card: String,
     },
+    /// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9.
+    Archive,
     /// Change the thread's model. Needs protocol version 7.
     SetModel {
         /// The provider id.
