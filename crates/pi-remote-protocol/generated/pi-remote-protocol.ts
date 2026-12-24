@@ -246,6 +246,8 @@ export interface TaskThread {
 	needs_you: boolean;
 	/** Whether the pill shows the grey running mark: threads under it run, the thread itself does not. */
 	rolled_up_running?: boolean;
+	/** The provider id of the thread, for example "claude-bridge". Left out when unknown. */
+	provider?: string;
 }
 
 /** One row of the thread list. */

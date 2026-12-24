@@ -49,6 +49,43 @@ extension DemoTests {
         XCTAssertTrue(designer.waitForNonExistence(timeout: 10))
     }
 
+    func testWorkerPillsShowTheirModelMark() {
+        let app = launchDemo()
+        openWorkflowAndCheckPills(app).tap()
+        let claude = app.element("pill-demo-6-model-mark")
+        let openAI = app.element("pill-demo-7-model-mark")
+        XCTAssertTrue(claude.waitForExistence(timeout: 10))
+        XCTAssertTrue(openAI.waitForExistence(timeout: 10))
+        XCTAssertEqual(claude.label, "Claude model")
+        XCTAssertEqual(openAI.label, "OpenAI model")
+        for (mark, pill) in [(claude, "pill-demo-6"), (openAI, "pill-demo-7")] {
+            let frame = app.element(pill).frame
+            XCTAssertTrue(frame.contains(mark.frame), "\(pill) holds its mark")
+            XCTAssertGreaterThan(mark.frame.minX, frame.midX, "\(pill) draws the mark after the label")
+        }
+        XCTAssertEqual(app.element("pill-demo-6").label, "Designer")
+        XCTAssertEqual(app.element("pill-demo-7").label, "Implementer")
+        XCTAssertFalse(app.element("pill-demo-5-model-mark").exists)
+        XCTAssertFalse(app.element("pill-demo-8-model-mark").exists)
+
+        claude.tap()
+        XCTAssertTrue(app.element("pill-demo-6").waitForSelected(timeout: 10))
+        XCTAssertTrue(app.buttons["Chat with Workflow"].waitForExistence(timeout: 10))
+
+        app.tapBack()
+        let title = app.element("thread-demo-9-title")
+        var swipes = 0
+        while !title.isHittable, swipes < 3 {
+            app.swipeUp()
+            swipes += 1
+        }
+        openThread(app, id: "demo-9")
+        let helper = app.element("pill-demo-10-model-mark")
+        XCTAssertTrue(helper.waitForExistence(timeout: 10))
+        XCTAssertEqual(helper.label, "Model")
+        XCTAssertFalse(app.element("pill-demo-9-model-mark").exists)
+    }
+
     func testArchivedWorkflowLeadIsListedAndReadOnly() {
         let app = launchDemo()
         let title = app.element("thread-demo-15-title")

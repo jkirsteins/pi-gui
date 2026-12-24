@@ -280,7 +280,7 @@ extension DemoTests {
         }
     }
 
-    private func openWorkflowAndCheckPills(_ app: XCUIApplication) -> XCUIElement {
+    func openWorkflowAndCheckPills(_ app: XCUIApplication) -> XCUIElement {
         XCTAssertTrue(app.element("thread-demo-8-title").waitForExistence(timeout: 10))
         XCTAssertEqual(app.element("thread-demo-8-mark").label, "Running in subthreads")
         for id in ["demo-5", "demo-6", "demo-7"] {
