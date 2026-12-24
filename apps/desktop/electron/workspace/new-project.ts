@@ -41,6 +41,17 @@ export async function inspectNewProjectTarget(
   return { path, blocked: entries === undefined || entries.length > 0 };
 }
 
+export async function ensureEmptyFolder(path: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await mkdir(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "EEXIST") throw error;
+  });
+  const entries = await readdir(path).catch(() => undefined);
+  if (entries === undefined || entries.length > 0) {
+    throw new Error(`${path} already exists and is not empty.`);
+  }
+}
+
 export async function createNewProject(
   host: WorkspaceOwnerHost,
   input: CreateProjectInput,
@@ -49,17 +60,14 @@ export async function createNewProject(
   if (!name || name === "." || name === ".." || /[\\/]/.test(name)) {
     throw new Error("Enter a folder name, not a path.");
   }
-  const target = await inspectNewProjectTarget(input.baseFolder, name);
-  if (target.blocked) {
-    throw new Error(`${target.path} already exists and is not empty.`);
-  }
-  await mkdir(target.path, { recursive: true });
-  await execFileAsync("git", ["init"], { cwd: target.path });
+  const path = join(input.baseFolder, name);
+  await ensureEmptyFolder(path);
+  await execFileAsync("git", ["init"], { cwd: path });
 
-  await addWorkspace(host, target.path);
-  const canonicalPath = await realpath(target.path);
+  await addWorkspace(host, path);
+  const canonicalPath = await realpath(path);
   const workspace = host.workspaceState().workspaces.find((entry) => entry.path === canonicalPath);
-  if (!workspace) throw new Error(`Could not add ${target.path} as a project.`);
+  if (!workspace) throw new Error(`Could not add ${path} as a project.`);
 
   host.setNewProjectBaseFolder(input.baseFolder);
   const { record } = await beginThreadStart(host, {

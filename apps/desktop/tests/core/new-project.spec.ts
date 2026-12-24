@@ -107,6 +107,9 @@ test("the project picker and the command palette open the form", async () => {
     await items.last().click();
     await expectForm(window);
 
+    await openNewThread(window);
+    await expect(createButton(window)).toHaveCount(0);
+
     await window.keyboard.press(desktopShortcut("K"));
     await expect(window.getByTestId("command-palette")).toBeVisible();
     await window.keyboard.type("New project");

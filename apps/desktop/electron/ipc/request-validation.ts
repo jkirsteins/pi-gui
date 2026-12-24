@@ -253,10 +253,18 @@ export function expectCreateSessionInput(value: unknown): CreateSessionInput {
   };
 }
 
+function expectNonEmptyPath(value: unknown, name: string): string {
+  const parsed = expectString(value, name);
+  if (parsed === "") {
+    throw new TypeError(`${name} must not be empty`);
+  }
+  return parsed;
+}
+
 export function expectCreateProjectInput(value: unknown): CreateProjectInput {
   const record = expectRecord(value, "input");
   return {
-    baseFolder: expectNonEmptyString(record.baseFolder, "input.baseFolder"),
+    baseFolder: expectNonEmptyPath(record.baseFolder, "input.baseFolder"),
     name: expectString(record.name, "input.name"),
     description: expectString(record.description, "input.description"),
   };
@@ -268,7 +276,7 @@ export function expectNewProjectTargetRequest(value: unknown): {
 } {
   const record = expectRecord(value, "input");
   return {
-    baseFolder: expectNonEmptyString(record.baseFolder, "input.baseFolder"),
+    baseFolder: expectNonEmptyPath(record.baseFolder, "input.baseFolder"),
     name: expectString(record.name, "input.name"),
   };
 }
