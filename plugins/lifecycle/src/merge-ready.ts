@@ -19,12 +19,13 @@ function checkPassed(check: Check): boolean {
     : false;
 }
 
-/** Reads `gh pr view --json number,state,isDraft,mergeable,statusCheckRollup` output. */
+/** Reads `gh pr view --json number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup` output. A branch behind its base is not ready. */
 export function isMergeReady(json: string): boolean {
   let pr: {
     state?: unknown;
     isDraft?: unknown;
     mergeable?: unknown;
+    mergeStateStatus?: unknown;
     statusCheckRollup?: unknown;
   };
   try {
@@ -35,8 +36,33 @@ export function isMergeReady(json: string): boolean {
   if (!pr || pr.state !== "OPEN" || pr.isDraft !== false || pr.mergeable !== "MERGEABLE") {
     return false;
   }
+  if (pr.mergeStateStatus === "BEHIND") return false;
   const checks = Array.isArray(pr.statusCheckRollup) ? (pr.statusCheckRollup as Check[]) : [];
   return checks.every(checkPassed);
+}
+
+/** True when the pull request is open, a check is still pending and no check failed. */
+export function isCiPending(json: string): boolean {
+  let pr: { state?: unknown; statusCheckRollup?: unknown };
+  try {
+    pr = JSON.parse(json) as typeof pr;
+  } catch {
+    return false;
+  }
+  if (!pr || pr.state !== "OPEN") return false;
+  const checks = Array.isArray(pr.statusCheckRollup) ? (pr.statusCheckRollup as Check[]) : [];
+  let pending = false;
+  for (const check of checks) {
+    if (typeof check.state === "string") {
+      if (check.state === "PENDING" || check.state === "EXPECTED") pending = true;
+      else if (!PASSED.has(check.state)) return false;
+    } else if (check.status !== "COMPLETED") {
+      pending = true;
+    } else if (typeof check.conclusion !== "string" || !PASSED.has(check.conclusion)) {
+      return false;
+    }
+  }
+  return pending;
 }
 
 /** Reads the pull request number from `gh pr view --json number,...` output. */
@@ -70,15 +96,24 @@ export async function refreshMergeReady(
 ): Promise<MergeReadiness> {
   const state = readState(root) ?? { stage };
   if (stage !== "monitor") {
-    const name = sessionName("lead", task, stage, state.backlogTask, state.mergeReady);
+    const name = sessionName(
+      "lead",
+      task,
+      stage,
+      state.backlogTask,
+      state.mergeReady,
+      undefined,
+      state.ciPending,
+    );
     return { name, ready: false };
   }
   const result = await exec(
     "gh",
-    ["pr", "view", "--json", "number,state,isDraft,mergeable,statusCheckRollup"],
+    ["pr", "view", "--json", "number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup"],
     { cwd: root, timeoutMs: 30_000 },
   );
   const ready = result.code === 0 && isMergeReady(result.stdout);
+  const ciPending = result.code === 0 && isCiPending(result.stdout);
   // Read again: set_stage may have written the state while `gh` ran.
   const latest = readState(root) ?? state;
   // The task left monitor while `gh` ran: this result no longer applies.
@@ -90,13 +125,24 @@ export async function refreshMergeReady(
       latest.backlogTask,
       latest.mergeReady,
       latest.outcome,
+      latest.ciPending,
     );
     return { name, ready: false };
   }
-  if (latest.mergeReady !== ready) writeState(root, { ...latest, mergeReady: ready });
+  if (latest.mergeReady !== ready || latest.ciPending !== ciPending) {
+    writeState(root, { ...latest, mergeReady: ready, ciPending });
+  }
   const number = result.code === 0 ? prNumber(result.stdout) : undefined;
   return {
-    name: sessionName("lead", latest.taskName ?? task, stage, latest.backlogTask, ready),
+    name: sessionName(
+      "lead",
+      latest.taskName ?? task,
+      stage,
+      latest.backlogTask,
+      ready,
+      undefined,
+      ciPending,
+    ),
     ready,
     ...(number === undefined ? {} : { number }),
   };

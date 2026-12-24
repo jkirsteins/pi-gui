@@ -27,7 +27,7 @@ pub(crate) enum Target {
         action: ThreadAction,
     },
     /// The `start_thread` message, without the upload ids.
-    Start { message: Message },
+    Start { message: Box<Message> },
 }
 
 /// A send that uploads its attachments before it sends the message.
@@ -248,7 +248,12 @@ impl Model {
     /// Takes the New thread attachments and starts uploading them; the message follows the last upload.
     pub(crate) fn start_thread_upload(&mut self, message: Message) -> Cmd {
         let drafts = std::mem::take(&mut self.uploads.new_thread_drafts);
-        self.start_upload(Target::Start { message }, drafts)
+        self.start_upload(
+            Target::Start {
+                message: Box::new(message),
+            },
+            drafts,
+        )
     }
 
     /// Starts uploading the composer's drafts; the message follows the last upload.
@@ -259,11 +264,18 @@ impl Model {
 
     fn start_upload(&mut self, target: Target, drafts: Vec<Draft>) -> Cmd {
         let total_bytes = drafts.iter().map(|draft| u64::from(size_of(draft))).sum();
-        self.command_counter += 1;
+        let command = if let Target::Start { message } = &target
+            && let Message::StartThread { id, .. } = &**message
+        {
+            id.clone()
+        } else {
+            self.command_counter += 1;
+            format!("c{}", self.command_counter)
+        };
         self.composer_error = None;
         self.uploads.outgoing = Some(Outgoing {
             target,
-            command: format!("c{}", self.command_counter),
+            command,
             drafts,
             index: 0,
             started: false,
@@ -399,9 +411,12 @@ impl Model {
                 with_attachments(action.clone(), ids),
             ),
             Target::Start { message } => {
-                let mut message = message.clone();
+                let mut message = (**message).clone();
                 if let Message::StartThread { attachments, .. } = &mut message {
                     *attachments = ids;
+                }
+                if let Some(starting) = self.starting.as_mut() {
+                    starting.message = message.clone();
                 }
                 self.transmit(message)
             }

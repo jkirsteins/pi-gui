@@ -133,6 +133,13 @@ pub enum BridgeInput {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quick: Option<PushQuickAnswer>,
     },
+    /// Tell the bridge the current badge count and the threads that stopped waiting.
+    Badge {
+        /// The number of threads waiting for the user.
+        count: u32,
+        /// The ids of threads that stopped waiting, to dismiss from the phone.
+        done: Vec<String>,
+    },
 }
 
 /// The card a push can answer: the thread that owns it, its request id and its options.

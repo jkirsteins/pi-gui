@@ -58,6 +58,15 @@ fn generated_types_match_the_rust_envelope() {
         "\"transcript_page\"",
         "export interface Project",
         "export interface ThreadSummary",
+        "export interface BacklogProject",
+        "export interface BacklogTask",
+        "export interface BacklogList",
+        "export interface BacklogTaskDetail",
+        "export enum BacklogProblemKind",
+        "\"backlog_projects_request\"",
+        "\"backlog_watch\"",
+        "\"backlog_list\"",
+        "\"backlog_task_detail\"",
         "export enum ThreadStatus",
         "export interface TranscriptEntry",
         "export enum EntryKind",
@@ -166,6 +175,7 @@ fn thread_summaries_carry_task_fields_and_read_without_them() {
                 status: ThreadStatus::Idle,
                 needs_you: false,
                 rolled_up_running: false,
+                provider: None,
             },
             TaskThread {
                 id: "w:d".into(),
@@ -173,12 +183,15 @@ fn thread_summaries_carry_task_fields_and_read_without_them() {
                 status: ThreadStatus::Running,
                 needs_you: true,
                 rolled_up_running: false,
+                provider: Some("claude-bridge".into()),
             },
         ],
         ..base("w:lead")
     };
     let json = serde_json::to_string(&lead).unwrap();
     assert!(json.contains(r#""task_threads":["#));
+    assert!(json.contains(r#""provider":"claude-bridge""#));
+    assert_eq!(json.matches("provider").count(), 1);
     assert!(!json.contains("task_lead"));
     assert_eq!(serde_json::from_str::<ThreadSummary>(&json).unwrap(), lead);
 
@@ -193,6 +206,7 @@ fn thread_summaries_carry_task_fields_and_read_without_them() {
                 status: ThreadStatus::Idle,
                 needs_you: false,
                 rolled_up_running: false,
+                provider: None,
             },
             TaskThread {
                 id: "w:s1".into(),
@@ -200,6 +214,7 @@ fn thread_summaries_carry_task_fields_and_read_without_them() {
                 status: ThreadStatus::Idle,
                 needs_you: false,
                 rolled_up_running: true,
+                provider: None,
             },
         ],
         ..base("w:flow")

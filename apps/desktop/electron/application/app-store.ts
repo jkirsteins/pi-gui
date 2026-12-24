@@ -85,6 +85,7 @@ import {
   type ExtensionCommandCompatibilityRecord,
   type ModelSettingsScopeMode,
   createEmptyDesktopAppState,
+  type CreateProjectInput,
   type CreateSessionInput,
   type DesktopAppState,
   type DesktopAppViewState,
@@ -217,6 +218,7 @@ import { McpThreadCards, type McpCardAnchor } from "../mcp/mcp-thread-cards";
 import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots";
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { WorktreeTracker, type TrackedWorktree } from "../platform/worktrees/worktree-tracking";
+import { defaultNewProjectBaseFolder } from "../workspace/new-project";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
 import { descendantThreads, workflowArchiveOrderOf } from "../workspace/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
@@ -410,6 +412,7 @@ export class DesktopAppStore {
   /** Monotonic publish counter; emit() stamps every published state with it. */
   private publishRevision = 1;
   private publishHeld = false;
+  private readonly taskStateRevisions = new Map<string, number>();
   /** Serialize full-state refreshes so stale async builders cannot publish over newer state. */
   private refreshStateQueue: Promise<void> = Promise.resolve();
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
@@ -979,6 +982,7 @@ export class DesktopAppStore {
         hide: (workspaceId) => this.workspaceIcons.hide(this.iconWorkspace(workspaceId).id),
       },
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
+      setNewProjectBaseFolder: (path) => this.setNewProjectBaseFolder(path),
       emit: () => this.emit(),
       putThreadStart: (record) => this.putThreadStart(record),
       removeThreadStart: (id) => this.removeThreadStart(id),
@@ -2813,6 +2817,34 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  setNewProjectBaseFolder(path: string): void {
+    if (this.state.newProjectBaseFolder === path) return;
+    this.state = {
+      ...this.state,
+      newProjectBaseFolder: path,
+      revision: this.state.revision + 1,
+    };
+    this.schedulePersistUiState();
+  }
+
+  async createProject(input: CreateProjectInput): Promise<DesktopAppState> {
+    return this.withErrorHandling(async () => {
+      const ref = await this.workspaceOwner.createProject(input);
+      return this.showThreadStart(sessionKey(ref));
+    });
+  }
+
+  async getNewProjectDefaultBaseFolder(homeDir: string): Promise<string> {
+    await this.initialize();
+    return (
+      this.state.newProjectBaseFolder ||
+      defaultNewProjectBaseFolder(
+        this.state.workspaces.filter((w) => w.kind === "primary").map((w) => w.path),
+        homeDir,
+      )
+    );
+  }
+
   async setEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.enableTransparency === enabled) {
@@ -4102,6 +4134,7 @@ export class DesktopAppStore {
       turnSlotSettings: persisted.turnSlots ?? this.state.turnSlotSettings,
       integratedTerminalShell:
         persisted.integratedTerminalShell ?? this.state.integratedTerminalShell,
+      newProjectBaseFolder: persisted.newProjectBaseFolder ?? this.state.newProjectBaseFolder,
       lastViewedAtBySession: persisted.lastViewedAtBySession ?? {},
       lastInteractedAtBySession: persisted.lastInteractedAtBySession ?? {},
       pinnedAtBySession: persisted.pinnedAtBySession ?? {},
@@ -6276,6 +6309,7 @@ export class DesktopAppStore {
           : undefined,
       bundledMcpServerSwitches: mapToRecord(this.bundledMcpServerSwitches),
       integratedTerminalShell: this.state.integratedTerminalShell || undefined,
+      newProjectBaseFolder: this.state.newProjectBaseFolder || undefined,
       lastViewedAtBySession: mapToRecord(this.sessionState.lastViewedAtBySession),
       lastInteractedAtBySession: mapToRecord(this.sessionState.lastInteractedAtBySession),
       pinnedAtBySession: mapToRecord(this.sessionState.pinnedAtBySession),
@@ -6409,7 +6443,9 @@ export class DesktopAppStore {
     this.state = this.withThreadPause(
       this.withTurnWait(
         this.withPhoneAccess(
-          this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+          this.withRuntimeStatus(
+            this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+          ),
         ),
       ),
     );
@@ -6587,6 +6623,23 @@ export class DesktopAppStore {
   }
 
   /** Phone access shows only on macOS, where the remote bridge runs. */
+  /** A change of a worktree's task state file is a state change, so readers of the intent refresh. */
+  bumpTaskStateRevision(workspaceId: string): void {
+    this.taskStateRevisions.set(workspaceId, (this.taskStateRevisions.get(workspaceId) ?? 0) + 1);
+    this.emit();
+  }
+
+  private withTaskStateRevisions(input: DesktopAppState): DesktopAppState {
+    if (this.taskStateRevisions.size === 0) return input;
+    return {
+      ...input,
+      workspaces: input.workspaces.map((workspace) => {
+        const taskStateRevision = this.taskStateRevisions.get(workspace.id);
+        return taskStateRevision === undefined ? workspace : { ...workspace, taskStateRevision };
+      }),
+    };
+  }
+
   private withPhoneAccess(input: DesktopAppState): DesktopAppState {
     if (process.platform !== "darwin") return input;
     return {

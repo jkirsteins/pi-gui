@@ -36,6 +36,7 @@ export type AppView =
   | "run"
   | "thread-start"
   | "new-thread"
+  | "new-project"
   | "scheduled"
   | "backlog"
   | "skills"
@@ -528,7 +529,20 @@ export interface WorkspaceRecord {
   readonly branchName?: string;
   /** The worktree was removed after its owner thread was archived; its threads are read-only. */
   readonly worktreeRemoved?: true;
+  /** Counts changes of the lifecycle task state file of this folder; readers refresh on it. */
+  readonly taskStateRevision?: number;
   readonly sessions: readonly SessionRecord[];
+}
+
+export interface NewProjectTarget {
+  readonly path: string;
+  readonly blocked: boolean;
+}
+
+export interface CreateProjectInput {
+  readonly baseFolder: string;
+  readonly name: string;
+  readonly description: string;
 }
 
 export type StartThreadInput = {
@@ -668,6 +682,8 @@ export interface DesktopAppState {
   readonly providerLimits: readonly ProviderLimitStatus[];
   readonly turnSlotSettings: TurnSlotSettings;
   readonly integratedTerminalShell: string;
+  /** Base folder of the last project made with New project; empty before the first. */
+  readonly newProjectBaseFolder: string;
   readonly lastViewedAtBySession: Readonly<Record<string, string>>;
   readonly lastInteractedAtBySession: Readonly<Record<string, string>>;
   readonly pinnedAtBySession: Readonly<Record<string, string>>;
@@ -748,6 +764,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     providerLimits: [],
     turnSlotSettings: DEFAULT_TURN_SLOT_SETTINGS,
     integratedTerminalShell: "",
+    newProjectBaseFolder: "",
     lastViewedAtBySession: {},
     lastInteractedAtBySession: {},
     pinnedAtBySession: {},

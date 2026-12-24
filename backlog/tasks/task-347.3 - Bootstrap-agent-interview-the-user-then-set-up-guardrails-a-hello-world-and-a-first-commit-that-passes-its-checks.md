@@ -3,10 +3,10 @@ id: TASK-347.3
 title: >-
   Bootstrap agent: interview the user, then set up guardrails, a hello world and
   a first commit that passes its checks
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-23T19:55:29Z'
-updated_date: '2026-12-23T19:57:06Z'
+updated_date: '2026-12-24T18:55:13Z'
 labels:
   - desktop
   - projects
@@ -39,3 +39,11 @@ Why: fast-started repos often miss guardrails, and problems show up late (a 20 M
 - [ ] #7 Setting up OpenSpec, the task lifecycle and a backlog is offered as an opt-in item
 - [ ] #8 Tests cover the guardrail hook (oversized file and likely secret are caught) and that the bootstrap thread receives its instructions
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Follow the agreed UX in backlog doc-3 (New project UX: entry points, bootstrap thread and form).
+
+OpenSpec change: bootstrap-agent
+<!-- SECTION:NOTES:END -->

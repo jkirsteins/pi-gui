@@ -142,6 +142,8 @@ pub struct ThreadRow {
     pub backlog_task: Option<String>,
     /// Whether needs you.
     pub needs_you: bool,
+    /// Whether the row offers Archive now.
+    pub can_archive: bool,
 }
 
 /// A project and its threads.
@@ -181,8 +183,6 @@ pub struct ProjectMenuView {
 /// A question the phone asks before a header action.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ConfirmView {
-    /// The project id.
-    pub project: String,
     /// The question.
     pub title: String,
     /// The label of the destructive button.
@@ -209,6 +209,236 @@ pub struct ScriptGroupView {
     pub label: String,
     /// The scripts.
     pub scripts: Vec<ScriptRowView>,
+}
+
+/// How the backlog list is sorted.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum BacklogSort {
+    /// The desktop's manual order.
+    Manual,
+    /// By priority.
+    Priority,
+    /// Recently updated first.
+    Updated,
+    /// Newest first.
+    Newest,
+    /// By task number.
+    Id,
+}
+
+/// How the backlog list is grouped.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum BacklogGrouping {
+    /// By status.
+    Status,
+    /// By priority.
+    Priority,
+    /// By milestone.
+    Milestone,
+    /// By type.
+    Type,
+    /// By epic.
+    Epic,
+    /// One group with every task; the desktop's "none".
+    Ungrouped,
+}
+
+/// A project in the backlog picker.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BacklogProjectView {
+    /// The project id.
+    pub id: String,
+    /// The name.
+    pub name: String,
+    /// Whether the backlog shows this project.
+    pub selected: bool,
+}
+
+/// A sort the sort menu offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BacklogSortChoice {
+    /// The sort.
+    pub sort: BacklogSort,
+    /// The menu label.
+    pub label: String,
+    /// Whether it is the chosen sort.
+    pub selected: bool,
+}
+
+/// A grouping the group menu offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BacklogGroupingChoice {
+    /// The grouping.
+    pub grouping: BacklogGrouping,
+    /// The menu label.
+    pub label: String,
+    /// Whether it is the chosen grouping.
+    pub selected: bool,
+}
+
+/// A choice of the filter menu.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BacklogFilterChoice {
+    /// The desktop's key of the choice.
+    pub key: String,
+    /// The menu section: Type, Priority, Label, Milestone or Readiness.
+    pub group: String,
+    /// The menu label.
+    pub label: String,
+    /// Whether the choice is on.
+    pub active: bool,
+}
+
+/// A task row of the backlog list.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BacklogRowView {
+    /// The task id.
+    pub id: String,
+    /// The title.
+    pub title: String,
+    /// The status.
+    pub status: String,
+    /// Whether the status is the done status.
+    pub done: bool,
+    /// The priority in lower case.
+    pub priority: Option<String>,
+    /// Whether a dependency in the list is not done.
+    pub blocked: bool,
+    /// The labels.
+    pub labels: Vec<String>,
+}
+
+/// A group of task rows.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BacklogGroupView {
+    /// The key.
+    pub key: String,
+    /// The header text.
+    pub label: String,
+    /// The rows.
+    pub tasks: Vec<BacklogRowView>,
+}
+
+/// A message that takes the place of the list.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BacklogMessageView {
+    /// The title.
+    pub title: String,
+    /// More text.
+    pub detail: Option<String>,
+    /// A command to show in monospace.
+    pub command: Option<String>,
+}
+
+/// A link to another task.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BacklogLinkView {
+    /// The task id.
+    pub id: String,
+    /// Whether the list has the task.
+    pub found: bool,
+    /// Whether the task is found and not done.
+    pub open: bool,
+}
+
+/// An acceptance criterion.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BacklogCriterionView {
+    /// The text.
+    pub text: String,
+    /// Whether it is checked.
+    pub checked: bool,
+}
+
+/// A comment on a task.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BacklogCommentView {
+    /// The author.
+    pub author: Option<String>,
+    /// The date as the desktop sent it.
+    pub created: Option<String>,
+    /// The comment's blocks.
+    pub blocks: Vec<BlockView>,
+}
+
+/// The detail of one task.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BacklogDetailView {
+    /// The task id.
+    pub id: String,
+    /// The title.
+    pub title: String,
+    /// Why the task is not shown: the list does not have it.
+    pub notice: Option<String>,
+    /// Whether the text is still on its way.
+    pub loading: bool,
+    /// Why the desktop cannot send the text.
+    pub problem: Option<String>,
+    /// The status.
+    pub status: String,
+    /// The priority, title-cased, or "None".
+    pub priority: String,
+    /// The type, title-cased, or "None".
+    pub task_type: String,
+    /// The milestone, or "None".
+    pub milestone: String,
+    /// The labels.
+    pub labels: Vec<String>,
+    /// The tasks this one depends on.
+    pub depends_on: Vec<BacklogLinkView>,
+    /// The parent task.
+    pub parent: Option<BacklogLinkView>,
+    /// The subtasks.
+    pub subtasks: Vec<BacklogLinkView>,
+    /// The creation date.
+    pub created: Option<String>,
+    /// The update date.
+    pub updated: Option<String>,
+    /// The description.
+    pub description: Vec<BlockView>,
+    /// The acceptance criteria.
+    pub criteria: Vec<BacklogCriterionView>,
+    /// The implementation plan.
+    pub plan: Vec<BlockView>,
+    /// The implementation notes.
+    pub notes: Vec<BlockView>,
+    /// The final summary.
+    pub summary: Vec<BlockView>,
+    /// The comments.
+    pub comments: Vec<BacklogCommentView>,
+    /// The references.
+    pub references: Vec<String>,
+}
+
+/// The backlog screen.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BacklogView {
+    /// The projects that have a backlog.
+    pub projects: Vec<BacklogProjectView>,
+    /// The shown project.
+    pub project: Option<String>,
+    /// The shown project's name, else "Backlog".
+    pub title: String,
+    /// The search text.
+    pub query: String,
+    /// The sorts.
+    pub sorts: Vec<BacklogSortChoice>,
+    /// The groupings.
+    pub groupings: Vec<BacklogGroupingChoice>,
+    /// Whether done tasks show.
+    pub show_done: bool,
+    /// Every filter choice of the shown list.
+    pub filters: Vec<BacklogFilterChoice>,
+    /// Whether the groups have headers.
+    pub headers: bool,
+    /// The groups.
+    pub groups: Vec<BacklogGroupView>,
+    /// A message instead of the list.
+    pub message: Option<BacklogMessageView>,
+    /// The open task, when there is one.
+    pub detail: Option<BacklogDetailView>,
 }
 
 /// A project's Run menu.
@@ -458,7 +688,39 @@ pub struct ThreadView {
     pub read_only: Option<ReadOnlyView>,
     /// The state of every image the shell asked for, sorted by key.
     pub images: Vec<ImageStatusView>,
+    /// The thread's intent, when the desktop sent one.
+    pub intent: Option<IntentView>,
 }
+
+/// How the open thread's intent was found.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum IntentKindView {
+    /// The understanding the user confirmed.
+    Understanding,
+    /// The first message of a task whose understanding is not confirmed yet.
+    Unconfirmed,
+    /// The first message of a thread outside a task.
+    Message,
+    /// There is no message yet.
+    Empty,
+}
+
+/// What the open thread is trying to achieve.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct IntentView {
+    /// How it was found.
+    pub kind: IntentKindView,
+    /// The note to show above the blocks, when there is one.
+    pub note: Option<String>,
+    /// The text as finished markdown.
+    pub blocks: Vec<BlockView>,
+}
+
+/// The note above an intent that is not confirmed yet.
+pub const INTENT_NOT_CONFIRMED: &str = "Not confirmed yet.";
+/// The line shown when a thread has no intent yet.
+pub const INTENT_EMPTY: &str = "No intent yet. It shows the first message once there is one.";
 
 /// One pill of the open task thread.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -471,6 +733,20 @@ pub struct PillView {
     pub selected: bool,
     /// The status mark.
     pub indicator: ThreadIndicatorView,
+    /// The model mark after the label; none for leads, the Workflow pill and unknown providers.
+    pub model_mark: Option<ModelMarkView>,
+}
+
+/// The model logo a worker or helper pill shows after its label.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum ModelMarkView {
+    /// The Claude logo.
+    Claude,
+    /// The `OpenAI` logo.
+    Openai,
+    /// The generic model glyph.
+    Generic,
 }
 
 /// What a read-only workflow subtask, worker or helper shows in place of the composer.
@@ -566,12 +842,18 @@ pub struct ViewModel {
     pub icons: Vec<ImageStatusView>,
     /// The thread, when there is one.
     pub thread: Option<ThreadView>,
+    /// The sorted ids of the threads that do not wait for the user, only while online with current data.
+    pub settled_threads: Option<Vec<String>>,
     /// The confirmation of a header action, when one waits.
     pub confirm: Option<ConfirmView>,
     /// The Run menu, when it is open.
     pub run_menu: Option<RunMenuView>,
     /// The open run's output, when there is one.
     pub run: Option<RunScreenView>,
+    /// Whether the thread list offers the backlog.
+    pub backlog_available: bool,
+    /// The backlog screen, when it is open.
+    pub backlog: Option<BacklogView>,
 }
 
 /// The screen the shell shows.

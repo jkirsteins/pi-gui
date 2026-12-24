@@ -13,6 +13,7 @@ labels:
   - session
   - composer
 dependencies: []
+parent_task_id: TASK-473
 references:
   - apps/desktop/src/features/conversation/queued-composer-messages.tsx
   - apps/desktop/src/features/conversation/hooks/use-session-composer.tsx

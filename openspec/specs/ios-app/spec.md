@@ -650,7 +650,7 @@ The closure that `PiApp.body` passes to `WindowGroup` SHALL not be isolated to t
 
 ### Requirement: The New thread sheet has attachments, a model picker and a thinking picker
 
-The New thread sheet SHALL tell the core the chosen project, and SHALL have the composer's attach menu and chips, a model picker and a thinking picker. Each picker starts on "Default" and names the default. Send SHALL work with an attachment and no text, and pass only what the user picked. The demo SHALL offer two models, and a demo start SHALL put the picked model and level, else the defaults, on the new thread. Details are in design.md, decision 5.
+The New thread sheet SHALL tell the core the chosen project, and SHALL have the composer's attach menu and chips, a model picker and a thinking picker. Each picker starts on "Default" and names the default. Send SHALL work with an attachment and no text, and pass only what the user picked. The demo SHALL offer three models, and a demo start SHALL put the picked model and level, else the defaults, on the new thread. Details are in design.md, decision 5.
 
 #### Scenario: The sheet shows attachments and sends the picked model and thinking level
 
@@ -661,6 +661,38 @@ The New thread sheet SHALL tell the core the chosen project, and SHALL have the 
 - **WHEN** the user picks "Claude Sonnet 5.5" in `new-thread-model` and "high" in `new-thread-thinking`, types "Use sonnet" and taps Send
 - **THEN** the thread screen opens with the navigation title "Use sonnet", `composer-model` reads "claude-bridge:claude-sonnet-5-5" and `composer-thinking` reads "high"
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadAttachmentsModelAndThinking`
+
+### Requirement: The thread screen opens the thread's intent in a sheet
+
+When the open thread has an intent, the thread screen SHALL show an "Intent" button. It SHALL open a sheet titled "Intent" with a "Done" button, which shows the note, if any, above the intent text, with diagrams drawn. The open sheet SHALL follow changes to the intent. Without an intent there SHALL be no button.
+
+#### Scenario: The sheet shows the confirmed understanding with its diagram, the same in the lead and its worker
+
+- **WHEN** the user starts the demo, opens "Run epic TASK-30", taps the "TASK-30.1" pill (the subtask lead "Add a pricing page"), taps "Intent", taps "Done", taps the "Designer" pill and taps "Intent" again
+- **THEN** both times `intent-sheet` shows a text containing "pricing page", no `intent-note`, and one element whose identifier starts with `diagram-mermaid:` with the value "loaded"
+- **AND** both times the diagram element has the same identifier
+- **AND** after "Done" the sheet is gone and `read-only-notice` shows
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testIntentSheetShowsTheUnderstandingInLeadAndWorker`
+
+#### Scenario: The sheet marks an unconfirmed task and shows a plain thread's first message
+
+- **WHEN** the user starts the demo, opens "Write the release notes" and taps "Intent"; then closes the sheet and the thread and opens "Add an offline banner" and taps "Intent"
+- **THEN** in "Write the release notes", `intent-note` reads "Not confirmed yet." and is above the first text of the sheet
+- **AND** in "Add an offline banner", there is no `intent-note` and the sheet shows the text "Question 0", that thread's first user entry
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testIntentSheetMarksAnUnconfirmedTaskAndShowsAPlainThread`
+
+#### Scenario: The open sheet follows a live change of the intent
+
+- **WHEN** the user starts the demo, opens "Write the release notes", sends "Confirm it", and at once taps "Intent", and keeps the sheet open
+- **THEN** right after the tap, `intent-note` reads "Not confirmed yet."
+- **AND** within 20 seconds, without closing the sheet, `intent-note` is gone and the sheet shows the heading "Release notes" and a text containing "2.0 release notes"
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testIntentSheetFollowsALiveChange`
+
+#### Scenario: The Intent button keeps the layout and touch rules
+
+- **WHEN** the UI tests walk the thread "Approve the dark mode design" and the running thread "Add an offline banner", both of which show the Intent button
+- **THEN** no element leaves the window or overlaps another, by the probe's rules, and the Intent button is at least 44 points wide and 44 points high
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/LayoutTests/testScreensDoNotOverlapOrClip && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/LayoutTests/testControlsAreBigEnoughToTap`
 
 ### Requirement: The composer has a model picker and a thinking picker
 
@@ -694,6 +726,7 @@ In the thread list, a tap on one button of a project header SHALL fire only that
 - **THEN** neither `new-thread-cancel` nor `run-menu-close` shows within 3 seconds
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testProjectHeaderButtonsFireAlone`
 
+<<<<<<< HEAD
 ### Requirement: The notification extension adds one action per option of a quick answer
 
 For a notice that opens and carries `quick`, the extension SHALL register a category and set it on the content before handing it back. The category SHALL have one action per option, in order, titled with the option, each needing the phone unlocked. Its id SHALL come from an unambiguous encoding of the ordered options. The user info SHALL keep `thread` and `sealed` and get no `quick`. A notice without `quick` SHALL get no category.
@@ -737,3 +770,112 @@ On a chosen option, the app SHALL take the card and options only from the sealed
 - **THEN** it gives thread `w9:x`, card `forged`, option 1 and the label "B"
 - **AND** with unsealed data allowed, the same content with the category id for "Yes" and "No" gives nothing, the matching content with one character of `sealed` changed gives nothing, and the matching content plus that plain `quick`, with one character of `sealed` changed and the category id for "A", "B" and "C", gives nothing
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testQuickAnswerComesOnlyFromTheSealedNotice`
+=======
+### Requirement: The New thread model menu shows each provider's model once
+
+The New thread model menu SHALL show one row for each provider and model, even when two providers offer the same model ID. Picking a row SHALL pick that row's provider and model. The demo New thread options SHALL include "Claude Sonnet 5.5" from `claude-bridge` and "Anthropic: Claude Sonnet 5.5" from `anthropic`, both with the model ID `claude-sonnet-5-5`.
+
+#### Scenario: Two providers' models with the same ID each show once and pick their own provider
+
+- **WHEN** the app runs the demo, the user taps `new-thread`, picks "pi-gui" and opens `new-thread-model`
+- **THEN** the menu has exactly one "Claude Sonnet 5.5" button and exactly one "Anthropic: Claude Sonnet 5.5" button
+- **WHEN** the user picks "Claude Sonnet 5.5"
+- **THEN** `new-thread-model` reads "Claude Sonnet 5.5"
+- **WHEN** the user opens `new-thread-model` again, picks "Anthropic: Claude Sonnet 5.5", types "Use anthropic" and taps Send
+- **THEN** `new-thread-model` read "Anthropic: Claude Sonnet 5.5" before Send, and on the thread screen `composer-model` reads "anthropic:claude-sonnet-5-5"
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadModelsWithTheSameIdFromTwoProviders`
+
+### Requirement: The app asks for badge permission and lets a foreground push set the badge
+
+The app SHALL ask for notification permission with the options alert, sound and badge (`PushRouting.authorizationOptions`). For a push that arrives while the app is in the foreground, `AppDelegate` SHALL implement `userNotificationCenter(_:willPresent:withCompletionHandler:)` and pass `PushRouting.foregroundPresentation`, which SHALL be exactly the badge option: the push sets the badge and shows no banner, list entry or sound.
+
+#### Scenario: The permission includes the badge and a foreground push only sets the badge
+
+- **WHEN** the test reads `PushRouting.authorizationOptions` and `PushRouting.foregroundPresentation`
+- **THEN** the first equals `[.alert, .sound, .badge]` and the second equals `[.badge]`
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testPermissionIncludesTheBadgeAndAForegroundPushOnlySetsTheBadge`
+
+### Requirement: A silent push removes the notifications of the threads that stopped waiting
+
+The app SHALL declare the background mode `remote-notification`. `AppDelegate` SHALL implement `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)`; with a `done` list of thread ids it SHALL call `NotificationSweeper.dismiss(threads:)`, which removes exactly the delivered notifications whose `userInfo["thread"]` is in the list.
+
+#### Scenario: The built app declares the background mode and dismiss removes only the listed threads
+
+- **WHEN** the app is built, its built Info.plist is read, and a `NotificationSweeper` over a fake center with delivered notifications n1 (thread `w1:a`), n2 (`w1:b`), n3 (`w1:a`) and n4 (no thread) gets `dismiss(threads: ["w1:a","w1:c"])`
+- **THEN** the build fails unless the built `UIBackgroundModes` contains `remote-notification`, and the fake center is asked to remove exactly n1 and n3
+- **Verified by:** `node apps/ios/scripts/ios.mjs build && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/PushRoutingTests/testDismissRemovesOnlyTheListedThreads`
+
+### Requirement: While the app is active, online and current, it removes the notifications of threads that do not wait
+
+When `settled_threads` of the core's view is not nil, and again each time the app becomes active, the app SHALL call `NotificationSweeper.dismiss(threads:)` with it. A dismiss whose task was cancelled while it waited for the delivered notifications SHALL remove nothing.
+
+#### Scenario: A cancelled dismiss removes nothing
+
+- **WHEN** a `NotificationSweeper` over a fake center whose lookup of delivered notifications waits until the test releases it gets `dismiss(threads: ["w1:a"])` in a task, the test cancels that task and then releases the lookup, which returns n1 (thread `w1:a`)
+- **THEN** the fake center is asked to remove nothing
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testCancelledDismissRemovesNothing`
+
+### Requirement: The backlog sheet lists a project's tasks with the desktop's controls
+
+When the core offers the backlog, a Backlog button on the thread list SHALL open the backlog sheet. The sheet SHALL draw the core's backlog view: a project picker, search, sort with "show done", grouping, a filter menu with every choice by group, a chip per active filter with "Clear all", group headers and task rows. Each control SHALL send its event to the core. The demo SHALL have the backlog of design.md, decision 9. Details are in design.md, decision 8.
+
+#### Scenario: The backlog controls change the demo's list
+
+- **WHEN** the app runs the demo and the user taps `backlog-open`
+- **THEN** the sheet's title is "pi-gui", the headers `backlog-group-To Do` and `backlog-group-In Progress` show, and the rows `backlog-row-<id>` are, from top to bottom, TASK-15, TASK-40, TASK-40.1 and TASK-12
+- **WHEN** the user opens `backlog-project`
+- **THEN** it offers "pi-gui"
+- **WHEN** the user picks "ID" in `backlog-sort` and "No grouping" in `backlog-group`
+- **THEN** no `backlog-group-` header shows, and the rows are TASK-12, TASK-15, TASK-40 and TASK-40.1
+- **WHEN** the user picks "Show done tasks" in `backlog-sort`
+- **THEN** the rows are TASK-11, TASK-12, TASK-15, TASK-40 and TASK-40.1
+- **WHEN** the user picks "Priority" in `backlog-group`
+- **THEN** the headers `backlog-group-High`, `backlog-group-Medium`, `backlog-group-Low` and `backlog-group-No priority` show, and the rows are TASK-12, TASK-11, TASK-15, TASK-40 and TASK-40.1
+- **WHEN** the user picks "Feature" in `backlog-filter`
+- **THEN** the rows are TASK-12 and TASK-11, and the chip `backlog-chip-Type:feature` reads "Type: Feature"
+- **WHEN** the user picks "Medium" in `backlog-filter`
+- **THEN** the only row is TASK-11
+- **WHEN** the user taps `backlog-chips-clear`
+- **THEN** no `backlog-chip-` chip shows, and the rows are TASK-12, TASK-11, TASK-15, TASK-40 and TASK-40.1
+- **WHEN** the user picks "Epic" in `backlog-filter`
+- **THEN** the only row is TASK-40
+- **WHEN** the user taps `backlog-chip-type-flag:epic`
+- **THEN** no `backlog-chip-` chip shows, and the five rows show again
+- **WHEN** the user picks "v1" in `backlog-filter`
+- **THEN** the rows are TASK-12, TASK-11 and TASK-15
+- **WHEN** the user picks "v1" again and then "ios" in `backlog-filter`
+- **THEN** the rows are TASK-12 and TASK-11
+- **WHEN** the user picks "ios" again and then "Blocked" in `backlog-filter`
+- **THEN** the only row is TASK-15, and `backlog-row-TASK-15-blocked` shows
+- **WHEN** the user picks "Blocked" again and types "docs" in the search field
+- **THEN** the rows are TASK-40 and TASK-40.1
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testBacklogListControls`
+
+### Requirement: A thread row's task ID opens the task's detail
+
+When the core offers the backlog, a thread row's backlog task ID SHALL be its own button. A tap on it SHALL open the backlog sheet on that task's detail, and SHALL NOT open the thread. The detail SHALL show every property and section the core gives, and a link SHALL open the linked task. Details are in design.md, decisions 8 and 10.
+
+#### Scenario: The task ID of a demo thread opens its detail with every section
+
+- **WHEN** the app runs the demo and the user taps `thread-demo-1-task`
+- **THEN** `backlog-detail-id` reads "TASK-12", `backlog-detail-title` "Add an offline banner", `backlog-detail-status` "In Progress", `backlog-detail-priority` "High", `backlog-detail-type` "Feature" and `backlog-detail-milestone` "v1"
+- **AND** `backlog-label-ios`, `backlog-label-ui` and `backlog-link-TASK-11` show
+- **AND** `backlog-section-description` holds the text "Show it at the top", `backlog-section-criteria` holds `backlog-criterion-0` with the value "checked" and `backlog-criterion-1` with the value "unchecked", `backlog-section-plan`, `backlog-section-notes` and `backlog-section-summary` show, `backlog-section-comments` holds the text "Looks good on iPad too.", and `backlog-section-references` holds the text "apps/ios/Pi/Views/BannerBar.swift"
+- **AND** `composer-field` does not show
+- **WHEN** the user taps `backlog-link-TASK-11`
+- **THEN** `backlog-detail-id` reads "TASK-11", and `backlog-section-description` holds the text "A demo task."
+- **WHEN** the user goes back
+- **THEN** the row `backlog-row-TASK-12` shows
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testThreadTaskOpensItsDetail`
+
+### Requirement: The composer's model and thinking menus are 44-point tap targets
+
+The composer's model and thinking menus SHALL each be at least 44 by 44 points, so that `testControlsAreBigEnoughToTap` passes on every screen it walks with no exception. The drawn chip SHALL keep its size; only the tapped frame grows. Details are in design.md, decision 11.
+
+#### Scenario: Every composer button is big enough to tap, including the model and thinking menus
+
+- **WHEN** the UI test walks pairing, the thread list, the thread "Approve the dark mode design" with its card row, and the running thread "Add an offline banner"
+- **THEN** every control the requirement "Screens do not overlap, clip or have small controls" names is at least 44 points wide and 44 points high
+- **AND** that includes `composer-model` and `composer-thinking` on both thread screens
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/LayoutTests/testControlsAreBigEnoughToTap`
+>>>>>>> origin/jk

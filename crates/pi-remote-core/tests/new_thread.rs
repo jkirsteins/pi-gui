@@ -63,6 +63,20 @@ fn result(id: &str, error: Option<&str>, thread: Option<&str>) -> Message {
     }
 }
 
+fn start_ids(shell: &Shell) -> Vec<String> {
+    shell
+        .log
+        .randoms
+        .iter()
+        .filter(|(len, _)| *len == 16)
+        .map(|(_, bytes)| format!("s-{}", data_encoding::BASE64URL_NOPAD.encode(bytes)))
+        .collect()
+}
+
+fn start_id(shell: &Shell) -> String {
+    start_ids(shell).pop().expect("a start id was requested")
+}
+
 fn first_snapshot() -> Message {
     snapshot(
         1,
@@ -108,10 +122,12 @@ fn a_start_sends_the_choices_and_opens_the_new_thread() {
 
     shell.send(start_event("P1", true, true, "Build it"));
     shell.send(start_event("P1", false, false, "Again"));
+    let one = start_id(&shell);
+    assert_eq!(start_ids(&shell).len(), 1);
     assert_eq!(
         starts(&mut desktop, &shell),
         vec![start_message(
-            "c1",
+            &one,
             "P1",
             StartEnvironment::Worktree,
             StartKind::Plan,
@@ -120,7 +136,7 @@ fn a_start_sends_the_choices_and_opens_the_new_thread() {
     );
     assert!(shell.view().new_thread.pending);
 
-    shell.deliver(&mut desktop, &result("c1", None, Some("P1:s9")));
+    shell.deliver(&mut desktop, &result(&one, None, Some("P1:s9")));
     let mut added = change(2, 1);
     added.threads = vec![thread("P1:s9", "P1", "Build it", ThreadStatus::Idle)];
     shell.deliver(&mut desktop, &Message::StateChange(added));
@@ -132,29 +148,32 @@ fn a_start_sends_the_choices_and_opens_the_new_thread() {
     assert_eq!(view.thread.expect("the new thread is open").id, "P1:s9");
 
     shell.send(start_event("P2", true, true, "Two"));
+    let two = start_id(&shell);
     assert_eq!(
         starts(&mut desktop, &shell),
         vec![start_message(
-            "c2",
+            &two,
             "P2",
             StartEnvironment::Worktree,
             StartKind::Spec,
             "Two"
         )]
     );
-    shell.deliver(&mut desktop, &result("c2", None, None));
+    shell.deliver(&mut desktop, &result(&two, None, None));
     shell.send(start_event("P3", true, false, "Three"));
+    let three = start_id(&shell);
     assert_eq!(
         starts(&mut desktop, &shell),
         vec![start_message(
-            "c3",
+            &three,
             "P3",
             StartEnvironment::Local,
             StartKind::Spec,
             "Three"
         )]
     );
-    shell.deliver(&mut desktop, &result("c3", None, None));
+    shell.deliver(&mut desktop, &result(&three, None, None));
+    assert!(one != two && two != three && one != three);
 
     shell.send(start_event("P1", true, false, "  "));
     shell.send(start_event("nope", true, false, "Hi"));
@@ -189,7 +208,8 @@ fn a_refused_start_shows_the_error_and_opens_nothing() {
 
     shell.send(start_event("P1", false, false, "Hi"));
     assert_eq!(starts(&mut desktop, &shell).len(), 1);
-    shell.deliver(&mut desktop, &result("c1", Some("Unknown project"), None));
+    let id = start_id(&shell);
+    shell.deliver(&mut desktop, &result(&id, Some("Unknown project"), None));
     let view = shell.view();
     assert_eq!(view.new_thread.error.as_deref(), Some("Unknown project"));
     assert!(!view.new_thread.pending && view.thread.is_none());
@@ -203,13 +223,6 @@ fn a_refused_start_shows_the_error_and_opens_nothing() {
     shell.send(start_event("P1", false, false, "Hi"));
     let view = shell.view();
     assert!(view.new_thread.pending && view.new_thread.error.is_none());
-    shell.presence(false);
-    let view = shell.view();
-    assert!(!view.new_thread.pending);
-    assert_eq!(
-        view.new_thread.error.as_deref(),
-        Some("Not confirmed: the connection was lost.")
-    );
 }
 
 fn icon(project: &str, icon: &str) -> ImageSource {
@@ -543,12 +556,13 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
         thinking_level: Some("low".into()),
     };
     shell.send(pick.clone());
+    let x = start_id(&shell);
     let first = paced(&mut shell, &mut desktop);
     assert_eq!(
         first,
         vec![Message::UploadStart {
-            upload: "c1-0".into(),
-            command: "c1".into(),
+            upload: format!("{x}-0"),
+            command: x.clone(),
             thread: None,
             kind: UploadKind::Image,
             name: "a.png".into(),
@@ -558,7 +572,7 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
     assert_eq!(
         paced(&mut shell, &mut desktop),
         vec![Message::UploadChunk {
-            upload: "c1-0".into(),
+            upload: format!("{x}-0"),
             offset: 0,
             data: data_encoding::BASE64.encode(&[7; 3]),
         }]
@@ -568,7 +582,7 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
     let upload = view.upload.expect("an upload runs");
     assert_eq!((upload.current, upload.count), (1, 2));
 
-    upload_ok(&mut shell, &mut desktop, "c1-0");
+    upload_ok(&mut shell, &mut desktop, &format!("{x}-0"));
     let mut seen = Vec::new();
     for _ in 0..6 {
         seen.extend(paced(&mut shell, &mut desktop));
@@ -582,15 +596,15 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
         }
     }
     assert!(
-        matches!(&seen[0], Message::UploadStart { upload, thread: None, kind: UploadKind::File, .. } if upload == "c1-1")
+        matches!(&seen[0], Message::UploadStart { upload, thread: None, kind: UploadKind::File, .. } if *upload == format!("{x}-1"))
     );
     assert_eq!(seen.len(), 3);
     assert!(starts(&mut desktop, &shell).is_empty());
-    upload_ok(&mut shell, &mut desktop, "c1-1");
+    upload_ok(&mut shell, &mut desktop, &format!("{x}-1"));
     assert_eq!(
         starts(&mut desktop, &shell),
         vec![Message::StartThread {
-            id: "c1".into(),
+            id: x.clone(),
             project: "P1".into(),
             environment: StartEnvironment::Local,
             kind: StartKind::Spec,
@@ -600,10 +614,10 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
                 model: "claude-b".into()
             }),
             thinking_level: Some("low".into()),
-            attachments: vec!["c1-0".into(), "c1-1".into()],
+            attachments: vec![format!("{x}-0"), format!("{x}-1")],
         }]
     );
-    shell.deliver(&mut desktop, &result("c1", None, Some("P1:s9")));
+    shell.deliver(&mut desktop, &result(&x, None, Some("P1:s9")));
     let mut added = change(2, 1);
     added.threads = vec![thread("P1:s9", "P1", "Build it", ThreadStatus::Idle)];
     shell.deliver(&mut desktop, &Message::StateChange(added));
@@ -614,12 +628,14 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
 
     attach_new(&mut shell, AttachKind::File, "big.txt", 10);
     shell.send(pick.clone());
+    let y = start_id(&shell);
+    assert!(x != y);
     desktop.read(&shell);
     paced(&mut shell, &mut desktop);
     shell.deliver(
         &mut desktop,
         &Message::UploadResult {
-            upload: "c2-0".into(),
+            upload: format!("{y}-0"),
             ok: false,
             error: Some("big.txt: File is larger than 25 MB.".into()),
         },
@@ -660,7 +676,7 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
     assert_eq!(
         starts(&mut old, &shell),
         vec![start_message(
-            "c1",
+            &start_id(&shell),
             "P1",
             StartEnvironment::Local,
             StartKind::Spec,
@@ -790,7 +806,7 @@ fn an_older_desktop_refuses_new_thread_drafts_with_a_reason() {
     assert_eq!(
         starts(&mut old, &shell),
         vec![start_message(
-            "c1",
+            &start_id(&shell),
             "P1",
             StartEnvironment::Local,
             StartKind::Spec,
@@ -827,4 +843,124 @@ fn a_project_chosen_while_resyncing_gets_its_options_after_the_snapshot() {
 
     shell.deliver(&mut next, &two_projects());
     assert!(options_requests(&mut next, &shell).is_empty());
+}
+
+const NOT_CONFIRMED: &str = "Not confirmed: the connection was lost.";
+
+fn pending_start(desktop: &mut FakeDesktop) -> (Shell, String) {
+    let mut shell = paired_online(desktop);
+    shell.deliver(desktop, &first_snapshot());
+    shell.send(start_event("P1", false, false, "Hi"));
+    let id = start_id(&shell);
+    assert_eq!(starts(desktop, &shell).len(), 1);
+    (shell, id)
+}
+
+fn gave_up(shell: &Shell) {
+    let view = shell.view().new_thread;
+    assert!(!view.pending);
+    assert_eq!(view.error.as_deref(), Some(NOT_CONFIRMED));
+}
+
+#[test]
+fn a_start_pending_at_a_connection_loss_is_sent_again_with_the_same_id() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &first_snapshot());
+    attach_new(&mut shell, AttachKind::Image, "a.png", 3);
+    shell.send(start_event("P1", false, false, "Hi"));
+    let x = start_id(&shell);
+    paced(&mut shell, &mut desktop);
+    paced(&mut shell, &mut desktop);
+    upload_ok(&mut shell, &mut desktop, &format!("{x}-0"));
+    let first = starts(&mut desktop, &shell);
+    let mut expected = start_message(&x, "P1", StartEnvironment::Local, StartKind::Spec, "Hi");
+    if let Message::StartThread { attachments, .. } = &mut expected {
+        *attachments = vec![format!("{x}-0")];
+    }
+    assert_eq!(first, vec![expected.clone()]);
+
+    shell.presence(false);
+    let view = shell.view().new_thread;
+    assert!(view.pending && view.error.is_none());
+
+    shell.presence(true);
+    shell.handshake(&mut desktop).expect("accepted");
+    let seen = desktop.read(&shell);
+    assert_eq!(
+        seen.iter()
+            .filter(|m| matches!(m, Message::StartThread { .. }))
+            .collect::<Vec<_>>(),
+        vec![&expected]
+    );
+    assert!(
+        seen.iter()
+            .all(|m| !matches!(m, Message::UploadStart { .. }))
+    );
+
+    shell.closed(1006);
+    shell.advance(60_000);
+    assert_eq!(shell.connect_and_handshake(&mut desktop), Ok(false));
+    let view = shell.view().new_thread;
+    assert!(view.pending && view.error.is_none());
+    assert_eq!(
+        desktop
+            .read(&shell)
+            .into_iter()
+            .filter(|m| matches!(m, Message::StartThread { .. }))
+            .collect::<Vec<_>>(),
+        vec![expected]
+    );
+
+    shell.deliver(&mut desktop, &first_snapshot());
+    shell.deliver(&mut desktop, &result(&x, None, Some("P1:s9")));
+    let mut added = change(2, 1);
+    added.threads = vec![thread("P1:s9", "P1", "Hi", ThreadStatus::Idle)];
+    shell.deliver(&mut desktop, &Message::StateChange(added));
+    assert!(desktop.read(&shell).contains(&Message::Subscribe {
+        thread: Some("P1:s9".into())
+    }));
+    let view = shell.view();
+    assert!(!view.new_thread.pending && view.new_thread.error.is_none());
+    assert_eq!(view.thread.expect("the new thread is open").id, "P1:s9");
+}
+
+#[test]
+fn a_pending_start_is_given_up_when_the_core_stops_reconnecting_or_the_desktop_is_too_old() {
+    let mut desktop = FakeDesktop::new();
+    let (mut shell, _) = pending_start(&mut desktop);
+    shell.closed(4409);
+    gave_up(&shell);
+
+    let mut desktop = FakeDesktop::new();
+    let (mut shell, _) = pending_start(&mut desktop);
+    desktop.registry.revoke(&desktop.device.unwrap());
+    shell.closed(1006);
+    shell.advance(60_000);
+    assert!(shell.connect_and_handshake(&mut desktop).is_err());
+    assert_eq!(shell.state(), ConnectionView::Revoked);
+    gave_up(&shell);
+
+    let mut desktop = FakeDesktop::new();
+    let (mut shell, _) = pending_start(&mut desktop);
+    shell.presence(false);
+    desktop.versions = VersionRange { min: 11, max: 11 };
+    shell.presence(true);
+    assert!(shell.handshake(&mut desktop).is_err());
+    assert!(matches!(shell.state(), ConnectionView::Incompatible { .. }));
+    gave_up(&shell);
+
+    let mut desktop = FakeDesktop::new();
+    desktop.versions = VersionRange { min: 1, max: 7 };
+    let (mut shell, _) = pending_start(&mut desktop);
+    shell.presence(false);
+    gave_up(&shell);
+    shell.presence(true);
+    shell.handshake(&mut desktop).expect("accepted");
+    assert!(
+        desktop
+            .read(&shell)
+            .iter()
+            .all(|m| !matches!(m, Message::StartThread { .. }))
+    );
 }

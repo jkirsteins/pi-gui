@@ -3,9 +3,10 @@ id: TASK-345
 title: >-
   Thread keeps showing "Working..." after the model's final reply, although the
   turn is over
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T11:22:58Z'
+updated_date: '2026-12-24T14:51:14Z'
 labels:
   - desktop
   - bug
@@ -19,6 +20,7 @@ references:
   - >-
     backlog/tasks/task-120 -
     Do-not-block-lead-turn-settle-on-the-merge-ready-gh-check.md
+parent_task_id: TASK-473
 priority: high
 type: bug
 ordinal: 387000
@@ -48,3 +50,15 @@ Related: TASK-120 (lead turn settle blocked on the merge-ready gh check; same me
 - [ ] #4 A regression test reproduces the stuck Working state (for example with a slow end-of-run step or a delayed state push) and fails without the fix
 - [ ] #5 When an end-of-run step is slow, pi-gui logs which step it was and how long it took, so the next occurrence can be diagnosed
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: fix-stuck-working-after-final-reply
+
+Root cause (AC #1), from the designer's investigation (full evidence in openspec/changes/fix-stuck-working-after-final-reply/design.md, section Root cause):
+- 2026-12-12 case: a stale state refresh wrote "running" back over the idle status. Main awaits driver.sendUserMessage (which resolves only after the run settles), then calls refreshState(). The catalog still said running at that moment (spike: 2 of 2 runs; runCompleted arrived 47-599 ms later). The refresh is slow on the user's catalog (356 workspaces, 1352 threads), so it landed after main had applied idle and replaced the thread record with running. Screenshot evidence: "Used 6 tools" (only added by runCompleted) together with "Working..." with no duration (status running with runningSince undefined), which only a rebuild from stale data can produce.
+- Ruled out for that case: a slow end-of-run handler (turn-capture finished 2 ms after the reply; claude-bridge and lifecycle in discuss do nothing).
+- Second, systematic cause: turn-capture awaits the closing snapshot inside pi's agent_settled, holding idle and any next message. In the last 500 checkpoints: median 1.3 s, p90 2.2 s, 210 hit the time limit; at least 42% of 469 runs stayed Working more than 2 s after the final reply (max 14.9 s).
+- Fix: main keeps each thread's live status from its own events for refresh and hydration; turn-capture no longer awaits the closing snapshot inside agent_settled; slow end-of-run handlers and late run-end pushes are logged to <userData>/logs/end-of-run.jsonl.
+<!-- SECTION:NOTES:END -->

@@ -4,7 +4,7 @@ import {
   loadBacklogPrefs,
   saveBacklogPrefs,
 } from "../../src/features/backlog/backlog-prefs";
-import { NO_FILTERS } from "../../src/features/backlog/backlog-view-model";
+import { NO_FILTERS } from "../../contracts/backlog-view-model";
 
 type TestGlobal = { window?: unknown };
 

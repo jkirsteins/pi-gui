@@ -9,6 +9,7 @@ labels:
   - ux
 dependencies:
   - TASK-281.24
+parent_task_id: TASK-473
 priority: medium
 type: feature
 ordinal: 597000

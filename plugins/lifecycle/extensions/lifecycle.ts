@@ -527,6 +527,7 @@ function lifecycle(
       state.backlogTask,
       state.mergeReady,
       state.outcome,
+      state.ciPending,
     );
     if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   }
@@ -570,10 +571,12 @@ function lifecycle(
           if (card.signal.aborted) return;
           if (choice === "Merge and archive" || choice === "Merge, keep open") {
             const latest = root ? readState(root) : undefined;
+            if (latest?.mergeApproval?.pr === number) return;
             if (root && latest) {
               writeState(root, {
                 ...latest,
                 mergeApproval: { pr: number, archive: choice === "Merge and archive" },
+                autoMergeSent: number,
               });
             }
             pi.sendMessage(
@@ -663,6 +666,18 @@ function lifecycle(
           {
             customType: "merge-approved",
             content: `The epic workflow merges this task's pull request on the user's standing approval. PR #${number} is open and ready, has no conflicts, every check passed, and the review log has no open blocking finding. Merge it now.`,
+            display: true,
+          },
+          { triggerTurn: true },
+        );
+      }
+    } else if (latest?.mergeApproval?.pr === number) {
+      if (latest.autoMergeSent !== number) {
+        writeState(root, { ...latest, autoMergeSent: number });
+        pi.sendMessage(
+          {
+            customType: "merge-approved",
+            content: `The user approved merging PR #${number} on the merge card, and it is ready again. Merge it now with the Merge section's steps. If the user told you in this thread after that approval to wait or not to merge, do not merge; tell the user the pull request is ready.`,
             display: true,
           },
           { triggerTurn: true },

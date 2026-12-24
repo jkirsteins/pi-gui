@@ -10,7 +10,7 @@ import type {
   BacklogChange,
   BacklogRepository,
   BacklogResult,
-  BacklogTaskDetail,
+  BacklogTaskFull,
   BacklogTaskList,
 } from "../contracts/backlog";
 import type {
@@ -60,6 +60,7 @@ import type { ExtensionActionEffect, ExtensionActionRequest } from "../contracts
 import type { ClipboardImageRead } from "../contracts/composer-attachments";
 import type { DesktopEditorList } from "../contracts/editors";
 import type { PromptRefineResult } from "../contracts/prompt-refine";
+import type { IntentOfThread } from "../contracts/thread-intent";
 import type { SaveTaskWorkbenchTemplateInput, TaskWorkbenchTemplate } from "../contracts/workbench";
 import type {
   TurnChangesInput,
@@ -98,6 +99,8 @@ import type {
   SelectedTranscriptRecord,
   SessionExtensionUiUpdate,
   StartThreadInput,
+  NewProjectTarget,
+  CreateProjectInput,
   ThemePresetId,
   ThreadGrouping,
   WorkspaceSessionTarget,
@@ -171,6 +174,8 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<TaskWorkbenchTemplate | null>,
   saveTaskWorkbenchTemplate: (input: SaveTaskWorkbenchTemplateInput) =>
     ipcRenderer.invoke(desktopIpc.saveTaskWorkbenchTemplate, input) as Promise<void>,
+  getThreadIntent: (target: SessionRef) =>
+    ipcRenderer.invoke(desktopIpc.getThreadIntent, target) as Promise<IntentOfThread>,
   listExtensionViews: (target: SessionRef) =>
     ipcRenderer.invoke(desktopIpc.listExtensionViews, target) as Promise<
       readonly DesktopExtensionViewInfo[]
@@ -201,9 +206,7 @@ contextBridge.exposeInMainWorld("piApp", {
       BacklogResult<BacklogTaskList>
     >,
   getBacklogTask: (input: { readonly repositoryId: string; readonly taskId: string }) =>
-    ipcRenderer.invoke(desktopIpc.getBacklogTask, input) as Promise<
-      BacklogResult<BacklogTaskDetail>
-    >,
+    ipcRenderer.invoke(desktopIpc.getBacklogTask, input) as Promise<BacklogResult<BacklogTaskFull>>,
   watchBacklog: (input: { readonly repositoryId: string | null }) =>
     ipcRenderer.invoke(desktopIpc.watchBacklog, input) as Promise<void>,
   onBacklogChanged: (listener: (event: BacklogChange) => void) =>
@@ -339,6 +342,19 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.createSession, input) as Promise<DesktopAppState>,
   startThread: (input: StartThreadInput) =>
     ipcRenderer.invoke(desktopIpc.startThread, input) as Promise<DesktopAppState>,
+  getNewProjectDefaults: () =>
+    ipcRenderer.invoke(desktopIpc.getNewProjectDefaults) as Promise<{
+      readonly baseFolder: string;
+    }>,
+  inspectNewProjectTarget: (baseFolder: string, name: string) =>
+    ipcRenderer.invoke(desktopIpc.inspectNewProjectTarget, {
+      baseFolder,
+      name,
+    }) as Promise<NewProjectTarget>,
+  pickNewProjectBaseFolder: () =>
+    ipcRenderer.invoke(desktopIpc.pickNewProjectBaseFolder) as Promise<string | undefined>,
+  createProject: (input: CreateProjectInput) =>
+    ipcRenderer.invoke(desktopIpc.createProject, input) as Promise<DesktopAppState>,
   forkThread: (input: ForkThreadInput) =>
     ipcRenderer.invoke(desktopIpc.forkThread, input) as Promise<DesktopAppState>,
   sendChildThreadFollowUp: (input: SendChildThreadFollowUpInput) =>

@@ -1945,8 +1945,8 @@ test("the board shows in the workflow tab, not above the transcript", async () =
 
     await w.getByTestId("toggle-side-panel").click();
     const tabs = w.getByRole("tablist", { name: "Workspace tools" }).getByRole("tab");
-    await expect(tabs).toHaveText(["Workflow", "Review"]);
-    await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
+    await expect(tabs).toHaveText(["Intent", "Workflow", "Review"]);
+    await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
     await expect(w.getByRole("button", { name: "Close Workflow tab" })).toHaveCount(0);
     await expect
       .poll(() => savedSelection(w, s.workflowRef))
@@ -1993,6 +1993,7 @@ test("the board shows in the workflow tab, not above the transcript", async () =
     await createNamedThread(w, "Plain thread");
     await w.getByTestId("toggle-side-panel").click();
     await expect(w.getByRole("tablist", { name: "Workspace tools" }).getByRole("tab")).toHaveText([
+      "Intent",
       "Review",
     ]);
     await expect(w.getByTestId("workbench-tab-workflow")).toHaveCount(0);

@@ -1,7 +1,9 @@
 import { getActiveLagProbe } from "../diagnostics/lag-probe-active";
 import { ingestRendererBatch } from "../diagnostics/lag-probe";
 import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import os from "node:os";
 import path from "node:path";
+import { inspectNewProjectTarget } from "../workspace/new-project";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { PromptRefineResult } from "../../contracts/prompt-refine";
 import type {
@@ -73,6 +75,8 @@ import {
   expectRecord,
   expectSetChildSupervisionLoopInput,
   expectStartThreadInput,
+  expectCreateProjectInput,
+  expectNewProjectTargetRequest,
   expectCreateScheduledTaskInput,
   expectUpdateScheduledTaskInput,
   expectString,
@@ -132,6 +136,8 @@ type ConversationOwner = Pick<
   | "setSessionPinned"
   | "createSession"
   | "startThread"
+  | "createProject"
+  | "getNewProjectDefaultBaseFolder"
   | "forkThread"
   | "cancelCurrentRun"
   | "restartRuntime"
@@ -225,9 +231,12 @@ type McpOwner = Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignI
 type ClaudeCodeOwner = Pick<ClaudeCodeCheck, "get" | "check">;
 type McpCardOwner = Pick<DesktopAppStore, "runMcpCardAction">;
 
+import type { IntentOfThread } from "../../contracts/thread-intent";
+
 export interface DesktopIpcOwners {
   readonly state: StateOwner;
   readonly workbench: WorkbenchOwner;
+  readonly threadIntent: { read(ref: SessionRef): Promise<IntentOfThread> };
   readonly review: ReviewRequestsOwner;
   readonly backlog: BacklogRequestsOwner;
   readonly extensionViews: DesktopExtensionViewOwner;
@@ -266,6 +275,7 @@ export interface DesktopIpcCapabilities {
   readonly setTerminalFocused: (webContentsId: number, focused: boolean) => void;
   readonly setSidePanelFocused: (webContentsId: number, focused: boolean) => void;
   readonly setTransparency: (enabled: boolean) => void;
+  readonly pickNewProjectBaseFolder: (window: BrowserWindow) => Promise<string | undefined>;
   readonly pickComposerAttachments: (
     window: BrowserWindow,
     existing?: readonly ComposerAttachment[],
@@ -329,6 +339,9 @@ export function registerDesktopIpc({
     desktopIpc.saveTaskWorkbenchTemplate,
     expectSaveTaskWorkbenchTemplateInput,
     (input, request) => workbench.save(trackWorkbenchSender(request.contents), input),
+  );
+  handleMainFrame(desktopIpc.getThreadIntent, expectSessionTarget, (target) =>
+    owners.threadIntent.read(target),
   );
   const run = (event: IpcMainInvokeEvent, action: () => Promise<DesktopAppState>) =>
     withActionErrorScope(
@@ -1054,6 +1067,21 @@ export function registerDesktopIpc({
     }
     return run(event, () => owners.conversation.startThread(input));
   });
+  ipcMain.handle(desktopIpc.getNewProjectDefaults, async (event) => {
+    windows.windowForSender(event.sender);
+    return { baseFolder: await owners.conversation.getNewProjectDefaultBaseFolder(os.homedir()) };
+  });
+  ipcMain.handle(desktopIpc.inspectNewProjectTarget, (event, raw: unknown) => {
+    windows.windowForSender(event.sender);
+    const { baseFolder, name } = expectNewProjectTargetRequest(raw);
+    return inspectNewProjectTarget(baseFolder, name);
+  });
+  ipcMain.handle(desktopIpc.pickNewProjectBaseFolder, (event) =>
+    capabilities.pickNewProjectBaseFolder(senderWindow(windows, event)),
+  );
+  ipcMain.handle(desktopIpc.createProject, (event, rawInput: unknown) =>
+    run(event, () => owners.conversation.createProject(expectCreateProjectInput(rawInput))),
+  );
   ipcMain.handle(desktopIpc.forkThread, (event, rawInput: unknown) =>
     run(event, () => owners.conversation.forkThread(expectForkThreadInput(rawInput))),
   );

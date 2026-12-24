@@ -30,6 +30,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        UIBackgroundModes:
+          - remote-notification
         NSCameraUsageDescription: Scan the pairing code that pi-gui shows on your Mac, and take photos to send to a thread.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

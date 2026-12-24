@@ -157,6 +157,7 @@ A lead thread SHALL notify for its dialogs (including `ask_user`, the stage appr
 - **THEN** it throws nothing and its desktop sink still gets the notification
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-notifier.spec.ts -g "a pick reaches the running bridge process as a push input"`
 
+<<<<<<< HEAD
 ### Requirement: The phone push carries the quick answer of a card the sidebar would answer
 
 For a card it notifies, `ThreadNotifier` SHALL add `quick` to the phone push when the `quickAnswers` switch is on and `quickAnswerDialog`, the sidebar's rule, gives that card for the owner thread's pending dialogs. `quick` SHALL hold the owner thread id, the request id and the options in order. Otherwise the push SHALL have no `quick`. The rest of the push and the desktop notification SHALL not change.
@@ -175,3 +176,17 @@ For a card it notifies, `ThreadNotifier` SHALL add `quick` to the phone push whe
 - **WHEN** a `ThreadNotifier` gets `phonePushSink(() => owner)` as its phone sink, where `owner` is a `RemoteBridgeOwner` that runs a fake bridge process, and it gets event 1 with its state
 - **THEN** the fake process gets exactly one message after the start message: `{"type":"input","input":{"type":"push","content":{"thread":"w1:a","title":<title>,"body":"PR #21 is ready. Merge it?","quick":{"thread":"w1:a","card":"r1","options":["Merge and archive","Merge, keep open","Not yet"]}}}}`, where `<title>` is the title of the desktop notification for that event
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-notifier.spec.ts -g "the phone push carries the quick answer exactly when the sidebar rule gives the card"`
+=======
+### Requirement: The phone badge and dismissals follow the threads the phone marks "Needs you"
+
+`waitingThreadCount(state)` (`apps/desktop/electron/remote/phone-badge.ts`) SHALL count the phone list rows that show "Needs you". `watchPhoneBadge` SHALL pass `{count, done}` at start and after each change where the count changed or a thread stopped waiting; `done` holds the sorted ids of threads, workers included, that left the waiting set. `RemoteBridgeOwner.setBadge` SHALL post the bridge input `badge`, and the latest count after each new bridge's start message.
+
+#### Scenario: The waiting count and the stopped threads reach the bridge on every change and after a bridge restart
+
+- **WHEN** `watchPhoneBadge` starts on a fake host with `phoneBadgeSink(() => owner)` as its sink, where `owner` is a `RemoteBridgeOwner` that runs a fake bridge process and the state has threads A (`ws:a`) and B (`ws:b`) in one project and no open dialog
+- **AND** then, in order: A gets an open `confirm` dialog; B gets an open `select` dialog; B's title changes; A's dialog closes; a task lead L (`ws:l`) gets a worker K (`ws:k`) with an open `confirm` dialog; K's dialog closes; B's dialog closes
+- **THEN** the fake process gets, after its start message, exactly these `badge` inputs in order, written as count and done: 0 `[]`; 1 `[]`; 2 `[]`; 1 `["ws:a"]`; 2 `[]`; 1 `["ws:k","ws:l"]`; 0 `["ws:b"]`, each as `{"type":"input","input":{"type":"badge","content":{"count":N,"done":[...]}}}`, and nothing for the title change
+- **WHEN** phone access is turned off and on again, so the owner starts a new fake bridge process
+- **THEN** the new process gets its start message and then the `badge` input with count 0 and done `[]`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-badge.spec.ts -g "the waiting count and the stopped threads reach the bridge on every change and after a bridge restart"`
+>>>>>>> origin/jk

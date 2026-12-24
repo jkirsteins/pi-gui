@@ -1,15 +1,25 @@
 use pi_remote_protocol::{
-    Card, CardClose, EntryKind, ImagePage, ImageSource, Message, ModelChoice, ModelRef, Project,
-    QuestionEntry, ScriptList, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction,
-    ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
+    BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
+    BacklogProject, BacklogTask, BacklogTaskDetail, Card, CardClose, EntryKind, ImagePage,
+    ImageSource, IntentKind, Message, ModelChoice, ModelRef, Project, QuestionEntry, ScriptList,
+    SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadStatus,
+    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
 };
 use std::sync::OnceLock;
 
+const BACKLOG_PROJECT: &str = "demo-pi-gui";
 const IMAGE_PAGE: usize = 4096;
 const IMAGE_THREAD: &str = "demo-4";
 const SLOW_THREAD: &str = "demo-3";
 const SLOW_IMAGE: &str = "/demo/slow-chart.png";
 const SLOW_TICKS: u32 = 20;
+const PRICING_TASK: [&str; 3] = ["demo-5", "demo-6", "demo-7"];
+const RELEASE_TASK: [&str; 3] = ["demo-9", "demo-10", "demo-11"];
+const RELEASE_LEAD: &str = "demo-9";
+const CONFIRM_TICKS: u32 = 15;
+const PRICING_UNDERSTANDING: &str = "## Pricing page\n\nAdd a **pricing page** with three plans and a link to checkout.\n\n```mermaid\nflowchart LR\n  A[Visitor] --> B[Pricing page] --> C[Checkout]\n```";
+const RELEASE_UNDERSTANDING: &str =
+    "## Release notes\n\nWrite the **2.0 release notes** from the merged pull requests.";
 const PIE: &str = "pie title Packages\n  \"Updated\" : 12\n  \"Blocked\" : 2";
 
 const INSTALL_REPLY: &str = "The install fails because two packages need different versions of `react`.\n\n![The install log](/demo/install-log.png)\n\n![The old lockfile](/demo/missing.png)\n\n![Build status](https://example.com/badge.png)\n\n```mermaid\nflowchart TD\n  A[Update packages] --> B{Install works?}\n  B -->|yes| C[Run tests]\n  B -->|no| D[Pin react]\n```\n\n```mermaid\nflowchart TD\n  A -->\n```";
@@ -64,6 +74,9 @@ pub(crate) struct DemoHost {
     card_open: bool,
     slow: Option<(u32, u32)>,
     started: u32,
+    /// Ticks left until the release notes understanding is confirmed, once a message was sent.
+    confirm_in: Option<u32>,
+    release_confirmed: bool,
 }
 
 fn summary(
@@ -119,6 +132,13 @@ fn task_summary(id: &str, title: &str) -> ThreadSummary {
     )
 }
 
+fn with_provider(provider: &str, pill: TaskThread) -> TaskThread {
+    TaskThread {
+        provider: Some(provider.into()),
+        ..pill
+    }
+}
+
 fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: bool) -> TaskThread {
     TaskThread {
         id: id.into(),
@@ -126,6 +146,7 @@ fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: b
         status,
         needs_you: false,
         rolled_up_running,
+        provider: None,
     }
 }
 
@@ -314,6 +335,32 @@ impl DemoHost {
                     None,
                 ),
                 thread(
+                    summary(
+                        "demo-17",
+                        "demo-website",
+                        "Publish the changelog",
+                        ThreadStatus::Idle,
+                        Some("done"),
+                        None,
+                        false,
+                    ),
+                    history(4),
+                    None,
+                ),
+                thread(
+                    summary(
+                        "demo-18",
+                        "demo-website",
+                        "Ship the docs",
+                        ThreadStatus::Idle,
+                        Some("merged"),
+                        None,
+                        false,
+                    ),
+                    history(4),
+                    None,
+                ),
+                thread(
                     ThreadSummary {
                         stage: None,
                         backlog_task: None,
@@ -334,9 +381,18 @@ impl DemoHost {
                         workflow_thread: Some("demo-8".into()),
                         workflow_archived: false,
                         task_threads: vec![
-                            task_thread("demo-5", "Lead", ThreadStatus::Idle, false),
-                            task_thread("demo-6", "Designer", ThreadStatus::Idle, false),
-                            task_thread("demo-7", "Implementer", ThreadStatus::Running, false),
+                            with_provider(
+                                "claude-bridge",
+                                task_thread("demo-5", "Lead", ThreadStatus::Idle, false),
+                            ),
+                            with_provider(
+                                "claude-bridge",
+                                task_thread("demo-6", "Designer", ThreadStatus::Idle, false),
+                            ),
+                            with_provider(
+                                "openai-codex",
+                                task_thread("demo-7", "Implementer", ThreadStatus::Running, false),
+                            ),
                         ],
                         ..task_summary("demo-5", "Add a pricing page")
                     },
@@ -369,11 +425,14 @@ impl DemoHost {
                         needs_you: true,
                         task_threads: vec![
                             task_thread("demo-9", "Lead", ThreadStatus::Idle, false),
-                            task_thread(
-                                "demo-10",
-                                "Check every link in the release notes draft",
-                                ThreadStatus::Idle,
-                                false,
+                            with_provider(
+                                "openrouter",
+                                task_thread(
+                                    "demo-10",
+                                    "Check every link in the release notes draft",
+                                    ThreadStatus::Idle,
+                                    false,
+                                ),
                             ),
                             TaskThread {
                                 needs_you: true,
@@ -476,9 +535,12 @@ impl DemoHost {
             card_open: true,
             slow: None,
             started: 0,
+            confirm_in: None,
+            release_confirmed: false,
         }
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per message of the protocol")]
     pub fn handle(&mut self, message: Message) -> Vec<Message> {
         match message {
             Message::Subscribe { thread } => {
@@ -491,6 +553,7 @@ impl DemoHost {
                     transcript: self.open.as_deref().and_then(|id| self.latest_page(id)),
                     cards: self.cards_for(self.open.as_deref()),
                     limits: Vec::new(),
+                    intent: self.open.as_deref().map(|id| self.intent_for(id)),
                 })]
             }
             Message::PageRequest { thread, before } => self
@@ -566,8 +629,204 @@ impl DemoHost {
                 offset,
                 attempt,
             } => self.image(&thread, image, offset, attempt),
+            Message::BacklogProjectsRequest => vec![Message::BacklogProjects {
+                projects: vec![BacklogProject {
+                    id: BACKLOG_PROJECT.into(),
+                    name: "pi-gui".into(),
+                }],
+            }],
+            Message::BacklogWatch {
+                project: Some(project),
+            } => vec![Self::backlog_list(&project)],
+            Message::BacklogTaskRequest { project, task } => {
+                vec![Self::backlog_task(&project, &task)]
+            }
             _ => Vec::new(),
         }
+    }
+
+    #[allow(clippy::too_many_lines, reason = "the demo's table of tasks")]
+    fn backlog_list(project: &str) -> Message {
+        if project != BACKLOG_PROJECT {
+            return Message::BacklogList(BacklogList {
+                project: project.into(),
+                revision: 1,
+                start: 0,
+                total: 0,
+                statuses: Vec::new(),
+                tasks: Vec::new(),
+                problem: Some(BacklogProblem {
+                    kind: BacklogProblemKind::NotFound,
+                    message: "This project has no backlog.".into(),
+                }),
+            });
+        }
+        let task = |id: &str,
+                    title: &str,
+                    status: &str,
+                    priority: Option<&str>,
+                    task_type: Option<&str>,
+                    labels: &[&str],
+                    milestone: Option<&str>,
+                    dependencies: &[&str],
+                    parent: Option<&str>,
+                    ready: bool,
+                    rank: u32,
+                    created: u32,
+                    updated: Option<u32>| BacklogTask {
+            id: id.into(),
+            title: title.into(),
+            status: status.into(),
+            priority: priority.map(Into::into),
+            task_type: task_type.map(Into::into),
+            labels: labels.iter().map(|l| (*l).into()).collect(),
+            milestone: milestone.map(Into::into),
+            dependencies: dependencies.iter().map(|d| (*d).into()).collect(),
+            parent: parent.map(Into::into),
+            ready,
+            rank,
+            created: Some(created),
+            updated: Some(updated.unwrap_or(created)),
+        };
+        Message::BacklogList(BacklogList {
+            project: project.into(),
+            revision: 1,
+            start: 0,
+            total: 5,
+            statuses: vec!["To Do".into(), "In Progress".into(), "Done".into()],
+            tasks: vec![
+                task(
+                    "TASK-15",
+                    "Approve the dark mode design",
+                    "To Do",
+                    Some("medium"),
+                    None,
+                    &["ui"],
+                    Some("v1"),
+                    &["TASK-12"],
+                    None,
+                    false,
+                    1,
+                    1_765_000_300,
+                    Some(1_765_100_000),
+                ),
+                task(
+                    "TASK-12",
+                    "Add an offline banner",
+                    "In Progress",
+                    Some("high"),
+                    Some("feature"),
+                    &["ios", "ui"],
+                    Some("v1"),
+                    &["TASK-11"],
+                    None,
+                    true,
+                    0,
+                    1_765_000_200,
+                    Some(1_765_200_000),
+                ),
+                task(
+                    "TASK-40",
+                    "Plan the docs site",
+                    "To Do",
+                    Some("low"),
+                    None,
+                    &["docs"],
+                    None,
+                    &[],
+                    None,
+                    true,
+                    2,
+                    1_765_000_400,
+                    None,
+                ),
+                task(
+                    "TASK-40.1",
+                    "Write the docs home page",
+                    "To Do",
+                    None,
+                    None,
+                    &["docs"],
+                    None,
+                    &[],
+                    Some("TASK-40"),
+                    true,
+                    3,
+                    1_765_000_500,
+                    None,
+                ),
+                task(
+                    "TASK-11",
+                    "Detect the network state",
+                    "Done",
+                    Some("medium"),
+                    Some("feature"),
+                    &["ios"],
+                    Some("v1"),
+                    &[],
+                    None,
+                    false,
+                    4,
+                    1_765_000_100,
+                    Some(1_765_000_150),
+                ),
+            ],
+            problem: None,
+        })
+    }
+
+    fn backlog_task(project: &str, task: &str) -> Message {
+        let mut detail = BacklogTaskDetail {
+            project: project.into(),
+            task: task.into(),
+            created: None,
+            updated: None,
+            description: None,
+            criteria: Vec::new(),
+            plan: None,
+            notes: None,
+            summary: None,
+            comments: Vec::new(),
+            references: Vec::new(),
+            problem: None,
+        };
+        let listed = ["TASK-15", "TASK-12", "TASK-40", "TASK-40.1", "TASK-11"];
+        if project != BACKLOG_PROJECT || !listed.contains(&task) {
+            detail.problem = Some(BacklogProblem {
+                kind: BacklogProblemKind::NotFound,
+                message: format!("Task {task} not found."),
+            });
+        } else if task == "TASK-12" {
+            detail.created = Some("2026-12-01T09:00:00Z".into());
+            detail.updated = Some("2026-12-05T16:30:00Z".into());
+            detail.description = Some(
+                "The phone shows a **banner** when the desktop is offline.\n\n- Show it at the top\n- Hide it when the desktop is back"
+                    .into(),
+            );
+            detail.criteria = vec![
+                BacklogCriterion {
+                    text: "The banner shows while offline".into(),
+                    checked: true,
+                },
+                BacklogCriterion {
+                    text: "The banner hides when online".into(),
+                    checked: false,
+                },
+            ];
+            detail.plan = Some("1. Add the banner view\n2. Wire it to the connection state".into());
+            detail.notes = Some("The banner reuses the `BannerBar` view.".into());
+            detail.summary = Some("Offline banner added.".into());
+            detail.comments = vec![BacklogComment {
+                body: "Looks good on iPad too.".into(),
+                author: Some("pi".into()),
+                created: Some("2026-12-04T12:00:00Z".into()),
+            }];
+            detail.references = vec!["apps/ios/Pi/Views/BannerBar.swift".into()];
+        } else {
+            detail.created = Some("2026-12-01T09:00:00Z".into());
+            detail.description = Some("A demo task.".into());
+        }
+        Message::BacklogTaskDetail(detail)
     }
 
     fn image(
@@ -636,7 +895,67 @@ impl DemoHost {
     pub fn tick(&mut self) -> Vec<Message> {
         let mut messages = self.slow_image_tick();
         messages.extend(self.stream_tick());
+        messages.extend(self.confirm_tick());
         messages
+    }
+
+    /// The intent of a demo thread; the release notes task is confirmed once its countdown ends.
+    fn intent_for(&self, id: &str) -> ThreadIntent {
+        let understanding = |text: &str| ThreadIntent {
+            kind: IntentKind::Understanding,
+            text: text.into(),
+        };
+        if PRICING_TASK.contains(&id) {
+            return understanding(PRICING_UNDERSTANDING);
+        }
+        if self.release_confirmed && RELEASE_TASK.contains(&id) {
+            return understanding(RELEASE_UNDERSTANDING);
+        }
+        let first = self.thread(id).and_then(|thread| {
+            thread
+                .entries
+                .iter()
+                .find(|entry| entry.kind == EntryKind::User)
+        });
+        match first {
+            Some(entry) => ThreadIntent {
+                kind: if id == RELEASE_LEAD {
+                    IntentKind::Unconfirmed
+                } else {
+                    IntentKind::Message
+                },
+                text: entry.text.clone(),
+            },
+            None => ThreadIntent {
+                kind: IntentKind::Empty,
+                text: String::new(),
+            },
+        }
+    }
+
+    fn confirm_tick(&mut self) -> Vec<Message> {
+        let Some(ticks) = self.confirm_in else {
+            return Vec::new();
+        };
+        if ticks > 1 {
+            self.confirm_in = Some(ticks - 1);
+            return Vec::new();
+        }
+        self.confirm_in = None;
+        self.release_confirmed = true;
+        let Some(open) = self
+            .open
+            .clone()
+            .filter(|id| RELEASE_TASK.contains(&id.as_str()))
+        else {
+            return Vec::new();
+        };
+        let intent = self.intent_for(&open);
+        let mut message = self.change(Vec::new(), None);
+        if let Message::StateChange(change) = &mut message {
+            change.intent = Some(intent);
+        }
+        vec![message]
     }
 
     fn slow_image_tick(&mut self) -> Vec<Message> {
@@ -813,6 +1132,7 @@ impl DemoHost {
             transcript,
             cards: None,
             limits: None,
+            intent: None,
         })
     }
 
@@ -847,7 +1167,7 @@ impl DemoHost {
     fn new_thread_options(project: String) -> Message {
         Message::NewThreadOptions {
             project,
-            models: Self::demo_models(),
+            models: Self::thread_models(),
             default_model: Some(ModelRef {
                 provider: "claude-bridge".into(),
                 model: "claude-opus-5-5".into(),
@@ -916,6 +1236,50 @@ impl DemoHost {
         ]
     }
 
+    fn archive(&mut self, id: String, thread_id: &str) -> Vec<Message> {
+        if self.thread(thread_id).is_none() {
+            return vec![Message::CommandResult {
+                id,
+                ok: false,
+                error: Some("Unknown thread.".to_owned()),
+                thread: None,
+                run: None,
+            }];
+        }
+        let removed: Vec<String> = self
+            .threads
+            .iter()
+            .filter(|t| {
+                t.summary.id == thread_id
+                    || t.summary.task_lead.as_deref() == Some(thread_id)
+                    || t.summary.workflow_thread.as_deref() == Some(thread_id)
+            })
+            .map(|t| t.summary.id.clone())
+            .collect();
+        self.threads.retain(|t| !removed.contains(&t.summary.id));
+        if self
+            .open
+            .as_ref()
+            .is_some_and(|open| removed.contains(open))
+        {
+            self.open = None;
+        }
+        let mut change = self.change(Vec::new(), None);
+        if let Message::StateChange(change) = &mut change {
+            change.removed_threads = removed;
+        }
+        vec![
+            Message::CommandResult {
+                id,
+                ok: true,
+                error: None,
+                thread: None,
+                run: None,
+            },
+            change,
+        ]
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "one arm for each action of the protocol"
@@ -930,11 +1294,15 @@ impl DemoHost {
                 run: None,
             }]
         };
+        if action == ThreadAction::Archive {
+            return self.archive(id, thread_id);
+        }
         let card_open = self.card_open;
         let Some(thread) = self.threads.iter_mut().find(|t| t.summary.id == thread_id) else {
             return refuse("Unknown thread.");
         };
         let mut closed_card = false;
+        let sends = matches!(action, ThreadAction::Send { .. });
         let running = thread.summary.status == ThreadStatus::Running;
         #[allow(
             clippy::cast_possible_truncation,
@@ -943,6 +1311,7 @@ impl DemoHost {
         let first_new = thread.entries.len() as u32;
         let mut from = first_new;
         match action {
+            ThreadAction::Archive => return refuse("Unknown action."),
             ThreadAction::Answer { card, .. } | ThreadAction::Dismiss { card }
                 if !card_open || thread_id != CARD_THREAD || card != CARD_ID =>
             {
@@ -1081,6 +1450,13 @@ impl DemoHost {
             }
         }
         let summary = thread.summary.clone();
+        if sends
+            && thread_id == RELEASE_LEAD
+            && !self.release_confirmed
+            && self.confirm_in.is_none()
+        {
+            self.confirm_in = Some(CONFIRM_TICKS);
+        }
         let transcript = (self.open.as_deref() == Some(thread_id))
             .then(|| self.page_from(thread_id, from))
             .flatten();

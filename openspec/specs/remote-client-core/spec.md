@@ -596,19 +596,20 @@ The open thread's view SHALL give, for its `pills`: `selected_pill`, the index o
 
 ### Requirement: The user starts a new thread from the phone
 
-The view model SHALL have a New thread part: each project with its offers and icon key, whether a start is possible (in the demo, or online and fresh on version 4 or higher), pending and the error. A start SHALL send one `start_thread` with only the choices the project offers. One start SHALL be pending at a time. An answer with a thread SHALL open it; a refusal SHALL show the error. The thread list SHALL keep listing only projects that have a thread.
+The view model SHALL have a New thread part: each project with its offers and icon key, whether a start is possible (demo, or online and fresh on version 4 or higher), pending and the error. A start SHALL send one `start_thread` with the offered choices and the id `s-` plus 16 shell random bytes in base64url. One start SHALL be pending at a time. A thread answer SHALL open it; a refusal SHALL show the error. The thread list SHALL list only projects with a thread.
 
 #### Scenario: A start sends the choices and opens the new thread
 
-- **WHEN** the core is paired on a session of version 4 and the desktop sends a snapshot with projects P1 (offers worktree and Spec / Plan, icon "aaa"), P2 (offers worktree only) and P3 (no offers), and threads only in P1
+- **WHEN** the core is paired on a session of version 8 and the desktop sends a snapshot with projects P1 (offers worktree and Spec / Plan, icon "aaa"), P2 (offers worktree only) and P3 (no offers), and threads only in P1
 - **THEN** the New thread part is possible, not pending and has no error, and lists P1, P2 and P3 with their offers, P1 with the icon key "icon:P1:aaa" and the others with none
 - **AND** the thread list lists only P1
 - **WHEN** the user starts a thread in P1 with worktree, Plan and the text "Build it", and starts another one before the answer
-- **THEN** the core sends exactly one `start_thread` with id "c1", project "P1", environment `worktree`, kind `plan` and text "Build it", and the New thread part is pending
-- **WHEN** the desktop answers `command_result` "c1" with `ok` true and thread "P1:s9", and then a change lists the thread "P1:s9"
+- **THEN** the core asks the shell for 16 random bytes once, and sends exactly one `start_thread` with project "P1", environment `worktree`, kind `plan`, text "Build it" and the id `s-` followed by those bytes in unpadded base64url, and the New thread part is pending
+- **WHEN** the desktop answers `command_result` with that id, `ok` true and thread "P1:s9", and then a change lists the thread "P1:s9"
 - **THEN** the core sends `subscribe` with thread "P1:s9", the New thread part is not pending, and the open thread view is "P1:s9"
 - **WHEN** the user starts a thread in P2 with worktree and Plan, and one in P3 with worktree and Spec, each answered `ok`
 - **THEN** the core sends `start_thread` for P2 with environment `worktree` and kind `spec`, and for P3 with environment `local` and kind `spec`
+- **AND** the three ids differ from each other, and each is `s-` and the bytes of its own random request
 - **WHEN** the user starts a thread with the text `"  "`, or for the unknown project "nope"
 - **THEN** the core sends nothing
 - **WHEN** the desktop goes offline, and separately a core is paired on a session of version 3
@@ -618,12 +619,10 @@ The view model SHALL have a New thread part: each project with its offers and ic
 
 #### Scenario: A refused start shows the desktop's error and opens nothing
 
-- **WHEN** the core is paired on a session of version 4, the user starts a thread in P1 with the text "Hi", and the desktop answers `ok` false with the error "Unknown project"
+- **WHEN** the core is paired on a session of version 8, the user starts a thread in P1 with the text "Hi", and the desktop answers `ok` false with the error "Unknown project"
 - **THEN** the New thread part shows the error "Unknown project", is not pending, the core sends no `subscribe`, and no thread is open
 - **WHEN** the user starts again
 - **THEN** the error is cleared while the new start is pending
-- **WHEN** the connection is lost before the desktop answers
-- **THEN** the New thread part is not pending and shows "Not confirmed: the connection was lost."
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread a_refused_start_shows_the_error_and_opens_nothing`
 
 ### Requirement: The demo starts threads and serves a project icon
@@ -885,17 +884,17 @@ When the shell chooses a project, the core SHALL ask for its New thread options 
 
 ### Requirement: A start uploads its attachments and then sends its picks
 
-The New thread part SHALL hold its own attachments. A start SHALL upload them like a composer send, with its id as the command and no thread, then send `start_thread` with the upload ids and, on version 6 or higher, the picks. It SHALL be pending with the upload progress meanwhile. A refused upload or a lost connection SHALL send no `start_thread`, show the error and give the attachments back. Details are in design.md, decision 4.
+The New thread part SHALL hold its own attachments. A start SHALL upload them like a composer send, with its id as the command and no thread, then send `start_thread` with the upload ids and, on version 6 or higher, the picks. It SHALL be pending with the upload progress meanwhile. A refused upload or a lost connection SHALL send no `start_thread`, show the error and give the attachments back.
 
 #### Scenario: A start with attachments uploads them and then starts with the picks
 
-- **WHEN** the core is paired on a session of version 6 with the projects P1, the shell chooses P1, adds the image "a.png" (3 bytes) and the file "n.txt" (60000 bytes) to the New thread part, adds the file "x.txt" and removes it again
+- **WHEN** the core is paired on a session of version 8 with the projects P1, the shell chooses P1, adds the image "a.png" (3 bytes) and the file "n.txt" (60000 bytes) to the New thread part, adds the file "x.txt" and removes it again
 - **THEN** the New thread part lists "a.png" and "n.txt" and nothing else, and the open thread's composer has no attachment
 - **WHEN** the shell starts a thread in P1 with environment local, the text "", the model "anthropic" / "claude-b" and the thinking level "low"
-- **THEN** the core sends `upload_start` "c1-0" with command "c1", no thread, kind image, name "a.png" and size 3, and its chunk, and the New thread part is pending with the upload "1 of 2"
-- **WHEN** the desktop answers `upload_result` "c1-0" `ok` true, the core sends "c1-1" in two chunks, and the desktop answers `upload_result` "c1-1" `ok` true
-- **THEN** the core sends one `start_thread` with id "c1", project "P1", environment `local`, kind `spec`, text "", model "anthropic" / "claude-b", thinking level "low" and the attachments "c1-0" and "c1-1"
-- **WHEN** the desktop answers `command_result` "c1" `ok` true with thread "P1:s9"
+- **THEN** the core asks the shell for 16 random bytes, and with X as `s-` and those bytes in unpadded base64url, it sends `upload_start` "X-0" with command X, no thread, kind image, name "a.png" and size 3, and its chunk, and the New thread part is pending with the upload "1 of 2"
+- **WHEN** the desktop answers `upload_result` "X-0" `ok` true, the core sends "X-1" in two chunks, and the desktop answers `upload_result` "X-1" `ok` true
+- **THEN** the core sends one `start_thread` with id X, project "P1", environment `local`, kind `spec`, text "", model "anthropic" / "claude-b", thinking level "low" and the attachments "X-0" and "X-1"
+- **WHEN** the desktop answers `command_result` X `ok` true with thread "P1:s9"
 - **THEN** the core opens "P1:s9", and the New thread part has no attachment and no upload
 - **WHEN** the shell adds the file "big.txt", starts a thread, and the desktop answers its `upload_result` `ok` false with "big.txt: File is larger than 25 MB."
 - **THEN** the core sends no `start_thread`, and the New thread part is not pending, shows that error and lists "big.txt"
@@ -932,6 +931,57 @@ The core SHALL hold only the transcript pages the desktop sent and the pages it 
 - **AND** every frame the core sent in the run is its one `subscribe` for T or one of the 99 `page_request` messages
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror a_thread_of_5000_entries_loads_older_entries_page_by_page`
 
+### Requirement: The open thread's view carries its intent
+
+The open thread's view SHALL carry that thread's intent as rendered markdown, with the note "Not confirmed yet." for a task that is not confirmed yet and the line "No intent yet. It shows the first message once there is one." when there is no message. It SHALL follow every change, show only the open thread's intent, and draw its diagrams like transcript diagrams.
+
+#### Scenario: The open thread shows its intent and follows changes
+
+- **WHEN** the online core with thread T open gets a snapshot for T whose `intent` is `{ kind: unconfirmed, text: "Show the **goal**." }`; then a change whose `intent` is `{ kind: understanding, text: "## Goal\n\nShow it.\n\n```mermaid\nflowchart TD\n  A-->B\n```" }`; then a change without `intent`; then a change whose `intent` is `{ kind: empty }`; then the user opens thread U; then a snapshot for U without `intent` arrives
+- **THEN** after the snapshot, the view's `intent` has kind unconfirmed, the note "Not confirmed yet." and one paragraph block whose text is "Show the goal." with "goal" bold
+- **AND** after the first change it has kind understanding, no note, a heading block "Goal", a paragraph "Show it." and a diagram block whose key is `diagram::key("flowchart TD\n  A-->B")`
+- **AND** after the change without `intent` it is unchanged
+- **AND** after the `empty` change it has kind empty, the note "No intent yet. It shows the first message once there is one." and no blocks
+- **AND** with U open, before and after U's snapshot, the view has no `intent`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core intent the_open_thread_shows_its_intent_and_follows_changes`
+
+#### Scenario: An intent change for the old thread does not reach a newly opened one
+
+- **WHEN** the online core with thread A open applies A's snapshot with `intent` `{ kind: message, text: "A goal" }`; then the user opens thread B; then, before B's snapshot, a change arrives on the current `base` whose `intent` is `{ kind: understanding, text: "A confirmed" }`; then B's snapshot arrives with `intent` `{ kind: message, text: "B goal" }`
+- **THEN** after the change, with B open, the view has no `intent`
+- **AND** after B's snapshot, the view's `intent` has kind message and one paragraph block "B goal"
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core intent an_intent_change_for_the_old_thread_does_not_reach_a_new_one`
+
+#### Scenario: A diagram in the intent draws like a transcript diagram
+
+- **WHEN** thread T is open with no reply that holds a diagram, and a snapshot gives T the `intent` `{ kind: understanding, text: "```mermaid\nflowchart TD\n  A-->B\n```" }`; the shell sends `Appearance` light and `LoadImage` for the diagram's key
+- **THEN** that key's image state is ready and the shell gets one image effect for it whose bytes start with the PNG signature
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core intent a_diagram_in_the_intent_draws_like_a_transcript_diagram`
+
+### Requirement: The demo threads carry intents
+
+Every demo thread SHALL have an intent. The pricing-page task ("Add a pricing page", its Designer and its Implementer) SHALL share one confirmed understanding with a diagram. "Write the release notes" SHALL show its first message as not confirmed yet. Every other demo thread SHALL show its first message, or the empty line when it has none.
+
+#### Scenario: The demo sends each kind of intent
+
+- **WHEN** the demo starts and the user opens, in turn, "Add a pricing page" from the "TASK-30.1" pill of "Run epic TASK-30", its Designer, "Write the release notes", and "Add an offline banner"
+- **THEN** the lead and the Designer show the same intent of kind understanding with a diagram block
+- **AND** "Write the release notes" shows kind unconfirmed with the note "Not confirmed yet." and the blocks of its first user entry's text
+- **AND** "Add an offline banner" shows kind message with one paragraph block "Question 0" and no note
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo the_demo_sends_each_kind_of_intent`
+
+### Requirement: The demo confirms an understanding live
+
+About 6 seconds after the user first sends a message to "Write the release notes", the demo SHALL confirm that task's understanding, and an open thread of that task SHALL show it.
+
+#### Scenario: The demo confirms the release notes understanding while the thread is open
+
+- **WHEN** the demo starts, the user opens "Write the release notes" and sends "Confirm it", and fake time advances 14 demo ticks, then 1 more
+- **THEN** after 14 ticks the view's `intent` still has kind unconfirmed with the note "Not confirmed yet."
+- **AND** after the 15th tick it has kind understanding, no note, and a heading block "Release notes"
+- **AND** opening "Check every link in the release notes draft", a helper of that task, then shows the same understanding
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo the_demo_confirms_the_release_notes_understanding_while_open`
+
 ### Requirement: The composer holds the open thread's model options
 
 When a thread opens on version 7 or higher or in the demo, the core SHALL ask for its model options, and ask again after a resync when it holds none. The composer SHALL list the open thread's models and thinking levels. An answer for another thread SHALL be ignored. Below version 7 the core SHALL ask nothing and list none. Details are in design.md, decision 4.
@@ -966,6 +1016,7 @@ The user SHALL be able to pick only when the composer lists options, the view is
 - **THEN** the user cannot pick, and a pick sends nothing
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core thread_model a_pick_sends_its_command_and_waits_for_the_desktops_answer`
 
+<<<<<<< HEAD
 ### Requirement: An answer chosen on a notification goes to the desktop over a fresh session
 
 On `NotificationAnswer { id, thread, card, option }`, the core SHALL send a `command` for `thread` with the action `answer`, the card and the option, and no text. It SHALL send it only on a session whose socket it connected after the answer arrived, so it SHALL reconnect when an older socket is open; a socket from before may have died while the app was suspended. On the desktop's `command_result`, the core SHALL ask the shell for `NotificationOutcome { id, error }`.
@@ -1000,3 +1051,125 @@ When an answer does not land, the core SHALL ask the shell for `NotificationOutc
 - **WHEN** a core with no stored credentials gets `NotificationAnswer` with id `n5` before `Start`, then starts and loads nothing
 - **THEN** the shell gets exactly one `NotificationOutcome` for `n5`, with the error "This phone is not paired.", and asks for no socket operation
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core notification_answers a_notification_answer_that_does_not_land_reports_why`
+=======
+### Requirement: A pending phone start survives a connection loss
+
+On version 8 or higher, a session end after the `start_thread` went out SHALL keep the start pending with no error, and the next session of version 8 or higher SHALL send the same `start_thread` again, with the same id and attachments. The core SHALL stop pending and show "Not confirmed: the connection was lost." when it is replaced, refused or revoked, when the next handshake is incompatible, or when the ended or the next session is older than version 8.
+
+#### Scenario: A start pending at a connection loss is sent again with the same id
+
+- **WHEN** the core is paired on a session of version 8, the shell adds the image "a.png" (3 bytes) to the New thread part and starts a thread in P1 with the text "Hi", the upload "X-0" is answered `ok`, and the desktop reads one `start_thread` with id X and the attachments "X-0"
+- **AND** the desktop goes offline
+- **THEN** the New thread part is pending and has no error
+- **WHEN** the desktop comes online and the handshake gives a new session of version 8
+- **THEN** the desktop reads exactly one `start_thread` on the new session, equal to the first: id X, project "P1", text "Hi" and the attachments "X-0", and no `upload_start`
+- **WHEN** the socket closes with code 1006, the retry timer fires and a new session of version 8 is up
+- **THEN** the New thread part is still pending with no error, and the desktop reads exactly one `start_thread` with id X on that session
+- **WHEN** the desktop answers `command_result` X with `ok` true and thread "P1:s9"
+- **THEN** the core sends `subscribe` with thread "P1:s9", the New thread part is not pending and has no error, and the open thread view is "P1:s9"
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread a_start_pending_at_a_connection_loss_is_sent_again_with_the_same_id`
+
+#### Scenario: A pending start is given up when the core stops reconnecting or the desktop is too old
+
+- **WHEN** the core is paired on a session of version 8, the user starts a thread in P1, and the socket closes with code 4409 (replaced)
+- **THEN** the New thread part is not pending and shows "Not confirmed: the connection was lost."
+- **WHEN** separately a core is paired on a session of version 8, the user starts a thread, and the desktop refuses the next handshake because it revoked the phone
+- **THEN** the New thread part is not pending and shows "Not confirmed: the connection was lost."
+- **WHEN** separately a core is paired on a session of version 8, the user starts a thread, the desktop goes offline, and the next handshake finds a desktop that supports only version 9
+- **THEN** the state is incompatible, and the New thread part is not pending and shows "Not confirmed: the connection was lost."
+- **WHEN** separately a core is paired with a desktop that supports versions 1 to 7, the user starts a thread, and the desktop goes offline
+- **THEN** the New thread part is not pending and shows "Not confirmed: the connection was lost."
+- **AND** when the desktop comes online and the handshake gives a new session, the desktop reads no `start_thread`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread a_pending_start_is_given_up_when_the_core_stops_reconnecting_or_the_desktop_is_too_old`
+
+### Requirement: The view lists the threads that do not wait, only while the data is current
+
+`ViewModel.settled_threads` SHALL be the sorted ids of every mirrored thread without `needs_you`, workers and subtask leads included, while the connection is `Online` and the mirror is current. In every other state, the demo included, it SHALL be `None`. A thread the mirror has not received yet SHALL not be in it.
+
+#### Scenario: Settled threads follow the snapshot and later pages, and vanish when the data goes stale
+
+- **WHEN** the core is online and gets a snapshot with threads `w:a` (needs you) and `w:b` (not), and then a change on the same sequence that adds a worker `w:k` of `w:b` (needs you) and a thread `w:c` (not)
+- **THEN** `settled_threads` is `Some(["w:b"])` after the snapshot and `Some(["w:b","w:c"])` after the change
+- **WHEN** a change clears `needs_you` of `w:a`
+- **THEN** `settled_threads` is `Some(["w:a","w:b","w:c"])`
+- **WHEN** the desktop goes offline, and then the socket reconnects before a new snapshot arrives
+- **THEN** `settled_threads` is `None` in both states, and `Some` again after the new snapshot
+- **WHEN** a fresh core starts the demo
+- **THEN** `settled_threads` is `None`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror settled_threads_follow_the_mirror_only_while_it_is_current`
+
+### Requirement: The backlog list sorts, groups and filters like the desktop Backlog view
+
+The core SHALL compute the backlog list from the shown project's tasks with the rules of the desktop's `backlog-view-model.ts`: the search, the five sorts, the six groupings, the type, epic, priority, label, milestone and ready/blocked filters with their choices, the "show done" toggle and the blocked marks. A shared fixture SHALL prove that the core and the desktop functions give the same groups. Details are in design.md, decisions 1, 5 and 7.
+
+#### Scenario: The core gives the desktop's groups for every fixture case
+
+- **WHEN** the desktop test computes the generated part of `crates/pi-remote-core/tests/fixtures/backlog-view.json` from its summaries and cases with the desktop functions, as design.md, decision 7 says
+- **THEN** it equals the stored generated part
+- **WHEN** the Rust test runs each case of the fixture through a core paired on version 10, with the generated tasks as the shown project's list and the case's filter keys tapped in order
+- **THEN** for each case the backlog view has the case's groups with their keys, labels and row ids in order, the case's filter choices with their keys, groups, labels and active flags in order, and a `blocked` mark on exactly the rows the case names as blocked
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/backlog-phone-parity.spec.ts -g "the phone backlog fixture matches the desktop backlog view model" && node scripts/check-cargo-test.mjs pi-remote-core backlog backlog_view_matches_the_desktop_fixture`
+
+### Requirement: The backlog screen watches the shown project and collects its pages
+
+On version 10 or in the demo, opening the backlog SHALL ask for the projects and show the last shown project, or else the first. The core SHALL watch the shown project and show a list only once all pages of its newest revision arrived. It SHALL watch again after a reconnect and stop when the backlog closes. Below version 10 it SHALL offer no backlog and send no backlog message. Details are in design.md, decisions 4 and 6.
+
+#### Scenario: The backlog watches the shown project and shows only complete lists
+
+- **WHEN** the core is paired on a session of version 10, the desktop sends a snapshot with the projects P1, P2 and P3, and the shell sends `OpenBacklog`
+- **THEN** `backlog_available` is true, the core sends `backlog_projects_request`, and the backlog view has the title "Backlog", no projects and the message "Loading tasks..."
+- **WHEN** the desktop answers `backlog_projects` with no projects
+- **THEN** the message is "No backlog yet" with the detail "None of your folders has a Backlog.md backlog."
+- **WHEN** the shell sends `CloseBacklog` and `OpenBacklog`, and the desktop answers `backlog_projects` with P1 "One" and P2 "Two"
+- **THEN** the core sends `backlog_watch` with no project, then `backlog_projects_request`, then `backlog_watch` for P1
+- **AND** the view lists P1, selected, and P2, its title is "One", and its message is "Loading tasks..."
+- **WHEN** the desktop sends a `backlog_list` for P1 with the revision 1, `start` 0, `total` 3, the statuses "To Do" and "Done", and the tasks TASK-1 and TASK-2, both "To Do"
+- **THEN** the message is still "Loading tasks..." and there are no groups
+- **WHEN** the desktop sends the revision 1 page with `start` 2 and the task TASK-3
+- **THEN** the view has no message and one group "To Do" with TASK-1, TASK-2 and TASK-3
+- **WHEN** the desktop sends a revision 2 page with `start` 0, `total` 2 and TASK-1, then a revision 1 page with `start` 1 and TASK-9, then a complete revision 3 list for P2
+- **THEN** the view still shows TASK-1, TASK-2 and TASK-3
+- **WHEN** the desktop sends the revision 2 page with `start` 1 and TASK-2
+- **THEN** the view shows TASK-1 and TASK-2
+- **WHEN** the shell sends `SearchBacklog` "x" and then `PickBacklogProject` P2
+- **THEN** the core sends `backlog_watch` for P2, and the view's query is empty, its title is "Two" and its message is "Loading tasks..."
+- **WHEN** the desktop sends a page for P2 with the problem `cli_missing` "Backlog.md CLI not found."
+- **THEN** the message has the title "Backlog.md CLI not found", the detail "The Backlog view reads tasks through the backlog command. Install it with:" and the command "npm i -g backlog.md"
+- **WHEN** the core reconnects on a new session of version 10
+- **THEN** it sends `backlog_watch` for P2
+- **WHEN** the shell sends `CloseBacklog`, then `OpenBacklog`, and the desktop answers `backlog_projects` with P1 and P2
+- **THEN** the core sends `backlog_watch` with no project, then `backlog_projects_request`, then `backlog_watch` for P2, the last shown project
+- **WHEN** the core reconnects to a desktop of version 9 while the backlog of P2 is open
+- **THEN** `backlog_available` is false and the view has no backlog
+- **WHEN** the shell then sends `PickBacklogProject` P1, `OpenBacklogTask` for P1 "TASK-1", `CloseBacklog` and `OpenBacklog`
+- **THEN** the core sends no backlog message, and the view has no backlog
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core backlog the_backlog_watches_the_shown_project_and_shows_only_complete_lists`
+
+### Requirement: The task detail follows the list and shows every section
+
+Opening a task SHALL show the backlog of its project. When a complete list holds the task, the core SHALL ask for its text, and again after each new list. The detail SHALL show the desktop detail's properties and sections, with markdown blocks in which images are text and Mermaid fences are code. A task missing from the list SHALL show a not-found notice. An answer for another task SHALL be ignored. Details are in design.md, decisions 4 and 6.
+
+#### Scenario: The open task is asked for after each list and shows every section
+
+- **WHEN** the core is paired on a session of version 10 with the project P1, and the shell sends `OpenBacklogTask` for P1 "task-2"
+- **THEN** the core sends `backlog_projects_request` and `backlog_watch` for P1, and the detail has the id "task-2" and is loading
+- **WHEN** the desktop answers `backlog_projects` with P1 "One" and sends one complete list for P1 with the statuses "To Do" and "Done" and, in this order, TASK-1 ("Done"), TASK-2 ("To Do", the title "Two", the priority "high", the task type "bug", the label "ios", the dependencies TASK-1, TASK-3 and TASK-9, the parent TASK-5), TASK-4 ("To Do", the parent "task-2"), TASK-3 ("To Do", the parent "TASK-2") and TASK-5 ("To Do")
+- **THEN** the core sends `backlog_task_request` for P1 "TASK-2"
+- **AND** the detail has the id "TASK-2", the title "Two", the status "To Do", the priority "High", the type "Bug", the milestone "None", the labels "ios", the depends-on links TASK-1 (found, not open), TASK-3 (found, open) and TASK-9 (not found), the parent link TASK-5 (found, open), the subtask links TASK-3 and TASK-4 in that order, and it is loading
+- **WHEN** the desktop answers `backlog_task_detail` for P1 "TASK-2" with the description "Do **it**.\n\n![shot](/tmp/shot.png)", the criteria "Works" (checked) and "Tested", the plan "```mermaid\ngraph TD\n```", the notes "Noted", the summary "Done", one comment "Fine" by "pi" at "2026-12-10T10:00:00Z", and the reference "src/a.ts"
+- **THEN** the detail is not loading
+- **AND** its description has a paragraph with a bold span "it", and no block of it is an image
+- **AND** its plan is one code block of the language "mermaid", and no block of it is a diagram
+- **AND** its criteria are "Works" checked and "Tested" not checked, its notes and summary are one paragraph each, its one comment has the author "pi", the date "2026-12-10T10:00:00Z" and one paragraph "Fine", and its references are "src/a.ts"
+- **WHEN** the desktop answers `backlog_task_detail` for P1 "TASK-1"
+- **THEN** the detail does not change
+- **WHEN** the desktop sends a new complete list for P1 in which TASK-2 is "Done"
+- **THEN** the core sends `backlog_task_request` for P1 "TASK-2" again, and the detail's status is "Done"
+- **WHEN** the shell sends `OpenBacklogTask` for P1 "TASK-1", and the desktop answers it with the problem `cli_error` "boom"
+- **THEN** the core sends `backlog_task_request` for P1 "TASK-1", no `backlog_watch`, and the detail has the id "TASK-1", the problem "boom" and is not loading
+- **WHEN** the shell sends `OpenBacklogTask` for P1 "TASK-99"
+- **THEN** the core sends no `backlog_task_request`, and the detail has the notice "TASK-99 was not found in One."
+- **WHEN** the shell sends `CloseBacklogTask`
+- **THEN** the view has a backlog and no detail
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core backlog the_open_task_is_asked_for_after_each_list_and_shows_every_section`
+>>>>>>> origin/jk

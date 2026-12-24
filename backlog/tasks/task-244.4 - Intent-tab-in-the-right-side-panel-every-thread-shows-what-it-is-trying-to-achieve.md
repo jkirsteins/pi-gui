@@ -3,10 +3,10 @@ id: TASK-244.4
 title: >-
   Intent tab in the right side panel: every thread shows what it is trying to
   achieve
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T11:19:02Z'
-updated_date: '2026-12-23T10:34:01Z'
+updated_date: '2026-12-24T13:52:54Z'
 labels:
   - desktop
   - ux
@@ -64,3 +64,9 @@ Plan change agreed with the user (2026-12-23): plain threads show the first user
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #227: https://github.com/jkirsteins/pi-gui/pull/227
+<!-- SECTION:FINAL_SUMMARY:END -->

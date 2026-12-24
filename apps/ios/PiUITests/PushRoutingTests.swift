@@ -1,4 +1,5 @@
 import PiRemoteTypes
+import UserNotifications
 import XCTest
 
 @MainActor
@@ -16,6 +17,33 @@ private final class RecordingCenter: PushCenter {
     func registerForRemoteNotifications() {
         calls.append("register")
     }
+}
+
+@MainActor
+private final class FakeDelivered: DeliveredNotifications {
+    var notifications: [(id: String, thread: String?)]
+    var removed: [[String]] = []
+    /// When true, `delivered()` waits until `release(_:)` and reports `lookupStarted`.
+    var holdsLookup = false
+    var lookupStarted = false
+    private var held: CheckedContinuation<[(id: String, thread: String?)], Never>?
+
+    init(_ notifications: [(id: String, thread: String?)]) { self.notifications = notifications }
+
+    func delivered() async -> [(id: String, thread: String?)] {
+        guard holdsLookup else { return notifications }
+        return await withCheckedContinuation { continuation in
+            held = continuation
+            lookupStarted = true
+        }
+    }
+
+    func release(_ result: [(id: String, thread: String?)]) {
+        held?.resume(returning: result)
+        held = nil
+    }
+
+    func remove(ids: [String]) { removed.append(ids) }
 }
 
 @MainActor
@@ -126,5 +154,32 @@ final class PushRoutingTests: XCTestCase {
         XCTAssertNil(answer("pi.option.1", tampered, pairing, true))
         let both = content(options: forgedOptions, info: tampered.userInfo.merging(["quick": forged]) { $1 })
         XCTAssertNil(answer("pi.option.1", both, pairing, true))
+    }
+
+    func testPermissionIncludesTheBadgeAndAForegroundPushOnlySetsTheBadge() {
+        XCTAssertEqual(PushRouting.authorizationOptions, [.alert, .sound, .badge])
+        XCTAssertEqual(PushRouting.foregroundPresentation, [.badge])
+    }
+
+    private var delivered: [(id: String, thread: String?)] {
+        [("n1", "w1:a"), ("n2", "w1:b"), ("n3", "w1:a"), ("n4", nil)]
+    }
+
+    func testDismissRemovesOnlyTheListedThreads() async {
+        let center = FakeDelivered(delivered)
+        await NotificationSweeper(center: center).dismiss(threads: ["w1:a", "w1:c"])
+        XCTAssertEqual(center.removed, [["n1", "n3"]])
+    }
+
+    func testCancelledDismissRemovesNothing() async throws {
+        let center = FakeDelivered([])
+        center.holdsLookup = true
+        let sweeper = NotificationSweeper(center: center)
+        let task = Task { await sweeper.dismiss(threads: ["w1:a"]) }
+        while !center.lookupStarted { await Task.yield() }
+        task.cancel()
+        center.release([("n1", "w1:a")])
+        await task.value
+        XCTAssertEqual(center.removed, [])
     }
 }

@@ -1602,12 +1602,16 @@ async function launchPromptDelivery(
   return new Promise((resolve, reject) => {
     let settled = false;
     let waitingFinished = false;
+    let submissionEnded = false;
+    const noRunMessage = `The ${subject} prompt submission completed without starting a run or producing a response.`;
     let runningTimer: ReturnType<typeof setTimeout> | undefined;
     const timeout = setTimeout(() => {
       finish(
-        new Error(
-          `The ${subject} did not acknowledge its prompt within ${CHILD_START_TIMEOUT_MS}ms.`,
-        ),
+        submissionEnded && promptShown()
+          ? "running"
+          : new Error(
+              `The ${subject} did not acknowledge its prompt within ${CHILD_START_TIMEOUT_MS}ms.`,
+            ),
       );
     }, CHILD_START_TIMEOUT_MS);
     const unsubscribe = store.subscribeToSessionEvents((event) => {
@@ -1622,8 +1626,27 @@ async function launchPromptDelivery(
         finish(new Error(`Failed to start ${subject}: the session closed.`));
         return;
       }
-      acknowledgeCurrentState();
+      if (submissionEnded) acknowledgeAfterSubmission();
+      else acknowledgeCurrentState();
     });
+
+    function promptShown(): boolean {
+      return store.transcriptFor(childRef).some(isPrompt);
+    }
+
+    // The turn is over, so only the run's own events are left; they end with its idle or failure update.
+    function acknowledgeAfterSubmission(): void {
+      try {
+        const status = initialPromptDeliveryStatus(store, childRef, isPrompt, subject);
+        if (status === "responded") {
+          finish(status);
+        } else if (store.sessionFromState(childRef)?.status !== "running") {
+          finish(promptShown() ? "running" : new Error(noRunMessage));
+        }
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(errorMessage(error)));
+      }
+    }
 
     function cleanup(): void {
       clearTimeout(timeout);
@@ -1670,14 +1693,12 @@ async function launchPromptDelivery(
         if (settled) {
           return;
         }
-        acknowledgeCurrentState();
-        if (!settled && !runningTimer) {
-          finish(
-            new Error(
-              `The ${subject} prompt submission completed without starting a run or producing a response.`,
-            ),
-          );
+        submissionEnded = true;
+        if (runningTimer) {
+          clearTimeout(runningTimer);
+          runningTimer = undefined;
         }
+        acknowledgeAfterSubmission();
       },
       (error) => {
         if (settled && waitingFinished) {
