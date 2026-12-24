@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import {
   parseExtensionAction,
   type ExtensionFlagValues,
@@ -742,6 +743,27 @@ export function expectPhoneStartThread(value: unknown): PhoneStartInput {
     ...(picked ? { model: picked } : {}),
     ...(thinkingLevel !== undefined ? { thinking_level: thinkingLevel } : {}),
     ...(attachments.length > 0 ? { attachments } : {}),
+  };
+}
+
+export interface PhoneCreateProjectInput {
+  readonly id: string;
+  readonly base_folder: string;
+  readonly name: string;
+  readonly text: string;
+}
+
+export function expectPhoneCreateProject(value: unknown): PhoneCreateProjectInput {
+  const record = expectRecord(value, "create_project");
+  const id = expectString(record.id, "create_project.id");
+  if (id === "") throw new TypeError("create_project.id must not be empty");
+  const baseFolder = expectNonEmptyString(record.base_folder, "base_folder");
+  if (!isAbsolute(baseFolder)) throw new TypeError("Pick a suggested location.");
+  return {
+    id,
+    base_folder: baseFolder,
+    name: expectString(record.name, "name"),
+    text: expectString(record.text, "text"),
   };
 }
 
