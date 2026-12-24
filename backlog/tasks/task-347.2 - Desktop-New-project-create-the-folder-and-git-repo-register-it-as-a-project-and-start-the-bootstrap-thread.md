@@ -3,10 +3,10 @@ id: TASK-347.2
 title: >-
   Desktop New project: create the folder and git repo, register it as a project
   and start the bootstrap thread
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-23T19:55:18Z'
-updated_date: '2026-12-24T14:23:10Z'
+updated_date: '2026-12-24T17:19:04Z'
 labels:
   - desktop
   - projects
@@ -44,3 +44,9 @@ Follow the agreed UX in backlog doc-3 (New project UX: entry points, bootstrap t
 
 2026-12-24: Started as a normal Spec task thread (the epic workflow lead failed with ENOSPC). OpenSpec change: desktop-new-project.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #239: https://github.com/jkirsteins/pi-gui/pull/239
+<!-- SECTION:FINAL_SUMMARY:END -->
