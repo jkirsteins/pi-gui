@@ -8,9 +8,9 @@ import {
   createEmptyDesktopAppState,
   type CreateProjectInput,
   type DesktopAppState,
-  type ThreadStartRecord,
   type WorkspaceRecord,
 } from "../../contracts/desktop-state";
+import type { ThreadStartRecord } from "../../contracts/thread-start";
 import { projectThreads } from "../../electron/remote/phone-projection";
 import {
   createPhoneCreateHost,
