@@ -106,3 +106,11 @@ The reviewer raised 5 blocking findings. All 5 are accepted. The fix plan is in 
 - The `create_child_thread` check now also covers the "do not create it again" warning, as the review bar says.
 
 No scenario is added, removed or reworded.
+
+## Review fix round 2
+
+The reviewer raised 2 blocking findings. Both are accepted. The fix plan is in `tasks.md`, section `Review fix round 2`.
+
+Both findings show that the notice marker had no identity. Two requests can share `requestedAt`, and an empty marker does not show whether a newer request came and went. Round 2 gives each request an id in memory: `noticeEpochs` maps a child to a new id each time a parent request starts or its notice is dropped. A late failure may act only while the child's id is the one it saw. This covers the failed notice of a send or a brief, and the restore of a marker that a failed report cleared. The id is not saved: late-failure callbacks do not survive a restart either, so the saved format stays the same.
+
+No scenario is added, removed or reworded.

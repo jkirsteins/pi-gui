@@ -80,6 +80,8 @@ const CHILD_SLOW_START_NOTE = `The child thread is slow to start its run. Its br
 const CHILD_RUNNING_FAILURE_GRACE_MS = 1_000;
 const pendingCreateChildThreadToolCalls = new Set<string>();
 const launchingChildren = new Set<string>();
+/** Per child: a new id each time a parent request starts or its notice is dropped. */
+const noticeEpochs = new Map<string, string>();
 /**
  * Children their parent stopped with stop_child_thread, by session key, until they run again.
  * Such a child counts as finished for archive_child_threads whatever its last run's outcome.
@@ -429,8 +431,8 @@ async function createChildThreadRecord(
     // The marker exists before the launch so a worker that reports during it clears it. While
     // launching, no notice is sent: a launch that fails is reported by this tool's own error.
     launchingChildren.add(child.id);
-    const requestedAt = new Date().toISOString();
-    setNoticeDue(store, child.id, { requestedAt, runSeen: false });
+    const epoch = newNoticeEpoch(child.id);
+    setNoticeDue(store, child.id, { requestedAt: new Date().toISOString(), runSeen: false });
     let deliveryStatus: CreatedChildThreadResult["deliveryStatus"];
     try {
       deliveryStatus = await launchPromptDelivery(
@@ -447,7 +449,7 @@ async function createChildThreadRecord(
           const sendError = store.getSessionError(childRef);
           if (sendError) throw new Error(sendError);
         },
-        () => sendFailedNoticeIfOwed(store, child.id, requestedAt),
+        () => sendFailedNoticeIfOwed(store, child.id, epoch),
       );
     } catch (error) {
       launchingChildren.delete(child.id);
@@ -661,9 +663,11 @@ async function cancelChildRun(
 
 async function dropChildNotice(store: OrchestrationOwnerHost, childRef: SessionRef): Promise<void> {
   const key = sessionKey(childRef);
-  const owed = store
+  const children = store
     .orchestrationChildren()
-    .filter((child) => child.noticeDue && sessionKey(childSessionRef(child)) === key);
+    .filter((child) => sessionKey(childSessionRef(child)) === key);
+  for (const child of children) newNoticeEpoch(child.id);
+  const owed = children.filter((child) => child.noticeDue);
   if (owed.length === 0) return;
   for (const child of owed) setNoticeDue(store, child.id, undefined);
   store.schedulePersistUiState();
@@ -1159,19 +1163,20 @@ async function sendMessageToThreadToolResult(
   // A message to an idle thread returns only after its run ends, so the notice is owed from
   // before delivery. A failed delivery puts the earlier state back.
   const priorNoticeDue = target.child?.noticeDue;
-  let requestedAt: string | undefined;
+  const priorEpoch = target.child ? noticeEpochs.get(target.child.id) : undefined;
+  let epoch: string | undefined;
   if (target.child) {
-    expectChildNotice(store, target.child.id, false);
-    requestedAt = store.orchestrationChildren().find((entry) => entry.id === target.child?.id)
-      ?.noticeDue?.requestedAt;
+    epoch = expectChildNotice(store, target.child.id, false);
     await store.persistUiState();
   }
   let failedLate = false;
-  let clearedReport: { readonly id: string; readonly due: NoticeDue } | undefined;
+  let clearedReport:
+    | { readonly id: string; readonly due: NoticeDue; readonly epoch: string | undefined }
+    | undefined;
   const onLateFailure = () => {
     failedLate = true;
-    sendFailedNoticeIfOwed(store, target.child?.id, requestedAt);
-    if (!clearedReport) return;
+    sendFailedNoticeIfOwed(store, target.child?.id, epoch);
+    if (!clearedReport || noticeEpochs.get(clearedReport.id) !== clearedReport.epoch) return;
     const reporter = store.orchestrationChildren().find((entry) => entry.id === clearedReport?.id);
     if (!reporter || reporter.noticeDue) return;
     setNoticeDue(store, reporter.id, clearedReport.due);
@@ -1228,6 +1233,10 @@ async function sendMessageToThreadToolResult(
     }
   } catch (error) {
     setNoticeDue(store, target.child?.id, priorNoticeDue);
+    if (target.child && noticeEpochs.get(target.child.id) === epoch) {
+      if (priorEpoch === undefined) noticeEpochs.delete(target.child.id);
+      else noticeEpochs.set(target.child.id, priorEpoch);
+    }
     return sendMessageToThreadErrorResult(input.threadId, input.message, errorMessage(error));
   }
   // The delivery above can last as long as the parent's whole run, and in it the parent may
@@ -1235,7 +1244,11 @@ async function sendMessageToThreadToolResult(
   if (reporterBefore?.noticeDue && !failedLate) {
     const reporter = store.orchestrationChildren().find((child) => child.id === reporterBefore.id);
     if (reporter?.noticeDue?.requestedAt === reporterBefore.noticeDue.requestedAt) {
-      clearedReport = { id: reporter.id, due: reporter.noticeDue };
+      clearedReport = {
+        id: reporter.id,
+        due: reporter.noticeDue,
+        epoch: noticeEpochs.get(reporter.id),
+      };
       setNoticeDue(store, reporter.id, undefined);
       store.schedulePersistUiState();
     }
@@ -1464,19 +1477,28 @@ function expectChildNotice(
   store: OrchestrationOwnerHost,
   childThreadId: string,
   runSeen: boolean,
-): void {
+): string {
+  const epoch = newNoticeEpoch(childThreadId);
   setNoticeDue(store, childThreadId, { requestedAt: new Date().toISOString(), runSeen });
   const child = store.orchestrationChildren().find((entry) => entry.id === childThreadId);
   if (child) checkChildNotice(store, child);
+  return epoch;
+}
+
+function newNoticeEpoch(childThreadId: string): string {
+  const epoch = randomUUID();
+  noticeEpochs.set(childThreadId, epoch);
+  return epoch;
 }
 
 function sendFailedNoticeIfOwed(
   store: OrchestrationOwnerHost,
   childThreadId: string | undefined,
-  requestedAt: string | undefined,
+  epoch: string | undefined,
 ): void {
+  if (!childThreadId || noticeEpochs.get(childThreadId) !== epoch) return;
   const child = store.orchestrationChildren().find((entry) => entry.id === childThreadId);
-  if (!child?.noticeDue || child.noticeDue.requestedAt !== requestedAt) return;
+  if (!child?.noticeDue) return;
   void sendChildNotice(store, child.id, () => Promise.resolve("failed")).catch(() => undefined);
 }
 

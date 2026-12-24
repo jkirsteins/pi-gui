@@ -354,6 +354,78 @@ test("a report that fails after a slow start leaves the worker's notice", async 
   expect(f.parentDeliveries[0]).toContain("Report fallback");
 });
 
+test("a late report failure does not bring back a notice already sent", async () => {
+  const f = fixture();
+  f.setWorkerDelivery(async () => {
+    f.emit(worker, "running");
+    await new Promise(() => {});
+  });
+  expect((await f.send()).details?.status).toBe("starting");
+  f.emit(lead, "idle");
+  f.setReportToLead(true);
+  f.setWorkerDelivery(async () => f.hold.promise);
+  const report = await f.owner.sendMessageToThreadToolResult(worker, {
+    threadId: "lead",
+    message: "Report.",
+  });
+  expect(report.details?.status).toBe("starting");
+
+  // The lead wakes separately and sends new work while the report is still in flight.
+  f.emit(lead, "running");
+  f.setReportToLead(false);
+  f.setWorkerDelivery(async () => undefined);
+  const second = await f.owner.sendMessageToThreadToolResult(lead, {
+    threadId: "child-1",
+    message: "New work.",
+  });
+  expect(second.details?.error).toBeUndefined();
+  f.runWorker(worker, "New work.", "The worker completed both requests.");
+  await f.owner.childNoticesSettled();
+  expect(f.parentDeliveries).toHaveLength(1);
+
+  f.hold.fail("report delivery failed");
+  await new Promise((resolve) => setImmediate(resolve));
+  await f.owner.childNoticesSettled();
+  expect(f.parentDeliveries).toHaveLength(1);
+});
+
+test("requests sent at the same moment keep their own notices", async () => {
+  const f = fixture();
+  let releaseSecond!: () => void;
+  const secondHeld = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+  f.setWorkerDelivery(async (ref, text, id) => {
+    if (text.endsWith("Do it.")) {
+      await f.hold.promise;
+    } else {
+      await secondHeld;
+      f.runWorker(ref, text, "Second run done", id);
+    }
+  });
+  const original = Date.prototype.toISOString;
+  Date.prototype.toISOString = () => "2000-01-01T00:00:00.000Z";
+  try {
+    const [first, second] = await Promise.all([
+      f.send(),
+      f.owner.sendMessageToThreadToolResult(lead, { threadId: "child-1", message: "New work." }),
+    ]);
+    expect(first.details?.status).toBe("starting");
+    expect(second.details?.status).toBe("starting");
+  } finally {
+    Date.prototype.toISOString = original;
+  }
+  f.hold.fail("first delivery failed");
+  await new Promise((resolve) => setImmediate(resolve));
+  await f.owner.childNoticesSettled();
+  releaseSecond();
+  await new Promise((resolve) => setImmediate(resolve));
+  await f.owner.childNoticesSettled();
+  expect(f.parentDeliveries.join("\n")).toContain("Second run done");
+  expect(f.parentDeliveries).toHaveLength(1);
+  expect(f.children()[0].noticeDue).toBeUndefined();
+});
+
 test("a late failure of an older send leaves a newer request's notice", async () => {
   const f = fixture();
   f.setWorkerDelivery(async () => f.hold.promise);
