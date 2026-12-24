@@ -22,6 +22,7 @@ pub struct Log {
     pub randoms: Vec<(u32, Vec<u8>)>,
     pub attests: Vec<AttestOperation>,
     pub renders: usize,
+    pub outcomes: Vec<NotificationOutcome>,
 }
 
 struct Timer {
@@ -244,6 +245,9 @@ impl Shell {
                     queue.extend(self.core.resolve(&mut request, bytes).expect("resolves"));
                 }
                 Effect::Image(request) => self.images.push(request.operation.clone()),
+                Effect::NotificationOutcome(request) => {
+                    self.log.outcomes.push(request.operation.clone());
+                }
                 Effect::Attest(request) => {
                     self.log.attests.push(request.operation.clone());
                     self.attest = Some(request);

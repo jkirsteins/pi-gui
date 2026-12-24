@@ -214,6 +214,19 @@ pub enum AttachKind {
     File,
 }
 
+/// Whether an answer chosen on a notification landed: `error` is set when it did not.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NotificationOutcome {
+    /// The id the shell gave the answer.
+    pub id: String,
+    /// Why the answer did not land.
+    pub error: Option<String>,
+}
+
+impl Operation for NotificationOutcome {
+    type Output = ();
+}
+
 /// An action of a project header's menu that needs no further input.
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
@@ -438,6 +451,17 @@ pub enum Event {
         /// The thread.
         thread: String,
     },
+    /// The user chose an option on a notification.
+    NotificationAnswer {
+        /// The id the shell reads the outcome by.
+        id: String,
+        /// The thread that owns the card.
+        thread: String,
+        /// The request id of the card.
+        card: String,
+        /// The index of the chosen option.
+        option: u32,
+    },
     /// The shell's appearance changed.
     Appearance {
         /// Whether the dark theme is on.
@@ -515,4 +539,8 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     DemoTick(u32),
+    /// A notification answer's time ran out.
+    #[serde(skip)]
+    #[facet(skip)]
+    AnswerDue(String),
 }

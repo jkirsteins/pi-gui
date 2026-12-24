@@ -28,9 +28,9 @@
 
 ## 5. The core sends notification answers (spec `remote-client-core`)
 
-- [ ] 5.1 Make the fake `Shell` in `crates/pi-remote-core/tests/common/mod.rs` record `NotificationOutcome` effects. Write both tests of `crates/pi-remote-core/tests/notification_answers.rs`. Run them and see them fail.
-- [ ] 5.2 Add `Event::NotificationAnswer`, `Event::AnswerDue`, `NotificationOutcome` and `Effect::NotificationOutcome`; add the model fields and `src/notification_answers.rs`; hook `connect`, `on_reply`, `command_result`, `session_end`, `on_desktop_offline`, `refused` and `Loaded` (decision 5). Regenerate the Swift types.
-- [ ] 5.3 Run both scenario checks and all `pi-remote-core` tests; commit and push.
+- [x] 5.1 Make the fake `Shell` in `crates/pi-remote-core/tests/common/mod.rs` record `NotificationOutcome` effects. Write both tests of `crates/pi-remote-core/tests/notification_answers.rs`. Run them and see them fail.
+- [x] 5.2 Add `Event::NotificationAnswer`, `Event::AnswerDue`, `NotificationOutcome` and `Effect::NotificationOutcome`; add the model fields and `src/notification_answers.rs`; hook `connect`, `on_reply`, `command_result`, `session_end`, `on_desktop_offline`, `refused` and `Loaded` (decision 5). Regenerate the Swift types.
+- [x] 5.3 Run both scenario checks and all `pi-remote-core` tests; commit and push.
 
 ## 6. The app answers from the background (spec `ios-app`, second requirement)
 
