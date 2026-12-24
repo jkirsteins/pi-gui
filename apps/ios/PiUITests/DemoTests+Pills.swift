@@ -89,6 +89,25 @@ extension DemoTests {
         XCTAssertEqual(tag12.frame.midY, stage12.frame.midY, accuracy: 2)
     }
 
+    func testPlainRowAddsNoBadgeSpaceAtAccessibilitySize() {
+        let app = launchDemo(arguments: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+        let title = app.element("thread-demo-4-title")
+        let row = app.element("thread-demo-4")
+        XCTAssertTrue(app.element("thread-demo-1-title").waitForExistence(timeout: 10))
+        var swipes = 0
+        while !(title.exists && title.isHittable), swipes < 5 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(title.exists)
+        XCTAssertGreaterThan(title.frame.height, 44, "the title is taller than the minimum row height")
+        XCTAssertEqual(
+            row.frame.maxY, title.frame.maxY, accuracy: 1,
+            "a row with no stage and no progress ends at its title")
+    }
+
     func testWorkerPillsShowTheirModelMark() {
         let app = launchDemo()
         openWorkflowAndCheckPills(app).tap()

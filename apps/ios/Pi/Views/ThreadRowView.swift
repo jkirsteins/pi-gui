@@ -173,26 +173,29 @@ struct ThreadRowView: View {
         }
     }
 
+    @ViewBuilder
     private var badge: some View {
-        HStack(spacing: Theme.Space.xs) {
-            if thread.workflowProgress != nil {
-                Text(verbatim: "Workflow")
-                    .font(Theme.Font.badge)
-                    .foregroundStyle(Theme.Palette.textStrong)
-                    .lineLimit(1)
-                    .padding(.horizontal, Theme.Space.sm - 2)
-                    .overlay(Capsule().stroke(Theme.Palette.accent, lineWidth: 1))
-                    .accessibilityIdentifier("thread-\(thread.id)-workflow")
-            }
-            if let stage = thread.stage {
-                let tone = StageTone(stage.tone)
-                Text(verbatim: stage.label)
-                    .font(Theme.Font.badge)
-                    .foregroundStyle(tone.text)
-                    .lineLimit(1)
-                    .padding(.horizontal, Theme.Space.sm - 2)
-                    .overlay(Capsule().stroke(tone.border, lineWidth: 1))
-                    .accessibilityIdentifier("thread-\(thread.id)-stage")
+        if thread.workflowProgress != nil || thread.stage != nil {
+            HStack(spacing: Theme.Space.xs) {
+                if thread.workflowProgress != nil {
+                    Text(verbatim: "Workflow")
+                        .font(Theme.Font.badge)
+                        .foregroundStyle(Theme.Palette.textStrong)
+                        .lineLimit(1)
+                        .padding(.horizontal, Theme.Space.sm - 2)
+                        .overlay(Capsule().stroke(Theme.Palette.accent, lineWidth: 1))
+                        .accessibilityIdentifier("thread-\(thread.id)-workflow")
+                }
+                if let stage = thread.stage {
+                    let tone = StageTone(stage.tone)
+                    Text(verbatim: stage.label)
+                        .font(Theme.Font.badge)
+                        .foregroundStyle(tone.text)
+                        .lineLimit(1)
+                        .padding(.horizontal, Theme.Space.sm - 2)
+                        .overlay(Capsule().stroke(tone.border, lineWidth: 1))
+                        .accessibilityIdentifier("thread-\(thread.id)-stage")
+                }
             }
         }
     }
