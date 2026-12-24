@@ -858,8 +858,7 @@ export default function App() {
   };
 
   const handleSelectSession = (target: { workspaceId: string; sessionId: string }) => {
-    // Flush any debounced draft write before the active session changes, otherwise the pending
-    // write for the current session is lost (and would land on the wrong session if deferred).
+    // Flush a debounced draft write before the active session changes, or it is lost or lands on the wrong one.
     flushComposerDraft();
     viewport.savePosition();
     if (target.workspaceId === selectedWorkspace?.id && target.sessionId === selectedSession?.id)
@@ -992,6 +991,7 @@ export default function App() {
           threadShortcutOrderRef={threadShortcutOrderRef}
           expandedThreads={expandedThreads}
           threadGrouping={snapshot.threadGrouping}
+          quickAnswers={snapshot.quickAnswers}
           pausedThreadCount={snapshot.pausedThreadCount}
           providerLimits={snapshot.providerLimits}
           pauseAllAvailable={snapshot.pauseAllAvailable}

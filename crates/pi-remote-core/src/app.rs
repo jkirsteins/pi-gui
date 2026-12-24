@@ -3,6 +3,7 @@ use crate::backlog_view::Filters;
 use crate::connection::{NOT_SENT, PendingPairing};
 use crate::credentials::{Credentials, RelayKey};
 use crate::demo::DemoHost;
+use crate::effects::NotificationOutcome;
 use crate::effects::{
     Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput, TimerOperation,
 };
@@ -10,6 +11,7 @@ use crate::header::Header;
 use crate::images::Images;
 use crate::mirror::SectionAsk;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
+use crate::notification_answers::NotificationAnswer;
 use crate::runs::{OpenRun, RunMenu};
 use crate::uploads::Uploads;
 use crate::view::{
@@ -115,6 +117,12 @@ pub struct Model {
     pub(crate) push_token: Option<String>,
     /// A tapped notification's thread that came while the core was starting.
     pub(crate) tapped: Option<String>,
+    /// Answers chosen on notifications that the desktop has not confirmed.
+    pub(crate) notification_answers: Vec<NotificationAnswer>,
+    /// Outcomes reached during an event; `update` turns them into effects.
+    pub(crate) notification_outcomes: Vec<NotificationOutcome>,
+    /// The connection made for the waiting notification answers.
+    pub(crate) answer_conn: Option<u32>,
     pub(crate) header: Header,
     pub(crate) archiving: Vec<crate::archive::PendingArchive>,
     pub(crate) run_menu: Option<RunMenu>,
@@ -648,6 +656,9 @@ impl Model {
                 thread,
                 run,
             } => {
+                if self.notification_result(&id, ok, error.clone()) {
+                    return Command::done();
+                }
                 if let Some(cmd) = self.on_project_result(&id, ok, error.clone(), run) {
                     return cmd;
                 }
@@ -957,8 +968,19 @@ impl Model {
                 } else {
                     self.tapped = None;
                     self.state = ConnectionView::Unpaired;
+                    self.notification_answers_unpaired();
                     Command::done()
                 }
+            }
+            Event::NotificationAnswer {
+                id,
+                thread,
+                card,
+                option,
+            } => self.on_notification_answer(id, thread, card, option),
+            Event::AnswerDue(id) => {
+                self.on_answer_due(&id);
+                Command::done()
             }
             Event::PushToken { token } => self.on_push_token(token),
             Event::NotificationOpened { thread } => self.on_notification_opened(thread),
@@ -1141,6 +1163,7 @@ impl App for RemoteCore {
             Event::HeartbeatDue(_) | Event::StoreDone | Event::PrefsDone | Event::UploadTick(_)
         );
         let command = model.handle(event);
+        let command = command.and(model.drain_notification_outcomes());
         model.mirror.refresh_blocks();
         model.mirror.refresh_intent_blocks();
         if quiet {

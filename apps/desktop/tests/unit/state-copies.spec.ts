@@ -117,5 +117,5 @@ test("a whole-state copy shares the children and copies the rest", () => {
     callArguments(appStoreSource, "copyStateSharingChildren").filter(
       (args) => args === "this.state",
     ),
-  ).toHaveLength(22);
+  ).toHaveLength(23);
 });
