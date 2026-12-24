@@ -99,6 +99,8 @@ import type {
   SelectedTranscriptRecord,
   SessionExtensionUiUpdate,
   StartThreadInput,
+  NewProjectTarget,
+  CreateProjectInput,
   ThemePresetId,
   ThreadGrouping,
   WorkspaceSessionTarget,
@@ -342,6 +344,19 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.createSession, input) as Promise<DesktopAppState>,
   startThread: (input: StartThreadInput) =>
     ipcRenderer.invoke(desktopIpc.startThread, input) as Promise<DesktopAppState>,
+  getNewProjectDefaults: () =>
+    ipcRenderer.invoke(desktopIpc.getNewProjectDefaults) as Promise<{
+      readonly baseFolder: string;
+    }>,
+  inspectNewProjectTarget: (baseFolder: string, name: string) =>
+    ipcRenderer.invoke(desktopIpc.inspectNewProjectTarget, {
+      baseFolder,
+      name,
+    }) as Promise<NewProjectTarget>,
+  pickNewProjectBaseFolder: () =>
+    ipcRenderer.invoke(desktopIpc.pickNewProjectBaseFolder) as Promise<string | undefined>,
+  createProject: (input: CreateProjectInput) =>
+    ipcRenderer.invoke(desktopIpc.createProject, input) as Promise<DesktopAppState>,
   forkThread: (input: ForkThreadInput) =>
     ipcRenderer.invoke(desktopIpc.forkThread, input) as Promise<DesktopAppState>,
   sendChildThreadFollowUp: (input: SendChildThreadFollowUpInput) =>

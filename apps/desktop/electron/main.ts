@@ -1819,6 +1819,19 @@ app
             }
           }
         },
+        pickNewProjectBaseFolder: async (window) => {
+          const parent = resolveDialogWindow(window);
+          const options = {
+            properties: ["openDirectory", "createDirectory"] as (
+              "openDirectory" | "createDirectory"
+            )[],
+            title: "Choose where to create the project",
+          };
+          const result = parent
+            ? await dialog.showOpenDialog(parent, options)
+            : await dialog.showOpenDialog(options);
+          return result.canceled || result.filePaths.length === 0 ? undefined : result.filePaths[0];
+        },
         pickComposerAttachments: async (window, existing = []) => {
           const parent = resolveDialogWindow(window);
           const result = parent

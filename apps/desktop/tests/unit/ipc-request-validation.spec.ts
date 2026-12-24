@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import {
   expectAppView,
   expectCardAnswer,
+  expectCreateProjectInput,
+  expectNewProjectTargetRequest,
   expectSentDraft,
   expectCreateScheduledTaskInput,
   expectCustomProviderConfig,
@@ -418,4 +420,14 @@ test("the sent draft is kept as typed and an empty or non-string draft is refuse
   expect(() => expectSentDraft("")).toThrow();
   expect(() => expectSentDraft(undefined)).toThrow();
   expect(() => expectSentDraft(1)).toThrow();
+});
+
+test("new project requests keep a base folder that ends in a space", () => {
+  expect(
+    expectCreateProjectInput({ baseFolder: "/tmp/a ", name: "x", description: "" }).baseFolder,
+  ).toBe("/tmp/a ");
+  expect(expectNewProjectTargetRequest({ baseFolder: "/tmp/a ", name: "x" }).baseFolder).toBe(
+    "/tmp/a ",
+  );
+  expect(() => expectCreateProjectInput({ baseFolder: "", name: "x", description: "" })).toThrow();
 });

@@ -198,8 +198,9 @@ test("arrow keys move through entries without opening the folder dialog", async 
     const labels = [
       ...(await menu.getByRole("menuitemradio").allTextContents()),
       "Add folder...",
+      "New project...",
     ].map((label) => label.trim());
-    expect(labels).toHaveLength(3);
+    expect(labels).toHaveLength(4);
     const start = labels.indexOf(basename(paths[0]!));
 
     await expect(window.locator(":focus")).toHaveText(labels[start]!);
