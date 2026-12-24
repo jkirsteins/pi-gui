@@ -1,3 +1,4 @@
+use crate::view::{BacklogGrouping, BacklogSort};
 use crux_core::capability::Operation;
 use facet::Facet;
 use serde::{Deserialize, Serialize};
@@ -398,6 +399,48 @@ pub enum Event {
         /// The thinking level.
         level: String,
     },
+    /// The user opened the backlog.
+    OpenBacklog,
+    /// The user opened a task of a project's backlog.
+    OpenBacklogTask {
+        /// The project id.
+        project: String,
+        /// The task id.
+        task: String,
+    },
+    /// The user picked the project the backlog shows.
+    PickBacklogProject {
+        /// The project id.
+        project: String,
+    },
+    /// The user closed the backlog.
+    CloseBacklog,
+    /// The user closed the open task.
+    CloseBacklogTask,
+    /// The user typed in the backlog search.
+    SearchBacklog {
+        /// The text.
+        query: String,
+    },
+    /// The user chose a sort.
+    SortBacklog {
+        /// The sort.
+        sort: BacklogSort,
+    },
+    /// The user chose a grouping.
+    GroupBacklog {
+        /// The grouping.
+        grouping: BacklogGrouping,
+    },
+    /// The user switched done tasks on or off.
+    ToggleBacklogDone,
+    /// The user tapped a filter choice.
+    ToggleBacklogFilter {
+        /// The choice's key.
+        key: String,
+    },
+    /// The user cleared the filters.
+    ClearBacklogFilters,
     /// The user ticked or unticked an option of the card.
     TickOption {
         /// The option.

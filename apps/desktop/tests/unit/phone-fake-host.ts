@@ -9,6 +9,12 @@ import {
   type SessionRecord,
   type WorkspaceRecord,
 } from "../../contracts/desktop-state";
+import type {
+  BacklogRepository,
+  BacklogResult,
+  BacklogTaskFull,
+  BacklogTaskList,
+} from "../../contracts/backlog";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { readThreadIntent } from "../../electron/workbench/thread-intent";
 import type { PhoneViewHost } from "../../electron/remote/phone-view";
@@ -93,6 +99,23 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
   const submitted: { ref: SessionRef; text: string; deliverAs: string | undefined }[] = [];
   const modelChanges: { ref: SessionRef; provider: string; modelId: string }[] = [];
   const thinkingChanges: { ref: SessionRef; level: string }[] = [];
+  const backlog = {
+    repositories: [] as BacklogRepository[],
+    lists: new Map<string, BacklogResult<BacklogTaskList> | Error>(),
+    details: new Map<string, BacklogResult<BacklogTaskFull> | Error>(),
+    /** Every `watch` call, in order; null stops the watch. */
+    watches: [] as (string | null)[],
+    onChanged: undefined as (() => void) | undefined,
+    /** Calls the last `onChanged`. */
+    change() {
+      backlog.onChanged?.();
+    },
+  };
+  const noFake = { ok: false, kind: "cli-error", message: "no fake" } as const;
+  const answer = <T>(entry: BacklogResult<T> | Error | undefined): BacklogResult<T> => {
+    if (entry instanceof Error) throw entry;
+    return entry ?? noFake;
+  };
   const host: PhoneViewHost = {
     snapshot: () => current,
     subscribe: (listener) => {
@@ -112,6 +135,16 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
     send: (message) => sent.push({ at: now(), message }),
     uploads: { root: path.join(os.tmpdir(), "phone-fake-host-uploads"), measure: () => undefined },
     readProjectIcon: async () => undefined,
+    backlog: {
+      listRepositories: async () => backlog.repositories,
+      getTasks: async (repositoryId) => answer(backlog.lists.get(repositoryId)),
+      getTask: async (repositoryId, taskId) =>
+        answer(backlog.details.get(`${repositoryId}:${taskId}`)),
+      watch: (repositoryId, onChanged) => {
+        backlog.watches.push(repositoryId);
+        backlog.onChanged = repositoryId === null ? undefined : onChanged;
+      },
+    },
     start: {
       snapshot: () => current,
       startThread: async () => ({ workspaceId: "ws", sessionId: "started" }),
@@ -156,6 +189,7 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
   };
   return {
     host,
+    backlog,
     sent,
     submitted,
     modelChanges,

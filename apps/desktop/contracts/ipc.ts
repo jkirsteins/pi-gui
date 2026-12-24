@@ -18,7 +18,7 @@ import type {
   BacklogChange,
   BacklogRepository,
   BacklogResult,
-  BacklogTaskDetail,
+  BacklogTaskFull,
   BacklogTaskList,
 } from "./backlog";
 import type { ClipboardImageRead } from "./composer-attachments";
@@ -1204,7 +1204,7 @@ export interface PiDesktopApi {
   getBacklogTask(input: {
     readonly repositoryId: string;
     readonly taskId: string;
-  }): Promise<BacklogResult<BacklogTaskDetail>>;
+  }): Promise<BacklogResult<BacklogTaskFull>>;
   /** Watches one repository's `backlog/` folder for this window; null stops watching. */
   watchBacklog(input: { readonly repositoryId: string | null }): Promise<void>;
   onBacklogChanged(listener: (event: BacklogChange) => void): () => void;
