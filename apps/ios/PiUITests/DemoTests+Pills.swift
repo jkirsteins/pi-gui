@@ -49,6 +49,46 @@ extension DemoTests {
         XCTAssertTrue(designer.waitForNonExistence(timeout: 10))
     }
 
+    func testWorkflowRowsShowTheTagAndProgress() {
+        let app = launchDemo()
+        let plainTitle = app.element("thread-demo-1-title")
+        XCTAssertTrue(plainTitle.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.element("thread-demo-1-workflow").exists)
+        XCTAssertFalse(app.element("thread-demo-1-progress").exists)
+
+        func revealRow(_ id: String) {
+            let title = app.element("thread-\(id)-title")
+            var swipes = 0
+            while !title.isHittable, swipes < 3 {
+                app.swipeUp()
+                swipes += 1
+            }
+        }
+
+        revealRow("demo-8")
+        let title8 = app.element("thread-demo-8-title")
+        let tag8 = app.element("thread-demo-8-workflow")
+        let line8 = app.element("thread-demo-8-progress")
+        XCTAssertTrue(tag8.waitForExistence(timeout: 10))
+        XCTAssertTrue(line8.waitForExistence(timeout: 10))
+        XCTAssertEqual(tag8.label, "Workflow")
+        XCTAssertEqual(line8.label, "1 of 2 merged - 1 needs you")
+        XCTAssertGreaterThanOrEqual(line8.frame.minY, title8.frame.maxY - 1)
+        XCTAssertTrue(
+            tag8.frame.minX >= title8.frame.maxX - 1 || tag8.frame.minY >= title8.frame.maxY - 1)
+
+        revealRow("demo-12")
+        let tag12 = app.element("thread-demo-12-workflow")
+        let line12 = app.element("thread-demo-12-progress")
+        let stage12 = app.element("thread-demo-12-stage")
+        XCTAssertTrue(tag12.waitForExistence(timeout: 10))
+        XCTAssertTrue(line12.waitForExistence(timeout: 10))
+        XCTAssertTrue(stage12.waitForExistence(timeout: 10))
+        XCTAssertEqual(line12.label, "0 of 1 merged - 1 running")
+        XCTAssertLessThan(tag12.frame.maxX, stage12.frame.minX + 1)
+        XCTAssertEqual(tag12.frame.midY, stage12.frame.midY, accuracy: 2)
+    }
+
     func testWorkerPillsShowTheirModelMark() {
         let app = launchDemo()
         openWorkflowAndCheckPills(app).tap()
