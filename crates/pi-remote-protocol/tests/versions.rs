@@ -27,9 +27,10 @@ fn overlapping_ranges_agree_on_the_highest_common_version() {
     assert_eq!(phone_session.version(), 3);
     assert_eq!(accepted.session.version(), 3);
 
-    assert_eq!(SUPPORTED_VERSIONS, range(1, 10));
+    assert_eq!(SUPPORTED_VERSIONS, range(1, 11));
     assert_eq!(ARCHIVE_SINCE_VERSION, 9);
     assert_eq!(BACKLOG_SINCE_VERSION, 10);
+    assert_eq!(NEW_PROJECT_SINCE_VERSION, 11);
     assert_eq!(NEW_THREAD_SINCE_VERSION, 4);
     assert_eq!(PROJECT_ACTIONS_SINCE_VERSION, 5);
     assert_eq!(NEW_THREAD_OPTIONS_SINCE_VERSION, 6);
@@ -41,8 +42,8 @@ fn overlapping_ranges_agree_on_the_highest_common_version() {
         &mut DeviceRegistry::new(),
         &secret(5),
     );
-    assert_eq!(phone_session.version(), 10);
-    assert_eq!(desktop_session.version(), 10);
+    assert_eq!(phone_session.version(), 11);
+    assert_eq!(desktop_session.version(), 11);
 
     let mut registry = DeviceRegistry::new();
     registry.add_pairing(secret(8), 61_000);

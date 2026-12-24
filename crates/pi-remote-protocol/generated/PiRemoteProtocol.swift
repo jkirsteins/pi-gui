@@ -184,6 +184,22 @@ public struct BacklogTaskDetail: Codable {
 	}
 }
 
+/// A base folder the New project form suggests. Needs protocol version 11.
+public struct BaseFolder: Codable {
+	/// The absolute path of the folder.
+	public let path: String
+	/// The names of up to three projects in the folder, in project list order.
+	public let projects: [String]?
+	/// How many projects the folder holds.
+	public let project_count: UInt32?
+
+	public init(path: String, projects: [String]?, project_count: UInt32?) {
+		self.path = path
+		self.projects = projects
+		self.project_count = project_count
+	}
+}
+
 /// How a card is closed without picking an option.
 public enum CardClose: String, Codable {
 	/// Dismiss a choice.
@@ -1124,6 +1140,35 @@ public struct MessageBacklogTaskRequestInner: Codable {
 	}
 }
 
+/// Generated type representing the anonymous struct variant `NewProjectOptions` of the `Message` Rust enum
+public struct MessageNewProjectOptionsInner: Codable {
+	/// The folders, default first.
+	public let folders: [BaseFolder]?
+
+	public init(folders: [BaseFolder]?) {
+		self.folders = folders
+	}
+}
+
+/// Generated type representing the anonymous struct variant `CreateProject` of the `Message` Rust enum
+public struct MessageCreateProjectInner: Codable {
+	/// The id that ties the result to the command.
+	public let id: String
+	/// The base folder.
+	public let base_folder: String
+	/// The folder name.
+	public let name: String
+	/// What the user wants to build: the first message of the bootstrap thread.
+	public let text: String
+
+	public init(id: String, base_folder: String, name: String, text: String) {
+		self.id = id
+		self.base_folder = base_folder
+		self.name = name
+		self.text = text
+	}
+}
+
 /// Generated type representing the anonymous struct variant `ProjectCommand` of the `Message` Rust enum
 public struct MessageProjectCommandInner: Codable {
 	/// The id that ties the result to the command.
@@ -1331,6 +1376,12 @@ public enum Message: Codable {
 	case backlogTaskRequest(MessageBacklogTaskRequestInner)
 	/// The text of one task, or why the desktop cannot read it. Needs protocol version 10.
 	case backlogTaskDetail(BacklogTaskDetail)
+	/// Asks for the New project form's suggested base folders. Needs protocol version 11.
+	case newProjectOptionsRequest
+	/// The suggested base folders; the first is the default. Needs protocol version 11.
+	case newProjectOptions(MessageNewProjectOptionsInner)
+	/// Creates a project like the desktop New project form; answered by `command_result`. Needs protocol version 11.
+	case createProject(MessageCreateProjectInner)
 	/// A header action for a project. Needs protocol version 5.
 	case projectCommand(MessageProjectCommandInner)
 	/// Asks for a project's scripts. Needs protocol version 5.
@@ -1382,6 +1433,9 @@ public enum Message: Codable {
 			backlogList = "backlog_list",
 			backlogTaskRequest = "backlog_task_request",
 			backlogTaskDetail = "backlog_task_detail",
+			newProjectOptionsRequest = "new_project_options_request",
+			newProjectOptions = "new_project_options",
+			createProject = "create_project",
 			projectCommand = "project_command",
 			scriptsRequest = "scripts_request",
 			scripts,
@@ -1507,6 +1561,19 @@ public enum Message: Codable {
 			case .backlogTaskDetail:
 				if let content = try? container.decode(BacklogTaskDetail.self, forKey: .content) {
 					self = .backlogTaskDetail(content)
+					return
+				}
+			case .newProjectOptionsRequest:
+				self = .newProjectOptionsRequest
+				return
+			case .newProjectOptions:
+				if let content = try? container.decode(MessageNewProjectOptionsInner.self, forKey: .content) {
+					self = .newProjectOptions(content)
+					return
+				}
+			case .createProject:
+				if let content = try? container.decode(MessageCreateProjectInner.self, forKey: .content) {
+					self = .createProject(content)
 					return
 				}
 			case .projectCommand:
@@ -1648,6 +1715,14 @@ public enum Message: Codable {
 			try container.encode(content, forKey: .content)
 		case .backlogTaskDetail(let content):
 			try container.encode(CodingKeys.backlogTaskDetail, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .newProjectOptionsRequest:
+			try container.encode(CodingKeys.newProjectOptionsRequest, forKey: .type)
+		case .newProjectOptions(let content):
+			try container.encode(CodingKeys.newProjectOptions, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .createProject(let content):
+			try container.encode(CodingKeys.createProject, forKey: .type)
 			try container.encode(content, forKey: .content)
 		case .projectCommand(let content):
 			try container.encode(CodingKeys.projectCommand, forKey: .type)
