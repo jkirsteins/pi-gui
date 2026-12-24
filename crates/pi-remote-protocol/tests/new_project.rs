@@ -42,4 +42,10 @@ fn new_project_messages_have_the_documented_json() {
         },
         r#"{"type":"create_project","content":{"id":"s-x","base_folder":"/Users/a/Projects","name":"my-app","text":"A todo app"}}"#,
     );
+    for bad in [
+        r#"{"type":"create_project","content":{"id":"s-x","base_folder":"/a","text":"t"}}"#,
+        r#"{"type":"create_project","content":{"id":"s-x","base_folder":"/a","name":"n","text":7}}"#,
+    ] {
+        assert!(serde_json::from_str::<Message>(bad).is_err());
+    }
 }

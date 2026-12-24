@@ -26,10 +26,11 @@ Both sessions SHALL use the highest version in both peers' ranges. Ranges that d
 
 ### Requirement: The envelope carries New project options and the create project command
 
-The envelope SHALL have `new_project_options_request` (no content), `new_project_options` with a list `folders`, and `create_project` with `id`, `base_folder`, `name` and `text`. A folder SHALL have `path`, an optional list `projects` and an optional `project_count`. Empty lists and a zero count SHALL be left out of the JSON. Fields and JSON are in design.md, decision 1.
+The envelope SHALL have `new_project_options_request` (no content), `new_project_options` with a list `folders`, and `create_project` with `id`, `base_folder`, `name` and `text`. A folder SHALL have `path`, an optional list `projects` and an optional `project_count`. Empty lists and a zero count SHALL be left out of the JSON. A `create_project` without a required field, or with a field of the wrong type, SHALL NOT parse. Fields and JSON are in design.md, decision 1.
 
 #### Scenario: New project messages have the documented JSON
 
 - **WHEN** the test serializes and parses back the four messages of design.md, decision 1: the options request, the options with two folders, the options with no folder, and the `create_project`
 - **THEN** each one equals its JSON string in design.md, decision 1, and parses back to the same value
+- **AND** `{"type":"create_project","content":{"id":"s-x","base_folder":"/a","text":"t"}}` (no `name`) and `{"type":"create_project","content":{"id":"s-x","base_folder":"/a","name":"n","text":7}}` do not parse as a `Message`, so `Session::decrypt` refuses such a frame like any other frame that does not decode
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol new_project new_project_messages_have_the_documented_json`

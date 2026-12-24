@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, readdir, realpath, stat } from "node:fs/promises";
+import { mkdir, readdir, realpath, rmdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { SessionRef } from "@pi-gui/session-driver";
@@ -52,6 +52,17 @@ export async function ensureEmptyFolder(path: string): Promise<void> {
   }
 }
 
+/** Removes the empty folders from `deepest` up to `top`; a folder that holds anything stops the walk. */
+async function removeMadeParents(deepest: string, top: string): Promise<void> {
+  for (let dir = deepest; ; dir = dirname(dir)) {
+    const removed = await rmdir(dir).then(
+      () => true,
+      () => false,
+    );
+    if (!removed || dir === top) return;
+  }
+}
+
 export async function createNewProject(
   host: WorkspaceOwnerHost,
   input: CreateProjectInput,
@@ -61,19 +72,27 @@ export async function createNewProject(
     throw new Error("Enter a folder name, not a path.");
   }
   const path = join(input.baseFolder, name);
-  await ensureEmptyFolder(path);
-  await execFileAsync("git", ["init"], { cwd: path });
+  const madeParent = await mkdir(dirname(path), { recursive: true });
+  try {
+    await ensureEmptyFolder(path);
+    await execFileAsync("git", ["init"], { cwd: path });
 
-  await addWorkspace(host, path);
-  const canonicalPath = await realpath(path);
-  const workspace = host.workspaceState().workspaces.find((entry) => entry.path === canonicalPath);
-  if (!workspace) throw new Error(`Could not add ${path} as a project.`);
+    await addWorkspace(host, path);
+    const canonicalPath = await realpath(path);
+    const workspace = host
+      .workspaceState()
+      .workspaces.find((entry) => entry.path === canonicalPath);
+    if (!workspace) throw new Error(`Could not add ${path} as a project.`);
 
-  host.setNewProjectBaseFolder(input.baseFolder);
-  const { record } = await beginThreadStart(host, {
-    rootWorkspaceId: workspace.id,
-    environment: "local",
-    prompt: input.description,
-  });
-  return { workspaceId: record.workspaceId, sessionId: record.sessionId };
+    host.setNewProjectBaseFolder(input.baseFolder);
+    const { record } = await beginThreadStart(host, {
+      rootWorkspaceId: workspace.id,
+      environment: "local",
+      prompt: input.description,
+    });
+    return { workspaceId: record.workspaceId, sessionId: record.sessionId };
+  } catch (error) {
+    if (madeParent) await removeMadeParents(dirname(path), madeParent);
+    throw error;
+  }
 }

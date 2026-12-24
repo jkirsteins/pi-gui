@@ -211,7 +211,7 @@ test("a base folder with a trailing space reaches the create unchanged", async (
   expect(answer.type === "command_result" && answer.content.ok).toBe(true);
 });
 
-test("a non-empty folder, a bad name and a bad message are refused and nothing is created", async () => {
+test("a non-empty folder, a bad name, a too-long name and a relative folder are refused and nothing is left behind", async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "phone-refuse-"));
   await fs.mkdir(path.join(tmp, "taken"));
   await fs.writeFile(path.join(tmp, "taken", "keep.txt"), "keep");
@@ -236,6 +236,14 @@ test("a non-empty folder, a bad name and a bad message are refused and nothing i
       error: "Enter a folder name, not a path.",
     });
   }
+  expect(await fs.readdir(tmp)).toEqual(["taken"]);
+
+  const tooLong = error(
+    await asked({ base_folder: path.join(tmp, "fresh", "Projects"), name: "x".repeat(300) }),
+  );
+  expect(tooLong.ok).toBe(false);
+  expect(tooLong.error).toBeTruthy();
+  await expect(fs.stat(path.join(tmp, "fresh"))).rejects.toThrow();
   expect(await fs.readdir(tmp)).toEqual(["taken"]);
 
   const calls: CreateProjectInput[] = [];

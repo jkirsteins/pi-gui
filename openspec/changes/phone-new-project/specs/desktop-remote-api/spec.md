@@ -40,17 +40,19 @@ On `create_project` the desktop SHALL run the desktop New project form's create 
 - **AND** `projectThreads` of the state lists a project named "my-app" and a thread with that id
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-new-project.spec.ts -g "a phone create makes the repo, adds the project and starts the bootstrap thread"`
 
-### Requirement: A refused phone create answers with the desktop's error and creates nothing
+### Requirement: A refused phone create answers with the desktop's error and leaves nothing behind
 
-A create that the desktop refuses SHALL answer `command_result` with `ok` false and the desktop's error text, and SHALL change nothing on disk. A `create_project` with a missing or wrongly typed field, or with a base folder that is not an absolute path, SHALL be refused before the create runs.
+A `create_project` frame that does not decode SHALL be dropped by the protocol layer, like any other message that does not decode, and gets no answer. A `create_project` that decodes but holds a bad value SHALL be answered `command_result` with `ok` false and the desktop's error text. A base folder that is not an absolute path SHALL be refused before the create runs. A refused create SHALL change nothing on disk: it SHALL remove the empty parent folders that the same create made, and only those.
 
-#### Scenario: A non-empty folder, a bad name and a bad message are refused and nothing is created
+#### Scenario: A non-empty folder, a bad name, a too-long name and a relative folder are refused and nothing is left behind
 
 - **WHEN** the host's create is the desktop's `createNewProject`, `<tmp>/taken` holds the file `keep.txt`, and the phone sends `create_project` with base folder `<tmp>` and name "taken"
 - **THEN** the answer is `ok` false with the error "`<tmp>/taken` already exists and is not empty."
 - **AND** `<tmp>/taken` still holds only `keep.txt` with the same content, and has no `.git`
 - **WHEN** the phone sends the name "a/b", and separately the name "  "
 - **THEN** each answer is `ok` false with the error "Enter a folder name, not a path.", and `<tmp>` holds only `taken`
-- **WHEN** the phone sends a base folder "relative/dir", and separately a message with no `name`, and one whose `text` is 7
-- **THEN** each answer is `ok` false with a non-empty error, the first with "Pick a suggested location.", and the create is not called
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-new-project.spec.ts -g "a non-empty folder, a bad name and a bad message are refused and nothing is created"`
+- **WHEN** the phone sends the base folder `<tmp>/fresh/Projects`, which does not exist, and a name of 300 "x" characters
+- **THEN** the answer is `ok` false with a non-empty error, `<tmp>/fresh` does not exist, and `<tmp>` holds only `taken`
+- **WHEN** the phone sends the base folder "relative/dir"
+- **THEN** the answer is `ok` false with the error "Pick a suggested location.", and the create is not called
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-new-project.spec.ts -g "a non-empty folder, a bad name, a too-long name and a relative folder are refused and nothing is left behind"`
