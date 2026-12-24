@@ -57,8 +57,24 @@
 }
 
 .thread-start__error {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   color: var(--status-error);
+}
+
+.thread-start__error-summary {
+  font-weight: 600;
+}
+
+.thread-start__error-raw {
+  margin: 0;
+  max-height: 200px;
+  overflow: auto;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .thread-start__dismiss {

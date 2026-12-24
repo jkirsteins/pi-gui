@@ -1,4 +1,5 @@
 import type { DesktopAppState } from "../../../contracts/desktop-state";
+import { summarizeFailure } from "../../../contracts/failure-summary";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import {
   formatStepDuration,
@@ -50,7 +51,12 @@ export function ThreadStartSurface({
       {start.status === "failed" ? (
         <div className="thread-start__failure">
           <div className="thread-start__error" role="alert">
-            {start.error}
+            <div className="thread-start__error-summary" data-testid="thread-start-error-summary">
+              {summarizeFailure(start.error ?? "")}
+            </div>
+            <pre className="thread-start__error-raw" data-testid="thread-start-error-raw">
+              {start.error}
+            </pre>
           </div>
           <button
             className="thread-start__dismiss"
