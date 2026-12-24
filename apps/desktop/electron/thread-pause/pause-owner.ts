@@ -257,7 +257,23 @@ export class ThreadPauseOwner {
       tree.threads.set(key, { ref, cut: true });
       this.saveTrees().catch(() => undefined);
     }
-    this.requestPause(ref).catch(() => undefined);
+    if (this.diskCritical && tree.cause === "disk") {
+      const listed = tree.threads.get(key);
+      if (listed) listed.cut = true;
+      this.host.stopRun(ref).catch(() => undefined);
+    } else {
+      this.requestPause(ref).catch(() => undefined);
+    }
+  }
+
+  /** A resumed thread of a tree that stays paused: stopped at once while critical, else paused after its step. */
+  private async holdResumed(ref: ThreadRef): Promise<void> {
+    if (!this.diskCritical) return this.requestPause(ref);
+    if (this.host.isRunning(ref)) {
+      await this.host.stopRun(ref).catch((error: unknown) => {
+        console.warn("[thread-pause] stopping a resumed thread failed", error);
+      });
+    }
   }
 
   /** A run ended. `endedByPause` says the pause ended it after its step. */
@@ -282,6 +298,7 @@ export class ThreadPauseOwner {
       return;
     }
     if (was) return;
+    for (const tree of this.trees.values()) if (tree.resuming) tree.stopping = true;
     // pause() adds its tree before it awaits, so the stop does not wait for the steps to end.
     const pausing = this.pausableRoots().map((root) => this.pause(root, "disk"));
     const stopping = [...this.trees.values()]
@@ -392,7 +409,7 @@ export class ThreadPauseOwner {
     let interrupted = false;
     const resumed: ThreadRef[] = [];
     for (const listed of tree.threads.values()) {
-      if (gaveWay()) {
+      if (gaveWay() || tree.stopping) {
         interrupted = true;
         break;
       }
@@ -406,6 +423,7 @@ export class ThreadPauseOwner {
         firstError ??= error;
       }
     }
+    if (gaveWay()) interrupted = true;
     if (firstError === undefined && !interrupted && !tree.stopping) {
       const cleared: ThreadRef[] = [];
       for (const ref of threads) {
@@ -429,7 +447,7 @@ export class ThreadPauseOwner {
       for (const ref of resumed) {
         const listed = tree.threads.get(sessionKey(ref));
         if (listed) listed.cut = true;
-        await this.requestPause(ref);
+        await this.holdResumed(ref);
       }
     }
     await this.saveTrees();

@@ -59,6 +59,7 @@ class FakeHost implements ThreadPauseHost {
   readonly prepared: string[] = [];
   readonly failResume = new Map<string, Error>();
   prepareHold: Promise<void> | undefined;
+  resumeHold: Promise<void> | undefined;
   onResumeAfterPause: ((thread: ThreadRef) => void) | undefined;
   /** prepare and resume calls in the order they happened. */
   readonly events: string[] = [];
@@ -101,7 +102,7 @@ class FakeHost implements ThreadPauseHost {
     if (failure) return Promise.reject(failure);
     this.resumed.push({ id: thread.sessionId, text: note.text });
     this.events.push(`resume:${thread.sessionId}`);
-    return Promise.resolve();
+    return this.resumeHold ?? Promise.resolve();
   }
   changed() {
     this.changes += 1;
@@ -881,6 +882,36 @@ test("an automatic continue that meets a new critical level leaves the tree paus
     await owner.setDiskCritical(false);
     await owner.flush();
     expect(owner.isPaused(ref("B"))).toBe(true);
-    await expect.poll(() => host.stopped.filter((entry) => entry.id === "B").length).toBe(2);
+    await expect
+      .poll(() => host.stopped.filter((entry) => entry.id === "B").length)
+      .toBeGreaterThanOrEqual(2);
   }
+});
+
+test("a critical level that arrives while a continue is dispatched keeps the tree paused and stops the run", async () => {
+  const dir = await userDataDir();
+  const host = new FakeHost();
+  host.running.add(key(ref("B")));
+  const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+  await owner.load();
+  await owner.setDiskCritical(true);
+  host.stopped.length = 0;
+  let release!: () => void;
+  host.resumeHold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const continuing = owner.setDiskCritical(false);
+  await expect.poll(() => host.resumed.length).toBe(1);
+  await owner.setDiskCritical(true);
+  release();
+  await continuing;
+  await owner.flush();
+  host.running.add(key(ref("B")));
+  owner.runStarted(ref("B"));
+  expect(owner.isPaused(ref("B"))).toBe(true);
+  expect(owner.viewOf(ref("B"))?.cause).toBe("disk");
+  const saved = await savedTrees(dir);
+  expect(saved.trees).toHaveLength(1);
+  expect(saved.trees[0]!.threads).toEqual([{ workspaceId: "w", sessionId: "B", cut: true }]);
+  await expect.poll(() => host.stopped.map((entry) => entry.id)).toContain("B");
 });
