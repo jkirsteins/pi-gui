@@ -7,7 +7,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import type { WorkspaceSessionTarget } from "../../../../contracts/desktop-state";
+import type { DesktopAppState, WorkspaceSessionTarget } from "../../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import {
   nonCompletedBindingForSession,
@@ -21,7 +21,12 @@ import {
   threadRenameKey,
 } from "../../../app/actions/action-keys";
 import { sidebarCollapsedRequest } from "../../../app/actions/layout-toggles";
-import { pinSessionPatch, renameSessionPatch } from "../../../app/actions/state-patches";
+import {
+  archiveSessionPatch,
+  pinSessionPatch,
+  renameSessionPatch,
+  restoreSessionPatch,
+} from "../../../app/actions/state-patches";
 import {
   desktopActionTracker,
   logUnexpectedActionError,
@@ -38,6 +43,7 @@ import {
 interface UseThreadActionsParams {
   readonly api: PiDesktopApi | undefined;
   readonly runStateAction: RunStateAction;
+  readonly snapshot: DesktopAppState | null;
   readonly scheduledTasks: readonly ScheduledTaskRecord[];
   readonly sidebarCollapsed: boolean;
   readonly openScheduledEditor: (editor: ScheduledEditorState) => void;
@@ -76,6 +82,7 @@ export interface ThreadMenuState {
 export function useThreadActions({
   api,
   runStateAction,
+  snapshot,
   scheduledTasks,
   sidebarCollapsed,
   openScheduledEditor,
@@ -124,6 +131,7 @@ export function useThreadActions({
     start((desktopApi) => ({
       key: threadArchiveKey(target.workspaceId, target.sessionId),
       label: "Archiving...",
+      optimistic: snapshot ? archiveSessionPatch(snapshot, target) : undefined,
       run: () => desktopApi.archiveSession(target),
     }));
   };
@@ -131,7 +139,11 @@ export function useThreadActions({
     start((desktopApi) => ({
       key: threadArchiveKey(target.workspaceId, target.sessionId),
       label: "Restoring...",
-      run: () => desktopApi.unarchiveSession(target),
+      optimistic: restoreSessionPatch(target),
+      run: (release) => {
+        release();
+        return desktopApi.unarchiveSession(target);
+      },
     }));
   const setPinned = (target: WorkspaceSessionTarget, pinned: boolean) =>
     start((desktopApi) => ({

@@ -1,11 +1,13 @@
 use pi_remote_protocol::{
-    Card, CardClose, EntryKind, ImagePage, ImageSource, IntentKind, Message, ModelChoice, ModelRef,
-    Project, QuestionEntry, ScriptList, SectionPage, StateChange, StateSnapshot, TaskThread,
-    ThreadAction, ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry,
-    TranscriptPage,
+    BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
+    BacklogProject, BacklogTask, BacklogTaskDetail, Card, CardClose, EntryKind, ImagePage,
+    ImageSource, IntentKind, Message, ModelChoice, ModelRef, Project, QuestionEntry, ScriptList,
+    SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadStatus,
+    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
 };
 use std::sync::OnceLock;
 
+const BACKLOG_PROJECT: &str = "demo-pi-gui";
 const IMAGE_PAGE: usize = 4096;
 const IMAGE_THREAD: &str = "demo-4";
 const SLOW_THREAD: &str = "demo-3";
@@ -541,6 +543,7 @@ impl DemoHost {
         }
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per message of the protocol")]
     pub fn handle(&mut self, message: Message) -> Vec<Message> {
         match message {
             Message::Subscribe { thread } => {
@@ -629,8 +632,204 @@ impl DemoHost {
                 offset,
                 attempt,
             } => self.image(&thread, image, offset, attempt),
+            Message::BacklogProjectsRequest => vec![Message::BacklogProjects {
+                projects: vec![BacklogProject {
+                    id: BACKLOG_PROJECT.into(),
+                    name: "pi-gui".into(),
+                }],
+            }],
+            Message::BacklogWatch {
+                project: Some(project),
+            } => vec![Self::backlog_list(&project)],
+            Message::BacklogTaskRequest { project, task } => {
+                vec![Self::backlog_task(&project, &task)]
+            }
             _ => Vec::new(),
         }
+    }
+
+    #[allow(clippy::too_many_lines, reason = "the demo's table of tasks")]
+    fn backlog_list(project: &str) -> Message {
+        if project != BACKLOG_PROJECT {
+            return Message::BacklogList(BacklogList {
+                project: project.into(),
+                revision: 1,
+                start: 0,
+                total: 0,
+                statuses: Vec::new(),
+                tasks: Vec::new(),
+                problem: Some(BacklogProblem {
+                    kind: BacklogProblemKind::NotFound,
+                    message: "This project has no backlog.".into(),
+                }),
+            });
+        }
+        let task = |id: &str,
+                    title: &str,
+                    status: &str,
+                    priority: Option<&str>,
+                    task_type: Option<&str>,
+                    labels: &[&str],
+                    milestone: Option<&str>,
+                    dependencies: &[&str],
+                    parent: Option<&str>,
+                    ready: bool,
+                    rank: u32,
+                    created: u32,
+                    updated: Option<u32>| BacklogTask {
+            id: id.into(),
+            title: title.into(),
+            status: status.into(),
+            priority: priority.map(Into::into),
+            task_type: task_type.map(Into::into),
+            labels: labels.iter().map(|l| (*l).into()).collect(),
+            milestone: milestone.map(Into::into),
+            dependencies: dependencies.iter().map(|d| (*d).into()).collect(),
+            parent: parent.map(Into::into),
+            ready,
+            rank,
+            created: Some(created),
+            updated: Some(updated.unwrap_or(created)),
+        };
+        Message::BacklogList(BacklogList {
+            project: project.into(),
+            revision: 1,
+            start: 0,
+            total: 5,
+            statuses: vec!["To Do".into(), "In Progress".into(), "Done".into()],
+            tasks: vec![
+                task(
+                    "TASK-15",
+                    "Approve the dark mode design",
+                    "To Do",
+                    Some("medium"),
+                    None,
+                    &["ui"],
+                    Some("v1"),
+                    &["TASK-12"],
+                    None,
+                    false,
+                    1,
+                    1_765_000_300,
+                    Some(1_765_100_000),
+                ),
+                task(
+                    "TASK-12",
+                    "Add an offline banner",
+                    "In Progress",
+                    Some("high"),
+                    Some("feature"),
+                    &["ios", "ui"],
+                    Some("v1"),
+                    &["TASK-11"],
+                    None,
+                    true,
+                    0,
+                    1_765_000_200,
+                    Some(1_765_200_000),
+                ),
+                task(
+                    "TASK-40",
+                    "Plan the docs site",
+                    "To Do",
+                    Some("low"),
+                    None,
+                    &["docs"],
+                    None,
+                    &[],
+                    None,
+                    true,
+                    2,
+                    1_765_000_400,
+                    None,
+                ),
+                task(
+                    "TASK-40.1",
+                    "Write the docs home page",
+                    "To Do",
+                    None,
+                    None,
+                    &["docs"],
+                    None,
+                    &[],
+                    Some("TASK-40"),
+                    true,
+                    3,
+                    1_765_000_500,
+                    None,
+                ),
+                task(
+                    "TASK-11",
+                    "Detect the network state",
+                    "Done",
+                    Some("medium"),
+                    Some("feature"),
+                    &["ios"],
+                    Some("v1"),
+                    &[],
+                    None,
+                    false,
+                    4,
+                    1_765_000_100,
+                    Some(1_765_000_150),
+                ),
+            ],
+            problem: None,
+        })
+    }
+
+    fn backlog_task(project: &str, task: &str) -> Message {
+        let mut detail = BacklogTaskDetail {
+            project: project.into(),
+            task: task.into(),
+            created: None,
+            updated: None,
+            description: None,
+            criteria: Vec::new(),
+            plan: None,
+            notes: None,
+            summary: None,
+            comments: Vec::new(),
+            references: Vec::new(),
+            problem: None,
+        };
+        let listed = ["TASK-15", "TASK-12", "TASK-40", "TASK-40.1", "TASK-11"];
+        if project != BACKLOG_PROJECT || !listed.contains(&task) {
+            detail.problem = Some(BacklogProblem {
+                kind: BacklogProblemKind::NotFound,
+                message: format!("Task {task} not found."),
+            });
+        } else if task == "TASK-12" {
+            detail.created = Some("2026-12-01T09:00:00Z".into());
+            detail.updated = Some("2026-12-05T16:30:00Z".into());
+            detail.description = Some(
+                "The phone shows a **banner** when the desktop is offline.\n\n- Show it at the top\n- Hide it when the desktop is back"
+                    .into(),
+            );
+            detail.criteria = vec![
+                BacklogCriterion {
+                    text: "The banner shows while offline".into(),
+                    checked: true,
+                },
+                BacklogCriterion {
+                    text: "The banner hides when online".into(),
+                    checked: false,
+                },
+            ];
+            detail.plan = Some("1. Add the banner view\n2. Wire it to the connection state".into());
+            detail.notes = Some("The banner reuses the `BannerBar` view.".into());
+            detail.summary = Some("Offline banner added.".into());
+            detail.comments = vec![BacklogComment {
+                body: "Looks good on iPad too.".into(),
+                author: Some("pi".into()),
+                created: Some("2026-12-04T12:00:00Z".into()),
+            }];
+            detail.references = vec!["apps/ios/Pi/Views/BannerBar.swift".into()];
+        } else {
+            detail.created = Some("2026-12-01T09:00:00Z".into());
+            detail.description = Some("A demo task.".into());
+        }
+        Message::BacklogTaskDetail(detail)
     }
 
     fn image(

@@ -24,7 +24,12 @@ import type {
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
-import { descendantThreads, selectionAfterArchivingFamily, workflowTreeOf } from "./archive-family";
+import {
+  archiveFamilyOf,
+  descendantThreads,
+  selectionAfterArchive,
+  type ArchiveFamilyState,
+} from "../../contracts/archive-family";
 import type { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
 import type { PendingAutoTitle } from "../conversation/session-state-map";
@@ -33,14 +38,7 @@ import * as worktree from "./app-store-worktree";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
 import type { ResolvedExtensionFlags } from "./extension-flags";
 
-export interface WorkspaceStateView {
-  readonly selectedWorkspaceId?: string;
-  readonly selectedSessionId?: string;
-  readonly activeView?: DesktopAppState["activeView"];
-  readonly workspaces: DesktopAppState["workspaces"];
-  readonly childThreadLinks?: DesktopAppState["childThreadLinks"];
-  readonly workflows?: DesktopAppState["workflows"];
-}
+export type WorkspaceStateView = ArchiveFamilyState;
 
 type WorkspaceDriver = Pick<
   RuntimeDriver,
@@ -95,6 +93,8 @@ export interface WorkspaceOwnerHost {
   isInRemovedWorktree(sessionRef: SessionRef): boolean;
   /** Marks a thread whose archive has started, so the workflow loop counts it as archived. */
   beginArchiving(sessionRef: SessionRef): void;
+  /** Drops the mark of a Done-path archive that waits for the lead's run to end. */
+  clearArchivePending(target: WorkspaceSessionTarget): void;
   endArchiving(sessionRef: SessionRef): void;
   /** Called after a thread's archive write: removes the worktree it owns, if any. */
   retireOwnedWorktree(sessionRef: SessionRef): void;
@@ -411,35 +411,19 @@ async function archiveSession(
       // Archiving a thread archives the threads it started too. Children go first, so a failure
       // part-way leaves the parent in place to try again.
       const before = store.workspaceState();
-      const isOpen = (thread: WorkspaceSessionTarget) =>
-        before.workspaces
-          .find((workspace) => workspace.id === thread.workspaceId)
-          ?.sessions.some((session) => session.id === thread.sessionId && !session.archivedAt) ??
-        false;
       // An epic workflow thread's subtask leads and their workers go too, so each lead's worktree is removed.
-      const children = [
-        ...descendantThreads(before.childThreadLinks ?? [], target),
-        ...workflowTreeOf(before, target),
-      ].filter(isOpen);
-      await archiveThreads(store, [...children.reverse(), target], target);
-      const targetWorkspace = before.workspaces.find(
-        (workspace) => workspace.id === target.workspaceId,
+      const children = archiveFamilyOf(before, target);
+      try {
+        await archiveThreads(store, [...[...children].reverse(), target], target);
+      } finally {
+        store.clearArchivePending(target);
+      }
+      const selection = selectionAfterArchive(
+        { ...store.workspaceState(), activeView: before.activeView },
+        target,
+        children,
       );
-      const rootWorkspaceId = targetWorkspace?.rootWorkspaceId ?? target.workspaceId;
-      // A thread that started others is a finished task: go back to the New thread screen.
-      // A thread on its own keeps the usual behaviour of moving to the next thread.
-      const selection =
-        children.length > 0
-          ? selectionAfterArchivingFamily(
-              store.workspaceState(),
-              [target, ...children],
-              rootWorkspaceId,
-            )
-          : selectionAfterArchiving(store.workspaceState(), target);
-      // Archiving from the sidebar while the New thread screen is shown leaves that screen up.
-      return await store.refreshState(
-        before.activeView === "new-thread" ? { ...selection, activeView: "new-thread" } : selection,
-      );
+      return await store.refreshState({ ...selection, clearLastError: true });
     } finally {
       store.endArchiving(target);
     }
@@ -497,64 +481,6 @@ async function archiveIdleSession(
   store.clearPendingAutoTitle(sessionRef);
   store.unpinSession(sessionRef);
   return store.refreshState();
-}
-
-function selectionAfterArchiving(
-  state: WorkspaceStateView,
-  target: WorkspaceSessionTarget,
-): RefreshStateOptions {
-  if (
-    state.selectedWorkspaceId !== target.workspaceId ||
-    state.selectedSessionId !== target.sessionId
-  ) {
-    return {
-      selectedWorkspaceId: state.selectedWorkspaceId,
-      selectedSessionId: state.selectedSessionId,
-      clearLastError: true,
-      activeView: "threads",
-    };
-  }
-
-  const targetWorkspace = state.workspaces.find((w) => w.id === target.workspaceId);
-  if (!targetWorkspace) {
-    return {
-      selectedWorkspaceId: state.selectedWorkspaceId,
-      selectedSessionId: state.selectedSessionId,
-      clearLastError: true,
-      activeView: "threads",
-    };
-  }
-
-  const rootWorkspaceId =
-    targetWorkspace.kind === "worktree"
-      ? (targetWorkspace.rootWorkspaceId ?? targetWorkspace.id)
-      : targetWorkspace.id;
-  const rankedCandidates = state.workspaces
-    .filter((w) => w.id === rootWorkspaceId || w.rootWorkspaceId === rootWorkspaceId)
-    .flatMap((w) =>
-      w.sessions
-        .filter((s) => s.id !== target.sessionId || w.id !== target.workspaceId)
-        .filter((s) => !s.archivedAt)
-        .map((s) => ({ workspaceId: w.id, session: s })),
-    )
-    .sort((left, right) => {
-      if (left.workspaceId === target.workspaceId && right.workspaceId !== target.workspaceId)
-        return -1;
-      if (left.workspaceId !== target.workspaceId && right.workspaceId === target.workspaceId)
-        return 1;
-      if (left.session.updatedAt !== right.session.updatedAt) {
-        return right.session.updatedAt.localeCompare(left.session.updatedAt);
-      }
-      return left.session.title.localeCompare(right.session.title);
-    });
-
-  const next = rankedCandidates[0];
-  return {
-    selectedWorkspaceId: next?.workspaceId ?? target.workspaceId,
-    selectedSessionId: next?.session.id ?? "",
-    clearLastError: true,
-    activeView: "threads",
-  };
 }
 
 async function unarchiveSession(

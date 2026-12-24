@@ -121,46 +121,70 @@ struct ProjectHeaderView: View {
 
 struct ThreadRowView: View {
     let thread: ThreadRow
+    let openTask: ((String) -> Void)?
     let open: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        Button(action: open) {
-            HStack(alignment: .top, spacing: Theme.Space.sm) {
-                ZStack { mark }
-                    .frame(width: Theme.Space.lg, height: Theme.Space.lg)
-                    .padding(.top, Theme.Space.xxs)
-                if typeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                        titleAndTask
-                        badge
+        HStack(alignment: .top, spacing: Theme.Space.sm) {
+            Button(action: open) {
+                HStack(alignment: .top, spacing: Theme.Space.sm) {
+                    ZStack { mark }
+                        .frame(width: Theme.Space.lg, height: Theme.Space.lg)
+                        .padding(.top, Theme.Space.xxs)
+                    if typeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                            title
+                            badge
+                        }
+                    } else {
+                        title
+                        Spacer(minLength: Theme.Space.sm)
                     }
-                } else {
-                    titleAndTask
-                    Spacer(minLength: Theme.Space.sm)
-                    badge
                 }
+                .frame(maxWidth: .infinity, minHeight: Theme.Touch.target, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, minHeight: Theme.Touch.target, alignment: .leading)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            if !typeSize.isAccessibilitySize, thread.stage != nil {
+                badge.frame(minHeight: Theme.Touch.target)
+            }
+            taskControl
         }
-        .buttonStyle(.plain)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("thread-\(thread.id)")
     }
 
-    private var titleAndTask: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            Text(verbatim: thread.title)
-                .font(Theme.Font.rowTitle)
-                .foregroundStyle(Theme.Palette.textStrong)
-                .lineLimit(2)
-                .accessibilityIdentifier("thread-\(thread.id)-title")
-            if let task = thread.backlogTask {
+    private var title: some View {
+        Text(verbatim: thread.title)
+            .font(Theme.Font.rowTitle)
+            .foregroundStyle(Theme.Palette.textStrong)
+            .lineLimit(2)
+            .accessibilityIdentifier("thread-\(thread.id)-title")
+    }
+
+    @ViewBuilder
+    private var taskControl: some View {
+        if let task = thread.backlogTask {
+            if let openTask {
+                Button {
+                    openTask(task)
+                } label: {
+                    Text(verbatim: task)
+                        .font(Theme.Font.rowMeta)
+                        .foregroundStyle(Theme.Palette.accent)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .minTouchTarget()
+                .accessibilityLabel(task)
+                .accessibilityIdentifier("thread-\(thread.id)-task")
+            } else {
                 Text(verbatim: task)
                     .font(Theme.Font.rowMeta)
                     .foregroundStyle(Theme.Palette.mutedSoft)
                     .lineLimit(1)
+                    .frame(minHeight: Theme.Touch.target)
                     .accessibilityIdentifier("thread-\(thread.id)-task")
             }
             if let progress = thread.workflowProgress {

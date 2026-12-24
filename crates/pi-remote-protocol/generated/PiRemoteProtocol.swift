@@ -1,5 +1,189 @@
 import Foundation
 
+/// A comment on a task. Needs protocol version 10.
+public struct BacklogComment: Codable {
+	/// The comment's markdown.
+	public let body: String
+	/// The author.
+	public let author: String?
+	/// The date as the CLI prints it.
+	public let created: String?
+
+	public init(body: String, author: String?, created: String?) {
+		self.body = body
+		self.author = author
+		self.created = created
+	}
+}
+
+/// An acceptance criterion. Needs protocol version 10.
+public struct BacklogCriterion: Codable {
+	/// The criterion's text.
+	public let text: String
+	/// Whether it is checked.
+	public let checked: Bool?
+
+	public init(text: String, checked: Bool?) {
+		self.text = text
+		self.checked = checked
+	}
+}
+
+/// One task of a backlog list. Needs protocol version 10.
+public struct BacklogTask: Codable {
+	/// The task id, for example TASK-12.
+	public let id: String
+	/// The title.
+	public let title: String
+	/// The status.
+	public let status: String
+	/// The priority in lower case.
+	public let priority: String?
+	/// The task type.
+	public let task_type: String?
+	/// The labels.
+	public let labels: [String]?
+	/// The milestone.
+	public let milestone: String?
+	/// The ids of the tasks this one depends on.
+	public let dependencies: [String]?
+	/// The parent task id.
+	public let parent: String?
+	/// Whether Backlog.md says the task is ready.
+	public let ready: Bool?
+	/// The index of the task in the desktop's manual order.
+	public let rank: UInt32
+	/// The creation time in Unix seconds.
+	public let created: UInt32?
+	/// The update time in Unix seconds, else the creation time.
+	public let updated: UInt32?
+
+	public init(id: String, title: String, status: String, priority: String?, task_type: String?, labels: [String]?, milestone: String?, dependencies: [String]?, parent: String?, ready: Bool?, rank: UInt32, created: UInt32?, updated: UInt32?) {
+		self.id = id
+		self.title = title
+		self.status = status
+		self.priority = priority
+		self.task_type = task_type
+		self.labels = labels
+		self.milestone = milestone
+		self.dependencies = dependencies
+		self.parent = parent
+		self.ready = ready
+		self.rank = rank
+		self.created = created
+		self.updated = updated
+	}
+}
+
+/// Why the desktop cannot read a backlog or a task. Needs protocol version 10.
+public enum BacklogProblemKind: String, Codable {
+	/// The Backlog.md command is not installed.
+	case cliMissing = "cli_missing"
+	/// The command failed.
+	case cliError = "cli_error"
+	/// The command's output has an unknown shape.
+	case schema
+	/// The project has no backlog, or the task does not exist.
+	case notFound = "not_found"
+}
+
+/// A backlog problem. Needs protocol version 10.
+public struct BacklogProblem: Codable {
+	/// What went wrong.
+	public let kind: BacklogProblemKind
+	/// A message for the user.
+	public let message: String
+
+	public init(kind: BacklogProblemKind, message: String) {
+		self.kind = kind
+		self.message = message
+	}
+}
+
+/// One page of a project's task list. Needs protocol version 10.
+public struct BacklogList: Codable {
+	/// The project id.
+	public let project: String
+	/// Counts up per read of the list for this phone.
+	public let revision: UInt32
+	/// The index of the page's first task.
+	public let start: UInt32
+	/// The number of tasks in the list.
+	public let total: UInt32
+	/// The statuses of the backlog, in order.
+	public let statuses: [String]?
+	/// The tasks of this page.
+	public let tasks: [BacklogTask]?
+	/// Why the list cannot be read; then there are no tasks.
+	public let problem: BacklogProblem?
+
+	public init(project: String, revision: UInt32, start: UInt32, total: UInt32, statuses: [String]?, tasks: [BacklogTask]?, problem: BacklogProblem?) {
+		self.project = project
+		self.revision = revision
+		self.start = start
+		self.total = total
+		self.statuses = statuses
+		self.tasks = tasks
+		self.problem = problem
+	}
+}
+
+/// A project that has a Backlog.md backlog. Needs protocol version 10.
+public struct BacklogProject: Codable {
+	/// The project id: the backlog repository id.
+	public let id: String
+	/// The project's name.
+	public let name: String
+
+	public init(id: String, name: String) {
+		self.id = id
+		self.name = name
+	}
+}
+
+/// The text of one task. Needs protocol version 10.
+public struct BacklogTaskDetail: Codable {
+	/// The project id.
+	public let project: String
+	/// The task id.
+	public let task: String
+	/// The creation date as the CLI prints it.
+	public let created: String?
+	/// The update date as the CLI prints it.
+	public let updated: String?
+	/// The description, markdown.
+	public let description: String?
+	/// The acceptance criteria.
+	public let criteria: [BacklogCriterion]?
+	/// The implementation plan, markdown.
+	public let plan: String?
+	/// The implementation notes, markdown.
+	public let notes: String?
+	/// The final summary, markdown.
+	public let summary: String?
+	/// The comments.
+	public let comments: [BacklogComment]?
+	/// The references.
+	public let references: [String]?
+	/// Why the desktop cannot read the task.
+	public let problem: BacklogProblem?
+
+	public init(project: String, task: String, created: String?, updated: String?, description: String?, criteria: [BacklogCriterion]?, plan: String?, notes: String?, summary: String?, comments: [BacklogComment]?, references: [String]?, problem: BacklogProblem?) {
+		self.project = project
+		self.task = task
+		self.created = created
+		self.updated = updated
+		self.description = description
+		self.criteria = criteria
+		self.plan = plan
+		self.notes = notes
+		self.summary = summary
+		self.comments = comments
+		self.references = references
+		self.problem = problem
+	}
+}
+
 /// How a card is closed without picking an option.
 public enum CardClose: String, Codable {
 	/// Dismiss a choice.
@@ -910,6 +1094,39 @@ public struct MessageThreadModelOptionsInner: Codable {
 	}
 }
 
+/// Generated type representing the anonymous struct variant `BacklogProjects` of the `Message` Rust enum
+public struct MessageBacklogProjectsInner: Codable {
+	/// The projects, in order.
+	public let projects: [BacklogProject]?
+
+	public init(projects: [BacklogProject]?) {
+		self.projects = projects
+	}
+}
+
+/// Generated type representing the anonymous struct variant `BacklogWatch` of the `Message` Rust enum
+public struct MessageBacklogWatchInner: Codable {
+	/// The project id, or none to stop.
+	public let project: String?
+
+	public init(project: String?) {
+		self.project = project
+	}
+}
+
+/// Generated type representing the anonymous struct variant `BacklogTaskRequest` of the `Message` Rust enum
+public struct MessageBacklogTaskRequestInner: Codable {
+	/// The project id.
+	public let project: String
+	/// The task id.
+	public let task: String
+
+	public init(project: String, task: String) {
+		self.project = project
+		self.task = task
+	}
+}
+
 /// Generated type representing the anonymous struct variant `ProjectCommand` of the `Message` Rust enum
 public struct MessageProjectCommandInner: Codable {
 	/// The id that ties the result to the command.
@@ -1105,6 +1322,18 @@ public enum Message: Codable {
 	case threadModelOptionsRequest(MessageThreadModelOptionsRequestInner)
 	/// The models and thinking levels the desktop composer picker offers for a thread. Needs protocol version 7.
 	case threadModelOptions(MessageThreadModelOptionsInner)
+	/// Asks for the projects that have a backlog. Needs protocol version 10.
+	case backlogProjectsRequest
+	/// The projects that have a backlog, in the desktop Backlog picker's order. Needs protocol version 10.
+	case backlogProjects(MessageBacklogProjectsInner)
+	/// Watches one project's backlog; no project stops the watch. Needs protocol version 10.
+	case backlogWatch(MessageBacklogWatchInner)
+	/// One page of the watched project's task list. Needs protocol version 10.
+	case backlogList(BacklogList)
+	/// Asks for the text of one task. Needs protocol version 10.
+	case backlogTaskRequest(MessageBacklogTaskRequestInner)
+	/// The text of one task, or why the desktop cannot read it. Needs protocol version 10.
+	case backlogTaskDetail(BacklogTaskDetail)
 	/// A header action for a project. Needs protocol version 5.
 	case projectCommand(MessageProjectCommandInner)
 	/// Asks for a project's scripts. Needs protocol version 5.
@@ -1150,6 +1379,12 @@ public enum Message: Codable {
 			newThreadOptions = "new_thread_options",
 			threadModelOptionsRequest = "thread_model_options_request",
 			threadModelOptions = "thread_model_options",
+			backlogProjectsRequest = "backlog_projects_request",
+			backlogProjects = "backlog_projects",
+			backlogWatch = "backlog_watch",
+			backlogList = "backlog_list",
+			backlogTaskRequest = "backlog_task_request",
+			backlogTaskDetail = "backlog_task_detail",
 			projectCommand = "project_command",
 			scriptsRequest = "scripts_request",
 			scripts,
@@ -1247,6 +1482,34 @@ public enum Message: Codable {
 			case .threadModelOptions:
 				if let content = try? container.decode(MessageThreadModelOptionsInner.self, forKey: .content) {
 					self = .threadModelOptions(content)
+					return
+				}
+			case .backlogProjectsRequest:
+				self = .backlogProjectsRequest
+				return
+			case .backlogProjects:
+				if let content = try? container.decode(MessageBacklogProjectsInner.self, forKey: .content) {
+					self = .backlogProjects(content)
+					return
+				}
+			case .backlogWatch:
+				if let content = try? container.decode(MessageBacklogWatchInner.self, forKey: .content) {
+					self = .backlogWatch(content)
+					return
+				}
+			case .backlogList:
+				if let content = try? container.decode(BacklogList.self, forKey: .content) {
+					self = .backlogList(content)
+					return
+				}
+			case .backlogTaskRequest:
+				if let content = try? container.decode(MessageBacklogTaskRequestInner.self, forKey: .content) {
+					self = .backlogTaskRequest(content)
+					return
+				}
+			case .backlogTaskDetail:
+				if let content = try? container.decode(BacklogTaskDetail.self, forKey: .content) {
+					self = .backlogTaskDetail(content)
 					return
 				}
 			case .projectCommand:
@@ -1371,6 +1634,23 @@ public enum Message: Codable {
 			try container.encode(content, forKey: .content)
 		case .threadModelOptions(let content):
 			try container.encode(CodingKeys.threadModelOptions, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .backlogProjectsRequest:
+			try container.encode(CodingKeys.backlogProjectsRequest, forKey: .type)
+		case .backlogProjects(let content):
+			try container.encode(CodingKeys.backlogProjects, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .backlogWatch(let content):
+			try container.encode(CodingKeys.backlogWatch, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .backlogList(let content):
+			try container.encode(CodingKeys.backlogList, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .backlogTaskRequest(let content):
+			try container.encode(CodingKeys.backlogTaskRequest, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .backlogTaskDetail(let content):
+			try container.encode(CodingKeys.backlogTaskDetail, forKey: .type)
 			try container.encode(content, forKey: .content)
 		case .projectCommand(let content):
 			try container.encode(CodingKeys.projectCommand, forKey: .type)

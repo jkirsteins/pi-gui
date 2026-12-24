@@ -24,6 +24,7 @@ import {
   waitForWorkspaceByPath,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 
 const run = promisify(execFile);
 const MERGE_QUESTION = "PR #21 is ready. Merge it?";
@@ -387,6 +388,13 @@ async function archivedAtOf(window: Page, sessionId: string): Promise<string | u
     .find((session) => session.id === sessionId)?.archivedAt;
 }
 
+async function archivePendingOf(window: Page, sessionId: string): Promise<true | undefined> {
+  const state = await getDesktopState(window);
+  return state.workspaces
+    .flatMap((workspace) => workspace.sessions)
+    .find((session) => session.id === sessionId)?.archivePending;
+}
+
 async function expectNewThreadScreen(window: Page): Promise<void> {
   expect((await getDesktopState(window)).activeView).toBe("new-thread");
 }
@@ -533,7 +541,7 @@ test("merge from the sidebar sends merge-approved and closes the card", async ()
   }
 });
 
-test("merge and archive from the sidebar shows progress until the row leaves the list", async () => {
+test("merge and archive from the sidebar removes the row at once", async () => {
   test.setTimeout(120_000);
   const {
     harness,
@@ -556,14 +564,13 @@ test("merge and archive from the sidebar shows progress until the row leaves the
       .poll(async () => (await modelInputs()).at(1))
       .toEqual({ role: "user", text: APPROVAL });
     await expect.poll(() => pendingDialogCount(window)).toBe(0);
-    const heldName = `${MERGE_QUESTION} Merging and archiving...`;
-    await expectHeldAnswer(groupInRow, "Merge and archive", heldName, "Merging and archiving...");
+    await expect.poll(() => archivePendingOf(window, lead.sessionId)).toBe(true);
+    await expect(row).toHaveCount(0);
 
-    await recordRowStates(window, lead.sessionId);
     await releaseReply();
     await expect.poll(async () => (await readTaskState()).stage).toBe("done");
     await expectLeadTurnHeldAfterDone(window, lead.sessionId, modelInputs);
-    await expectHeldAnswer(groupInRow, "Merge and archive", heldName, "Merging and archiving...");
+    await expect(row).toHaveCount(0);
     await releaseFinalReply();
     await expect.poll(() => taskArchiveHeld(harness)).toBe(true);
     await expect
@@ -574,15 +581,38 @@ test("merge and archive from the sidebar shows progress until the row leaves the
           .find((session) => session.id === lead.sessionId)?.status;
       })
       .not.toBe("running");
-    expect((await readTaskState()).stage).toBe("done");
     expect(await archivedAtOf(window, lead.sessionId)).toBeFalsy();
-    await expectHeldAnswer(groupInRow, "Merge and archive", heldName, "Merging and archiving...");
+    await expect(row).toHaveCount(0);
 
     await releaseTaskArchive(harness);
     await expect.poll(() => archivedAtOf(window, lead.sessionId)).toBeTruthy();
+    expect(await archivePendingOf(window, lead.sessionId)).toBeUndefined();
     await expect(row).toHaveCount(0);
-    expectOneStep(await readRowStates(window), "Merging and archiving...", "absent");
     await expectNewThreadScreen(window);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("merge and archive from the open lead moves the window off it", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, lead, card, readTaskState, releaseReply, releaseFinalReply } =
+    await launchLead("monitor", { quickAnswers: false });
+  try {
+    await holdTaskArchive(harness);
+    await answerCard(window, "Merge and archive", undefined, card);
+    await expect.poll(() => archivePendingOf(window, lead.sessionId)).toBe(true);
+    await expect.poll(async () => (await getDesktopState(window)).selectedSessionId).toBe("");
+
+    await releaseReply();
+    await expect.poll(async () => (await readTaskState()).stage).toBe("done");
+    await releaseFinalReply();
+    await expect.poll(() => taskArchiveHeld(harness)).toBe(true);
+    expect((await getDesktopState(window)).selectedSessionId).toBe("");
+    expect(await archivePendingOf(window, lead.sessionId)).toBe(true);
+
+    await releaseTaskArchive(harness);
+    await expect.poll(() => archivedAtOf(window, lead.sessionId)).toBeTruthy();
   } finally {
     await harness.close();
   }
@@ -708,7 +738,7 @@ test("a failed archive after merge and archive shows the failure in the row", as
     await releaseReply();
     await releaseFinalReply();
     await expect.poll(() => taskArchiveHeld(harness)).toBe(true);
-    await expectProgress(groupInRow, "Merging and archiving...");
+    await expect(row).toHaveCount(0);
 
     await releaseTaskArchive(harness, "forced archive failure");
     await expect(row.getByRole("alert")).toContainText("forced archive failure");

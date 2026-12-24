@@ -10,7 +10,7 @@ import type {
   BacklogChange,
   BacklogRepository,
   BacklogResult,
-  BacklogTaskDetail,
+  BacklogTaskFull,
   BacklogTaskList,
 } from "../contracts/backlog";
 import type {
@@ -206,9 +206,7 @@ contextBridge.exposeInMainWorld("piApp", {
       BacklogResult<BacklogTaskList>
     >,
   getBacklogTask: (input: { readonly repositoryId: string; readonly taskId: string }) =>
-    ipcRenderer.invoke(desktopIpc.getBacklogTask, input) as Promise<
-      BacklogResult<BacklogTaskDetail>
-    >,
+    ipcRenderer.invoke(desktopIpc.getBacklogTask, input) as Promise<BacklogResult<BacklogTaskFull>>,
   watchBacklog: (input: { readonly repositoryId: string | null }) =>
     ipcRenderer.invoke(desktopIpc.watchBacklog, input) as Promise<void>,
   onBacklogChanged: (listener: (event: BacklogChange) => void) =>

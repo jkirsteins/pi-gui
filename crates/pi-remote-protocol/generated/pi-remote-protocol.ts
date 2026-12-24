@@ -1,3 +1,125 @@
+/** A comment on a task. Needs protocol version 10. */
+export interface BacklogComment {
+	/** The comment's markdown. */
+	body: string;
+	/** The author. */
+	author?: string;
+	/** The date as the CLI prints it. */
+	created?: string;
+}
+
+/** An acceptance criterion. Needs protocol version 10. */
+export interface BacklogCriterion {
+	/** The criterion's text. */
+	text: string;
+	/** Whether it is checked. */
+	checked?: boolean;
+}
+
+/** One task of a backlog list. Needs protocol version 10. */
+export interface BacklogTask {
+	/** The task id, for example TASK-12. */
+	id: string;
+	/** The title. */
+	title: string;
+	/** The status. */
+	status: string;
+	/** The priority in lower case. */
+	priority?: string;
+	/** The task type. */
+	task_type?: string;
+	/** The labels. */
+	labels?: string[];
+	/** The milestone. */
+	milestone?: string;
+	/** The ids of the tasks this one depends on. */
+	dependencies?: string[];
+	/** The parent task id. */
+	parent?: string;
+	/** Whether Backlog.md says the task is ready. */
+	ready?: boolean;
+	/** The index of the task in the desktop's manual order. */
+	rank: number;
+	/** The creation time in Unix seconds. */
+	created?: number;
+	/** The update time in Unix seconds, else the creation time. */
+	updated?: number;
+}
+
+/** Why the desktop cannot read a backlog or a task. Needs protocol version 10. */
+export enum BacklogProblemKind {
+	/** The Backlog.md command is not installed. */
+	CliMissing = "cli_missing",
+	/** The command failed. */
+	CliError = "cli_error",
+	/** The command's output has an unknown shape. */
+	Schema = "schema",
+	/** The project has no backlog, or the task does not exist. */
+	NotFound = "not_found",
+}
+
+/** A backlog problem. Needs protocol version 10. */
+export interface BacklogProblem {
+	/** What went wrong. */
+	kind: BacklogProblemKind;
+	/** A message for the user. */
+	message: string;
+}
+
+/** One page of a project's task list. Needs protocol version 10. */
+export interface BacklogList {
+	/** The project id. */
+	project: string;
+	/** Counts up per read of the list for this phone. */
+	revision: number;
+	/** The index of the page's first task. */
+	start: number;
+	/** The number of tasks in the list. */
+	total: number;
+	/** The statuses of the backlog, in order. */
+	statuses?: string[];
+	/** The tasks of this page. */
+	tasks?: BacklogTask[];
+	/** Why the list cannot be read; then there are no tasks. */
+	problem?: BacklogProblem;
+}
+
+/** A project that has a Backlog.md backlog. Needs protocol version 10. */
+export interface BacklogProject {
+	/** The project id: the backlog repository id. */
+	id: string;
+	/** The project's name. */
+	name: string;
+}
+
+/** The text of one task. Needs protocol version 10. */
+export interface BacklogTaskDetail {
+	/** The project id. */
+	project: string;
+	/** The task id. */
+	task: string;
+	/** The creation date as the CLI prints it. */
+	created?: string;
+	/** The update date as the CLI prints it. */
+	updated?: string;
+	/** The description, markdown. */
+	description?: string;
+	/** The acceptance criteria. */
+	criteria?: BacklogCriterion[];
+	/** The implementation plan, markdown. */
+	plan?: string;
+	/** The implementation notes, markdown. */
+	notes?: string;
+	/** The final summary, markdown. */
+	summary?: string;
+	/** The comments. */
+	comments?: BacklogComment[];
+	/** The references. */
+	references?: string[];
+	/** Why the desktop cannot read the task. */
+	problem?: BacklogProblem;
+}
+
 /** How a card is closed without picking an option. */
 export enum CardClose {
 	/** Dismiss a choice. */
@@ -527,6 +649,29 @@ export type Message =
 	/** The thinking levels the picker offers, in order. */
 	thinking_levels?: string[];
 }}
+	/** Asks for the projects that have a backlog. Needs protocol version 10. */
+	| { type: "backlog_projects_request", content?: undefined }
+	/** The projects that have a backlog, in the desktop Backlog picker's order. Needs protocol version 10. */
+	| { type: "backlog_projects", content: {
+	/** The projects, in order. */
+	projects?: BacklogProject[];
+}}
+	/** Watches one project's backlog; no project stops the watch. Needs protocol version 10. */
+	| { type: "backlog_watch", content: {
+	/** The project id, or none to stop. */
+	project?: string;
+}}
+	/** One page of the watched project's task list. Needs protocol version 10. */
+	| { type: "backlog_list", content: BacklogList }
+	/** Asks for the text of one task. Needs protocol version 10. */
+	| { type: "backlog_task_request", content: {
+	/** The project id. */
+	project: string;
+	/** The task id. */
+	task: string;
+}}
+	/** The text of one task, or why the desktop cannot read it. Needs protocol version 10. */
+	| { type: "backlog_task_detail", content: BacklogTaskDetail }
 	/** A header action for a project. Needs protocol version 5. */
 	| { type: "project_command", content: {
 	/** The id that ties the result to the command. */

@@ -515,6 +515,7 @@ impl Model {
                     cmds.push(send);
                 }
                 cmds.extend(self.rewatch_run());
+                cmds.extend(self.rewatch_backlog());
                 if self.starting.is_some() {
                     if session_version >= START_RETRY_SINCE_VERSION {
                         if self.starting.as_ref().is_some_and(|s| s.id.is_some())

@@ -99,7 +99,7 @@ struct ComposerBar: View {
                     }
                 }
             } label: {
-                chip(composer.model ?? "Choose model")
+                chip(composer.model ?? "Choose model").minTouchTarget()
             }
             .disabled(!composer.canPick)
             .accessibilityIdentifier("composer-model")
@@ -116,7 +116,7 @@ struct ComposerBar: View {
                     Button(level) { core.send(.pickThreadThinking(level: level)) }
                 }
             } label: {
-                chip(composer.thinkingLevel ?? "Thinking")
+                chip(composer.thinkingLevel ?? "Thinking").minTouchTarget()
             }
             .disabled(!composer.canPick)
             .accessibilityIdentifier("composer-thinking")
