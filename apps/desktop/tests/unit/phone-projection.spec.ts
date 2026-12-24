@@ -17,6 +17,7 @@ import {
   type ThreadListEntry,
 } from "../../contracts/thread-groups";
 import type { WorkflowView } from "../../contracts/workflows";
+import type { ScheduledTaskRecord } from "../../contracts/scheduled-tasks";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type {
   Message,
@@ -1578,4 +1579,130 @@ test("projects say which header actions the sidebar offers", () => {
   expect(first?.offers_remove_worktree).toBeUndefined();
   expect(second?.offers_remove_worktree).toBe(true);
   expect(second?.offers_run).toBeUndefined();
+});
+
+const WAKE = "2026-12-24T14:30:00.000Z";
+
+function scheduledTask(
+  id: string,
+  workspaceId: string,
+  sessionId: string,
+  status: "active" | "paused" = "active",
+): ScheduledTaskRecord {
+  return {
+    id,
+    title: id,
+    instruction: "check",
+    status,
+    schedule: { kind: "interval", everyMs: 600_000 },
+    target: { kind: "existing-thread", workspaceId, sessionId },
+    createdAt: "2026-12-24T09:00:00.000Z",
+    updatedAt: "2026-12-24T09:00:00.000Z",
+    nextRunAt: WAKE,
+    runs: [],
+  };
+}
+
+test("only rows that show a quiet mark carry quiet_mark", () => {
+  const base = flowFixture([flowNode("TASK-9.1", 1, ["wt1", "S1"])], { wt1: ["S1"] });
+  const [main, wt1] = base.workspaces;
+  const state = {
+    ...base,
+    workspaces: [
+      {
+        ...main!,
+        sessions: [
+          ...main!.sessions,
+          session("L", "[CI] Add search", 2),
+          session("M", "[Merge] Add tags", 3),
+          session("R", "[CI] Add maps", 4, { status: "running" }),
+          session("Q", "[CI] Add charts", 5),
+          session("P", "Sleeper", 6),
+          session("P2", "Paused sleeper", 7),
+          session("P3", "Pausing sleeper", 8, {
+            pause: { state: "paused" },
+          } as Partial<SessionRecord>),
+          session("P4", "Waiting sleeper", 9, { turnWait: "slot" }),
+          session("P5", "[Ready] Ship it", 10),
+        ],
+      },
+      { ...wt1!, sessions: [session("S1", "[CI] Subtask one", 2)] },
+    ],
+    sessionExtensionUiBySession: { "main:Q": dialogs(select("q")) },
+    scheduledTasks: [
+      scheduledTask("t1", "main", "P"),
+      scheduledTask("t2", "main", "P2", "paused"),
+      scheduledTask("t3", "main", "P3"),
+      scheduledTask("t4", "main", "P4"),
+      scheduledTask("t5", "main", "P5"),
+    ],
+  } as DesktopAppState;
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  const get = (id: string) => byId.get(id)!;
+  expect(get("main:L").quiet_mark).toEqual({ kind: "ci" });
+  expect(get("wt1:S1").quiet_mark).toEqual({ kind: "ci" });
+  expect(get("main:F").quiet_mark).toEqual({ kind: "ci", rolled_up: true });
+  expect(get("main:P").quiet_mark).toEqual({ kind: "sleeping", wakes_at: WAKE });
+  for (const id of ["main:M", "main:R", "main:Q", "main:P2", "main:P3", "main:P4", "main:P5"]) {
+    expect(get(id), id).not.toHaveProperty("quiet_mark");
+  }
+});
+
+test("a lead row and its pills carry the babysitter's marks", () => {
+  const taskOpts = { kind: "worktree", rootWorkspaceId: "main", usesOpenSpec: true } as const;
+  const main = workspace("main", "Main", []);
+  const wtT = workspace(
+    "wtT",
+    "wtT",
+    [session("T", "[Merge] Tidy it", 1), session("BT", "Babysitter T", 2)],
+    taskOpts,
+  );
+  const wtC = workspace(
+    "wtC",
+    "wtC",
+    [session("C", "[CI] Ship it", 1), session("BC", "Babysitter C", 2)],
+    taskOpts,
+  );
+  const link = (id: string, ws: string, parent: string, child: string): ChildThreadLink => ({
+    id,
+    parentWorkspaceId: ws,
+    parentSessionId: parent,
+    childWorkspaceId: ws,
+    childSessionId: child,
+    title: child,
+    status: "complete",
+    role: "babysitter",
+  });
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [main, wtT, wtC],
+    workspaceOrder: ["main"],
+    worktreesByWorkspace: {
+      main: ["wtT", "wtC"].map((id): WorktreeRecord => ({
+        id: `${id}-record`,
+        rootWorkspaceId: "main",
+        linkedWorkspaceId: id,
+        name: id,
+        path: `/tmp/${id}`,
+        status: "ready",
+        branchName: id,
+        updatedAt: iso(0),
+      })),
+    },
+    childThreadLinks: [link("a", "wtT", "T", "BT"), link("b", "wtC", "C", "BC")],
+    scheduledTasks: [scheduledTask("tt", "wtT", "BT"), scheduledTask("tc", "wtC", "BC")],
+  } as DesktopAppState;
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  const pill = (lead: string, id: string) =>
+    byId.get(lead)!.task_threads!.find((entry) => entry.id === id)!;
+  expect(byId.get("wtT:T")!.quiet_mark).toEqual({
+    kind: "sleeping",
+    rolled_up: true,
+    wakes_at: WAKE,
+  });
+  expect(pill("wtT:T", "wtT:BT").quiet_mark).toEqual({ kind: "sleeping", wakes_at: WAKE });
+  expect(pill("wtT:T", "wtT:T")).not.toHaveProperty("quiet_mark");
+  expect(byId.get("wtC:C")!.quiet_mark).toEqual({ kind: "ci" });
+  expect(pill("wtC:C", "wtC:C").quiet_mark).toEqual({ kind: "ci" });
+  expect(pill("wtC:C", "wtC:BC").quiet_mark).toEqual({ kind: "ci", wakes_at: WAKE });
 });
