@@ -14,6 +14,17 @@ import {
   stubNextOpenDialog,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
+import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import {
+  allowAwaitingPhone,
+  createRemotePairing,
+  newTestPhoneIdentity,
+  startInteractivePhone,
+  startLocalRelay,
+  stopStartedRelays,
+  turnOnPhoneAccess,
+  writeUiState,
+} from "../helpers/remote-bridge";
 import { answerCard } from "../helpers/question-cards";
 import { firstUser, isTitleRequest, startStopWorkRig } from "../helpers/stop-work-rig";
 
@@ -252,5 +263,49 @@ test("the last used base folder is remembered after a restart", async () => {
     await expect(second.window.getByLabel("Location")).toHaveValue(folderB);
   } finally {
     await second.close();
+  }
+});
+
+test.afterEach(stopStartedRelays);
+
+test("a paired phone sees the new project", async () => {
+  test.skip(process.platform !== "darwin", "Phone access runs on macOS only");
+  test.setTimeout(180_000);
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const workspace = await makeWorkspace("existing");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  const rig = await startStopWorkRig({
+    workspacePath: workspace,
+    userDataDir,
+    reply: () => ({ text: "Bootstrap reply" }),
+  });
+  let phone: Awaited<ReturnType<typeof startInteractivePhone>> | undefined;
+  try {
+    const { window, harness } = rig;
+    await waitForWorkspaceByPath(window, workspace);
+    await turnOnPhoneAccess(window);
+    const payload = await createRemotePairing(harness);
+    phone = await startInteractivePhone({
+      payload,
+      identity: newTestPhoneIdentity(),
+      pair: true,
+    });
+    await allowAwaitingPhone(window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next((message) => message.type === "state_snapshot");
+
+    await sidebarRow(window).click();
+    await window.getByLabel("Name", { exact: true }).fill("phone-app");
+    await window.getByLabel("What do you want to build?").fill("A phone visible app");
+    await createButton(window).click();
+
+    const listsProject = (message: Message) =>
+      (message.type === "state_snapshot" || message.type === "state_change") &&
+      (message.content.projects ?? []).some((project) => project.name === "phone-app");
+    await phone.next(listsProject, 60_000);
+  } finally {
+    await phone?.close();
+    await rig.close();
   }
 });
