@@ -31,7 +31,12 @@ const PENDING = pr([{ status: "IN_PROGRESS", conclusion: "" }]);
 const FAILED = pr([{ status: "COMPLETED", conclusion: "FAILURE" }]);
 const READY = pr([{ status: "COMPLETED", conclusion: "SUCCESS" }]);
 
-async function setUp(options: { reply: string; workflow?: boolean; reviewLog?: string; ghScript?: (wt: string) => string }) {
+async function setUp(options: {
+  reply: string;
+  workflow?: boolean;
+  reviewLog?: string;
+  ghScript?: (wt: string) => string;
+}) {
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-check-")));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
   git(main, "init", "-q", "-b", "main");
@@ -44,7 +49,10 @@ async function setUp(options: { reply: string; workflow?: boolean; reviewLog?: s
   writeFileSync(join(wt, "openspec", "config.yaml"), "schema: x\n");
   writeState(wt, { stage: "monitor", taskName: "ship it" });
   if (options.reviewLog !== undefined)
-    writeFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "review-log.md"), options.reviewLog);
+    writeFileSync(
+      join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "review-log.md"),
+      options.reviewLog,
+    );
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-check-gh-")));
   const reply = join(bin, "reply.json");
@@ -58,11 +66,20 @@ async function setUp(options: { reply: string; workflow?: boolean; reviewLog?: s
 
   const handlers = new Map<string, Handler[]>();
   const commands = new Map<string, CommandHandler>();
-  const sent: { customType?: string; content?: unknown; display?: boolean; triggerTurn?: boolean }[] = [];
+  const sent: {
+    customType?: string;
+    content?: unknown;
+    display?: boolean;
+    triggerTurn?: boolean;
+  }[] = [];
   let selects = 0;
   let name: string | undefined;
   const entries = [
-    { type: "custom", customType: "lifecycle-role", data: { kind: "role", role: "lead", task: "ship it" } },
+    {
+      type: "custom",
+      customType: "lifecycle-role",
+      data: { kind: "role", role: "lead", task: "ship it" },
+    },
   ];
   const fakePi = {
     on: (event: string, handler: Handler) =>
@@ -75,13 +92,17 @@ async function setUp(options: { reply: string; workflow?: boolean; reviewLog?: s
     setSessionName: (value: string) => {
       name = value;
     },
-    sendMessage: (message: { customType?: string; content?: unknown; display?: boolean }, opts?: { triggerTurn?: boolean }) => {
+    sendMessage: (
+      message: { customType?: string; content?: unknown; display?: boolean },
+      opts?: { triggerTurn?: boolean },
+    ) => {
       sent.push({ ...message, triggerTurn: opts?.triggerTurn });
     },
     appendEntry: () => {},
     registerTool: () => {},
     registerFlag: () => {},
-    getFlag: (flag: string) => (options.workflow && flag === "pi-gui-workflow-lead" ? "wf-1" : undefined),
+    getFlag: (flag: string) =>
+      options.workflow && flag === "pi-gui-workflow-lead" ? "wf-1" : undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };
