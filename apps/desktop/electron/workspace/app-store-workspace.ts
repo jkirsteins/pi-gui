@@ -13,6 +13,7 @@ import type {
   WorkspaceRef,
 } from "@pi-gui/session-driver";
 import type {
+  CreateProjectInput,
   CreateSessionInput,
   DesktopAppState,
   ForkThreadInput,
@@ -32,6 +33,7 @@ import {
 import type { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
 import type { PendingAutoTitle } from "../conversation/session-state-map";
+import { createNewProject } from "./new-project";
 import * as worktree from "./app-store-worktree";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
 import type { ResolvedExtensionFlags } from "./extension-flags";
@@ -70,6 +72,7 @@ export interface WorkspaceOwnerHost {
     hide(workspaceId: string): Promise<void>;
   };
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
+  setNewProjectBaseFolder(path: string): void;
   /** Adds or replaces a starting thread. */
   putThreadStart(record: ThreadStartRecord): void;
   removeThreadStart(id: string): void;
@@ -173,6 +176,7 @@ export interface WorkspaceOwner {
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
   startThread(input: StartThreadInput): Promise<DesktopAppState>;
   startThreadFromPhone(input: StartThreadInput): Promise<SessionRef>;
+  createProject(input: CreateProjectInput): Promise<SessionRef>;
   startWorktreeThread: (input: {
     readonly rootWorkspaceId: string;
     readonly title: string;
@@ -213,6 +217,7 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     removeWorktree: (input) => worktree.removeWorktree(store, input),
     startThread: (input) => worktree.startThread(store, input),
     startThreadFromPhone: (input) => worktree.startThreadFromPhone(store, input),
+    createProject: (input) => createNewProject(store, input),
     startWorktreeThread: (input) => worktree.startWorktreeThread(store, input),
     forkThread: (input) => worktree.forkThread(store, input),
     reconcileWorktrees: () => worktree.reconcileWorktrees(store),
@@ -236,7 +241,10 @@ export function fallbackSelectionAfterWorkspaceRemoval(
   };
 }
 
-async function addWorkspace(store: WorkspaceOwnerHost, path: string): Promise<DesktopAppState> {
+export async function addWorkspace(
+  store: WorkspaceOwnerHost,
+  path: string,
+): Promise<DesktopAppState> {
   await store.initialize();
   const normalizedPath = path.trim();
   if (!normalizedPath) {

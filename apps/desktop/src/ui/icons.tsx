@@ -806,3 +806,17 @@ export function WarningIcon() {
     </Icon>
   );
 }
+
+export function FolderPlusIcon() {
+  return (
+    <Icon>
+      <path
+        d="M2.75 6.5a1.75 1.75 0 0 1 1.75-1.75h3.1l1.5 1.7h6.4a1.75 1.75 0 0 1 1.75 1.75v5.3a1.75 1.75 0 0 1-1.75 1.75H4.5a1.75 1.75 0 0 1-1.75-1.75V6.5Z"
+        stroke="currentColor"
+        strokeLinejoin="round"
+        strokeWidth="1.5"
+      />
+      <path d="M10 9v4M8 11h4" stroke="currentColor" strokeLinecap="round" strokeWidth="1.4" />
+    </Icon>
+  );
+}
