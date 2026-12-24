@@ -2,6 +2,7 @@ import type {
   BacklogComment as PhoneComment,
   BacklogList,
   BacklogProblem,
+  BacklogProject,
   BacklogTask,
   BacklogTaskDetail as PhoneTaskDetail,
   Message,
@@ -34,6 +35,7 @@ export interface PhoneBacklogHost {
 }
 
 export const NO_BACKLOG = "This project has no backlog.";
+export const LIST_TASK_TOO_LARGE = "A task is too large to show on the phone.";
 export const TASK_TOO_LARGE = "The task is too large to show on the phone.";
 
 const KINDS: Record<BacklogErrorKind, BacklogProblemKind> = {
@@ -97,14 +99,71 @@ function listMessage(page: BacklogList): Message {
   return { type: "backlog_list", content: page };
 }
 
+function fitTask(task: BacklogTask, page: (task: BacklogTask) => Message): BacklogTask | undefined {
+  const copy: BacklogTask = {
+    ...task,
+    labels: task.labels ? [...task.labels] : undefined,
+    dependencies: task.dependencies ? [...task.dependencies] : undefined,
+  };
+  if (copy.labels === undefined) delete copy.labels;
+  if (copy.dependencies === undefined) delete copy.dependencies;
+  while (messageBytes(page(copy)) > MAX_PLAINTEXT_BYTES) {
+    const texts: { bytes: number; cut: () => void }[] = [];
+    for (const field of [
+      "title",
+      "status",
+      "priority",
+      "task_type",
+      "milestone",
+      "parent",
+    ] as const) {
+      const text = copy[field];
+      if (text !== undefined) {
+        texts.push({ bytes: utf8Bytes(text), cut: () => (copy[field] = halve(text)) });
+      }
+    }
+    for (const list of [copy.labels, copy.dependencies]) {
+      for (const [index, text] of (list ?? []).entries()) {
+        texts.push({ bytes: utf8Bytes(text), cut: () => (list![index] = halve(text)) });
+      }
+    }
+    const longest = texts.reduce<(typeof texts)[number] | undefined>(
+      (best, entry) => (best === undefined || entry.bytes > best.bytes ? entry : best),
+      undefined,
+    );
+    if (longest === undefined || longest.bytes <= SHORT_TEXT_BYTES) return undefined;
+    longest.cut();
+  }
+  return copy;
+}
+
 export function backlogListMessages(
   project: string,
   revision: number,
   list: BacklogTaskList,
 ): Message[] {
-  const tasks = phoneBacklogTasks(list.tasks);
   const statuses = [...list.statuses];
-  const total = tasks.length;
+  const total = list.tasks.length;
+  const fitted: BacklogTask[] = [];
+  for (const task of phoneBacklogTasks(list.tasks)) {
+    const cut = fitTask(task, (single) =>
+      listMessage({ project, revision, start: 0, total, statuses, tasks: [single] }),
+    );
+    if (cut === undefined) {
+      return [
+        listMessage({
+          project,
+          revision,
+          start: 0,
+          total: 0,
+          statuses,
+          problem: problem(BacklogProblemKind.CliError, LIST_TASK_TOO_LARGE),
+        }),
+      ];
+    }
+    fitted.push(cut);
+  }
+  const tasks = fitted;
   if (total === 0) {
     return [listMessage({ project, revision, start: 0, total: 0, statuses })];
   }
@@ -213,6 +272,7 @@ export class PhoneBacklog {
   private reading = false;
   private again = false;
   private token = 0;
+  private taskToken = 0;
   private disposed = false;
 
   constructor(
@@ -222,17 +282,15 @@ export class PhoneBacklog {
 
   async projects(): Promise<void> {
     const repositories = await this.host.listRepositories();
-    this.send({
-      type: "backlog_projects",
-      content: {
-        projects: repositories
-          .filter((repository) => repository.hasBacklog)
-          .map((repository) => ({
-            id: repository.id,
-            name: cutChars(repository.name, TITLE_MAX_CHARS),
-          })),
-      },
-    });
+    const projects: BacklogProject[] = [];
+    for (const repository of repositories.filter((entry) => entry.hasBacklog)) {
+      projects.push({ id: repository.id, name: cutChars(repository.name, TITLE_MAX_CHARS) });
+      if (messageBytes({ type: "backlog_projects", content: { projects } }) > MAX_PLAINTEXT_BYTES) {
+        projects.pop();
+        break;
+      }
+    }
+    this.send({ type: "backlog_projects", content: { projects } });
   }
 
   watch(raw: unknown): void {
@@ -340,6 +398,7 @@ export class PhoneBacklog {
     const task = content?.task;
     if (typeof project !== "string" || project === "") return;
     if (typeof task !== "string" || !BACKLOG_TASK_ID.test(task)) return;
+    const token = ++this.taskToken;
     const answer = (found: BacklogProblem): Message => ({
       type: "backlog_task_detail",
       content: { project, task, problem: found },
@@ -358,7 +417,7 @@ export class PhoneBacklog {
     } catch (error) {
       message = answer(thrown(error));
     }
-    if (!this.disposed) this.send(message);
+    if (!this.disposed && token === this.taskToken) this.send(message);
   }
 
   dispose(): void {

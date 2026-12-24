@@ -5,12 +5,14 @@ import type {
   Message,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type {
+  BacklogResult,
   BacklogRepository,
   BacklogTaskDetail,
   BacklogTaskList,
   BacklogTaskSummary,
 } from "../../contracts/backlog";
 import { MAX_PLAINTEXT_BYTES, messageBytes } from "../../electron/remote/phone-projection";
+import { backlogListMessages } from "../../electron/remote/phone-backlog";
 import { PhoneView } from "../../electron/remote/phone-view";
 import { fakeClock, fakeHost, stateOf } from "./phone-fake-host";
 
@@ -269,4 +271,62 @@ test("the phone gets a task's text, trimmed to fit one message", async () => {
   await ask({ project: "W1", task: "nope" });
   await ask({ task: "TASK-1" });
   expect(fake.sent).toHaveLength(count);
+});
+
+test("a slower earlier task read never replaces a later one", async () => {
+  const { fake, messages, receive, settle } = setup();
+  fake.backlog.repositories = [repo("W1", "pi-gui", true)];
+  const resolvers: ((value: BacklogResult<BacklogTaskDetail>) => void)[] = [];
+  fake.host.backlog.getTask = () =>
+    new Promise((resolve) => {
+      resolvers.push(resolve);
+    });
+  receive({ type: "backlog_task_request", content: { project: "W1", task: "TASK-1" } });
+  await settle();
+  receive({ type: "backlog_task_request", content: { project: "W1", task: "TASK-1" } });
+  await settle();
+  expect(resolvers).toHaveLength(2);
+  resolvers[1]!({ ok: true, value: detail({ description: "new" }) });
+  await settle();
+  resolvers[0]!({ ok: true, value: detail({ description: "old" }) });
+  await settle();
+  const sent = messages("backlog_task_detail");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.content.description).toBe("new");
+});
+
+test("a task too large for one page is cut to fit", () => {
+  const list: BacklogTaskList = {
+    statuses: ["To Do", "Done"],
+    tasks: [summary(1, { title: "x".repeat(66000) }), summary(2, { title: "Two" })],
+  };
+  const pages = backlogListMessages("W1", 1, list).map(
+    (m) => m as Extract<Message, { type: "backlog_list" }>,
+  );
+  for (const page of pages) {
+    expect(messageBytes(page)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+    expect(page.content.total).toBe(2);
+  }
+  const all = pages.flatMap((page) => page.content.tasks ?? []);
+  expect(all[0]!.id).toBe("TASK-1");
+  expect(all[0]!.title.startsWith("x")).toBe(true);
+  expect(all[0]!.title.endsWith(" [trimmed]")).toBe(true);
+  expect(all[1]!.title).toBe("Two");
+  expect(list.tasks[0]!.title).toBe("x".repeat(66000));
+});
+
+test("the projects reply fits one message", async () => {
+  const { fake, messages, receive, settle } = setup();
+  fake.backlog.repositories = Array.from({ length: 400 }, (_, i) =>
+    repo(`W${i}`, "\u{1F680}".repeat(120), true),
+  );
+  receive({ type: "backlog_projects_request" });
+  await settle();
+  const sent = messages("backlog_projects");
+  expect(sent).toHaveLength(1);
+  expect(messageBytes(sent[0]!)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+  const projects = sent[0]!.content.projects ?? [];
+  expect(projects.length).toBeGreaterThan(0);
+  expect(projects.length).toBeLessThan(400);
+  expect(projects.map((p) => p.id)).toEqual(projects.map((_, i) => `W${i}`));
 });
