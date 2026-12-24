@@ -4,12 +4,15 @@ title: 'Standing guard: send acknowledgement budget tests on desktop and phone'
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
+updated_date: '2026-12-24T10:09:10Z'
 labels:
   - desktop
   - ios
   - testing
   - ux
-dependencies: []
+dependencies:
+  - TASK-473.7
+  - TASK-473.4
 parent_task_id: TASK-473
 priority: medium
 type: chore
