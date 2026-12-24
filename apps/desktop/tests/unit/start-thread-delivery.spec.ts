@@ -55,6 +55,7 @@ function fixture(deliver: Delivery) {
     getSessionError: () => undefined,
     setSessionError: () => undefined,
     isThreadPaused: () => false,
+    diskLevel: () => "normal" as const,
     turnStartPending: () => false,
     getQueuedComposerMessages: () => [],
     persistUiState: async () => undefined,

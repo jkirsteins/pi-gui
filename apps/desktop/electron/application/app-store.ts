@@ -16,7 +16,7 @@ import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-dri
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
 import { recordActionError } from "./action-error-scope";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readFile, realpath, stat, statfs } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import {
@@ -271,6 +271,7 @@ import { ThreadPauseStore } from "../thread-pause/pause-store";
 import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { cpus, loadavg } from "node:os";
+import { DiskMonitor, type DiskLevel } from "../turn-gate/disk-monitor";
 import { LoadMonitor } from "../turn-gate/load-monitor";
 import { isLowPriorityBrief, TurnGate, type TurnGateFacts } from "../turn-gate/turn-gate";
 import { earliestScheduledWakeAt } from "../scheduled-tasks/scheduled-task-schedule";
@@ -318,6 +319,7 @@ export interface DesktopAppStoreOptions {
   readonly runtime: DesktopRuntimeOptions;
   /** Milliseconds between machine load readings; undefined takes none (tests feed them). */
   readonly turnLoadSampleMs?: number;
+  readonly diskSampleMs?: number;
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
     options: GenerateThreadTitleOptions,
@@ -568,6 +570,7 @@ export class DesktopAppStore {
   /** Decides when an agent-started turn may begin; reads this store's state and never writes it. */
   private readonly turnGate: TurnGate;
   private readonly loadMonitor: LoadMonitor;
+  private readonly diskMonitor: DiskMonitor;
   private readonly turnRefs = new Map<string, SessionRef>();
   private readonly finishedThreadStartIds = new Set<string>();
   private viewedThreads: () => ReadonlySet<string> = () => new Set();
@@ -588,6 +591,20 @@ export class DesktopAppStore {
       },
       sampleEveryMs: options.turnLoadSampleMs,
       onChange: (high) => this.turnGate.setLoadHigh(high),
+    });
+    this.diskMonitor = new DiskMonitor({
+      paths: () => [
+        options.userDataDir,
+        join(options.userDataDir, "worktrees"),
+        ...this.state.workspaces.filter((w) => !w.rootWorkspaceId).map((w) => w.path),
+      ],
+      freeBytes: (path) => statfs(path).then((s) => Number(s.bavail) * Number(s.bsize)),
+      timers: {
+        setInterval: (callback, ms) => setInterval(callback, ms),
+        clearInterval: (handle) => clearInterval(handle as NodeJS.Timeout),
+      },
+      sampleEveryMs: options.diskSampleMs,
+      onChange: ({ level }) => this.onDiskChange(level),
     });
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
     this.bundledMcpServers = options.bundledMcpServers ?? [];
@@ -859,6 +876,7 @@ export class DesktopAppStore {
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       sessionFromState: (sessionRef) => this.sessionFromState(sessionRef),
       isThreadPaused: (sessionRef) => this.threadPauses.isPaused(sessionRef),
+      diskLevel: () => this.diskMonitor.level(),
       passTurnGate: (sessionRef, starter, onHeld) => {
         const key = sessionKey(sessionRef);
         this.turnRefs.set(key, sessionRef);
@@ -994,6 +1012,8 @@ export class DesktopAppStore {
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       setNewProjectBaseFolder: (path) => this.setNewProjectBaseFolder(path),
       emit: () => this.emit(),
+      diskLevel: () => this.diskMonitor.level(),
+      waitForDiskSpace: () => this.waitForDiskSpace(),
       putThreadStart: (record) => this.putThreadStart(record),
       removeThreadStart: (id) => this.removeThreadStart(id),
       handOverThreadStart: (id, ref) => this.handOverThreadStart(id, ref),
@@ -1036,6 +1056,13 @@ export class DesktopAppStore {
       getPendingAutoTitle: (sessionRef) => this.getPendingAutoTitle(sessionRef),
       sendMessageToSession: (sessionRef, text, attachments, sendOptions) =>
         this.conversationOwner.sendMessageToSession(sessionRef, text, attachments, sendOptions),
+      submitComposerToSession: (sessionRef, text, attachments, submitOptions) =>
+        this.conversationOwner.submitComposerToSession(
+          sessionRef,
+          text,
+          attachments,
+          submitOptions,
+        ),
     });
 
     this.orchestrationOwner = createOrchestrationOwner({
@@ -2695,6 +2722,55 @@ export class DesktopAppStore {
     this.loadMonitor.feed(perCore, atMs);
   }
 
+  /** Test hook: one free-space reading in bytes. */
+  feedDiskFree(freeBytes: number): void {
+    this.diskMonitor.feed(freeBytes);
+  }
+
+  diskLevel(): DiskLevel {
+    return this.diskMonitor.level();
+  }
+
+  private readonly diskWaiters: (() => void)[] = [];
+
+  waitForDiskSpace(): Promise<void> {
+    if (this.diskMonitor.level() !== "critical") return Promise.resolve();
+    return new Promise((resolve) => this.diskWaiters.push(resolve));
+  }
+
+  private onDiskChange(level: DiskLevel): void {
+    if (level !== "critical") {
+      for (const resolve of this.diskWaiters.splice(0)) resolve();
+    }
+    this.turnGate.setDiskLevel(level);
+    this.threadPauses.setDiskCritical(level === "critical").catch((error: unknown) => {
+      console.warn("[disk-space] stopping or continuing threads failed", error);
+    });
+    this.emit();
+  }
+
+  /** The banner state, read from the monitor at every publish so it never goes stale. */
+  private withDiskSpace(input: DesktopAppState): DesktopAppState {
+    const level = this.diskMonitor.level();
+    const freeBytes = this.diskMonitor.freeBytes();
+    if (level === "normal" || freeBytes === undefined) {
+      if (input.diskSpace === undefined) return input;
+      const { diskSpace: _removed, ...rest } = input;
+      return rest;
+    }
+    const settings = input.turnSlotSettings;
+    const resumeAtGb = (level === "low" ? settings.diskLowGb : settings.diskCriticalGb) + 2;
+    const previous = input.diskSpace;
+    if (
+      previous?.level === level &&
+      previous.freeBytes === freeBytes &&
+      previous.resumeAtGb === resumeAtGb
+    ) {
+      return input;
+    }
+    return { ...input, diskSpace: { level, freeBytes, resumeAtGb } };
+  }
+
   /** Merges the given fields onto the current settings, so concurrent edits of other fields survive. */
   async setTurnSlotSettings(patch: Partial<TurnSlotSettings>): Promise<DesktopAppState> {
     await this.initialize();
@@ -2716,6 +2792,7 @@ export class DesktopAppStore {
 
   private applyTurnSlotSettings(notify = true): void {
     this.loadMonitor.configure(this.state.turnSlotSettings);
+    this.diskMonitor.configure(this.state.turnSlotSettings);
     this.turnGate.setSettings(this.state.turnSlotSettings, notify);
   }
 
@@ -6506,10 +6583,12 @@ export class DesktopAppStore {
     this.turnGate.update();
     this.state = this.withThreadPause(
       this.withTurnWait(
-        this.withArchivePending(
-          this.withPhoneAccess(
-            this.withRuntimeStatus(
-              this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+        this.withDiskSpace(
+          this.withArchivePending(
+            this.withPhoneAccess(
+              this.withRuntimeStatus(
+                this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+              ),
             ),
           ),
         ),
@@ -6541,10 +6620,20 @@ export class DesktopAppStore {
       return input;
     }
     this.projectedThreadPause = active || marked;
+    const critical = this.diskMonitor.level() === "critical";
+    const diskCauseOf = (view: ThreadPauseView | undefined) =>
+      view?.cause === "disk"
+        ? critical
+          ? ("disk" as const)
+          : ("disk-cleared" as const)
+        : undefined;
     const sameView = (
       a: ThreadPauseView | undefined,
       b: DesktopAppState["workspaces"][number]["sessions"][number]["pause"],
-    ) => a?.state === b?.state && a?.root?.sessionId === b?.root?.sessionId;
+    ) =>
+      a?.state === b?.state &&
+      a?.root?.sessionId === b?.root?.sessionId &&
+      diskCauseOf(a) === b?.cause;
     let changed = false;
     const workspaces = input.workspaces.map((workspace) => {
       let sessionsChanged = false;
@@ -6568,6 +6657,7 @@ export class DesktopAppStore {
             ? {
                 pause: {
                   state: view.state,
+                  ...(diskCauseOf(view) ? { cause: diskCauseOf(view)! } : {}),
                   ...(view.root
                     ? {
                         root: {

@@ -195,6 +195,38 @@ test("a worktree start that cannot create its worktree shows the error in the th
   }
 });
 
+test("a failed worktree start shows the real error line above the raw error", async () => {
+  test.setTimeout(120_000);
+  const workspace = await makeGitWorkspace("new-thread-start-summary");
+  const rig = await startStopWorkRig({
+    workspacePath: workspace,
+    reply: () => ({ text: "Start reply" }),
+  });
+  try {
+    const { window } = rig;
+    await chooseWorktree(window, workspace);
+    await writeFile(join(workspace, ".git", "worktrees"), "blocks worktree creation", {
+      flag: "wx",
+    });
+    await window.getByLabel("New thread prompt").fill("Say hello");
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    const alert = window.getByTestId("thread-start").getByRole("alert");
+    const summary = alert.getByTestId("thread-start-error-summary");
+    const raw = alert.getByTestId("thread-start-error-raw");
+    await expect(summary).toHaveText(/^fatal: could not create leading directories of/, {
+      timeout: 30_000,
+    });
+    await expect(summary).not.toContainText("Command failed");
+    await expect(raw).toContainText("Command failed: git");
+    await expect(raw).toContainText("worktree add");
+    const summaryBox = (await summary.boundingBox())!;
+    const rawBox = (await raw.boundingBox())!;
+    expect(rawBox.y).toBeGreaterThanOrEqual(summaryBox.y + summaryBox.height);
+  } finally {
+    await rig.close();
+  }
+});
+
 test("a local and a worktree start record the time of each step", async () => {
   test.setTimeout(180_000);
   const workspace = await makeGitWorkspace("new-thread-start-times");

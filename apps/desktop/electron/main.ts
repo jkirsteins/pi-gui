@@ -1329,7 +1329,7 @@ app
         if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
           claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
       },
-      ...(appTestMode ? {} : { turnLoadSampleMs: 5000 }),
+      ...(appTestMode ? {} : { turnLoadSampleMs: 5000, diskSampleMs: 5000 }),
       ...(appTestMode && process.env.PI_APP_TEST_HOLD_STARTUP_REFRESH === "1"
         ? {
             holdStartupRefresh: () =>
@@ -1640,6 +1640,7 @@ app
           orchestrationChildren: () => store.snapshot().orchestrationChildren,
           queuedMessages: (sessionRef: SessionRef) => store.getQueuedComposerMessages(sessionRef),
           feedTurnLoad: (perCore: number, atMs: number) => store.feedTurnLoad(perCore, atMs),
+          feedDiskFree: (bytes: number) => store.feedDiskFree(bytes),
           childNoticesSettled: () => store.childNoticesSettled(),
           scriptRunNotificationsSettled: () =>
             notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),

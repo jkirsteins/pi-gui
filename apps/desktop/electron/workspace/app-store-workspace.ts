@@ -72,6 +72,10 @@ export interface WorkspaceOwnerHost {
     hide(workspaceId: string): Promise<void>;
   };
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
+  /** The disk level; a start that begins while it is "critical" waits first. */
+  diskLevel(): "normal" | "low" | "critical";
+  /** Resolves when the disk level is no longer critical. */
+  waitForDiskSpace(): Promise<void>;
   setNewProjectBaseFolder(path: string): void;
   /** Adds or replaces a starting thread. */
   putThreadStart(record: ThreadStartRecord): void;
@@ -154,6 +158,17 @@ export interface WorkspaceOwnerHost {
       readonly onDispatched?: () => void;
     },
   ): Promise<void>;
+  /** The composer's path: at the critical disk level it queues the message for the turn gate to hold. */
+  submitComposerToSession(
+    sessionRef: SessionRef,
+    text: string,
+    attachments: readonly ComposerAttachment[],
+    options: {
+      readonly startedBy?: "user";
+      readonly userSubmit?: true;
+      readonly allowCommands: false;
+    },
+  ): Promise<DesktopAppState>;
 }
 
 export interface WorkspaceOwner {

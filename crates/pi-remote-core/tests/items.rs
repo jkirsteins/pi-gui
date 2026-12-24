@@ -18,6 +18,7 @@ fn tool(
         status,
         glyph,
         meta: meta.into(),
+        detail: None,
     }
 }
 
@@ -25,6 +26,7 @@ fn call(name: &str, failed: bool) -> ToolCall {
     ToolCall {
         name: name.into(),
         failed,
+        error: None,
     }
 }
 
@@ -72,7 +74,10 @@ fn consecutive_tool_entries_fold_into_one_group() {
                 ..entry(13, EntryKind::Assistant, "# Done", false)
             },
             TranscriptEntry {
-                tool: Some(call("edit", true)),
+                tool: Some(ToolCall {
+                    error: Some("raw failure".into()),
+                    ..call("edit", true)
+                }),
                 ..entry(14, EntryKind::Tool, "Edit a.ts", false)
             },
         ],
@@ -123,7 +128,10 @@ fn consecutive_tool_entries_fold_into_one_group() {
             ItemView::Tools {
                 summary: "Edit a.ts".into(),
                 running: false,
-                tools: vec![tool(14, "Edit a.ts", Failed, Diff, "edit \u{b7} failed")]
+                tools: vec![ToolRowView {
+                    detail: Some("raw failure".into()),
+                    ..tool(14, "Edit a.ts", Failed, Diff, "edit \u{b7} failed")
+                }]
             },
         ]
     );
