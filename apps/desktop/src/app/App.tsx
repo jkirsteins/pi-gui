@@ -1020,9 +1020,7 @@ export default function App() {
       ) : null}
       <main className={mainClassName} style={workbenchWidth.style}>
         <DiskSpaceBanner space={snapshot.diskSpace} />
-        {snapshot.quitWait ? (
-          <QuitWaitNotice threads={snapshot.quitWait.threads} api={api} />
-        ) : null}
+        {snapshot.quitWait && <QuitWaitNotice threads={snapshot.quitWait.threads} api={api} />}
         <Topbar
           activeView={snapshot.activeView}
           rootWorkspace={
