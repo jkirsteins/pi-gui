@@ -116,6 +116,7 @@ export const quickAnswerKey = (workspaceId: string, sessionId: string) =>
 export const SETTINGS_THEME_MODE_KEY = "settings-theme-mode";
 export const SETTINGS_THEME_PRESET_KEY = "settings-theme-preset";
 export const SETTINGS_TRANSPARENCY_KEY = "settings-transparency";
+export const SETTINGS_QUICK_ANSWERS_KEY = "settings-quick-answers";
 export const notificationPreferenceKey = (field: string) =>
   `settings-notification-preference:${field}`;
 export const NOTIFICATION_PERMISSION_REQUEST_KEY = "notification-permission-request";

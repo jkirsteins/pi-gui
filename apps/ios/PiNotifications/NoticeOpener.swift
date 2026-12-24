@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import UserNotifications
+@preconcurrency import UserNotifications
 
 /// Opens a push's sealed notice with the stored pairing.
 enum NoticeOpener {
@@ -15,22 +15,71 @@ enum NoticeOpener {
         return decoder
     }
 
+    /// The card a notice can answer.
+    struct Quick: Decodable {
+        let thread: String
+        let card: String
+        let options: [String]
+    }
+
     private struct Notice: Decodable {
         let title: String
         let body: String
+        let quick: Quick?
     }
 
-    /// A copy of `content` with the notice's title and body, or `content` itself when the notice does not open.
-    static func content(for content: UNNotificationContent, pairing: Data?) -> UNNotificationContent {
+    /// The prepared content and, for a quick answer, the category it needs.
+    static func prepare(_ content: UNNotificationContent, pairing: Data?) -> (
+        content: UNNotificationContent, category: UNNotificationCategory?
+    ) {
         guard let pairing,
             let thread = content.userInfo["thread"] as? String,
             let sealed = content.userInfo["sealed"] as? String,
             let notice = open(sealed: sealed, thread: thread, pairing: pairing),
             let copy = content.mutableCopy() as? UNMutableNotificationContent
-        else { return content }
+        else { return (content, nil) }
         copy.title = notice.title
         copy.body = notice.body
-        return copy
+        guard let quick = notice.quick, !quick.options.isEmpty else { return (copy, nil) }
+        let category = category(for: quick.options)
+        copy.categoryIdentifier = category.identifier
+        return (copy, category)
+    }
+
+    /// The card of the sealed notice, only when the shown title, body and category match that notice.
+    static func quick(content: UNNotificationContent, pairing: Data?) -> Quick? {
+        guard let pairing,
+            let thread = content.userInfo["thread"] as? String,
+            let sealed = content.userInfo["sealed"] as? String,
+            let notice = open(sealed: sealed, thread: thread, pairing: pairing),
+            let quick = notice.quick,
+            content.title == notice.title, content.body == notice.body,
+            content.categoryIdentifier == category(for: quick.options).identifier
+        else { return nil }
+        return quick
+    }
+
+    /// The category of a quick answer with these options.
+    static func category(for options: [String]) -> UNNotificationCategory {
+        let digest = SHA256.hash(data: Data(options.map { "\($0.utf8.count):\($0)" }.joined().utf8))
+            .map { String(format: "%02x", $0) }.joined().prefix(16)
+        let actions = options.enumerated().map { index, option in
+            UNNotificationAction(identifier: "pi.option.\(index)", title: option, options: [.authenticationRequired])
+        }
+        return UNNotificationCategory(
+            identifier: "pi.quick." + digest, actions: actions, intentIdentifiers: [], options: [])
+    }
+
+    /// Adds `category` to the app's categories, then calls `done` once iOS has them.
+    static func register(_ category: UNNotificationCategory, then done: @escaping @Sendable () -> Void) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationCategories { existing in
+            var categories = existing.filter { $0.identifier != category.identifier }
+            categories.insert(category)
+            center.setNotificationCategories(categories)
+            // A second read is a round trip to the notification daemon, so the set has landed.
+            center.getNotificationCategories { _ in done() }
+        }
     }
 
     private static func open(sealed: String, thread: String, pairing: Data) -> Notice? {
