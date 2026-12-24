@@ -324,13 +324,16 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "resumeBelow",
       "resumeAfterSeconds",
       "loadFloor",
+      "diskPauseEnabled",
+      "diskLowGb",
+      "diskCriticalGb",
     ];
     knownKeys(turnSlots, keys, "turnSlots");
     for (const key of keys)
       optional(
         turnSlots,
         key,
-        key === "capEnabled" || key === "loadPauseEnabled"
+        key === "capEnabled" || key === "loadPauseEnabled" || key === "diskPauseEnabled"
           ? boolean
           : (v) => typeof v === "number" && Number.isFinite(v),
         `turnSlots.${key}`,
@@ -897,6 +900,9 @@ function toTurnSlotSettings(value: unknown): TurnSlotSettings | undefined {
   write("resumeBelow", typeof candidate.resumeBelow === "number");
   write("resumeAfterSeconds", typeof candidate.resumeAfterSeconds === "number");
   write("loadFloor", typeof candidate.loadFloor === "number");
+  write("diskPauseEnabled", typeof candidate.diskPauseEnabled === "boolean");
+  write("diskLowGb", typeof candidate.diskLowGb === "number");
+  write("diskCriticalGb", typeof candidate.diskCriticalGb === "number");
   return settings;
 }
 

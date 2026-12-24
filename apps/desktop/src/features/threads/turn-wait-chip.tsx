@@ -33,7 +33,11 @@ export function TurnWaitChip({
       <span className="meta-chip turn-wait" data-testid="turn-wait" data-reason={session.turnWait}>
         {session.turnWait === "load"
           ? t("turnSlots.pausedHighLoad")
-          : t("turnSlots.waitingForSlot")}
+          : session.turnWait === "disk-low"
+            ? t("turnSlots.pausedLowDisk")
+            : session.turnWait === "disk-critical"
+              ? t("turnSlots.pausedDiskFull")
+              : t("turnSlots.waitingForSlot")}
         <button
           className="turn-wait__resume"
           data-testid="turn-wait-resume"

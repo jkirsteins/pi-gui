@@ -935,6 +935,8 @@ pub struct ToolRowView {
     pub glyph: ToolGlyphView,
     /// The tool name, a middle dot and the status word.
     pub meta: String,
+    /// The raw error of a failed step, when the desktop sent it.
+    pub detail: Option<String>,
 }
 
 /// An image attachment of a user message.
