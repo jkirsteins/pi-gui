@@ -251,10 +251,11 @@ fn image_messages_and_entry_fields_have_the_documented_json() {
         tool: Some(ToolCall {
             name: "bash".into(),
             failed: true,
+            error: Some("raw error".into()),
         }),
         worked_ms: Some(125_000),
     };
-    let json = r#"{"index":4,"kind":"user","text":"look","streaming":false,"images":["a.png"],"tool":{"name":"bash","failed":true},"worked_ms":125000}"#;
+    let json = r#"{"index":4,"kind":"user","text":"look","streaming":false,"images":["a.png"],"tool":{"name":"bash","failed":true,"error":"raw error"},"worked_ms":125000}"#;
     assert_eq!(serde_json::to_string(&entry).unwrap(), json);
     round_trip::<TranscriptEntry>(json);
 

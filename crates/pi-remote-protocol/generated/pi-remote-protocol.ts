@@ -86,7 +86,7 @@ export enum LimitTone {
 	Warning = "warning",
 }
 
-/** One provider limit status, as the desktop words it. */
+/** One limit status, as the desktop words it. */
 export interface LimitLine {
 	/** The tone of the line. */
 	tone: LimitTone;
@@ -305,6 +305,8 @@ export interface ToolCall {
 	name: string;
 	/** Whether the call failed. */
 	failed: boolean;
+	/** The raw error of a failed setup step, when the desktop has it. */
+	error?: string;
 }
 
 /** One numbered entry of a thread transcript. */

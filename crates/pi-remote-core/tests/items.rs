@@ -25,6 +25,7 @@ fn call(name: &str, failed: bool) -> ToolCall {
     ToolCall {
         name: name.into(),
         failed,
+        error: None,
     }
 }
 

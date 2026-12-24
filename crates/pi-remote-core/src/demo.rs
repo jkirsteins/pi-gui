@@ -171,10 +171,11 @@ fn history(count: u32) -> Vec<TranscriptEntry> {
 }
 
 fn install_history() -> Vec<TranscriptEntry> {
-    let tool = |index, text: &str, name: &str, failed| TranscriptEntry {
+    let tool = |index, text: &str, name: &str, failed, error: Option<&str>| TranscriptEntry {
         tool: Some(ToolCall {
             name: name.into(),
             failed,
+            error: error.map(str::to_owned),
         }),
         ..entry(index, EntryKind::Tool, text)
     };
@@ -187,8 +188,16 @@ fn install_history() -> Vec<TranscriptEntry> {
                 "The dependency update fails. Here is what I see.",
             )
         },
-        tool(1, "Read package.json", "read", false),
-        tool(2, "Ran pnpm install", "bash", true),
+        tool(1, "Read package.json", "read", false, None),
+        tool(
+            2,
+            "Ran pnpm install",
+            "bash",
+            true,
+            Some(
+                "npm ERR! code ENOSPC\nnpm ERR! syscall write\nnpm ERR! errno -28\nnpm ERR! nospc ENOSPC: no space left on device, write",
+            ),
+        ),
         TranscriptEntry {
             worked_ms: Some(125_000),
             ..entry(3, EntryKind::Assistant, INSTALL_REPLY)

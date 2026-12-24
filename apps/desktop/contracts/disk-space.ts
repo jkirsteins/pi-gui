@@ -1,4 +1,6 @@
 import type { DesktopAppState } from "./desktop-state";
+import { LimitTone } from "../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import type { LimitStatusLine } from "./limit-status";
 
 export type DiskSpace = NonNullable<DesktopAppState["diskSpace"]>;
 
@@ -11,21 +13,17 @@ export function formatFreeSpace(bytes: number): string {
   return `${Math.floor(gb)} GB`;
 }
 
-export function diskSpaceLine(space: DiskSpace): {
-  tone: "warning" | "error";
-  title: string;
-  detail: string;
-} {
+export function diskSpaceLine(space: DiskSpace): LimitStatusLine {
   const free = formatFreeSpace(space.freeBytes);
   if (space.level === "low") {
     return {
-      tone: "warning",
+      tone: LimitTone.Warning,
       title: `Low disk space: ${free} free`,
       detail: `Scheduled runs, reviewers and babysitters wait until ${space.resumeAtGb} GB is free.`,
     };
   }
   return {
-    tone: "error",
+    tone: LimitTone.Error,
     title: `Disk almost full: ${free} free`,
     detail: `Running threads were stopped. Nothing new starts until ${space.resumeAtGb} GB is free. Free up space on your Mac.`,
   };

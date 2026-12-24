@@ -319,6 +319,9 @@ pub struct ToolCall {
     pub name: String,
     /// Whether the call failed.
     pub failed: bool,
+    /// The raw error of a failed setup step, when the desktop has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// Where an image of a thread comes from.
@@ -388,7 +391,7 @@ pub enum LimitTone {
     Warning,
 }
 
-/// One provider limit status, as the desktop words it.
+/// One limit status, as the desktop words it.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct LimitLine {

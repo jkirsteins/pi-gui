@@ -190,7 +190,7 @@ public enum LimitTone: String, Codable {
 	case warning
 }
 
-/// One provider limit status, as the desktop words it.
+/// One limit status, as the desktop words it.
 public struct LimitLine: Codable {
 	/// The tone of the line.
 	public let tone: LimitTone
@@ -507,10 +507,13 @@ public struct ToolCall: Codable {
 	public let name: String
 	/// Whether the call failed.
 	public let failed: Bool
+	/// The raw error of a failed setup step, when the desktop has it.
+	public let error: String?
 
-	public init(name: String, failed: Bool) {
+	public init(name: String, failed: Bool, error: String?) {
 		self.name = name
 		self.failed = failed
+		self.error = error
 	}
 }
 
