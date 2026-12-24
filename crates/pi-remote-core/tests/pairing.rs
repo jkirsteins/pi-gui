@@ -138,14 +138,14 @@ fn ending_answers_stop_retrying() {
 
     // (c) only protocol version 11
     let mut desktop = FakeDesktop::new();
-    desktop.versions = VersionRange { min: 11, max: 11 };
+    desktop.versions = VersionRange { min: 12, max: 12 };
     let code = desktop.pairing_code(5, 61_000);
     let mut shell = pair_refused(&mut desktop, code);
     assert_eq!(
         shell.state(),
         ConnectionView::Incompatible {
-            phone: VersionView { min: 1, max: 10 },
-            desktop: VersionView { min: 11, max: 11 }
+            phone: VersionView { min: 1, max: 11 },
+            desktop: VersionView { min: 12, max: 12 }
         }
     );
     assert_eq!(shell.saves(), 0);

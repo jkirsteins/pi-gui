@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type {
   Message,
@@ -23,6 +24,9 @@ import {
   newThreadOptionsMessage,
   threadModelOptionsMessage,
   type PhoneStartHost,
+  handlePhoneCreateProject,
+  newProjectOptionsMessage,
+  type PhoneCreateHost,
 } from "./phone-start";
 import { PhoneUploads, type ImageSize } from "./phone-uploads";
 import {
@@ -58,6 +62,7 @@ export interface PhoneViewHost {
   };
   readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
   readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
+  readonly create: PhoneCreateHost;
   readonly projects: PhoneProjectHost;
   readonly runs: PhoneRunHost;
   readonly backlog: PhoneBacklogHost;
@@ -284,6 +289,12 @@ export class PhoneView {
         if (answer) this.host.send(answer);
         return;
       }
+      case "new_project_options_request":
+        this.host.send(newProjectOptionsMessage(this.host.snapshot(), homedir()));
+        return;
+      case "create_project":
+        this.answer(handlePhoneCreateProject(message.content, this.host.create));
+        return;
       case "start_thread": {
         const result = handlePhoneStart(message.content, {
           ...this.host.start,

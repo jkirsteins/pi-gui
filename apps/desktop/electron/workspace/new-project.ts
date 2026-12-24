@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, readdir, realpath, stat } from "node:fs/promises";
+import { mkdir, readdir, realpath, rmdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { SessionRef } from "@pi-gui/session-driver";
@@ -54,6 +54,28 @@ export async function ensureEmptyFolder(path: string): Promise<void> {
   }
 }
 
+/** The parent folders of `path` that do not exist yet, outermost first. */
+async function missingParents(path: string): Promise<string[]> {
+  const missing: string[] = [];
+  for (let dir = dirname(path); ; dir = dirname(dir)) {
+    if (
+      await stat(dir).then(
+        () => true,
+        () => false,
+      )
+    ) {
+      return missing;
+    }
+    missing.unshift(dir);
+    if (dirname(dir) === dir) return missing;
+  }
+}
+
+/** Removes the given folders, deepest first. `rmdir` removes only empty folders, so one that holds anything stays. */
+async function removeEmptyFolders(folders: readonly string[]): Promise<void> {
+  for (const dir of [...folders].reverse()) await rmdir(dir).catch(() => undefined);
+}
+
 export async function createNewProject(
   host: WorkspaceOwnerHost,
   input: CreateProjectInput,
@@ -63,22 +85,31 @@ export async function createNewProject(
     throw new Error("Enter a folder name, not a path.");
   }
   const path = join(input.baseFolder, name);
-  await ensureEmptyFolder(path);
-  await execFileAsync("git", ["init"], { cwd: path });
+  const made = await missingParents(path);
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await ensureEmptyFolder(path);
+    await execFileAsync("git", ["init"], { cwd: path });
 
-  await addWorkspace(host, path);
-  const canonicalPath = await realpath(path);
-  const workspace = host.workspaceState().workspaces.find((entry) => entry.path === canonicalPath);
-  if (!workspace) throw new Error(`Could not add ${path} as a project.`);
+    await addWorkspace(host, path);
+    const canonicalPath = await realpath(path);
+    const workspace = host
+      .workspaceState()
+      .workspaces.find((entry) => entry.path === canonicalPath);
+    if (!workspace) throw new Error(`Could not add ${path} as a project.`);
 
-  host.setNewProjectBaseFolder(input.baseFolder);
-  const { record } = await beginThreadStart(host, {
-    rootWorkspaceId: workspace.id,
-    environment: "local",
-    prompt: input.description,
-    ...(host.isBuiltinExtensionEnabled(PROJECT_BOOTSTRAP_BUILTIN_NAME)
-      ? { appFlags: { [BOOTSTRAP_FLAG]: true } }
-      : {}),
-  });
-  return { workspaceId: record.workspaceId, sessionId: record.sessionId };
+    host.setNewProjectBaseFolder(input.baseFolder);
+    const { record } = await beginThreadStart(host, {
+      rootWorkspaceId: workspace.id,
+      environment: "local",
+      prompt: input.description,
+      ...(host.isBuiltinExtensionEnabled(PROJECT_BOOTSTRAP_BUILTIN_NAME)
+        ? { appFlags: { [BOOTSTRAP_FLAG]: true } }
+        : {}),
+    });
+    return { workspaceId: record.workspaceId, sessionId: record.sessionId };
+  } catch (error) {
+    await removeEmptyFolders(made);
+    throw error;
+  }
 }
