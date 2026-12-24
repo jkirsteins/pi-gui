@@ -41,5 +41,5 @@ On a chosen option, the app SHALL take the card and options only from the sealed
 - **AND** the action `pi.option.3` with the matching content and the pairing gives nothing
 - **WHEN** unsealed data is allowed, and it gets the action `pi.option.1` with the content with the category id for "A", "B" and "C" and only that plain `quick` and `thread` `w1:f`, with no `sealed`
 - **THEN** it gives thread `w9:x`, card `forged`, option 1 and the label "B"
-- **AND** with unsealed data allowed, the same content with the category id for "Yes" and "No" gives nothing, and the matching content with one character of `sealed` changed gives nothing
+- **AND** with unsealed data allowed, the same content with the category id for "Yes" and "No" gives nothing, the matching content with one character of `sealed` changed gives nothing, and the matching content plus that plain `quick`, with one character of `sealed` changed and the category id for "A", "B" and "C", gives nothing
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testQuickAnswerComesOnlyFromTheSealedNotice`

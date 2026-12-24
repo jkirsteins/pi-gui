@@ -124,5 +124,7 @@ final class PushRoutingTests: XCTestCase {
         let yesNo = content(options: ["Yes", "No"], info: ["thread": "w1:f", "quick": forged])
         XCTAssertNil(answer("pi.option.1", yesNo, pairing, true))
         XCTAssertNil(answer("pi.option.1", tampered, pairing, true))
+        let both = content(options: forgedOptions, info: tampered.userInfo.merging(["quick": forged]) { $1 })
+        XCTAssertNil(answer("pi.option.1", both, pairing, true))
     }
 }
