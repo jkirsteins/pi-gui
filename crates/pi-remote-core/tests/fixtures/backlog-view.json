@@ -1,0 +1,5741 @@
+{
+  "statuses": [
+    "To Do",
+    "In Progress",
+    "Done"
+  ],
+  "summaries": [
+    {
+      "id": "TASK-2",
+      "title": "Fix the login bug",
+      "status": "To Do",
+      "priority": "high",
+      "type": "bug",
+      "labels": [
+        "ios",
+        "UI"
+      ],
+      "milestone": "v2",
+      "dependencies": [
+        "TASK-10"
+      ],
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": false,
+      "ordinal": 1000,
+      "createdAt": "2026-12-01T10:00:00Z",
+      "updatedAt": "2026-12-05T10:00:00Z"
+    },
+    {
+      "id": "TASK-10",
+      "title": "Write the UI docs",
+      "status": "In Progress",
+      "priority": "medium",
+      "type": "Bug",
+      "labels": [
+        "ui-kit",
+        "ios"
+      ],
+      "milestone": "v1",
+      "dependencies": [],
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": true,
+      "ordinal": 1000,
+      "createdAt": "2026-12-02T10:00:00Z",
+      "updatedAt": "2026-12-02T10:00:00Z"
+    },
+    {
+      "id": "TASK-2.1",
+      "title": "Subtask of two",
+      "status": "To Do",
+      "priority": "low",
+      "type": "feature",
+      "labels": [
+        "data_layer"
+      ],
+      "milestone": "v1",
+      "dependencies": [],
+      "parentTaskId": "TASK-2",
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": true,
+      "ordinal": 1500.5,
+      "createdAt": "2026-12-03T10:00:00Z"
+    },
+    {
+      "id": "TASK-2.10",
+      "title": "Another subtask",
+      "status": "Done",
+      "labels": [],
+      "milestone": "No milestone",
+      "dependencies": [],
+      "parentTaskId": "task-2",
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": false,
+      "createdAt": "soon",
+      "updatedAt": "2026-12-07T10:00:00Z"
+    },
+    {
+      "id": "TASK-2.9",
+      "title": "Ninth subtask",
+      "status": "To Do",
+      "priority": "urgent",
+      "type": "epic",
+      "labels": [
+        "ios"
+      ],
+      "dependencies": [
+        "TASK-2.10"
+      ],
+      "parentTaskId": "TASK-99",
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": false,
+      "ordinal": 3,
+      "createdAt": "2026-12-04T10:00:00Z",
+      "updatedAt": "soon"
+    },
+    {
+      "id": "DRAFT-1",
+      "title": "A draft idea",
+      "status": "To Do",
+      "type": "feature",
+      "labels": [],
+      "dependencies": [
+        "TASK-404"
+      ],
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": false,
+      "ordinal": 4
+    },
+    {
+      "id": "task-3",
+      "title": "lower case id",
+      "status": "In Progress",
+      "priority": "high",
+      "type": "bug",
+      "labels": [
+        "Backend"
+      ],
+      "milestone": "v3",
+      "dependencies": [
+        "TASK-2"
+      ],
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": false,
+      "ordinal": 5,
+      "createdAt": "2026-12-01T10:00:00Z",
+      "updatedAt": "2026-12-05T10:00:00Z"
+    },
+    {
+      "id": "TASK-4",
+      "title": "Blocked on epic",
+      "status": "Blocked",
+      "priority": "medium",
+      "labels": [
+        "ios"
+      ],
+      "milestone": "v2",
+      "dependencies": [
+        "TASK-10",
+        "TASK-2.10"
+      ],
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": false,
+      "ordinal": 6,
+      "createdAt": "2026-12-08T10:00:00Z"
+    },
+    {
+      "id": "TASK-5",
+      "title": "UI polish for ios",
+      "status": "To Do",
+      "priority": "medium",
+      "type": "feature",
+      "labels": [
+        "ui"
+      ],
+      "milestone": "v1",
+      "dependencies": [],
+      "parentTaskId": "TASK-8",
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": true,
+      "ordinal": 7,
+      "createdAt": "2026-12-09T10:00:00Z",
+      "updatedAt": "2026-12-09T12:00:00Z"
+    },
+    {
+      "id": "TASK-6",
+      "title": "Ready bug",
+      "status": "To Do",
+      "priority": "low",
+      "type": "bug",
+      "labels": [
+        "ios",
+        "ui"
+      ],
+      "milestone": "v2",
+      "dependencies": [],
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": true,
+      "ordinal": 8,
+      "createdAt": "2026-12-10T10:00:00Z",
+      "updatedAt": "2026-12-10T10:00:00Z"
+    },
+    {
+      "id": "TASK-7",
+      "title": "Done feature",
+      "status": "Done",
+      "priority": "high",
+      "type": "feature",
+      "labels": [
+        "ui"
+      ],
+      "milestone": "v1",
+      "dependencies": [],
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": false,
+      "ordinal": 9,
+      "createdAt": "2026-12-06T10:00:00Z",
+      "updatedAt": "2026-12-11T10:00:00Z"
+    },
+    {
+      "id": "TASK-8",
+      "title": "Epic root",
+      "status": "To Do",
+      "priority": "medium",
+      "labels": [],
+      "dependencies": [],
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": false,
+      "ordinal": 10,
+      "createdAt": "2026-12-12T10:00:00Z"
+    },
+    {
+      "id": "TASK-11",
+      "title": "Waits on done and open",
+      "status": "To Do",
+      "labels": [
+        "ui"
+      ],
+      "milestone": "v3",
+      "dependencies": [
+        "TASK-7",
+        "TASK-8"
+      ],
+      "acceptanceCriteriaCompleted": 0,
+      "acceptanceCriteriaCount": 0,
+      "isReady": false,
+      "createdAt": "2026-12-13T10:00:00Z"
+    }
+  ],
+  "cases": [
+    {
+      "name": "sort manual",
+      "query": "",
+      "sort": "manual",
+      "grouping": "none",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "sort priority",
+      "query": "",
+      "sort": "priority",
+      "grouping": "none",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "sort updated",
+      "query": "",
+      "sort": "updated",
+      "grouping": "none",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "sort newest",
+      "query": "",
+      "sort": "newest",
+      "grouping": "none",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "sort id",
+      "query": "",
+      "sort": "id",
+      "grouping": "none",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "grouping status",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "grouping priority",
+      "query": "",
+      "sort": "manual",
+      "grouping": "priority",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "grouping milestone",
+      "query": "",
+      "sort": "manual",
+      "grouping": "milestone",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "grouping type",
+      "query": "",
+      "sort": "manual",
+      "grouping": "type",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "grouping epic",
+      "query": "",
+      "sort": "manual",
+      "grouping": "epic",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "grouping none",
+      "query": "",
+      "sort": "manual",
+      "grouping": "none",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "epic grouping by priority",
+      "query": "",
+      "sort": "priority",
+      "grouping": "epic",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "hide done",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": false,
+      "filters": []
+    },
+    {
+      "name": "query bug",
+      "query": "bug",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "query padded id",
+      "query": "  TASK-2.  ",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "query ui",
+      "query": "ui",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": []
+    },
+    {
+      "name": "label ios",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "Label:ios"
+      ]
+    },
+    {
+      "name": "two labels",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "Label:ios",
+        "Label:ui"
+      ]
+    },
+    {
+      "name": "ready",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "Readiness:ready"
+      ]
+    },
+    {
+      "name": "blocked",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "Readiness:blocked"
+      ]
+    },
+    {
+      "name": "ready and blocked",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "Readiness:ready",
+        "Readiness:blocked"
+      ]
+    },
+    {
+      "name": "epic flag",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "type-flag:epic"
+      ]
+    },
+    {
+      "name": "type bug",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "Type:bug"
+      ]
+    },
+    {
+      "name": "type Bug",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "Type:Bug"
+      ]
+    },
+    {
+      "name": "epic flag and a type",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "type-flag:epic",
+        "Type:feature"
+      ]
+    },
+    {
+      "name": "two priorities",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "Priority:high",
+        "Priority:urgent"
+      ]
+    },
+    {
+      "name": "two milestones",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "Milestone:v1",
+        "Milestone:v2"
+      ]
+    },
+    {
+      "name": "one of each group",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "Type:bug",
+        "Priority:high",
+        "Label:ios",
+        "Milestone:v2",
+        "Readiness:blocked"
+      ]
+    },
+    {
+      "name": "a key tapped twice",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "Label:ios",
+        "Label:ios"
+      ]
+    },
+    {
+      "name": "a key the list does not offer",
+      "query": "",
+      "sort": "manual",
+      "grouping": "status",
+      "show_done": true,
+      "filters": [
+        "Label:gone"
+      ]
+    },
+    {
+      "name": "combined",
+      "query": "ui",
+      "sort": "updated",
+      "grouping": "milestone",
+      "show_done": false,
+      "filters": [
+        "Label:ui",
+        "Readiness:blocked"
+      ]
+    }
+  ],
+  "generated": {
+    "tasks": [
+      {
+        "id": "TASK-2",
+        "title": "Fix the login bug",
+        "status": "To Do",
+        "rank": 8,
+        "priority": "high",
+        "task_type": "bug",
+        "labels": [
+          "ios",
+          "UI"
+        ],
+        "milestone": "v2",
+        "dependencies": [
+          "TASK-10"
+        ],
+        "created": 1796119200,
+        "updated": 1796464800
+      },
+      {
+        "id": "TASK-10",
+        "title": "Write the UI docs",
+        "status": "In Progress",
+        "rank": 9,
+        "priority": "medium",
+        "task_type": "Bug",
+        "labels": [
+          "ui-kit",
+          "ios"
+        ],
+        "milestone": "v1",
+        "ready": true,
+        "created": 1796205600,
+        "updated": 1796205600
+      },
+      {
+        "id": "TASK-2.1",
+        "title": "Subtask of two",
+        "status": "To Do",
+        "rank": 10,
+        "priority": "low",
+        "task_type": "feature",
+        "labels": [
+          "data_layer"
+        ],
+        "milestone": "v1",
+        "parent": "TASK-2",
+        "ready": true,
+        "created": 1796292000,
+        "updated": 1796292000
+      },
+      {
+        "id": "TASK-2.10",
+        "title": "Another subtask",
+        "status": "Done",
+        "rank": 11,
+        "milestone": "No milestone",
+        "parent": "task-2",
+        "updated": 1796637600
+      },
+      {
+        "id": "TASK-2.9",
+        "title": "Ninth subtask",
+        "status": "To Do",
+        "rank": 0,
+        "priority": "urgent",
+        "task_type": "epic",
+        "labels": [
+          "ios"
+        ],
+        "dependencies": [
+          "TASK-2.10"
+        ],
+        "parent": "TASK-99",
+        "created": 1796378400
+      },
+      {
+        "id": "DRAFT-1",
+        "title": "A draft idea",
+        "status": "To Do",
+        "rank": 1,
+        "task_type": "feature",
+        "dependencies": [
+          "TASK-404"
+        ]
+      },
+      {
+        "id": "task-3",
+        "title": "lower case id",
+        "status": "In Progress",
+        "rank": 2,
+        "priority": "high",
+        "task_type": "bug",
+        "labels": [
+          "Backend"
+        ],
+        "milestone": "v3",
+        "dependencies": [
+          "TASK-2"
+        ],
+        "created": 1796119200,
+        "updated": 1796464800
+      },
+      {
+        "id": "TASK-4",
+        "title": "Blocked on epic",
+        "status": "Blocked",
+        "rank": 3,
+        "priority": "medium",
+        "labels": [
+          "ios"
+        ],
+        "milestone": "v2",
+        "dependencies": [
+          "TASK-10",
+          "TASK-2.10"
+        ],
+        "created": 1796724000,
+        "updated": 1796724000
+      },
+      {
+        "id": "TASK-5",
+        "title": "UI polish for ios",
+        "status": "To Do",
+        "rank": 4,
+        "priority": "medium",
+        "task_type": "feature",
+        "labels": [
+          "ui"
+        ],
+        "milestone": "v1",
+        "parent": "TASK-8",
+        "ready": true,
+        "created": 1796810400,
+        "updated": 1796817600
+      },
+      {
+        "id": "TASK-6",
+        "title": "Ready bug",
+        "status": "To Do",
+        "rank": 5,
+        "priority": "low",
+        "task_type": "bug",
+        "labels": [
+          "ios",
+          "ui"
+        ],
+        "milestone": "v2",
+        "ready": true,
+        "created": 1796896800,
+        "updated": 1796896800
+      },
+      {
+        "id": "TASK-7",
+        "title": "Done feature",
+        "status": "Done",
+        "rank": 6,
+        "priority": "high",
+        "task_type": "feature",
+        "labels": [
+          "ui"
+        ],
+        "milestone": "v1",
+        "created": 1796551200,
+        "updated": 1796983200
+      },
+      {
+        "id": "TASK-8",
+        "title": "Epic root",
+        "status": "To Do",
+        "rank": 7,
+        "priority": "medium",
+        "created": 1797069600,
+        "updated": 1797069600
+      },
+      {
+        "id": "TASK-11",
+        "title": "Waits on done and open",
+        "status": "To Do",
+        "rank": 12,
+        "labels": [
+          "ui"
+        ],
+        "milestone": "v3",
+        "dependencies": [
+          "TASK-7",
+          "TASK-8"
+        ],
+        "created": 1797156000,
+        "updated": 1797156000
+      }
+    ],
+    "results": [
+      {
+        "groups": [
+          {
+            "key": "all",
+            "label": "All tasks",
+            "ids": [
+              "TASK-2.9",
+              "DRAFT-1",
+              "task-3",
+              "TASK-4",
+              "TASK-5",
+              "TASK-6",
+              "TASK-7",
+              "TASK-8",
+              "TASK-2",
+              "TASK-10",
+              "TASK-2.1",
+              "TASK-2.10",
+              "TASK-11"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "all",
+            "label": "All tasks",
+            "ids": [
+              "task-3",
+              "TASK-7",
+              "TASK-2",
+              "TASK-4",
+              "TASK-5",
+              "TASK-8",
+              "TASK-10",
+              "TASK-6",
+              "TASK-2.1",
+              "TASK-2.9",
+              "DRAFT-1",
+              "TASK-2.10",
+              "TASK-11"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "all",
+            "label": "All tasks",
+            "ids": [
+              "TASK-11",
+              "TASK-8",
+              "TASK-7",
+              "TASK-6",
+              "TASK-5",
+              "TASK-4",
+              "TASK-2.10",
+              "task-3",
+              "TASK-2",
+              "TASK-2.1",
+              "TASK-10",
+              "TASK-2.9",
+              "DRAFT-1"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "all",
+            "label": "All tasks",
+            "ids": [
+              "TASK-11",
+              "TASK-8",
+              "TASK-6",
+              "TASK-5",
+              "TASK-4",
+              "TASK-7",
+              "TASK-2.9",
+              "TASK-2.1",
+              "TASK-10",
+              "task-3",
+              "TASK-2",
+              "DRAFT-1",
+              "TASK-2.10"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "all",
+            "label": "All tasks",
+            "ids": [
+              "DRAFT-1",
+              "TASK-2",
+              "TASK-2.1",
+              "TASK-2.9",
+              "TASK-2.10",
+              "task-3",
+              "TASK-4",
+              "TASK-5",
+              "TASK-6",
+              "TASK-7",
+              "TASK-8",
+              "TASK-10",
+              "TASK-11"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-2.9",
+              "DRAFT-1",
+              "TASK-5",
+              "TASK-6",
+              "TASK-8",
+              "TASK-2",
+              "TASK-2.1",
+              "TASK-11"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "task-3",
+              "TASK-10"
+            ]
+          },
+          {
+            "key": "Done",
+            "label": "Done",
+            "ids": [
+              "TASK-7",
+              "TASK-2.10"
+            ]
+          },
+          {
+            "key": "Blocked",
+            "label": "Blocked",
+            "ids": [
+              "TASK-4"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "High",
+            "label": "High",
+            "ids": [
+              "task-3",
+              "TASK-7",
+              "TASK-2"
+            ]
+          },
+          {
+            "key": "Medium",
+            "label": "Medium",
+            "ids": [
+              "TASK-4",
+              "TASK-5",
+              "TASK-8",
+              "TASK-10"
+            ]
+          },
+          {
+            "key": "Low",
+            "label": "Low",
+            "ids": [
+              "TASK-6",
+              "TASK-2.1"
+            ]
+          },
+          {
+            "key": "No priority",
+            "label": "No priority",
+            "ids": [
+              "TASK-2.9",
+              "DRAFT-1",
+              "TASK-2.10",
+              "TASK-11"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "v2",
+            "label": "v2",
+            "ids": [
+              "TASK-4",
+              "TASK-6",
+              "TASK-2"
+            ]
+          },
+          {
+            "key": "v1",
+            "label": "v1",
+            "ids": [
+              "TASK-5",
+              "TASK-7",
+              "TASK-10",
+              "TASK-2.1"
+            ]
+          },
+          {
+            "key": "No milestone",
+            "label": "No milestone",
+            "ids": [
+              "TASK-2.9",
+              "DRAFT-1",
+              "TASK-8",
+              "TASK-2.10"
+            ]
+          },
+          {
+            "key": "v3",
+            "label": "v3",
+            "ids": [
+              "task-3",
+              "TASK-11"
+            ]
+          },
+          {
+            "key": "No milestone",
+            "label": "No milestone",
+            "ids": [
+              "TASK-2.9",
+              "DRAFT-1",
+              "TASK-8",
+              "TASK-2.10"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "type:bug",
+            "label": "Bug",
+            "ids": [
+              "task-3",
+              "TASK-6",
+              "TASK-2"
+            ]
+          },
+          {
+            "key": "type:Bug",
+            "label": "Bug",
+            "ids": [
+              "TASK-10"
+            ]
+          },
+          {
+            "key": "type:epic",
+            "label": "Epic",
+            "ids": [
+              "TASK-2.9"
+            ]
+          },
+          {
+            "key": "type:feature",
+            "label": "Feature",
+            "ids": [
+              "DRAFT-1",
+              "TASK-5",
+              "TASK-7",
+              "TASK-2.1"
+            ]
+          },
+          {
+            "key": "no-type",
+            "label": "No type",
+            "ids": [
+              "TASK-4",
+              "TASK-8",
+              "TASK-2.10",
+              "TASK-11"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "task-2",
+            "label": "TASK-2: Fix the login bug",
+            "ids": [
+              "TASK-2",
+              "TASK-2.1",
+              "TASK-2.10"
+            ]
+          },
+          {
+            "key": "task-8",
+            "label": "TASK-8: Epic root",
+            "ids": [
+              "TASK-8",
+              "TASK-5"
+            ]
+          },
+          {
+            "key": "task-99",
+            "label": "TASK-99",
+            "ids": [
+              "TASK-2.9"
+            ]
+          },
+          {
+            "key": "no-epic",
+            "label": "No epic",
+            "ids": [
+              "DRAFT-1",
+              "task-3",
+              "TASK-4",
+              "TASK-6",
+              "TASK-7",
+              "TASK-10",
+              "TASK-11"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "all",
+            "label": "All tasks",
+            "ids": [
+              "TASK-2.9",
+              "DRAFT-1",
+              "task-3",
+              "TASK-4",
+              "TASK-5",
+              "TASK-6",
+              "TASK-7",
+              "TASK-8",
+              "TASK-2",
+              "TASK-10",
+              "TASK-2.1",
+              "TASK-2.10",
+              "TASK-11"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "task-2",
+            "label": "TASK-2: Fix the login bug",
+            "ids": [
+              "TASK-2",
+              "TASK-2.1",
+              "TASK-2.10"
+            ]
+          },
+          {
+            "key": "task-8",
+            "label": "TASK-8: Epic root",
+            "ids": [
+              "TASK-8",
+              "TASK-5"
+            ]
+          },
+          {
+            "key": "task-99",
+            "label": "TASK-99",
+            "ids": [
+              "TASK-2.9"
+            ]
+          },
+          {
+            "key": "no-epic",
+            "label": "No epic",
+            "ids": [
+              "task-3",
+              "TASK-7",
+              "TASK-4",
+              "TASK-10",
+              "TASK-6",
+              "DRAFT-1",
+              "TASK-11"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-2.9",
+              "DRAFT-1",
+              "TASK-5",
+              "TASK-6",
+              "TASK-8",
+              "TASK-2",
+              "TASK-2.1",
+              "TASK-11"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "task-3",
+              "TASK-10"
+            ]
+          },
+          {
+            "key": "Blocked",
+            "label": "Blocked",
+            "ids": [
+              "TASK-4"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-6",
+              "TASK-2"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-2.9",
+              "TASK-2.1"
+            ]
+          },
+          {
+            "key": "Done",
+            "label": "Done",
+            "ids": [
+              "TASK-2.10"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-5",
+              "TASK-6",
+              "TASK-2",
+              "TASK-11"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "TASK-10"
+            ]
+          },
+          {
+            "key": "Done",
+            "label": "Done",
+            "ids": [
+              "TASK-7"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-2.9",
+              "TASK-6",
+              "TASK-2"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "TASK-10"
+            ]
+          },
+          {
+            "key": "Blocked",
+            "label": "Blocked",
+            "ids": [
+              "TASK-4"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": true
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-2.9",
+              "TASK-5",
+              "TASK-6",
+              "TASK-2",
+              "TASK-11"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "TASK-10"
+            ]
+          },
+          {
+            "key": "Done",
+            "label": "Done",
+            "ids": [
+              "TASK-7"
+            ]
+          },
+          {
+            "key": "Blocked",
+            "label": "Blocked",
+            "ids": [
+              "TASK-4"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": true
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": true
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-5",
+              "TASK-6",
+              "TASK-2.1"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "TASK-10"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": true
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-2",
+              "TASK-11"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "task-3"
+            ]
+          },
+          {
+            "key": "Blocked",
+            "label": "Blocked",
+            "ids": [
+              "TASK-4"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": true
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-5",
+              "TASK-6",
+              "TASK-2",
+              "TASK-2.1",
+              "TASK-11"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "task-3",
+              "TASK-10"
+            ]
+          },
+          {
+            "key": "Blocked",
+            "label": "Blocked",
+            "ids": [
+              "TASK-4"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": true
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": true
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-8",
+              "TASK-2"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": true
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-6",
+              "TASK-2"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "task-3"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": true
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "TASK-10"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": true
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "DRAFT-1",
+              "TASK-5",
+              "TASK-8",
+              "TASK-2",
+              "TASK-2.1"
+            ]
+          },
+          {
+            "key": "Done",
+            "label": "Done",
+            "ids": [
+              "TASK-7"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": true
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": true
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-2.9",
+              "TASK-2"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "task-3"
+            ]
+          },
+          {
+            "key": "Done",
+            "label": "Done",
+            "ids": [
+              "TASK-7"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": true
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": true
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-5",
+              "TASK-6",
+              "TASK-2",
+              "TASK-2.1"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "TASK-10"
+            ]
+          },
+          {
+            "key": "Done",
+            "label": "Done",
+            "ids": [
+              "TASK-7"
+            ]
+          },
+          {
+            "key": "Blocked",
+            "label": "Blocked",
+            "ids": [
+              "TASK-4"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": true
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": true
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-2"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": true
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": true
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": true
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": true
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": true
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-2.9",
+              "DRAFT-1",
+              "TASK-5",
+              "TASK-6",
+              "TASK-8",
+              "TASK-2",
+              "TASK-2.1",
+              "TASK-11"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "task-3",
+              "TASK-10"
+            ]
+          },
+          {
+            "key": "Done",
+            "label": "Done",
+            "ids": [
+              "TASK-7",
+              "TASK-2.10"
+            ]
+          },
+          {
+            "key": "Blocked",
+            "label": "Blocked",
+            "ids": [
+              "TASK-4"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "To Do",
+            "label": "To Do",
+            "ids": [
+              "TASK-2.9",
+              "DRAFT-1",
+              "TASK-5",
+              "TASK-6",
+              "TASK-8",
+              "TASK-2",
+              "TASK-2.1",
+              "TASK-11"
+            ]
+          },
+          {
+            "key": "In Progress",
+            "label": "In Progress",
+            "ids": [
+              "task-3",
+              "TASK-10"
+            ]
+          },
+          {
+            "key": "Done",
+            "label": "Done",
+            "ids": [
+              "TASK-7",
+              "TASK-2.10"
+            ]
+          },
+          {
+            "key": "Blocked",
+            "label": "Blocked",
+            "ids": [
+              "TASK-4"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": false
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": false
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      },
+      {
+        "groups": [
+          {
+            "key": "v3",
+            "label": "v3",
+            "ids": [
+              "TASK-11"
+            ]
+          }
+        ],
+        "choices": [
+          {
+            "key": "type-flag:epic",
+            "group": "Type",
+            "label": "Epic",
+            "active": false
+          },
+          {
+            "key": "Type:bug",
+            "group": "Type",
+            "label": "Bug",
+            "active": false
+          },
+          {
+            "key": "Type:Bug",
+            "group": "Type",
+            "label": "Bug (type)",
+            "active": false
+          },
+          {
+            "key": "Type:epic",
+            "group": "Type",
+            "label": "Epic (type)",
+            "active": false
+          },
+          {
+            "key": "Type:feature",
+            "group": "Type",
+            "label": "Feature",
+            "active": false
+          },
+          {
+            "key": "Priority:high",
+            "group": "Priority",
+            "label": "High",
+            "active": false
+          },
+          {
+            "key": "Priority:medium",
+            "group": "Priority",
+            "label": "Medium",
+            "active": false
+          },
+          {
+            "key": "Priority:low",
+            "group": "Priority",
+            "label": "Low",
+            "active": false
+          },
+          {
+            "key": "Priority:urgent",
+            "group": "Priority",
+            "label": "Urgent",
+            "active": false
+          },
+          {
+            "key": "Label:Backend",
+            "group": "Label",
+            "label": "Backend",
+            "active": false
+          },
+          {
+            "key": "Label:data_layer",
+            "group": "Label",
+            "label": "data_layer",
+            "active": false
+          },
+          {
+            "key": "Label:ios",
+            "group": "Label",
+            "label": "ios",
+            "active": false
+          },
+          {
+            "key": "Label:ui",
+            "group": "Label",
+            "label": "ui",
+            "active": true
+          },
+          {
+            "key": "Label:UI",
+            "group": "Label",
+            "label": "UI",
+            "active": false
+          },
+          {
+            "key": "Label:ui-kit",
+            "group": "Label",
+            "label": "ui-kit",
+            "active": false
+          },
+          {
+            "key": "Milestone:No milestone",
+            "group": "Milestone",
+            "label": "No milestone",
+            "active": false
+          },
+          {
+            "key": "Milestone:v1",
+            "group": "Milestone",
+            "label": "v1",
+            "active": false
+          },
+          {
+            "key": "Milestone:v2",
+            "group": "Milestone",
+            "label": "v2",
+            "active": false
+          },
+          {
+            "key": "Milestone:v3",
+            "group": "Milestone",
+            "label": "v3",
+            "active": false
+          },
+          {
+            "key": "Readiness:ready",
+            "group": "Readiness",
+            "label": "Ready",
+            "active": false
+          },
+          {
+            "key": "Readiness:blocked",
+            "group": "Readiness",
+            "label": "Blocked",
+            "active": true
+          }
+        ],
+        "blocked": [
+          "TASK-2",
+          "task-3",
+          "TASK-4",
+          "TASK-11"
+        ]
+      }
+    ]
+  }
+}
