@@ -30,6 +30,6 @@ None.
 
 - `crates/pi-remote-protocol/src/envelope.rs` and the generated TypeScript and Swift types.
 - `apps/desktop/electron/remote/phone-projection.ts`.
-- `crates/pi-remote-core/src/view.rs`, `mirror.rs` and `demo.rs`, and the generated Swift core types.
+- `crates/pi-remote-core/src/view.rs`, `mirror.rs` and `demo.rs`. The iOS script regenerates the Swift core types from them at build time; those files are not committed.
 - `apps/ios/Pi/Views/ThreadRowView.swift` and a new UI test in `apps/ios/PiUITests/DemoTests+Pills.swift`.
 - No protocol version change: the field is optional and older peers ignore it.
