@@ -20,6 +20,8 @@ import {
   type ThreadStartRecord,
 } from "../../contracts/thread-start";
 import type { IntentOfThread } from "../../contracts/thread-intent";
+import { diskSpaceLine } from "../../contracts/disk-space";
+import { summarizeFailure } from "../../contracts/failure-summary";
 import { limitStatusLines } from "../../contracts/limit-status";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { showsTaskKindChoice } from "../../contracts/new-thread";
@@ -51,6 +53,7 @@ export const PAGE_SIZE = 50;
 export const LIST_BUDGET_BYTES = 32768;
 export const PROJECT_BUDGET_BYTES = 16384;
 export const TITLE_MAX_CHARS = 120;
+export const ERROR_MAX_CHARS = 2000;
 export const ENTRY_MAX_BYTES = 8192;
 export const INTENT_MAX_BYTES = 16384;
 export const TRIMMED_SUFFIX = " [trimmed]";
@@ -78,7 +81,9 @@ export interface PhoneProjection {
 }
 
 export function projectLimits(state: DesktopAppState, nowMs: number): LimitLine[] {
-  return limitStatusLines(state.providerLimits, nowMs);
+  const lines = limitStatusLines(state.providerLimits, nowMs);
+  if (!state.diskSpace) return lines;
+  return [diskSpaceLine(state.diskSpace), ...lines];
 }
 
 export type PhoneChange = Omit<StateChange, "seq" | "base">;
@@ -314,7 +319,11 @@ export function threadStartTranscript(start: ThreadStartRecord): TimelineTranscr
       callId: `${start.id}:${step.id}`,
       toolName: "setup",
       status: step.state === "running" ? "running" : step.state === "done" ? "success" : "error",
-      label: step.state === "failed" && start.error ? `${label}: ${start.error}` : label,
+      label:
+        step.state === "failed" && start.error
+          ? `${label} failed. ${summarizeFailure(start.error)}`
+          : label,
+      ...(step.state === "failed" && start.error ? { errorText: start.error } : {}),
       createdAt: step.startedAt,
     });
   }
@@ -389,7 +398,13 @@ function keepTranscript(
         kind: EntryKind.Tool,
         text: item.label || item.toolName,
         running: item.status === "running",
-        tool: { name: item.toolName, failed: item.status === "error" },
+        tool: {
+          name: item.toolName,
+          failed: item.status === "error",
+          ...("errorText" in item && item.errorText
+            ? { error: Array.from(item.errorText).slice(0, ERROR_MAX_CHARS).join("") }
+            : {}),
+        },
       });
     } else if (item.kind === "question") {
       const open = openIds.has(item.requestId);

@@ -70,6 +70,7 @@ import {
 } from "./extensions/extension-view-owner";
 import { performExtensionViewHostAction } from "./extensions/extension-view-actions";
 import { lifecycleRoot } from "./extensions/lifecycle-builtin";
+import { bootstrapRoot } from "./extensions/project-bootstrap";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
@@ -1263,6 +1264,11 @@ app
           resourcesPath: process.resourcesPath,
           appPath: app.getAppPath(),
         }),
+        bootstrapRoot: bootstrapRoot({
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+        }),
         claudeBridgeBundled,
         bundledTools,
         execPath: process.execPath,
@@ -1323,7 +1329,7 @@ app
         if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
           claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
       },
-      ...(appTestMode ? {} : { turnLoadSampleMs: 5000 }),
+      ...(appTestMode ? {} : { turnLoadSampleMs: 5000, diskSampleMs: 5000 }),
       ...(appTestMode && process.env.PI_APP_TEST_HOLD_STARTUP_REFRESH === "1"
         ? {
             holdStartupRefresh: () =>
@@ -1634,6 +1640,7 @@ app
           orchestrationChildren: () => store.snapshot().orchestrationChildren,
           queuedMessages: (sessionRef: SessionRef) => store.getQueuedComposerMessages(sessionRef),
           feedTurnLoad: (perCore: number, atMs: number) => store.feedTurnLoad(perCore, atMs),
+          feedDiskFree: (bytes: number) => store.feedDiskFree(bytes),
           childNoticesSettled: () => store.childNoticesSettled(),
           scriptRunNotificationsSettled: () =>
             notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
