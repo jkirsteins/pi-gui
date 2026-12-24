@@ -288,7 +288,9 @@ export class PhoneBacklog {
       return;
     }
     this.watching = true;
-    this.host.watch(project, () => this.read().catch(logFailure));
+    this.host.watch(project, () => {
+      this.read().catch(logFailure);
+    });
     await this.read();
   }
 
