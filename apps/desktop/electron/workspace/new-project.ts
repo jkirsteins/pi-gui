@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { CreateProjectInput, NewProjectTarget } from "../../contracts/desktop-state";
+import { BOOTSTRAP_FLAG } from "../../contracts/extension-flags";
+import { PROJECT_BOOTSTRAP_BUILTIN_NAME } from "../runtime/runtime-config";
 import { addWorkspace, type WorkspaceOwnerHost } from "./app-store-workspace";
 import { beginThreadStart } from "./app-store-worktree";
 
@@ -101,6 +103,9 @@ export async function createNewProject(
       rootWorkspaceId: workspace.id,
       environment: "local",
       prompt: input.description,
+      ...(host.isBuiltinExtensionEnabled(PROJECT_BOOTSTRAP_BUILTIN_NAME)
+        ? { appFlags: { [BOOTSTRAP_FLAG]: true } }
+        : {}),
     });
     return { workspaceId: record.workspaceId, sessionId: record.sessionId };
   } catch (error) {

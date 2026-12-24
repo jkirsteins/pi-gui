@@ -316,6 +316,26 @@ select:focus-visible {
   color: var(--muted-strong);
 }
 
+.disk-space-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px 12px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-strong);
+}
+
+.disk-space-banner[data-level="low"] {
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface-muted));
+}
+
+.disk-space-banner[data-level="critical"] {
+  background: color-mix(in srgb, var(--error) 12%, var(--surface-muted));
+}
+
 .turn-wait__resume {
   border: 0;
   background: none;

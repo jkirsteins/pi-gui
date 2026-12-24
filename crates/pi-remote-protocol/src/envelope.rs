@@ -175,6 +175,9 @@ pub struct ThreadSummary {
     /// The pills of a workflow thread: its own pill first, then its subtask leads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workflow_threads: Vec<TaskThread>,
+    /// The progress text of an epic workflow thread, as the desktop sidebar shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_progress: Option<String>,
 }
 
 #[allow(
@@ -341,6 +344,9 @@ pub struct ToolCall {
     pub name: String,
     /// Whether the call failed.
     pub failed: bool,
+    /// The raw error of a failed setup step, when the desktop has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// Where an image of a thread comes from.
@@ -410,7 +416,7 @@ pub enum LimitTone {
     Warning,
 }
 
-/// One provider limit status, as the desktop words it.
+/// One limit status, as the desktop words it.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct LimitLine {

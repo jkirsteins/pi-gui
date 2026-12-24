@@ -390,7 +390,7 @@ public enum LimitTone: String, Codable {
 	case warning
 }
 
-/// One provider limit status, as the desktop words it.
+/// One limit status, as the desktop words it.
 public struct LimitLine: Codable {
 	/// The tone of the line.
 	public let tone: LimitTone
@@ -669,8 +669,10 @@ public struct ThreadSummary: Codable {
 	public let workflow_archived: Bool?
 	/// The pills of a workflow thread: its own pill first, then its subtask leads.
 	public let workflow_threads: [TaskThread]?
+	/// The progress text of an epic workflow thread, as the desktop sidebar shows it.
+	public let workflow_progress: String?
 
-	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?) {
+	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?, workflow_progress: String?) {
 		self.id = id
 		self.project_id = project_id
 		self.title = title
@@ -686,6 +688,7 @@ public struct ThreadSummary: Codable {
 		self.workflow_thread = workflow_thread
 		self.workflow_archived = workflow_archived
 		self.workflow_threads = workflow_threads
+		self.workflow_progress = workflow_progress
 	}
 }
 
@@ -707,10 +710,13 @@ public struct ToolCall: Codable {
 	public let name: String
 	/// Whether the call failed.
 	public let failed: Bool
+	/// The raw error of a failed setup step, when the desktop has it.
+	public let error: String?
 
-	public init(name: String, failed: Bool) {
+	public init(name: String, failed: Bool, error: String?) {
 		self.name = name
 		self.failed = failed
+		self.error = error
 	}
 }
 

@@ -13,7 +13,14 @@ interface SettingsTurnsSectionProps {
   readonly onSetTurnSlotSettings: (settings: Partial<TurnSlotSettings>) => void;
 }
 
-type NumberField = "cap" | "pauseAbove" | "resumeBelow" | "resumeAfterSeconds" | "loadFloor";
+type NumberField =
+  | "cap"
+  | "pauseAbove"
+  | "resumeBelow"
+  | "resumeAfterSeconds"
+  | "loadFloor"
+  | "diskLowGb"
+  | "diskCriticalGb";
 
 function draftsOf(settings: TurnSlotSettings): Record<NumberField, string> {
   return {
@@ -22,6 +29,8 @@ function draftsOf(settings: TurnSlotSettings): Record<NumberField, string> {
     resumeBelow: formatLoadMark(settings.resumeBelow),
     resumeAfterSeconds: String(settings.resumeAfterSeconds),
     loadFloor: String(settings.loadFloor),
+    diskLowGb: String(settings.diskLowGb),
+    diskCriticalGb: String(settings.diskCriticalGb),
   };
 }
 
@@ -31,6 +40,8 @@ const NUMBER_FIELDS = [
   "resumeBelow",
   "resumeAfterSeconds",
   "loadFloor",
+  "diskLowGb",
+  "diskCriticalGb",
 ] as const;
 
 // Each field's text and its refusal live together, so a kept refused value always shows why.
@@ -181,6 +192,30 @@ export function SettingsTurnsSection({
           description={t("settings.turns.loadFloor.description")}
         >
           {numberInput("loadFloor", t("settings.turns.loadFloor.title"))}
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title={t("settings.turns.groupDisk")}>
+        <SettingsRow
+          title={t("settings.turns.diskPause.title")}
+          description={t("settings.turns.diskPause.description")}
+        >
+          <SettingsSwitch
+            checked={settings.diskPauseEnabled}
+            label={t("settings.turns.diskPause.label")}
+            onChange={(checked) => send({ diskPauseEnabled: checked })}
+          />
+        </SettingsRow>
+        <SettingsRow
+          title={t("settings.turns.diskLow.title")}
+          description={t("settings.turns.diskLow.description")}
+        >
+          {numberInput("diskLowGb", t("settings.turns.diskLow.title"))}
+        </SettingsRow>
+        <SettingsRow
+          title={t("settings.turns.diskCritical.title")}
+          description={t("settings.turns.diskCritical.description")}
+        >
+          {numberInput("diskCriticalGb", t("settings.turns.diskCritical.title"))}
         </SettingsRow>
       </SettingsGroup>
     </>

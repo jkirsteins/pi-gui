@@ -339,6 +339,7 @@ export const desktopIpc = {
   quitNow: "pi-gui:quit-now",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
+  setQuickAnswers: "pi-gui:set-quick-answers",
   setPhoneAccessEnabled: "pi-gui:set-phone-access-enabled",
   setRemoteRelayUrl: "pi-gui:set-remote-relay-url",
   createPhonePairing: "pi-gui:create-phone-pairing",
@@ -1100,6 +1101,7 @@ export interface PiDesktopApi {
   quitNow(): Promise<void>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
+  setQuickAnswers(on: boolean): Promise<DesktopAppState>;
   /** Turns the remote bridge for the phone on or off; main saves the switch. */
   setPhoneAccessEnabled(enabled: boolean): Promise<DesktopAppState>;
   /** Saves the relay phone access uses and restarts a running bridge. Main rejects other than wss:// URLs, or ws:// for this Mac. */

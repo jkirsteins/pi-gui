@@ -218,7 +218,7 @@ export enum LimitTone {
 	Warning = "warning",
 }
 
-/** One provider limit status, as the desktop words it. */
+/** One limit status, as the desktop words it. */
 export interface LimitLine {
 	/** The tone of the line. */
 	tone: LimitTone;
@@ -417,6 +417,8 @@ export interface ThreadSummary {
 	workflow_archived?: boolean;
 	/** The pills of a workflow thread: its own pill first, then its subtask leads. */
 	workflow_threads?: TaskThread[];
+	/** The progress text of an epic workflow thread, as the desktop sidebar shows it. */
+	workflow_progress?: string;
 }
 
 /** Who wrote a transcript entry. */
@@ -437,6 +439,8 @@ export interface ToolCall {
 	name: string;
 	/** Whether the call failed. */
 	failed: boolean;
+	/** The raw error of a failed setup step, when the desktop has it. */
+	error?: string;
 }
 
 /** One numbered entry of a thread transcript. */

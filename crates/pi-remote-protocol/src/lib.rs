@@ -23,7 +23,10 @@ pub use handshake::{
     initiate_with_name, respond,
 };
 pub use keys::{PairingSecret, PublicKey, StaticKeypair};
-pub use notice::{NOTICE_BODY_CHARS, NOTICE_TITLE_CHARS, Notice, open_notice, seal_notice};
+pub use notice::{
+    NOTICE_BODY_CHARS, NOTICE_TITLE_CHARS, Notice, NoticeQuickAnswer, SEALED_NOTICE_MAX_CHARS,
+    open_notice, seal_notice,
+};
 pub use payload::{PairingPayload, PayloadError};
 pub use registry::DeviceRegistry;
 pub use session::{FrameError, Session};

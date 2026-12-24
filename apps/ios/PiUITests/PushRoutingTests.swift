@@ -1,4 +1,5 @@
 import PiRemoteTypes
+import UserNotifications
 import XCTest
 
 @MainActor
@@ -86,6 +87,73 @@ final class PushRoutingTests: XCTestCase {
         await PushRegistrar(center: seams, environment: ["PI_TEST_SEAMS": "1"])
             .viewChanged(screen: .threads, connection: .online)
         XCTAssertEqual(seams.calls, [])
+    }
+
+    private struct SealedFixture: Decodable {
+        let pairing: String
+        let thread: String
+        let sealed: String
+    }
+
+    private func fixture(_ name: String) throws -> SealedFixture {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "json"))
+        return try JSONDecoder().decode(SealedFixture.self, from: Data(contentsOf: url))
+    }
+
+    func testQuickAnswerComesOnlyFromTheSealedNotice() throws {
+        let quick = try fixture("sealed-quick-notice")
+        let plain = try fixture("sealed-notice")
+        let pairing = try XCTUnwrap(Data(base64Encoded: quick.pairing))
+        let shown = ["Merge and archive", "Merge, keep open", "Not yet"]
+        let forgedOptions = ["A", "B", "C"]
+        let forged: [String: Any] = ["thread": "w9:x", "card": "forged", "options": forgedOptions]
+        var changed = Array(quick.sealed)
+        changed[40] = changed[40] == "A" ? "B" : "A"
+
+        func content(
+            title: String = "Fix login", body: String = "PR #21 is ready. Merge it?", options: [String] = shown,
+            info: [AnyHashable: Any]
+        ) -> UNNotificationContent {
+            let result = UNMutableNotificationContent()
+            result.title = title
+            result.body = body
+            result.categoryIdentifier = NoticeOpener.category(for: options).identifier
+            result.userInfo = info
+            return result
+        }
+        func answer(
+            _ action: String, _ content: UNNotificationContent, _ pairing: Data?, _ unsealed: Bool = false
+        ) -> QuickAnswer? {
+            PushRouting.quickAnswer(
+                actionIdentifier: action, content: content, pairing: pairing, allowUnsealed: unsealed)
+        }
+        let sealedInfo: [AnyHashable: Any] = ["thread": quick.thread, "sealed": quick.sealed]
+        let matching = content(info: sealedInfo)
+
+        let expected = QuickAnswer(thread: "w1:l", card: "r1", option: 1, label: "Merge, keep open")
+        XCTAssertEqual(answer("pi.option.1", matching, pairing), expected)
+        XCTAssertEqual(
+            answer("pi.option.1", content(info: sealedInfo.merging(["quick": forged]) { $1 }), pairing), expected)
+
+        let plainOnly = content(options: forgedOptions, info: ["thread": "w1:f", "quick": forged])
+        XCTAssertNil(answer("pi.option.1", plainOnly, pairing))
+        let tampered = content(info: ["thread": quick.thread, "sealed": String(changed)])
+        XCTAssertNil(answer("pi.option.1", tampered, pairing))
+        XCTAssertNil(answer("pi.option.1", content(info: ["thread": plain.thread, "sealed": plain.sealed]), pairing))
+        XCTAssertNil(answer("pi.option.1", matching, nil))
+        XCTAssertNil(answer("pi.option.1", content(options: shown.reversed(), info: sealedInfo), pairing))
+        XCTAssertNil(answer("pi.option.1", content(title: "Alpha", info: sealedInfo), pairing))
+        XCTAssertNil(answer("pi.option.1", content(body: "Do not merge?", info: sealedInfo), pairing))
+        XCTAssertNil(answer("pi.option.3", matching, pairing))
+
+        XCTAssertEqual(
+            answer("pi.option.1", plainOnly, pairing, true),
+            QuickAnswer(thread: "w9:x", card: "forged", option: 1, label: "B"))
+        let yesNo = content(options: ["Yes", "No"], info: ["thread": "w1:f", "quick": forged])
+        XCTAssertNil(answer("pi.option.1", yesNo, pairing, true))
+        XCTAssertNil(answer("pi.option.1", tampered, pairing, true))
+        let both = content(options: forgedOptions, info: tampered.userInfo.merging(["quick": forged]) { $1 })
+        XCTAssertNil(answer("pi.option.1", both, pairing, true))
     }
 
     func testPermissionIncludesTheBadgeAndAForegroundPushOnlySetsTheBadge() {

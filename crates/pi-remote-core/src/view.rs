@@ -140,6 +140,8 @@ pub struct ThreadRow {
     pub indicator: ThreadIndicatorView,
     /// The backlog task, when there is one.
     pub backlog_task: Option<String>,
+    /// The progress text of a workflow thread; the row shows the Workflow tag when it is set.
+    pub workflow_progress: Option<String>,
     /// Whether needs you.
     pub needs_you: bool,
     /// Whether the row offers Archive now.
@@ -961,6 +963,8 @@ pub struct ToolRowView {
     pub glyph: ToolGlyphView,
     /// The tool name, a middle dot and the status word.
     pub meta: String,
+    /// The raw error of a failed step, when the desktop sent it.
+    pub detail: Option<String>,
 }
 
 /// An image attachment of a user message.
