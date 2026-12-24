@@ -21,7 +21,7 @@ The bridge SHALL save a valid `push_registration` token in the sending phone's r
 
 ### Requirement: The bridge sends one silent update, shortly after the phone gets out of date
 
-The bridge SHALL keep the latest count and the unsent `done` ids of the input `badge`, and the token and badge of the last relay `push` or `badge` text; `ready` SHALL forget the last one. While authenticated with a token, when the count differs from the last sent for that token or unsent ids exist, the bridge SHALL start a 1000 ms timer. When it fires and this still holds, it SHALL send one `badge` text with the count and at most 20 sorted `done` ids.
+The bridge SHALL keep the latest `badge` count, its unsent `done` ids, and the token and badge of the last relay `push` or `badge` text; `ready` SHALL forget the last. A `push` for a thread SHALL drop that thread from the unsent ids. With a token while authenticated, when the count differs from the last sent or unsent ids exist, the bridge SHALL start a 1000 ms timer, and when it fires and this still holds, send one `badge` text with the count and at most 20 sorted ids.
 
 #### Scenario: A badge text goes out only when the phone is still out of date after a short delay
 
@@ -33,6 +33,8 @@ The bridge SHALL keep the latest count and the unsent `done` ids of the input `b
 - **THEN** the `push` text carries `badge` 3, and when the timer fires the bridge sends no `badge` text
 - **WHEN** main sends `badge` 2 done `["w1:s1"]` and, before the timer fires, `push` for thread `w1:s2`
 - **THEN** the `push` text carries `badge` 2, and when the timer fires the bridge sends `{"type":"badge","token":T1,"badge":2,"done":["w1:s1"]}`
+- **WHEN** main sends `badge` 1 done `["w1:s2"]`, then `badge` 2 done `[]`, and, before the timer fires, `push` for thread `w1:s2`
+- **THEN** the `push` text carries `badge` 2, and when the timer fires the bridge sends no `badge` text
 - **WHEN** the relay connection drops, main sends `badge` 2 done `["w1:s3"]` and then `badge` 2 done `["w1:s4"]`, the bridge connects again and gets `ready`, and the badge timer fires
 - **THEN** the bridge starts no badge timer and sends no `badge` text before `ready`, and sends exactly one `{"type":"badge","token":T1,"badge":2,"done":["w1:s3","w1:s4"]}` after it
 - **WHEN** the relay connection drops and comes back with `ready` while main sends nothing, and the badge timer fires

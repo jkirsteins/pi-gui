@@ -320,6 +320,7 @@ impl Bridge {
                 title,
                 body,
             } => {
+                self.done.remove(&thread);
                 if self.authed
                     && self.live
                     && let Some(record) = self.saved.phone.as_ref()

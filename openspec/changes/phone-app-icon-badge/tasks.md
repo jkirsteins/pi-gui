@@ -68,3 +68,11 @@ Contract changes in this round (commit the spec edits under `openspec/changes/ph
 - [x] R1.8 Commit the designer's edits to `design.md` and the delta specs with the fixes. Run every changed scenario's `Verified by` command and the other scenario commands of this change.
 
 Refuted findings: none.
+
+## Review fix round 2
+
+Contract change in this round: the ADDED bridge requirement "The bridge sends one silent update, shortly after the phone gets out of date" now says a `push` for a thread drops that thread from the unsent `done` ids. Its scenario gains one step, after the `w1:s1` dismissal step: main sends `badge` 1 done `["w1:s2"]`, then `badge` 2 done `[]`, then, before the timer fires, `push` for `w1:s2`. The push then carries `badge` 2, and the timer sends no `badge` text. The check name stays `a_badge_text_goes_out_only_when_the_phone_is_still_out_of_date_after_a_short_delay`. Commit the spec edit with the fix.
+
+- [x] R2.1 (rule 2: a `done` id queued behind the 1000 ms timer went out after a fresh alert for the same thread, so iOS could remove the new question's notification) In `crates/pi-remote-node/src/bridge.rs`, in the `BridgeInput::Push` branch, call `self.done.remove(&thread)` before the push text is built. Do this whether or not the bridge sends the push, for example while it has no token. No other change: the timer then finds the count already sent with the push and no unsent ids, so it sends nothing. In `crates/pi-remote-node/tests/bridge.rs` `a_badge_text_goes_out_only_when_the_phone_is_still_out_of_date_after_a_short_delay`, add the new scenario step right after the step that sends `{"type":"badge","token":T1,"badge":2,"done":["w1:s1"]}`. Feed `BridgeInput::Badge { count: 1, done: vec!["w1:s2".into()] }`, then `BridgeInput::Badge { count: 2, done: vec![] }`, then `push_input("w1:s2")`. Assert that the push text has `badge` 2. Fire the badge timer and assert that no `badge` text is sent. Before the fix the timer sends `{"type":"badge","token":T1,"badge":2,"done":["w1:s2"]}`, so the test fails. Run `node scripts/check-cargo-test.mjs pi-remote-node bridge a_badge_text_goes_out_only_when_the_phone_is_still_out_of_date_after_a_short_delay` and the other bridge test of this change.
+
+Refuted findings: none.

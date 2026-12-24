@@ -1572,6 +1572,17 @@ fn a_badge_text_goes_out_only_when_the_phone_is_still_out_of_date_after_a_short_
         vec![with_done(&t1, 2, r#"["w1:s1"]"#)]
     );
 
+    let out = rig.feed(badge_input(1, &["w1:s2"]));
+    let timer = badge_timer_of(&out).expect("a badge timer starts");
+    assert!(badge_texts(&rig.feed(badge_input(2, &[]))).is_empty());
+    let sent = push_with_thread(&mut rig, "w1:s2");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["badge"], 2);
+    assert!(
+        badge_texts(&rig.timer(timer)).is_empty(),
+        "a fresh alert drops the stale dismissal of its thread"
+    );
+
     let out = rig.closed(1);
     let (retry, _) = timer_of(&out);
     assert!(badge_texts(&out).is_empty());
