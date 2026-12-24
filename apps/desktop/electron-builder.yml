@@ -23,6 +23,9 @@ extraResources:
       - prompts/**
       - roles.json
       - skills/**
+  # The New project bootstrap agent copies this script into the new repo.
+  - from: resources/bootstrap
+    to: bootstrap
   # Pinned openspec and backlog; main runs them by absolute path from Resources/tools.
   - from: bundled-tools/node_modules
     to: tools/node_modules

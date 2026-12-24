@@ -18,7 +18,7 @@ import type {
   BacklogChange,
   BacklogRepository,
   BacklogResult,
-  BacklogTaskDetail,
+  BacklogTaskFull,
   BacklogTaskList,
 } from "./backlog";
 import type { ClipboardImageRead } from "./composer-attachments";
@@ -30,6 +30,7 @@ import type {
   ScriptRunOutputSnapshot,
 } from "./project-runs";
 import type { SessionRef } from "@pi-gui/session-driver/types";
+import type { IntentOfThread } from "./thread-intent";
 import type { SaveTaskWorkbenchTemplateInput, TaskWorkbenchTemplate } from "./workbench";
 import type {
   TurnChangesInput,
@@ -62,6 +63,8 @@ import type {
   SelectedTranscriptRecord,
   SessionExtensionUiUpdate,
   StartThreadInput,
+  NewProjectTarget,
+  CreateProjectInput,
   ThemePresetId,
   ThreadGrouping,
   WorkspaceSessionTarget,
@@ -229,6 +232,7 @@ export const desktopIpc = {
   lagProbeBatch: "pi-gui:lag-probe-batch",
   getTaskWorkbenchTemplate: "pi-gui:get-task-workbench-template",
   saveTaskWorkbenchTemplate: "pi-gui:save-task-workbench-template",
+  getThreadIntent: "pi-gui:get-thread-intent",
   selectedTranscriptRequest: "pi-gui:selected-transcript-request",
   selectedTranscriptChanged: "pi-gui:selected-transcript-changed",
   selectedTranscriptResend: "pi-gui:selected-transcript-resend",
@@ -261,6 +265,10 @@ export const desktopIpc = {
   setSessionPinned: "pi-gui:set-session-pinned",
   createSession: "pi-gui:create-session",
   startThread: "pi-gui:start-thread",
+  getNewProjectDefaults: "pi-gui:get-new-project-defaults",
+  inspectNewProjectTarget: "pi-gui:inspect-new-project-target",
+  pickNewProjectBaseFolder: "pi-gui:pick-new-project-base-folder",
+  createProject: "pi-gui:create-project",
   forkThread: "pi-gui:fork-thread",
   sendChildThreadFollowUp: "pi-gui:send-child-thread-follow-up",
   setChildSupervisionLoop: "pi-gui:set-child-supervision-loop",
@@ -331,6 +339,7 @@ export const desktopIpc = {
   quitNow: "pi-gui:quit-now",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
+  setQuickAnswers: "pi-gui:set-quick-answers",
   setPhoneAccessEnabled: "pi-gui:set-phone-access-enabled",
   setRemoteRelayUrl: "pi-gui:set-remote-relay-url",
   createPhonePairing: "pi-gui:create-phone-pairing",
@@ -901,6 +910,7 @@ export interface PiDesktopApi {
   getState(): Promise<DesktopAppState>;
   getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null>;
   saveTaskWorkbenchTemplate(input: SaveTaskWorkbenchTemplateInput): Promise<void>;
+  getThreadIntent(target: SessionRef): Promise<IntentOfThread>;
   onStateChanged(listener: PiDesktopStateListener): () => void;
   /** Ask main for a full state push after a change that did not fit the last push. */
   resendState(afterSeq: number): void;
@@ -937,6 +947,10 @@ export interface PiDesktopApi {
   setSessionPinned(target: WorkspaceSessionTarget, pinned: boolean): Promise<DesktopAppState>;
   createSession(input: CreateSessionInput): Promise<DesktopAppState>;
   startThread(input: StartThreadInput): Promise<DesktopAppState>;
+  getNewProjectDefaults(): Promise<{ readonly baseFolder: string }>;
+  inspectNewProjectTarget(baseFolder: string, name: string): Promise<NewProjectTarget>;
+  pickNewProjectBaseFolder(): Promise<string | undefined>;
+  createProject(input: CreateProjectInput): Promise<DesktopAppState>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   sendChildThreadFollowUp(input: SendChildThreadFollowUpInput): Promise<DesktopAppState>;
   setChildSupervisionLoop(input: SetChildSupervisionLoopInput): Promise<DesktopAppState>;
@@ -1087,6 +1101,7 @@ export interface PiDesktopApi {
   quitNow(): Promise<void>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
+  setQuickAnswers(on: boolean): Promise<DesktopAppState>;
   /** Turns the remote bridge for the phone on or off; main saves the switch. */
   setPhoneAccessEnabled(enabled: boolean): Promise<DesktopAppState>;
   /** Saves the relay phone access uses and restarts a running bridge. Main rejects other than wss:// URLs, or ws:// for this Mac. */
@@ -1191,7 +1206,7 @@ export interface PiDesktopApi {
   getBacklogTask(input: {
     readonly repositoryId: string;
     readonly taskId: string;
-  }): Promise<BacklogResult<BacklogTaskDetail>>;
+  }): Promise<BacklogResult<BacklogTaskFull>>;
   /** Watches one repository's `backlog/` folder for this window; null stops watching. */
   watchBacklog(input: { readonly repositoryId: string | null }): Promise<void>;
   onBacklogChanged(listener: (event: BacklogChange) => void): () => void;

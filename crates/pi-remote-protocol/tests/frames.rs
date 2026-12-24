@@ -15,6 +15,7 @@ fn msg(seq: u32) -> Message {
         transcript: None,
         cards: None,
         limits: None,
+        intent: None,
     })
 }
 

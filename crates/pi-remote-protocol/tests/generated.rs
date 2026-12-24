@@ -58,6 +58,15 @@ fn generated_types_match_the_rust_envelope() {
         "\"transcript_page\"",
         "export interface Project",
         "export interface ThreadSummary",
+        "export interface BacklogProject",
+        "export interface BacklogTask",
+        "export interface BacklogList",
+        "export interface BacklogTaskDetail",
+        "export enum BacklogProblemKind",
+        "\"backlog_projects_request\"",
+        "\"backlog_watch\"",
+        "\"backlog_list\"",
+        "\"backlog_task_detail\"",
         "export enum ThreadStatus",
         "export interface TranscriptEntry",
         "export enum EntryKind",
@@ -144,6 +153,7 @@ fn thread_summaries_carry_task_fields_and_read_without_them() {
         workflow_thread: None,
         workflow_archived: false,
         workflow_threads: Vec::new(),
+        workflow_progress: None,
     };
 
     let member = ThreadSummary {
@@ -251,10 +261,11 @@ fn image_messages_and_entry_fields_have_the_documented_json() {
         tool: Some(ToolCall {
             name: "bash".into(),
             failed: true,
+            error: Some("raw error".into()),
         }),
         worked_ms: Some(125_000),
     };
-    let json = r#"{"index":4,"kind":"user","text":"look","streaming":false,"images":["a.png"],"tool":{"name":"bash","failed":true},"worked_ms":125000}"#;
+    let json = r#"{"index":4,"kind":"user","text":"look","streaming":false,"images":["a.png"],"tool":{"name":"bash","failed":true,"error":"raw error"},"worked_ms":125000}"#;
     assert_eq!(serde_json::to_string(&entry).unwrap(), json);
     round_trip::<TranscriptEntry>(json);
 
@@ -300,4 +311,24 @@ fn image_messages_and_entry_fields_have_the_documented_json() {
     let json = r#"{"type":"image_missing","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}},"offset":0,"attempt":1}}"#;
     assert_eq!(serde_json::to_string(&missing).unwrap(), json);
     round_trip::<Message>(json);
+}
+
+#[test]
+fn thread_summaries_carry_workflow_progress_and_read_without_it() {
+    use pi_remote_protocol::ThreadSummary;
+
+    let text = "2 of 7 merged - 1 needs you - 1 failed - 1 running";
+    let plain_json =
+        r#"{"id":"t1","project_id":"p1","title":"Add a banner","status":"idle","needs_you":false}"#;
+    let plain: ThreadSummary = serde_json::from_str(plain_json).unwrap();
+    assert_eq!(plain.workflow_progress, None);
+    assert_eq!(serde_json::to_string(&plain).unwrap(), plain_json);
+
+    let with = ThreadSummary {
+        workflow_progress: Some(text.into()),
+        ..plain
+    };
+    let json = serde_json::to_string(&with).unwrap();
+    assert!(json.contains(&format!(r#""workflow_progress":"{text}""#)));
+    assert_eq!(serde_json::from_str::<ThreadSummary>(&json).unwrap(), with);
 }

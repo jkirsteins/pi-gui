@@ -2,6 +2,14 @@ import Foundation
 import PiRemoteTypes
 import UserNotifications
 
+/// The card and option a quick-answer action chose, with the option's title.
+struct QuickAnswer: Equatable, Sendable {
+    let thread: String
+    let card: String
+    let option: UInt32
+    let label: String
+}
+
 /// Maps APNs tokens, notification taps and the view to push decisions. Pure, so tests compile it.
 enum PushRouting {
     /// `.pushToken(token:)` with the device token as lowercase hex, two digits per byte.
@@ -13,6 +21,35 @@ enum PushRouting {
     static func tapEvent(userInfo: [AnyHashable: Any]) -> Event? {
         guard let thread = userInfo["thread"] as? String else { return nil }
         return .notificationOpened(thread: thread)
+    }
+
+    /// The card and option of a quick-answer action (`pi.option.<n>`), with the option's title, else nil.
+    /// The card comes only from the sealed notice; a plain `quick` counts only with `allowUnsealed` and no `sealed`.
+    static func quickAnswer(
+        actionIdentifier: String, content: UNNotificationContent, pairing: Data?, allowUnsealed: Bool
+    ) -> QuickAnswer? {
+        let prefix = "pi.option."
+        guard actionIdentifier.hasPrefix(prefix),
+            let option = UInt32(actionIdentifier.dropFirst(prefix.count)),
+            let card = cardOf(content: content, pairing: pairing, allowUnsealed: allowUnsealed),
+            Int(option) < card.options.count
+        else { return nil }
+        return QuickAnswer(thread: card.thread, card: card.card, option: option, label: card.options[Int(option)])
+    }
+
+    private static func cardOf(
+        content: UNNotificationContent, pairing: Data?, allowUnsealed: Bool
+    ) -> NoticeOpener.Quick? {
+        if let sealed = NoticeOpener.quick(content: content, pairing: pairing) { return sealed }
+        let userInfo = content.userInfo
+        guard allowUnsealed, userInfo["sealed"] == nil,
+            let quick = userInfo["quick"] as? [String: Any],
+            let thread = quick["thread"] as? String,
+            let card = quick["card"] as? String,
+            let options = quick["options"] as? [String],
+            content.categoryIdentifier == NoticeOpener.category(for: options).identifier
+        else { return nil }
+        return NoticeOpener.Quick(thread: thread, card: card, options: options)
     }
 
     /// The permission the app asks for: alert, sound and the icon badge.

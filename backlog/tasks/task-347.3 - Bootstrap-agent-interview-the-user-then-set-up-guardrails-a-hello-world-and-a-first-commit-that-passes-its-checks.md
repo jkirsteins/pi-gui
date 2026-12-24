@@ -3,10 +3,10 @@ id: TASK-347.3
 title: >-
   Bootstrap agent: interview the user, then set up guardrails, a hello world and
   a first commit that passes its checks
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-23T19:55:29Z'
-updated_date: '2026-12-23T20:46:32Z'
+updated_date: '2026-12-24T20:52:56Z'
 labels:
   - desktop
   - projects
@@ -30,18 +30,26 @@ Why: fast-started repos often miss guardrails, and problems show up late (a 20 M
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Before setting anything up, the agent asks about the user's goal (for example prototype or production) and opt-ins or opt-outs; each question explains the tradeoffs and marks one option as recommended, with the reason
-- [ ] #2 The finished repo has, for the stack asked for: a fitting .gitignore, a formatter and linter, a pre-commit hook that runs them, agent instruction files, and a hello world that builds or runs, all in a first commit
-- [ ] #3 The pre-commit hook warns about or blocks oversized files and likely secrets
-- [ ] #4 The agent ends with a short summary of what was set up and how to run the checks, and the checks pass on the first commit
-- [ ] #5 The bootstrap thread can use the user's MCP servers (bundled and user-added) for opt-in setup steps such as generating an app icon
-- [ ] #6 Any step that spends money or changes an external account is shown with its cost and effect and runs only after the user approves it
-- [ ] #7 Setting up OpenSpec, the task lifecycle and a backlog is offered as an opt-in item
-- [ ] #8 Tests cover the guardrail hook (oversized file and likely secret are caught) and that the bootstrap thread receives its instructions
+- [x] #1 Before setting anything up, the agent asks about the user's goal (for example prototype or production) and opt-ins or opt-outs; each question explains the tradeoffs and marks one option as recommended, with the reason
+- [x] #2 The finished repo has, for the stack asked for: a fitting .gitignore, a formatter and linter, a pre-commit hook that runs them, agent instruction files, and a hello world that builds or runs, all in a first commit
+- [x] #3 The pre-commit hook warns about or blocks oversized files and likely secrets
+- [x] #4 The agent ends with a short summary of what was set up and how to run the checks, and the checks pass on the first commit
+- [x] #5 The bootstrap thread can use the user's MCP servers (bundled and user-added) for opt-in setup steps such as generating an app icon
+- [x] #6 Any step that spends money or changes an external account is shown with its cost and effect and runs only after the user approves it
+- [x] #7 Setting up OpenSpec, the task lifecycle and a backlog is offered as an opt-in item
+- [x] #8 Tests cover the guardrail hook (oversized file and likely secret are caught) and that the bootstrap thread receives its instructions
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Follow the agreed UX in backlog doc-3 (New project UX: entry points, bootstrap thread and form).
+
+OpenSpec change: bootstrap-agent
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #244 merged (change bootstrap-agent, archived into openspec/specs/project-bootstrap). New built-in 'New project bootstrap' appends hidden bootstrap instructions to threads started by New project (app flag pi-gui-bootstrap, survives restart): interview with recommended options, OpenSpec/lifecycle/backlog opt-in, gitignore, formatter, linter, pre-commit hook, agent files, hello world, first commit with passing checks, closing summary, approval for money or external-account steps, MCP servers usable. Bundled apps/desktop/resources/bootstrap/guardrails.sh blocks files over 1 MB (warns from 500 KB), likely secrets (by blob id, so non-ASCII names and type changes are covered), and runs gitleaks when installed. Follow-up: TASK-477.
+<!-- SECTION:FINAL_SUMMARY:END -->

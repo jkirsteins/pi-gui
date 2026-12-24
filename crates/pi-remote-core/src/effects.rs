@@ -1,3 +1,4 @@
+use crate::view::{BacklogGrouping, BacklogSort};
 use crux_core::capability::Operation;
 use facet::Facet;
 use serde::{Deserialize, Serialize};
@@ -214,6 +215,19 @@ pub enum AttachKind {
     File,
 }
 
+/// Whether an answer chosen on a notification landed: `error` is set when it did not.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NotificationOutcome {
+    /// The id the shell gave the answer.
+    pub id: String,
+    /// Why the answer did not land.
+    pub error: Option<String>,
+}
+
+impl Operation for NotificationOutcome {
+    type Output = ();
+}
+
 /// An action of a project header's menu that needs no further input.
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
@@ -327,9 +341,14 @@ pub enum Event {
         action: HeaderAction,
     },
     /// The user confirmed the open confirmation.
-    ConfirmProjectAction,
+    ConfirmAction,
     /// The user cancelled the open confirmation.
-    CancelProjectAction,
+    CancelConfirm,
+    /// The user asked to archive a thread from the list.
+    ArchiveThread {
+        /// The thread id.
+        thread: String,
+    },
     /// The user opened a project's Run menu.
     OpenRunMenu {
         /// The project id.
@@ -393,6 +412,48 @@ pub enum Event {
         /// The thinking level.
         level: String,
     },
+    /// The user opened the backlog.
+    OpenBacklog,
+    /// The user opened a task of a project's backlog.
+    OpenBacklogTask {
+        /// The project id.
+        project: String,
+        /// The task id.
+        task: String,
+    },
+    /// The user picked the project the backlog shows.
+    PickBacklogProject {
+        /// The project id.
+        project: String,
+    },
+    /// The user closed the backlog.
+    CloseBacklog,
+    /// The user closed the open task.
+    CloseBacklogTask,
+    /// The user typed in the backlog search.
+    SearchBacklog {
+        /// The text.
+        query: String,
+    },
+    /// The user chose a sort.
+    SortBacklog {
+        /// The sort.
+        sort: BacklogSort,
+    },
+    /// The user chose a grouping.
+    GroupBacklog {
+        /// The grouping.
+        grouping: BacklogGrouping,
+    },
+    /// The user switched done tasks on or off.
+    ToggleBacklogDone,
+    /// The user tapped a filter choice.
+    ToggleBacklogFilter {
+        /// The choice's key.
+        key: String,
+    },
+    /// The user cleared the filters.
+    ClearBacklogFilters,
     /// The user ticked or unticked an option of the card.
     TickOption {
         /// The option.
@@ -437,6 +498,17 @@ pub enum Event {
     NotificationOpened {
         /// The thread.
         thread: String,
+    },
+    /// The user chose an option on a notification.
+    NotificationAnswer {
+        /// The id the shell reads the outcome by.
+        id: String,
+        /// The thread that owns the card.
+        thread: String,
+        /// The request id of the card.
+        card: String,
+        /// The index of the chosen option.
+        option: u32,
     },
     /// The shell's appearance changed.
     Appearance {
@@ -519,4 +591,8 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     DemoTick(u32),
+    /// A notification answer's time ran out.
+    #[serde(skip)]
+    #[facet(skip)]
+    AnswerDue(String),
 }

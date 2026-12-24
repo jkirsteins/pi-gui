@@ -3,11 +3,13 @@
 use data_encoding::BASE64URL_NOPAD;
 use ed25519_dalek::{Signature, SigningKey};
 use pi_remote_node::{
-    Bridge, BridgeConfig, BridgeInput, BridgeOutput, Env, PhoneRecord, RelayStatus, SavedPhones,
+    Bridge, BridgeConfig, BridgeInput, BridgeOutput, Env, PhoneRecord, PushQuickAnswer,
+    RelayStatus, SavedPhones,
 };
 use pi_remote_protocol::{
-    DeviceRegistry, Initiator, Message, Notice, PairingPayload, PairingSecret, SUPPORTED_VERSIONS,
-    Session, StateSnapshot, StaticKeypair, initiate, initiate_with_name, open_notice, respond,
+    DeviceRegistry, Initiator, Message, Notice, NoticeQuickAnswer, PairingPayload, PairingSecret,
+    SUPPORTED_VERSIONS, Session, StateSnapshot, StaticKeypair, initiate, initiate_with_name,
+    open_notice, respond,
 };
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -435,6 +437,7 @@ fn a_replayed_handshake_does_not_count_as_a_connected_phone() {
         transcript: None,
         cards: Vec::new(),
         limits: Vec::new(),
+        intent: None,
     });
     let out = rig.feed(BridgeInput::Send {
         message: message_json(&snapshot),
@@ -668,6 +671,7 @@ fn a_new_phone_is_held_until_it_is_confirmed() {
         transcript: None,
         cards: Vec::new(),
         limits: Vec::new(),
+        intent: None,
     });
     for message in [
         Message::Subscribe {
@@ -798,6 +802,7 @@ fn a_revoked_phone_is_cut_off_and_refused() {
         transcript: None,
         cards: Vec::new(),
         limits: Vec::new(),
+        intent: None,
     });
     assert_eq!(rig.feed(send_of(&snapshot)), vec![]);
     rig.feed(BridgeInput::Opened { conn: 2 });
@@ -1224,6 +1229,7 @@ fn push_input(thread: &str) -> BridgeInput {
         thread: thread.into(),
         title: "Fix login".into(),
         body: "Approve the design?".into(),
+        quick: None,
     }
 }
 
@@ -1244,7 +1250,8 @@ fn assert_sealed(push: &serde_json::Value, phone: &StaticKeypair, thread: &str, 
         open_notice(phone, &desktop, thread, push["sealed"].as_str().unwrap()),
         Some(Notice {
             title: "Fix login".into(),
-            body: "Approve the design?".into()
+            body: "Approve the design?".into(),
+            quick: None,
         })
     );
 }
@@ -1513,6 +1520,85 @@ fn badge_timer_of(outputs: &[BridgeOutput]) -> Option<u32> {
 
 fn push_with_thread(rig: &mut Rig, thread: &str) -> Vec<serde_json::Value> {
     badge_texts(&rig.feed(push_input(thread)))
+}
+
+#[test]
+fn a_pushs_quick_answer_is_sealed_and_a_too_long_one_is_left_out() {
+    let token = "ab".repeat(32);
+    let b = StaticKeypair::from_private([12; 32]);
+    let mut rig = Rig::new("wss://relay.test", None);
+    rig.sign_in();
+    let (mut session, _) = pair_phone(&mut rig, 1, &b, Some("B"), 7, 40);
+    let register = session
+        .encrypt(&Message::PushRegistration {
+            token: token.clone(),
+        })
+        .unwrap();
+    rig.binary(1, &register);
+    rig.feed(BridgeInput::Confirm {
+        device: key_text(&b),
+    });
+
+    let push = |options: Vec<String>| BridgeInput::Push {
+        thread: "w1:f".into(),
+        title: "Fix login".into(),
+        body: "PR #21 is ready. Merge it?".into(),
+        quick: Some(PushQuickAnswer {
+            thread: "w1:l".into(),
+            card: "r1".into(),
+            options,
+        }),
+    };
+    let desktop = StaticKeypair::from_private(NOISE_KEY).public;
+    let opens_to = |sent: &serde_json::Value, quick: Option<NoticeQuickAnswer>| {
+        let object = sent.as_object().expect("a push is an object");
+        let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["sealed", "thread", "token", "type"]);
+        assert_eq!(sent["thread"], "w1:f");
+        let sealed = sent["sealed"].as_str().unwrap();
+        assert!(sealed.chars().count() <= 3000);
+        assert_eq!(
+            open_notice(&b, &desktop, "w1:f", sealed),
+            Some(Notice {
+                title: "Fix login".into(),
+                body: "PR #21 is ready. Merge it?".into(),
+                quick,
+            })
+        );
+    };
+
+    let options: Vec<String> = ["Merge and archive", "Merge, keep open", "Not yet"]
+        .map(String::from)
+        .into();
+    let sent = pushes(&rig.feed(push(options.clone())));
+    assert_eq!(sent.len(), 1);
+    let text = sent[0].to_string();
+    for secret in [
+        "Fix login",
+        "Merge it?",
+        "Merge and archive",
+        "Not yet",
+        "r1",
+        "w1:l",
+    ] {
+        assert!(!text.contains(secret), "{secret} is readable in {text}");
+    }
+    opens_to(
+        &sent[0],
+        Some(NoticeQuickAnswer {
+            thread: "w1:l".into(),
+            card: "r1".into(),
+            options,
+        }),
+    );
+
+    let long: Vec<String> = (0..3)
+        .map(|i| format!("{i}{}", "\u{1}".repeat(299)))
+        .collect();
+    let sent = pushes(&rig.feed(push(long)));
+    assert_eq!(sent.len(), 1);
+    opens_to(&sent[0], None);
 }
 
 #[test]

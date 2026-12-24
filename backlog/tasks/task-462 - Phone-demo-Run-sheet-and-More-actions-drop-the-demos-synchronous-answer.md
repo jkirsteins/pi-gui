@@ -6,6 +6,7 @@ assignee: []
 created_date: '2026-12-23T17:40:16Z'
 labels: []
 dependencies: []
+parent_task_id: TASK-473
 priority: low
 type: bug
 ordinal: 611000

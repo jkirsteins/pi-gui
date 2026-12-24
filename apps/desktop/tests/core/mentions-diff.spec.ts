@@ -103,7 +103,11 @@ test("toggles the diff panel from the keyboard shortcut and renders changed file
     const diffPanel = window.locator(".diff-panel");
     await expect(diffPanel).toHaveCount(0);
     await window.getByTestId("toggle-side-panel").click();
-    await expect(diffPanel).toBeVisible();
+    await expect(window.getByTestId("workbench-tab-intent")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(diffPanel).toHaveCount(0);
     await window.getByTestId("toggle-side-panel").click();
     await expect(diffPanel).toHaveCount(0);
 

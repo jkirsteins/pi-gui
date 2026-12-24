@@ -57,6 +57,7 @@ import {
   CustomizeSidebarIcon,
   FolderIcon,
   PinIcon,
+  FolderPlusIcon,
   PlusIcon,
   RestoreIcon,
   SettingsIcon,
@@ -122,7 +123,6 @@ import {
   type WorkspaceThreadGroup,
 } from "../../../contracts/thread-groups";
 import { useFolderActivity } from "./folder-activity-preference";
-import { useQuickAnswers } from "./quick-answers-preference";
 import {
   quickAnswerProgressText,
   splitQuestionTitle,
@@ -172,6 +172,7 @@ interface SidebarProps {
   readonly visibleWorkspaces: readonly WorkspaceRecord[];
   readonly threadSidebarModel: ThreadSidebarModel;
   readonly threadGrouping: ThreadGrouping;
+  readonly quickAnswers: boolean;
   readonly pausedThreadCount: number;
   readonly providerLimits: readonly ProviderLimitStatus[];
   readonly pauseAllAvailable: boolean;
@@ -209,6 +210,44 @@ type ExpandedThreadsState = readonly [
   ReadonlySet<string>,
   Dispatch<SetStateAction<ReadonlySet<string>>>,
 ];
+
+type PausedMarkKey =
+  | "turnSlots.pausedHighLoad"
+  | "turnSlots.pausedLowDisk"
+  | "turnSlots.pausedDiskFull"
+  | "turnSlots.childPausedHighLoad"
+  | "turnSlots.childPausedLowDisk"
+  | "turnSlots.childPausedDiskFull";
+
+/** The title of the paused mark: the row's own reason, else the first nested child's. */
+function pausedMarkTitle(thread: ThreadListEntry): PausedMarkKey {
+  const reasonOf = (entry: ThreadListEntry) =>
+    entry.session.turnWait ?? (entry.session.pause?.cause === "disk" ? "disk-critical" : undefined);
+  const named = (reason: string | undefined, child: boolean): PausedMarkKey | undefined =>
+    reason === "disk-low"
+      ? child
+        ? "turnSlots.childPausedLowDisk"
+        : "turnSlots.pausedLowDisk"
+      : reason === "disk-critical"
+        ? child
+          ? "turnSlots.childPausedDiskFull"
+          : "turnSlots.pausedDiskFull"
+        : reason === "load"
+          ? child
+            ? "turnSlots.childPausedHighLoad"
+            : "turnSlots.pausedHighLoad"
+          : undefined;
+  const own = named(reasonOf(thread), false);
+  if (own) return own;
+  const visit = (entries: readonly ThreadListEntry[]): PausedMarkKey | undefined => {
+    for (const entry of entries) {
+      const found = named(reasonOf(entry), true) ?? visit(entry.children ?? []);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  return visit(thread.children ?? []) ?? "turnSlots.childPausedHighLoad";
+}
 
 /**
  * The parents the user opened; every parent starts collapsed on launch. The caller owns it
@@ -250,6 +289,7 @@ const ThreadListContext = createContext<
       readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
       readonly threadsViewActive: boolean;
+      readonly quickAnswersOn: boolean;
       readonly answering: ReadonlyMap<string, AnsweringQuickAnswer>;
       readonly sendQuickAnswer: (
         thread: ThreadListEntry,
@@ -308,6 +348,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     visibleWorkspaces,
     threadSidebarModel,
     threadGrouping,
+    quickAnswers,
     pausedThreadCount,
     providerLimits,
     pauseAllAvailable,
@@ -494,6 +535,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       expanded: expandedThreads,
       toggle: toggleThread,
       threadsViewActive: activeView === "threads",
+      quickAnswersOn: quickAnswers,
       answering,
       sendQuickAnswer,
       backlogWorkspaceIds: backlog.workspaceIds,
@@ -509,6 +551,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       expandedThreads,
       toggleThread,
       activeView,
+      quickAnswers,
       answering,
       sendQuickAnswer,
       backlog.workspaceIds,
@@ -770,6 +813,14 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
         >
           <PlusIcon />
           <span>New thread</span>
+        </button>
+        <button
+          className="sidebar__new-project"
+          type="button"
+          onClick={() => onSetActiveView("new-project")}
+        >
+          <FolderPlusIcon />
+          <span>New project</span>
         </button>
 
         <div
@@ -2038,9 +2089,8 @@ const ThreadSessionRow = memo(
     ]);
     const showActionFeedback = !overlay;
     const stageTitle = splitStageTitle(thread.session.title);
-    const quickAnswersOn = useQuickAnswers();
     const quickAnswerShown =
-      quickAnswersOn &&
+      tree?.quickAnswersOn &&
       !overlay &&
       !archived &&
       !hideQuickAnswer &&
@@ -2152,7 +2202,11 @@ const ThreadSessionRow = memo(
               {indicatorVariant === "user-paused" ? (
                 <span
                   className="session-row__status session-row__status--user-paused"
-                  title={t("threadPause.paused")}
+                  title={t(
+                    thread.session.pause?.cause === "disk-cleared"
+                      ? "threadPause.pausedDiskWasFull"
+                      : "threadPause.paused",
+                  )}
                 />
               ) : null}
               {indicatorVariant === "running" ? (
@@ -2183,11 +2237,7 @@ const ThreadSessionRow = memo(
               {indicatorVariant === "paused" ? (
                 <span
                   className="session-row__status session-row__status--paused"
-                  title={t(
-                    thread.session.turnWait
-                      ? "turnSlots.pausedHighLoad"
-                      : "turnSlots.childPausedHighLoad",
-                  )}
+                  title={t(pausedMarkTitle(thread))}
                 />
               ) : null}
               {indicatorVariant === "ready" ? (

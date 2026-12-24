@@ -6,6 +6,7 @@ import type {
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState, SessionExtensionUiUpdate } from "../../contracts/desktop-state";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
+import type { IntentOfThread } from "../../contracts/thread-intent";
 import { PushScheduler, type PushSchedulerOptions } from "../windows/push-scheduler";
 import { openQuestionIds } from "./phone-questions";
 import { imageMessage, projectIconMessage } from "./phone-images";
@@ -15,6 +16,7 @@ import {
   handlePhoneScriptsRequest,
   type PhoneProjectHost,
 } from "./phone-projects";
+import { PhoneBacklog, type PhoneBacklogHost } from "./phone-backlog";
 import { PhoneRunWatch, type PhoneRunHost } from "./phone-run-watch";
 import {
   handlePhoneStart,
@@ -34,6 +36,7 @@ import {
   projectThreads,
   projectTranscript,
   sectionMessage,
+  projectIntent,
   snapshotMessages,
   threadStartTranscript,
   type PhoneChange,
@@ -47,6 +50,7 @@ export interface PhoneViewHost {
   subscribe(listener: (state: DesktopAppState) => void): () => void;
   subscribeToExtensionUi(listener: (update: SessionExtensionUiUpdate) => void): () => void;
   getThreadTranscript(sessionRef: SessionRef): Promise<readonly TranscriptMessage[] | undefined>;
+  threadIntent(sessionRef: SessionRef): Promise<IntentOfThread>;
   send(message: Message): void;
   readonly uploads: {
     readonly root: string;
@@ -56,6 +60,7 @@ export interface PhoneViewHost {
   readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
   readonly projects: PhoneProjectHost;
   readonly runs: PhoneRunHost;
+  readonly backlog: PhoneBacklogHost;
   readProjectIcon(
     workspaceId: string,
   ): Promise<{ readonly bytes: Buffer; readonly contentType: string } | undefined>;
@@ -95,6 +100,9 @@ export function diffProjection(
   }
   if (!sameJson(previous.limits, next.limits)) {
     change.limits = [...next.limits];
+  }
+  if (next.intent && !sameJson(previous.intent, next.intent)) {
+    change.intent = next.intent;
   }
   const nextIds = next.threads.map((thread) => thread.id);
   const nextSet = new Set(nextIds);
@@ -148,6 +156,7 @@ export class PhoneView {
   private refreshId = 0;
   private readonly uploads: PhoneUploads;
   private readonly runWatch: PhoneRunWatch;
+  private readonly backlog: PhoneBacklog;
   private disposed = false;
   private limitTimer: unknown;
   private readonly wallNow: () => number;
@@ -184,6 +193,9 @@ export class PhoneView {
       now: clock.now ?? (() => performance.now()),
       setTimer: this.setTimer,
       clearTimer: this.clearTimer,
+    });
+    this.backlog = new PhoneBacklog(host.backlog, (message) => {
+      if (!this.disposed) host.send(message);
     });
     this.unsubscribers = [
       host.subscribe(() => this.refresh()),
@@ -298,6 +310,19 @@ export class PhoneView {
         this.runWatch.watch(typeof run === "string" ? run : undefined);
         return;
       }
+      case "backlog_projects_request":
+        this.backlog
+          .projects()
+          .catch((error: unknown) => console.error("[phone] backlog failed", error));
+        return;
+      case "backlog_watch":
+        this.backlog.watch(message.content);
+        return;
+      case "backlog_task_request":
+        this.backlog
+          .task(message.content)
+          .catch((error: unknown) => console.error("[phone] backlog failed", error));
+        return;
       case "scripts_request":
         this.answer(handlePhoneScriptsRequest(message.content, this.host.projects));
         return;
@@ -322,6 +347,7 @@ export class PhoneView {
     this.disposed = true;
     this.stopLimitTimer();
     this.runWatch.dispose();
+    this.backlog.dispose();
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.scheduler.dispose();
     this.uploads
@@ -390,14 +416,21 @@ export class PhoneView {
     const session = found.session;
     const cards = projectCards(state, open);
     const openIds = openQuestionIds(state, open);
-    this.host
-      .getThreadTranscript(open)
-      .then((transcript) => {
+    const intent = this.host.threadIntent(open).then(
+      (value) => projectIntent(value),
+      (error: unknown) => {
+        console.error("[phone] intent failed", error);
+        return undefined;
+      },
+    );
+    Promise.all([this.host.getThreadTranscript(open), intent])
+      .then(([transcript, projectedIntent]) => {
         if (id !== this.refreshId || this.disposed) return;
         this.push({
           ...list,
           cards,
           limits,
+          ...(projectedIntent ? { intent: projectedIntent } : {}),
           transcript: {
             thread,
             entries: projectTranscript(transcript ?? [], session.status, openIds),

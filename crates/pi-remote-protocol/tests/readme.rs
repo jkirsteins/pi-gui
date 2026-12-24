@@ -3,7 +3,7 @@
 use pi_remote_protocol::SUPPORTED_VERSIONS;
 use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 
-const PROJECTION_NAMES: [&str; 21] = [
+const PROJECTION_NAMES: [&str; 27] = [
     "subscribe",
     "state_snapshot",
     "state_change",
@@ -23,6 +23,12 @@ const PROJECTION_NAMES: [&str; 21] = [
     "new_thread_options",
     "thread_model_options_request",
     "thread_model_options",
+    "backlog_projects_request",
+    "backlog_projects",
+    "backlog_watch",
+    "backlog_list",
+    "backlog_task_request",
+    "backlog_task_detail",
     "seq",
     "base",
 ];
@@ -95,20 +101,20 @@ fn readme_documents_the_protocol_and_threat_model() {
 
 #[test]
 fn readme_check_ignores_headings_inside_code_fences() {
-    let valid = "## Protocol\n\ntext\n\n### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss upload_start upload_chunk upload_ack upload_result new_thread_options_request new_thread_options thread_model_options_request thread_model_options command command_result seq base\n\n## Threat model\n\ntext\n\n### What the relay can see\n\ntext\n\n### What the relay cannot see\n\ntext\n";
+    let valid = "## Protocol\n\ntext\n\n### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss upload_start upload_chunk upload_ack upload_result new_thread_options_request new_thread_options thread_model_options_request thread_model_options backlog_projects_request backlog_projects backlog_watch backlog_list backlog_task_request backlog_task_detail command command_result seq base\n\n## Threat model\n\ntext\n\n### What the relay can see\n\ntext\n\n### What the relay cannot see\n\ntext\n";
     assert_eq!(check_readme(valid), Ok(()));
     assert!(check_readme(&valid.replace("base", "bas")).is_err());
     assert!(
         check_readme(&valid.replace(
-            "### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss upload_start upload_chunk upload_ack upload_result new_thread_options_request new_thread_options thread_model_options_request thread_model_options command command_result seq base\n\n",
+            "### Projection\n\nsubscribe state_snapshot state_change page_request transcript_page section_request section_page answer dismiss upload_start upload_chunk upload_ack upload_result new_thread_options_request new_thread_options thread_model_options_request thread_model_options backlog_projects_request backlog_projects backlog_watch backlog_list backlog_task_request backlog_task_detail command command_result seq base\n\n",
             ""
         ))
         .is_err()
     );
     assert!(
         check_readme(&valid.replace(
-            "thread_model_options command ",
-            "thread_model_options request "
+            "backlog_task_detail command ",
+            "backlog_task_detail request "
         ))
         .is_err()
     );

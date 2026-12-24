@@ -170,7 +170,7 @@ struct NewThreadSheet: View {
                     Button(fallback.map { "Default (\($0.label))" } ?? "Default") {
                         core.send(.pickNewThreadModel(provider: nil, model: nil))
                     }
-                    ForEach(newThread.models, id: \.model) { entry in
+                    ForEach(Array(newThread.models.enumerated()), id: \.offset) { _, entry in
                         Button(entry.label) {
                             core.send(.pickNewThreadModel(provider: entry.provider, model: entry.model))
                         }

@@ -18,3 +18,6 @@ export const MODEL_PICKED_FLAG = "pi-gui-model-picked";
 
 /** Set by New thread to the effort the user picked there. */
 export const EFFORT_PICKED_FLAG = "pi-gui-effort-picked";
+
+/** Set to true on the thread New project starts. */
+export const BOOTSTRAP_FLAG = "pi-gui-bootstrap";

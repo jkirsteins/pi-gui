@@ -23,6 +23,7 @@ import {
   type SendChildThreadFollowUpInput,
   type SetChildSupervisionLoopInput,
   type StartThreadInput,
+  type CreateProjectInput,
   type ThemeMode,
   type ThemePresetId,
   type ThreadGrouping,
@@ -168,6 +169,7 @@ export function expectAppView(value: unknown, name = "view"): AppView {
   if (
     value !== "threads" &&
     value !== "new-thread" &&
+    value !== "new-project" &&
     value !== "scheduled" &&
     value !== "backlog" &&
     value !== "skills" &&
@@ -248,6 +250,34 @@ export function expectCreateSessionInput(value: unknown): CreateSessionInput {
   return {
     workspaceId: expectNonEmptyString(record.workspaceId, "input.workspaceId"),
     title: expectOptionalString(record.title, "input.title"),
+  };
+}
+
+function expectNonEmptyPath(value: unknown, name: string): string {
+  const parsed = expectString(value, name);
+  if (parsed === "") {
+    throw new TypeError(`${name} must not be empty`);
+  }
+  return parsed;
+}
+
+export function expectCreateProjectInput(value: unknown): CreateProjectInput {
+  const record = expectRecord(value, "input");
+  return {
+    baseFolder: expectNonEmptyPath(record.baseFolder, "input.baseFolder"),
+    name: expectString(record.name, "input.name"),
+    description: expectString(record.description, "input.description"),
+  };
+}
+
+export function expectNewProjectTargetRequest(value: unknown): {
+  readonly baseFolder: string;
+  readonly name: string;
+} {
+  const record = expectRecord(value, "input");
+  return {
+    baseFolder: expectNonEmptyPath(record.baseFolder, "input.baseFolder"),
+    name: expectString(record.name, "input.name"),
   };
 }
 
@@ -361,7 +391,7 @@ export function expectTurnSlotSettings(value: unknown): Partial<TurnSlotSettings
     return field;
   };
   const settings: Partial<Record<keyof TurnSlotSettings, boolean | number>> = {};
-  for (const key of ["capEnabled", "loadPauseEnabled"] as const) {
+  for (const key of ["capEnabled", "loadPauseEnabled", "diskPauseEnabled"] as const) {
     if (Object.hasOwn(record, key)) settings[key] = expectBoolean(record[key], `settings.${key}`);
   }
   for (const key of [
@@ -370,6 +400,8 @@ export function expectTurnSlotSettings(value: unknown): Partial<TurnSlotSettings
     "resumeBelow",
     "resumeAfterSeconds",
     "loadFloor",
+    "diskLowGb",
+    "diskCriticalGb",
   ] as const) {
     if (Object.hasOwn(record, key)) settings[key] = number(key);
   }
@@ -741,6 +773,8 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
     }
     case "stop":
       return { ...base, action: { type: "stop" } };
+    case "archive":
+      return { ...base, action: { type: "archive" } };
     case "answer": {
       const content = expectRecord(action.content, "command.action.content");
       const card = expectNonEmptyString(content.card, "card");

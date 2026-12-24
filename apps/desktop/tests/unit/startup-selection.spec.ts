@@ -70,3 +70,11 @@ test("archived thread chosen on purpose is kept", () => {
   const sessions = [entry("w", "a", archivedAt), entry("w", "b")];
   expect(resolveSelectedSessionIdFromCatalog("w", "a", sessions)).toBe("a");
 });
+
+test("fallback skips a thread waiting to be archived", () => {
+  const sessions = [entry("w", "lead")];
+  expect(resolveSelectedSessionIdFromCatalog("w", "", sessions, (id) => id === "lead")).toBe("");
+  expect(resolveSelectedSessionIdFromCatalog("w", "lead", sessions, (id) => id === "lead")).toBe(
+    "lead",
+  );
+});

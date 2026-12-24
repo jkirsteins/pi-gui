@@ -1,6 +1,9 @@
+use crate::backlog::{BacklogPrefs, OpenBacklog};
+use crate::backlog_view::Filters;
 use crate::connection::{NOT_SENT, PendingPairing};
 use crate::credentials::{Credentials, RelayKey};
 use crate::demo::DemoHost;
+use crate::effects::NotificationOutcome;
 use crate::effects::{
     Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput, TimerOperation,
 };
@@ -8,16 +11,18 @@ use crate::header::Header;
 use crate::images::Images;
 use crate::mirror::SectionAsk;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
+use crate::notification_answers::NotificationAnswer;
 use crate::runs::{OpenRun, RunMenu};
 use crate::uploads::Uploads;
 use crate::view::{
-    CardView, ComposerView, ConnectionView, ModelOptionView, NewThreadModelView,
-    NewThreadProjectView, NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView,
-    ScreenView, ThreadIndicatorView, ThreadView, ViewModel, banner,
+    CardView, ComposerView, ConnectionView, INTENT_EMPTY, INTENT_NOT_CONFIRMED, IntentKindView,
+    IntentView, ModelOptionView, NewThreadModelView, NewThreadProjectView, NewThreadView,
+    PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView, ThreadIndicatorView,
+    ThreadView, ViewModel, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
-    CardClose, FrameError, Initiator, Message, ModelChoice, ModelRef,
+    CardClose, FrameError, Initiator, IntentKind, Message, ModelChoice, ModelRef,
     NEW_THREAD_OPTIONS_SINCE_VERSION, NEW_THREAD_SINCE_VERSION, PairingPayload, Project, Session,
     StartEnvironment, StartKind, StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction,
     ThreadStatus,
@@ -112,9 +117,20 @@ pub struct Model {
     pub(crate) push_token: Option<String>,
     /// A tapped notification's thread that came while the core was starting.
     pub(crate) tapped: Option<String>,
+    /// Answers chosen on notifications that the desktop has not confirmed.
+    pub(crate) notification_answers: Vec<NotificationAnswer>,
+    /// Outcomes reached during an event; `update` turns them into effects.
+    pub(crate) notification_outcomes: Vec<NotificationOutcome>,
+    /// The connection made for the waiting notification answers.
+    pub(crate) answer_conn: Option<u32>,
     pub(crate) header: Header,
+    pub(crate) archiving: Vec<crate::archive::PendingArchive>,
     pub(crate) run_menu: Option<RunMenu>,
     pub(crate) run: Option<OpenRun>,
+    pub(crate) backlog: Option<OpenBacklog>,
+    pub(crate) backlog_prefs: BacklogPrefs,
+    /// The last project the backlog showed.
+    pub(crate) backlog_last: Option<String>,
 }
 
 /// A project's New thread options as the desktop sent them.
@@ -565,6 +581,7 @@ impl Model {
         Ok(Command::notify_shell(SocketOperation::SendBinary { conn, bytes }).into())
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per message of the protocol")]
     pub(crate) fn handle_message(&mut self, message: Message) -> Cmd {
         match message {
             Message::StateSnapshot(snapshot) => {
@@ -626,6 +643,9 @@ impl Model {
             Message::UploadResult { upload, ok, error } => {
                 return self.on_upload_result(&upload, ok, error);
             }
+            Message::BacklogProjects { projects } => return self.on_backlog_projects(projects),
+            Message::BacklogList(page) => return self.on_backlog_list(page),
+            Message::BacklogTaskDetail(detail) => self.on_backlog_task_detail(detail),
             Message::Scripts(list) => self.on_scripts(list),
             Message::RunOutput(output) => self.on_run_output(output),
             Message::RunMissing { run } => self.on_run_missing(&run),
@@ -636,6 +656,9 @@ impl Model {
                 thread,
                 run,
             } => {
+                if self.notification_result(&id, ok, error.clone()) {
+                    return Command::done();
+                }
                 if let Some(cmd) = self.on_project_result(&id, ok, error.clone(), run) {
                     return cmd;
                 }
@@ -829,7 +852,8 @@ impl Model {
             ThreadAction::Answer { .. }
             | ThreadAction::Dismiss { .. }
             | ThreadAction::SetModel { .. }
-            | ThreadAction::SetThinkingLevel { .. } => (false, None),
+            | ThreadAction::SetThinkingLevel { .. }
+            | ThreadAction::Archive => (false, None),
         };
         let attaching = text.is_some() && !self.uploads.view().is_empty();
         let blank = text.is_some_and(|t| t.trim().is_empty()) && !attaching;
@@ -944,8 +968,19 @@ impl Model {
                 } else {
                     self.tapped = None;
                     self.state = ConnectionView::Unpaired;
+                    self.notification_answers_unpaired();
                     Command::done()
                 }
+            }
+            Event::NotificationAnswer {
+                id,
+                thread,
+                card,
+                option,
+            } => self.on_notification_answer(id, thread, card, option),
+            Event::AnswerDue(id) => {
+                self.on_answer_due(&id);
+                Command::done()
             }
             Event::PushToken { token } => self.on_push_token(token),
             Event::NotificationOpened { thread } => self.on_notification_opened(thread),
@@ -1054,6 +1089,33 @@ impl Model {
                 self.pick_thread(ThreadAction::SetThinkingLevel { level })
             }
             Event::StoreDone => self.on_store_done(),
+            Event::OpenBacklog => self.open_backlog(),
+            Event::OpenBacklogTask { project, task } => self.open_backlog_task(project, task),
+            Event::PickBacklogProject { project } => self.pick_backlog_project(project),
+            Event::CloseBacklog => self.close_backlog(),
+            Event::CloseBacklogTask => self.backlog_event(|m| {
+                if let Some(open) = m.backlog.as_mut() {
+                    open.task = None;
+                }
+            }),
+            Event::SearchBacklog { query } => self.backlog_event(|m| {
+                if let Some(open) = m.backlog.as_mut() {
+                    open.query = query;
+                }
+            }),
+            Event::SortBacklog { sort } => self.backlog_event(|m| m.backlog_prefs.sort = sort),
+            Event::GroupBacklog { grouping } => {
+                self.backlog_event(|m| m.backlog_prefs.grouping = grouping)
+            }
+            Event::ToggleBacklogDone => {
+                self.backlog_event(|m| m.backlog_prefs.show_done = !m.backlog_prefs.show_done)
+            }
+            Event::ToggleBacklogFilter { key } => {
+                self.backlog_event(|m| m.toggle_backlog_filter(&key))
+            }
+            Event::ClearBacklogFilters => {
+                self.backlog_event(|m| m.backlog_prefs.filters = Filters::default())
+            }
             other => self.handle_project(other),
         }
     }
@@ -1068,8 +1130,9 @@ impl Model {
             Event::ToggleProject { project } => self.toggle_project(project),
             Event::RenameProject { project, name } => self.rename_project(&project, &name),
             Event::ProjectAction { project, action } => self.header_action(&project, action),
-            Event::ConfirmProjectAction => self.confirm_project_action(),
-            Event::CancelProjectAction => {
+            Event::ConfirmAction => self.confirm_action(),
+            Event::ArchiveThread { thread } => self.archive_thread(&thread),
+            Event::CancelConfirm => {
                 self.header.confirm = None;
                 Command::done()
             }
@@ -1100,7 +1163,9 @@ impl App for RemoteCore {
             Event::HeartbeatDue(_) | Event::StoreDone | Event::PrefsDone | Event::UploadTick(_)
         );
         let command = model.handle(event);
+        let command = command.and(model.drain_notification_outcomes());
         model.mirror.refresh_blocks();
+        model.mirror.refresh_intent_blocks();
         if quiet {
             command
         } else {
@@ -1169,6 +1234,7 @@ impl App for RemoteCore {
                 },
                 read_only: read_only_of(summary),
                 images: model.images.view(),
+                intent: intent_view(&model.mirror),
                 card: model.mirror.cards.first().map(|card| CardView {
                     id: card.id.clone(),
                     subtask: card.subtask.clone(),
@@ -1202,8 +1268,29 @@ impl App for RemoteCore {
             confirm: model.confirm_view(),
             run_menu: model.run_menu_view(),
             run: model.run_view(),
+            backlog_available: model.offers_backlog(),
+            backlog: model.backlog_view(),
         }
     }
+}
+
+fn intent_view(mirror: &Mirror) -> Option<IntentView> {
+    let intent = mirror.intent.as_ref()?;
+    let (kind, note) = match intent.kind {
+        IntentKind::Understanding => (IntentKindView::Understanding, None),
+        IntentKind::Unconfirmed => (IntentKindView::Unconfirmed, Some(INTENT_NOT_CONFIRMED)),
+        IntentKind::Message => (IntentKindView::Message, None),
+        IntentKind::Empty => (IntentKindView::Empty, Some(INTENT_EMPTY)),
+    };
+    Some(IntentView {
+        kind,
+        note: note.map(str::to_owned),
+        blocks: mirror
+            .intent_blocks
+            .as_ref()
+            .map(|(_, blocks)| blocks.clone())
+            .unwrap_or_default(),
+    })
 }
 
 fn read_only_of(summary: &pi_remote_protocol::ThreadSummary) -> Option<ReadOnlyView> {

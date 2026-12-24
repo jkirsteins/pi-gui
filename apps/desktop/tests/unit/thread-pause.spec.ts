@@ -9,6 +9,7 @@ import { createWorkflowOwner } from "../../electron/workflows/app-store-workflow
 import { fakeHost, makeRepo, node, record } from "../helpers/workflow-runner-fixture";
 import {
   CUT_NOTE,
+  DISK_NOTE,
   RESUMED_NOTE,
   ThreadPauseOwner,
   type ThreadPauseHost,
@@ -57,6 +58,9 @@ class FakeHost implements ThreadPauseHost {
   readonly resumed: { id: string; text: string }[] = [];
   readonly prepared: string[] = [];
   readonly failResume = new Map<string, Error>();
+  prepareHold: Promise<void> | undefined;
+  resumeHold: Promise<void> | undefined;
+  onResumeAfterPause: ((thread: ThreadRef) => void) | undefined;
   /** prepare and resume calls in the order they happened. */
   readonly events: string[] = [];
   changes = 0;
@@ -90,14 +94,15 @@ class FakeHost implements ThreadPauseHost {
   prepareSession(thread: ThreadRef) {
     this.prepared.push(thread.sessionId);
     this.events.push(`prepare:${thread.sessionId}`);
-    return Promise.resolve();
+    return this.prepareHold ?? Promise.resolve();
   }
   resumeAfterPause(thread: ThreadRef, note: { customType: string; text: string }) {
+    this.onResumeAfterPause?.(thread);
     const failure = this.failResume.get(thread.sessionId);
     if (failure) return Promise.reject(failure);
     this.resumed.push({ id: thread.sessionId, text: note.text });
     this.events.push(`resume:${thread.sessionId}`);
-    return Promise.resolve();
+    return this.resumeHold ?? Promise.resolve();
   }
   changed() {
     this.changes += 1;
@@ -758,4 +763,101 @@ test("idle threads of a paused tree show Paused at once and the top-level thread
   for (const name of ["R", "C1", "C2", "G1", "G2"]) {
     expect(reloaded.viewOf(ref(name))).toBeUndefined();
   }
+});
+
+test("a critical disk level stops every running tree and keeps the trees it paused until Resume", async () => {
+  const setup = async () => {
+    const dir = await userDataDir();
+    const host = new FakeHost();
+    host.topologyValue = { childLinks: [link("A", "A1")], workflows: [] };
+    for (const name of ["A", "A1", "B", "Q"]) host.running.add(key(ref(name)));
+    host.queues.set(key(ref("A1")), [message("q1", "queued A1")]);
+    const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+    await owner.load();
+    // U is paused by the user while idle; Q was asked to pause while it runs.
+    await owner.pause(ref("U"));
+    await owner.pause(ref("Q"));
+    host.requested.length = 0;
+    await owner.setDiskCritical(true);
+    return { dir, host, owner };
+  };
+  const causes = async (dir: string) =>
+    Object.fromEntries(
+      (
+        JSON.parse(await readFile(join(dir, "thread-pauses.json"), "utf8")) as {
+          trees: { root: ThreadRef; cause?: string }[];
+        }
+      ).trees.map((tree) => [tree.root.sessionId, tree.cause]),
+    );
+  const DISK_TEXT =
+    "Resumed after the disk was almost full: the current step was stopped before it finished.";
+
+  const { dir, host, owner } = await setup();
+  expect(owner.viewOf(ref("A"))?.cause).toBe("disk");
+  expect(owner.viewOf(ref("B"))?.cause).toBe("disk");
+  expect(owner.viewOf(ref("U"))?.cause).toBe("user");
+  expect(owner.viewOf(ref("Q"))?.cause).toBe("user");
+  expect(owner.isPaused(ref("I"))).toBe(false);
+  expect(host.stopped.map((entry) => entry.id).sort()).toEqual(["A", "A1", "B", "Q"]);
+  expect(host.stopped.every((entry) => entry.queueBefore === entry.queueAfter)).toBe(true);
+  expect(host.queueOf(ref("A1")).map((entry) => entry.id)).toEqual(["q1"]);
+  expect(await causes(dir)).toEqual({ A: "disk", B: "disk", U: undefined, Q: undefined });
+
+  for (const name of ["A", "A1", "B", "Q"]) owner.runEnded(ref(name), { endedByPause: false });
+  await owner.setDiskCritical(false);
+  await owner.setDiskCritical(false);
+  await owner.flush();
+  expect(host.resumed).toEqual([]);
+  for (const name of ["A", "B", "U", "Q"]) expect(owner.isPaused(ref(name))).toBe(true);
+  await owner.resume(ref("A"));
+  await owner.flush();
+  expect(host.resumed.map((entry) => entry.id).sort()).toEqual(["A", "A1"]);
+  expect(host.resumed.every((entry) => entry.text === DISK_TEXT)).toBe(true);
+  expect(owner.isPaused(ref("A"))).toBe(false);
+  expect(owner.isPaused(ref("B"))).toBe(true);
+
+  const again = await setup();
+  const restartedHost = new FakeHost();
+  restartedHost.topologyValue = again.host.topologyValue;
+  restartedHost.queues.set(key(ref("A1")), [message("q1", "queued A1")]);
+  const restarted = new ThreadPauseOwner(restartedHost, new ThreadPauseStore(again.dir));
+  await restarted.load();
+  expect(restarted.viewOf(ref("A"))?.cause).toBe("disk");
+  expect(restarted.viewOf(ref("B"))?.cause).toBe("disk");
+  await restarted.setDiskCritical(false);
+  await restarted.flush();
+  expect(restartedHost.resumed).toEqual([]);
+});
+
+test("a second critical reading does not stop a thread the user resumed anyway", async () => {
+  const dir = await userDataDir();
+  const host = new FakeHost();
+  host.running.add(key(ref("A")));
+  const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+  await owner.load();
+  await owner.setDiskCritical(true);
+  host.running.delete(key(ref("A")));
+  await owner.resume(ref("A"));
+  host.running.add(key(ref("A")));
+  await owner.setDiskCritical(true);
+  expect(host.stopped.map((entry) => entry.id)).toEqual(["A"]);
+});
+
+test("a critical level during the user's Resume leaves the resume alone", async () => {
+  const dir = await userDataDir();
+  const host = new FakeHost();
+  host.running.add(key(ref("A")));
+  const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+  await owner.load();
+  await owner.setDiskCritical(true);
+  await owner.setDiskCritical(false);
+  host.onResumeAfterPause = (thread) => {
+    host.running.add(key(thread));
+    owner.setDiskCritical(true).catch(() => undefined);
+  };
+  await owner.resume(ref("A"));
+  await owner.flush();
+  expect(host.resumed).toEqual([{ id: "A", text: DISK_NOTE.text }]);
+  expect(host.stopped.map((entry) => entry.id)).toEqual(["A"]);
+  expect(owner.isPaused(ref("A"))).toBe(false);
 });

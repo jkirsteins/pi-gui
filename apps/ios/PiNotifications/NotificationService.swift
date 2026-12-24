@@ -6,6 +6,13 @@ final class NotificationService: UNNotificationServiceExtension {
         _ request: UNNotificationRequest,
         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
     ) {
-        contentHandler(NoticeOpener.content(for: request.content, pairing: Keychain.load().map { Data($0) }))
+        let prepared = NoticeOpener.prepare(request.content, pairing: Keychain.load().map { Data($0) })
+        guard let category = prepared.category else {
+            contentHandler(prepared.content)
+            return
+        }
+        nonisolated(unsafe) let content = prepared.content
+        nonisolated(unsafe) let handler = contentHandler
+        NoticeOpener.register(category) { handler(content) }
     }
 }

@@ -11,7 +11,7 @@ labels:
   - remote
   - ui
 dependencies: []
-parent_task_id: TASK-360
+parent_task_id: TASK-473
 priority: low
 type: bug
 ordinal: 588000

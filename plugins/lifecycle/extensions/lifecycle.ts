@@ -570,11 +570,18 @@ function lifecycle(
           if (mergeCard === card) mergeCard = undefined;
           if (card.signal.aborted) return;
           if (choice === "Merge and archive" || choice === "Merge, keep open") {
+            if (choice === "Merge and archive") {
+              pi.events.emit(ARCHIVE_PENDING_EVENT, {
+                sessionId: ctx.sessionManager.getSessionId(),
+              });
+            }
             const latest = root ? readState(root) : undefined;
+            if (latest?.mergeApproval?.pr === number) return;
             if (root && latest) {
               writeState(root, {
                 ...latest,
                 mergeApproval: { pr: number, archive: choice === "Merge and archive" },
+                autoMergeSent: number,
               });
             }
             pi.sendMessage(
@@ -664,6 +671,18 @@ function lifecycle(
           {
             customType: "merge-approved",
             content: `The epic workflow merges this task's pull request on the user's standing approval. PR #${number} is open and ready, has no conflicts, every check passed, and the review log has no open blocking finding. Merge it now.`,
+            display: true,
+          },
+          { triggerTurn: true },
+        );
+      }
+    } else if (latest?.mergeApproval?.pr === number) {
+      if (latest.autoMergeSent !== number) {
+        writeState(root, { ...latest, autoMergeSent: number });
+        pi.sendMessage(
+          {
+            customType: "merge-approved",
+            content: `The user approved merging PR #${number} on the merge card, and it is ready again. Merge it now with the Merge section's steps. If the user told you in this thread after that approval to wait or not to merge, do not merge; tell the user the pull request is ready.`,
             display: true,
           },
           { triggerTurn: true },
@@ -2429,7 +2448,10 @@ function lifecycle(
         );
       }
     }
-    if (archiveOnSettle) archiveAfterRun = true;
+    if (archiveOnSettle) {
+      archiveAfterRun = true;
+      pi.events.emit(ARCHIVE_PENDING_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
+    }
     nameLead(place);
     showStage(ctx, target);
     report.push(`Stage is now ${target}.`);
@@ -2462,6 +2484,7 @@ function lifecycle(
   }
 }
 
+const ARCHIVE_PENDING_EVENT = "pi-gui:archive-task-pending";
 const DONE_ARCHIVE_OPTION = "Done and archive";
 const DONE_KEEP_OPTION = "Done, keep open";
 const MARK_DONE_OPTION = "Mark done";

@@ -3,9 +3,10 @@ id: TASK-470.1
 title: >-
   Proof: pi's built-in Claude Pro/Max and ChatGPT Plus/Pro sign-ins bill against
   the plan
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T07:12:51Z'
+updated_date: '2026-12-24T14:17:28Z'
 labels:
   - providers
   - billing
@@ -31,3 +32,9 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #3 The result names, for Anthropic and OpenAI, the provider signal that distinguishes plan, extra usage and API billing, and is written to the parent task's notes
 - [ ] #4 If either maker's plan sign-in is refused or billed as extra usage or API, the parent task is flagged and the user is told before any other subtask starts
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: prove-plan-sign-in-billing. Spike 2026-12-24 on pi 1.8.0: both plan sign-ins (anthropic claude-haiku-4-5, openai-codex gpt-6-luna) returned HTTP 200 with plan signal headers. Go.
+<!-- SECTION:NOTES:END -->

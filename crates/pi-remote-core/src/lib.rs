@@ -8,6 +8,9 @@
 boltffi::scaffolding!();
 
 mod app;
+mod archive;
+mod backlog;
+mod backlog_view;
 mod connection;
 mod credentials;
 mod demo;
@@ -23,6 +26,7 @@ mod items;
 /// Markdown parsing and code highlighting for assistant replies.
 pub mod markdown;
 mod mirror;
+mod notification_answers;
 mod runs;
 mod uploads;
 mod view;

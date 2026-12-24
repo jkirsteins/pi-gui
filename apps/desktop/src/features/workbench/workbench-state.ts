@@ -1,6 +1,7 @@
 import {
   MAX_WORKBENCH_FILE_TABS,
   MAX_WORKBENCH_TOOLS,
+  isPinnedTool,
   toolRefId,
   type TaskWorkbenchTemplate,
   type ToolRef,
@@ -36,35 +37,53 @@ export function initialWorkbenchView(workspaceId: string): TaskWorkbenchTemplate
 }
 
 export const WORKFLOW_TOOL_ID = "workflow";
+export const INTENT_TOOL_ID = "intent";
 
-/** The Workflow tab leads the strip in a workflow thread and is never shown elsewhere. */
-export function withWorkflowTab(
+/** Intent leads every strip; Workflow follows it in a workflow thread and is never shown elsewhere. */
+export function withPinnedTabs(
   view: TaskWorkbenchTemplate,
   workflowThread: boolean,
 ): TaskWorkbenchTemplate {
-  const others = view.tools.filter((tool) => tool.kind !== "workflow");
-  if (workflowThread) return { ...view, tools: [{ kind: "workflow" }, ...others] };
-  if (others.length === view.tools.length) return view;
-  const selection =
-    view.selection.kind === "tool" && view.selection.toolId === WORKFLOW_TOOL_ID
-      ? others[0]
-        ? { kind: "tool" as const, toolId: toolRefId(others[0]) }
-        : { kind: "chooser" as const }
-      : view.selection;
-  return { ...view, tools: others, selection };
+  const others = view.tools.filter((tool) => !isPinnedTool(tool));
+  const tools: ToolRef[] = [
+    { kind: "intent" },
+    ...(workflowThread ? [{ kind: "workflow" } as const] : []),
+    ...others,
+  ];
+  let selection = view.selection;
+  if (
+    selection.kind === "tool" &&
+    !tools.some((tool) => toolRefId(tool) === (selection as { toolId: string }).toolId)
+  ) {
+    selection = { kind: "tool", toolId: others[0] ? toolRefId(others[0]) : INTENT_TOOL_ID };
+  }
+  if (
+    selection === view.selection &&
+    tools.length === view.tools.length &&
+    tools.every((tool, index) => toolRefId(tool) === toolRefId(view.tools[index] as ToolRef))
+  ) {
+    return view;
+  }
+  return { ...view, tools, selection };
 }
 
-/** The first open of a workflow thread with no saved layout lands on its Workflow tab. */
+/** The first open with no saved layout lands on Intent, or on Workflow in a workflow thread. */
 export function effectiveWorkbenchView(
   view: TaskWorkbenchTemplate,
   options: { readonly workflowThread: boolean; readonly hasSavedLayout: boolean },
 ): TaskWorkbenchTemplate {
-  if (options.workflowThread && !options.hasSavedLayout)
-    return withWorkflowTab(
-      { ...view, selection: { kind: "tool", toolId: WORKFLOW_TOOL_ID } },
-      true,
+  if (!options.hasSavedLayout)
+    return withPinnedTabs(
+      {
+        ...view,
+        selection: {
+          kind: "tool",
+          toolId: options.workflowThread ? WORKFLOW_TOOL_ID : INTENT_TOOL_ID,
+        },
+      },
+      options.workflowThread,
     );
-  return withWorkflowTab(view, options.workflowThread);
+  return withPinnedTabs(view, options.workflowThread);
 }
 
 export function activeWorkbenchTool(view: TaskWorkbenchTemplate): ToolRef | undefined {
@@ -95,8 +114,8 @@ function actionLimitError(view: TaskWorkbenchTemplate, action: WorkbenchAction):
   }
   if (
     action.type === "open-tool" &&
-    action.tool.kind !== "workflow" &&
-    view.tools.filter((tool) => tool.kind !== "workflow").length >= MAX_WORKBENCH_TOOLS &&
+    !isPinnedTool(action.tool) &&
+    view.tools.filter((tool) => !isPinnedTool(tool)).length >= MAX_WORKBENCH_TOOLS &&
     !view.tools.some((tool) => toolRefId(tool) === toolRefId(action.tool))
   ) {
     return "Close a tool tab before opening another.";
@@ -144,18 +163,25 @@ export function reduceWorkbench(
       };
     }
     case "activate-tool": {
-      if (action.toolId === WORKFLOW_TOOL_ID)
-        return reduceWorkbench(view, { type: "open-tool", tool: { kind: "workflow" } });
+      if (action.toolId === WORKFLOW_TOOL_ID || action.toolId === INTENT_TOOL_ID)
+        return reduceWorkbench(view, {
+          type: "open-tool",
+          tool: { kind: action.toolId },
+        });
       const tool = view.tools.find((candidate) => toolRefId(candidate) === action.toolId);
       return tool ? reduceWorkbench(view, { type: "open-tool", tool }) : view;
     }
     case "close-tool": {
-      if (action.toolId === WORKFLOW_TOOL_ID) return view;
+      if (action.toolId === WORKFLOW_TOOL_ID || action.toolId === INTENT_TOOL_ID) return view;
       const index = view.tools.findIndex((tool) => toolRefId(tool) === action.toolId);
       if (index < 0) return view;
       const tools = view.tools.filter((tool) => toolRefId(tool) !== action.toolId);
       if (tools.length === 0) {
         return { ...view, tools, selection: { kind: "chooser" } };
+      }
+      const selected = view.selection.kind === "tool" && view.selection.toolId === action.toolId;
+      if (selected && tools.every(isPinnedTool)) {
+        return { ...view, tools, selection: { kind: "tool", toolId: INTENT_TOOL_ID } };
       }
       if (view.selection.kind !== "tool" || view.selection.toolId !== action.toolId) {
         return { ...view, tools };

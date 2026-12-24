@@ -217,10 +217,11 @@ export const en = {
   "settings.experimental.folderActivity.description":
     "A collapsed folder's name turns amber when a thread waits for you and pulses while a thread runs. A small number counts these threads.",
   "settings.experimental.folderActivity.label": "Show activity on collapsed folders",
-  "settings.experimental.quickAnswers.title": "Quick answers in the sidebar",
+  "settings.experimental.quickAnswers.title": "Quick answers",
   "settings.experimental.quickAnswers.description":
-    "Simple two-choice questions, like Merge it? and Archive this thread?, show under their thread in the sidebar. Answer them there without opening the thread.",
-  "settings.experimental.quickAnswers.label": "Answer simple questions from the sidebar",
+    "Simple questions with two or three choices, like Merge it?, show under their thread in the sidebar and as actions on the phone notification. Answer them there without opening the thread.",
+  "settings.experimental.quickAnswers.label":
+    "Answer simple questions from the sidebar and phone notifications",
   "settings.experimental.baseSync.title": "Base branch sync status",
   "settings.experimental.baseSync.description":
     "Show in the top bar whether the project's base branch is ahead of or behind origin. It fetches only when you open it.",
@@ -253,14 +254,28 @@ export const en = {
   "settings.turns.loadFloor.title": "Always allow at least",
   "settings.turns.loadFloor.description":
     "While the machine is busy, paused turns still start until this many turns run. The turn limit still applies.",
+  "settings.turns.groupDisk": "Disk space",
+  "settings.turns.diskPause.title": "Pause when disk space is low",
+  "settings.turns.diskPause.description":
+    "While free space is low, scheduled runs, reviewers and babysitters wait. When the disk is almost full, running threads stop and nothing new starts. Held work goes on once space is free; stopped threads wait for you to resume them.",
+  "settings.turns.diskPause.label": "Pause when disk space is low",
+  "settings.turns.diskLow.title": "Low disk space below",
+  "settings.turns.diskLow.description": "Free space in GB.",
+  "settings.turns.diskCritical.title": "Disk almost full below",
+  "settings.turns.diskCritical.description": "Free space in GB. Must be lower than the low mark.",
   "turnSlots.waitingForSlot": "Waiting for a free slot",
   "turnSlots.pausedHighLoad": "Paused - high load",
   "turnSlots.childWaitingForSlot": "A child thread is waiting for a free slot",
   "turnSlots.childPausedHighLoad": "A child thread is paused - high load",
+  "turnSlots.pausedLowDisk": "Paused - low disk space",
+  "turnSlots.pausedDiskFull": "Paused - disk almost full",
+  "turnSlots.childPausedLowDisk": "A child thread is paused - low disk space",
+  "turnSlots.childPausedDiskFull": "A child thread is paused - disk almost full",
   "turnSlots.resumeAnyway": "Resume anyway",
   "threadPause.pause": "Pause",
   "threadPause.pausing": "Pausing - finishing current step",
   "threadPause.paused": "Paused",
+  "threadPause.pausedDiskWasFull": "Paused - disk was almost full",
   "threadPause.stopNow": "Stop now",
   "threadPause.resume": "Resume",
   "threadPause.pauseAll": "Pause all",

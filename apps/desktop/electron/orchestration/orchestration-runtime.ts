@@ -143,6 +143,12 @@ export interface SendMessageToThreadToolDetails {
 /** Event on pi's extension event bus: an extension asks for the thread it runs in to be archived. */
 export const archiveTaskEvent = "pi-gui:archive-task";
 
+/**
+ * Event on the bus: an extension says the thread it runs in will be archived when its run ends,
+ * so the thread leaves the lists now.
+ */
+export const archiveTaskPendingEvent = "pi-gui:archive-task-pending";
+
 /** Event on the bus: an extension says the thread it runs in must send no notifications. */
 export const notificationsMutedEvent = "pi-gui:notifications-muted";
 
@@ -161,6 +167,8 @@ export interface OrchestrationRuntimeBridge {
   readonly muteNotifications: (ctx: ExtensionContext) => void;
   /** Archives the thread `ctx` belongs to, with the threads it started, like the sidebar's Archive. */
   readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
+  /** Marks the thread `ctx` belongs to, and the threads it started, as waiting for their archive. */
+  readonly archiveTaskPending: (ctx: ExtensionContext) => Promise<void>;
   /**
    * The lead `ctx` belongs to entered done: stops every thread it started, directly or further
    * down, and completes the scheduled tasks created by or targeting it or them.
@@ -572,6 +580,13 @@ export function createOrchestrationRuntimeExtension(
       if (!ctx) return;
       bridge.archiveTask(ctx).catch((error: unknown) => {
         console.error("[orchestration] archive request failed:", error);
+      });
+    });
+    pi.events.on(archiveTaskPendingEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx) return;
+      bridge.archiveTaskPending(ctx).catch((error: unknown) => {
+        console.error("[orchestration] archive pending request failed:", error);
       });
     });
     pi.events.on(notificationsMutedEvent, (data) => {

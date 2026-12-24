@@ -19,7 +19,7 @@ import {
 
 const TASK_A = "Workbench task A";
 const TASK_B = "Workbench task B";
-type ToolName = "Files" | "Review" | "Terminal";
+type ToolName = "Intent" | "Files" | "Review" | "Terminal";
 
 // Real Pi history is fixture setup. All workspace, task, tab, and draft changes
 // below use the visible app, with no provider requests or injected runtime events.
@@ -114,7 +114,7 @@ async function captureToolWidths(
   }
 }
 
-test("adds singleton tool tabs, closes to a neighbor, and keeps an empty chooser", async ({}, testInfo) => {
+test("adds singleton tool tabs, closes to a neighbor, and closes to the Intent tab", async ({}, testInfo) => {
   test.setTimeout(60_000);
   const fixture = await prepareWorkspace();
   const harness = await launchDesktop(fixture.userDataDir, {
@@ -127,7 +127,7 @@ test("adds singleton tool tabs, closes to a neighbor, and keeps an empty chooser
     await selectSession(window, TASK_A);
     await expect(window.getByTestId("workbench")).toHaveCount(0);
     await openWorkbench(window);
-    await expectActiveTool(window, "Review");
+    await expectActiveTool(window, "Intent");
     await addTool(window, "Files");
     await expect(window.getByTestId("file-workbench")).toBeVisible();
     await window.locator('.file-workbench__tree-row--file[data-file-path="alpha.txt"]').click();
@@ -152,21 +152,23 @@ test("adds singleton tool tabs, closes to a neighbor, and keeps an empty chooser
     await captureToolWidths(harness, window, testInfo, "Review");
     await expect(
       window.getByRole("tablist", { name: "Workspace tools" }).getByRole("tab"),
-    ).toHaveText(["Review", "Files", "Terminal"]);
+    ).toHaveText(["Intent", "Review", "Files", "Terminal"]);
     await addTool(window, "Terminal");
     await expect(
       window.getByRole("tablist", { name: "Workspace tools" }).getByRole("tab"),
-    ).toHaveCount(3);
+    ).toHaveCount(4);
 
     await window.getByRole("button", { name: "Close Terminal tab", exact: true }).click();
     await expectActiveTool(window, "Files");
     await window.getByRole("button", { name: "Close Files tab", exact: true }).click();
     await expectActiveTool(window, "Review");
     await window.getByRole("button", { name: "Close Review tab", exact: true }).click();
-    await expect(window.getByTestId("workbench-chooser")).toBeVisible();
+    await expectActiveTool(window, "Intent");
+    await expect(window.getByTestId("workbench-chooser")).toHaveCount(0);
     await expect(
       window.getByRole("tablist", { name: "Workspace tools" }).getByRole("tab"),
-    ).toHaveCount(0);
+    ).toHaveText(["Intent"]);
+    await window.getByTestId("workbench-add-tab").click();
     await window
       .getByTestId("workbench-chooser")
       .getByRole("button", {
@@ -216,7 +218,7 @@ test("Cmd/Ctrl+T opens the Add tab chooser, and a new shell from the terminal", 
     await pressNewTab();
     await expect(chooser).toBeVisible();
     await expect(chooser.getByRole("button", { name: "Files", exact: true })).toBeFocused();
-    await expect(tabs).toHaveText(["Review"]);
+    await expect(tabs).toHaveText(["Intent", "Review"]);
     await window.keyboard.press("Enter");
     await expectActiveTool(window, "Files");
 
@@ -227,7 +229,7 @@ test("Cmd/Ctrl+T opens the Add tab chooser, and a new shell from the terminal", 
     await expect(window.getByTestId("command-palette")).toHaveCount(0);
     await expect(chooser).toBeVisible();
     await expect(chooser.getByRole("button", { name: "Files", exact: true })).toBeFocused();
-    await expect(tabs).toHaveText(["Review", "Files"]);
+    await expect(tabs).toHaveText(["Intent", "Review", "Files"]);
     await chooser.getByRole("button", { name: "Terminal", exact: true }).click();
     await expectActiveTool(window, "Terminal");
 
@@ -270,7 +272,7 @@ test("restores each task's tabs and draft through Settings, switching, and resta
     await selectSession(window, TASK_B);
     await expect(window.getByTestId("workbench")).toHaveCount(0);
     await openWorkbench(window);
-    await expectActiveTool(window, "Review");
+    await expectActiveTool(window, "Intent");
     await expect(window.getByRole("tab", { name: "Files", exact: true })).toHaveCount(0);
     await addTool(window, "Terminal");
     await window.getByTestId("composer").fill("Draft for task B");
@@ -365,7 +367,7 @@ test("an invalid or orphaned task layout does not block other saved UI state", a
     await expectActiveTool(window, "Terminal");
     await expect(
       window.getByRole("tablist", { name: "Workspace tools" }).getByRole("tab"),
-    ).toHaveText(["Review", "Terminal"]);
+    ).toHaveText(["Intent", "Review", "Terminal"]);
     await expect(window.getByTestId("composer")).toHaveValue("Draft for task B");
     await expect.poll(async () => Object.keys(await savedLayouts())).toEqual([layoutB]);
     await selectSession(window, TASK_A);

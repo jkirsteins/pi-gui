@@ -22,6 +22,7 @@ pub struct Log {
     pub randoms: Vec<(u32, Vec<u8>)>,
     pub attests: Vec<AttestOperation>,
     pub renders: usize,
+    pub outcomes: Vec<NotificationOutcome>,
 }
 
 struct Timer {
@@ -244,6 +245,9 @@ impl Shell {
                     queue.extend(self.core.resolve(&mut request, bytes).expect("resolves"));
                 }
                 Effect::Image(request) => self.images.push(request.operation.clone()),
+                Effect::NotificationOutcome(request) => {
+                    self.log.outcomes.push(request.operation.clone());
+                }
                 Effect::Attest(request) => {
                     self.log.attests.push(request.operation.clone());
                     self.attest = Some(request);
@@ -418,6 +422,7 @@ pub fn thread(id: &str, project: &str, title: &str, status: ThreadStatus) -> Thr
         workflow_thread: None,
         workflow_archived: false,
         workflow_threads: Vec::new(),
+        workflow_progress: None,
     }
 }
 
@@ -455,6 +460,7 @@ pub fn snapshot(
         transcript,
         cards: Vec::new(),
         limits: Vec::new(),
+        intent: None,
     })
 }
 
@@ -469,6 +475,7 @@ pub fn change(seq: u32, base: u32) -> StateChange {
         transcript: None,
         cards: None,
         limits: None,
+        intent: None,
     }
 }
 

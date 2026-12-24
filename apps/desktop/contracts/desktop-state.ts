@@ -36,6 +36,7 @@ export type AppView =
   | "run"
   | "thread-start"
   | "new-thread"
+  | "new-project"
   | "scheduled"
   | "backlog"
   | "skills"
@@ -92,6 +93,9 @@ export interface TurnSlotSettings {
   readonly resumeBelow: number;
   readonly resumeAfterSeconds: number;
   readonly loadFloor: number;
+  readonly diskPauseEnabled: boolean;
+  readonly diskLowGb: number;
+  readonly diskCriticalGb: number;
 }
 
 export const DEFAULT_TURN_SLOT_SETTINGS: TurnSlotSettings = {
@@ -102,6 +106,9 @@ export const DEFAULT_TURN_SLOT_SETTINGS: TurnSlotSettings = {
   resumeBelow: 1.5,
   resumeAfterSeconds: 60,
   loadFloor: 1,
+  diskPauseEnabled: true,
+  diskLowGb: 50,
+  diskCriticalGb: 10,
 };
 
 /** Returns the reason the settings cannot be saved, or undefined when they are valid. */
@@ -127,6 +134,19 @@ export function validateTurnSlotSettings(value: TurnSlotSettings): string | unde
   }
   if (!Number.isInteger(value.loadFloor) || value.loadFloor < 1 || value.loadFloor > 50) {
     return "Always allow at least must be a whole number from 1 to 50";
+  }
+  if (!Number.isInteger(value.diskLowGb) || value.diskLowGb < 1 || value.diskLowGb > 10000) {
+    return "Low disk space below must be a whole number of GB from 1 to 10000";
+  }
+  if (
+    !Number.isInteger(value.diskCriticalGb) ||
+    value.diskCriticalGb < 1 ||
+    value.diskCriticalGb > 10000
+  ) {
+    return "Disk almost full below must be a whole number of GB from 1 to 10000";
+  }
+  if (value.diskCriticalGb >= value.diskLowGb) {
+    return "Disk almost full below must be lower than Low disk space below";
   }
   return undefined;
 }
@@ -175,6 +195,8 @@ export interface SessionRecord {
   readonly lastViewedAt?: string;
   readonly lastInteractedAt?: string;
   readonly archivedAt?: string;
+  /** Set while the thread is being archived or waits for its run to end before it is archived. Thread lists leave it out. */
+  readonly archivePending?: true;
   /** Absent means unknown; empty means none. */
   readonly pullRequests?: readonly PullRequestRecord[];
   readonly preview: string;
@@ -187,10 +209,12 @@ export interface SessionRecord {
   /** Set while the pi runtime process of the thread's family is not ready; see RuntimeStatus. */
   readonly runtimeStatus?: RuntimeStatus;
   /** Set while an agent start for this thread waits at the turn gate. */
-  readonly turnWait?: "slot" | "load";
+  readonly turnWait?: "slot" | "load" | "disk-low" | "disk-critical";
   /** Set on a thread of a pausing or paused tree; `root` names the top-level thread, on any other. */
   readonly pause?: {
     readonly state: "pausing" | "paused";
+    /** Set only for a tree the disk pause paused; "disk-cleared" once the level is no longer critical. */
+    readonly cause?: "disk" | "disk-cleared";
     readonly root?: {
       readonly workspaceId: string;
       readonly sessionId: string;
@@ -533,7 +557,20 @@ export interface WorkspaceRecord {
   readonly branchName?: string;
   /** The worktree was removed after its owner thread was archived; its threads are read-only. */
   readonly worktreeRemoved?: true;
+  /** Counts changes of the lifecycle task state file of this folder; readers refresh on it. */
+  readonly taskStateRevision?: number;
   readonly sessions: readonly SessionRecord[];
+}
+
+export interface NewProjectTarget {
+  readonly path: string;
+  readonly blocked: boolean;
+}
+
+export interface CreateProjectInput {
+  readonly baseFolder: string;
+  readonly name: string;
+  readonly description: string;
 }
 
 export type StartThreadInput = {
@@ -673,6 +710,8 @@ export interface DesktopAppState {
   readonly providerLimits: readonly ProviderLimitStatus[];
   readonly turnSlotSettings: TurnSlotSettings;
   readonly integratedTerminalShell: string;
+  /** Base folder of the last project made with New project; empty before the first. */
+  readonly newProjectBaseFolder: string;
   readonly lastViewedAtBySession: Readonly<Record<string, string>>;
   readonly lastInteractedAtBySession: Readonly<Record<string, string>>;
   readonly pinnedAtBySession: Readonly<Record<string, string>>;
@@ -687,6 +726,8 @@ export interface DesktopAppState {
   /** Folder groups the user collapsed in the sidebar, by workspace id. */
   readonly collapsedWorkspaceIds: readonly string[];
   readonly enableTransparency: boolean;
+  /** Quick answers on sidebar rows and phone notifications. Experimental, off by default. */
+  readonly quickAnswers: boolean;
   /** Set only on macOS, where Settings shows the Phone access row. */
   readonly phoneAccess?: PhoneAccessState;
   readonly startupDiagnostics: readonly StartupDiagnostic[];
@@ -698,6 +739,12 @@ export interface DesktopAppState {
   readonly pauseAllAvailable: boolean;
   /** Set while quit waits for running threads to finish their step. */
   readonly quitWait?: { readonly threads: number };
+  /** Set only while the disk level is low or critical. */
+  readonly diskSpace?: {
+    readonly level: "low" | "critical";
+    readonly freeBytes: number;
+    readonly resumeAtGb: number;
+  };
   readonly revision: number;
   readonly lastError?: string;
   /** True only in the window whose own request reported lastError; that window's action helper shows it inline. */
@@ -751,6 +798,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     providerLimits: [],
     turnSlotSettings: DEFAULT_TURN_SLOT_SETTINGS,
     integratedTerminalShell: "",
+    newProjectBaseFolder: "",
     lastViewedAtBySession: {},
     lastInteractedAtBySession: {},
     pinnedAtBySession: {},
@@ -766,6 +814,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     threadGrouping: "time",
     collapsedWorkspaceIds: [],
     enableTransparency: false,
+    quickAnswers: false,
     pausedThreadCount: 0,
     pauseAllAvailable: false,
     startupDiagnostics: [],

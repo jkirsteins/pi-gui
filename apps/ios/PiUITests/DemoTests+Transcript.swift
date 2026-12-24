@@ -93,6 +93,41 @@ extension DemoTests {
         waitForValue(chart, "loaded", timeout: 20)
     }
 
+    func testFailedStepOpensTheFullError() {
+        let app = launchDemo()
+        openThread(app, id: "demo-4")
+        let tools = app.element("tools-1")
+        scrollUp(app, to: tools)
+        tools.tap()
+
+        let failed = app.element("tool-row-2")
+        XCTAssertTrue(failed.waitForExistence(timeout: 5), "the failed row shows")
+        failed.tap()
+        let sheet = app.element("failed-step-detail")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5), "the sheet opens")
+        XCTAssertTrue(sheet.staticTexts["Ran pnpm install"].exists, "the sheet names the step")
+        let detail = sheet.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "no space left on device")
+        ).firstMatch
+        XCTAssertTrue(detail.exists, "the sheet shows the full error")
+        sheet.buttons["Done"].tap()
+        XCTAssertTrue(waitForGone(sheet, timeout: 5), "the sheet closes")
+
+        app.element("tool-row-1").tap()
+        XCTAssertFalse(
+            app.element("failed-step-detail").waitForExistence(timeout: 2),
+            "a row with no error opens nothing")
+    }
+
+    func waitForGone(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if !element.exists { return true }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        return !element.exists
+    }
+
     func testCardOptionsTickLikeCheckboxes() {
         let app = launchDemo()
         openThread(app, id: "demo-2")

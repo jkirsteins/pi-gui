@@ -16,6 +16,7 @@ export function isBuiltinToolKind(value: unknown): value is BuiltinToolKind {
 
 export type ToolRef =
   | { readonly kind: BuiltinToolKind }
+  | { readonly kind: "intent" }
   | { readonly kind: "workflow" }
   | { readonly kind: "extension"; readonly extensionId: string; readonly viewId: string };
 
@@ -51,6 +52,13 @@ export interface SaveTaskWorkbenchTemplateInput {
   readonly sequence: number;
 }
 
+const PINNED_TOOL_KINDS: readonly string[] = ["intent", "workflow"];
+
+/** Pinned tabs are added at render time: never closable, never in the chooser, outside the tool limit. */
+export function isPinnedTool(tool: ToolRef): boolean {
+  return PINNED_TOOL_KINDS.includes(tool.kind);
+}
+
 export function toolRefId(tool: ToolRef): string {
   return tool.kind === "extension"
     ? JSON.stringify(["extension", tool.extensionId, tool.viewId])
@@ -61,7 +69,7 @@ export function toolRefId(tool: ToolRef): string {
 export function decodeTaskWorkbenchTemplate(value: unknown): TaskWorkbenchTemplate {
   const root = record(value, ["visibility", "tools", "selection", "files", "changes"]);
   if (root.visibility !== "visible" && root.visibility !== "hidden") fail("visibility");
-  if (!Array.isArray(root.tools) || root.tools.length > MAX_WORKBENCH_TOOLS + 1) fail("tools");
+  if (!Array.isArray(root.tools) || root.tools.length > MAX_WORKBENCH_TOOLS + 2) fail("tools");
   const retired = new Set<string>();
   const tools: ToolRef[] = root.tools.flatMap((value: unknown): ToolRef[] => {
     const tool = record(value, ["kind", "extensionId", "viewId"]);
@@ -75,6 +83,7 @@ export function decodeTaskWorkbenchTemplate(value: unknown): TaskWorkbenchTempla
       ];
     }
     if (tool.extensionId !== undefined || tool.viewId !== undefined) fail("builtin tool fields");
+    if (tool.kind === "intent") return [{ kind: "intent" }];
     if (tool.kind === "workflow") return [{ kind: "workflow" }];
     if (RETIRED_TOOL_KINDS.includes(tool.kind)) {
       retired.add(tool.kind as string);
@@ -85,7 +94,7 @@ export function decodeTaskWorkbenchTemplate(value: unknown): TaskWorkbenchTempla
   });
   const identities = new Set(tools.map(toolRefId));
   if (identities.size !== tools.length) fail("duplicate tool");
-  if (tools.filter((tool) => tool.kind !== "workflow").length > MAX_WORKBENCH_TOOLS) fail("tools");
+  if (tools.filter((tool) => !isPinnedTool(tool)).length > MAX_WORKBENCH_TOOLS) fail("tools");
   const selected = record(root.selection, ["kind", "toolId"]);
   let selection: ToolSelection;
   if (selected.kind === "chooser" && selected.toolId === undefined) {
