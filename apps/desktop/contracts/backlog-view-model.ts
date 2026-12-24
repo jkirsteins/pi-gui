@@ -1,5 +1,5 @@
-import type { BacklogTaskSummary } from "../../../contracts/backlog";
-import { splitStageTitle } from "../../../contracts/stage-title";
+import type { BacklogTaskSummary } from "./backlog";
+import { splitStageTitle } from "./stage-title";
 
 export type BacklogSort = "manual" | "priority" | "updated" | "newest" | "id";
 export type BacklogGrouping = "status" | "priority" | "milestone" | "type" | "epic" | "none";
@@ -392,3 +392,90 @@ export function threadsByTaskId<
   }
   return byTask;
 }
+
+export type FilterGroup = "Type" | "Priority" | "Label" | "Milestone" | "Readiness";
+
+export interface FilterChoice {
+  readonly key: string;
+  readonly group: FilterGroup;
+  readonly label: string;
+  readonly active: boolean;
+  readonly toggle: (filters: BacklogFilters) => BacklogFilters;
+}
+
+export const READINESS_CHOICES: readonly { readonly value: BacklogReadiness; readonly label: string }[] = [
+  { value: "ready", label: "Ready" },
+  { value: "blocked", label: "Blocked" },
+];
+
+export function toggled<T>(list: readonly T[], value: T): T[] {
+  return list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value];
+}
+
+export function filterChoices(
+  filters: BacklogFilters,
+  options: ReturnType<typeof filterOptions>,
+): FilterChoice[] {
+  const typeLabels = typeChoiceLabels(options.types);
+  return [
+    {
+      key: "type-flag:epic",
+      group: "Type",
+      label: "Epic",
+      active: filters.epics,
+      toggle: (current) => ({ ...current, epics: !current.epics }),
+    },
+    ...options.types.map((value, index) => ({
+      key: `Type:${value}`,
+      group: "Type" as const,
+      label: typeLabels[index]!,
+      active: filters.types.includes(value),
+      toggle: (current: BacklogFilters) => ({ ...current, types: toggled(current.types, value) }),
+    })),
+    ...options.priorities.map((value) => ({
+      key: `Priority:${value}`,
+      group: "Priority" as const,
+      label: titleCase(value),
+      active: filters.priorities.includes(value),
+      toggle: (current: BacklogFilters) => ({
+        ...current,
+        priorities: toggled(current.priorities, value),
+      }),
+    })),
+    ...options.labels.map((value) => ({
+      key: `Label:${value}`,
+      group: "Label" as const,
+      label: value,
+      active: filters.labels.includes(value),
+      toggle: (current: BacklogFilters) => ({ ...current, labels: toggled(current.labels, value) }),
+    })),
+    ...options.milestones.map((value) => ({
+      key: `Milestone:${value}`,
+      group: "Milestone" as const,
+      label: value,
+      active: filters.milestones.includes(value),
+      toggle: (current: BacklogFilters) => ({
+        ...current,
+        milestones: toggled(current.milestones, value),
+      }),
+    })),
+    ...READINESS_CHOICES.map(({ value, label }) => ({
+      key: `Readiness:${value}`,
+      group: "Readiness" as const,
+      label,
+      active: filters.readiness.includes(value),
+      toggle: (current: BacklogFilters) => ({
+        ...current,
+        readiness: toggled(current.readiness, value),
+      }),
+    })),
+  ];
+}
+
+export const FILTER_GROUPS: readonly FilterGroup[] = [
+  "Type",
+  "Priority",
+  "Label",
+  "Milestone",
+  "Readiness",
+];

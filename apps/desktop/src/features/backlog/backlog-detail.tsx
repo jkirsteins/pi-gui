@@ -6,7 +6,7 @@ import { splitStageTitle } from "../../../contracts/stage-title";
 import { StageBadge } from "../threads/sidebar";
 import { CloseIcon } from "../../ui/icons";
 import type { BacklogDetailState, BacklogProblem } from "./use-backlog-data";
-import { doneStatus, sortTasks } from "./backlog-view-model";
+import { doneStatus, sortTasks } from "../../../contracts/backlog-view-model";
 
 export interface BacklogThread {
   readonly repositoryId: string;
