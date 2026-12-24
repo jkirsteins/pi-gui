@@ -368,7 +368,7 @@ export async function beginThreadStart(
             })
             .catch((error) => {
               dispatched();
-              void reportError(error);
+              reportError(error).catch(() => undefined);
             });
         });
       }

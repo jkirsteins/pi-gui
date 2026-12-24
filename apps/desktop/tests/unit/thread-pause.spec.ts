@@ -876,7 +876,7 @@ test("an automatic continue that meets a new critical level leaves the tree paus
     await owner.setDiskCritical(true);
     host.onResumeAfterPause = (thread) => {
       host.running.add(key(thread));
-      void owner.setDiskCritical(true);
+      owner.setDiskCritical(true).catch(() => undefined);
     };
     await owner.setDiskCritical(false);
     await owner.flush();
