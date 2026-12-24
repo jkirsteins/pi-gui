@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -412,6 +413,162 @@ test("a notification tap opens its thread from the background and from a cold la
     if (code !== 0) {
       throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
     }
+  } catch (error) {
+    throw new Error(`${String(error)}\nXCUITest output:\n${output.slice(-4000)}`);
+  } finally {
+    if (pusher) clearInterval(pusher);
+    if (child && child.exitCode === null) child.kill("SIGINT");
+    await rig.close().catch(() => undefined);
+  }
+});
+
+const quickChoiceExtension = (logDir: string) => String.raw`
+import { appendFileSync } from "node:fs";
+
+export default function quickChoice(pi) {
+  pi.registerTool({
+    name: "ask_quick",
+    label: "Ask quick",
+    description: "Ask the merge question",
+    parameters: { type: "object", properties: {} },
+    async execute(_id, _params, signal, _onUpdate, ctx) {
+      const choice = await ctx.ui.select(
+        "PR #21 is ready. Merge it?",
+        ["Merge and archive", "Merge, keep open", "Not yet"],
+        { signal, quickAnswer: true },
+      );
+      appendFileSync(${JSON.stringify(join(logDir, "answers.jsonl"))}, JSON.stringify(choice ?? null) + "\n");
+      return { content: [{ type: "text", text: choice ? "picked " + choice : "closed" }], details: {} };
+    },
+  });
+}
+`;
+
+test("a notification action answers its card from a cold launch and a failed one posts a follow-up", async () => {
+  test.setTimeout(1_500_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+  const simulator = spawnSync("node", [iosScript, "simulator", "--runtime", "26.3"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  if (simulator.status !== 0) {
+    throw new Error(
+      `ios.mjs simulator failed:\n${`${simulator.stdout}${simulator.stderr}`.slice(-4000)}`,
+    );
+  }
+  const udid = simulator.stdout.trim();
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const logDir = await makeUserDataDir("ios-quick-log-");
+  const workspacePath = await makeWorkspace("ios-quick");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  await writeProjectExtension(workspacePath, "quick-choice.ts", quickChoiceExtension(logDir));
+  const rig = await startStopWorkRig({
+    workspacePath,
+    userDataDir,
+    reply: (request) => {
+      const last = userMessages(request).at(-1);
+      if (!endsWithToolResult(request) && last === "start") return { tool: "ask_quick", args: {} };
+      return { text: "Done." };
+    },
+  });
+  const answers = async (): Promise<string[]> => {
+    try {
+      return (await readFile(join(logDir, "answers.jsonl"), "utf8"))
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as string);
+    } catch {
+      return [];
+    }
+  };
+  let child: ReturnType<typeof spawn> | undefined;
+  let output = "";
+  let pusher: ReturnType<typeof setInterval> | undefined;
+  try {
+    await createNamedThread(rig.window, "Alpha");
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+    await clickSession(rig.window, "Alpha");
+    await rig.window.getByTestId("composer").fill("start");
+    await rig.window.getByTestId("send").click();
+
+    const options = ["Merge and archive", "Merge, keep open", "Not yet"];
+    const quick = await (async () => {
+      const deadline = Date.now() + 120_000;
+      while (Date.now() < deadline) {
+        const state = await getDesktopState(rig.window);
+        const workspace = state.workspaces.find((entry) => entry.path === workspacePath);
+        const alpha = workspace?.sessions.find((entry) => entry.title === "Alpha");
+        if (workspace && alpha) {
+          const thread = `${workspace.id}:${alpha.id}`;
+          const card = state.sessionExtensionUiBySession[thread]?.pendingDialogs[0]?.requestId;
+          if (card) return { thread, card, options };
+        }
+        await new Promise((done) => setTimeout(done, 500));
+      }
+      throw new Error("Expected the merge card on Alpha");
+    })();
+    const category = `pi.quick.${createHash("sha256").update(options.join("\n")).digest("hex").slice(0, 16)}`;
+    const apns = join(await mkdtemp(join(tmpdir(), "ios-quick-")), "push.apns");
+    await writeFile(
+      apns,
+      JSON.stringify({
+        aps: {
+          alert: { title: "Alpha", body: "PR #21 is ready. Merge it?" },
+          sound: "default",
+          category,
+        },
+        thread: quick.thread,
+        quick,
+      }),
+    );
+
+    child = spawn(
+      "node",
+      [
+        iosScript,
+        "test",
+        "--no-build",
+        "--runtime",
+        "26.3",
+        "--only",
+        "PiUITests/DesktopE2ETests/testNotificationActionAnswersItsCard",
+        "--env",
+        `PI_E2E_PAYLOAD=${payload}`,
+      ],
+      { cwd: repoRoot },
+    );
+    child.stdout?.on("data", (chunk) => (output += chunk));
+    child.stderr?.on("data", (chunk) => (output += chunk));
+    const exit = new Promise<number | null>((done) => {
+      child?.on("close", (code) => done(code));
+      child?.on("error", () => done(-1));
+    });
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    pusher = setInterval(() => {
+      spawn("xcrun", ["simctl", "push", udid, "me.kirsteins.pi", apns], { stdio: "ignore" });
+    }, 5_000);
+
+    await expect.poll(answers, { timeout: 900_000 }).toEqual(["Merge, keep open"]);
+    const code = await Promise.race([
+      exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 900_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+    }
+    expect(await answers()).toEqual(["Merge, keep open"]);
   } catch (error) {
     throw new Error(`${String(error)}\nXCUITest output:\n${output.slice(-4000)}`);
   } finally {

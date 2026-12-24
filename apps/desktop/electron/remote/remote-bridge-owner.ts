@@ -133,7 +133,15 @@ export class RemoteBridgeOwner {
   pushToPhone({ thread, title, body, quick }: PhonePush): void {
     this.child?.postMessage({
       type: "input",
-      input: { type: "push", content: { thread, title, body, ...(quick ? { quick } : {}) } },
+      input: {
+        type: "push",
+        content: {
+          thread,
+          title,
+          body,
+          ...(quick ? { quick: { ...quick, options: [...quick.options] } } : {}),
+        },
+      },
     });
   }
 

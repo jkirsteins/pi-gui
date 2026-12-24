@@ -1,6 +1,14 @@
 import Foundation
 import PiRemoteTypes
 
+/// The card and option a quick-answer action chose, with the option's title.
+struct QuickAnswer: Equatable, Sendable {
+    let thread: String
+    let card: String
+    let option: UInt32
+    let label: String
+}
+
 /// Maps APNs tokens, notification taps and the view to push decisions. Pure, so tests compile it.
 enum PushRouting {
     /// `.pushToken(token:)` with the device token as lowercase hex, two digits per byte.
@@ -12,6 +20,20 @@ enum PushRouting {
     static func tapEvent(userInfo: [AnyHashable: Any]) -> Event? {
         guard let thread = userInfo["thread"] as? String else { return nil }
         return .notificationOpened(thread: thread)
+    }
+
+    /// The card and option of a quick-answer action (`pi.option.<n>`), with the option's title, else nil.
+    static func quickAnswer(actionIdentifier: String, userInfo: [AnyHashable: Any]) -> QuickAnswer? {
+        let prefix = "pi.option."
+        guard actionIdentifier.hasPrefix(prefix),
+            let option = UInt32(actionIdentifier.dropFirst(prefix.count)),
+            let quick = userInfo["quick"] as? [String: Any],
+            let thread = quick["thread"] as? String,
+            let card = quick["card"] as? String,
+            let options = quick["options"] as? [String],
+            Int(option) < options.count
+        else { return nil }
+        return QuickAnswer(thread: thread, card: card, option: option, label: options[Int(option)])
     }
 
     /// True on the thread list with a connection other than `.demo`, unless PI_TEST_SEAMS is "1".
