@@ -270,6 +270,17 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     muteNotifications: (ctx) => {
       silentSessionIds.add(ctx.sessionManager.getSessionId());
     },
+    archiveTaskPending: async (ctx) => {
+      const sessionRef = sessionRefFromExtensionContext(ctx);
+      // Before any await: main applies the run's end after this request.
+      store.noteTaskArchivePending(sessionRef);
+      await store.initialize();
+      // Run inside a window's action so that window moves off the thread now.
+      const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
+      await withActionErrorScope(() =>
+        windowOwner.runStateAction(window, () => store.moveOffPendingArchive(sessionRef)),
+      );
+    },
     archiveTask: async (ctx) => {
       // Before any await: main applies the run's end after this request, and the answer waits for the archive.
       const sessionRef = sessionRefFromExtensionContext(ctx);
@@ -284,11 +295,11 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
         taskArchiveWaiting = false;
       }
       const state = await withActionErrorScope(() =>
-        windowOwner.runStateAction(window, () =>
-          gate?.failWith !== undefined
-            ? store.withError(new Error(gate.failWith))
-            : store.archiveSession(sessionRef),
-        ),
+        windowOwner.runStateAction(window, () => {
+          if (gate?.failWith === undefined) return store.archiveSession(sessionRef);
+          store.clearArchivePending(sessionRef);
+          return store.withError(new Error(gate.failWith));
+        }),
       );
       if (state.actionError !== undefined) {
         store.settleQuickAnswer(sessionRef, state.actionError);
@@ -1429,6 +1440,28 @@ app
       );
     });
     app.on("will-quit", () => taskStateWatcher.dispose());
+    // webContents ids are positive, so the phone's backlog watch cannot clash with a window's.
+    const PHONE_BACKLOG_SUBSCRIBER = -1;
+    let phoneBacklogChanged: (() => void) | undefined;
+    const backlogOwner = new BacklogOwner({
+      command: bundledTools?.backlog,
+      repositories: () =>
+        store
+          .snapshot()
+          .workspaces.filter((workspace) => workspace.kind === "primary")
+          .map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.path })),
+      onChanged: (webContentsId, repositoryId) => {
+        if (webContentsId === PHONE_BACKLOG_SUBSCRIBER) {
+          phoneBacklogChanged?.();
+          return;
+        }
+        const target = windowOwner
+          .allWindows()
+          .find((window) => !window.isDestroyed() && window.webContents.id === webContentsId);
+        if (target) target.webContents.send(desktopIpc.backlogChanged, { repositoryId });
+      },
+    });
+
     const bridgeOwner: RemoteBridgeOwner = new RemoteBridgeOwner({
       platform: process.platform,
       userDataDir: configuredUserDataDir,
@@ -1496,6 +1529,15 @@ app
               subscribe: (listener) => store.subscribe(listener),
               runOutput: (runId) => store.getScriptRunOutput(runId),
               subscribeToOutput: (listener) => store.subscribeToScriptRunOutput(listener),
+            },
+            backlog: {
+              listRepositories: () => backlogOwner.listRepositories({ counts: false }),
+              getTasks: (repositoryId) => backlogOwner.getTasks(repositoryId),
+              getTask: (repositoryId, taskId) => backlogOwner.getTask(repositoryId, taskId),
+              watch: (repositoryId, onChanged) => {
+                phoneBacklogChanged = repositoryId === null ? undefined : onChanged;
+                backlogOwner.watch(PHONE_BACKLOG_SUBSCRIBER, repositoryId);
+              },
             },
           });
         },
@@ -1705,21 +1747,6 @@ app
       stopUpdateChecker = initUpdateChecker();
     }
 
-    const backlogOwner = new BacklogOwner({
-      command: bundledTools?.backlog,
-      repositories: () =>
-        store
-          .snapshot()
-          .workspaces.filter((workspace) => workspace.kind === "primary")
-          .map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.path })),
-      onChanged: (webContentsId, repositoryId) => {
-        const target = windowOwner
-          .allWindows()
-          .find((window) => !window.isDestroyed() && window.webContents.id === webContentsId);
-        if (target) target.webContents.send(desktopIpc.backlogChanged, { repositoryId });
-      },
-    });
-
     installLagProbeIpc();
     registerDesktopIpc({
       windows: windowOwner,
@@ -1803,6 +1830,19 @@ app
               window.setVibrancy(enabled ? "under-window" : null);
             }
           }
+        },
+        pickNewProjectBaseFolder: async (window) => {
+          const parent = resolveDialogWindow(window);
+          const options = {
+            properties: ["openDirectory", "createDirectory"] as (
+              "openDirectory" | "createDirectory"
+            )[],
+            title: "Choose where to create the project",
+          };
+          const result = parent
+            ? await dialog.showOpenDialog(parent, options)
+            : await dialog.showOpenDialog(options);
+          return result.canceled || result.filePaths.length === 0 ? undefined : result.filePaths[0];
         },
         pickComposerAttachments: async (window, existing = []) => {
           const parent = resolveDialogWindow(window);

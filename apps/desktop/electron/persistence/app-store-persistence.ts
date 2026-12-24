@@ -50,6 +50,7 @@ export interface PersistedUiState {
   /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
   readonly bundledMcpServerSwitches?: Record<string, boolean>;
   readonly integratedTerminalShell?: string;
+  readonly newProjectBaseFolder?: string;
   readonly lastViewedAtBySession?: Record<string, string>;
   readonly lastInteractedAtBySession?: Record<string, string>;
   readonly pinnedAtBySession?: Record<string, string>;
@@ -62,6 +63,7 @@ export interface PersistedUiState {
   readonly collapsedWorkspaceIds?: readonly string[];
   readonly allowMultiple?: boolean;
   readonly enableTransparency?: boolean;
+  readonly quickAnswers?: boolean;
   readonly phoneAccessEnabled?: boolean;
   /** Relay for phone access; missing means the hosted relay. */
   readonly remoteRelayUrl?: string;
@@ -124,6 +126,10 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
       typeof candidate.integratedTerminalShell === "string"
         ? candidate.integratedTerminalShell
         : undefined,
+    newProjectBaseFolder:
+      typeof candidate.newProjectBaseFolder === "string"
+        ? candidate.newProjectBaseFolder
+        : undefined,
     lastViewedAtBySession: toStringRecord(candidate.lastViewedAtBySession),
     lastInteractedAtBySession: toStringRecord(candidate.lastInteractedAtBySession),
     pinnedAtBySession: toStringRecord(candidate.pinnedAtBySession),
@@ -145,6 +151,7 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
       typeof candidate.allowMultiple === "boolean" ? candidate.allowMultiple : undefined,
     enableTransparency:
       typeof candidate.enableTransparency === "boolean" ? candidate.enableTransparency : undefined,
+    quickAnswers: typeof candidate.quickAnswers === "boolean" ? candidate.quickAnswers : undefined,
     phoneAccessEnabled:
       typeof candidate.phoneAccessEnabled === "boolean" ? candidate.phoneAccessEnabled : undefined,
     remoteRelayUrl:
@@ -208,6 +215,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "disabledBuiltinExtensions",
       "bundledMcpServerSwitches",
       "integratedTerminalShell",
+      "newProjectBaseFolder",
       "lastViewedAtBySession",
       "lastInteractedAtBySession",
       "pinnedAtBySession",
@@ -220,6 +228,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "collapsedWorkspaceIds",
       "allowMultiple",
       "enableTransparency",
+      "quickAnswers",
       "phoneAccessEnabled",
       "remoteRelayUrl",
       "themeMode",
@@ -262,6 +271,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
     "selectedSessionId",
     "composerDraft",
     "integratedTerminalShell",
+    "newProjectBaseFolder",
   ])
     optional(root, key, string);
   for (const key of [
@@ -282,6 +292,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
     "sidebarCollapsed",
     "allowMultiple",
     "enableTransparency",
+    "quickAnswers",
     "phoneAccessEnabled",
   ])
     optional(root, key, boolean);

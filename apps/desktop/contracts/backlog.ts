@@ -28,24 +28,24 @@ export interface BacklogTaskSummary {
   readonly updatedAt?: string;
 }
 
-export interface BacklogCriterion {
+export interface BacklogTaskCriterion {
   readonly text: string;
   readonly checked: boolean;
 }
 
-export interface BacklogComment {
+export interface BacklogTaskComment {
   readonly body: string;
   readonly createdAt?: string;
   readonly author?: string;
 }
 
-export interface BacklogTaskDetail extends BacklogTaskSummary {
+export interface BacklogTaskFull extends BacklogTaskSummary {
   readonly description?: string;
-  readonly acceptanceCriteria: readonly BacklogCriterion[];
+  readonly acceptanceCriteria: readonly BacklogTaskCriterion[];
   readonly implementationPlan?: string;
   readonly implementationNotes?: string;
   readonly finalSummary?: string;
-  readonly comments: readonly BacklogComment[];
+  readonly comments: readonly BacklogTaskComment[];
   readonly references: readonly string[];
 }
 

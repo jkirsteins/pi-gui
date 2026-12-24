@@ -16,7 +16,7 @@ import {
   threadsByTaskId,
   boardColumns,
   sortTasks,
-} from "../../src/features/backlog/backlog-view-model";
+} from "../../contracts/backlog-view-model";
 
 const STATUSES = ["To Do", "In Progress", "Done"];
 

@@ -85,6 +85,7 @@ import {
   type ExtensionCommandCompatibilityRecord,
   type ModelSettingsScopeMode,
   createEmptyDesktopAppState,
+  type CreateProjectInput,
   type CreateSessionInput,
   type DesktopAppState,
   type DesktopAppViewState,
@@ -217,8 +218,16 @@ import { McpThreadCards, type McpCardAnchor } from "../mcp/mcp-thread-cards";
 import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots";
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { WorktreeTracker, type TrackedWorktree } from "../platform/worktrees/worktree-tracking";
+import { defaultNewProjectBaseFolder } from "../workspace/new-project";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
-import { descendantThreads, workflowArchiveOrderOf } from "../workspace/archive-family";
+import { ArchivePendingMarks } from "./archive-pending";
+import {
+  type ArchiveFamilyState,
+  descendantThreads,
+  selectionAfterArchive,
+  workflowArchiveOrderOf,
+  workflowTreeOf,
+} from "../../contracts/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -490,6 +499,8 @@ export class DesktopAppStore {
   private readonly workflowsFilePath: string;
   private readonly worktreeTracker: WorktreeTracker;
   private readonly archivingThreads = new Set<string>();
+  /** Done and archive: threads hidden while the lead's run ends. Keyed by the lead's session key. */
+  private readonly archivePending = new ArchivePendingMarks();
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
@@ -565,6 +576,7 @@ export class DesktopAppStore {
   private viewedThreads: () => ReadonlySet<string> = () => new Set();
   private threadStartHandOver: ((id: string, ref: SessionRef) => Promise<void>) | undefined;
   private projectedTurnWait = false;
+  private projectedArchivePending = false;
 
   constructor(options: DesktopAppStoreOptions) {
     this.turnGate = new TurnGate(this.turnGateFacts(), () => {
@@ -998,6 +1010,7 @@ export class DesktopAppStore {
         hide: (workspaceId) => this.workspaceIcons.hide(this.iconWorkspace(workspaceId).id),
       },
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
+      setNewProjectBaseFolder: (path) => this.setNewProjectBaseFolder(path),
       emit: () => this.emit(),
       diskLevel: () => this.diskMonitor.level(),
       waitForDiskSpace: () => this.waitForDiskSpace(),
@@ -1011,6 +1024,7 @@ export class DesktopAppStore {
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
       beginArchiving: (sessionRef) => void this.archivingThreads.add(sessionKey(sessionRef)),
       endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
+      clearArchivePending: (target) => this.clearArchivePending(target),
       withError: (error) => this.withError(error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       selectSessionFast: (target) => this.selectSessionFast(target),
@@ -2891,6 +2905,34 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  setNewProjectBaseFolder(path: string): void {
+    if (this.state.newProjectBaseFolder === path) return;
+    this.state = {
+      ...this.state,
+      newProjectBaseFolder: path,
+      revision: this.state.revision + 1,
+    };
+    this.schedulePersistUiState();
+  }
+
+  async createProject(input: CreateProjectInput): Promise<DesktopAppState> {
+    return this.withErrorHandling(async () => {
+      const ref = await this.workspaceOwner.createProject(input);
+      return this.showThreadStart(sessionKey(ref));
+    });
+  }
+
+  async getNewProjectDefaultBaseFolder(homeDir: string): Promise<string> {
+    await this.initialize();
+    return (
+      this.state.newProjectBaseFolder ||
+      defaultNewProjectBaseFolder(
+        this.state.workspaces.filter((w) => w.kind === "primary").map((w) => w.path),
+        homeDir,
+      )
+    );
+  }
+
   async setEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.enableTransparency === enabled) {
@@ -2899,6 +2941,21 @@ export class DesktopAppStore {
     this.state = {
       ...this.state,
       enableTransparency: enabled,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    this.schedulePersistUiState();
+    return this.emit();
+  }
+
+  async setQuickAnswers(on: boolean): Promise<DesktopAppState> {
+    await this.initialize();
+    if (this.state.quickAnswers === on) {
+      return copyStateSharingChildren(this.state);
+    }
+    this.state = {
+      ...this.state,
+      quickAnswers: on,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
@@ -4165,6 +4222,7 @@ export class DesktopAppStore {
       turnSlotSettings: persisted.turnSlots ?? this.state.turnSlotSettings,
       integratedTerminalShell:
         persisted.integratedTerminalShell ?? this.state.integratedTerminalShell,
+      newProjectBaseFolder: persisted.newProjectBaseFolder ?? this.state.newProjectBaseFolder,
       lastViewedAtBySession: persisted.lastViewedAtBySession ?? {},
       lastInteractedAtBySession: persisted.lastInteractedAtBySession ?? {},
       pinnedAtBySession: persisted.pinnedAtBySession ?? {},
@@ -4176,6 +4234,7 @@ export class DesktopAppStore {
       threadGrouping: persisted.threadGrouping ?? "time",
       collapsedWorkspaceIds: persisted.collapsedWorkspaceIds ?? [],
       enableTransparency: persisted.enableTransparency ?? this.state.enableTransparency,
+      quickAnswers: persisted.quickAnswers ?? this.state.quickAnswers,
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
     this.applyTurnSlotSettings(false);
@@ -4369,6 +4428,10 @@ export class DesktopAppStore {
             selectedWorkspaceId,
             options.selectedSessionId ?? this.state.selectedSessionId,
             sessionsSnapshot.sessions,
+            (sessionId) =>
+              this.archivePending.isMarked(
+                sessionKey({ workspaceId: selectedWorkspaceId, sessionId }),
+              ),
           );
 
       if (selectedWorkspaceId && selectedSessionId && options.hydrateSelectedSession !== false) {
@@ -5218,6 +5281,50 @@ export class DesktopAppStore {
   noteTaskArchiveRequested(sessionRef: SessionRef): void {
     const waiter = this.quickAnswerWaiters.get(sessionKey(sessionRef));
     if (waiter) waiter.archiving = true;
+    this.archivePending.noteRequested(sessionKey(sessionRef));
+  }
+
+  /** The Done path's family: archived threads stay in, because the stand-down on Done may have archived the workers already. */
+  private pendingArchiveFamily(sessionRef: SessionRef): WorkspaceSessionTarget[] {
+    const state: ArchiveFamilyState = this.state;
+    return [
+      ...descendantThreads(state.childThreadLinks ?? [], sessionRef),
+      ...workflowTreeOf(state, sessionRef),
+    ];
+  }
+
+  /**
+   * The thread's task will be archived when its run ends: it and the threads it started are
+   * marked at once. Synchronous, so the plugin's later events find the mark.
+   */
+  noteTaskArchivePending(sessionRef: SessionRef): void {
+    const family = this.pendingArchiveFamily(sessionRef);
+    this.archivePending.announce(
+      sessionKey(sessionRef),
+      [sessionRef, ...family].map(sessionKey),
+      this.sessionFromState(sessionRef)?.status === "running",
+    );
+  }
+
+  /** Moves the window off a marked thread. A mark that is gone means the run or the archive already ended. */
+  async moveOffPendingArchive(sessionRef: SessionRef): Promise<DesktopAppState> {
+    await this.initialize();
+    if (!this.archivePending.has(sessionKey(sessionRef))) return this.refreshState();
+    const family = this.pendingArchiveFamily(sessionRef);
+    const selection = selectionAfterArchive(this.state, sessionRef, family);
+    return this.refreshState({
+      ...selection,
+      clearLastError: true,
+    });
+  }
+
+  clearArchivePending(target: WorkspaceSessionTarget): void {
+    this.archivePending.clear(sessionKey(target));
+  }
+
+  /** A run that ends with no archive request will get no archive, so the threads are listed again. */
+  private noteArchivePendingStatus(sessionRef: SessionRef, status: string): void {
+    this.archivePending.noteStatus(sessionKey(sessionRef), status);
   }
 
   private noteQuickAnswerStatus(sessionRef: SessionRef, status: string): void {
@@ -5698,6 +5805,7 @@ export class DesktopAppStore {
             });
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
+          this.noteArchivePendingStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
@@ -5710,6 +5818,7 @@ export class DesktopAppStore {
             this.threadPauses.runStarted(event.sessionRef);
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
+          this.noteArchivePendingStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
@@ -6225,7 +6334,9 @@ export class DesktopAppStore {
     ) {
       return "";
     }
-    return workspace.sessions.find((session) => !session.archivedAt)?.id ?? "";
+    return (
+      workspace.sessions.find((session) => !session.archivedAt && !session.archivePending)?.id ?? ""
+    );
   }
 
   sessionFromState(sessionRef: SessionRef) {
@@ -6338,6 +6449,7 @@ export class DesktopAppStore {
           : undefined,
       bundledMcpServerSwitches: mapToRecord(this.bundledMcpServerSwitches),
       integratedTerminalShell: this.state.integratedTerminalShell || undefined,
+      newProjectBaseFolder: this.state.newProjectBaseFolder || undefined,
       lastViewedAtBySession: mapToRecord(this.sessionState.lastViewedAtBySession),
       lastInteractedAtBySession: mapToRecord(this.sessionState.lastInteractedAtBySession),
       pinnedAtBySession: mapToRecord(this.sessionState.pinnedAtBySession),
@@ -6357,6 +6469,7 @@ export class DesktopAppStore {
       collapsedWorkspaceIds:
         this.state.collapsedWorkspaceIds.length > 0 ? this.state.collapsedWorkspaceIds : undefined,
       enableTransparency: this.state.enableTransparency,
+      quickAnswers: this.state.quickAnswers || undefined,
       phoneAccessEnabled: this.phoneAccessEnabled || undefined,
       remoteRelayUrl: this.remoteRelayUrl,
     };
@@ -6470,9 +6583,11 @@ export class DesktopAppStore {
     this.state = this.withThreadPause(
       this.withTurnWait(
         this.withDiskSpace(
-          this.withPhoneAccess(
-            this.withRuntimeStatus(
-              this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+          this.withArchivePending(
+            this.withPhoneAccess(
+              this.withRuntimeStatus(
+                this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+              ),
             ),
           ),
         ),
@@ -6570,6 +6685,36 @@ export class DesktopAppStore {
       pauseAllAvailable: pausable.size > 0,
       ...(this.quitWait ? { quitWait: { threads: this.quitWaitRemaining() } } : {}),
     };
+  }
+
+  /** Projects the threads waiting for their archive onto their records; other rows keep their identity. */
+  private withArchivePending(input: DesktopAppState): DesktopAppState {
+    const pending = this.archivePending.size > 0;
+    if (!pending && !this.projectedArchivePending) {
+      return input;
+    }
+    this.projectedArchivePending = pending;
+    let changed = false;
+    const workspaces = input.workspaces.map((workspace) => {
+      let sessionsChanged = false;
+      const sessions = workspace.sessions.map((session) => {
+        const marked = this.archivePending.isMarked(
+          sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+        );
+        if (marked === (session.archivePending === true)) {
+          return session;
+        }
+        sessionsChanged = true;
+        const { archivePending: _previous, ...rest } = session;
+        return marked ? { ...rest, archivePending: true as const } : rest;
+      });
+      if (!sessionsChanged) {
+        return workspace;
+      }
+      changed = true;
+      return { ...workspace, sessions };
+    });
+    return changed ? { ...input, workspaces } : input;
   }
 
   /** Projects the turn gate's waiting threads onto their records; other rows keep their identity. */

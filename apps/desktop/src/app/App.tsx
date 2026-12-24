@@ -56,6 +56,7 @@ import { CommandPaletteSurface } from "../features/command-palette/command-palet
 import { deriveModelOnboardingState } from "../features/settings/model-onboarding";
 import type { SettingsSection } from "../features/settings/settings-view";
 import { SecondarySurfaces } from "./secondary-surfaces";
+import { NewProjectView } from "../features/projects/new-project-view";
 import { NewThreadNoProjects, NewThreadView } from "../features/threads/new-thread-view";
 import {
   buildThreadSidebarModel,
@@ -599,6 +600,7 @@ export default function App() {
   const threadMenu = useThreadActions({
     api,
     runStateAction,
+    snapshot,
     scheduledTasks: snapshot?.scheduledTasks ?? [],
     sidebarCollapsed: snapshot?.sidebarCollapsed ?? false,
     openScheduledEditor: appActions.openScheduledEditor,
@@ -618,15 +620,12 @@ export default function App() {
   });
 
   const shownWorkspaceId =
-    (snapshot?.activeView === "new-thread"
-      ? newThread.workspace?.id
-      : snapshot?.activeView === "settings"
-        ? settingsWorkspaceId
-        : snapshot?.activeView === "skills"
-          ? skillsWorkspaceId
-          : snapshot?.activeView === "extensions"
-            ? extensionsWorkspaceId
-            : undefined) || undefined;
+    {
+      "new-thread": newThread.workspace?.id,
+      settings: settingsWorkspaceId,
+      skills: skillsWorkspaceId,
+      extensions: extensionsWorkspaceId,
+    }[snapshot?.activeView as string] || undefined;
   const shownRuntimeLoaded = Boolean(
     shownWorkspaceId && snapshot?.runtimeByWorkspace[shownWorkspaceId],
   );
@@ -860,8 +859,7 @@ export default function App() {
   };
 
   const handleSelectSession = (target: { workspaceId: string; sessionId: string }) => {
-    // Flush any debounced draft write before the active session changes, otherwise the pending
-    // write for the current session is lost (and would land on the wrong session if deferred).
+    // Flush a debounced draft write before the active session changes, or it is lost or lands on the wrong one.
     flushComposerDraft();
     viewport.savePosition();
     if (target.workspaceId === selectedWorkspace?.id && target.sessionId === selectedSession?.id)
@@ -995,6 +993,7 @@ export default function App() {
           threadShortcutOrderRef={threadShortcutOrderRef}
           expandedThreads={expandedThreads}
           threadGrouping={snapshot.threadGrouping}
+          quickAnswers={snapshot.quickAnswers}
           pausedThreadCount={snapshot.pausedThreadCount}
           providerLimits={snapshot.providerLimits}
           pauseAllAvailable={snapshot.pauseAllAvailable}
@@ -1098,6 +1097,8 @@ export default function App() {
               onCreateWithPi={appActions.createScheduledTaskWithPi}
               onOpenEditor={appActions.openScheduledEditor}
             />
+          ) : snapshot.activeView === "new-project" ? (
+            <NewProjectView snapshot={snapshot} api={api} runStateAction={runStateAction} />
           ) : snapshot.activeView === "new-thread" ? (
             rootWorkspaceOptions.length > 0 ? (
               <NewThreadView
@@ -1135,6 +1136,7 @@ export default function App() {
                 onSelectEnvironment={newThread.setEnvironment}
                 onSelectWorkspace={newThread.selectWorkspace}
                 onAddFolder={commands.addFolder}
+                onNewProject={commands.newProject}
                 onSetModel={(provider, modelId) => {
                   newThread.setProvider(provider);
                   newThread.setModelId(modelId);

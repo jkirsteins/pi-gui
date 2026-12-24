@@ -36,6 +36,7 @@ export type AppView =
   | "run"
   | "thread-start"
   | "new-thread"
+  | "new-project"
   | "scheduled"
   | "backlog"
   | "skills"
@@ -194,6 +195,8 @@ export interface SessionRecord {
   readonly lastViewedAt?: string;
   readonly lastInteractedAt?: string;
   readonly archivedAt?: string;
+  /** Set while the thread is being archived or waits for its run to end before it is archived. Thread lists leave it out. */
+  readonly archivePending?: true;
   /** Absent means unknown; empty means none. */
   readonly pullRequests?: readonly PullRequestRecord[];
   readonly preview: string;
@@ -554,6 +557,17 @@ export interface WorkspaceRecord {
   readonly sessions: readonly SessionRecord[];
 }
 
+export interface NewProjectTarget {
+  readonly path: string;
+  readonly blocked: boolean;
+}
+
+export interface CreateProjectInput {
+  readonly baseFolder: string;
+  readonly name: string;
+  readonly description: string;
+}
+
 export type StartThreadInput = {
   readonly rootWorkspaceId: string;
   readonly environment: NewThreadEnvironment;
@@ -691,6 +705,8 @@ export interface DesktopAppState {
   readonly providerLimits: readonly ProviderLimitStatus[];
   readonly turnSlotSettings: TurnSlotSettings;
   readonly integratedTerminalShell: string;
+  /** Base folder of the last project made with New project; empty before the first. */
+  readonly newProjectBaseFolder: string;
   readonly lastViewedAtBySession: Readonly<Record<string, string>>;
   readonly lastInteractedAtBySession: Readonly<Record<string, string>>;
   readonly pinnedAtBySession: Readonly<Record<string, string>>;
@@ -705,6 +721,8 @@ export interface DesktopAppState {
   /** Folder groups the user collapsed in the sidebar, by workspace id. */
   readonly collapsedWorkspaceIds: readonly string[];
   readonly enableTransparency: boolean;
+  /** Quick answers on sidebar rows and phone notifications. Experimental, off by default. */
+  readonly quickAnswers: boolean;
   /** Set only on macOS, where Settings shows the Phone access row. */
   readonly phoneAccess?: PhoneAccessState;
   readonly startupDiagnostics: readonly StartupDiagnostic[];
@@ -775,6 +793,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     providerLimits: [],
     turnSlotSettings: DEFAULT_TURN_SLOT_SETTINGS,
     integratedTerminalShell: "",
+    newProjectBaseFolder: "",
     lastViewedAtBySession: {},
     lastInteractedAtBySession: {},
     pinnedAtBySession: {},
@@ -790,6 +809,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     threadGrouping: "time",
     collapsedWorkspaceIds: [],
     enableTransparency: false,
+    quickAnswers: false,
     pausedThreadCount: 0,
     pauseAllAvailable: false,
     startupDiagnostics: [],

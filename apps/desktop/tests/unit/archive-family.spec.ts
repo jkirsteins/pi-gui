@@ -1,8 +1,5 @@
 import { expect, test } from "@playwright/test";
-import {
-  descendantThreads,
-  selectionAfterArchivingFamily,
-} from "../../electron/workspace/archive-family";
+import { descendantThreads, selectionAfterArchivingFamily } from "../../contracts/archive-family";
 
 const link = (parent: string, child: string, workspace = "ws") => ({
   parentWorkspaceId: workspace,
@@ -57,7 +54,6 @@ test("archiving the thread on screen, or its parent, leaves the New thread scree
   ).toEqual({
     selectedWorkspaceId: "root",
     selectedSessionId: "",
-    clearLastError: true,
     activeView: "new-thread",
   });
 });
@@ -67,7 +63,6 @@ test("archiving threads that are not on screen leaves the selection alone", () =
   expect(selectionAfterArchivingFamily(state, [target("lead"), target("impl")], "root")).toEqual({
     selectedWorkspaceId: "ws",
     selectedSessionId: "elsewhere",
-    clearLastError: true,
     activeView: "threads",
   });
 });

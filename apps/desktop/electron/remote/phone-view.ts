@@ -16,6 +16,7 @@ import {
   handlePhoneScriptsRequest,
   type PhoneProjectHost,
 } from "./phone-projects";
+import { PhoneBacklog, type PhoneBacklogHost } from "./phone-backlog";
 import { PhoneRunWatch, type PhoneRunHost } from "./phone-run-watch";
 import {
   handlePhoneStart,
@@ -59,6 +60,7 @@ export interface PhoneViewHost {
   readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
   readonly projects: PhoneProjectHost;
   readonly runs: PhoneRunHost;
+  readonly backlog: PhoneBacklogHost;
   readProjectIcon(
     workspaceId: string,
   ): Promise<{ readonly bytes: Buffer; readonly contentType: string } | undefined>;
@@ -154,6 +156,7 @@ export class PhoneView {
   private refreshId = 0;
   private readonly uploads: PhoneUploads;
   private readonly runWatch: PhoneRunWatch;
+  private readonly backlog: PhoneBacklog;
   private disposed = false;
   private limitTimer: unknown;
   private readonly wallNow: () => number;
@@ -190,6 +193,9 @@ export class PhoneView {
       now: clock.now ?? (() => performance.now()),
       setTimer: this.setTimer,
       clearTimer: this.clearTimer,
+    });
+    this.backlog = new PhoneBacklog(host.backlog, (message) => {
+      if (!this.disposed) host.send(message);
     });
     this.unsubscribers = [
       host.subscribe(() => this.refresh()),
@@ -304,6 +310,19 @@ export class PhoneView {
         this.runWatch.watch(typeof run === "string" ? run : undefined);
         return;
       }
+      case "backlog_projects_request":
+        this.backlog
+          .projects()
+          .catch((error: unknown) => console.error("[phone] backlog failed", error));
+        return;
+      case "backlog_watch":
+        this.backlog.watch(message.content);
+        return;
+      case "backlog_task_request":
+        this.backlog
+          .task(message.content)
+          .catch((error: unknown) => console.error("[phone] backlog failed", error));
+        return;
       case "scripts_request":
         this.answer(handlePhoneScriptsRequest(message.content, this.host.projects));
         return;
@@ -328,6 +347,7 @@ export class PhoneView {
     this.disposed = true;
     this.stopLimitTimer();
     this.runWatch.dispose();
+    this.backlog.dispose();
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.scheduler.dispose();
     this.uploads

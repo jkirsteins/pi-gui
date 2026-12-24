@@ -1,7 +1,9 @@
 import { getActiveLagProbe } from "../diagnostics/lag-probe-active";
 import { ingestRendererBatch } from "../diagnostics/lag-probe";
 import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import os from "node:os";
 import path from "node:path";
+import { inspectNewProjectTarget } from "../workspace/new-project";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { PromptRefineResult } from "../../contracts/prompt-refine";
 import type {
@@ -73,6 +75,8 @@ import {
   expectRecord,
   expectSetChildSupervisionLoopInput,
   expectStartThreadInput,
+  expectCreateProjectInput,
+  expectNewProjectTargetRequest,
   expectCreateScheduledTaskInput,
   expectUpdateScheduledTaskInput,
   expectString,
@@ -132,6 +136,8 @@ type ConversationOwner = Pick<
   | "setSessionPinned"
   | "createSession"
   | "startThread"
+  | "createProject"
+  | "getNewProjectDefaultBaseFolder"
   | "forkThread"
   | "cancelCurrentRun"
   | "restartRuntime"
@@ -207,6 +213,7 @@ type SettingsOwner = Pick<
   | "setTurnSlotSettings"
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
+  | "setQuickAnswers"
   | "setPhoneAccessEnabled"
   | "setRemoteRelayUrl"
   | "getSkillFilePath"
@@ -268,6 +275,7 @@ export interface DesktopIpcCapabilities {
   readonly setTerminalFocused: (webContentsId: number, focused: boolean) => void;
   readonly setSidePanelFocused: (webContentsId: number, focused: boolean) => void;
   readonly setTransparency: (enabled: boolean) => void;
+  readonly pickNewProjectBaseFolder: (window: BrowserWindow) => Promise<string | undefined>;
   readonly pickComposerAttachments: (
     window: BrowserWindow,
     existing?: readonly ComposerAttachment[],
@@ -969,6 +977,11 @@ export function registerDesktopIpc({
     });
   });
 
+  ipcMain.handle(desktopIpc.setQuickAnswers, (event, rawOn: unknown) => {
+    const on = expectBoolean(rawOn, "on");
+    return run(event, () => owners.settings.setQuickAnswers(on));
+  });
+
   ipcMain.handle(desktopIpc.setPhoneAccessEnabled, (event, rawEnabled: unknown) => {
     const enabled = expectPhoneAccessEnabled(rawEnabled);
     return run(event, () => owners.settings.setPhoneAccessEnabled(enabled));
@@ -1054,6 +1067,21 @@ export function registerDesktopIpc({
     }
     return run(event, () => owners.conversation.startThread(input));
   });
+  ipcMain.handle(desktopIpc.getNewProjectDefaults, async (event) => {
+    windows.windowForSender(event.sender);
+    return { baseFolder: await owners.conversation.getNewProjectDefaultBaseFolder(os.homedir()) };
+  });
+  ipcMain.handle(desktopIpc.inspectNewProjectTarget, (event, raw: unknown) => {
+    windows.windowForSender(event.sender);
+    const { baseFolder, name } = expectNewProjectTargetRequest(raw);
+    return inspectNewProjectTarget(baseFolder, name);
+  });
+  ipcMain.handle(desktopIpc.pickNewProjectBaseFolder, (event) =>
+    capabilities.pickNewProjectBaseFolder(senderWindow(windows, event)),
+  );
+  ipcMain.handle(desktopIpc.createProject, (event, rawInput: unknown) =>
+    run(event, () => owners.conversation.createProject(expectCreateProjectInput(rawInput))),
+  );
   ipcMain.handle(desktopIpc.forkThread, (event, rawInput: unknown) =>
     run(event, () => owners.conversation.forkThread(expectForkThreadInput(rawInput))),
   );
