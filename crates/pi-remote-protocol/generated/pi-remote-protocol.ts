@@ -246,6 +246,8 @@ export interface TaskThread {
 	needs_you: boolean;
 	/** Whether the pill shows the grey running mark: threads under it run, the thread itself does not. */
 	rolled_up_running?: boolean;
+	/** The provider id of the thread, for example "claude-bridge". Left out when unknown. */
+	provider?: string;
 }
 
 /** One row of the thread list. */
@@ -678,6 +680,8 @@ export type ThreadAction =
 	/** The request id of the card. */
 	card: string;
 }}
+	/** Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9. */
+	| { type: "archive", content?: undefined }
 	/** Change the thread's model. Needs protocol version 7. */
 	| { type: "set_model", content: {
 	/** The provider id. */

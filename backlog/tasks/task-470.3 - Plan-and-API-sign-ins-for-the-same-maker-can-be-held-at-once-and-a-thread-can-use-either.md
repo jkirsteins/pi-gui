@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T07:12:57Z'
+updated_date: '2026-12-24T08:25:14Z'
 labels:
   - providers
   - billing
@@ -30,4 +31,19 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #1 A user can be signed in to the Claude Pro/Max plan and hold an Anthropic API key at the same time, and likewise for OpenAI
 - [ ] #2 A thread set to plan sends with the plan sign-in and a thread set to API sends with the API key, proven by a test that inspects the credential used
 - [ ] #3 Removing one credential leaves the other working
+- [ ] #4 The user can add, replace and remove an Anthropic and an OpenAI API key in Settings
+- [ ] #5 API keys are stored in the operating system's secure storage (for example the macOS Keychain), never in plain text on disk, in logs or in the renderer, proven by a test that checks the saved files and logs hold no key
+- [ ] #6 Settings shows only that a key is set (for example its last 4 characters), never the full key
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-24T08:25:14Z
+
+---
+
+2026-12-24, from the user: assume API-key billing works, because pi-gui's underlying API-key behavior is known to work, and build on top of it. API keys need secure storage and must be managed in Settings. TASK-470.1 proves only plan billing; its API-key part skips when no key is set.
+
+---
+<!-- COMMENTS:END -->

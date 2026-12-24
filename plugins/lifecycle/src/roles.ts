@@ -89,6 +89,7 @@ export function sessionName(
   backlogTask?: string,
   ready?: boolean,
   outcome?: "closed" | "completed",
+  ciPending?: boolean,
 ): string {
   const named = backlogTask ? `${backlogTask}: ${task}` : task;
   if (role === "lead") {
@@ -97,6 +98,7 @@ export function sessionName(
       return `[${tag}] ${named}`;
     }
     if (stage === "monitor" && ready) return `[Ready] ${named}`;
+    if (stage === "monitor" && ciPending) return `[CI] ${named}`;
     return stage ? `[${stageLabel(stage)}] ${named}` : named;
   }
   return `${ROLE_LABELS[role]}: ${named}`;

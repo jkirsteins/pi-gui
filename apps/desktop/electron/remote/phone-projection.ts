@@ -109,11 +109,13 @@ export function trimEntryText(text: string): string {
 }
 
 function ownPill(entry: ThreadListEntry | undefined, id: string, label: string): TaskThread {
+  const provider = entry?.session.config?.provider ?? entry?.session.modelProvider;
   return {
     id,
     label: cutTitle(label),
     status: entry ? THREAD_STATUS[entry.session.status] : ThreadStatus.Idle,
     needs_you: entry ? threadIndicator({ ...entry, children: undefined }) === "waiting" : false,
+    ...(provider ? { provider } : {}),
   };
 }
 
