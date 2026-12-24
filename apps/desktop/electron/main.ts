@@ -270,6 +270,17 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     muteNotifications: (ctx) => {
       silentSessionIds.add(ctx.sessionManager.getSessionId());
     },
+    archiveTaskPending: async (ctx) => {
+      const sessionRef = sessionRefFromExtensionContext(ctx);
+      // Before any await: main applies the run's end after this request.
+      store.noteTaskArchivePending(sessionRef);
+      await store.initialize();
+      // Run inside a window's action so that window moves off the thread now.
+      const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
+      await withActionErrorScope(() =>
+        windowOwner.runStateAction(window, () => store.moveOffPendingArchive(sessionRef)),
+      );
+    },
     archiveTask: async (ctx) => {
       // Before any await: main applies the run's end after this request, and the answer waits for the archive.
       const sessionRef = sessionRefFromExtensionContext(ctx);
@@ -284,11 +295,11 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
         taskArchiveWaiting = false;
       }
       const state = await withActionErrorScope(() =>
-        windowOwner.runStateAction(window, () =>
-          gate?.failWith !== undefined
-            ? store.withError(new Error(gate.failWith))
-            : store.archiveSession(sessionRef),
-        ),
+        windowOwner.runStateAction(window, () => {
+          if (gate?.failWith === undefined) return store.archiveSession(sessionRef);
+          store.clearArchivePending(sessionRef);
+          return store.withError(new Error(gate.failWith));
+        }),
       );
       if (state.actionError !== undefined) {
         store.settleQuickAnswer(sessionRef, state.actionError);

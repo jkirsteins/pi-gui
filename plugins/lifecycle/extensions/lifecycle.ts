@@ -570,6 +570,11 @@ function lifecycle(
           if (mergeCard === card) mergeCard = undefined;
           if (card.signal.aborted) return;
           if (choice === "Merge and archive" || choice === "Merge, keep open") {
+            if (choice === "Merge and archive") {
+              pi.events.emit(ARCHIVE_PENDING_EVENT, {
+                sessionId: ctx.sessionManager.getSessionId(),
+              });
+            }
             const latest = root ? readState(root) : undefined;
             if (latest?.mergeApproval?.pr === number) return;
             if (root && latest) {
@@ -2443,7 +2448,10 @@ function lifecycle(
         );
       }
     }
-    if (archiveOnSettle) archiveAfterRun = true;
+    if (archiveOnSettle) {
+      archiveAfterRun = true;
+      pi.events.emit(ARCHIVE_PENDING_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
+    }
     nameLead(place);
     showStage(ctx, target);
     report.push(`Stage is now ${target}.`);
@@ -2476,6 +2484,7 @@ function lifecycle(
   }
 }
 
+const ARCHIVE_PENDING_EVENT = "pi-gui:archive-task-pending";
 const DONE_ARCHIVE_OPTION = "Done and archive";
 const DONE_KEEP_OPTION = "Done, keep open";
 const MARK_DONE_OPTION = "Mark done";
