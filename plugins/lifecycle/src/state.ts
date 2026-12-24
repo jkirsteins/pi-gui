@@ -34,6 +34,7 @@ export interface TaskState {
   backlogOffer?: "declined";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
   mergeReady?: boolean;
+  ciPending?: boolean;
   /** The lead's recap for the merge and Done cards. */
   summary?: string;
   /** The summary the user confirmed on a card when leaving discuss. The designer gets it word for word. */
@@ -151,6 +152,7 @@ export function readState(root: string): TaskState | undefined {
       ...(isMergeApproval(raw.mergeApproval) ? { mergeApproval: raw.mergeApproval } : {}),
       ...(raw.backlogOffer === "declined" ? { backlogOffer: "declined" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
+      ...(typeof raw.ciPending === "boolean" ? { ciPending: raw.ciPending } : {}),
       ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
       ...(typeof raw.understanding === "string" ? { understanding: raw.understanding } : {}),
       ...(Number.isInteger(raw.autoMergeSent) && (raw.autoMergeSent as number) > 0

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Exec } from "../src/exec.ts";
-import { isMergeReady, refreshMergeReady } from "../src/merge-ready.ts";
+import { isCiPending, isMergeReady, refreshMergeReady } from "../src/merge-ready.ts";
 import { readState, writeState } from "../src/state.ts";
 
 function pr(over: Record<string, unknown> = {}, checks: unknown[] = []): string {
@@ -45,6 +45,26 @@ test("pull request readiness", () => {
   assert.equal(isMergeReady(pr({}, [run("", "IN_PROGRESS")])), false);
   assert.equal(isMergeReady(pr({}, [{ __typename: "StatusContext", state: "PENDING" }])), false);
   assert.equal(isMergeReady("not json"), false);
+});
+
+const status = (state: string) => ({ __typename: "StatusContext", state });
+
+test("checks pending rule", () => {
+  const inProgress = run("", "IN_PROGRESS");
+  assert.equal(isCiPending(pr({}, [inProgress])), true);
+  assert.equal(isCiPending(pr({}, [run("", "QUEUED")])), true);
+  assert.equal(isCiPending(pr({}, [run("SUCCESS"), inProgress])), true);
+  assert.equal(isCiPending(pr({}, [status("PENDING")])), true);
+  assert.equal(isCiPending(pr({}, [status("EXPECTED")])), true);
+  assert.equal(isCiPending(pr({ isDraft: true }, [inProgress])), true);
+  assert.equal(isCiPending(pr()), false);
+  assert.equal(isCiPending(pr({}, [run("SUCCESS"), status("SUCCESS")])), false);
+  assert.equal(isCiPending(pr({}, [run("FAILURE"), inProgress])), false);
+  assert.equal(isCiPending(pr({}, [status("ERROR"), inProgress])), false);
+  assert.equal(isCiPending(pr({}, [status("FAILURE"), inProgress])), false);
+  assert.equal(isCiPending(pr({ state: "CLOSED" }, [inProgress])), false);
+  assert.equal(isCiPending(pr({ state: "MERGED" }, [inProgress])), false);
+  assert.equal(isCiPending("not json"), false);
 });
 
 function taskRoot(stage: "monitor" | "review"): string {

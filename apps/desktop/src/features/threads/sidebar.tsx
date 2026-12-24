@@ -110,6 +110,7 @@ import {
   sidebarRowKey,
   threadIndicator,
   runningSource,
+  ciSource,
   threadHistoryPreview,
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
@@ -2023,6 +2024,7 @@ const ThreadSessionRow = memo(
     const { t } = useTranslation();
     const indicatorVariant = threadIndicator(thread);
     const source = runningSource(thread);
+    const ciFrom = ciSource(thread);
     const tree = useContext(ThreadListContext);
     const target = { workspaceId: thread.workspaceId, sessionId: thread.session.id };
     const onSelect = () => onSelectSession?.(target);
@@ -2088,6 +2090,7 @@ const ThreadSessionRow = memo(
           className={classes}
           data-sidebar-indicator={indicatorVariant}
           data-running-source={source}
+          data-ci-source={ciFrom}
           data-session-pinned={pinned ? "true" : "false"}
           aria-busy={showActionFeedback && isActionBusy(actionStatuses) ? true : undefined}
           data-session-id={thread.session.id}
@@ -2155,6 +2158,16 @@ const ThreadSessionRow = memo(
               {indicatorVariant === "running" ? (
                 <span
                   className={`session-row__status session-row__status--running${source === "rolled-up" ? " session-row__status--rolled-up" : ""}`}
+                />
+              ) : null}
+              {indicatorVariant === "ci" ? (
+                <span
+                  className={`session-row__status session-row__status--ci${ciFrom === "rolled-up" ? " session-row__status--rolled-up" : ""}`}
+                  title={
+                    ciFrom === "rolled-up"
+                      ? "A child thread is waiting for CI checks"
+                      : "Waiting for CI checks"
+                  }
                 />
               ) : null}
               {indicatorVariant === "slot" ? (

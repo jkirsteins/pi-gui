@@ -471,6 +471,20 @@ pub struct PillView {
     pub selected: bool,
     /// The status mark.
     pub indicator: ThreadIndicatorView,
+    /// The model mark after the label; none for leads, the Workflow pill and unknown providers.
+    pub model_mark: Option<ModelMarkView>,
+}
+
+/// The model logo a worker or helper pill shows after its label.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum ModelMarkView {
+    /// The Claude logo.
+    Claude,
+    /// The `OpenAI` logo.
+    Openai,
+    /// The generic model glyph.
+    Generic,
 }
 
 /// What a read-only workflow subtask, worker or helper shows in place of the composer.
