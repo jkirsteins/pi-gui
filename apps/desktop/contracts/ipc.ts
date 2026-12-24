@@ -63,6 +63,8 @@ import type {
   SelectedTranscriptRecord,
   SessionExtensionUiUpdate,
   StartThreadInput,
+  NewProjectTarget,
+  CreateProjectInput,
   ThemePresetId,
   ThreadGrouping,
   WorkspaceSessionTarget,
@@ -263,6 +265,10 @@ export const desktopIpc = {
   setSessionPinned: "pi-gui:set-session-pinned",
   createSession: "pi-gui:create-session",
   startThread: "pi-gui:start-thread",
+  getNewProjectDefaults: "pi-gui:get-new-project-defaults",
+  inspectNewProjectTarget: "pi-gui:inspect-new-project-target",
+  pickNewProjectBaseFolder: "pi-gui:pick-new-project-base-folder",
+  createProject: "pi-gui:create-project",
   forkThread: "pi-gui:fork-thread",
   sendChildThreadFollowUp: "pi-gui:send-child-thread-follow-up",
   setChildSupervisionLoop: "pi-gui:set-child-supervision-loop",
@@ -940,6 +946,10 @@ export interface PiDesktopApi {
   setSessionPinned(target: WorkspaceSessionTarget, pinned: boolean): Promise<DesktopAppState>;
   createSession(input: CreateSessionInput): Promise<DesktopAppState>;
   startThread(input: StartThreadInput): Promise<DesktopAppState>;
+  getNewProjectDefaults(): Promise<{ readonly baseFolder: string }>;
+  inspectNewProjectTarget(baseFolder: string, name: string): Promise<NewProjectTarget>;
+  pickNewProjectBaseFolder(): Promise<string | undefined>;
+  createProject(input: CreateProjectInput): Promise<DesktopAppState>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   sendChildThreadFollowUp(input: SendChildThreadFollowUpInput): Promise<DesktopAppState>;
   setChildSupervisionLoop(input: SetChildSupervisionLoopInput): Promise<DesktopAppState>;
