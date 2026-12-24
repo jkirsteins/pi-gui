@@ -27,11 +27,13 @@ test("readings move the level between normal, low and critical with a 2 GB margi
     sampleEveryMs: 5000,
     onChange: (reading) => changes.push(reading),
   });
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
   readings = [200, 200, 60];
   monitor.configure({ ...DEFAULT_TURN_SLOT_SETTINGS, diskPauseEnabled: true });
-  await monitor.sample();
+  await flush();
+  expect(reads).toBe(3);
+  expect(monitor.freeBytes()).toBe(60 * GB);
   expect(intervals.map((i) => i.ms)).toEqual([5000]);
-  expect(reads).toBeGreaterThanOrEqual(3);
 
   const steps: [(number | "failed")[], string, number][] = [
     [[200, 200, 60], "normal", 60],
@@ -47,7 +49,8 @@ test("readings move the level between normal, low and critical with a 2 GB margi
   ];
   for (const [values, level, free] of steps) {
     readings = values;
-    await monitor.sample();
+    intervals[0]!.callback();
+    await flush();
     expect(monitor.level()).toBe(level);
     expect(monitor.freeBytes()).toBe(free * GB);
   }
