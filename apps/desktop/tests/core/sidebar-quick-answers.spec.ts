@@ -24,6 +24,7 @@ import {
   waitForWorkspaceByPath,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
 
 const run = promisify(execFile);
 const MERGE_QUESTION = "PR #21 is ready. Merge it?";
@@ -588,6 +589,18 @@ test("merge and archive from the sidebar removes the row at once", async () => {
     expect(await archivePendingOf(window, lead.sessionId)).toBeUndefined();
     await expect(row).toHaveCount(0);
     await expectNewThreadScreen(window);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("merge and archive from the open lead moves the window off it", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, lead, card } = await launchLead("monitor", { quickAnswers: false });
+  try {
+    await answerCard(window, "Merge and archive", undefined, card);
+    await expect.poll(() => archivePendingOf(window, lead.sessionId)).toBe(true);
+    await expect.poll(async () => (await getDesktopState(window)).selectedSessionId).toBe("");
   } finally {
     await harness.close();
   }

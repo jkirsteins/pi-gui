@@ -218,6 +218,7 @@ import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { WorktreeTracker, type TrackedWorktree } from "../platform/worktrees/worktree-tracking";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
+import { ArchivePendingMarks } from "./archive-pending";
 import {
   type ArchiveFamilyState,
   descendantThreads,
@@ -494,10 +495,7 @@ export class DesktopAppStore {
   private readonly worktreeTracker: WorktreeTracker;
   private readonly archivingThreads = new Set<string>();
   /** Done and archive: threads hidden while the lead's run ends. Keyed by the lead's session key. */
-  private readonly archivePending = new Map<
-    string,
-    { threads: ReadonlySet<string>; sawRunning: boolean; requested: boolean }
-  >();
+  private readonly archivePending = new ArchivePendingMarks();
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
@@ -5153,47 +5151,51 @@ export class DesktopAppStore {
   noteTaskArchiveRequested(sessionRef: SessionRef): void {
     const waiter = this.quickAnswerWaiters.get(sessionKey(sessionRef));
     if (waiter) waiter.archiving = true;
-    const pending = this.archivePending.get(sessionKey(sessionRef));
-    if (pending) pending.requested = true;
+    this.archivePending.noteRequested(sessionKey(sessionRef));
   }
 
-  /**
-   * The thread's task will be archived when its run ends: it and the threads it started leave
-   * every list now, and the window showing it moves on.
-   */
-  async markTaskArchivePending(sessionRef: SessionRef): Promise<DesktopAppState> {
-    await this.initialize();
+  /** The Done path's family: archived threads stay in, because the stand-down on Done may have archived the workers already. */
+  private pendingArchiveFamily(sessionRef: SessionRef): WorkspaceSessionTarget[] {
     const state: ArchiveFamilyState = this.state;
-    // Archived threads stay in: the stand-down on Done may have archived the workers already.
-    const family = [
+    return [
       ...descendantThreads(state.childThreadLinks ?? [], sessionRef),
       ...workflowTreeOf(state, sessionRef),
     ];
-    const key = sessionKey(sessionRef);
-    this.archivePending.set(key, {
-      threads: new Set([sessionRef, ...family].map(sessionKey)),
-      sawRunning:
-        this.archivePending.get(key)?.sawRunning === true ||
-        this.sessionFromState(sessionRef)?.status === "running",
-      requested: false,
-    });
+  }
+
+  /**
+   * The thread's task will be archived when its run ends: it and the threads it started are
+   * marked at once. Synchronous, so the plugin's later events find the mark.
+   */
+  noteTaskArchivePending(sessionRef: SessionRef): void {
+    const family = this.pendingArchiveFamily(sessionRef);
+    this.archivePending.announce(
+      sessionKey(sessionRef),
+      [sessionRef, ...family].map(sessionKey),
+      this.sessionFromState(sessionRef)?.status === "running",
+    );
+  }
+
+  /** Moves the window off a marked thread. A mark that is gone means the run or the archive already ended. */
+  async moveOffPendingArchive(sessionRef: SessionRef): Promise<DesktopAppState> {
+    await this.initialize();
+    if (!this.archivePending.has(sessionKey(sessionRef))) return this.refreshState();
+    const family = this.pendingArchiveFamily(sessionRef);
+    const selection = selectionAfterArchive(this.state, sessionRef, family);
     return this.refreshState({
-      ...selectionAfterArchive(state, sessionRef, family),
+      ...selection,
       clearLastError: true,
+      ...(selection.selectedSessionId === "" ? { selectNoSession: true } : {}),
     });
   }
 
   clearArchivePending(target: WorkspaceSessionTarget): void {
-    this.archivePending.delete(sessionKey(target));
+    this.archivePending.clear(sessionKey(target));
   }
 
   /** A run that ends with no archive request will get no archive, so the threads are listed again. */
   private noteArchivePendingStatus(sessionRef: SessionRef, status: string): void {
-    const key = sessionKey(sessionRef);
-    const pending = this.archivePending.get(key);
-    if (!pending) return;
-    if (status === "running") pending.sawRunning = true;
-    else if (pending.sawRunning && !pending.requested) this.archivePending.delete(key);
+    this.archivePending.noteStatus(sessionKey(sessionRef), status);
   }
 
   private noteQuickAnswerStatus(sessionRef: SessionRef, status: string): void {
@@ -6203,7 +6205,9 @@ export class DesktopAppStore {
     ) {
       return "";
     }
-    return workspace.sessions.find((session) => !session.archivedAt)?.id ?? "";
+    return (
+      workspace.sessions.find((session) => !session.archivedAt && !session.archivePending)?.id ?? ""
+    );
   }
 
   sessionFromState(sessionRef: SessionRef) {
@@ -6544,15 +6548,13 @@ export class DesktopAppStore {
       return input;
     }
     this.projectedArchivePending = pending;
-    const hidden = new Set<string>();
-    for (const entry of this.archivePending.values()) {
-      for (const thread of entry.threads) hidden.add(thread);
-    }
     let changed = false;
     const workspaces = input.workspaces.map((workspace) => {
       let sessionsChanged = false;
       const sessions = workspace.sessions.map((session) => {
-        const marked = hidden.has(sessionKey({ workspaceId: workspace.id, sessionId: session.id }));
+        const marked = this.archivePending.isMarked(
+          sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+        );
         if (marked === (session.archivePending === true)) {
           return session;
         }

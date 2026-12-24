@@ -266,11 +266,13 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     },
     archiveTaskPending: async (ctx) => {
       const sessionRef = sessionRefFromExtensionContext(ctx);
+      // Before any await: main applies the run's end after this request.
+      store.noteTaskArchivePending(sessionRef);
       await store.initialize();
       // Run inside a window's action so that window moves off the thread now.
       const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
       await withActionErrorScope(() =>
-        windowOwner.runStateAction(window, () => store.markTaskArchivePending(sessionRef)),
+        windowOwner.runStateAction(window, () => store.moveOffPendingArchive(sessionRef)),
       );
     },
     archiveTask: async (ctx) => {

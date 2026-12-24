@@ -54,3 +54,38 @@
 - [x] 7.1 Run `pnpm check`. Fix what it reports.
 - [x] 7.2 Run every `Verified by` command in this change's specs once more, all in one go, and report each result.
 - [x] 7.3 Review the diff for unused code (for example an unused export left in `app-store-workspace.ts`) and remove it.
+
+## Review fix round 1
+
+Findings 1 and 2 have one cause: `markTaskArchivePending` creates the pending entry inside a queued window action, while `noteTaskArchiveRequested` and the status hook change it outside the queue. Fix 1 records the entry the moment the event reaches main, before any await, and queues only the selection move. Then the order of the plugin's events alone decides the outcome, as it already does for `noteTaskArchiveRequested`. No scenario text or `Verified by` command changes: the contract is unchanged.
+
+- [x] R1.1 (findings 1 and 2, rule 2: a reachable race in the pending mark) Move the mark's bookkeeping into a new file `apps/desktop/electron/application/archive-pending.ts`:
+
+  ```ts
+  /** In-memory marks for threads that wait for their lead's run to end before they are archived. */
+  export class ArchivePendingMarks {
+    private readonly entries = new Map<string, { threads: Set<string>; sawRunning: boolean; requested: boolean }>();
+    /** Adds or widens the lead's mark. An existing mark keeps its `sawRunning` and `requested`. */
+    announce(leadKey: string, threadKeys: readonly string[], running: boolean): void;
+    noteRequested(leadKey: string): void;
+    /** Running sets `sawRunning`. Any other status drops the mark when `sawRunning && !requested`. */
+    noteStatus(leadKey: string, status: string): void;
+    clear(leadKey: string): void;
+    has(leadKey: string): boolean;
+    isMarked(threadKey: string): boolean;
+    get size(): number;
+  }
+  ```
+
+  `announce` on an existing entry adds the new keys to `threads`, sets `sawRunning = sawRunning || running`, and leaves `requested` as it is. On a new entry it sets `requested: false`.
+- [x] R1.2 In `apps/desktop/electron/application/app-store.ts`, replace the `archivePending` Map with `private readonly archivePending = new ArchivePendingMarks()`. Make `noteTaskArchiveRequested`, `noteArchivePendingStatus`, `clearArchivePending` and `withArchivePending` call `noteRequested`, `noteStatus`, `clear` and `isMarked`/`size`.
+- [x] R1.3 In `app-store.ts`, split `markTaskArchivePending` in two:
+  - `noteTaskArchivePending(sessionRef: SessionRef): void`, synchronous. It builds the family from `this.state` exactly as `markTaskArchivePending` does now (descendants and workflow tree, archived threads kept). It calls `this.archivePending.announce(sessionKey(sessionRef), [sessionRef, ...family].map(sessionKey), this.sessionFromState(sessionRef)?.status === "running")`.
+  - `moveOffPendingArchive(sessionRef: SessionRef): Promise<DesktopAppState>`. It runs `await this.initialize()`. When `!this.archivePending.has(sessionKey(sessionRef))`, it returns `this.refreshState()`: the run already ended or the archive already ran, so the window stays where it is. Otherwise it builds the same family from `this.state` and returns the refresh of fix R1.5.
+- [x] R1.4 In `apps/desktop/electron/main.ts` `archiveTaskPending`, call `store.noteTaskArchivePending(sessionRef)` right after `sessionRefFromExtensionContext(ctx)`, before any await, with the comment `// Before any await: main applies the run's end after this request.` The queued action calls `store.moveOffPendingArchive(sessionRef)`.
+- [x] R1.5 (finding 3, rule 2: the window stays on a hidden lead) In `moveOffPendingArchive`, compute `selection = selectionAfterArchive(this.state, sessionRef, family)` and return `this.refreshState({ ...selection, clearLastError: true, ...(selection.selectedSessionId === "" ? { selectNoSession: true } : {}) })`. Without `selectNoSession`, `resolveSelectedSessionIdFromCatalog` (`workspace/startup-selection.ts`) falls back to the first unarchived thread of the workspace, which is the lead itself, because it is not archived yet.
+- [x] R1.6 Regression tests. Write each one first and see it fail:
+  - New `apps/desktop/tests/unit/archive-pending.spec.ts`, test `a second announcement keeps the archive request`: `announce("L", ["L"], true)`, `noteRequested("L")`, `announce("L", ["L"], true)`, `noteStatus("L", "idle")`, then expect `has("L")` to be true. It fails against the old rule, which set `requested: false` on every announcement. Port that rule into the class first to see the failure, then fix it.
+  - Same file, test `a run that ends before the window moves leaves no mark`: `announce("L", ["L", "W"], true)`, `noteStatus("L", "idle")`, then expect `has("L")` and `isMarked("W")` to be false. The same file also covers the merge-card case, in test `a mark made while idle waits for the next run`: `announce("L", ["L"], false)`, `noteStatus("L", "idle")` and expect `has("L")` true; then `noteStatus("L", "running")`, `noteStatus("L", "idle")` and expect `has("L")` false. These tests pin the class rules. The order fix in R1.4 is checked by code review: it uses the same "before any await" pattern as `archiveTask`, which the core test "merge and archive from the sidebar removes the row at once" relies on.
+  - In `apps/desktop/tests/core/sidebar-quick-answers.spec.ts`, test `merge and archive from the open lead moves the window off it`: `launchLead("monitor", { quickAnswers: false })`. Keep the lead open (do not call `openNewThread`). Answer the in-thread `card` with `answerCard(window, "Merge and archive", undefined, card)` from `../helpers/question-cards`. Then poll `getDesktopState`: the lead has `archivePending`, and `selectedSessionId` is `""` while the merge reply is still held. It fails before R1.5 because the refresh falls back to the lead, so `selectedSessionId` stays the lead's id.
+- [x] R1.7 Run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/archive-pending.spec.ts apps/desktop/tests/unit/archive-task-request.spec.ts`, the new core test, every `Verified by` command of `specs/task-archive/spec.md` and `specs/sidebar-quick-answers/spec.md`, and `pnpm check`. Commit and push.
