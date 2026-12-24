@@ -45,6 +45,10 @@ const KINDS: Record<BacklogErrorKind, BacklogProblemKind> = {
 
 const SHORT_TEXT_BYTES = 64;
 
+function logFailure(error: unknown): void {
+  console.error("[phone] backlog failed", error);
+}
+
 function problem(kind: BacklogProblemKind, message: string): BacklogProblem {
   return { kind, message };
 }
@@ -238,7 +242,7 @@ export class PhoneBacklog {
       return;
     }
     if (typeof project !== "string" || project === "") return;
-    void this.start(project);
+    this.start(project).catch(logFailure);
   }
 
   private stop(): void {
@@ -284,7 +288,7 @@ export class PhoneBacklog {
       return;
     }
     this.watching = true;
-    this.host.watch(project, () => void this.read());
+    this.host.watch(project, () => this.read().catch(logFailure));
     await this.read();
   }
 
