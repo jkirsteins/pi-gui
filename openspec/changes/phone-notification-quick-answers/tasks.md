@@ -14,10 +14,10 @@
 
 ## 3. The bridge seals the quick answer (spec `desktop-remote-bridge`)
 
-- [ ] 3.1 Write `a_pushs_quick_answer_is_sealed_and_a_too_long_one_is_left_out` in `crates/pi-remote-node/tests/bridge.rs`. Run it and see it fail.
-- [ ] 3.2 Add `NoticeQuickAnswer`, `Notice.quick`, `SEALED_NOTICE_MAX_CHARS` and the length fallback to `notice.rs`; set `quick: None` in every existing `Notice` literal (decision 3).
-- [ ] 3.3 Add `PushQuickAnswer` and `BridgeInput::Push.quick` to `io.rs`, map it in `bridge.rs`, and regenerate `crates/pi-remote-node/generated/pi-remote-node.ts`.
-- [ ] 3.4 Run the scenario check, the `pi-remote-node` and `pi-remote-protocol` tests, and `a_sealed_notice_matches_the_phone_fixture`; commit and push.
+- [x] 3.1 Write `a_pushs_quick_answer_is_sealed_and_a_too_long_one_is_left_out` in `crates/pi-remote-node/tests/bridge.rs`. Run it and see it fail.
+- [x] 3.2 Add `NoticeQuickAnswer`, `Notice.quick`, `SEALED_NOTICE_MAX_CHARS` and the length fallback to `notice.rs`; set `quick: None` in every existing `Notice` literal (decision 3).
+- [x] 3.3 Add `PushQuickAnswer` and `BridgeInput::Push.quick` to `io.rs`, map it in `bridge.rs`, and regenerate `crates/pi-remote-node/generated/pi-remote-node.ts`.
+- [x] 3.4 Run the scenario check, the `pi-remote-node` and `pi-remote-protocol` tests, and `a_sealed_notice_matches_the_phone_fixture`; commit and push.
 
 ## 4. The extension adds the actions (spec `ios-app`, first requirement)
 

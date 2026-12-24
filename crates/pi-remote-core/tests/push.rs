@@ -138,6 +138,7 @@ fn a_sealed_notice_matches_the_phone_fixture() {
     let notice = Notice {
         title: "Fix login".into(),
         body: "Approve the design?".into(),
+        quick: None,
     };
     let sealed = seal_notice(&desktop.keypair, &phone_public, "w1:s1", &notice, [1; 12]);
     let expected = serde_json::json!({
@@ -187,6 +188,7 @@ fn a_sealed_notice_matches_the_phone_fixture() {
     let long = Notice {
         title: "é".repeat(100),
         body: "a".repeat(300),
+        quick: None,
     };
     let cut = open_notice(
         &phone,
