@@ -458,7 +458,39 @@ pub struct ThreadView {
     pub read_only: Option<ReadOnlyView>,
     /// The state of every image the shell asked for, sorted by key.
     pub images: Vec<ImageStatusView>,
+    /// The thread's intent, when the desktop sent one.
+    pub intent: Option<IntentView>,
 }
+
+/// How the open thread's intent was found.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum IntentKindView {
+    /// The understanding the user confirmed.
+    Understanding,
+    /// The first message of a task whose understanding is not confirmed yet.
+    Unconfirmed,
+    /// The first message of a thread outside a task.
+    Message,
+    /// There is no message yet.
+    Empty,
+}
+
+/// What the open thread is trying to achieve.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct IntentView {
+    /// How it was found.
+    pub kind: IntentKindView,
+    /// The note to show above the blocks, when there is one.
+    pub note: Option<String>,
+    /// The text as finished markdown.
+    pub blocks: Vec<BlockView>,
+}
+
+/// The note above an intent that is not confirmed yet.
+pub const INTENT_NOT_CONFIRMED: &str = "Not confirmed yet.";
+/// The line shown when a thread has no intent yet.
+pub const INTENT_EMPTY: &str = "No intent yet. It shows the first message once there is one.";
 
 /// One pill of the open task thread.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
