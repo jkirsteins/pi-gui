@@ -46,6 +46,8 @@ fn shell_types_generate_swift() {
         "AttestOperation",
         "AttestOutput",
         "RenderOperation",
+        "NotificationOutcome",
+        "case notificationAnswer",
     ] {
         assert!(swift.contains(name), "the Swift types lack {name}");
     }
@@ -67,6 +69,7 @@ fn shell_types_generate_swift() {
         "case heartbeatDue",
         "case proof",
         "case demoTick",
+        "case answerDue",
     ] {
         assert!(!event.contains(internal), "the Swift Event has {internal}");
     }

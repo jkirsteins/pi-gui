@@ -105,6 +105,7 @@ fn summary(
         workflow_thread: None,
         workflow_archived: false,
         workflow_threads: Vec::new(),
+        workflow_progress: None,
     }
 }
 
@@ -192,10 +193,11 @@ fn history(count: u32) -> Vec<TranscriptEntry> {
 }
 
 fn install_history() -> Vec<TranscriptEntry> {
-    let tool = |index, text: &str, name: &str, failed| TranscriptEntry {
+    let tool = |index, text: &str, name: &str, failed, error: Option<&str>| TranscriptEntry {
         tool: Some(ToolCall {
             name: name.into(),
             failed,
+            error: error.map(str::to_owned),
         }),
         ..entry(index, EntryKind::Tool, text)
     };
@@ -208,8 +210,16 @@ fn install_history() -> Vec<TranscriptEntry> {
                 "The dependency update fails. Here is what I see.",
             )
         },
-        tool(1, "Read package.json", "read", false),
-        tool(2, "Ran pnpm install", "bash", true),
+        tool(1, "Read package.json", "read", false, None),
+        tool(
+            2,
+            "Ran pnpm install",
+            "bash",
+            true,
+            Some(
+                "npm ERR! code ENOSPC\nnpm ERR! syscall write\nnpm ERR! errno -28\nnpm ERR! nospc ENOSPC: no space left on device, write",
+            ),
+        ),
         TranscriptEntry {
             worked_ms: Some(125_000),
             ..entry(3, EntryKind::Assistant, INSTALL_REPLY)
@@ -510,6 +520,7 @@ impl DemoHost {
                             task_thread("demo-8", "Workflow", ThreadStatus::Idle, false),
                             task_thread("demo-5", "TASK-30.1", ThreadStatus::Idle, true),
                         ],
+                        workflow_progress: Some("1 of 2 merged - 1 needs you".into()),
                         ..task_summary("demo-8", "Run epic TASK-30")
                     },
                     history(4),
@@ -618,6 +629,7 @@ impl DemoHost {
                             task_thread("demo-12", "Workflow", ThreadStatus::Idle, false),
                             task_thread("demo-14", "TASK-40.1", ThreadStatus::Idle, false),
                         ],
+                        workflow_progress: Some("0 of 1 merged - 1 running".into()),
                         ..task_summary("demo-12", "Plan the docs site")
                     },
                     history(4),

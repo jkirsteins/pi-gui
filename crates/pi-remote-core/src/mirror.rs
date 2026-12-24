@@ -341,6 +341,7 @@ impl Mirror {
                         indicator: indicator(t),
                         wakes_at: wakes_at(t.quiet_mark.as_ref()),
                         backlog_task: t.backlog_task.clone(),
+                        workflow_progress: t.workflow_progress.clone(),
                         needs_you: t.needs_you,
                         can_archive: false,
                     })

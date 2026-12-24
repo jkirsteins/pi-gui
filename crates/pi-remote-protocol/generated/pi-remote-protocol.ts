@@ -120,6 +120,16 @@ export interface BacklogTaskDetail {
 	problem?: BacklogProblem;
 }
 
+/** A base folder the New project form suggests. Needs protocol version 11. */
+export interface BaseFolder {
+	/** The absolute path of the folder. */
+	path: string;
+	/** The names of up to three projects in the folder, in project list order. */
+	projects?: string[];
+	/** How many projects the folder holds. */
+	project_count?: number;
+}
+
 /** How a card is closed without picking an option. */
 export enum CardClose {
 	/** Dismiss a choice. */
@@ -208,7 +218,7 @@ export enum LimitTone {
 	Warning = "warning",
 }
 
-/** One provider limit status, as the desktop words it. */
+/** One limit status, as the desktop words it. */
 export interface LimitLine {
 	/** The tone of the line. */
 	tone: LimitTone;
@@ -429,6 +439,8 @@ export interface ThreadSummary {
 	workflow_archived?: boolean;
 	/** The pills of a workflow thread: its own pill first, then its subtask leads. */
 	workflow_threads?: TaskThread[];
+	/** The progress text of an epic workflow thread, as the desktop sidebar shows it. */
+	workflow_progress?: string;
 }
 
 /** Who wrote a transcript entry. */
@@ -449,6 +461,8 @@ export interface ToolCall {
 	name: string;
 	/** Whether the call failed. */
 	failed: boolean;
+	/** The raw error of a failed setup step, when the desktop has it. */
+	error?: string;
 }
 
 /** One numbered entry of a thread transcript. */
@@ -692,6 +706,24 @@ export type Message =
 }}
 	/** The text of one task, or why the desktop cannot read it. Needs protocol version 10. */
 	| { type: "backlog_task_detail", content: BacklogTaskDetail }
+	/** Asks for the New project form's suggested base folders. Needs protocol version 11. */
+	| { type: "new_project_options_request", content?: undefined }
+	/** The suggested base folders; the first is the default. Needs protocol version 11. */
+	| { type: "new_project_options", content: {
+	/** The folders, default first. */
+	folders?: BaseFolder[];
+}}
+	/** Creates a project like the desktop New project form; answered by `command_result`. Needs protocol version 11. */
+	| { type: "create_project", content: {
+	/** The id that ties the result to the command. */
+	id: string;
+	/** The base folder. */
+	base_folder: string;
+	/** The folder name. */
+	name: string;
+	/** What the user wants to build: the first message of the bootstrap thread. */
+	text: string;
+}}
 	/** A header action for a project. Needs protocol version 5. */
 	| { type: "project_command", content: {
 	/** The id that ties the result to the command. */

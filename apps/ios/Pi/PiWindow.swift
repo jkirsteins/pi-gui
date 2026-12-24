@@ -3,13 +3,11 @@ import SwiftUI
 struct PiWindow: View {
     let core: CoreShell
     let network: NetworkReporter
-    let delegate: AppDelegate
     @Environment(\.scenePhase) private var phase
 
-    nonisolated init(core: CoreShell, network: NetworkReporter, delegate: AppDelegate) {
+    nonisolated init(core: CoreShell, network: NetworkReporter) {
         self.core = core
         self.network = network
-        self.delegate = delegate
     }
 
     var body: some View {
@@ -26,10 +24,6 @@ struct PiWindow: View {
 
     private var root: some View {
         RootView(core: core, network: network)
-            .onAppear {
-                core.send(.start)
-                delegate.attach(core)
-            }
             .onChange(of: phase) { _, new in
                 if new == .active { core.send(.foreground) }
             }

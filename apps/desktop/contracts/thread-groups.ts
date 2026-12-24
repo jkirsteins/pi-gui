@@ -70,6 +70,10 @@ export type ThreadIndicator =
   | "unseen"
   | "none";
 
+function isPausedWait(wait: ThreadListEntry["session"]["turnWait"]): boolean {
+  return wait === "load" || wait === "disk-low" || wait === "disk-critical";
+}
+
 function anyNested(
   thread: ThreadListEntry,
   predicate: (entry: ThreadListEntry) => boolean,
@@ -99,13 +103,16 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
     if (anyNested(thread, (entry) => Boolean(entry.awaitingAnswer))) return "waiting";
   }
   if (thread.session.pause) {
+    if (thread.session.pause.cause === "disk") {
+      return thread.session.pause.state === "pausing" ? "pausing" : "paused";
+    }
     return thread.session.pause.state === "pausing" ? "pausing" : "user-paused";
   }
   if (thread.session.status === "running") return "running";
-  if (thread.session.turnWait) return thread.session.turnWait === "load" ? "paused" : "slot";
+  if (thread.session.turnWait) return isPausedWait(thread.session.turnWait) ? "paused" : "slot";
   if (stage === "Ready") return "ready";
   if (anyNested(thread, (entry) => entry.session.status === "running")) return "running";
-  if (anyNested(thread, (entry) => entry.session.turnWait === "load")) return "paused";
+  if (anyNested(thread, (entry) => isPausedWait(entry.session.turnWait))) return "paused";
   if (anyNested(thread, (entry) => Boolean(entry.session.turnWait))) return "slot";
   if (ownCi(thread)) return "ci";
   if (thread.wakeAt !== undefined) return "sleeping";

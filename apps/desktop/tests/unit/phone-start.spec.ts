@@ -230,6 +230,7 @@ async function phoneRig(models: unknown[] = []) {
         return { workspaceId: "P1", sessionId: "s9" } satisfies SessionRef;
       },
     },
+    create: fake.create,
     commands: {
       snapshot: () => state,
       submit: async () => undefined,

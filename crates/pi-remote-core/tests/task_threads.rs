@@ -988,3 +988,65 @@ fn pills_get_the_quiet_mark_and_higher_marks_win() {
         ]
     );
 }
+
+#[test]
+fn workflow_rows_carry_the_progress_text_and_follow_changes() {
+    let progress = |shell: &Shell| -> Vec<(String, Option<String>)> {
+        shell.view().projects[0]
+            .threads
+            .iter()
+            .map(|row| (row.id.clone(), row.workflow_progress.clone()))
+            .collect()
+    };
+    let flow = |text: Option<&str>| ThreadSummary {
+        workflow_progress: text.map(str::to_owned),
+        workflow_threads: vec![
+            pill("F", "Workflow", ThreadStatus::Idle, false),
+            pill("S1", "TASK-9.1", ThreadStatus::Idle, false),
+        ],
+        ..thread("F", "p", "Run epic", ThreadStatus::Idle)
+    };
+    let (mut shell, mut desktop) = online(vec![
+        flow(Some("1 of 4 merged - 1 failed - 1 running")),
+        thread("P", "p", "Plain", ThreadStatus::Idle),
+        lead(
+            "L",
+            ThreadStatus::Idle,
+            vec![pill("L", "Lead", ThreadStatus::Idle, false)],
+        ),
+    ]);
+    let get = |shell: &Shell, id: &str| {
+        progress(shell)
+            .into_iter()
+            .find(|(row, _)| row == id)
+            .unwrap()
+            .1
+    };
+    assert_eq!(
+        get(&shell, "F").as_deref(),
+        Some("1 of 4 merged - 1 failed - 1 running")
+    );
+    assert_eq!(get(&shell, "P"), None);
+    assert_eq!(get(&shell, "L"), None);
+
+    shell.deliver(
+        &mut desktop,
+        &Message::StateChange(StateChange {
+            threads: vec![flow(Some("2 of 4 merged - 1 needs you"))],
+            ..change(1, 0)
+        }),
+    );
+    assert_eq!(
+        get(&shell, "F").as_deref(),
+        Some("2 of 4 merged - 1 needs you")
+    );
+
+    shell.deliver(
+        &mut desktop,
+        &Message::StateChange(StateChange {
+            threads: vec![flow(None)],
+            ..change(2, 1)
+        }),
+    );
+    assert_eq!(get(&shell, "F"), None);
+}

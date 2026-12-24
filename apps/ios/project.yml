@@ -19,6 +19,7 @@ targets:
     deploymentTarget: "18.0"
     sources:
       - path: Pi
+      - path: PiNotifications/NoticeOpener.swift
     dependencies:
       - package: PiRemoteCore
       - package: PiRemoteTypes
