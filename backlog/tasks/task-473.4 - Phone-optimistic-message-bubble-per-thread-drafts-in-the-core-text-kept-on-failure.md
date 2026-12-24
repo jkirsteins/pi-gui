@@ -6,11 +6,15 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
+updated_date: '2026-12-24T10:09:06Z'
 labels:
   - ios
   - remote
   - ux
-dependencies: []
+dependencies:
+  - TASK-473.5
+  - TASK-473.12
+  - TASK-473.3
 parent_task_id: TASK-473
 priority: high
 type: feature
