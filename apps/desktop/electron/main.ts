@@ -1440,6 +1440,28 @@ app
       );
     });
     app.on("will-quit", () => taskStateWatcher.dispose());
+    // webContents ids are positive, so the phone's backlog watch cannot clash with a window's.
+    const PHONE_BACKLOG_SUBSCRIBER = -1;
+    let phoneBacklogChanged: (() => void) | undefined;
+    const backlogOwner = new BacklogOwner({
+      command: bundledTools?.backlog,
+      repositories: () =>
+        store
+          .snapshot()
+          .workspaces.filter((workspace) => workspace.kind === "primary")
+          .map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.path })),
+      onChanged: (webContentsId, repositoryId) => {
+        if (webContentsId === PHONE_BACKLOG_SUBSCRIBER) {
+          phoneBacklogChanged?.();
+          return;
+        }
+        const target = windowOwner
+          .allWindows()
+          .find((window) => !window.isDestroyed() && window.webContents.id === webContentsId);
+        if (target) target.webContents.send(desktopIpc.backlogChanged, { repositoryId });
+      },
+    });
+
     const bridgeOwner: RemoteBridgeOwner = new RemoteBridgeOwner({
       platform: process.platform,
       userDataDir: configuredUserDataDir,
@@ -1507,6 +1529,15 @@ app
               subscribe: (listener) => store.subscribe(listener),
               runOutput: (runId) => store.getScriptRunOutput(runId),
               subscribeToOutput: (listener) => store.subscribeToScriptRunOutput(listener),
+            },
+            backlog: {
+              listRepositories: () => backlogOwner.listRepositories({ counts: false }),
+              getTasks: (repositoryId) => backlogOwner.getTasks(repositoryId),
+              getTask: (repositoryId, taskId) => backlogOwner.getTask(repositoryId, taskId),
+              watch: (repositoryId, onChanged) => {
+                phoneBacklogChanged = repositoryId === null ? undefined : onChanged;
+                backlogOwner.watch(PHONE_BACKLOG_SUBSCRIBER, repositoryId);
+              },
             },
           });
         },
@@ -1714,21 +1745,6 @@ app
     if (!isDev) {
       stopUpdateChecker = initUpdateChecker();
     }
-
-    const backlogOwner = new BacklogOwner({
-      command: bundledTools?.backlog,
-      repositories: () =>
-        store
-          .snapshot()
-          .workspaces.filter((workspace) => workspace.kind === "primary")
-          .map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.path })),
-      onChanged: (webContentsId, repositoryId) => {
-        const target = windowOwner
-          .allWindows()
-          .find((window) => !window.isDestroyed() && window.webContents.id === webContentsId);
-        if (target) target.webContents.send(desktopIpc.backlogChanged, { repositoryId });
-      },
-    });
 
     installLagProbeIpc();
     registerDesktopIpc({

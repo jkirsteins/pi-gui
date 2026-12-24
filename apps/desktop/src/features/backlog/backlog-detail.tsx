@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
-import type { BacklogTaskDetail, BacklogTaskSummary } from "../../../contracts/backlog";
+import type { BacklogTaskFull, BacklogTaskSummary } from "../../../contracts/backlog";
 import { formatRelativeTime } from "../../lib/string-utils";
 import { BacklogMarkdown } from "./backlog-markdown";
 import { splitStageTitle } from "../../../contracts/stage-title";
 import { StageBadge } from "../threads/sidebar";
 import { CloseIcon } from "../../ui/icons";
-import type { BacklogDetailState, BacklogProblem } from "./use-backlog-data";
-import { doneStatus, sortTasks } from "./backlog-view-model";
+import type { BacklogDetailState, BacklogLoadProblem } from "./use-backlog-data";
+import { doneStatus, sortTasks } from "../../../contracts/backlog-view-model";
 
 export interface BacklogThread {
   readonly repositoryId: string;
@@ -108,7 +108,7 @@ function TaskLinks({
   );
 }
 
-function ProblemNotice({ problem }: { readonly problem: BacklogProblem }) {
+function ProblemNotice({ problem }: { readonly problem: BacklogLoadProblem }) {
   return (
     <p className="backlog-detail__problem" role="alert">
       {problem.message}
@@ -127,7 +127,7 @@ export function BacklogDetail({
   onOpenThread,
   onStartThread,
 }: BacklogDetailProps) {
-  const full: BacklogTaskDetail | undefined =
+  const full: BacklogTaskFull | undefined =
     detail?.status === "ready" && detail.taskId === summary.id ? detail.task : undefined;
   const done = doneStatus(statuses);
   const hasThreads = threads.length > 0;

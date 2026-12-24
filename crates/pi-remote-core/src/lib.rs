@@ -9,6 +9,8 @@ boltffi::scaffolding!();
 
 mod app;
 mod archive;
+mod backlog;
+mod backlog_view;
 mod connection;
 mod credentials;
 mod demo;

@@ -6,7 +6,7 @@ import {
   type BacklogGrouping,
   type BacklogReadiness,
   type BacklogSort,
-} from "./backlog-view-model";
+} from "../../../contracts/backlog-view-model";
 
 export type BacklogLayout = "list" | "board";
 
