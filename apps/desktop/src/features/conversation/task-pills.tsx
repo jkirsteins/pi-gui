@@ -1,4 +1,4 @@
-import type { QuietMark, ThreadIndicator } from "../../../contracts/thread-groups";
+import type { SidebarQuietMark, ThreadIndicator } from "../../../contracts/thread-groups";
 import { quietMarkTitle } from "../../../contracts/quiet-mark-title";
 import { MoonIcon } from "../../ui/icons";
 import { ModelMarkBadge } from "../threads/model-mark-glyph";
@@ -11,7 +11,7 @@ export interface TaskPillsProps {
   /** The status mark of each thread, by `workspaceId:sessionId`. */
   readonly indicators: ReadonlyMap<string, ThreadIndicator>;
   /** The CI or sleep mark of each thread that has one, by `workspaceId:sessionId`. */
-  readonly quiet?: ReadonlyMap<string, QuietMark>;
+  readonly quiet?: ReadonlyMap<string, SidebarQuietMark>;
   /** The vendor mark of each thread, by `workspaceId:sessionId`. */
   readonly marks: ReadonlyMap<string, ModelMark>;
   readonly onSelect: (target: { workspaceId: string; sessionId: string }) => void;

@@ -123,7 +123,7 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   return "none";
 }
 
-export interface QuietMark {
+export interface SidebarQuietMark {
   readonly kind: "ci" | "sleeping";
   readonly source: "own" | "rolled-up";
   /** The next scheduled wake-up, as an ISO time, when the mark has one. */
@@ -142,7 +142,7 @@ function nestedWakeTimes(thread: ThreadListEntry): string[] {
 }
 
 /** The CI or sleep mark of a row, when its indicator is "ci" or "sleeping". */
-export function quietMark(thread: ThreadListEntry): QuietMark | undefined {
+export function quietMark(thread: ThreadListEntry): SidebarQuietMark | undefined {
   const indicator = threadIndicator(thread);
   if (indicator !== "ci" && indicator !== "sleeping") return undefined;
   if (indicator === "ci") {

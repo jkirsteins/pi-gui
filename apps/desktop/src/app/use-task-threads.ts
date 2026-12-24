@@ -10,7 +10,7 @@ import {
   quietMark,
   sessionThreadKey,
   threadIndicator,
-  type QuietMark,
+  type SidebarQuietMark,
   type ThreadIndicator,
   type ThreadSidebarModel,
 } from "../../contracts/thread-groups";
@@ -70,7 +70,7 @@ export function useTaskThreads(
     return indicators;
   }, [taskThreads, threadSidebarModel]);
   const taskQuietMarks = useMemo(() => {
-    const marks = new Map<string, QuietMark>();
+    const marks = new Map<string, SidebarQuietMark>();
     if (!taskThreads || !threadSidebarModel) return marks;
     const entries = new Map(
       [...threadSidebarModel.recencyOrder, ...threadSidebarModel.archivedThreads].map(

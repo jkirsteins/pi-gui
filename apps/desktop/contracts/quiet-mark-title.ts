@@ -1,4 +1,4 @@
-import type { QuietMark } from "./thread-groups";
+import type { SidebarQuietMark } from "./thread-groups";
 
 function dayKey(date: Date, timeZone?: string): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -28,7 +28,7 @@ function wakeTime(
 
 /** The hover title of a CI or sleep mark, with the next wake-up as a local clock time. */
 export function quietMarkTitle(
-  mark: QuietMark,
+  mark: SidebarQuietMark,
   now: Date = new Date(),
   locale?: string,
   timeZone?: string,

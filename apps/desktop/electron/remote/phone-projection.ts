@@ -35,7 +35,7 @@ import {
   buildThreadSidebarModel,
   quietMark,
   runningSource,
-  type QuietMark,
+  type SidebarQuietMark,
   threadIndicator,
   type ThreadListEntry,
 } from "../../contracts/thread-groups";
@@ -151,7 +151,7 @@ export function projectIntent(intent: IntentOfThread): PhoneIntent {
     : { kind: INTENT_KINDS[intent.kind], text: trimJsonText(intent.text, INTENT_MAX_BYTES) };
 }
 
-function wireQuietMark(mark: QuietMark | undefined): { quiet_mark?: PhoneQuietMark } {
+function wireQuietMark(mark: SidebarQuietMark | undefined): { quiet_mark?: PhoneQuietMark } {
   if (!mark) return {};
   return {
     quiet_mark: {
