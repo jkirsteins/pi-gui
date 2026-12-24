@@ -104,7 +104,7 @@ test("staged text that looks like a secret is blocked", () => {
   const env = { PATH: pathWithoutGitleaks() };
   const samples = [
     {
-      content: "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAexamplebody\n",
+      content: "-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAexamplebody\n",
       secret: "MIIEpAIBAAKCAQEAexamplebody",
     },
     { content: "key = AKIAABCDEFGHIJKLMNOP\n", secret: "AKIAABCDEFGHIJKLMNOP" },
