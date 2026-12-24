@@ -748,12 +748,7 @@ export function expectPhoneStartThread(value: unknown): PhoneStartInput {
   };
 }
 
-export interface PhoneCreateProjectInput {
-  readonly id: string;
-  readonly base_folder: string;
-  readonly name: string;
-  readonly text: string;
-}
+export type PhoneCreateProjectInput = Extract<Message, { type: "create_project" }>["content"];
 
 export function expectPhoneCreateProject(value: unknown): PhoneCreateProjectInput {
   const record = expectRecord(value, "create_project");
