@@ -520,6 +520,30 @@ pub struct NewThreadProjectView {
     pub icon: Option<String>,
 }
 
+/// A suggested base folder of the New project form.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BaseFolderView {
+    /// The absolute path.
+    pub path: String,
+    /// Which projects the folder holds, for example "Has one and two".
+    pub hint: Option<String>,
+    /// Whether the form chooses this folder first.
+    pub is_default: bool,
+}
+
+/// The New project part of the view.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NewProjectView {
+    /// Whether New project is possible now.
+    pub available: bool,
+    /// The suggested base folders, default first.
+    pub folders: Vec<BaseFolderView>,
+    /// Whether a create or a thread start waits for the desktop's answer.
+    pub pending: bool,
+    /// Why the last create failed.
+    pub error: Option<String>,
+}
+
 /// The New thread part of the view.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct NewThreadView {
@@ -838,6 +862,8 @@ pub struct ViewModel {
     pub projects: Vec<ProjectView>,
     /// The New thread part.
     pub new_thread: NewThreadView,
+    /// The New project part.
+    pub new_project: NewProjectView,
     /// The state of every project icon the shell asked for, sorted by key.
     pub icons: Vec<ImageStatusView>,
     /// The thread, when there is one.

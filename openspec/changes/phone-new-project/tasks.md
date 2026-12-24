@@ -19,9 +19,9 @@
 
 ## 3. Core: the New project part (design decision 4)
 
-- [ ] 3.1 Write `crates/pi-remote-core/tests/new_project.rs` with `the_new_project_part_shows_the_desktops_folders_with_the_default_first`, `a_create_sends_the_form_and_opens_the_new_thread`, `a_refused_create_shows_the_error_and_opens_nothing` and `a_pending_create_is_sent_again_and_given_up_on_an_older_desktop`, following the scenario texts. Run them and see them fail.
-- [ ] 3.2 Add the model fields, the events, `NewProjectView` and `BaseFolderView`, `can_create_project`, the hint, the `OpenNewProject` and `CreateProject` handling, `NewProjectOptions` handling, the id fill-in in `on_start_id`, `fail_start`, and the reconnect rule in `connection.rs`, as decision 4 says.
-- [ ] 3.3 Run the four scenario commands, `cargo test -p pi-remote-core --test new_thread --test pairing --test screen --test reconnect` and `pnpm check:rust`. All pass. Commit and push.
+- [x] 3.1 Write `crates/pi-remote-core/tests/new_project.rs` with `the_new_project_part_shows_the_desktops_folders_with_the_default_first`, `a_create_sends_the_form_and_opens_the_new_thread`, `a_refused_create_shows_the_error_and_opens_nothing` and `a_pending_create_is_sent_again_and_given_up_on_an_older_desktop`, following the scenario texts. Run them and see them fail.
+- [x] 3.2 Add the model fields, the events, `NewProjectView` and `BaseFolderView`, `can_create_project`, the hint, the `OpenNewProject` and `CreateProject` handling, `NewProjectOptions` handling, the id fill-in in `on_start_id`, `fail_start`, and the reconnect rule in `connection.rs`, as decision 4 says.
+- [x] 3.3 Run the four scenario commands, `cargo test -p pi-remote-core --test new_thread --test pairing --test screen --test reconnect` and `pnpm check:rust`. All pass. Commit and push.
 
 ## 4. iOS: the row and the form (design decision 5)
 

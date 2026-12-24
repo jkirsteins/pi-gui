@@ -308,6 +308,17 @@ pub enum Event {
         /// The project the sheet starts on, or none for the first.
         project: Option<String>,
     },
+    /// The user opened the New project form.
+    OpenNewProject,
+    /// The user pressed Create on the New project form.
+    CreateProject {
+        /// The base folder.
+        base_folder: String,
+        /// The folder name.
+        name: String,
+        /// What the user wants to build.
+        text: String,
+    },
     /// The user folded or unfolded a project.
     ToggleProject {
         /// The project id.
