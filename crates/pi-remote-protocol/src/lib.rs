@@ -13,10 +13,10 @@ pub use envelope::{
     BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
     BacklogProject, BacklogTask, BacklogTaskDetail, Card, CardClose, EntryKind, Hello, HelloReply,
     ImagePage, ImageSource, IntentKind, LimitLine, LimitTone, Message, ModelChoice, ModelRef,
-    Project, ProjectAction, QuestionEntry, RunOutput, RunState, Script, ScriptGroup, ScriptList,
-    SectionPage, StartEnvironment, StartKind, StateChange, StateSnapshot, TaskThread, ThreadAction,
-    ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
-    UploadKind, VersionRange,
+    Project, ProjectAction, QuestionEntry, QueuedMessage, RunOutput, RunState, Script, ScriptGroup,
+    ScriptList, SectionPage, StartEnvironment, StartKind, StateChange, StateSnapshot, TaskThread,
+    ThreadAction, ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry,
+    TranscriptPage, UploadKind, VersionRange,
 };
 pub use handshake::{
     Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate,
@@ -32,7 +32,7 @@ pub use registry::DeviceRegistry;
 pub use session::{FrameError, Session};
 
 /// The protocol versions this build supports.
-pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 10 };
+pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 12 };
 
 /// The first protocol version that has image messages.
 pub const IMAGES_SINCE_VERSION: u16 = 2;
@@ -63,6 +63,9 @@ pub const ARCHIVE_SINCE_VERSION: u16 = 9;
 
 /// The first protocol version that has the backlog messages.
 pub const BACKLOG_SINCE_VERSION: u16 = 10;
+
+/// The first protocol version that has the queue actions.
+pub const QUEUE_SINCE_VERSION: u16 = 12;
 
 /// The most bytes of one uploaded attachment.
 pub const MAX_UPLOAD_BYTES: u32 = 26_214_400;

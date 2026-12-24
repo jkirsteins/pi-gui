@@ -853,6 +853,9 @@ impl Model {
             | ThreadAction::Dismiss { .. }
             | ThreadAction::SetModel { .. }
             | ThreadAction::SetThinkingLevel { .. }
+            | ThreadAction::SteerQueued { .. }
+            | ThreadAction::EditQueued { .. }
+            | ThreadAction::RemoveQueued { .. }
             | ThreadAction::Archive => (false, None),
         };
         let attaching = text.is_some() && !self.uploads.view().is_empty();

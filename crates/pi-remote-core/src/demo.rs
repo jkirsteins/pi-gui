@@ -564,6 +564,7 @@ impl DemoHost {
                     threads: self.threads.iter().map(|t| t.summary.clone()).collect(),
                     transcript: self.open.as_deref().and_then(|id| self.latest_page(id)),
                     cards: self.cards_for(self.open.as_deref()),
+                    queue: Vec::new(),
                     limits: Vec::new(),
                     intent: self.open.as_deref().map(|id| self.intent_for(id)),
                 })]
@@ -1143,6 +1144,7 @@ impl DemoHost {
             thread_order: None,
             transcript,
             cards: None,
+            queue: None,
             limits: None,
             intent: None,
         })
@@ -1323,7 +1325,10 @@ impl DemoHost {
         let first_new = thread.entries.len() as u32;
         let mut from = first_new;
         match action {
-            ThreadAction::Archive => return refuse("Unknown action."),
+            ThreadAction::Archive
+            | ThreadAction::SteerQueued { .. }
+            | ThreadAction::EditQueued { .. }
+            | ThreadAction::RemoveQueued { .. } => return refuse("Unknown action."),
             ThreadAction::Answer { card, .. } | ThreadAction::Dismiss { card }
                 if !card_open || thread_id != CARD_THREAD || card != CARD_ID =>
             {
