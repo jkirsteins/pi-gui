@@ -91,6 +91,35 @@ extension DemoTests {
         XCTAssertEqual(app.element("composer-thinking").label, "high")
     }
 
+    func testNewThreadModelsWithTheSameIdFromTwoProviders() {
+        let app = launchDemo()
+        let newThread = app.buttons["new-thread"]
+        XCTAssertTrue(newThread.waitForExistence(timeout: 10))
+        newThread.tap()
+        app.element("new-thread-project-demo-pi-gui").tap()
+        let model = app.element("new-thread-model")
+        XCTAssertTrue(model.waitForExistence(timeout: 10))
+        waitForLabel(model, equals: "Default (Claude Opus 5.5)", timeout: 10)
+
+        model.tap()
+        XCTAssertTrue(app.buttons["Anthropic: Claude Sonnet 5.5"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(identifier: "Claude Sonnet 5.5").count, 1)
+        XCTAssertEqual(app.buttons.matching(identifier: "Anthropic: Claude Sonnet 5.5").count, 1)
+        app.buttons["Claude Sonnet 5.5"].tap()
+        waitForLabel(model, equals: "Claude Sonnet 5.5", timeout: 10)
+
+        model.tap()
+        app.buttons["Anthropic: Claude Sonnet 5.5"].tap()
+        waitForLabel(model, equals: "Anthropic: Claude Sonnet 5.5", timeout: 10)
+        let field = app.element("new-thread-field")
+        XCTAssertTrue(field.isHittable)
+        field.tap()
+        field.typeText("Use anthropic")
+        app.buttons["new-thread-send"].tap()
+        XCTAssertTrue(app.element("composer-field").waitForExistence(timeout: 10))
+        XCTAssertEqual(app.element("composer-model").label, "anthropic:claude-sonnet-5-5")
+    }
+
     func testNewThreadFieldStaysAboveTheKeyboard() {
         let app = launchDemo(
             arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
