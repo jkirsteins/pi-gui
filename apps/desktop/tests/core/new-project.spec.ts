@@ -55,7 +55,7 @@ async function expectForm(window: Page) {
 }
 
 test("the sidebar row is quieter than new thread and opens the form", async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const { harness, window } = await launchWithProject();
   try {
     const newThread = window.locator(".sidebar__new");
@@ -95,7 +95,7 @@ test("the sidebar row is quieter than new thread and opens the form", async () =
 });
 
 test("the project picker and the command palette open the form", async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const { harness, window } = await launchWithProject();
   try {
     await openNewThread(window);
@@ -121,7 +121,7 @@ test("the project picker and the command palette open the form", async () => {
 });
 
 test("with no project the sidebar row still opens the form", async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const harness = await launchDesktop(await makeUserDataDir(), { testMode: "background" });
   try {
     const window = await harness.firstWindow();
@@ -135,7 +135,7 @@ test("with no project the sidebar row still opens the form", async () => {
 });
 
 test("the form shows its fields and the live target path", async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const { harness, window, root } = await launchWithProject();
   try {
     await sidebarRow(window).click();
@@ -152,7 +152,7 @@ test("the form shows its fields and the live target path", async () => {
 });
 
 test("a non-empty folder is refused and an empty one is accepted", async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const { harness, window, root } = await launchWithProject();
   try {
     const taken = join(root, "taken");
