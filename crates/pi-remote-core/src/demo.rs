@@ -1,9 +1,9 @@
 use pi_remote_protocol::{
     BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
     BacklogProject, BacklogTask, BacklogTaskDetail, Card, CardClose, EntryKind, ImagePage,
-    ImageSource, IntentKind, Message, ModelChoice, ModelRef, Project, QuestionEntry, ScriptList,
-    SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadStatus,
-    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
+    ImageSource, IntentKind, Message, ModelChoice, ModelRef, Project, QuestionEntry, QueuedMessage,
+    ScriptList, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent,
+    ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
 };
 use std::sync::OnceLock;
 
@@ -62,7 +62,14 @@ struct DemoThread {
     summary: ThreadSummary,
     entries: Vec<TranscriptEntry>,
     stream: Option<Stream>,
-    queued: Vec<String>,
+    queued: Vec<DemoQueued>,
+}
+
+/// A message in a demo thread's queue.
+struct DemoQueued {
+    id: String,
+    text: String,
+    can_edit: bool,
 }
 
 /// A simulated desktop: it speaks the projection messages of the protocol crate.
@@ -77,6 +84,9 @@ pub(crate) struct DemoHost {
     /// Ticks left until the release notes understanding is confirmed, once a message was sent.
     confirm_in: Option<u32>,
     release_confirmed: bool,
+    /// The ids of the queue the open thread's last snapshot or change carried.
+    sent_queue: Vec<QueuedMessage>,
+    next_queued: u32,
 }
 
 fn summary(
@@ -230,6 +240,18 @@ impl DemoHost {
             tool: None,
             worked_ms: None,
         });
+        let long_words: Vec<String> = (0..20).flat_map(|_| words()).collect();
+        let mut long_run = history(4);
+        long_run.push(TranscriptEntry {
+            index: 4,
+            kind: EntryKind::Assistant,
+            text: long_words[..WORDS_PER_TICK * 2].join(" "),
+            streaming: true,
+            question: None,
+            images: Vec::new(),
+            tool: None,
+            worked_ms: None,
+        });
         let thread = |summary, entries, stream| DemoThread {
             summary,
             entries,
@@ -370,6 +392,37 @@ impl DemoHost {
                     history(4),
                     None,
                 ),
+                DemoThread {
+                    queued: vec![
+                        DemoQueued {
+                            id: "dq-a".into(),
+                            text: "Then update the changelog".into(),
+                            can_edit: true,
+                        },
+                        DemoQueued {
+                            id: "dq-b".into(),
+                            text: "Fix this line - 1 annotation".into(),
+                            can_edit: false,
+                        },
+                    ],
+                    ..thread(
+                        summary(
+                            "demo-19",
+                            "demo-website",
+                            "Refactor the router",
+                            ThreadStatus::Running,
+                            Some("build"),
+                            None,
+                            false,
+                        ),
+                        long_run,
+                        Some(Stream {
+                            index: 4,
+                            words: long_words,
+                            next: WORDS_PER_TICK * 2,
+                        }),
+                    )
+                },
                 thread(
                     ThreadSummary {
                         stage: None,
@@ -549,6 +602,8 @@ impl DemoHost {
             started: 0,
             confirm_in: None,
             release_confirmed: false,
+            sent_queue: Vec::new(),
+            next_queued: 0,
         }
     }
 
@@ -558,13 +613,15 @@ impl DemoHost {
             Message::Subscribe { thread } => {
                 self.open = thread;
                 self.seq += 1;
+                let queue = self.queue_for_open();
+                self.sent_queue.clone_from(&queue);
                 vec![Message::StateSnapshot(StateSnapshot {
                     seq: self.seq,
                     projects: self.projects.clone(),
                     threads: self.threads.iter().map(|t| t.summary.clone()).collect(),
                     transcript: self.open.as_deref().and_then(|id| self.latest_page(id)),
                     cards: self.cards_for(self.open.as_deref()),
-                    queue: Vec::new(),
+                    queue,
                     limits: Vec::new(),
                     intent: self.open.as_deref().map(|id| self.intent_for(id)),
                 })]
@@ -1010,7 +1067,7 @@ impl DemoHost {
                 if thread.queued.is_empty() {
                     thread.summary.status = ThreadStatus::Idle;
                 } else {
-                    let text = thread.queued.remove(0);
+                    let text = thread.queued.remove(0).text;
                     #[allow(
                         clippy::cast_possible_truncation,
                         reason = "a demo transcript never holds 2^32 entries"
@@ -1128,6 +1185,23 @@ impl DemoHost {
         })
     }
 
+    fn queue_for_open(&self) -> Vec<QueuedMessage> {
+        let Some(thread) = self.open.as_deref().and_then(|id| self.thread(id)) else {
+            return Vec::new();
+        };
+        thread
+            .queued
+            .iter()
+            .map(|item| QueuedMessage {
+                id: item.id.clone(),
+                text: item.text.clone(),
+                attachments: 0,
+                can_steer: true,
+                can_edit: item.can_edit,
+            })
+            .collect()
+    }
+
     fn change(
         &mut self,
         threads: Vec<ThreadSummary>,
@@ -1135,6 +1209,11 @@ impl DemoHost {
     ) -> Message {
         let base = self.seq;
         self.seq += 1;
+        let queue = self.queue_for_open();
+        let queue = (queue != self.sent_queue).then(|| {
+            self.sent_queue.clone_from(&queue);
+            queue
+        });
         Message::StateChange(StateChange {
             seq: self.seq,
             base,
@@ -1144,7 +1223,7 @@ impl DemoHost {
             thread_order: None,
             transcript,
             cards: None,
-            queue: None,
+            queue,
             limits: None,
             intent: None,
         })
@@ -1325,10 +1404,37 @@ impl DemoHost {
         let first_new = thread.entries.len() as u32;
         let mut from = first_new;
         match action {
-            ThreadAction::Archive
-            | ThreadAction::SteerQueued { .. }
-            | ThreadAction::EditQueued { .. }
-            | ThreadAction::RemoveQueued { .. } => return refuse("Unknown action."),
+            ThreadAction::Archive => return refuse("Unknown action."),
+            ThreadAction::SteerQueued { message }
+            | ThreadAction::EditQueued { message, .. }
+            | ThreadAction::RemoveQueued { message }
+                if !thread.queued.iter().any(|item| item.id == message) =>
+            {
+                return refuse("The queued message is gone.");
+            }
+            ThreadAction::SteerQueued { message } => {
+                let at = thread.queued.iter().position(|item| item.id == message);
+                if let Some(item) = at.map(|at| thread.queued.remove(at)) {
+                    thread.entries.push(TranscriptEntry {
+                        index: first_new,
+                        kind: EntryKind::User,
+                        text: item.text,
+                        streaming: false,
+                        question: None,
+                        images: Vec::new(),
+                        tool: None,
+                        worked_ms: None,
+                    });
+                }
+            }
+            ThreadAction::EditQueued { message, text } => {
+                if let Some(item) = thread.queued.iter_mut().find(|item| item.id == message) {
+                    item.text = text;
+                }
+            }
+            ThreadAction::RemoveQueued { message } => {
+                thread.queued.retain(|item| item.id != message);
+            }
             ThreadAction::Answer { card, .. } | ThreadAction::Dismiss { card }
                 if !card_open || thread_id != CARD_THREAD || card != CARD_ID =>
             {
@@ -1456,7 +1562,14 @@ impl DemoHost {
                     worked_ms: None,
                 });
             }
-            ThreadAction::Queue { text, .. } => thread.queued.push(text),
+            ThreadAction::Queue { text, .. } => {
+                self.next_queued += 1;
+                thread.queued.push(DemoQueued {
+                    id: format!("dq{}", self.next_queued),
+                    text,
+                    can_edit: true,
+                });
+            }
             ThreadAction::Stop => {
                 thread.queued.clear();
                 if let Some(stream) = thread.stream.take() {
