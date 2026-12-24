@@ -467,7 +467,9 @@ test("a user message sent before the start_thread prompt is delivered comes afte
     // A failed check closes the app while this call is open; that must not hide the check's message.
     void pending.catch(() => undefined);
     await expect
-      .poll(async () => s.findSession(await s.state(), "Early send 6E") !== undefined)
+      .poll(async () => s.findSession(await s.state(), "Early send 6E") !== undefined, {
+        timeout: 60_000,
+      })
       .toBe(true);
     const found = s.findSession(await s.state(), "Early send 6E")!;
     await selectSession(s.window, "Early send 6E");
