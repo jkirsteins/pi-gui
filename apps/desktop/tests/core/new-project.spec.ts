@@ -1,0 +1,256 @@
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+import { expect, test, type Page } from "@playwright/test";
+import {
+  getDesktopState,
+  launchDesktop,
+  desktopShortcut,
+  makeUserDataDir,
+  makeWorkspace,
+  openNewThread,
+  stubNextOpenDialog,
+  waitForWorkspaceByPath,
+} from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
+import { firstUser, isTitleRequest, startStopWorkRig } from "../helpers/stop-work-rig";
+
+const execFileAsync = promisify(execFile);
+
+function createButton(window: Page) {
+  return window.getByRole("button", { name: "Create project" });
+}
+
+function sidebarRow(window: Page) {
+  return window.locator(".sidebar__new-project");
+}
+
+async function launchWithProject(name = "existing") {
+  const path = await makeWorkspace(name);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [path],
+    testMode: "background",
+  });
+  const window = await harness.firstWindow();
+  await waitForWorkspaceByPath(window, path);
+  return { harness, window, path, root: dirname(path) };
+}
+
+async function expectForm(window: Page) {
+  await expect(createButton(window)).toBeVisible();
+  await expect(window.getByLabel("Name", { exact: true })).toBeVisible();
+}
+
+test("the sidebar row is quieter than new thread and opens the form", async () => {
+  test.setTimeout(60_000);
+  const { harness, window } = await launchWithProject();
+  try {
+    const newThread = window.locator(".sidebar__new");
+    await expect(newThread).toBeVisible();
+    const row = sidebarRow(window);
+    await expect(row).toHaveText("New project");
+    const nextToNewThread = await newThread.evaluate(
+      (element) => element.nextElementSibling?.classList.contains("sidebar__new-project") ?? false,
+    );
+    expect(nextToNewThread).toBe(true);
+
+    const styles = await window.evaluate(() => {
+      const read = (selector: string) => {
+        const style = getComputedStyle(document.querySelector(selector)!);
+        return {
+          background: style.backgroundColor,
+          borders: [
+            style.borderTopWidth,
+            style.borderRightWidth,
+            style.borderBottomWidth,
+            style.borderLeftWidth,
+          ],
+          fontSize: Number.parseFloat(style.fontSize),
+        };
+      };
+      return { row: read(".sidebar__new-project"), newThread: read(".sidebar__new") };
+    });
+    expect(styles.row.background).toBe("rgba(0, 0, 0, 0)");
+    expect(styles.row.borders).toEqual(["0px", "0px", "0px", "0px"]);
+    expect(styles.row.fontSize).toBeLessThan(styles.newThread.fontSize);
+
+    await row.click();
+    await expectForm(window);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("the project picker and the command palette open the form", async () => {
+  test.setTimeout(60_000);
+  const { harness, window } = await launchWithProject();
+  try {
+    await openNewThread(window);
+    await window.getByTestId("new-thread-project-picker").click();
+    const menu = window.getByRole("menu", { name: "Project" });
+    const items = menu.getByRole("menuitem");
+    const texts = (await items.allTextContents()).map((text) => text.trim());
+    expect(texts.slice(-2)).toEqual(["Add folder...", "New project..."]);
+    await items.last().click();
+    await expectForm(window);
+
+    await window.keyboard.press(desktopShortcut("K"));
+    await expect(window.getByTestId("command-palette")).toBeVisible();
+    await window.keyboard.type("New project");
+    await window.keyboard.press("Enter");
+    await expectForm(window);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("with no project the sidebar row still opens the form", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), { testMode: "background" });
+  try {
+    const window = await harness.firstWindow();
+    const row = sidebarRow(window);
+    await expect(row).toBeEnabled();
+    await row.click();
+    await expect(window.getByLabel("Location")).toHaveValue(join(os.homedir(), "Projects"));
+  } finally {
+    await harness.close();
+  }
+});
+
+test("the form shows its fields and the live target path", async () => {
+  test.setTimeout(60_000);
+  const { harness, window, root } = await launchWithProject();
+  try {
+    await sidebarRow(window).click();
+    await expect(window.getByLabel("Location")).toHaveValue(root);
+    await expect(createButton(window)).toBeDisabled();
+    await window.getByLabel("Name", { exact: true }).fill("my-app");
+    await expect(window.getByTestId("new-project-target")).toHaveText(
+      `Creates ${join(root, "my-app")}`,
+    );
+    await expect(window.getByLabel("What do you want to build?")).toBeVisible();
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a non-empty folder is refused and an empty one is accepted", async () => {
+  test.setTimeout(60_000);
+  const { harness, window, root } = await launchWithProject();
+  try {
+    const taken = join(root, "taken");
+    await mkdir(taken);
+    await writeFile(join(taken, "keep.txt"), "keep me");
+    await sidebarRow(window).click();
+    const name = window.getByLabel("Name", { exact: true });
+    await name.fill("taken");
+    await expect(window.getByRole("alert")).toHaveText(`${taken} already exists and is not empty.`);
+    await expect(createButton(window)).toBeDisabled();
+    expect(await readdir(taken)).toEqual(["keep.txt"]);
+    expect(await readFile(join(taken, "keep.txt"), "utf8")).toBe("keep me");
+    expect((await getDesktopState(window)).workspaces.length).toBe(1);
+
+    await rm(join(taken, "keep.txt"));
+    await name.fill("");
+    await name.fill("taken");
+    await expect(window.getByRole("alert")).toHaveCount(0);
+    await expect(createButton(window)).toBeEnabled();
+  } finally {
+    await harness.close();
+  }
+});
+
+async function answerSetupCard(window: Page) {
+  const question = window.locator("[data-question-card]");
+  if (await question.isVisible().catch(() => false)) {
+    await answerCard(window, "Continue without the lifecycle");
+  }
+}
+
+test("create starts a local thread in a new git repo", async () => {
+  test.setTimeout(120_000);
+  const workspace = await makeWorkspace("existing");
+  const rig = await startStopWorkRig({
+    workspacePath: workspace,
+    reply: () => ({ text: "Bootstrap reply" }),
+  });
+  try {
+    const { window } = rig;
+    const root = dirname(workspace);
+    await waitForWorkspaceByPath(window, workspace);
+    await sidebarRow(window).click();
+    await window.getByLabel("Name", { exact: true }).fill("fresh-app");
+    await window.getByLabel("What do you want to build?").fill("A reading list app");
+    await createButton(window).click();
+
+    const target = join(root, "fresh-app");
+    const reply = window.getByText("Bootstrap reply");
+    const question = window.locator("[data-question-card]");
+    await expect(reply.or(question).first()).toBeVisible({ timeout: 30_000 });
+    await answerSetupCard(window);
+    await expect(reply).toBeVisible({ timeout: 30_000 });
+
+    expect((await stat(join(target, ".git"))).isDirectory()).toBe(true);
+    await expect(
+      execFileAsync("git", ["rev-parse", "--verify", "HEAD"], { cwd: target }),
+    ).rejects.toThrow();
+    await expect(window.locator(".sidebar")).toContainText("fresh-app");
+    const state = await getDesktopState(window);
+    const selected = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
+    expect(selected?.path).toBe(await realpath(target));
+    expect(state.activeView).toBe("threads");
+    expect(state.workspaces.some((entry) => entry.kind === "worktree")).toBe(false);
+    const requests = rig.server.requests.filter((request) => !isTitleRequest(request));
+    expect(firstUser(requests[0]!)).toBe("A reading list app");
+  } finally {
+    await rig.close();
+  }
+});
+
+test("the last used base folder is remembered after a restart", async () => {
+  test.setTimeout(120_000);
+  const workspace = await makeWorkspace("existing");
+  const userDataDir = await makeUserDataDir();
+  const folderB = await realpath(await mkdtemp(join(os.tmpdir(), "pi-gui-base-")));
+  const options = {
+    workspacePath: workspace,
+    reply: () => ({ text: "Bootstrap reply" }),
+    userDataDir,
+  };
+  const first = await startStopWorkRig(options);
+  try {
+    const { window } = first;
+    await waitForWorkspaceByPath(window, workspace);
+    await sidebarRow(window).click();
+    await stubNextOpenDialog(first.harness, [folderB]);
+    await window.getByRole("button", { name: "Change..." }).click();
+    await expect(window.getByLabel("Location")).toHaveValue(folderB);
+    await window.getByLabel("Name", { exact: true }).fill("remembered-app");
+    await window.getByLabel("What do you want to build?").fill("Something");
+    await createButton(window).click();
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        return state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)?.path;
+      })
+      .toBe(join(folderB, "remembered-app"));
+    await expect(
+      window.getByText("Bootstrap reply").or(window.locator("[data-question-card]")).first(),
+    ).toBeVisible({ timeout: 30_000 });
+    await answerSetupCard(window);
+    await expect(window.getByText("Bootstrap reply")).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await first.close();
+  }
+
+  const second = await startStopWorkRig(options);
+  try {
+    await sidebarRow(second.window).click();
+    await expect(second.window.getByLabel("Location")).toHaveValue(folderB);
+  } finally {
+    await second.close();
+  }
+});

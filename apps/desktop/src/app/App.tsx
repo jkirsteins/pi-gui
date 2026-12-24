@@ -56,6 +56,7 @@ import { CommandPaletteSurface } from "../features/command-palette/command-palet
 import { deriveModelOnboardingState } from "../features/settings/model-onboarding";
 import type { SettingsSection } from "../features/settings/settings-view";
 import { SecondarySurfaces } from "./secondary-surfaces";
+import { NewProjectView } from "../features/projects/new-project-view";
 import { NewThreadNoProjects, NewThreadView } from "../features/threads/new-thread-view";
 import {
   buildThreadSidebarModel,
@@ -1096,6 +1097,12 @@ export default function App() {
               onCreateWithPi={appActions.createScheduledTaskWithPi}
               onOpenEditor={appActions.openScheduledEditor}
             />
+          ) : snapshot.activeView === "new-project" && api ? (
+            <NewProjectView
+              api={api}
+              runStateAction={runStateAction}
+              lastError={snapshot.lastError}
+            />
           ) : snapshot.activeView === "new-thread" ? (
             rootWorkspaceOptions.length > 0 ? (
               <NewThreadView
@@ -1133,6 +1140,7 @@ export default function App() {
                 onSelectEnvironment={newThread.setEnvironment}
                 onSelectWorkspace={newThread.selectWorkspace}
                 onAddFolder={commands.addFolder}
+                onNewProject={commands.newProject}
                 onSetModel={(provider, modelId) => {
                   newThread.setProvider(provider);
                   newThread.setModelId(modelId);

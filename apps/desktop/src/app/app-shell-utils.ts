@@ -30,6 +30,7 @@ export function canTogglePrimarySidebar(view: AppView | undefined): boolean {
     view === "threads" ||
     view === "run" ||
     view === "new-thread" ||
+    view === "new-project" ||
     view === "scheduled" ||
     view === "backlog"
   );

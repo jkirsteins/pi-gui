@@ -83,6 +83,7 @@ interface NewThreadViewProps {
   readonly onSelectEnvironment: (environment: NewThreadEnvironment) => void;
   readonly onSelectWorkspace: (workspaceId: string) => void;
   readonly onAddFolder: () => void;
+  readonly onNewProject: () => void;
   readonly onSetModel: (provider: string, modelId: string) => void;
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
@@ -139,6 +140,7 @@ export function NewThreadView({
   onSelectEnvironment,
   onSelectWorkspace,
   onAddFolder,
+  onNewProject,
   onSetModel,
   onSetThinking,
   extensionFlags,
@@ -212,6 +214,7 @@ export function NewThreadView({
             selectedId={workspace.id}
             onSelect={onSelectWorkspace}
             onAddFolder={onAddFolder}
+            onNewProject={onNewProject}
           />
         </div>
 

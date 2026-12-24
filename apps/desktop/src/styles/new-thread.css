@@ -180,3 +180,46 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.new-project {
+  display: grid;
+  gap: 24px;
+  width: min(520px, 100%);
+}
+
+.new-project__fields {
+  display: grid;
+  gap: 16px;
+}
+
+.new-project__location {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.new-project__location .settings-text-input,
+.new-project .settings-text-input {
+  width: 100%;
+}
+
+.new-project__description {
+  resize: vertical;
+}
+
+.new-project__target {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  word-break: break-all;
+}
+
+.new-project__error {
+  color: var(--status-error);
+  font-size: 13px;
+}
+
+.new-project__actions {
+  display: flex;
+  justify-content: flex-end;
+}
