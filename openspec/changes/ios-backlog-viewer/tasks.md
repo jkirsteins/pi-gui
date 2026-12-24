@@ -59,3 +59,24 @@
 - [x] R1.5 Run the `Verified by` commands of `specs/desktop-remote-api/spec.md` and `specs/remote-client-core/spec.md`, the whole `phone-backlog.spec.ts`, `cargo test -p pi-remote-core`, `pnpm --dir apps/desktop exec tsc -p tsconfig.electron.json --noEmit` and `pnpm check:architecture`. Push.
 
 Refuted: none.
+
+## Review fix round 2
+
+- [x] R2.1 (finding 3 kept open, accepted, rule 1: demonstrated defect) `node /tmp/pi-pr242-rust.xLFXql/review-page-boundaries.mjs` (run from the worktree) gives a 65520-byte page at `start` 10 and a 66184-byte problem page. `fitTask` sizes every task with `start: 0`, the page loop lets a page's first task through unchecked, and the problem pages copy the unbounded `statuses`. Replace them with one sizing rule in `apps/desktop/electron/remote/phone-backlog.ts`. Every field of a page is bounded first, the tasks are cut against the largest header any page of the list can have, and pages are filled by exact size:
+  1. Bounded header. Add the constants `ID_MAX_BYTES = 256`, `STATUSES_MAX_BYTES = 8192` and `PROBLEM_MAX_BYTES = 8192`, and `STATUSES_TOO_LONG = "The backlog's statuses are too long to show on the phone."`. A byte count here is always `utf8Bytes(JSON.stringify(value))`, so JSON escapes are counted.
+     - `watch(raw)` and `task(raw)` ignore a request (no answer) whose `project`, or `task`, is over `ID_MAX_BYTES`. Today's checks stay.
+     - `problem(kind, message)` cuts `message` with `halve` until it is at most `PROBLEM_MAX_BYTES`. Every problem, of a list or of a detail, goes through it, including `thrown` and `resultProblem`.
+     - A problem page never carries `statuses` or `tasks`. Build every problem page with one helper, `problemPage(project, revision, found): Message` (`start` 0, `total` 0, `problem`), and use it in `sendProblem` and in `backlogListMessages`.
+  2. In `backlogListMessages`: when the statuses are over `STATUSES_MAX_BYTES`, return `[problemPage(project, revision, problem(CliError, STATUSES_TOO_LONG))]`.
+  3. Compute the largest header once: `header = messageBytes(listMessage({ project, revision, start: total, total, statuses, tasks: [] }))`. Every page has `0 <= start <= total`, and an integer has no more digits than a larger one, so no page's header is bigger. Each task may then take `budget = MAX_PLAINTEXT_BYTES - header` bytes.
+  4. `fitTask(task, budget)`: the same halving loop as today, but its test is `utf8Bytes(JSON.stringify(copy)) <= budget` instead of a `start: 0` page. When it gives `undefined`, return `[problemPage(project, revision, problem(CliError, LIST_TASK_TOO_LARGE))]`.
+  5. The page loop: `bytes` starts at the page's own header (today's `overhead` with its real `start`). Add the next task while `bytes + taskBytes + (end > start ? 1 : 0) <= MAX_PLAINTEXT_BYTES`, and drop the `end > start &&` exemption. By 3 and 4 the first task of every page passes, so each page has at least one task and the loop ends.
+  - Why every page fits: a problem page is at most about 150 + 256 + 8192 bytes. The header of a task page is at most `header`, which is at most about 150 + 256 + 8192 bytes, and the tasks are added only while the exact total fits.
+  - Tests in `apps/desktop/tests/unit/phone-backlog.spec.ts`, each failing before the fix:
+    - `every list page fits whatever the task sizes`: the reviewer's construction (11 small tasks, `isReady` false, the last title sized to exactly fill a `start: 0` page), run for every title length from 40 below to 40 above that size. Every page of every run is at most `MAX_PLAINTEXT_BYTES` bytes, and the pages hold all 11 ids in order.
+    - `every problem page fits whatever the statuses and the error say`: `backlogListMessages` with `parseStatuses("s".repeat(66000))` gives one page with the problem `cli_error` `STATUSES_TOO_LONG` and no `statuses`. A task with 2000 labels of 64 bytes gives one page with `LIST_TASK_TOO_LARGE`. Through a `PhoneView` with the fake backlog, a list read that throws an error with a 100000-character message gives one problem page. Every one of them is at most `MAX_PLAINTEXT_BYTES` bytes.
+    - `a request with an over-long project or task id gets no answer`: `backlog_watch` and `backlog_task_request` with a 300-byte project, and `backlog_task_request` with a 300-byte task id that matches `BACKLOG_TASK_ID`, send nothing, and the fake records no watch.
+  - Run `node /tmp/pi-pr242-rust.xLFXql/review-page-boundaries.mjs` from the worktree; it exits 0.
+- [x] R2.2 Commit the design.md edits of this round with R2.1. Then run the `Verified by` commands of `specs/desktop-remote-api/spec.md` and `specs/remote-client-core/spec.md`, the whole `phone-backlog.spec.ts`, `pnpm --dir apps/desktop exec tsc -p tsconfig.electron.json --noEmit` and `pnpm check:architecture`. Push.
+
+Refuted: none.

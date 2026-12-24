@@ -121,7 +121,7 @@ pub struct BacklogTaskDetail {
 Field meanings:
 
 - `BacklogTask.priority` is lower case, as the desktop parses it. `ready` is Backlog.md's `isReady`. `rank`, `created` and `updated` are in decision 1.
-- `BacklogList` is one page of a project's list. `revision` counts up per read of the list for this phone. `start` is the index of the page's first task. `total` is the number of tasks in the list. Every page carries `statuses`. A page with `problem` has no tasks and `total` 0.
+- `BacklogList` is one page of a project's list. `revision` counts up per read of the list for this phone. `start` is the index of the page's first task. `total` is the number of tasks in the list. Every page with tasks carries `statuses`. A page with `problem` has no tasks, no statuses and `total` 0 (Review fix round 2).
 - `BacklogTaskDetail.created` and `updated` are the dates as the CLI prints them. `description`, `plan` (implementation plan), `notes` (implementation notes) and `summary` (final summary) are markdown.
 
 New `Message` variants after `ThreadModelOptions`:
@@ -546,4 +546,14 @@ The reviewer's four blocking findings on PR #242, all accepted under rule 1 (eac
 - R1.2, a slow task read can overwrite a newer one: the desktop sends only the answer of its newest task request. The core needs no change: the channel keeps order, and the desktop never sends an answer of an older request after a newer one.
 - R1.3, a task too large for a page: before paging, a task whose one-task page is too large is cut, with the same halving rule as the detail text. If it still does not fit, the list is one problem page.
 - R1.4, the projects reply is unbounded: the reply holds the projects, in order, as many as fit one message, as `projectThreads` does for the thread list.
+
+## Review fix round 2
+
+Finding 3 stayed open, and I accept it under rule 1: a task cut against a `start: 0` page can still overflow a later page, and the problem pages copy unbounded statuses. The fix (tasks.md, R2.1) is one sizing rule, so no input can overflow:
+
+- Bound every header field first: the echoed project and task ids (at most 256 bytes, else the request gets no answer), the statuses (at most 8192 bytes of JSON, else the list is a problem page) and every problem message (cut to 8192 bytes). A problem page carries no statuses and no tasks.
+- Cut each task against the largest header any page of the list can have, `start = total`.
+- Fill pages by their exact size, with no exemption for the first task.
+
+The contract does not change. Scenarios "A watched backlog reaches the phone in pages ..." and "A backlog the desktop cannot read reaches the phone as a problem" keep their text and checks; the new behaviour is covered by regression tests. Decision 2 now says a problem page carries no statuses.
 

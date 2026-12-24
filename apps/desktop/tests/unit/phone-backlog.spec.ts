@@ -12,7 +12,12 @@ import type {
   BacklogTaskSummary,
 } from "../../contracts/backlog";
 import { MAX_PLAINTEXT_BYTES, messageBytes } from "../../electron/remote/phone-projection";
-import { backlogListMessages } from "../../electron/remote/phone-backlog";
+import {
+  LIST_TASK_TOO_LARGE,
+  STATUSES_TOO_LONG,
+  backlogListMessages,
+  phoneBacklogTasks,
+} from "../../electron/remote/phone-backlog";
 import { PhoneView } from "../../electron/remote/phone-view";
 import { fakeClock, fakeHost, stateOf } from "./phone-fake-host";
 
@@ -329,4 +334,99 @@ test("the projects reply fits one message", async () => {
   expect(projects.length).toBeGreaterThan(0);
   expect(projects.length).toBeLessThan(400);
   expect(projects.map((p) => p.id)).toEqual(projects.map((_, i) => `W${i}`));
+});
+
+type ListMessage = Extract<Message, { type: "backlog_list" }>;
+
+test("every list page fits whatever the task sizes", () => {
+  const small = (n: number, title = "Small"): BacklogTaskSummary => ({
+    id: `TASK-${n}`,
+    title,
+    status: "To Do",
+    labels: [],
+    dependencies: [],
+    acceptanceCriteriaCompleted: 0,
+    acceptanceCriteriaCount: 0,
+    isReady: false,
+  });
+  const statuses = ["To Do", "Done"];
+  const tasks = Array.from({ length: 11 }, (_, i) => small(i + 1));
+  const first = backlogListMessages("W1", 1, {
+    statuses,
+    tasks: [...tasks.slice(0, 10), small(11, "")],
+  })[0] as ListMessage;
+  const lastEmpty = phoneBacklogTasks([small(11, "")])[0]!;
+  const overhead = messageBytes({
+    type: "backlog_list",
+    content: {
+      project: "W1",
+      revision: 1,
+      start: 0,
+      total: 11,
+      statuses,
+      tasks: [{ ...lastEmpty, rank: 10 }],
+    },
+  });
+  expect(first.content.total).toBe(11);
+  for (let delta = -40; delta <= 40; delta += 1) {
+    const title = "x".repeat(MAX_PLAINTEXT_BYTES - overhead + delta);
+    const pages = backlogListMessages("W1", 1, {
+      statuses,
+      tasks: [...tasks.slice(0, 10), small(11, title)],
+    }) as ListMessage[];
+    for (const page of pages) {
+      expect(messageBytes(page), `delta ${delta} start ${page.content.start}`).toBeLessThanOrEqual(
+        MAX_PLAINTEXT_BYTES,
+      );
+    }
+    const ids = pages.flatMap((page) => (page.content.tasks ?? []).map((task) => task.id));
+    expect(ids).toEqual(tasks.map((task) => task.id));
+  }
+});
+
+test("every problem page fits whatever the statuses and the error say", async () => {
+  const task = (extra: Partial<BacklogTaskSummary> = {}) => summary(1, { title: "One", ...extra });
+  const [statusesPage] = backlogListMessages("W1", 1, {
+    statuses: ["s".repeat(66000)],
+    tasks: [task()],
+  }) as ListMessage[];
+  expect(statusesPage!.content.problem).toEqual({
+    kind: "cli_error",
+    message: STATUSES_TOO_LONG,
+  });
+  expect(statusesPage!.content.statuses ?? []).toEqual([]);
+  expect(messageBytes(statusesPage!)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+
+  const heavy = backlogListMessages("W1", 1, {
+    statuses: ["To Do", "Done"],
+    tasks: [task({ labels: Array.from({ length: 2000 }, (_, i) => `${i}`.padEnd(64, "l")) })],
+  }) as ListMessage[];
+  expect(heavy).toHaveLength(1);
+  expect(heavy[0]!.content.problem).toEqual({ kind: "cli_error", message: LIST_TASK_TOO_LARGE });
+  expect(messageBytes(heavy[0]!)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+
+  const { fake, messages, receive, settle } = setup();
+  fake.backlog.repositories = [repo("W1", "pi-gui", true)];
+  fake.backlog.lists.set("W1", new Error("e".repeat(100000)));
+  receive({ type: "backlog_watch", content: { project: "W1" } });
+  await settle();
+  const pages = messages("backlog_list");
+  expect(pages).toHaveLength(1);
+  expect(pages[0]!.content.problem?.kind).toBe("cli_error");
+  expect(messageBytes(pages[0]!)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+});
+
+test("a request with an over-long project or task id gets no answer", async () => {
+  const { fake, receive, settle } = setup();
+  const long = "W".repeat(300);
+  fake.backlog.repositories = [repo(long, "long", true), repo("W1", "pi-gui", true)];
+  receive({ type: "backlog_watch", content: { project: long } });
+  receive({ type: "backlog_task_request", content: { project: long, task: "TASK-1" } });
+  receive({
+    type: "backlog_task_request",
+    content: { project: "W1", task: `TASK-${"1".repeat(300)}` },
+  });
+  await settle();
+  expect(fake.sent).toHaveLength(0);
+  expect(fake.backlog.watches).toEqual([]);
 });

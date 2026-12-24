@@ -36,6 +36,7 @@ export interface PhoneBacklogHost {
 
 export const NO_BACKLOG = "This project has no backlog.";
 export const LIST_TASK_TOO_LARGE = "A task is too large to show on the phone.";
+export const STATUSES_TOO_LONG = "The backlog's statuses are too long to show on the phone.";
 export const TASK_TOO_LARGE = "The task is too large to show on the phone.";
 
 const KINDS: Record<BacklogErrorKind, BacklogProblemKind> = {
@@ -46,13 +47,26 @@ const KINDS: Record<BacklogErrorKind, BacklogProblemKind> = {
 };
 
 const SHORT_TEXT_BYTES = 64;
+const ID_MAX_BYTES = 256;
+const STATUSES_MAX_BYTES = 8192;
+const PROBLEM_MAX_BYTES = 8192;
+
+function jsonBytes(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
 
 function logFailure(error: unknown): void {
   console.error("[phone] backlog failed", error);
 }
 
 function problem(kind: BacklogProblemKind, message: string): BacklogProblem {
-  return { kind, message };
+  let text = message;
+  while (jsonBytes(text) > PROBLEM_MAX_BYTES) text = halve(text);
+  return { kind, message: text };
+}
+
+function problemPage(project: string, revision: number, found: BacklogProblem): Message {
+  return listMessage({ project, revision, start: 0, total: 0, problem: found });
 }
 
 function thrown(error: unknown): BacklogProblem {
@@ -99,7 +113,7 @@ function listMessage(page: BacklogList): Message {
   return { type: "backlog_list", content: page };
 }
 
-function fitTask(task: BacklogTask, page: (task: BacklogTask) => Message): BacklogTask | undefined {
+function fitTask(task: BacklogTask, budget: number): BacklogTask | undefined {
   const copy: BacklogTask = {
     ...task,
     labels: task.labels ? [...task.labels] : undefined,
@@ -107,7 +121,7 @@ function fitTask(task: BacklogTask, page: (task: BacklogTask) => Message): Backl
   };
   if (copy.labels === undefined) delete copy.labels;
   if (copy.dependencies === undefined) delete copy.dependencies;
-  while (messageBytes(page(copy)) > MAX_PLAINTEXT_BYTES) {
+  while (jsonBytes(copy) > budget) {
     const texts: { bytes: number; cut: () => void }[] = [];
     for (const field of [
       "title",
@@ -144,40 +158,35 @@ export function backlogListMessages(
 ): Message[] {
   const statuses = [...list.statuses];
   const total = list.tasks.length;
-  const fitted: BacklogTask[] = [];
-  for (const task of phoneBacklogTasks(list.tasks)) {
-    const cut = fitTask(task, (single) =>
-      listMessage({ project, revision, start: 0, total, statuses, tasks: [single] }),
-    );
-    if (cut === undefined) {
-      return [
-        listMessage({
-          project,
-          revision,
-          start: 0,
-          total: 0,
-          statuses,
-          problem: problem(BacklogProblemKind.CliError, LIST_TASK_TOO_LARGE),
-        }),
-      ];
-    }
-    fitted.push(cut);
+  if (jsonBytes(statuses) > STATUSES_MAX_BYTES) {
+    return [
+      problemPage(project, revision, problem(BacklogProblemKind.CliError, STATUSES_TOO_LONG)),
+    ];
   }
-  const tasks = fitted;
   if (total === 0) {
     return [listMessage({ project, revision, start: 0, total: 0, statuses })];
+  }
+  const header = messageBytes(
+    listMessage({ project, revision, start: total, total, statuses, tasks: [] }),
+  );
+  const tasks: BacklogTask[] = [];
+  for (const task of phoneBacklogTasks(list.tasks)) {
+    const cut = fitTask(task, MAX_PLAINTEXT_BYTES - header);
+    if (cut === undefined) {
+      return [
+        problemPage(project, revision, problem(BacklogProblemKind.CliError, LIST_TASK_TOO_LARGE)),
+      ];
+    }
+    tasks.push(cut);
   }
   const pages: Message[] = [];
   let start = 0;
   while (start < total) {
-    const overhead = messageBytes(
-      listMessage({ project, revision, start, total, statuses, tasks: [] }),
-    );
+    let bytes = messageBytes(listMessage({ project, revision, start, total, statuses, tasks: [] }));
     let end = start;
-    let bytes = overhead;
     while (end < total) {
-      const add = Buffer.byteLength(JSON.stringify(tasks[end]), "utf8") + (end > start ? 1 : 0);
-      if (end > start && bytes + add > MAX_PLAINTEXT_BYTES) break;
+      const add = jsonBytes(tasks[end]) + (end > start ? 1 : 0);
+      if (bytes + add > MAX_PLAINTEXT_BYTES) break;
       bytes += add;
       end += 1;
     }
@@ -299,7 +308,7 @@ export class PhoneBacklog {
       this.stop();
       return;
     }
-    if (typeof project !== "string" || project === "") return;
+    if (typeof project !== "string" || project === "" || jsonBytes(project) > ID_MAX_BYTES) return;
     this.start(project).catch(logFailure);
   }
 
@@ -314,15 +323,7 @@ export class PhoneBacklog {
 
   private sendProblem(project: string, found: BacklogProblem): void {
     this.revision += 1;
-    this.send(
-      listMessage({
-        project,
-        revision: this.revision,
-        start: 0,
-        total: 0,
-        problem: found,
-      }),
-    );
+    this.send(problemPage(project, this.revision, found));
   }
 
   private async start(project: string): Promise<void> {
@@ -396,8 +397,10 @@ export class PhoneBacklog {
     const content = raw as { project?: unknown; task?: unknown } | undefined;
     const project = content?.project;
     const task = content?.task;
-    if (typeof project !== "string" || project === "") return;
-    if (typeof task !== "string" || !BACKLOG_TASK_ID.test(task)) return;
+    if (typeof project !== "string" || project === "" || jsonBytes(project) > ID_MAX_BYTES) return;
+    if (typeof task !== "string" || !BACKLOG_TASK_ID.test(task) || jsonBytes(task) > ID_MAX_BYTES) {
+      return;
+    }
     const token = ++this.taskToken;
     const answer = (found: BacklogProblem): Message => ({
       type: "backlog_task_detail",
