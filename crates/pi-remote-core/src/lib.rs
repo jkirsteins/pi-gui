@@ -8,6 +8,7 @@
 boltffi::scaffolding!();
 
 mod app;
+mod archive;
 mod connection;
 mod credentials;
 mod demo;

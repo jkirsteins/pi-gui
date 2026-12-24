@@ -510,6 +510,8 @@ pub enum ThreadAction {
         /// The request id of the card.
         card: String,
     },
+    /// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9.
+    Archive,
     /// Change the thread's model. Needs protocol version 7.
     SetModel {
         /// The provider id.

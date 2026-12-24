@@ -1623,6 +1623,8 @@ public enum ThreadAction: Codable {
 	case answer(ThreadActionAnswerInner)
 	/// Dismiss a choice or cancel a confirmation.
 	case dismiss(ThreadActionDismissInner)
+	/// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9.
+	case archive
 	/// Change the thread's model. Needs protocol version 7.
 	case setModel(ThreadActionSetModelInner)
 	/// Change the thread's thinking level. Needs protocol version 7.
@@ -1635,6 +1637,7 @@ public enum ThreadAction: Codable {
 			stop,
 			answer,
 			dismiss,
+			archive,
 			setModel = "set_model",
 			setThinkingLevel = "set_thinking_level"
 	}
@@ -1675,6 +1678,9 @@ public enum ThreadAction: Codable {
 					self = .dismiss(content)
 					return
 				}
+			case .archive:
+				self = .archive
+				return
 			case .setModel:
 				if let content = try? container.decode(ThreadActionSetModelInner.self, forKey: .content) {
 					self = .setModel(content)
@@ -1710,6 +1716,8 @@ public enum ThreadAction: Codable {
 		case .dismiss(let content):
 			try container.encode(CodingKeys.dismiss, forKey: .type)
 			try container.encode(content, forKey: .content)
+		case .archive:
+			try container.encode(CodingKeys.archive, forKey: .type)
 		case .setModel(let content):
 			try container.encode(CodingKeys.setModel, forKey: .type)
 			try container.encode(content, forKey: .content)

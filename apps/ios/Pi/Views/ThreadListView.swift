@@ -27,6 +27,20 @@ struct ThreadListView: View {
                     )
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        if thread.canArchive {
+                            Button("Archive", role: .destructive) { core.send(.archiveThread(thread: thread.id)) }
+                                .accessibilityIdentifier("archive-\(thread.id)")
+                        }
+                    }
+                    .contextMenu {
+                        if thread.canArchive {
+                            Button("Archive", systemImage: "archivebox") {
+                                core.send(.archiveThread(thread: thread.id))
+                            }
+                            .accessibilityIdentifier("archive-menu-\(thread.id)")
+                        }
+                    }
                 }
             }
         }
@@ -62,9 +76,9 @@ struct ThreadListView: View {
             core.view.confirm?.title ?? "", isPresented: confirmShown, titleVisibility: .visible
         ) {
             if let confirm = core.view.confirm {
-                Button(confirm.button, role: .destructive) { core.send(.confirmProjectAction) }
+                Button(confirm.button, role: .destructive) { core.send(.confirmAction) }
             }
-            Button("Cancel", role: .cancel) { core.send(.cancelProjectAction) }
+            Button("Cancel", role: .cancel) { core.send(.cancelConfirm) }
         }
     }
 
@@ -83,6 +97,6 @@ struct ThreadListView: View {
     private var confirmShown: Binding<Bool> {
         Binding(
             get: { core.view.confirm != nil },
-            set: { if !$0 && core.view.confirm != nil { core.send(.cancelProjectAction) } })
+            set: { if !$0 && core.view.confirm != nil { core.send(.cancelConfirm) } })
     }
 }
