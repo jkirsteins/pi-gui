@@ -95,6 +95,13 @@ export type BridgeInput =
 	title: string;
 	/** The notification body. */
 	body: string;
+}}
+	/** Tell the bridge the current badge count and the threads that stopped waiting. */
+	| { type: "badge", content: {
+	/** The number of threads waiting for the user. */
+	count: number;
+	/** The ids of threads that stopped waiting, to dismiss from the phone. */
+	done: string[];
 }};
 
 /** What the bridge wants done. The first five are for the JS shell, the rest go to main. */

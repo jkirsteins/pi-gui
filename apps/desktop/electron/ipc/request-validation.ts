@@ -771,6 +771,29 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
         action: { type: "dismiss", content: { card: expectNonEmptyString(content.card, "card") } },
       };
     }
+    case "set_model": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: "set_model",
+          content: {
+            provider: expectNonEmptyString(content.provider, "provider"),
+            model: expectNonEmptyString(content.model, "model"),
+          },
+        },
+      };
+    }
+    case "set_thinking_level": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: "set_thinking_level",
+          content: { level: expectNonEmptyString(content.level, "level") },
+        },
+      };
+    }
     default:
       throw new TypeError("Unknown action");
   }

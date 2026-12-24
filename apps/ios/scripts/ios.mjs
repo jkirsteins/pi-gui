@@ -155,6 +155,22 @@ async function generate() {
   await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
 }
 
+// Fails unless the built Info.plist at `plist` declares the remote-notification background mode.
+export function requireBackgroundMode(plist) {
+  const modes = spawnSync("plutil", ["-extract", "UIBackgroundModes", "json", "-o", "-", plist], {
+    encoding: "utf8",
+  });
+  let parsed;
+  try {
+    parsed = JSON.parse(modes.stdout);
+  } catch {
+    parsed = undefined;
+  }
+  if (!Array.isArray(parsed) || !parsed.includes("remote-notification")) {
+    fail("The built app does not declare the remote-notification background mode.");
+  }
+}
+
 async function build() {
   await generateCore();
   const built = await buildApp(iosDir, path.join(repoRoot, "target", "ios"));
@@ -177,6 +193,7 @@ async function build() {
     fail("The built app's bundle id is not me.kirsteins.pi.");
   if (read("NSCameraUsageDescription") === "")
     fail("The built app has no NSCameraUsageDescription.");
+  requireBackgroundMode(plist);
   process.stdout.write("ok: the app and its UI tests build\n");
 }
 
