@@ -297,7 +297,6 @@ The lead SHALL be able to end a task from any stage without a merged pull reques
 - **THEN** the saved task state has stage done and outcome completed in the first, and stage done and outcome closed in the second
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "a task whose pull request is closed can be completed or closed"`
 
-<<<<<<< HEAD
 ### Requirement: A merge approval stands until the pull request is merged
 
 When the task state records a merge approval for the ready pull request's number, the plugin SHALL NOT show the merge card. It SHALL send one displayed `merge-approved` message that starts a turn and names the pull request, and keep the archive choice. It SHALL send at most one per ready episode, counting the card's own message, also after the session is reopened. A settle that finds the pull request not ready ends the episode.
@@ -312,7 +311,7 @@ When the task state records a merge approval for the ready pull request's number
 - **AND** the task state still records a merge approval for 21 with archive
 - **AND** after the session is reopened no further message was sent
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "a merge approval stands: no second card, and one automatic merge message each time the pull request is ready again"`
-=======
+
 ### Requirement: A lead waiting on CI is named CI
 
 While a task is in the monitor stage and its pull request is open with at least one check pending and no check failed, the system SHALL name the lead thread "[CI] <task>". A ready pull request SHALL keep the name "[Ready] <task>". Otherwise in monitor the name SHALL be "[Merge] <task>". Other stages SHALL ignore the CI state.
@@ -335,4 +334,3 @@ A pull request SHALL count as waiting on CI when it is open, at least one check 
 - **THEN** it is pending for each of: open with one check run in status IN_PROGRESS and an empty conclusion; open with one check run in status QUEUED; open with one successful check run and one in progress; open with one commit status in state PENDING; open with one commit status in state EXPECTED; an open draft with one check in progress
 - **AND** it is not pending for each of: open with no checks; open with only successful checks; open with one failed check run and one in progress; open with one commit status in state ERROR and one check in progress; open with one commit status in state FAILURE and one check in progress; state CLOSED with one check in progress; state MERGED with one check in progress; JSON that does not parse
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/merge-ready.test.ts "checks pending rule"`
->>>>>>> origin/jk
