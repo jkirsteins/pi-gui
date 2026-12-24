@@ -32,7 +32,7 @@ None.
 
 - `apps/desktop/electron/remote/phone-badge.ts` (new), `apps/desktop/electron/platform/thread-notifier.ts`, `apps/desktop/electron/remote/remote-bridge-owner.ts`, `apps/desktop/electron/main.ts`.
 - `crates/pi-remote-node/src/io.rs`, `crates/pi-remote-node/src/bridge.rs`, and the generated TypeScript types of `pi-remote-node`.
-- `crates/pi-remote-core/src/view.rs`, `crates/pi-remote-core/src/app.rs`, and the generated Swift types.
+- `crates/pi-remote-core/src/view.rs`, `crates/pi-remote-core/src/app.rs`. The Swift types are generated at build time by `ios.mjs generate` and are not checked in.
 - `apps/relay/src/push.ts`, `apps/relay/src/worker.ts`.
 - `apps/ios/project.yml`, `apps/ios/Pi/Info.plist`, `apps/ios/Pi/Shell/PushNotifications.swift`, `apps/ios/Pi/Shell/PushRouting.swift`, `apps/ios/Pi/Views/RootView.swift`.
 - Privacy: the relay sees the badge count and the ids of threads that stopped waiting in clear text. Thread ids already pass in clear text on alert pushes. iOS reads `aps` before any app code runs, so the count cannot be sealed. The user accepted this.

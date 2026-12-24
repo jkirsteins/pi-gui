@@ -23,7 +23,7 @@
 ## 4. Phone core
 
 - [x] 4.1 Write `waiting_threads_follow_the_mirror_only_while_it_is_current` in `crates/pi-remote-core/tests/mirror.rs` first.
-- [x] 4.2 Add `waiting_threads: Option<Vec<String>>` to `ViewModel` (`crates/pi-remote-core/src/view.rs`) and fill it in `view` (`crates/pi-remote-core/src/app.rs`) as design D6 says. Regenerate the Swift types so the typegen test passes.
+- [x] 4.2 Add `waiting_threads: Option<Vec<String>>` to `ViewModel` (`crates/pi-remote-core/src/view.rs`) and fill it in `view` (`crates/pi-remote-core/src/app.rs`) as design D6 says. The Swift types are generated at build time (`apps/ios/generated/` is not checked in); make sure the typegen test passes.
 
 ## 5. iOS
 
