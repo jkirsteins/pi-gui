@@ -6,13 +6,14 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T22:49:54Z'
-updated_date: '2026-12-06T22:51:45Z'
+updated_date: '2026-12-24T07:13:39Z'
 labels:
   - onboarding
   - settings
   - lifecycle
   - mcp
-dependencies: []
+dependencies:
+  - TASK-470.7
 references:
   - plugins/lifecycle/roles.json
   - plugins/lifecycle/src/gates.ts
@@ -63,6 +64,14 @@ created: 2026-12-06T22:51:45Z
 ---
 
 2026-12-06: per-role model and effort overrides split out to TASK-181 (depends on this task). Keep the wizard open to an extra step and read required providers through one function, so TASK-181 can plug in without rework.
+
+---
+
+created: 2026-12-24T07:13:39Z
+
+---
+
+2026-12-24: provider sign-in, default billing type, model and effort now come from TASK-470.7 (onboarding in epic TASK-470). This wizard should reuse that step for Anthropic and OpenAI and drop the claude CLI check (the bridge is retired in TASK-470.11).
 
 ---
 <!-- COMMENTS:END -->

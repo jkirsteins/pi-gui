@@ -7,6 +7,8 @@ export const HEARTBEAT_CHECK_MS = 10000;
 export const ADMIT_MAX_MS = 300000;
 export const PUSH_BURST = 10;
 export const PUSH_REFILL_MS = 60000;
+export const BADGE_BURST = 30;
+export const BADGE_REFILL_MS = 10000;
 
 export function admitExpiry(now: number, ms: number): number {
   if (!Number.isFinite(ms) || ms <= 0) return 0;
@@ -31,17 +33,30 @@ export const CLOSE = {
 } as const;
 
 /**
- * Spends one push of a room's bucket at clock time `now` (ms). Refills one push per
- * `PUSH_REFILL_MS`, up to `PUSH_BURST`; a full bucket keeps no elapsed time.
+ * Spends one push of a bucket at clock time `now` (ms). Refills one push per `refillMs`,
+ * up to `burst`; a full bucket keeps no elapsed time.
  */
-export function spendPushToken(bucket: { tokens: number; at: number }, now: number): boolean {
-  const refill = Math.floor((now - bucket.at) / PUSH_REFILL_MS);
+export function spendToken(
+  bucket: { tokens: number; at: number },
+  now: number,
+  burst: number,
+  refillMs: number,
+): boolean {
+  const refill = Math.floor((now - bucket.at) / refillMs);
   if (refill > 0) {
-    bucket.tokens = Math.min(PUSH_BURST, bucket.tokens + refill);
-    bucket.at += refill * PUSH_REFILL_MS;
+    bucket.tokens = Math.min(burst, bucket.tokens + refill);
+    bucket.at += refill * refillMs;
   }
-  if (bucket.tokens >= PUSH_BURST) bucket.at = now;
+  if (bucket.tokens >= burst) bucket.at = now;
   if (bucket.tokens < 1) return false;
   bucket.tokens -= 1;
   return true;
+}
+
+export function spendPushToken(bucket: { tokens: number; at: number }, now: number): boolean {
+  return spendToken(bucket, now, PUSH_BURST, PUSH_REFILL_MS);
+}
+
+export function spendBadgeToken(bucket: { tokens: number; at: number }, now: number): boolean {
+  return spendToken(bucket, now, BADGE_BURST, BADGE_REFILL_MS);
 }
