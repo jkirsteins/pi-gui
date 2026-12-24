@@ -271,3 +271,15 @@ The envelope SHALL have `thread_model_options_request` and `thread_model_options
 - **WHEN** the test serializes and parses back the five messages of design.md, decision 1: the options request, the options with one model and two levels, the options with nothing, the `command` with `set_model`, and the `command` with `set_thinking_level`
 - **THEN** each one equals its JSON string in design.md, decision 1, and parses back to the same value
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol thread_model thread_model_options_and_picks_have_the_documented_json`
+
+### Requirement: A thread summary may carry a workflow's progress text
+
+`ThreadSummary` SHALL have an optional `workflow_progress` text. The desktop sets it only on an epic workflow thread. It SHALL be left out of the JSON when it is absent, so a summary without it reads and writes as before. Adding it SHALL not change the protocol version.
+
+#### Scenario: The progress text round-trips and a summary without it is unchanged
+
+- **WHEN** a test serializes and deserializes a `ThreadSummary` with `workflow_progress` "2 of 7 merged - 1 needs you - 1 failed - 1 running"
+- **AND** it deserializes the JSON `{"id":"t1","project_id":"p1","title":"Add a banner","status":"idle","needs_you":false}` and serializes it again
+- **THEN** the summary with the text comes back equal, and its JSON has the key `workflow_progress` with that text
+- **AND** the summary without it has no `workflow_progress` and serializes to the same JSON byte for byte
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol generated thread_summaries_carry_workflow_progress_and_read_without_it`
