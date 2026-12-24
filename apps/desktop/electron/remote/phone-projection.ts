@@ -1,9 +1,15 @@
-import { sessionKey, type SessionRef, type SessionTranscriptMessage } from "@pi-gui/session-driver";
+import {
+  parseShellCommand,
+  sessionKey,
+  type SessionRef,
+  type SessionTranscriptMessage,
+} from "@pi-gui/session-driver";
 import {
   EntryKind,
   IntentKind,
   type Card,
   type LimitLine,
+  type QueuedMessage,
   ThreadStatus,
   type Message,
   type Project,
@@ -13,7 +19,13 @@ import {
   type ThreadSummary,
   type TranscriptEntry,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import type { DesktopAppState, SessionRecord, SessionStatus } from "../../contracts/desktop-state";
+import { parseAnnotatedPrompt, queuedPreview } from "../../contracts/annotation-prompt";
+import type {
+  DesktopAppState,
+  QueuedComposerMessage,
+  SessionRecord,
+  SessionStatus,
+} from "../../contracts/desktop-state";
 import {
   THREAD_START_STEP_LABELS,
   THREAD_START_TITLE,
@@ -56,6 +68,8 @@ export const TITLE_MAX_CHARS = 120;
 export const ERROR_MAX_CHARS = 2000;
 export const ENTRY_MAX_BYTES = 8192;
 export const INTENT_MAX_BYTES = 16384;
+export const QUEUE_TEXT_MAX_BYTES = 2048;
+export const QUEUE_MAX_ITEMS = 8;
 export const TRIMMED_SUFFIX = " [trimmed]";
 
 export interface PhoneTranscript {
@@ -74,6 +88,8 @@ export interface PhoneProjection {
   readonly transcript?: PhoneTranscript;
   /** The open thread's card; empty when it has none. */
   readonly cards: readonly Card[];
+  /** The open thread's queued messages; empty when it has none. */
+  readonly queue: readonly QueuedMessage[];
   /** The provider limit lines; empty when none shows. */
   readonly limits: readonly LimitLine[];
   /** The open thread's intent, when one is open and listed. */
@@ -123,6 +139,36 @@ function trimText(text: string, maxBytes: number): string {
     end -= 1;
   }
   return bytes.subarray(0, end).toString("utf8") + TRIMMED_SUFFIX;
+}
+
+/** What the phone may do with a queued message, by the desktop composer's rules. */
+export function phoneQueueFlags(message: QueuedComposerMessage): {
+  readonly canSteer: boolean;
+  readonly canEdit: boolean;
+} {
+  const text = message.text;
+  return {
+    canSteer: message.mode !== "steer" && !parseShellCommand(text),
+    canEdit:
+      message.mode === "followUp" &&
+      !parseAnnotatedPrompt(text) &&
+      !/^[/!]/.test(text.trimStart()) &&
+      Buffer.byteLength(text, "utf8") <= QUEUE_TEXT_MAX_BYTES,
+  };
+}
+
+/** The first QUEUE_MAX_ITEMS queued messages as the phone shows them. */
+export function projectQueue(messages: readonly QueuedComposerMessage[]): QueuedMessage[] {
+  return messages.slice(0, QUEUE_MAX_ITEMS).map((message) => {
+    const { canSteer, canEdit } = phoneQueueFlags(message);
+    return {
+      id: message.id,
+      text: trimText(queuedPreview(message), QUEUE_TEXT_MAX_BYTES),
+      ...(message.attachments.length > 0 ? { attachments: message.attachments.length } : {}),
+      ...(canSteer ? { can_steer: true } : {}),
+      ...(canEdit ? { can_edit: true } : {}),
+    } as QueuedMessage;
+  });
 }
 
 export function trimEntryText(text: string): string {
@@ -498,6 +544,7 @@ const rankOf = (thread: ThreadSummary) => (hidden(thread) ? 2 : urgent(thread) ?
 /** The snapshot, then changes on the same `seq` that carry the rows it left out. */
 export function snapshotMessages(seq: number, projection: PhoneProjection): Message[] {
   const { projects, threads, transcript, cards, limits, intent } = projection;
+  const queuedItems = projection.queue;
   const owning = new Set(threads.map((thread) => thread.project_id));
   const snapshotProjects = projects.filter((project) => owning.has(project.id));
   const sizes = threads.map(jsonBytes);
@@ -518,6 +565,7 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
     projects: snapshotProjects,
     threads: inSnapshot,
     ...(cards.length > 0 ? { cards: [...cards] } : {}),
+    ...(queuedItems.length > 0 ? { queue: [...queuedItems] } : {}),
     ...(limits.length > 0 ? { limits: [...limits] } : {}),
   };
   const buildSnapshot = (base: typeof baseWithout & { intent?: PhoneIntent }): Message =>

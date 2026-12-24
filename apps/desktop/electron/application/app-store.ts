@@ -2068,6 +2068,14 @@ export class DesktopAppStore {
     return this.conversationOwner.steerQueuedComposerMessage(sessionRef, messageId);
   }
 
+  async replaceQueuedMessageTextFromPhone(
+    sessionRef: SessionRef,
+    messageId: string,
+    text: string,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.replaceQueuedMessageText(sessionRef, messageId, text);
+  }
+
   /**
    * The Stop button's steps (close questions, end the run, drop the queue) for a thread that
    * is running or has queued messages. Returns whether there was anything to stop.

@@ -1496,6 +1496,13 @@ app
             },
             commands: {
               snapshot: () => store.snapshot(),
+              queuedMessages: (sessionRef) => store.getQueuedComposerMessages(sessionRef),
+              steerQueued: (sessionRef, messageId) =>
+                store.steerQueuedComposerMessage(sessionRef, messageId),
+              removeQueued: (sessionRef, messageId) =>
+                store.removeQueuedComposerMessage(sessionRef, messageId),
+              editQueued: (sessionRef, messageId, text) =>
+                store.replaceQueuedMessageTextFromPhone(sessionRef, messageId, text),
               submit: (sessionRef, text, deliverAs, attachments) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs, attachments),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),

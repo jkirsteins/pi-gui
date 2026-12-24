@@ -5,6 +5,7 @@ import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi
 import {
   createEmptyDesktopAppState,
   type DesktopAppState,
+  type QueuedComposerMessage,
   type SessionExtensionUiUpdate,
   type SessionRecord,
   type WorkspaceRecord,
@@ -95,6 +96,7 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
   const uiListeners: ((update: SessionExtensionUiUpdate) => void)[] = [];
   const transcripts = new Map<string, readonly TranscriptMessage[]>();
   const taskStates = new Map<string, { understanding?: string }>();
+  const queues = new Map<string, readonly QueuedComposerMessage[]>();
   const sent: { at: number; message: Message }[] = [];
   const submitted: { ref: SessionRef; text: string; deliverAs: string | undefined }[] = [];
   const modelChanges: { ref: SessionRef; provider: string; modelId: string }[] = [];
@@ -174,6 +176,10 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
     },
     commands: {
       snapshot: () => current,
+      steerQueued: async () => undefined,
+      removeQueued: async () => undefined,
+      editQueued: async () => undefined,
+      queuedMessages: (ref) => queues.get(`${ref.workspaceId}:${ref.sessionId}`) ?? [],
       submit: async (ref, text, deliverAs) => {
         submitted.push({ ref, text, deliverAs });
       },
@@ -190,6 +196,8 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
   return {
     host,
     backlog,
+    /** The store queue of each thread, by `workspace:session`. */
+    queues,
     sent,
     submitted,
     modelChanges,

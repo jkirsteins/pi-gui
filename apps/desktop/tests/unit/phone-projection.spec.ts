@@ -264,7 +264,7 @@ test("the projection lists projects and threads with the mvp fields", () => {
       .map((folder) => folder.id),
   );
   expect(crowded.threads).toHaveLength(400);
-  for (const message of snapshotMessages(1, { ...crowded, cards: [], limits: [] })) {
+  for (const message of snapshotMessages(1, { ...crowded, cards: [], queue: [], limits: [] })) {
     expect(messageBytes(message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
   }
 
@@ -1236,7 +1236,7 @@ test("a live lead of an archived workflow is a plain row marked workflow_archive
   expect(l2.workflow_thread).toBe("main:G");
   expect(l2).not.toHaveProperty("workflow_archived");
 
-  const [snapshot] = snapshotMessages(1, { ...projection, cards: [], limits: [] });
+  const [snapshot] = snapshotMessages(1, { ...projection, cards: [], queue: [], limits: [] });
   const sent = (snapshot as { content: { threads: ThreadSummary[] } }).content.threads.map(
     (thread) => thread.id,
   );
@@ -1538,7 +1538,7 @@ test("a large row and the project list never share a message past the limit", ()
   expect(
     messageBytes({ type: "state_change", content: { seq: 1, base: 1, threads: [lead] } }),
   ).toBeLessThan(MAX_PLAINTEXT_BYTES);
-  const messages = snapshotMessages(1, { ...list, cards: [], limits: [] });
+  const messages = snapshotMessages(1, { ...list, cards: [], queue: [], limits: [] });
   for (const message of messages)
     expect(messageBytes(message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
   const phone = phoneAfter(messages.map((message) => ({ message })));
