@@ -1016,7 +1016,6 @@ The user SHALL be able to pick only when the composer lists options, the view is
 - **THEN** the user cannot pick, and a pick sends nothing
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core thread_model a_pick_sends_its_command_and_waits_for_the_desktops_answer`
 
-<<<<<<< HEAD
 ### Requirement: An answer chosen on a notification goes to the desktop over a fresh session
 
 On `NotificationAnswer { id, thread, card, option }`, the core SHALL send a `command` for `thread` with the action `answer`, the card and the option, and no text. It SHALL send it only on a session whose socket it connected after the answer arrived, so it SHALL reconnect when an older socket is open; a socket from before may have died while the app was suspended. On the desktop's `command_result`, the core SHALL ask the shell for `NotificationOutcome { id, error }`.
@@ -1051,7 +1050,7 @@ When an answer does not land, the core SHALL ask the shell for `NotificationOutc
 - **WHEN** a core with no stored credentials gets `NotificationAnswer` with id `n5` before `Start`, then starts and loads nothing
 - **THEN** the shell gets exactly one `NotificationOutcome` for `n5`, with the error "This phone is not paired.", and asks for no socket operation
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core notification_answers a_notification_answer_that_does_not_land_reports_why`
-=======
+
 ### Requirement: A pending phone start survives a connection loss
 
 On version 8 or higher, a session end after the `start_thread` went out SHALL keep the start pending with no error, and the next session of version 8 or higher SHALL send the same `start_thread` again, with the same id and attachments. The core SHALL stop pending and show "Not confirmed: the connection was lost." when it is replaced, refused or revoked, when the next handshake is incompatible, or when the ended or the next session is older than version 8.
@@ -1172,4 +1171,3 @@ Opening a task SHALL show the backlog of its project. When a complete list holds
 - **WHEN** the shell sends `CloseBacklogTask`
 - **THEN** the view has a backlog and no detail
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core backlog the_open_task_is_asked_for_after_each_list_and_shows_every_section`
->>>>>>> origin/jk

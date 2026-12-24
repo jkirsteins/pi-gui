@@ -726,7 +726,6 @@ In the thread list, a tap on one button of a project header SHALL fire only that
 - **THEN** neither `new-thread-cancel` nor `run-menu-close` shows within 3 seconds
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testProjectHeaderButtonsFireAlone`
 
-<<<<<<< HEAD
 ### Requirement: The notification extension adds one action per option of a quick answer
 
 For a notice that opens and carries `quick`, the extension SHALL register a category and set it on the content before handing it back. The category SHALL have one action per option, in order, titled with the option, each needing the phone unlocked. Its id SHALL come from an unambiguous encoding of the ordered options. The user info SHALL keep `thread` and `sealed` and get no `quick`. A notice without `quick` SHALL get no category.
@@ -770,7 +769,7 @@ On a chosen option, the app SHALL take the card and options only from the sealed
 - **THEN** it gives thread `w9:x`, card `forged`, option 1 and the label "B"
 - **AND** with unsealed data allowed, the same content with the category id for "Yes" and "No" gives nothing, the matching content with one character of `sealed` changed gives nothing, and the matching content plus that plain `quick`, with one character of `sealed` changed and the category id for "A", "B" and "C", gives nothing
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testQuickAnswerComesOnlyFromTheSealedNotice`
-=======
+
 ### Requirement: The New thread model menu shows each provider's model once
 
 The New thread model menu SHALL show one row for each provider and model, even when two providers offer the same model ID. Picking a row SHALL pick that row's provider and model. The demo New thread options SHALL include "Claude Sonnet 5.5" from `claude-bridge` and "Anthropic: Claude Sonnet 5.5" from `anthropic`, both with the model ID `claude-sonnet-5-5`.
@@ -878,4 +877,3 @@ The composer's model and thinking menus SHALL each be at least 44 by 44 points, 
 - **THEN** every control the requirement "Screens do not overlap, clip or have small controls" names is at least 44 points wide and 44 points high
 - **AND** that includes `composer-model` and `composer-thinking` on both thread screens
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/LayoutTests/testControlsAreBigEnoughToTap`
->>>>>>> origin/jk

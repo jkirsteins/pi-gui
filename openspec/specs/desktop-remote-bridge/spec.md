@@ -275,7 +275,6 @@ The bridge SHALL save a valid `push_registration` token in the sending phone's r
 - **THEN** the last saved phones hold no phone record and neither T1 nor T2, and the bridge sends no `push` text after the revoke
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge a_confirmed_phones_token_is_saved_and_pushed_and_revoke_forgets_it`
 
-<<<<<<< HEAD
 ### Requirement: The bridge seals a push's quick answer, or leaves it out when the sealed value would be too long
 
 The input `push` SHALL take an optional `quick`: the owner thread, the request id and the options. The bridge SHALL seal `quick` into the notice with the title and body. When the sealed value would then be longer than 3000 characters, it SHALL seal the notice without `quick`. The `push` text to the relay SHALL keep exactly the keys `type`, `token`, `thread` and `sealed`, with no readable part of `quick`.
@@ -289,7 +288,7 @@ The input `push` SHALL take an optional `quick`: the owner thread, the request i
 - **WHEN** main sends the same `push`, but with three options of 300 characters each
 - **THEN** the bridge sends one `push` text whose `sealed` has at most 3000 characters and opens with key B for the thread `w1:f` to a notice with the title "Fix login", the body "PR #21 is ready. Merge it?" and no `quick`
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge a_pushs_quick_answer_is_sealed_and_a_too_long_one_is_left_out`
-=======
+
 ### Requirement: The bridge sends one silent update, shortly after the phone gets out of date
 
 The bridge SHALL keep the latest `badge` count, its unsent `done` ids, and the token and badge of the last relay `push` or `badge` text; `ready` SHALL forget the last. A `push` for a thread SHALL drop that thread from the unsent ids. With a token while authenticated, when the count differs from the last sent or unsent ids exist, the bridge SHALL start a 1000 ms timer, and when it fires and this still holds, send one `badge` text with the count and at most 20 sorted ids.
@@ -317,4 +316,3 @@ The bridge SHALL keep the latest `badge` count, its unsent `done` ids, and the t
 - **WHEN** the user revokes the phone and main sends `badge` 4 done `["w1:s5"]`
 - **THEN** the bridge starts no badge timer and sends no `badge` text
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge a_badge_text_goes_out_only_when_the_phone_is_still_out_of_date_after_a_short_delay`
->>>>>>> origin/jk
