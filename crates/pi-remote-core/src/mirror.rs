@@ -339,6 +339,7 @@ impl Mirror {
                         stage: t.stage.as_deref().map(stage_badge),
                         indicator: indicator(t),
                         backlog_task: t.backlog_task.clone(),
+                        workflow_progress: t.workflow_progress.clone(),
                         needs_you: t.needs_you,
                         can_archive: false,
                     })
