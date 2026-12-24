@@ -52,15 +52,26 @@ export async function ensureEmptyFolder(path: string): Promise<void> {
   }
 }
 
-/** Removes the empty folders from `deepest` up to `top`; a folder that holds anything stops the walk. */
-async function removeMadeParents(deepest: string, top: string): Promise<void> {
-  for (let dir = deepest; ; dir = dirname(dir)) {
-    const removed = await rmdir(dir).then(
-      () => true,
-      () => false,
-    );
-    if (!removed || dir === top) return;
+/** The parent folders of `path` that do not exist yet, outermost first. */
+async function missingParents(path: string): Promise<string[]> {
+  const missing: string[] = [];
+  for (let dir = dirname(path); ; dir = dirname(dir)) {
+    if (
+      await stat(dir).then(
+        () => true,
+        () => false,
+      )
+    ) {
+      return missing;
+    }
+    missing.unshift(dir);
+    if (dirname(dir) === dir) return missing;
   }
+}
+
+/** Removes the given folders, deepest first. `rmdir` removes only empty folders, so one that holds anything stays. */
+async function removeEmptyFolders(folders: readonly string[]): Promise<void> {
+  for (const dir of [...folders].reverse()) await rmdir(dir).catch(() => undefined);
 }
 
 export async function createNewProject(
@@ -72,8 +83,9 @@ export async function createNewProject(
     throw new Error("Enter a folder name, not a path.");
   }
   const path = join(input.baseFolder, name);
-  const madeParent = await mkdir(dirname(path), { recursive: true });
+  const made = await missingParents(path);
   try {
+    await mkdir(dirname(path), { recursive: true });
     await ensureEmptyFolder(path);
     await execFileAsync("git", ["init"], { cwd: path });
 
@@ -92,7 +104,7 @@ export async function createNewProject(
     });
     return { workspaceId: record.workspaceId, sessionId: record.sessionId };
   } catch (error) {
-    if (madeParent) await removeMadeParents(dirname(path), madeParent);
+    await removeEmptyFolders(made);
     throw error;
   }
 }

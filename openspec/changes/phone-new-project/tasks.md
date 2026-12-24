@@ -53,3 +53,30 @@ Refuted:
 
 - Finding 3: refuted at first. The reviewer kept it open, and the user chose to reword the contract. See R1.6.
 - Finding 4: refuted at first. The reviewer kept it open, and the user chose to fix it in this pull request. See R1.7.
+
+## Review fix round 2
+
+- [x] R2.1 Finding 1 (rules 1 and 2, accepted): a recursive `mkdir` that fails part way leaves the folders it already made. I reproduced it in `/tmp/spike-np-mkdir2.mjs` (spike S10): `mkdir(<root>/partial/<300 x>/Projects, { recursive: true })` throws `ENAMETOOLONG` after it made `<root>/partial`. The `try` in `createNewProject` starts only after that `mkdir`, so nothing removes `partial`. Fix in `apps/desktop/electron/workspace/new-project.ts`. List the missing parents before any `mkdir`, and remove them on any failure, the failing `mkdir` included.
+  - Replace `removeMadeParents` with two functions:
+
+    ```ts
+    /** The parent folders of `path` that do not exist yet, outermost first. */
+    async function missingParents(path: string): Promise<string[]> {
+      const missing: string[] = [];
+      for (let dir = dirname(path); ; dir = dirname(dir)) {
+        if (await stat(dir).then(() => true, () => false)) return missing;
+        missing.unshift(dir);
+        if (dirname(dir) === dir) return missing;
+      }
+    }
+
+    /** Removes the given folders, deepest first. `rmdir` removes only empty folders, so one that holds anything stays. */
+    async function removeEmptyFolders(folders: readonly string[]): Promise<void> {
+      for (const dir of [...folders].reverse()) await rmdir(dir).catch(() => undefined);
+    }
+    ```
+
+  - In `createNewProject`, replace `const madeParent = await mkdir(dirname(path), { recursive: true });` with `const made = await missingParents(path);`. Move `await mkdir(dirname(path), { recursive: true });` inside the `try`, as its first line, before `await ensureEmptyFolder(path)`. In the `catch`, replace the `removeMadeParents` call with `await removeEmptyFolders(made);`. A folder that does not exist (it was never made) makes `rmdir` fail, and the loop goes on to its parent. A folder that holds anything also makes `rmdir` fail, so it stays.
+  - Test first: in `apps/desktop/tests/unit/phone-new-project.spec.ts`, in the test "a non-empty folder, a bad name, a too-long name and a relative folder are refused and nothing is left behind", add a case after the too-long-name case. Send base folder `path.join(tmp, "partial", "x".repeat(300), "Projects")` and name "my-app". Assert `ok` false with a non-empty error, `fs.stat(path.join(tmp, "partial"))` rejects, and `fs.readdir(tmp)` is `["taken"]`. It fails before the fix, because `<tmp>/partial` is left (the reviewer's run and spike S10 both show it).
+  - Spike S10 is already recorded in `design.md` under Spikes. Commit that edit with this fix.
+- [x] R2.2 Run the scenario command `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-new-project.spec.ts -g "a non-empty folder, a bad name, a too-long name and a relative folder are refused and nothing is left behind"`, the whole `phone-new-project.spec.ts` and `new-project-defaults.spec.ts`, and `pnpm --dir apps/desktop run typecheck`. All pass. Commit and push.

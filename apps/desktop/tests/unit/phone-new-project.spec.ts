@@ -246,6 +246,17 @@ test("a non-empty folder, a bad name, a too-long name and a relative folder are 
   await expect(fs.stat(path.join(tmp, "fresh"))).rejects.toThrow();
   expect(await fs.readdir(tmp)).toEqual(["taken"]);
 
+  const partial = error(
+    await asked({
+      base_folder: path.join(tmp, "partial", "x".repeat(300), "Projects"),
+      name: "my-app",
+    }),
+  );
+  expect(partial.ok).toBe(false);
+  expect(partial.error).toBeTruthy();
+  await expect(fs.stat(path.join(tmp, "partial"))).rejects.toThrow();
+  expect(await fs.readdir(tmp)).toEqual(["taken"]);
+
   const calls: CreateProjectInput[] = [];
   const spy: PhoneCreateHost = {
     createProject: async (input) => {
