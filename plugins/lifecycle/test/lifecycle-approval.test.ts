@@ -43,6 +43,7 @@ test("set_stage asks to approve the design with the change as tabs", async () =>
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},

@@ -77,6 +77,7 @@ async function thread(cwd: string, calls: Call[], role: "lead" | "none" = "lead"
     appendEntry: () => {},
     registerTool: (tool: { name: string } & Tool) => tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     registerMcpServer: (_name: string, config: Record<string, unknown>) => registered.push(config),
     unregisterMcpServer: () => {},

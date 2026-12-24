@@ -89,6 +89,7 @@ async function thread(root: string, opts: Opts) {
       messages.push(message),
     registerTool: (tool: { name: string; execute: never }) => tools.set(tool.name, tool.execute),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: (name: string) =>
       name === "pi-gui-parent-session" && opts.role === "helper" ? "lead-session" : undefined,
     registerMcpServer: () => {},

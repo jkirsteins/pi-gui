@@ -62,6 +62,7 @@ async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = 
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getThinkingLevel: () => "medium",
     getFlag: (flag: string) => (flag === "pi-gui-parent-session" ? opts.parent : undefined),
     events: { on: () => () => {}, emit: () => {} },
