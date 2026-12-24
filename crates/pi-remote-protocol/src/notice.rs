@@ -16,7 +16,24 @@ pub struct Notice {
     pub title: String,
     /// The body.
     pub body: String,
+    /// The card the notification can answer, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick: Option<NoticeQuickAnswer>,
 }
+
+/// The card a notification can answer: the thread that owns it, its request id and its options.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct NoticeQuickAnswer {
+    /// The owner thread id.
+    pub thread: String,
+    /// The request id of the card.
+    pub card: String,
+    /// The options, in order.
+    pub options: Vec<String>,
+}
+
+/// The longest sealed value the relay forwards.
+pub const SEALED_NOTICE_MAX_CHARS: usize = 3000;
 
 /// Characters kept of a title.
 pub const NOTICE_TITLE_CHARS: usize = 80;
@@ -25,6 +42,7 @@ pub const NOTICE_TITLE_CHARS: usize = 80;
 pub const NOTICE_BODY_CHARS: usize = 240;
 
 const NONCE_BYTES: usize = 12;
+const TAG_BYTES: usize = 16;
 const INFO: &[u8] = b"pi-gui-notice-v1";
 
 fn cut(text: &str, limit: usize) -> String {
@@ -58,11 +76,17 @@ pub fn seal_notice(
     notice: &Notice,
     nonce: [u8; 12],
 ) -> String {
-    let cut_notice = Notice {
+    let mut cut_notice = Notice {
         title: cut(&notice.title, NOTICE_TITLE_CHARS),
         body: cut(&notice.body, NOTICE_BODY_CHARS),
+        quick: notice.quick.clone(),
     };
-    let plain = serde_json::to_vec(&cut_notice).expect("a notice always serializes");
+    let mut plain = serde_json::to_vec(&cut_notice).expect("a notice always serializes");
+    let sealed_chars = ((NONCE_BYTES + plain.len() + TAG_BYTES) * 4).div_ceil(3);
+    if sealed_chars > SEALED_NOTICE_MAX_CHARS {
+        cut_notice.quick = None;
+        plain = serde_json::to_vec(&cut_notice).expect("a notice always serializes");
+    }
     let sealed = cipher(desktop, phone)
         .encrypt(
             &Nonce::from(nonce),

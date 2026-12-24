@@ -2871,6 +2871,21 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  async setQuickAnswers(on: boolean): Promise<DesktopAppState> {
+    await this.initialize();
+    if (this.state.quickAnswers === on) {
+      return copyStateSharingChildren(this.state);
+    }
+    this.state = {
+      ...this.state,
+      quickAnswers: on,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    this.schedulePersistUiState();
+    return this.emit();
+  }
+
   /** Phone access runs only while its switch can be saved. */
   private phoneAccessEffective(): boolean {
     return this.phoneAccessEnabled && this.uiStatePersistence.ready;
@@ -4142,6 +4157,7 @@ export class DesktopAppStore {
       threadGrouping: persisted.threadGrouping ?? "time",
       collapsedWorkspaceIds: persisted.collapsedWorkspaceIds ?? [],
       enableTransparency: persisted.enableTransparency ?? this.state.enableTransparency,
+      quickAnswers: persisted.quickAnswers ?? this.state.quickAnswers,
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
     this.applyTurnSlotSettings(false);
@@ -6376,6 +6392,7 @@ export class DesktopAppStore {
       collapsedWorkspaceIds:
         this.state.collapsedWorkspaceIds.length > 0 ? this.state.collapsedWorkspaceIds : undefined,
       enableTransparency: this.state.enableTransparency,
+      quickAnswers: this.state.quickAnswers || undefined,
       phoneAccessEnabled: this.phoneAccessEnabled || undefined,
       remoteRelayUrl: this.remoteRelayUrl,
     };
