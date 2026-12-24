@@ -356,6 +356,14 @@ export enum ThreadStatus {
 	Failed = "failed",
 }
 
+/** Where a thread's CI wait mark comes from. */
+export enum CiWaiting {
+	/** The thread itself waits on CI checks. */
+	Own = "own",
+	/** A thread under this one waits on CI checks. */
+	RolledUp = "rolled_up",
+}
+
 /** One thread of a task, as the desktop's pill row shows it. */
 export interface TaskThread {
 	/** The thread id. */
@@ -394,6 +402,8 @@ export interface ThreadSummary {
 	needs_you: boolean;
 	/** Whether the row shows the grey running mark: threads under it run, the thread itself does not. */
 	rolled_up_running?: boolean;
+	/** Where the row's CI wait mark comes from. Left out when the row shows no CI mark. */
+	ci_waiting?: CiWaiting;
 	/** The id of the task's lead, when this thread is a worker or helper of a task. */
 	task_lead?: string;
 	/** The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order. */

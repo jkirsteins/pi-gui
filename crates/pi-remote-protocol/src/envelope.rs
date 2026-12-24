@@ -117,6 +117,17 @@ pub enum StartKind {
     Plan,
 }
 
+/// Where a thread's CI wait mark comes from.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CiWaiting {
+    /// The thread itself waits on CI checks.
+    Own,
+    /// A thread under this one waits on CI checks.
+    RolledUp,
+}
+
 /// The run state of a thread.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +170,9 @@ pub struct ThreadSummary {
     /// Whether the row shows the grey running mark: threads under it run, the thread itself does not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub rolled_up_running: bool,
+    /// Where the row's CI wait mark comes from. Left out when the row shows no CI mark.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci_waiting: Option<CiWaiting>,
     /// The id of the task's lead, when this thread is a worker or helper of a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_lead: Option<String>,

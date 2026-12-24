@@ -101,6 +101,7 @@ fn summary(
         task_lead: None,
         task_threads: Vec::new(),
         rolled_up_running: false,
+        ci_waiting: None,
         workflow_thread: None,
         workflow_archived: false,
         workflow_threads: Vec::new(),

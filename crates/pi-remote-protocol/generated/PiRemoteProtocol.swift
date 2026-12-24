@@ -595,6 +595,14 @@ public enum ThreadStatus: String, Codable {
 	case failed
 }
 
+/// Where a thread's CI wait mark comes from.
+public enum CiWaiting: String, Codable {
+	/// The thread itself waits on CI checks.
+	case own
+	/// A thread under this one waits on CI checks.
+	case rolledUp = "rolled_up"
+}
+
 /// One thread of a task, as the desktop's pill row shows it.
 public struct TaskThread: Codable {
 	/// The thread id.
@@ -642,6 +650,8 @@ public struct ThreadSummary: Codable {
 	public let needs_you: Bool
 	/// Whether the row shows the grey running mark: threads under it run, the thread itself does not.
 	public let rolled_up_running: Bool?
+	/// Where the row's CI wait mark comes from. Left out when the row shows no CI mark.
+	public let ci_waiting: CiWaiting?
 	/// The id of the task's lead, when this thread is a worker or helper of a task.
 	public let task_lead: String?
 	/// The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order.
@@ -654,7 +664,7 @@ public struct ThreadSummary: Codable {
 	/// The pills of a workflow thread: its own pill first, then its subtask leads.
 	public let workflow_threads: [TaskThread]?
 
-	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?) {
+	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, ci_waiting: CiWaiting?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?) {
 		self.id = id
 		self.project_id = project_id
 		self.title = title
@@ -665,6 +675,7 @@ public struct ThreadSummary: Codable {
 		self.thinking_level = thinking_level
 		self.needs_you = needs_you
 		self.rolled_up_running = rolled_up_running
+		self.ci_waiting = ci_waiting
 		self.task_lead = task_lead
 		self.task_threads = task_threads
 		self.workflow_thread = workflow_thread

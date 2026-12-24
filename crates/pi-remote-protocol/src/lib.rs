@@ -11,12 +11,12 @@ mod session;
 
 pub use envelope::{
     BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
-    BacklogProject, BacklogTask, BacklogTaskDetail, Card, CardClose, EntryKind, Hello, HelloReply,
-    ImagePage, ImageSource, IntentKind, LimitLine, LimitTone, Message, ModelChoice, ModelRef,
-    Project, ProjectAction, QuestionEntry, RunOutput, RunState, Script, ScriptGroup, ScriptList,
-    SectionPage, StartEnvironment, StartKind, StateChange, StateSnapshot, TaskThread, ThreadAction,
-    ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
-    UploadKind, VersionRange,
+    BacklogProject, BacklogTask, BacklogTaskDetail, Card, CardClose, CiWaiting, EntryKind, Hello,
+    HelloReply, ImagePage, ImageSource, IntentKind, LimitLine, LimitTone, Message, ModelChoice,
+    ModelRef, Project, ProjectAction, QuestionEntry, RunOutput, RunState, Script, ScriptGroup,
+    ScriptList, SectionPage, StartEnvironment, StartKind, StateChange, StateSnapshot, TaskThread,
+    ThreadAction, ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry,
+    TranscriptPage, UploadKind, VersionRange,
 };
 pub use handshake::{
     Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate,

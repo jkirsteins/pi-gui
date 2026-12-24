@@ -148,6 +148,7 @@ fn thread_summaries_carry_task_fields_and_read_without_them() {
         model: None,
         thinking_level: None,
         rolled_up_running: false,
+        ci_waiting: None,
         task_lead: None,
         task_threads: Vec::new(),
         workflow_thread: None,
