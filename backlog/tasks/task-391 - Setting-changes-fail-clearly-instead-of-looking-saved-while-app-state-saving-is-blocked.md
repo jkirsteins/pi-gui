@@ -11,6 +11,7 @@ labels:
   - persistence
   - settings
 dependencies: []
+parent_task_id: TASK-473
 priority: low
 type: bug
 ordinal: 472000

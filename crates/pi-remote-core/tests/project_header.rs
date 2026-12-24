@@ -58,7 +58,7 @@ fn restarted(shell: &Shell, prefs: Option<Vec<u8>>, desktop: &mut FakeDesktop) -
 fn folding_stays_on_the_phone_and_survives_a_restart() {
     let mut desktop = FakeDesktop::new();
     let mut shell = paired_online(&mut desktop);
-    assert_eq!(desktop.session.as_ref().map(Session::version), Some(6));
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(9));
     shell.deliver(&mut desktop, &folding_snapshot());
     desktop.read(&shell);
 
@@ -267,7 +267,7 @@ fn nothing_possible(shell: &mut Shell, desktop: &mut FakeDesktop) {
     act(shell, "P2", HeaderAction::RemoveWorktree);
     act(shell, "P1", HeaderAction::Remove);
     assert!(shell.view().confirm.is_none());
-    shell.send(Event::ConfirmProjectAction);
+    shell.send(Event::ConfirmAction);
     shell.send(Event::OpenRunMenu {
         project: "P1".into(),
     });
@@ -286,13 +286,12 @@ fn removes_ask_first_and_header_actions_need_an_online_version_5_desktop() {
     assert_eq!(
         shell.view().confirm,
         Some(ConfirmView {
-            project: "P1".into(),
             title: "Remove P1 from pi-gui? This will not delete any files.".into(),
             button: "Remove".into()
         })
     );
     assert!(desktop.read(&shell).is_empty());
-    shell.send(Event::CancelProjectAction);
+    shell.send(Event::CancelConfirm);
     assert!(shell.view().confirm.is_none());
     assert!(desktop.read(&shell).is_empty());
 
@@ -307,7 +306,7 @@ fn removes_ask_first_and_header_actions_need_an_online_version_5_desktop() {
         "Remove worktree P2? This removes the git worktree from disk."
     );
     assert_eq!(confirm.button, "Remove worktree");
-    shell.send(Event::ConfirmProjectAction);
+    shell.send(Event::ConfirmAction);
     assert_eq!(
         desktop.read(&shell),
         vec![command_message("c1", "P2", ProjectAction::RemoveWorktree)]
@@ -316,7 +315,7 @@ fn removes_ask_first_and_header_actions_need_an_online_version_5_desktop() {
 
     act(&mut shell, "P1", HeaderAction::Remove);
     shell.presence(false);
-    shell.send(Event::ConfirmProjectAction);
+    shell.send(Event::ConfirmAction);
     assert!(shell.view().confirm.is_none());
     assert!(desktop.read(&shell).is_empty());
 
@@ -342,11 +341,17 @@ fn removes_ask_first_and_header_actions_need_an_online_version_5_desktop() {
     let mut demo = Shell::new();
     demo.send(Event::Start);
     demo.send(Event::StartDemo);
-    assert!(demo.view().projects.iter().all(|p| p.menu.is_none()));
-    act(&mut demo, "demo-pi-gui", HeaderAction::Remove);
-    assert!(demo.view().confirm.is_none());
+    let view = demo.view();
+    let menu_of = |id: &str| {
+        view.projects
+            .iter()
+            .find(|p| p.id == id)
+            .and_then(|p| p.menu.clone())
+    };
+    assert!(menu_of("demo-pi-gui").is_some_and(|m| m.run));
+    assert!(menu_of("demo-website").is_none_or(|m| !m.run));
     demo.send(Event::OpenRunMenu {
-        project: "demo-pi-gui".into(),
+        project: "demo-website".into(),
     });
     assert!(demo.view().run_menu.is_none());
 }

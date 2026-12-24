@@ -327,9 +327,14 @@ pub enum Event {
         action: HeaderAction,
     },
     /// The user confirmed the open confirmation.
-    ConfirmProjectAction,
+    ConfirmAction,
     /// The user cancelled the open confirmation.
-    CancelProjectAction,
+    CancelConfirm,
+    /// The user asked to archive a thread from the list.
+    ArchiveThread {
+        /// The thread id.
+        thread: String,
+    },
     /// The user opened a project's Run menu.
     OpenRunMenu {
         /// The project id.
@@ -381,6 +386,18 @@ pub enum Event {
     },
     /// The user stopped the running thread.
     Stop,
+    /// The user picked a model in the open thread's composer.
+    PickThreadModel {
+        /// The provider id.
+        provider: String,
+        /// The model id.
+        model: String,
+    },
+    /// The user picked a thinking level in the open thread's composer.
+    PickThreadThinking {
+        /// The thinking level.
+        level: String,
+    },
     /// The user ticked or unticked an option of the card.
     TickOption {
         /// The option.
@@ -451,6 +468,10 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     PhoneKey(Vec<u8>),
+    /// The shell returned random bytes for a thread start id.
+    #[serde(skip)]
+    #[facet(skip)]
+    StartId(Vec<u8>),
     /// The shell returned random bytes for a handshake.
     #[serde(skip)]
     #[facet(skip)]

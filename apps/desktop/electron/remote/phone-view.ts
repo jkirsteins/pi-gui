@@ -17,7 +17,12 @@ import {
   type PhoneProjectHost,
 } from "./phone-projects";
 import { PhoneRunWatch, type PhoneRunHost } from "./phone-run-watch";
-import { handlePhoneStart, newThreadOptionsMessage, type PhoneStartHost } from "./phone-start";
+import {
+  handlePhoneStart,
+  newThreadOptionsMessage,
+  threadModelOptionsMessage,
+  type PhoneStartHost,
+} from "./phone-start";
 import { PhoneUploads, type ImageSize } from "./phone-uploads";
 import {
   changeMessage,
@@ -265,6 +270,11 @@ export class PhoneView {
       }
       case "new_thread_options_request": {
         const answer = newThreadOptionsMessage(message.content, this.host.snapshot());
+        if (answer) this.host.send(answer);
+        return;
+      }
+      case "thread_model_options_request": {
+        const answer = threadModelOptionsMessage(message.content, this.host.snapshot());
         if (answer) this.host.send(answer);
         return;
       }

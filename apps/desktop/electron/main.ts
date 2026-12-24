@@ -52,7 +52,9 @@ import { readState } from "../../../plugins/lifecycle/src/state";
 import { isTaskWorkspace } from "../contracts/task-threads";
 import { TaskStateWatcher } from "./workbench/task-state-watcher";
 import { readThreadIntent } from "./workbench/thread-intent";
+import { archiveIfLive } from "./remote/phone-commands";
 import { PhoneView } from "./remote/phone-view";
+import { phoneBadgeSink, watchPhoneBadge } from "./remote/phone-badge";
 import { phonePushSink, RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
 import { readRemotePhones, writeRemotePhones } from "./remote/remote-phones-file";
@@ -1458,8 +1460,18 @@ app
               submit: (sessionRef, text, deliverAs, attachments) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs, attachments),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
+              archive: (sessionRef) =>
+                withActionErrorScope(() =>
+                  windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
+                    archiveIfLive(store, sessionRef),
+                  ),
+                ),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
+              setModel: (sessionRef, provider, modelId) =>
+                store.setSessionModelFromPhone(sessionRef, provider, modelId),
+              setThinkingLevel: (sessionRef, level) =>
+                store.setSessionThinkingLevelFromPhone(sessionRef, level),
             },
             readProjectIcon: (workspaceId) => store.readWorkspaceIcon(workspaceId),
             start: {
@@ -1583,6 +1595,8 @@ app
           childNoticesSettled: () => store.childNoticesSettled(),
           scriptRunNotificationsSettled: () =>
             notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
+          sendUnheard: (sessionRef: SessionRef, text: string) =>
+            store.sendUnheardForTest(sessionRef, text),
           sessionEventsReceived: (sessionRef: SessionRef) =>
             store.sessionEventsReceivedForTest(sessionRef),
           holdSessionEvents: () => {
@@ -1677,7 +1691,12 @@ app
       showOnDesktop: (notification) => manager.showThreadNotification(notification),
       pushToPhone: phonePushSink(() => remoteBridgeOwner),
     }).start();
+    const stopPhoneBadge = watchPhoneBadge(
+      store,
+      phoneBadgeSink(() => remoteBridgeOwner),
+    );
     stopNotifications = () => {
+      stopPhoneBadge();
       stopThreadNotifier();
       stopManager();
     };

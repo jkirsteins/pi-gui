@@ -700,3 +700,43 @@ test("the phone follows a task state write that changes no title", async () => {
   expect(change.content.threads).toBeUndefined();
   view.dispose();
 });
+
+test("a start repeated on a new phone connection gets the first start's answer", async () => {
+  const fake = fakeHost(stateOf([session("s1", "T")]));
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let starts = 0;
+  fake.host.start.startThread = async () => {
+    starts += 1;
+    await gate;
+    return { workspaceId: "ws", sessionId: "started" };
+  };
+  const startMessage: Message = {
+    type: "start_thread",
+    content: {
+      id: "s-0000000000000000view-a",
+      project: "ws",
+      environment: "local",
+      kind: "spec",
+      text: "Hi",
+    },
+  };
+  const first = new PhoneView(fake.host);
+  first.receive(startMessage);
+  first.dispose();
+  const second = new PhoneView(fake.host);
+  second.receive(startMessage);
+  release();
+  await flush();
+  await flush();
+  expect(starts).toBe(1);
+  expect(fake.sent.map((entry) => entry.message)).toEqual([
+    {
+      type: "command_result",
+      content: { id: "s-0000000000000000view-a", ok: true, thread: "ws:started" },
+    },
+  ]);
+  second.dispose();
+});

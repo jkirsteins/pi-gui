@@ -15,7 +15,7 @@ export type ThreadStage = (typeof STAGES)[number];
 
 const LEGACY: Record<string, ThreadStage> = { Monitor: "Merge" };
 
-const TAGGED = new RegExp(`^\\[(${[...STAGES, ...Object.keys(LEGACY)].join("|")})\\] (.+)$`);
+const TAGGED = new RegExp(`^\\[(${[...STAGES, ...Object.keys(LEGACY), "CI"].join("|")})\\] (.+)$`);
 const BACKLOG_TASK = /^(?:([^:]+): )?([A-Z][A-Z0-9]*-\d+(?:\.\d+)*): (.+)$/;
 
 /**
@@ -24,6 +24,7 @@ const BACKLOG_TASK = /^(?:([^:]+): )?([A-Z][A-Z0-9]*-\d+(?:\.\d+)*): (.+)$/;
  */
 export function splitStageTitle(title: string): {
   stage?: ThreadStage;
+  ciPending?: true;
   backlogTask?: string;
   title: string;
 } {
@@ -32,8 +33,12 @@ export function splitStageTitle(title: string): {
   const rest = stage && afterStage ? afterStage : title;
   const withTask = BACKLOG_TASK.exec(rest);
   const [, label, backlogTask, task] = withTask ?? [];
+  const ciPending = stage === "CI" && Boolean(afterStage);
   return {
-    ...(stage && afterStage ? { stage: LEGACY[stage] ?? (stage as ThreadStage) } : {}),
+    ...(stage && afterStage
+      ? { stage: ciPending ? ("Merge" as const) : (LEGACY[stage] ?? (stage as ThreadStage)) }
+      : {}),
+    ...(ciPending ? { ciPending: true as const } : {}),
     ...(backlogTask && task ? { backlogTask } : {}),
     title: backlogTask && task ? (label ? `${label}: ${task}` : task) : rest,
   };

@@ -69,7 +69,9 @@ struct ProjectHeaderView: View {
                 core.send(.openRunMenu(project: project.id))
             } label: {
                 Image(systemName: "play")
+                    .foregroundStyle(Theme.Palette.accent)
             }
+            .buttonStyle(.plain)
             .minTouchTarget()
             .accessibilityLabel("Run")
             .accessibilityIdentifier("project-run-\(project.id)")
@@ -80,7 +82,9 @@ struct ProjectHeaderView: View {
                 newThread()
             } label: {
                 Image(systemName: "plus")
+                    .foregroundStyle(Theme.Palette.accent)
             }
+            .buttonStyle(.plain)
             .minTouchTarget()
             .accessibilityLabel("New thread in \(project.name)")
             .accessibilityIdentifier("project-new-thread-\(project.id)")

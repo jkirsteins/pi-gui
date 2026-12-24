@@ -423,13 +423,16 @@ public struct TaskThread: Codable {
 	public let needs_you: Bool
 	/// Whether the pill shows the grey running mark: threads under it run, the thread itself does not.
 	public let rolled_up_running: Bool?
+	/// The provider id of the thread, for example "claude-bridge". Left out when unknown.
+	public let provider: String?
 
-	public init(id: String, label: String, status: ThreadStatus, needs_you: Bool, rolled_up_running: Bool?) {
+	public init(id: String, label: String, status: ThreadStatus, needs_you: Bool, rolled_up_running: Bool?, provider: String?) {
 		self.id = id
 		self.label = label
 		self.status = status
 		self.needs_you = needs_you
 		self.rolled_up_running = rolled_up_running
+		self.provider = provider
 	}
 }
 
@@ -878,6 +881,32 @@ public struct MessageNewThreadOptionsInner: Codable {
 	}
 }
 
+/// Generated type representing the anonymous struct variant `ThreadModelOptionsRequest` of the `Message` Rust enum
+public struct MessageThreadModelOptionsRequestInner: Codable {
+	/// The thread id.
+	public let thread: String
+
+	public init(thread: String) {
+		self.thread = thread
+	}
+}
+
+/// Generated type representing the anonymous struct variant `ThreadModelOptions` of the `Message` Rust enum
+public struct MessageThreadModelOptionsInner: Codable {
+	/// The thread id.
+	public let thread: String
+	/// The models the picker offers, in order.
+	public let models: [ModelChoice]?
+	/// The thinking levels the picker offers, in order.
+	public let thinking_levels: [String]?
+
+	public init(thread: String, models: [ModelChoice]?, thinking_levels: [String]?) {
+		self.thread = thread
+		self.models = models
+		self.thinking_levels = thinking_levels
+	}
+}
+
 /// Generated type representing the anonymous struct variant `ProjectCommand` of the `Message` Rust enum
 public struct MessageProjectCommandInner: Codable {
 	/// The id that ties the result to the command.
@@ -1069,6 +1098,10 @@ public enum Message: Codable {
 	case newThreadOptionsRequest(MessageNewThreadOptionsRequestInner)
 	/// A project's New thread options. Needs protocol version 6.
 	case newThreadOptions(MessageNewThreadOptionsInner)
+	/// Asks for the model options of a thread. Needs protocol version 7.
+	case threadModelOptionsRequest(MessageThreadModelOptionsRequestInner)
+	/// The models and thinking levels the desktop composer picker offers for a thread. Needs protocol version 7.
+	case threadModelOptions(MessageThreadModelOptionsInner)
 	/// A header action for a project. Needs protocol version 5.
 	case projectCommand(MessageProjectCommandInner)
 	/// Asks for a project's scripts. Needs protocol version 5.
@@ -1112,6 +1145,8 @@ public enum Message: Codable {
 			startThread = "start_thread",
 			newThreadOptionsRequest = "new_thread_options_request",
 			newThreadOptions = "new_thread_options",
+			threadModelOptionsRequest = "thread_model_options_request",
+			threadModelOptions = "thread_model_options",
 			projectCommand = "project_command",
 			scriptsRequest = "scripts_request",
 			scripts,
@@ -1199,6 +1234,16 @@ public enum Message: Codable {
 			case .newThreadOptions:
 				if let content = try? container.decode(MessageNewThreadOptionsInner.self, forKey: .content) {
 					self = .newThreadOptions(content)
+					return
+				}
+			case .threadModelOptionsRequest:
+				if let content = try? container.decode(MessageThreadModelOptionsRequestInner.self, forKey: .content) {
+					self = .threadModelOptionsRequest(content)
+					return
+				}
+			case .threadModelOptions:
+				if let content = try? container.decode(MessageThreadModelOptionsInner.self, forKey: .content) {
+					self = .threadModelOptions(content)
 					return
 				}
 			case .projectCommand:
@@ -1317,6 +1362,12 @@ public enum Message: Codable {
 			try container.encode(content, forKey: .content)
 		case .newThreadOptions(let content):
 			try container.encode(CodingKeys.newThreadOptions, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .threadModelOptionsRequest(let content):
+			try container.encode(CodingKeys.threadModelOptionsRequest, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .threadModelOptions(let content):
+			try container.encode(CodingKeys.threadModelOptions, forKey: .type)
 			try container.encode(content, forKey: .content)
 		case .projectCommand(let content):
 			try container.encode(CodingKeys.projectCommand, forKey: .type)
@@ -1566,6 +1617,29 @@ public struct ThreadActionDismissInner: Codable {
 		self.card = card
 	}
 }
+
+/// Generated type representing the anonymous struct variant `SetModel` of the `ThreadAction` Rust enum
+public struct ThreadActionSetModelInner: Codable {
+	/// The provider id.
+	public let provider: String
+	/// The model id.
+	public let model: String
+
+	public init(provider: String, model: String) {
+		self.provider = provider
+		self.model = model
+	}
+}
+
+/// Generated type representing the anonymous struct variant `SetThinkingLevel` of the `ThreadAction` Rust enum
+public struct ThreadActionSetThinkingLevelInner: Codable {
+	/// The thinking level.
+	public let level: String
+
+	public init(level: String) {
+		self.level = level
+	}
+}
 /// What the phone asks a thread to do.
 public enum ThreadAction: Codable {
 	/// Send text to the thread.
@@ -1580,6 +1654,12 @@ public enum ThreadAction: Codable {
 	case answer(ThreadActionAnswerInner)
 	/// Dismiss a choice or cancel a confirmation.
 	case dismiss(ThreadActionDismissInner)
+	/// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9.
+	case archive
+	/// Change the thread's model. Needs protocol version 7.
+	case setModel(ThreadActionSetModelInner)
+	/// Change the thread's thinking level. Needs protocol version 7.
+	case setThinkingLevel(ThreadActionSetThinkingLevelInner)
 
 	enum CodingKeys: String, CodingKey, Codable {
 		case send,
@@ -1587,7 +1667,10 @@ public enum ThreadAction: Codable {
 			queue,
 			stop,
 			answer,
-			dismiss
+			dismiss,
+			archive,
+			setModel = "set_model",
+			setThinkingLevel = "set_thinking_level"
 	}
 
 	private enum ContainerCodingKeys: String, CodingKey {
@@ -1626,6 +1709,19 @@ public enum ThreadAction: Codable {
 					self = .dismiss(content)
 					return
 				}
+			case .archive:
+				self = .archive
+				return
+			case .setModel:
+				if let content = try? container.decode(ThreadActionSetModelInner.self, forKey: .content) {
+					self = .setModel(content)
+					return
+				}
+			case .setThinkingLevel:
+				if let content = try? container.decode(ThreadActionSetThinkingLevelInner.self, forKey: .content) {
+					self = .setThinkingLevel(content)
+					return
+				}
 			}
 		}
 		throw DecodingError.typeMismatch(ThreadAction.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ThreadAction"))
@@ -1650,6 +1746,14 @@ public enum ThreadAction: Codable {
 			try container.encode(content, forKey: .content)
 		case .dismiss(let content):
 			try container.encode(CodingKeys.dismiss, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .archive:
+			try container.encode(CodingKeys.archive, forKey: .type)
+		case .setModel(let content):
+			try container.encode(CodingKeys.setModel, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .setThinkingLevel(let content):
+			try container.encode(CodingKeys.setThinkingLevel, forKey: .type)
 			try container.encode(content, forKey: .content)
 		}
 	}

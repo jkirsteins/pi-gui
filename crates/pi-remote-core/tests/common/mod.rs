@@ -370,8 +370,15 @@ impl FakeDesktop {
         }
     }
 
-    /// Decrypts every frame the phone sent since the last read.
+    /// Decrypts every frame the phone sent since the last read, except thread model options requests.
     pub fn read(&mut self, shell: &Shell) -> Vec<Message> {
+        let mut messages = self.read_all(shell);
+        messages.retain(|m| !matches!(m, Message::ThreadModelOptionsRequest { .. }));
+        messages
+    }
+
+    /// Decrypts every frame the phone sent since the last read.
+    pub fn read_all(&mut self, shell: &Shell) -> Vec<Message> {
         let session = self.session.as_mut().expect("the desktop has a session");
         let frames = &shell.log.binaries[self.read_upto..];
         self.read_upto = shell.log.binaries.len();

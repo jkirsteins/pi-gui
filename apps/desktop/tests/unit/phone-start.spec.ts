@@ -234,6 +234,7 @@ async function phoneRig(models: unknown[] = []) {
       snapshot: () => state,
       submit: async () => undefined,
       stop: async () => undefined,
+      archive: async () => state,
     },
   };
   const view = new PhoneView(host);
@@ -467,4 +468,73 @@ test("a phone start with a bad model, thinking level or attachment is refused an
   );
   expect(rig.starts).toEqual([]);
   await rig.until(async () => (await rig.files()).length === 0, "no files left");
+});
+
+const R = (name: string) => `s-${name.padStart(22, "0")}`;
+
+test("a repeated start id starts one thread and every repeat gets its answer", async () => {
+  const held = (reject?: Error) => {
+    const starts: StartThreadInput[] = [];
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const host: PhoneStartHost = {
+      snapshot: stateOf,
+      startThread: async (input) => {
+        starts.push(input);
+        await gate;
+        if (reject) throw reject;
+        return { workspaceId: "P1", sessionId: "s9" } satisfies SessionRef;
+      },
+      takeAttachments: async () => ({ attachments: [] }),
+      dropAttachments: () => undefined,
+    };
+    return { host, starts, release };
+  };
+  const ok = (id: string, thread = "P1:s9") => ({
+    type: "command_result",
+    content: { id, ok: true, thread },
+  });
+  const one = held();
+  const first = handlePhoneStart(start(R("repeat-a"), {}), one.host);
+  const second = handlePhoneStart(start(R("repeat-a"), {}), one.host);
+  one.release();
+  expect(await first).toEqual(ok(R("repeat-a")));
+  expect(await second).toEqual(ok(R("repeat-a")));
+  expect(one.starts).toHaveLength(1);
+  expect(await answer(start(R("repeat-a"), {}), one.host)).toEqual(ok(R("repeat-a")));
+  expect(await answer(start(R("repeat-b"), {}), one.host)).toEqual(ok(R("repeat-b")));
+  expect(one.starts).toHaveLength(2);
+
+  const failing = held(new Error("git worktree add failed"));
+  failing.release();
+  const failed = {
+    type: "command_result",
+    content: { id: R("repeat-f"), ok: false, error: "git worktree add failed" },
+  };
+  expect(await answer(start(R("repeat-f"), {}), failing.host)).toEqual(failed);
+  expect(await answer(start(R("repeat-f"), {}), failing.host)).toEqual(failed);
+  expect(failing.starts).toHaveLength(1);
+
+  one.starts.length = 0;
+  for (let n = 0; n < 100; n += 1) await answer(start(R(`fill-${n}`), {}), one.host);
+  expect(one.starts).toHaveLength(100);
+  await answer(start(R("fill-0"), {}), one.host);
+  expect(one.starts).toHaveLength(100);
+  await answer(start(R("repeat-f"), {}), failing.host);
+  expect(failing.starts).toHaveLength(2);
+  await answer(start(R("repeat-a"), {}), one.host);
+  expect(one.starts).toHaveLength(101);
+
+  const legacyA = fakeStart();
+  const legacyB = fakeStart();
+  expect(await answer(start("c1", { text: "First" }), legacyA.host)).toMatchObject({
+    content: { id: "c1", ok: true },
+  });
+  expect(await answer(start("c1", { project: "P2", text: "Second" }), legacyB.host)).toMatchObject({
+    content: { id: "c1", ok: true },
+  });
+  expect(legacyA.starts).toHaveLength(1);
+  expect(legacyB.starts).toHaveLength(1);
 });

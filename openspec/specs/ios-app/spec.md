@@ -693,3 +693,65 @@ When the open thread has an intent, the thread screen SHALL show an "Intent" but
 - **WHEN** the UI tests walk the thread "Approve the dark mode design" and the running thread "Add an offline banner", both of which show the Intent button
 - **THEN** no element leaves the window or overlaps another, by the probe's rules, and the Intent button is at least 44 points wide and 44 points high
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/LayoutTests/testScreensDoNotOverlapOrClip && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/LayoutTests/testControlsAreBigEnoughToTap`
+
+### Requirement: The composer has a model picker and a thinking picker
+
+When the core lists models or thinking levels, the composer's chips SHALL be menus of them, one row per offered entry. Each menu SHALL show the thread's current value and SHALL be disabled when the user cannot pick. With no lists, the chips stay read-only. The demo SHALL offer three models for every thread, two with the same model id under different providers, and five levels, and SHALL put a pick on the thread. Details are in design.md, decisions 4 and 5.
+
+#### Scenario: The composer picks a model and a thinking level in the demo
+
+- **WHEN** the app runs the demo and the user opens the running thread `demo-1`
+- **THEN** `composer-model` reads "claude-bridge:claude-opus-5-5" and is disabled, and `composer-thinking` reads "medium" and is disabled
+- **WHEN** the reply finishes and the Send button shows
+- **THEN** `composer-model` and `composer-thinking` are enabled
+- **WHEN** the user picks "Claude Sonnet 5.5" in `composer-model` and "high" in `composer-thinking`
+- **THEN** `composer-model` reads "claude-bridge:claude-sonnet-5-5" and `composer-thinking` reads "high"
+- **WHEN** the user opens `composer-model` again
+- **THEN** the menu has exactly one "Claude Sonnet 5.5" row and one "Anthropic: Claude Sonnet 5.5" row
+- **WHEN** the user picks "Anthropic: Claude Sonnet 5.5"
+- **THEN** `composer-model` reads "anthropic:claude-sonnet-5-5"
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testComposerPicksModelAndThinking`
+
+### Requirement: A project header button fires only on its own tap
+
+In the thread list, a tap on one button of a project header SHALL fire only that button. Details are in design.md, decision 6.
+
+#### Scenario: Plus opens only the New thread sheet and play opens only the Run sheet
+
+- **WHEN** the app runs the demo and the user taps `project-new-thread-demo-pi-gui`
+- **THEN** the New thread sheet shows, and after the user taps `new-thread-cancel` and the sheet closes, `run-menu-close` does not show within 3 seconds
+- **WHEN** the user taps `project-run-demo-pi-gui`
+- **THEN** `run-menu-close` shows and `new-thread-cancel` does not
+- **WHEN** the user taps `run-menu-close` and the Run sheet closes
+- **THEN** neither `new-thread-cancel` nor `run-menu-close` shows within 3 seconds
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testProjectHeaderButtonsFireAlone`
+
+### Requirement: The app asks for badge permission and lets a foreground push set the badge
+
+The app SHALL ask for notification permission with the options alert, sound and badge (`PushRouting.authorizationOptions`). For a push that arrives while the app is in the foreground, `AppDelegate` SHALL implement `userNotificationCenter(_:willPresent:withCompletionHandler:)` and pass `PushRouting.foregroundPresentation`, which SHALL be exactly the badge option: the push sets the badge and shows no banner, list entry or sound.
+
+#### Scenario: The permission includes the badge and a foreground push only sets the badge
+
+- **WHEN** the test reads `PushRouting.authorizationOptions` and `PushRouting.foregroundPresentation`
+- **THEN** the first equals `[.alert, .sound, .badge]` and the second equals `[.badge]`
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testPermissionIncludesTheBadgeAndAForegroundPushOnlySetsTheBadge`
+
+### Requirement: A silent push removes the notifications of the threads that stopped waiting
+
+The app SHALL declare the background mode `remote-notification`. `AppDelegate` SHALL implement `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)`; with a `done` list of thread ids it SHALL call `NotificationSweeper.dismiss(threads:)`, which removes exactly the delivered notifications whose `userInfo["thread"]` is in the list.
+
+#### Scenario: The built app declares the background mode and dismiss removes only the listed threads
+
+- **WHEN** the app is built, its built Info.plist is read, and a `NotificationSweeper` over a fake center with delivered notifications n1 (thread `w1:a`), n2 (`w1:b`), n3 (`w1:a`) and n4 (no thread) gets `dismiss(threads: ["w1:a","w1:c"])`
+- **THEN** the build fails unless the built `UIBackgroundModes` contains `remote-notification`, and the fake center is asked to remove exactly n1 and n3
+- **Verified by:** `node apps/ios/scripts/ios.mjs build && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/PushRoutingTests/testDismissRemovesOnlyTheListedThreads`
+
+### Requirement: While the app is active, online and current, it removes the notifications of threads that do not wait
+
+When `settled_threads` of the core's view is not nil, and again each time the app becomes active, the app SHALL call `NotificationSweeper.dismiss(threads:)` with it. A dismiss whose task was cancelled while it waited for the delivered notifications SHALL remove nothing.
+
+#### Scenario: A cancelled dismiss removes nothing
+
+- **WHEN** a `NotificationSweeper` over a fake center whose lookup of delivered notifications waits until the test releases it gets `dismiss(threads: ["w1:a"])` in a task, the test cancels that task and then releases the lookup, which returns n1 (thread `w1:a`)
+- **THEN** the fake center is asked to remove nothing
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testCancelledDismissRemovesNothing`

@@ -91,6 +91,8 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
   const taskStates = new Map<string, { understanding?: string }>();
   const sent: { at: number; message: Message }[] = [];
   const submitted: { ref: SessionRef; text: string; deliverAs: string | undefined }[] = [];
+  const modelChanges: { ref: SessionRef; provider: string; modelId: string }[] = [];
+  const thinkingChanges: { ref: SessionRef; level: string }[] = [];
   const host: PhoneViewHost = {
     snapshot: () => current,
     subscribe: (listener) => {
@@ -143,12 +145,21 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
         submitted.push({ ref, text, deliverAs });
       },
       stop: async () => undefined,
+      archive: async () => current,
+      setModel: async (ref, provider, modelId) => {
+        modelChanges.push({ ref, provider, modelId });
+      },
+      setThinkingLevel: async (ref, level) => {
+        thinkingChanges.push({ ref, level });
+      },
     },
   };
   return {
     host,
     sent,
     submitted,
+    modelChanges,
+    thinkingChanges,
     transcripts,
     /** The lifecycle task state of each worktree path; a missing path has none. */
     taskStates,

@@ -246,6 +246,8 @@ export interface TaskThread {
 	needs_you: boolean;
 	/** Whether the pill shows the grey running mark: threads under it run, the thread itself does not. */
 	rolled_up_running?: boolean;
+	/** The provider id of the thread, for example "claude-bridge". Left out when unknown. */
+	provider?: string;
 }
 
 /** One row of the thread list. */
@@ -509,6 +511,20 @@ export type Message =
 	/** The thinking level a start without a pick uses. */
 	default_thinking_level?: string;
 }}
+	/** Asks for the model options of a thread. Needs protocol version 7. */
+	| { type: "thread_model_options_request", content: {
+	/** The thread id. */
+	thread: string;
+}}
+	/** The models and thinking levels the desktop composer picker offers for a thread. Needs protocol version 7. */
+	| { type: "thread_model_options", content: {
+	/** The thread id. */
+	thread: string;
+	/** The models the picker offers, in order. */
+	models?: ModelChoice[];
+	/** The thinking levels the picker offers, in order. */
+	thinking_levels?: string[];
+}}
 	/** A header action for a project. Needs protocol version 5. */
 	| { type: "project_command", content: {
 	/** The id that ties the result to the command. */
@@ -687,6 +703,20 @@ export type ThreadAction =
 	| { type: "dismiss", content: {
 	/** The request id of the card. */
 	card: string;
+}}
+	/** Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9. */
+	| { type: "archive", content?: undefined }
+	/** Change the thread's model. Needs protocol version 7. */
+	| { type: "set_model", content: {
+	/** The provider id. */
+	provider: string;
+	/** The model id. */
+	model: string;
+}}
+	/** Change the thread's thinking level. Needs protocol version 7. */
+	| { type: "set_thinking_level", content: {
+	/** The thinking level. */
+	level: string;
 }};
 
 /** The kind of an uploaded attachment. */

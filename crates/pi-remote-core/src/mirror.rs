@@ -1,7 +1,7 @@
 use crate::markdown;
 use crate::view::{
-    BlockView, EntryKindView, EntryView, PillView, ProjectView, StageBadgeView, StageToneView,
-    ThreadIndicatorView, ThreadRow, ThreadStatusView,
+    BlockView, EntryKindView, EntryView, ModelMarkView, PillView, ProjectView, StageBadgeView,
+    StageToneView, ThreadIndicatorView, ThreadRow, ThreadStatusView,
 };
 use pi_remote_protocol::{
     Card, EntryKind, IntentKind, LimitLine, Project, SectionPage, StateChange, StateSnapshot,
@@ -340,6 +340,7 @@ impl Mirror {
                         indicator: indicator(t),
                         backlog_task: t.backlog_task.clone(),
                         needs_you: t.needs_you,
+                        can_archive: false,
                     })
                     .collect(),
             })
@@ -351,9 +352,9 @@ impl Mirror {
         let Some(open) = self.open_summary() else {
             return Vec::new();
         };
-        let mut pills: Vec<&TaskThread> = Vec::new();
+        let mut pills: Vec<(&TaskThread, bool)> = Vec::new();
         if open.task_threads.is_empty() && !open.workflow_threads.is_empty() {
-            pills.extend(&open.workflow_threads);
+            pills.extend(open.workflow_threads.iter().map(|p| (p, false)));
         } else {
             let lead = if open.task_threads.is_empty() {
                 open.task_lead
@@ -363,10 +364,10 @@ impl Mirror {
                 Some(open)
             };
             if let Some(lead) = lead {
-                pills.extend(&lead.task_threads);
+                pills.extend(lead.task_threads.iter().map(|p| (p, p.id != lead.id)));
                 for pill in &lead.workflow_threads {
-                    if !pills.iter().any(|p| p.id == pill.id) {
-                        pills.push(pill);
+                    if !pills.iter().any(|(p, _)| p.id == pill.id) {
+                        pills.push((pill, false));
                     }
                 }
             }
@@ -381,14 +382,20 @@ impl Mirror {
                 .find(|t| t.id == id)
                 .and_then(|t| t.workflow_threads.iter().find(|p| p.id == id))
                 .map_or(ThreadIndicatorView::None, pill_indicator),
+            model_mark: None,
         });
         workflow
             .into_iter()
-            .chain(pills.into_iter().map(|pill| PillView {
+            .chain(pills.into_iter().map(|(pill, marked)| PillView {
                 id: pill.id.clone(),
                 label: pill.label.clone(),
                 selected: pill.id == open.id,
                 indicator: pill_indicator(pill),
+                model_mark: if marked {
+                    model_mark(pill.provider.as_deref())
+                } else {
+                    None
+                },
             }))
             .collect()
     }
@@ -451,6 +458,14 @@ fn indicator(t: &ThreadSummary) -> ThreadIndicatorView {
     } else {
         ThreadIndicatorView::None
     }
+}
+
+fn model_mark(provider: Option<&str>) -> Option<ModelMarkView> {
+    provider.map(|p| match p {
+        "anthropic" | "claude-bridge" => ModelMarkView::Claude,
+        "openai" | "openai-codex" => ModelMarkView::Openai,
+        _ => ModelMarkView::Generic,
+    })
 }
 
 fn pill_indicator(p: &TaskThread) -> ThreadIndicatorView {

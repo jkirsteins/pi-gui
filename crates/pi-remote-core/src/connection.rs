@@ -8,8 +8,8 @@ use crate::view::{ConnectionView, VersionView};
 use crux_core::{Command, render::render};
 use data_encoding::BASE64URL_NOPAD;
 use pi_remote_protocol::{
-    Initiator, InitiatorError, Message, PairingSecret, PublicKey, SUPPORTED_VERSIONS,
-    StaticKeypair, initiate_with_name,
+    Initiator, InitiatorError, Message, PairingSecret, PublicKey, START_RETRY_SINCE_VERSION,
+    SUPPORTED_VERSIONS, StaticKeypair, initiate_with_name,
 };
 use sha2::{Digest, Sha256};
 
@@ -243,11 +243,18 @@ impl Model {
         .into()
     }
 
+    /// Stops waiting for the answer of a thread start.
+    fn give_up_start(&mut self) {
+        if self.starting.take().is_some() {
+            self.start_error = Some(NOT_CONFIRMED.into());
+        }
+    }
+
     pub(crate) fn session_end(&mut self) {
         self.session = None;
         self.abort_upload(NOT_SENT);
-        if self.starting.take().is_some() {
-            self.start_error = Some(NOT_CONFIRMED.into());
+        if self.peer_version < Some(START_RETRY_SINCE_VERSION) {
+            self.give_up_start();
         }
         self.handshake = None;
         self.mirror.end_session();
@@ -258,6 +265,7 @@ impl Model {
         }
         self.commands.clear();
         self.end_project_commands();
+        self.end_archives();
     }
 
     /// The socket is gone or given up: wait, then try again (or stop after a one-try).
@@ -386,6 +394,7 @@ impl Model {
                 match RELAY_CLOSE_RULES.iter().find(|rule| rule.0 == code) {
                     Some((_, _, CloseRule::Replaced)) => {
                         self.session_end();
+                        self.give_up_start();
                         self.fresh_start = false;
                         self.one_try = false;
                         self.state = ConnectionView::InUseElsewhere { retrying: false };
@@ -464,12 +473,15 @@ impl Model {
     fn on_reply(&mut self, initiator: Initiator, bytes: &[u8]) -> Cmd {
         match initiator.finish(bytes) {
             Ok(session) => {
-                self.peer_version = Some(session.version());
+                let session_version = session.version();
+                self.peer_version = Some(session_version);
                 if session.version() < pi_remote_protocol::NEW_THREAD_OPTIONS_SINCE_VERSION {
                     self.new_thread_pick_choice = None;
                     self.new_thread_picked_thinking = None;
                 }
                 self.new_thread_options_asked = None;
+                self.thread_model_options = None;
+                self.thread_model_options_asked = None;
                 self.session = Some(session);
                 self.state = ConnectionView::Online;
                 self.failed = 0;
@@ -503,9 +515,21 @@ impl Model {
                     cmds.push(send);
                 }
                 cmds.extend(self.rewatch_run());
+                if self.starting.is_some() {
+                    if session_version >= START_RETRY_SINCE_VERSION {
+                        if self.starting.as_ref().is_some_and(|s| s.id.is_some())
+                            && !self.uploads.running()
+                        {
+                            cmds.push(self.send_start());
+                        }
+                    } else {
+                        self.give_up_start();
+                    }
+                }
                 Command::all(cmds)
             }
             Err(InitiatorError::Incompatible(i)) => {
+                self.give_up_start();
                 self.state = ConnectionView::Incompatible {
                     phone: VersionView {
                         min: u32::from(i.local.min),
@@ -530,6 +554,7 @@ impl Model {
     /// The desktop or the relay will not have this phone: revoke saved credentials, or fail the pairing.
     fn refused(&mut self) -> Cmd {
         self.session_end();
+        self.give_up_start();
         self.fresh_start = false;
         self.one_try = false;
         if self.creds.take().is_some() {
