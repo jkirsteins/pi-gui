@@ -25,12 +25,22 @@ pub fn render_count() -> u64 {
 /// Parses markdown text into blocks. A streaming text is not highlighted.
 #[must_use]
 pub fn render(text: &str, streaming: bool) -> Vec<BlockView> {
+    render_with(text, streaming, true)
+}
+
+/// Parses the text of a backlog task: an image becomes text, and a mermaid fence becomes a code block.
+#[must_use]
+pub fn render_text(text: &str) -> Vec<BlockView> {
+    render_with(text, false, false)
+}
+
+fn render_with(text: &str, streaming: bool, media: bool) -> Vec<BlockView> {
     RENDERS.with(|c| c.set(c.get() + 1));
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_FOOTNOTES;
-    let mut builder = Builder::new(text, streaming);
+    let mut builder = Builder::new(text, streaming, media);
     for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
         builder.event(event, range);
     }
@@ -68,6 +78,7 @@ struct Frame {
 struct Builder<'a> {
     source: &'a str,
     streaming: bool,
+    media: bool,
     blocks: Vec<BlockView>,
     spans: Vec<SpanView>,
     bold: u32,
@@ -131,10 +142,11 @@ fn display_source(src: &str) -> String {
 }
 
 impl<'a> Builder<'a> {
-    fn new(source: &'a str, streaming: bool) -> Self {
+    fn new(source: &'a str, streaming: bool, media: bool) -> Self {
         Self {
             source,
             streaming,
+            media,
             blocks: Vec::new(),
             spans: Vec::new(),
             bold: 0,
@@ -281,7 +293,7 @@ impl<'a> Builder<'a> {
             return;
         };
         let local = local_image(&source);
-        if local && self.table.is_none() && !self.heading {
+        if local && self.media && self.table.is_none() && !self.heading {
             let block = BlockView::Image {
                 key: format!("file:{source}"),
                 alt,
@@ -506,7 +518,7 @@ impl<'a> Builder<'a> {
             }
             TagEnd::CodeBlock => {
                 if let Some((language, code)) = self.code.take() {
-                    if language == "mermaid" && !self.streaming {
+                    if language == "mermaid" && !self.streaming && self.media {
                         let source = code.strip_suffix('\n').unwrap_or(&code).to_owned();
                         self.emit(BlockView::Diagram {
                             key: crate::diagram::key(&source),

@@ -5,7 +5,7 @@ import {
   BACKLOG_TASK_ID,
   type BacklogRepository,
   type BacklogResult,
-  type BacklogTaskDetail,
+  type BacklogTaskFull,
   type BacklogTaskList,
 } from "../../../contracts/backlog";
 import type { ToolCommand } from "../../../../../plugins/lifecycle/src/exec";
@@ -130,7 +130,7 @@ export class BacklogOwner {
     });
   }
 
-  async getTask(repositoryId: string, taskId: string): Promise<BacklogResult<BacklogTaskDetail>> {
+  async getTask(repositoryId: string, taskId: string): Promise<BacklogResult<BacklogTaskFull>> {
     if (!BACKLOG_TASK_ID.test(taskId)) {
       throw new Error("Invalid task id");
     }
