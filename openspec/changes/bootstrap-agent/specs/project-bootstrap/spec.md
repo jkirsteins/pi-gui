@@ -17,6 +17,10 @@ pi-gui SHALL ship one fixed, dependency-free POSIX shell script, `guardrails.sh`
 - **THEN** the commit succeeds and the hook output has a warning that names the file
 - **WHEN** the user commits a 1200000 byte file
 - **THEN** the commit fails, no commit is made, and the hook output names the file
+- **WHEN** the user commits a 1200000 byte file with a non-ASCII name (`caf\u00e9.bin` in JavaScript escapes)
+- **THEN** the commit fails, no commit is made, and the hook output names the file as it is, unquoted
+- **WHEN** a committed symlink `asset.txt` is replaced by a 1200000 byte regular file and committed
+- **THEN** the commit fails, and HEAD still holds the symlink
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/bootstrap-guardrails.spec.ts -g "a mid-size file warns and an oversized file is blocked"`
 
 #### Scenario: Staged text that looks like a secret is blocked

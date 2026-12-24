@@ -5,6 +5,8 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,7 +43,7 @@ function hasCommit(dir: string): boolean {
 // No real gitleaks may run, except through a stub.
 function pathWithoutGitleaks(): string {
   const bin = mkdtempSync(join(tmpdir(), "guardrails-bin-"));
-  for (const tool of ["git", "grep", "sh", "cat", "dirname", "env", "uname"]) {
+  for (const tool of ["git", "grep", "sh", "cat", "dirname", "env", "uname", "cut"]) {
     const found = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
     if (found) execFileSync("ln", ["-s", found, join(bin, tool)]);
   }
@@ -77,26 +79,51 @@ test("a mid-size file warns and an oversized file is blocked", () => {
     encoding: "utf8",
   });
   expect(count.trim()).toBe("1");
+
+  const unicode = makeRepo();
+  writeFileSync(join(unicode, "caf\u00e9.bin"), "a".repeat(1200000));
+  const unicodeResult = commit(unicode, env);
+  expect(unicodeResult.code).not.toBe(0);
+  expect(hasCommit(unicode)).toBe(false);
+  expect(unicodeResult.output).toContain("caf\u00e9.bin");
+
+  const typed = makeRepo();
+  symlinkSync("scripts/guardrails.sh", join(typed, "asset.txt"));
+  expect(commit(typed, env).code).toBe(0);
+  rmSync(join(typed, "asset.txt"));
+  writeFileSync(join(typed, "asset.txt"), "a".repeat(1200000));
+  expect(commit(typed, env).code).not.toBe(0);
+  const tree = execFileSync("git", ["ls-tree", "HEAD", "asset.txt"], {
+    cwd: typed,
+    encoding: "utf8",
+  });
+  expect(tree.startsWith("120000")).toBe(true);
 });
 
 test("staged text that looks like a secret is blocked", () => {
   const env = { PATH: pathWithoutGitleaks() };
   const samples = [
-    "-----BEGIN RSA PRIVATE KEY-----\nabc\n",
-    "key = AKIAABCDEFGHIJKLMNOP\n",
-    `token ghp_${"a1B2".repeat(9)}\n`,
-    "key sk-abcdefghijklmnopqrstuvwxyz123456\n",
-    "slack xoxb-1234567890-abcdefghij\n",
-    'password = "hunter2hunter2"\n',
+    {
+      content: "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAexamplebody\n",
+      secret: "MIIEpAIBAAKCAQEAexamplebody",
+    },
+    { content: "key = AKIAABCDEFGHIJKLMNOP\n", secret: "AKIAABCDEFGHIJKLMNOP" },
+    { content: `token ghp_${"a1B2".repeat(9)}\n`, secret: `ghp_${"a1B2".repeat(9)}` },
+    {
+      content: "key sk-abcdefghijklmnopqrstuvwxyz123456\n",
+      secret: "sk-abcdefghijklmnopqrstuvwxyz123456",
+    },
+    { content: "slack xoxb-1234567890-abcdefghij\n", secret: "xoxb-1234567890-abcdefghij" },
+    { content: 'password = "hunter2hunter2"\n', secret: "hunter2hunter2" },
   ];
-  for (const sample of samples) {
+  for (const { content, secret } of samples) {
     const dir = makeRepo();
-    writeFileSync(join(dir, "creds.txt"), sample);
+    writeFileSync(join(dir, "creds.txt"), content);
     const result = commit(dir, env);
     expect(result.code).not.toBe(0);
     expect(hasCommit(dir)).toBe(false);
     expect(result.output).toContain("creds.txt");
-    expect(result.output).not.toContain(sample.trim().split(/\s+/).pop()!);
+    expect(result.output).not.toContain(secret);
   }
 });
 

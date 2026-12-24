@@ -10,8 +10,8 @@ import {
   desktopShortcut,
   makeUserDataDir,
   makeWorkspace,
-  createNamedThread,
   openNewThread,
+  startThreadFromSurface,
   stubNextOpenDialog,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
@@ -339,10 +339,11 @@ test("only the new project thread gets the bootstrap instructions, also after a 
       BOOTSTRAP_HEADING,
     );
 
-    await createNamedThread(window, "Ordinary thread");
-    const fresh = window.getByTestId("composer");
-    await fresh.fill("ordinary thread message");
-    await fresh.press("Enter");
+    await startThreadFromSurface(window, {
+      environment: "local",
+      prompt: "ordinary thread message",
+      workspaceName: "boot-app",
+    });
     await expect.poll(() => requestWithUser(second, "ordinary thread message")).toBeTruthy();
     expect(systemPrompt(requestWithUser(second, "ordinary thread message")!)).not.toContain(
       BOOTSTRAP_HEADING,

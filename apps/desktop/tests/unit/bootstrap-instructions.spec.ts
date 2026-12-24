@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { parse } from "yaml";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(__filename);
@@ -47,5 +48,6 @@ test("the bootstrap instructions cover every part", async () => {
     expect(text, phrase).toContain(phrase);
   }
   const builder = readFileSync(resolve(__dirname, "../../electron-builder.yml"), "utf8");
-  expect(builder).toMatch(/from: resources\/bootstrap\n\s+to: bootstrap/);
+  const config = parse(builder) as { extraResources?: unknown[] };
+  expect(config.extraResources).toContainEqual({ from: "resources/bootstrap", to: "bootstrap" });
 });

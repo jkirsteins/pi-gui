@@ -54,18 +54,22 @@ Non-goals: the New project form and Create (TASK-347.2), the phone (TASK-347.4),
 WARN_BYTES=512000
 BLOCK_BYTES=1048576
 PATTERNS='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|(password|passwd|secret|api_?key|token)[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"']{8,}["'"'"']'
+TAB=$(printf '\t')
 status=0
 IFS='
 '
-for file in $(git diff --cached --name-only --diff-filter=ACMR); do
-  size=$(git cat-file -s ":$file")
+for entry in $(git -c core.quotePath=false diff --cached --raw --no-abbrev --no-renames --diff-filter=d); do
+  file=${entry#*"$TAB"}
+  blob=$(echo "$entry" | cut -d ' ' -f 4)
+  [ "$(git cat-file -t "$blob" 2>/dev/null)" = blob ] || continue
+  size=$(git cat-file -s "$blob")
   if [ "$size" -ge "$BLOCK_BYTES" ]; then
     echo "guardrails: blocked: $file is $size bytes, the limit is $BLOCK_BYTES." >&2
     status=1
   elif [ "$size" -ge "$WARN_BYTES" ]; then
     echo "guardrails: warning: $file is $size bytes; files from $BLOCK_BYTES bytes are blocked." >&2
   fi
-  if git show ":$file" | grep -IiqE -e "$PATTERNS"; then
+  if git cat-file blob "$blob" | grep -IiqE -e "$PATTERNS"; then
     echo "guardrails: blocked: $file has text that looks like a secret." >&2
     status=1
   fi
@@ -79,6 +83,7 @@ exit $status
 Notes on the script:
 - Limits: warn from 512000 bytes (500 KB), block from 1048576 bytes (1 MB). They are fixed. The user can skip once with `git commit --no-verify`.
 - The secret scan reads the whole staged content of each changed file, so the message names the file and never prints the secret. `grep -I` skips binary files.
+- The script looks up each staged file by its blob id from `git diff --raw`, never by path. A path is only printed. So a quoted path (a non-ASCII name) cannot make a lookup fail. `core.quotePath=false` prints non-ASCII names as they are. `--diff-filter=d` checks every staged entry except deletions, including type changes (`T`, for example a symlink replaced by a file). `--no-renames` shows a rename as an added file. An entry whose id is not a blob (a submodule, or an unmerged entry with a zero id) is skipped. Review fix round 1 changed this; the spike is Assumption 9.
 - The variable is named `PATTERNS`, not `SECRET`: a line `SECRET='...'` matches the password-style pattern, and the script then blocks its own commit (seen in the spike).
 - `gitleaks git --pre-commit --staged` is the command of gitleaks 8.19 and later. It was run with gitleaks 8.30.1 (Assumption 8). Older gitleaks fails on it and so blocks; the agent then tells the user to update gitleaks. This is an accepted risk.
 - `--log-level warn` hides gitleaks' info lines on every clean commit. `--verbose` with `--redact` prints each finding's file, line and rule with the secret shown as `REDACTED`.
@@ -155,6 +160,8 @@ Each was checked on 2026-12-24 before this design was written.
    - A random `sk_live_` Stripe key, which the script's own patterns do not match: blocked through the hook by gitleaks alone (`RuleID: stripe-access-token`), and no commit was made.
    - gitleaks skips low-entropy and known example values, such as `AKIAIOSFODNN7EXAMPLE` and a `ghp_` token made of the alphabet. The script's own patterns still block those, so the two scans complement each other.
    - The unit tests keep a stub gitleaks, because CI machines do not have gitleaks.
+
+9. Review fix round 1 (2026-12-24, `/tmp/review-spike`). The first script let through a 1200000 byte file with a non-ASCII name, `caf\u00e9.txt` in JavaScript escapes (git printed the quoted path `"caf\303\251.txt"`, `git cat-file -s` failed and the size test saw an empty value) and a 1200000 byte file that replaced a committed symlink (status `T`, left out by `ACMR`). The script above, run under macOS `/bin/sh` and under `/bin/dash`: blocks both, prints that name unquoted, blocks a secret in a file named `na\u00efve.txt` and in a file that replaced a symlink, and still commits a normal first commit, a second commit, a rename, a deletion and a submodule entry. A blocked `password = "hunter2hunter2"` does not print `hunter2hunter2`.
 
 ## Risks / Trade-offs
 
