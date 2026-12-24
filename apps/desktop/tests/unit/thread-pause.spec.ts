@@ -9,6 +9,7 @@ import { createWorkflowOwner } from "../../electron/workflows/app-store-workflow
 import { fakeHost, makeRepo, node, record } from "../helpers/workflow-runner-fixture";
 import {
   CUT_NOTE,
+  DISK_NOTE,
   RESUMED_NOTE,
   ThreadPauseOwner,
   type ThreadPauseHost,
@@ -57,6 +58,8 @@ class FakeHost implements ThreadPauseHost {
   readonly resumed: { id: string; text: string }[] = [];
   readonly prepared: string[] = [];
   readonly failResume = new Map<string, Error>();
+  prepareHold: Promise<void> | undefined;
+  onResumeAfterPause: ((thread: ThreadRef) => void) | undefined;
   /** prepare and resume calls in the order they happened. */
   readonly events: string[] = [];
   changes = 0;
@@ -90,9 +93,10 @@ class FakeHost implements ThreadPauseHost {
   prepareSession(thread: ThreadRef) {
     this.prepared.push(thread.sessionId);
     this.events.push(`prepare:${thread.sessionId}`);
-    return Promise.resolve();
+    return this.prepareHold ?? Promise.resolve();
   }
   resumeAfterPause(thread: ThreadRef, note: { customType: string; text: string }) {
+    this.onResumeAfterPause?.(thread);
     const failure = this.failResume.get(thread.sessionId);
     if (failure) return Promise.reject(failure);
     this.resumed.push({ id: thread.sessionId, text: note.text });
@@ -821,4 +825,62 @@ test("a critical disk level stops every running tree and later continues only th
   expect(restartedHost.resumed.map((entry) => entry.id).sort()).toEqual(["A", "A1", "B"]);
   expect(restarted.isPaused(ref("U"))).toBe(true);
   expect(restarted.isPaused(ref("Q"))).toBe(true);
+});
+
+test("a second critical reading does not stop a thread the user resumed anyway", async () => {
+  const dir = await userDataDir();
+  const host = new FakeHost();
+  host.running.add(key(ref("A")));
+  const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+  await owner.load();
+  await owner.setDiskCritical(true);
+  host.running.delete(key(ref("A")));
+  await owner.resume(ref("A"));
+  host.running.add(key(ref("A")));
+  await owner.setDiskCritical(true);
+  expect(host.stopped.map((entry) => entry.id)).toEqual(["A"]);
+});
+
+test("an automatic continue that meets a new critical level leaves the tree paused", async () => {
+  const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+  {
+    const dir = await userDataDir();
+    const host = new FakeHost();
+    host.running.add(key(ref("A")));
+    const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+    await owner.load();
+    await owner.setDiskCritical(true);
+    let release!: () => void;
+    host.prepareHold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const continuing = owner.setDiskCritical(false);
+    await flush();
+    await owner.setDiskCritical(true);
+    release();
+    await continuing;
+    await owner.flush();
+    expect(host.resumed).toEqual([]);
+    expect(owner.viewOf(ref("A"))?.state).toBe("paused");
+    host.prepareHold = undefined;
+    await owner.setDiskCritical(false);
+    await owner.flush();
+    expect(host.resumed).toEqual([{ id: "A", text: DISK_NOTE.text }]);
+  }
+  {
+    const dir = await userDataDir();
+    const host = new FakeHost();
+    host.running.add(key(ref("B")));
+    const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+    await owner.load();
+    await owner.setDiskCritical(true);
+    host.onResumeAfterPause = (thread) => {
+      host.running.add(key(thread));
+      void owner.setDiskCritical(true);
+    };
+    await owner.setDiskCritical(false);
+    await owner.flush();
+    expect(owner.isPaused(ref("B"))).toBe(true);
+    await expect.poll(() => host.stopped.filter((entry) => entry.id === "B").length).toBe(2);
+  }
 });
