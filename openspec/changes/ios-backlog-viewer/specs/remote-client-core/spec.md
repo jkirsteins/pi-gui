@@ -41,8 +41,10 @@ On version 10 or in the demo, opening the backlog SHALL ask for the projects and
 - **THEN** it sends `backlog_watch` for P2
 - **WHEN** the shell sends `CloseBacklog`, then `OpenBacklog`, and the desktop answers `backlog_projects` with P1 and P2
 - **THEN** the core sends `backlog_watch` with no project, then `backlog_projects_request`, then `backlog_watch` for P2, the last shown project
-- **WHEN** the core reconnects to a desktop of version 9, and the shell sends `CloseBacklog` and then `OpenBacklog`
-- **THEN** `backlog_available` is false, the core sends no backlog message, and the view has no backlog
+- **WHEN** the core reconnects to a desktop of version 9 while the backlog of P2 is open
+- **THEN** `backlog_available` is false and the view has no backlog
+- **WHEN** the shell then sends `PickBacklogProject` P1, `OpenBacklogTask` for P1 "TASK-1", `CloseBacklog` and `OpenBacklog`
+- **THEN** the core sends no backlog message, and the view has no backlog
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core backlog the_backlog_watches_the_shown_project_and_shows_only_complete_lists`
 
 ### Requirement: The task detail follows the list and shows every section

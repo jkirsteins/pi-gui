@@ -36,3 +36,26 @@
 ## 6. Finish
 
 - [x] 6.1 Run every `Verified by` command of this change once more. Review the diff for leftovers and duplicate paths. Push.
+
+## Review fix round 1
+
+- [x] R1.1 (finding 1, accepted, rule 1: demonstrated defect) A reconnect from version 10 to version 9 leaves the backlog open, and a pick then sends `backlog_watch` on the version 9 session. Fix in `crates/pi-remote-core/src/backlog.rs`:
+  - `send_backlog`: first line `if !self.offers_backlog() { return Command::done(); }`, then the existing `transmit`.
+  - `rewatch_backlog`: when `self.peer_version < Some(BACKLOG_SINCE_VERSION)`, set `self.backlog = None` and return `Vec::new()`. Keep the rest as it is. `connection.rs` sets `peer_version` (line 477) before it calls `rewatch_backlog` (line 518), so the new version is known there.
+  - Test: change the end of `the_backlog_watches_the_shown_project_and_shows_only_complete_lists` in `crates/pi-remote-core/tests/backlog.rs` to the reworded steps of `specs/remote-client-core/spec.md`: after `desktop.versions = VersionRange { min: 1, max: 9 }` and `reconnect`, assert `!shell.view().backlog_available` and `shell.view().backlog.is_none()` before any event; then send `PickBacklogProject` P1, `OpenBacklogTask` for P1 "TASK-1", `CloseBacklog` and `OpenBacklog`, and assert that `desktop.read(&shell)` has no message whose type starts with `backlog_` and that the view has no backlog. Run it before the fix and see it fail at the first `backlog.is_none()`.
+  - Commit the spec edit in `specs/remote-client-core/spec.md` with this fix.
+- [ ] R1.2 (finding 2, accepted, rule 1: demonstrated defect) Two reads of the same task overlap, and the older answer is sent last and replaces the newer text on the phone. Fix in `apps/desktop/electron/remote/phone-backlog.ts`, `PhoneBacklog`:
+  - Add `private taskToken = 0;`.
+  - In `task(raw)`, right after the two shape checks, `const token = ++this.taskToken;`. Replace the last line with `if (!this.disposed && token === this.taskToken) this.send(message);`.
+  - No change in the core.
+  - Test: `a slower earlier task read never replaces a later one` in `apps/desktop/tests/unit/phone-backlog.spec.ts`. W1 has a backlog. Replace `host.backlog.getTask` with a function that pushes its resolver onto a list and returns that promise. Send two `backlog_task_request` for W1 "TASK-1". Resolve the second with a detail whose description is "new" and flush; resolve the first with "old" and flush. Expect exactly one `backlog_task_detail`, with the description "new". Before the fix it sends two, the last with "old".
+- [ ] R1.3 (finding 3, accepted, rule 1: demonstrated defect) A task whose page alone is over `MAX_PLAINTEXT_BYTES` is sent anyway, and the bridge drops it, so the list never completes. Fix in `phone-backlog.ts`:
+  - Add `export const LIST_TASK_TOO_LARGE = "A task is too large to show on the phone.";`.
+  - Add `function fitTask(task: BacklogTask, page: (task: BacklogTask) => Message): BacklogTask | undefined`. While `messageBytes(page(task)) > MAX_PLAINTEXT_BYTES`: among `title`, `status`, `priority`, `task_type`, `milestone`, `parent`, every label and every dependency, take the longest by UTF-8 bytes. If it is `SHORT_TEXT_BYTES` or shorter, return `undefined`. Else replace it with `halve(it)`. The `id` is never cut. Work on a copy, so the caller's task does not change.
+  - In `backlogListMessages`, after `phoneBacklogTasks`, map each task through `fitTask` with `page = (t) => listMessage({ project, revision, start: 0, total, statuses, tasks: [t] })`. When one gives `undefined`, return one `backlog_list` with `start` 0, `total` 0, the statuses and the problem `cli_error` `LIST_TASK_TOO_LARGE`. Then page as today.
+  - Test: `a task too large for one page is cut to fit` in `phone-backlog.spec.ts`. Call `backlogListMessages("W1", 1, { statuses: ["To Do", "Done"], tasks })` with tasks parsed by `parseTaskList` from `TASK-1` with a title of 66000 "x" and `TASK-2` "Two". Expect every page to be at most `MAX_PLAINTEXT_BYTES` bytes, `total` 2, TASK-1's title to start with "x" and end with " [trimmed]", its id "TASK-1", and TASK-2's title "Two". Before the fix the first page is 66187 bytes.
+- [ ] R1.4 (finding 4, accepted, rule 1: demonstrated defect) The `backlog_projects` reply has no size limit; with many long names the bridge drops it, and the phone stays on "Loading tasks...". Fix in `phone-backlog.ts`, `projects()`: build the projects in order and add each one only while the message with it is at most `MAX_PLAINTEXT_BYTES` bytes; stop at the first that does not fit.
+  - Test: `the projects reply fits one message` in `phone-backlog.spec.ts`. The fake has 400 repositories `W0` to `W399`, each with a backlog and a name of 120 times U+1F680. Expect one `backlog_projects` of at most `MAX_PLAINTEXT_BYTES` bytes whose projects are `W0`, `W1`, ... in order, at least one and fewer than 400. Before the fix it is 201542 bytes.
+- [ ] R1.5 Run the `Verified by` commands of `specs/desktop-remote-api/spec.md` and `specs/remote-client-core/spec.md`, the whole `phone-backlog.spec.ts`, `cargo test -p pi-remote-core`, `pnpm --dir apps/desktop exec tsc -p tsconfig.electron.json --noEmit` and `pnpm check:architecture`. Push.
+
+Refuted: none.

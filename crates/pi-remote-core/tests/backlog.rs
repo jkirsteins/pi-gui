@@ -230,11 +230,19 @@ fn the_backlog_watches_the_shown_project_and_shows_only_complete_lists() {
 
     desktop.versions = VersionRange { min: 1, max: 9 };
     reconnect(&mut shell, &mut desktop);
-    desktop.read(&shell);
+    assert!(!shell.view().backlog_available);
+    assert!(shell.view().backlog.is_none());
+    shell.send(Event::PickBacklogProject {
+        project: "P1".into(),
+    });
+    shell.send(Event::OpenBacklogTask {
+        project: "P1".into(),
+        task: "TASK-1".into(),
+    });
     shell.send(Event::CloseBacklog);
     shell.send(Event::OpenBacklog);
-    assert!(!shell.view().backlog_available);
-    assert!(desktop.read(&shell).is_empty());
+    let sent = serde_json::to_string(&desktop.read(&shell)).expect("messages serialize");
+    assert!(!sent.contains("\"type\":\"backlog_"), "{sent}");
     assert!(shell.view().backlog.is_none());
 }
 

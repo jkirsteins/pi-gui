@@ -131,6 +131,9 @@ impl Model {
     }
 
     fn send_backlog(&mut self, message: Message) -> Cmd {
+        if !self.offers_backlog() {
+            return Command::done();
+        }
         self.transmit(message).unwrap_or_else(|_| Command::done())
     }
 
@@ -303,6 +306,7 @@ impl Model {
     /// Watches the shown project again on a new session.
     pub(crate) fn rewatch_backlog(&mut self) -> Vec<Cmd> {
         if self.peer_version < Some(BACKLOG_SINCE_VERSION) {
+            self.backlog = None;
             return Vec::new();
         }
         let Some(open) = self.backlog.as_mut() else {

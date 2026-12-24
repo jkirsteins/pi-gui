@@ -194,13 +194,13 @@ export class PhoneBacklog {
 ```
 
 - `phoneBacklogTasks`: the tasks in the list's own order. `rank` is the task's index in `sortTasks(tasks, "manual")` (match by object identity). `task_type` is `type`, `parent` is `parentTaskId`, `ready` is `isReady`. `created` and `updated` follow decision 1. Leave out absent optional fields and empty lists.
-- `backlogListMessages`: pages of `backlog_list` in list order. Fill a page while `messageBytes(page) <= MAX_PLAINTEXT_BYTES`; a page holds at least one task. An empty list gives one page with `total` 0. Every page has the list's `statuses`.
+- `backlogListMessages`: pages of `backlog_list` in list order. Fill a page while `messageBytes(page) <= MAX_PLAINTEXT_BYTES`; a page holds at least one task, and a task that alone does not fit is cut first (Review fix round 1, R1.3). An empty list gives one page with `total` 0. Every page has the list's `statuses`.
 - `backlogDetailMessage`: `backlog_task_detail` with the detail's `createdAt`, `updatedAt`, `description`, `acceptanceCriteria`, `implementationPlan`, `implementationNotes`, `finalSummary`, `comments` and `references`, under the names of decision 2. While the message is over `MAX_PLAINTEXT_BYTES`, cut the longest of the description, plan, notes, summary and comment bodies (by UTF-8 bytes) to half its bytes, at a character start, and append `TRIMMED_SUFFIX` (" [trimmed]", `phone-projection.ts`). When every one of these texts is 64 bytes or shorter and the message is still too big, send the problem `cli_error` `TASK_TOO_LARGE` instead.
 - Problems map the desktop kinds `cli-missing`, `cli-error`, `schema` and `not-found` to `cli_missing`, `cli_error`, `schema` and `not_found`. A thrown error becomes `cli_error` with the error's message.
-- `projects()`: sends `backlog_projects` with the repositories that have `hasBacklog`, in order, as `{ id, name: cutChars(name, TITLE_MAX_CHARS) }`.
+- `projects()`: sends `backlog_projects` with the repositories that have `hasBacklog`, in order, as `{ id, name: cutChars(name, TITLE_MAX_CHARS) }`, as many as fit one message (Review fix round 1, R1.4).
 - `watch(raw)`: `raw.project` undefined or null stops: `host.watch(null, () => {})`, and nothing is watched any more. A non-empty string starts a watch of that project and replaces the earlier one. Anything else is ignored. A start runs `listRepositories()`. When the project has no backlog, it sends one `backlog_list` with the next revision, `start` 0, `total` 0 and the problem `not_found` `NO_BACKLOG`, and stops any earlier watch. Else it calls `host.watch(project, () => this.read())` and reads.
 - `read()`: one `getTasks` at a time; a change during a read reads once more after it, as `useBacklogTasks` does. A result for a project that is no longer watched, or after `dispose`, is dropped. Each sent result takes the next revision: the pages of `backlogListMessages`, or one `backlog_list` with the problem.
-- `task(raw)`: needs a non-empty string `project` and a `task` that matches `BACKLOG_TASK_ID`; else it sends nothing. A project without a backlog gets `backlog_task_detail` with the problem `not_found` `NO_BACKLOG`. Else it calls `getTask` and sends `backlogDetailMessage` or the problem.
+- `task(raw)`: needs a non-empty string `project` and a `task` that matches `BACKLOG_TASK_ID`; else it sends nothing. A project without a backlog gets `backlog_task_detail` with the problem `not_found` `NO_BACKLOG`. Else it calls `getTask` and sends `backlogDetailMessage` or the problem. Only the answer of the newest task request is sent (Review fix round 1, R1.2).
 - `dispose()`: stops the watch when one runs, and drops later results.
 
 `phone-view.ts`: `PhoneViewHost` gets `readonly backlog: PhoneBacklogHost`. `PhoneView` builds `new PhoneBacklog(host.backlog, (message) => { if (!this.disposed) host.send(message); })`. `receive` gets the cases `backlog_projects_request` (`projects()`), `backlog_watch` (`watch(message.content)`) and `backlog_task_request` (`task(message.content)`); a rejected promise logs `[phone] backlog failed`. `dispose` calls `this.backlog.dispose()`.
@@ -290,7 +290,7 @@ Messages:
 - Checking the open task: find it in `list` by case-insensitive id. Found: set `id` to the list's spelling and, when `asked` is not the list's revision, set `asked` and send `backlog_task_request { project, task: id }`. Not found: drop `text` and `problem`.
 - `BacklogTaskDetail(answer)`: stored only when its project and task (case-insensitive) are the open task. `problem` set: store the problem's message and drop `text`. Else render and store `text` and drop `problem`.
 
-`connection.rs`: right after `cmds.extend(self.rewatch_run())`, add `cmds.extend(self.rewatch_backlog())`. `rewatch_backlog` does nothing unless a backlog is open and the session is version 10 or higher. Then it sends `backlog_projects_request` when `projects` is `None`, and `backlog_watch` for the shown project when there is one. It clears `asked`, so the next complete list asks for the open task again.
+`connection.rs`: right after `cmds.extend(self.rewatch_run())`, add `cmds.extend(self.rewatch_backlog())`. `rewatch_backlog` does nothing unless a backlog is open. On a session below version 10 it drops the backlog, so the sheet closes (Review fix round 1, R1.1); on version 10 or higher it rewatches. Then it sends `backlog_projects_request` when `projects` is `None`, and `backlog_watch` for the shown project when there is one. It clears `asked`, so the next complete list asks for the open task again.
 
 The demo goes through `transmit` like the other demo messages (decision 9).
 
@@ -537,3 +537,13 @@ They leave out (accepted risk):
 - Saved filters across a project switch: the fixture proves that a key the list does not offer changes nothing, not a switch with saved filters.
 - "Clear all" is proven only by the iOS UI test.
 - The demo's answers for tasks other than TASK-12 and TASK-11.
+
+## Review fix round 1
+
+The reviewer's four blocking findings on PR #242, all accepted under rule 1 (each reproduced with the reviewer's scripts on the branch). The plans are in tasks.md, `## Review fix round 1`.
+
+- R1.1, a downgrade leaves the backlog open: on a new session below version 10, `rewatch_backlog` drops the open backlog. `send_backlog` sends nothing while `offers_backlog()` is false, as decision 4 already required. Scenario "The backlog watches the shown project and shows only complete lists" now reconnects to version 9 with the backlog still open; its old steps closed the backlog before the check, so they missed this.
+- R1.2, a slow task read can overwrite a newer one: the desktop sends only the answer of its newest task request. The core needs no change: the channel keeps order, and the desktop never sends an answer of an older request after a newer one.
+- R1.3, a task too large for a page: before paging, a task whose one-task page is too large is cut, with the same halving rule as the detail text. If it still does not fit, the list is one problem page.
+- R1.4, the projects reply is unbounded: the reply holds the projects, in order, as many as fit one message, as `projectThreads` does for the thread list.
+
