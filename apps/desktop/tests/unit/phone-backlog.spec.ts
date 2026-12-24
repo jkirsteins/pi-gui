@@ -1,0 +1,272 @@
+import { expect, test } from "@playwright/test";
+import type {
+  BacklogList,
+  BacklogTaskDetail as PhoneTaskDetail,
+  Message,
+} from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import type {
+  BacklogRepository,
+  BacklogTaskDetail,
+  BacklogTaskList,
+  BacklogTaskSummary,
+} from "../../contracts/backlog";
+import { MAX_PLAINTEXT_BYTES, messageBytes } from "../../electron/remote/phone-projection";
+import { PhoneView } from "../../electron/remote/phone-view";
+import { fakeClock, fakeHost, stateOf } from "./phone-fake-host";
+
+function setup() {
+  const time = fakeClock();
+  const fake = fakeHost(stateOf([]), time.at);
+  const view = new PhoneView(fake.host, time.clock);
+  const messages = <T extends Message["type"]>(type: T) =>
+    fake.sent.map((entry) => entry.message).filter((m) => m.type === type) as Extract<
+      Message,
+      { type: T }
+    >[];
+  const receive = (message: unknown) => view.receive(message as Message);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  return { fake, view, messages, receive, settle };
+}
+
+const repo = (id: string, name: string, hasBacklog: boolean): BacklogRepository => ({
+  id,
+  name,
+  hasBacklog,
+});
+
+function summary(n: number, extra: Partial<BacklogTaskSummary> = {}): BacklogTaskSummary {
+  return {
+    id: `TASK-${n}`,
+    title: "t".repeat(200),
+    status: "To Do",
+    labels: [],
+    dependencies: [],
+    acceptanceCriteriaCompleted: 0,
+    acceptanceCriteriaCount: 0,
+    isReady: false,
+    ordinal: 300 - n,
+    createdAt: "2026-12-01T00:00:00Z",
+    ...extra,
+  };
+}
+
+const detail = (extra: Partial<BacklogTaskDetail> = {}): BacklogTaskDetail => ({
+  ...summary(1),
+  title: "One",
+  acceptanceCriteria: [],
+  comments: [],
+  references: [],
+  ...extra,
+});
+
+test("the phone gets the projects that have a backlog", async () => {
+  const { fake, messages, receive, settle } = setup();
+  fake.backlog.repositories = [
+    repo("W1", "pi-gui", true),
+    repo("W2", "website", false),
+    repo("W3", "n".repeat(200), true),
+  ];
+  receive({ type: "backlog_projects_request" });
+  await settle();
+  const sent = messages("backlog_projects");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.content.projects).toEqual([
+    { id: "W1", name: "pi-gui" },
+    { id: "W3", name: "n".repeat(120) },
+  ]);
+});
+
+test("a watched backlog reaches the phone in pages and again after each change until the watch stops", async () => {
+  const { fake, view, messages, receive, settle } = setup();
+  fake.backlog.repositories = [repo("W1", "pi-gui", true)];
+  const tasks = Array.from({ length: 300 }, (_, i) => summary(i + 1));
+  tasks[0] = summary(1, {
+    priority: "high",
+    type: "bug",
+    labels: ["ios"],
+    milestone: "v1",
+    dependencies: ["TASK-2"],
+    parentTaskId: "TASK-9",
+    isReady: true,
+    createdAt: "2026-12-09T17:21:04Z",
+    updatedAt: "2026-12-10T10:04:52Z",
+  });
+  fake.backlog.lists.set("W1", {
+    ok: true,
+    value: { statuses: ["To Do", "Done"], tasks } satisfies BacklogTaskList,
+  });
+  receive({ type: "backlog_watch", content: { project: "W1" } });
+  await settle();
+  expect(fake.backlog.watches).toEqual(["W1"]);
+  const pages = messages("backlog_list").map((m) => m.content);
+  expect(pages.length).toBeGreaterThanOrEqual(2);
+  const revision = pages[0]!.revision;
+  let count = 0;
+  for (const page of pages) {
+    expect(page.project).toBe("W1");
+    expect(page.revision).toBe(revision);
+    expect(page.total).toBe(300);
+    expect(page.statuses).toEqual(["To Do", "Done"]);
+    expect(page.start).toBe(count);
+    count += page.tasks?.length ?? 0;
+  }
+  for (const entry of fake.sent) {
+    if (entry.message.type === "backlog_list") {
+      expect(messageBytes(entry.message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+    }
+  }
+  const all = pages.flatMap((page) => page.tasks ?? []);
+  expect(all.map((task) => task.id)).toEqual(tasks.map((task) => task.id));
+  expect(all[0]).toMatchObject({
+    id: "TASK-1",
+    priority: "high",
+    task_type: "bug",
+    labels: ["ios"],
+    milestone: "v1",
+    dependencies: ["TASK-2"],
+    parent: "TASK-9",
+    ready: true,
+    rank: 299,
+    created: 1796836864,
+    updated: 1796897092,
+  });
+  expect(all[1]).toEqual({
+    id: "TASK-2",
+    title: "t".repeat(200),
+    status: "To Do",
+    rank: 298,
+    created: 1796083200,
+    updated: 1796083200,
+  });
+
+  const before = messages("backlog_list").length;
+  fake.backlog.change();
+  await settle();
+  const later = messages("backlog_list")
+    .slice(before)
+    .map((m) => m.content);
+  expect(later.length).toBeGreaterThanOrEqual(2);
+  expect(later[0]!.revision).toBeGreaterThan(revision);
+
+  receive({ type: "backlog_watch", content: {} });
+  const afterStop = messages("backlog_list").length;
+  fake.backlog.change();
+  await settle();
+  expect(fake.backlog.watches.at(-1)).toBeNull();
+  expect(messages("backlog_list")).toHaveLength(afterStop);
+
+  receive({ type: "backlog_watch", content: { project: "W1" } });
+  await settle();
+  view.dispose();
+  expect(fake.backlog.watches.at(-1)).toBeNull();
+});
+
+test("a backlog the desktop cannot read reaches the phone as a problem", async () => {
+  const { fake, messages, receive, settle } = setup();
+  fake.backlog.repositories = [
+    repo("W2", "website", false),
+    repo("W3", "three", true),
+    repo("W4", "four", true),
+  ];
+  fake.backlog.lists.set("W3", {
+    ok: false,
+    kind: "cli-missing",
+    message: "Backlog.md CLI not found.",
+  });
+  fake.backlog.lists.set("W4", new Error("Unknown backlog repository"));
+  for (const project of ["W2", "W3", "W4"]) {
+    receive({ type: "backlog_watch", content: { project } });
+    await settle();
+  }
+  const pages = messages("backlog_list").map((m) => m.content as BacklogList);
+  expect(pages).toHaveLength(3);
+  expect(pages.map((page) => page.project)).toEqual(["W2", "W3", "W4"]);
+  for (const [index, page] of pages.entries()) {
+    expect(page.start).toBe(0);
+    expect(page.total).toBe(0);
+    expect(page.tasks ?? []).toEqual([]);
+    if (index > 0) expect(page.revision).toBeGreaterThan(pages[index - 1]!.revision);
+  }
+  expect(pages.map((page) => page.problem)).toEqual([
+    { kind: "not_found", message: "This project has no backlog." },
+    { kind: "cli_missing", message: "Backlog.md CLI not found." },
+    { kind: "cli_error", message: "Unknown backlog repository" },
+  ]);
+  expect(fake.backlog.watches).not.toContain("W2");
+  const count = fake.sent.length;
+  receive({ type: "backlog_watch", content: { project: 7 } });
+  await settle();
+  expect(fake.sent).toHaveLength(count);
+});
+
+test("the phone gets a task's text, trimmed to fit one message", async () => {
+  const { fake, messages, receive, settle } = setup();
+  fake.backlog.repositories = [repo("W1", "pi-gui", true), repo("W2", "website", false)];
+  fake.backlog.details.set("W1:TASK-1", {
+    ok: true,
+    value: detail({
+      createdAt: "2026-12-09T17:21:04Z",
+      updatedAt: "2026-12-10T10:04:52Z",
+      description: "Do **it**.",
+      acceptanceCriteria: [
+        { text: "Works", checked: true },
+        { text: "Tested", checked: false },
+      ],
+      implementationPlan: "1. Step",
+      implementationNotes: "Noted",
+      finalSummary: "Done",
+      comments: [{ body: "Looks good", author: "pi", createdAt: "2026-12-10T10:00:00Z" }],
+      references: ["src/a.ts"],
+    }),
+  });
+  fake.backlog.details.set("W1:TASK-2", {
+    ok: true,
+    value: detail({ id: "TASK-2", description: "d".repeat(200000), implementationPlan: "Short" }),
+  });
+  fake.backlog.details.set("W1:TASK-3", {
+    ok: false,
+    kind: "not-found",
+    message: "Task TASK-3 not found.",
+  });
+  const ask = async (content: unknown) => {
+    receive({ type: "backlog_task_request", content });
+    await settle();
+  };
+  await ask({ project: "W1", task: "TASK-1" });
+  const first = messages("backlog_task_detail");
+  expect(first).toHaveLength(1);
+  expect(first[0]!.content).toEqual({
+    project: "W1",
+    task: "TASK-1",
+    created: "2026-12-09T17:21:04Z",
+    updated: "2026-12-10T10:04:52Z",
+    description: "Do **it**.",
+    criteria: [{ text: "Works", checked: true }, { text: "Tested" }],
+    plan: "1. Step",
+    notes: "Noted",
+    summary: "Done",
+    comments: [{ body: "Looks good", author: "pi", created: "2026-12-10T10:00:00Z" }],
+    references: ["src/a.ts"],
+  });
+
+  await ask({ project: "W1", task: "TASK-2" });
+  const big = messages("backlog_task_detail")[1]!;
+  expect(messageBytes(big)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+  expect((big.content as PhoneTaskDetail).description?.endsWith(" [trimmed]")).toBe(true);
+  expect((big.content as PhoneTaskDetail).plan).toBe("Short");
+
+  await ask({ project: "W1", task: "TASK-3" });
+  await ask({ project: "W2", task: "TASK-1" });
+  const problems = messages("backlog_task_detail")
+    .slice(2)
+    .map((m) => m.content.problem);
+  expect(problems).toEqual([
+    { kind: "not_found", message: "Task TASK-3 not found." },
+    { kind: "not_found", message: "This project has no backlog." },
+  ]);
+
+  const count = fake.sent.length;
+  await ask({ project: "W1", task: "nope" });
+  await ask({ task: "TASK-1" });
+  expect(fake.sent).toHaveLength(count);
+});
