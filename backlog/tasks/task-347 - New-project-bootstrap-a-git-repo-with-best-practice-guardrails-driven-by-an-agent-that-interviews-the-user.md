@@ -3,10 +3,10 @@ id: TASK-347
 title: >-
   New project: bootstrap a git repo with best-practice guardrails, driven by an
   agent that interviews the user
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T11:33:07Z'
-updated_date: '2026-12-23T20:46:32Z'
+updated_date: '2026-12-24T23:18:46Z'
 labels:
   - desktop
   - ux
@@ -80,3 +80,9 @@ Fits with existing pieces: the New thread project picker and its "Add folder..."
 2026-12-23: User asked that New project also works from the phone app, registering the new repo in pi-gui so it shows on both desktop and phone. Run as an epic, split into subtasks TASK-347.1 (UX pass), TASK-347.2 (desktop entry point and repo creation), TASK-347.3 (bootstrap agent and guardrails), TASK-347.4 (phone). Related tasks: TASK-360.11 (start a new thread from the phone, Done), TASK-360 (iOS companion epic).
 2026-12-23: The UX pass (TASK-347.1) is agreed and recorded in backlog doc-3, with mockups. Subtasks TASK-347.2, .3 and .4 follow it.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Delivered as an epic workflow in four subtasks, all merged: TASK-347.1 UX pass (PR #232, recorded in doc-3), TASK-347.2 desktop New project that creates the folder and git repo, registers the project and starts the bootstrap thread (PR #239), TASK-347.3 bootstrap agent with interview, shipped guardrail hook, hello world and first commit (PR #244), TASK-347.4 New project from the iOS app (PR #245). One accepted risk, chosen by the user: a rare timing case in which a failed create can remove an empty parent folder that another program made at the same moment.
+<!-- SECTION:FINAL_SUMMARY:END -->
