@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isAppOwnedFlag } from "../../contracts/extension-flags";
 import type {
   AppView,
@@ -566,8 +567,13 @@ function validateOrchestrationChild(child: unknown, path: string): void {
     fail(`${path}.supervisionLoop`);
   if (record.noticeDue !== undefined) {
     const due = objectRecord(record.noticeDue) ?? fail(`${path}.noticeDue`);
-    knownKeys(due, ["requestedAt", "runSeen"], `${path}.noticeDue`);
-    if (!string(due.requestedAt) || typeof due.runSeen !== "boolean") fail(`${path}.noticeDue`);
+    knownKeys(due, ["id", "requestedAt", "runSeen"], `${path}.noticeDue`);
+    if (
+      (due.id !== undefined && !string(due.id)) ||
+      !string(due.requestedAt) ||
+      typeof due.runSeen !== "boolean"
+    )
+      fail(`${path}.noticeDue`);
   }
   if (record.supervisionLoop !== undefined) {
     const loop = objectRecord(record.supervisionLoop) ?? fail(`${path}.supervisionLoop`);
@@ -712,9 +718,10 @@ function toPersistedOrchestrationChildren(value: unknown): OrchestrationChildThr
 
 function toPersistedNoticeDue(value: unknown): OrchestrationChildThread["noticeDue"] {
   if (!value || typeof value !== "object") return undefined;
-  const { requestedAt, runSeen } = value as Record<string, unknown>;
+  const { id, requestedAt, runSeen } = value as Record<string, unknown>;
+  // Markers saved before requests had ids get a new one.
   return typeof requestedAt === "string" && requestedAt && typeof runSeen === "boolean"
-    ? { requestedAt, runSeen }
+    ? { id: typeof id === "string" && id ? id : randomUUID(), requestedAt, runSeen }
     : undefined;
 }
 
