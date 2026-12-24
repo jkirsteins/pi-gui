@@ -650,7 +650,7 @@ The closure that `PiApp.body` passes to `WindowGroup` SHALL not be isolated to t
 
 ### Requirement: The New thread sheet has attachments, a model picker and a thinking picker
 
-The New thread sheet SHALL tell the core the chosen project, and SHALL have the composer's attach menu and chips, a model picker and a thinking picker. Each picker starts on "Default" and names the default. Send SHALL work with an attachment and no text, and pass only what the user picked. The demo SHALL offer two models, and a demo start SHALL put the picked model and level, else the defaults, on the new thread. Details are in design.md, decision 5.
+The New thread sheet SHALL tell the core the chosen project, and SHALL have the composer's attach menu and chips, a model picker and a thinking picker. Each picker starts on "Default" and names the default. Send SHALL work with an attachment and no text, and pass only what the user picked. The demo SHALL offer three models, and a demo start SHALL put the picked model and level, else the defaults, on the new thread. Details are in design.md, decision 5.
 
 #### Scenario: The sheet shows attachments and sends the picked model and thinking level
 
@@ -725,6 +725,20 @@ In the thread list, a tap on one button of a project header SHALL fire only that
 - **WHEN** the user taps `run-menu-close` and the Run sheet closes
 - **THEN** neither `new-thread-cancel` nor `run-menu-close` shows within 3 seconds
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testProjectHeaderButtonsFireAlone`
+
+### Requirement: The New thread model menu shows each provider's model once
+
+The New thread model menu SHALL show one row for each provider and model, even when two providers offer the same model ID. Picking a row SHALL pick that row's provider and model. The demo New thread options SHALL include "Claude Sonnet 5.5" from `claude-bridge` and "Anthropic: Claude Sonnet 5.5" from `anthropic`, both with the model ID `claude-sonnet-5-5`.
+
+#### Scenario: Two providers' models with the same ID each show once and pick their own provider
+
+- **WHEN** the app runs the demo, the user taps `new-thread`, picks "pi-gui" and opens `new-thread-model`
+- **THEN** the menu has exactly one "Claude Sonnet 5.5" button and exactly one "Anthropic: Claude Sonnet 5.5" button
+- **WHEN** the user picks "Claude Sonnet 5.5"
+- **THEN** `new-thread-model` reads "Claude Sonnet 5.5"
+- **WHEN** the user opens `new-thread-model` again, picks "Anthropic: Claude Sonnet 5.5", types "Use anthropic" and taps Send
+- **THEN** `new-thread-model` read "Anthropic: Claude Sonnet 5.5" before Send, and on the thread screen `composer-model` reads "anthropic:claude-sonnet-5-5"
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadModelsWithTheSameIdFromTwoProviders`
 
 ### Requirement: The app asks for badge permission and lets a foreground push set the badge
 
