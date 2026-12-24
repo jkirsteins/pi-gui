@@ -554,6 +554,7 @@ impl DemoHost {
                     cards: self.cards_for(self.open.as_deref()),
                     limits: Vec::new(),
                     intent: self.open.as_deref().map(|id| self.intent_for(id)),
+                    workflow: None,
                 })]
             }
             Message::PageRequest { thread, before } => self
@@ -1133,6 +1134,7 @@ impl DemoHost {
             cards: None,
             limits: None,
             intent: None,
+            workflow: None,
         })
     }
 

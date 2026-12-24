@@ -43,6 +43,7 @@ fn with_intent(seq: u32, thread: &str, intent: Option<ThreadIntent>) -> Message 
         cards: Vec::new(),
         limits: Vec::new(),
         intent,
+        workflow: None,
     })
 }
 

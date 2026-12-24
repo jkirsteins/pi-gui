@@ -456,6 +456,7 @@ pub fn snapshot(
         cards: Vec::new(),
         limits: Vec::new(),
         intent: None,
+        workflow: None,
     })
 }
 
@@ -471,6 +472,7 @@ pub fn change(seq: u32, base: u32) -> StateChange {
         cards: None,
         limits: None,
         intent: None,
+        workflow: None,
     }
 }
 

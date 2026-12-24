@@ -22,6 +22,7 @@ fn with_limits(seq: u32, limits: Vec<LimitLine>) -> Message {
         cards: Vec::new(),
         limits,
         intent: None,
+        workflow: None,
     })
 }
 
@@ -29,6 +30,7 @@ fn limit_change(seq: u32, base: u32, limits: Vec<LimitLine>) -> Message {
     Message::StateChange(StateChange {
         limits: Some(limits),
         intent: None,
+        workflow: None,
         ..change(seq, base)
     })
 }

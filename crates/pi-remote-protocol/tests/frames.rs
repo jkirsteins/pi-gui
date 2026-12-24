@@ -16,6 +16,7 @@ fn msg(seq: u32) -> Message {
         cards: None,
         limits: None,
         intent: None,
+        workflow: None,
     })
 }
 

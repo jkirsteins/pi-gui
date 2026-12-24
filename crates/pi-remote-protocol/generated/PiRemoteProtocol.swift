@@ -184,6 +184,101 @@ public struct BacklogTaskDetail: Codable {
 	}
 }
 
+/// A design that waits for the user's approval.
+public struct BoardApproval: Codable {
+	/// The lead's thread; the answer goes to it.
+	public let thread: String
+	/// The request id of the confirm card.
+	public let card: String
+	/// The task name, without the "Approve design: " prefix.
+	public let title: String
+	/// Markdown.
+	public let message: String
+
+	public init(thread: String, card: String, title: String, message: String) {
+		self.thread = thread
+		self.card = card
+		self.title = title
+		self.message = message
+	}
+}
+
+/// The status of a row of the workflow board.
+public enum BoardNodeKind: String, Codable {
+	/// The subtask is merged.
+	case done
+	/// The subtask failed.
+	case failed
+	/// The subtask's lead waits for the user.
+	case needsYou = "needs_you"
+	/// The subtask's lead runs.
+	case running
+	/// The subtask is ready and waits for a free slot.
+	case queued
+	/// The subtask waits on other subtasks.
+	case waiting
+}
+
+/// A subtask that needs the user's attention.
+public struct BoardAttention: Codable {
+	/// The subtask's task id.
+	public let task_id: String
+	/// The subtask's title.
+	public let title: String
+	/// `failed` or `needs_you`.
+	public let kind: BoardNodeKind
+	/// The lead's thread id, when the phone lists it.
+	public let lead: String?
+
+	public init(task_id: String, title: String, kind: BoardNodeKind, lead: String?) {
+		self.task_id = task_id
+		self.title = title
+		self.kind = kind
+		self.lead = lead
+	}
+}
+
+/// A subtask row of the workflow board.
+public struct BoardRow: Codable {
+	/// The subtask's task id.
+	public let task_id: String
+	/// The subtask's title.
+	public let title: String
+	/// The status kind.
+	public let kind: BoardNodeKind
+	/// The status text, worded by the desktop.
+	public let label: String
+	/// The error of a failed subtask.
+	public let error: String?
+	/// The lead's thread id, when the phone lists it.
+	public let lead: String?
+
+	public init(task_id: String, title: String, kind: BoardNodeKind, label: String, error: String?, lead: String?) {
+		self.task_id = task_id
+		self.title = title
+		self.kind = kind
+		self.label = label
+		self.error = error
+		self.lead = lead
+	}
+}
+
+/// A step of the workflow board.
+public struct BoardStep: Codable {
+	/// The step's name.
+	public let name: String
+	/// Blockers that every blocked row of the step shares.
+	public let after: [String]?
+	/// The rows of the step.
+	public let rows: [BoardRow]
+
+	public init(name: String, after: [String]?, rows: [BoardRow]) {
+		self.name = name
+		self.after = after
+		self.rows = rows
+	}
+}
+
 /// How a card is closed without picking an option.
 public enum CardClose: String, Codable {
 	/// Dismiss a choice.
@@ -770,6 +865,46 @@ public struct ThreadIntent: Codable {
 	}
 }
 
+/// The board of a workflow thread.
+public struct WorkflowBoard: Codable {
+	/// The parent task's id.
+	public let parent_task: String
+	/// The number of subtasks.
+	public let total: UInt32
+	/// The number of merged subtasks.
+	public let merged: UInt32
+	/// The number of subtasks that need the user.
+	public let needs_you: UInt32
+	/// The number of running subtasks that do not need the user.
+	public let running: UInt32
+	/// The number of failed subtasks.
+	public let failed: UInt32
+	/// Subtasks with a running lead, whether they need the user or not.
+	public let slots: UInt32
+	/// The most leads that run at once.
+	public let concurrency: UInt32
+	/// Failed subtasks, then subtasks that need the user.
+	public let attention: [BoardAttention]?
+	/// The steps, in order.
+	public let steps: [BoardStep]
+	/// The designs that wait for approval.
+	public let approvals: [BoardApproval]?
+
+	public init(parent_task: String, total: UInt32, merged: UInt32, needs_you: UInt32, running: UInt32, failed: UInt32, slots: UInt32, concurrency: UInt32, attention: [BoardAttention]?, steps: [BoardStep], approvals: [BoardApproval]?) {
+		self.parent_task = parent_task
+		self.total = total
+		self.merged = merged
+		self.needs_you = needs_you
+		self.running = running
+		self.failed = failed
+		self.slots = slots
+		self.concurrency = concurrency
+		self.attention = attention
+		self.steps = steps
+		self.approvals = approvals
+	}
+}
+
 /// A numbered change that applies to the push numbered `base`.
 public struct StateChange: Codable {
 	/// The sequence number of this change.
@@ -792,8 +927,10 @@ public struct StateChange: Codable {
 	public let limits: [LimitLine]?
 	/// The new intent of the subscribed thread, when it changed.
 	public let intent: ThreadIntent?
+	/// The new board of the subscribed workflow thread, when it changed.
+	public let workflow: WorkflowBoard?
 
-	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?, intent: ThreadIntent?) {
+	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?, intent: ThreadIntent?, workflow: WorkflowBoard?) {
 		self.seq = seq
 		self.base = base
 		self.projects = projects
@@ -804,6 +941,7 @@ public struct StateChange: Codable {
 		self.cards = cards
 		self.limits = limits
 		self.intent = intent
+		self.workflow = workflow
 	}
 }
 
@@ -823,8 +961,10 @@ public struct StateSnapshot: Codable {
 	public let limits: [LimitLine]?
 	/// The intent of the subscribed thread, when there is one.
 	public let intent: ThreadIntent?
+	/// The board of the subscribed workflow thread, when it is one.
+	public let workflow: WorkflowBoard?
 
-	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?, intent: ThreadIntent?) {
+	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?, intent: ThreadIntent?, workflow: WorkflowBoard?) {
 		self.seq = seq
 		self.projects = projects
 		self.threads = threads
@@ -832,6 +972,7 @@ public struct StateSnapshot: Codable {
 		self.cards = cards
 		self.limits = limits
 		self.intent = intent
+		self.workflow = workflow
 	}
 }
 
