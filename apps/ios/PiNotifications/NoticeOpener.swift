@@ -15,13 +15,13 @@ enum NoticeOpener {
         return decoder
     }
 
-    private struct Notice: Decodable {
-        struct Quick: Decodable {
-            let thread: String
-            let card: String
-            let options: [String]
-        }
+    private struct Quick: Decodable {
+        let thread: String
+        let card: String
+        let options: [String]
+    }
 
+    private struct Notice: Decodable {
         let title: String
         let body: String
         let quick: Quick?
