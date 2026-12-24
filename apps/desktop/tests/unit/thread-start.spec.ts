@@ -1,4 +1,4 @@
-import { mkdtemp, realpath } from "node:fs/promises";
+import { mkdtemp, readdir, realpath } from "node:fs/promises";
 import { createJiti } from "jiti";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +8,12 @@ import type { StartThreadInput } from "../../contracts/desktop-state";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
 import { beginThreadStart } from "../../electron/workspace/app-store-worktree";
 
-async function makeHost(options: { failSession?: boolean; failRefresh?: boolean }) {
+async function makeHost(options: {
+  failSession?: boolean;
+  failRefresh?: boolean;
+  diskLevel?: () => "normal" | "low" | "critical";
+  waitForDiskSpace?: () => Promise<void>;
+}) {
   const worktreeRoot = await realpath(await mkdtemp(join(tmpdir(), "thread-start-")));
   const calls: string[] = [];
   const events: string[] = [];
@@ -18,6 +23,7 @@ async function makeHost(options: { failSession?: boolean; failRefresh?: boolean 
   const messages: { ref: SessionRef; text: string }[] = [];
   const destroyed: { path: string; branchName?: string }[] = [];
   const created: { path: string; displayName: string; branchName?: string }[] = [];
+  const submitted: { text: string; options: unknown }[] = [];
   let startId = "";
   const host = {
     initialize: async () => undefined,
@@ -76,7 +82,11 @@ async function makeHost(options: { failSession?: boolean; failRefresh?: boolean 
       messages.push({ ref, text });
       options?.onDispatched?.();
     },
-    diskLevel: () => "normal" as const,
+    diskLevel: options.diskLevel ?? (() => "normal" as const),
+    waitForDiskSpace: options.waitForDiskSpace ?? (async () => undefined),
+    submitComposerToSession: async (_ref: SessionRef, text: string, _a: unknown, o: unknown) => {
+      submitted.push({ text, options: o });
+    },
     putThreadStart: (record: ThreadStartRecord) => {
       startId ||= record.id;
       starts.set(record.id, record);
@@ -100,6 +110,7 @@ async function makeHost(options: { failSession?: boolean; failRefresh?: boolean 
     messages,
     destroyed,
     created,
+    submitted,
   };
 }
 
@@ -277,4 +288,40 @@ test("a start stays listed until its first message reaches the driver", async ()
   expect(dispatched).toEqual(["Go"]);
   expect(rig.handOvers).toHaveLength(1);
   expect(rig.starts.has(started.record.id)).toBe(false);
+});
+
+test("a critical start creates no folder before it waits for disk space", async () => {
+  let level: "normal" | "low" | "critical" = "critical";
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const rig = await makeHost({ diskLevel: () => level, waitForDiskSpace: () => held });
+  const worktreeRoot = (rig.host as unknown as { worktreeRoot: string }).worktreeRoot;
+  const { record, done } = await beginThreadStart(rig.host, input({ environment: "worktree" }));
+  const stored = rig.starts.get(record.id)!;
+  expect(stored.steps.map((step) => [step.id, step.state])).toEqual([["disk", "running"]]);
+  expect(stored.workspaceId.startsWith(`${worktreeRoot}/`)).toBe(true);
+  expect(await readdir(worktreeRoot)).toEqual([]);
+  level = "normal";
+  release();
+  await done;
+  expect(rig.created[0]!.path).toBe(record.workspaceId);
+});
+
+test("a shell prompt whose disk turned critical during setup is queued, not run", async () => {
+  let refreshed = false;
+  const rig = await makeHost({ diskLevel: () => (refreshed ? "critical" : "normal") });
+  const host = rig.host as unknown as { refreshState: () => Promise<void> };
+  const refresh = host.refreshState;
+  host.refreshState = async () => {
+    await refresh();
+    refreshed = true;
+  };
+  const { done } = await beginThreadStart(rig.host, input({ prompt: "!echo hi" }));
+  await done;
+  expect(rig.messages).toEqual([]);
+  expect(rig.submitted).toEqual([
+    { text: "!echo hi", options: { userSubmit: true, allowCommands: false } },
+  ]);
 });

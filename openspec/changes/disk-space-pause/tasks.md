@@ -101,3 +101,67 @@ Refuted:
 - Finding 5, part (a), `planWorktreeOptions` makes a folder before the wait. No blocking rule fits: rule 2 needs a material consequence. The critical level means less than 10 GB free. Making one empty folder needs a few KB, so `mkdir` can fail with ENOSPC only when the disk is at about 0 bytes. Then the start ends failed, and its summary reads "Disk full: free up space on your Mac." (failure-summary, Decision 12). The user gets a clear message, nothing runs, and no worktree is made.
 
 Not acted on (NOTEs): the iOS row uses a tap gesture plus a button trait instead of a `Button`, and the e2e does not check that the note comes before the queued message in the first resumed request. Neither is blocking.
+
+## Review fix round 2
+
+All three findings are accepted. I ran the reviewer's probes on the current branch (5941593b5). `node "$TMPDIR/pi-241-worktree.wf0J0B/repro.mjs"` printed `critical start rejected; waited: false start records: 0 error: ENOSPC` and `direct shell dispatch under: critical`. `node "$TMPDIR/pi-241-resume.DaI2lw/round1-dispatch-repro.mjs"` printed `automatic resume started while critical: [ true ]` and `pause erased: true`. No scenario text and no `Verified by` command changes. Each fix adds a regression test that fails before the fix. Work through the tasks in order, and commit and push after each one passes.
+
+- [x] R2.1 (rule 2, finding 5(a): a critical start writes to the disk before it waits, and on a full disk it is lost). The user decided this must be fixed. Fix it by removing the write, not by moving it: `createWorktree` in `apps/desktop/electron/platform/worktrees/worktree-manager.ts` (line 174) already makes the parent folder inside the "Creating worktree" step.
+  - In `apps/desktop/electron/workspace/app-store-worktree.ts`, add:
+
+    ```ts
+    /** The path with its longest existing prefix made canonical; it creates nothing. */
+    async function canonicalPlannedPath(path: string): Promise<string> {
+      const missing: string[] = [];
+      let existing = path;
+      for (;;) {
+        try {
+          return join(await realpath(existing), ...[...missing].reverse());
+        } catch (error) {
+          const parent = dirname(existing);
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === existing) throw error;
+          missing.push(basename(existing));
+          existing = parent;
+        }
+      }
+    }
+    ```
+
+  - `planWorktreeOptions` then becomes `const options = buildWorktreeOptions(...); return { ...options, path: await canonicalPlannedPath(options.path) };`. Remove its `mkdir` call. Remove the `mkdir` import if nothing else in the file uses it. The workspace id stays the same path: new folders have no symlinks, so the realpath after `createWorktree` equals this path.
+  - Test: add `test("a critical start creates no folder before it waits for disk space", ...)` to `apps/desktop/tests/unit/thread-start.spec.ts`. In `makeHost`, add the options `diskLevel?: () => "normal" | "low" | "critical"` and `waitForDiskSpace?: () => Promise<void>`, with the defaults `() => "normal"` and `async () => undefined`. In the test, use `diskLevel: () => level` with `level = "critical"`, and a `waitForDiskSpace` that returns a deferred the test holds. Call `beginThreadStart(host, input({ environment: "worktree" }))` and await it. Expect it to resolve, the stored record's steps to be exactly one step `{ id: "disk", state: "running" }`, its `workspaceId` to start with `worktreeRoot + "/"`, and `await readdir(worktreeRoot)` to be `[]`. Then set `level = "normal"`, release the deferred, and await the start's `done`. Expect `created[0].path` to equal the record's `workspaceId`. Before the fix, `readdir(worktreeRoot)` holds the repo folder that `mkdir` made.
+- [ ] R2.2 (rule 1, finding 2: a critical level during a resume's dispatch erases the pause). The fix makes the critical change see resuming trees. It also makes a run that starts later in a disk tree at the critical level stop at once.
+  - In `apps/desktop/electron/thread-pause/pause-owner.ts`, `setDiskCritical`, on the change into critical: before building `stopping`, run `for (const tree of this.trees.values()) if (tree.resuming) tree.stopping = true;`.
+  - In `resumeNow`:
+    - The loop guard `if (gaveWay())` becomes `if (gaveWay() || tree.stopping)`.
+    - Right after the loop, add `if (gaveWay()) interrupted = true;`. The branch test `firstError === undefined && !interrupted && !tree.stopping` stays as it is.
+    - In the keep path (`else` branch), replace `await this.requestPause(ref);` for each resumed thread with `await this.holdResumed(ref);`.
+  - Add:
+
+    ```ts
+    /** A resumed thread of a tree that stays paused: stopped at once while critical, else paused after its step. */
+    private async holdResumed(ref: ThreadRef): Promise<void> {
+      if (!this.diskCritical) return this.requestPause(ref);
+      if (this.host.isRunning(ref)) await this.host.stopRun(ref).catch((error: unknown) => {
+        console.warn("[thread-pause] stopping a resumed thread failed", error);
+      });
+    }
+    ```
+
+  - In `runStarted`, after the `if (!tree || tree.resuming) return;` line and the listing code, replace `this.requestPause(ref).catch(() => undefined);` with:
+
+    ```ts
+    if (this.diskCritical && tree.cause === "disk") {
+      tree.threads.get(key)!.cut = true;
+      this.host.stopRun(ref).catch(() => undefined);
+    } else {
+      this.requestPause(ref).catch(() => undefined);
+    }
+    ```
+
+    This covers a run whose start event arrives after the keep path set `tree.resuming = false`. A user's Resume anyway is not affected, because its runs start while `tree.resuming` is true, and a resume that succeeds deletes the tree.
+  - Test: add `test("a critical level that arrives while a continue is dispatched keeps the tree paused and stops the run", ...)` to `apps/desktop/tests/unit/thread-pause.spec.ts`. Make a disk tree B as in the existing disk tests: critical, B stopped, B not running. Make `FakeHost.resumeAfterPause` for B record the call and return a deferred the test holds. Leave B out of `host.running`. Call `owner.setDiskCritical(false)` without awaiting, and wait until `resumeAfterPause` was called for B. Then `await owner.setDiskCritical(true)`, release the deferred, and `await owner.flush()`. Then add B to `host.running` and call `owner.runStarted(ref("B"))`. Expect `owner.isPaused(ref("B"))` to be true, `owner.viewOf(ref("B"))?.cause` to be `"disk"`, and the saved pause file to still list B's tree with B as cut. Use `expect.poll` until `host.stopped.map((s) => s.id)` contains `"B"`. Before the fix, the tree is deleted and `isPaused` is false.
+- [x] R2.3 (rule 2, finding 3: a shell prompt still runs directly under a critical hold). Remove the shell exception, so a start's first message always waits at the critical level, as a shell command typed in an idle thread does.
+  - In `app-store-workspace.ts`, widen the `options` of `WorkspaceOwnerHost.submitComposerToSession` to `{ readonly startedBy?: "user"; readonly userSubmit?: true; readonly allowCommands: false }`.
+  - In `beginThreadStart`, the condition `store.diskLevel() === "critical" && !parseShellCommand(prompt)` becomes `store.diskLevel() === "critical"`. Its options become `parseShellCommand(prompt) ? { userSubmit: true, allowCommands: false } : { startedBy: "user", allowCommands: false }`. A shell prompt needs `userSubmit: true`, because the composer refuses a shell command that is not the user's own submit (`SHELL_FROM_AGENT_ERROR`). This prompt is the text the user typed in New thread. At the critical level the composer then queues it as a follow-up (Decision 5), and the gate holds it.
+  - Test: add `test("a shell prompt whose disk turned critical during setup is queued, not run", ...)` to `thread-start.spec.ts`. In `makeHost`, add a `submitComposerToSession` that records `{ text, options }` in a new `submitted` list and resolves. Use a `diskLevel` that returns `"normal"` until `refreshState` has been called once, and `"critical"` after. Run `beginThreadStart(host, input({ prompt: "!echo hi" }))` and await `done`. Expect `messages` (the `sendMessageToSession` recorder) to be empty, and `submitted` to equal `[{ text: "!echo hi", options: { userSubmit: true, allowCommands: false } }]`. Before the fix, `messages` holds `"!echo hi"`.
+- [ ] R2.4 Run every `Verified by` command of both spec files, the three new tests, the whole `thread-pause.spec.ts`, `thread-start.spec.ts`, `disk-space.spec.ts` (unit and core) and `new-thread-start.spec.ts` files, and the reviewer's three probes above. Commit and push.

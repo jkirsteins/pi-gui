@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import type { WorktreeCatalogEntry } from "@pi-gui/catalogs";
@@ -351,13 +351,17 @@ export async function beginThreadStart(
         store.withError(error).catch((withErrorError: unknown) => {
           console.error("[app-store-worktree] withError failed", withErrorError);
         });
-      if (store.diskLevel() === "critical" && !parseShellCommand(prompt)) {
+      if (store.diskLevel() === "critical") {
         // The disk turned critical during setup: the composer queues the message and the gate holds it.
         await store
-          .submitComposerToSession(session.ref, prompt, attachments, {
-            startedBy: "user",
-            allowCommands: false,
-          })
+          .submitComposerToSession(
+            session.ref,
+            prompt,
+            attachments,
+            parseShellCommand(prompt)
+              ? { userSubmit: true, allowCommands: false }
+              : { startedBy: "user", allowCommands: false },
+          )
           .catch(reportError);
       } else {
         await new Promise<void>((dispatched) => {
@@ -408,8 +412,23 @@ async function planWorktreeOptions(
   prompt: string | undefined,
 ): Promise<CreateWorktreeOptions> {
   const options = buildWorktreeOptions(store, rootWorkspace, undefined, undefined, prompt);
-  await mkdir(dirname(options.path), { recursive: true });
-  return { ...options, path: join(await realpath(dirname(options.path)), basename(options.path)) };
+  return { ...options, path: await canonicalPlannedPath(options.path) };
+}
+
+/** The path with its longest existing prefix made canonical; it creates nothing. */
+async function canonicalPlannedPath(path: string): Promise<string> {
+  const missing: string[] = [];
+  let existing = path;
+  for (;;) {
+    try {
+      return join(await realpath(existing), ...[...missing].reverse());
+    } catch (error) {
+      const parent = dirname(existing);
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === existing) throw error;
+      missing.push(basename(existing));
+      existing = parent;
+    }
+  }
 }
 
 export async function startThread(

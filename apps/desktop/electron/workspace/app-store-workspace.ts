@@ -159,7 +159,11 @@ export interface WorkspaceOwnerHost {
     sessionRef: SessionRef,
     text: string,
     attachments: readonly ComposerAttachment[],
-    options: { readonly startedBy: "user"; readonly allowCommands: false },
+    options: {
+      readonly startedBy?: "user";
+      readonly userSubmit?: true;
+      readonly allowCommands: false;
+    },
   ): Promise<DesktopAppState>;
 }
 
