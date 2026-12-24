@@ -48,6 +48,7 @@ async function start(brief: string, opts: { unknown?: string[]; refused?: string
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     events: { on: () => () => {}, emit: () => true },
   };

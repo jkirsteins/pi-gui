@@ -53,6 +53,7 @@ async function setUp(stage: Stage, prState: string, answer: string | null = "Don
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     events: {
       on: () => () => {},

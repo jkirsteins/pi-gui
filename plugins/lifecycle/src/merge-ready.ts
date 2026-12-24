@@ -93,6 +93,7 @@ export async function refreshMergeReady(
   task: string,
   stage: Stage,
   exec: Exec,
+  isCurrent: () => boolean = () => true,
 ): Promise<MergeReadiness> {
   const state = readState(root) ?? { stage };
   if (stage !== "monitor") {
@@ -117,7 +118,7 @@ export async function refreshMergeReady(
   // Read again: set_stage may have written the state while `gh` ran.
   const latest = readState(root) ?? state;
   // The task left monitor while `gh` ran: this result no longer applies.
-  if (latest.stage !== "monitor") {
+  if (latest.stage !== "monitor" || !isCurrent()) {
     const name = sessionName(
       "lead",
       latest.taskName ?? task,
