@@ -515,7 +515,10 @@ test("a notification action answers its card from a cold launch and a failed one
       }
       throw new Error("Expected the merge card on Alpha");
     })();
-    const category = `pi.quick.${createHash("sha256").update(options.join("\n")).digest("hex").slice(0, 16)}`;
+    const category = `pi.quick.${createHash("sha256")
+      .update(options.map((option) => `${Buffer.byteLength(option)}:${option}`).join(""))
+      .digest("hex")
+      .slice(0, 16)}`;
     const apnsDir = await mkdtemp(join(tmpdir(), "ios-quick-"));
     const apns = join(apnsDir, "push.apns");
     const wantFile = join(apnsDir, "want-notification");

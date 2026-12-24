@@ -43,3 +43,17 @@
 
 - [ ] 7.1 Run every scenario check of the change and the repository's baseline checks (`docs/ci-baseline.md`).
 - [ ] 7.2 Review the diff for unused code: no caller of `content(for:pairing:)`, `useQuickAnswers` or the old `localStorage` key may remain.
+
+## Review fix round 1
+
+- [x] R1.1 (rule 4, security; finding "the release action path trusts raw `userInfo["quick"]`") Take the action's card only from the sealed notice.
+  - `apps/ios/PiNotifications/NoticeOpener.swift`: add `static func quick(userInfo: [AnyHashable: Any], pairing: Data?) -> (thread: String, card: String, options: [String])?`. It reads the string `thread` and `sealed` from `userInfo`, calls the existing private `open(sealed:thread:pairing:)`, and returns the notice's `quick` fields, or nil when anything is missing, the notice does not open, or it has no `quick`. In `prepare`, delete the three lines that build `info` and set `copy.userInfo`; `prepare` still sets the title, the body and `categoryIdentifier`, and returns the category.
+  - `apps/ios/Pi/Shell/PushRouting.swift`: change `quickAnswer` to `static func quickAnswer(actionIdentifier: String, userInfo: [AnyHashable: Any], pairing: Data?, allowUnsealed: Bool) -> QuickAnswer?`. Parse the index as today. Get the card from `NoticeOpener.quick(userInfo:pairing:)`. Only when that is nil, `allowUnsealed` is true and `userInfo["sealed"]` is nil, read the plain `userInfo["quick"]` dictionary as today. Otherwise return nil. Check the index against the chosen options and take the label from them.
+  - `apps/ios/Pi/Shell/PushNotifications.swift`, `didReceive`: before the `Task`, read `let pairing = Keychain.load().map { Data($0) }` and `allowUnsealed`, which is `ProcessInfo.processInfo.environment["PI_TEST_QUICK_OPTIONS"] != nil` inside `#if DEBUG` and `false` in the `#else` branch. Pass both to `PushRouting.quickAnswer`.
+  - Test first: `PushRoutingTests.testQuickAnswerComesOnlyFromTheSealedNotice` in `apps/ios/PiUITests/PushRoutingTests.swift`, with every case of the new scenario "An action takes its card only from the sealed notice". It reads both fixtures with `Bundle(for:)` like `NoticeOpenerTests`. It fails before the fix because `quickAnswer` has no `pairing` or `allowUnsealed` parameter, and the old code returns the forged plain card.
+  - `NoticeOpenerTests.testQuickNoticeGetsOneActionPerOption`: replace the checks of `content.userInfo["quick"]` with `XCTAssertNil(content.userInfo["quick"])` and a check that `content.userInfo["sealed"]` equals the fixture's `sealed`.
+  - Commit the spec edits of `specs/ios-app/spec.md` with this fix.
+- [x] R1.2 (rule 2, code argument; finding "newline-joined option labels collide") Make the category id unambiguous.
+  - `NoticeOpener.category(for:)`: hash `Data(options.map { "\($0.utf8.count):\($0)" }.joined().utf8)` instead of the newline-joined text. Keep the `pi.quick.` prefix and the first 16 lowercase hex digits.
+  - `NoticeOpenerTests.testQuickNoticeGetsOneActionPerOption`: compute the expected digest the same way, check it equals the digest of "17:Merge and archive16:Merge, keep open7:Not yet", and add `XCTAssertNotEqual(NoticeOpener.category(for: ["a\nb", "c"]).identifier, NoticeOpener.category(for: ["a", "b\nc"]).identifier)`. With the old code both ids are equal, so the test fails before the fix.
+  - `apps/desktop/tests/production/ios-app.spec.ts`: compute the category id with `createHash("sha256").update(options.map((option) => `${Buffer.byteLength(option)}:${option}`).join("")).digest("hex").slice(0, 16)`.

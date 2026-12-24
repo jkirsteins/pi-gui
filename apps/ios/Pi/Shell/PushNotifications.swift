@@ -81,8 +81,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             completionHandler()
             return
         }
+        let pairing = Keychain.load().map { Data($0) }
+        #if DEBUG
+            let allowUnsealed = ProcessInfo.processInfo.environment["PI_TEST_QUICK_OPTIONS"] != nil
+        #else
+            let allowUnsealed = false
+        #endif
         guard
-            let quick = PushRouting.quickAnswer(actionIdentifier: response.actionIdentifier, userInfo: userInfo)
+            let quick = PushRouting.quickAnswer(
+                actionIdentifier: response.actionIdentifier, userInfo: userInfo, pairing: pairing,
+                allowUnsealed: allowUnsealed)
         else {
             completionHandler()
             return

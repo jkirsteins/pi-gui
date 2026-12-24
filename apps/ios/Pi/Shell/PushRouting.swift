@@ -23,17 +23,30 @@ enum PushRouting {
     }
 
     /// The card and option of a quick-answer action (`pi.option.<n>`), with the option's title, else nil.
-    static func quickAnswer(actionIdentifier: String, userInfo: [AnyHashable: Any]) -> QuickAnswer? {
+    /// The card comes only from the sealed notice; a plain `quick` counts only with `allowUnsealed` and no `sealed`.
+    static func quickAnswer(
+        actionIdentifier: String, userInfo: [AnyHashable: Any], pairing: Data?, allowUnsealed: Bool
+    ) -> QuickAnswer? {
         let prefix = "pi.option."
         guard actionIdentifier.hasPrefix(prefix),
             let option = UInt32(actionIdentifier.dropFirst(prefix.count)),
+            let card = cardOf(userInfo: userInfo, pairing: pairing, allowUnsealed: allowUnsealed),
+            Int(option) < card.options.count
+        else { return nil }
+        return QuickAnswer(thread: card.thread, card: card.card, option: option, label: card.options[Int(option)])
+    }
+
+    private static func cardOf(
+        userInfo: [AnyHashable: Any], pairing: Data?, allowUnsealed: Bool
+    ) -> NoticeOpener.Quick? {
+        if let sealed = NoticeOpener.quick(userInfo: userInfo, pairing: pairing) { return sealed }
+        guard allowUnsealed, userInfo["sealed"] == nil,
             let quick = userInfo["quick"] as? [String: Any],
             let thread = quick["thread"] as? String,
             let card = quick["card"] as? String,
-            let options = quick["options"] as? [String],
-            Int(option) < options.count
+            let options = quick["options"] as? [String]
         else { return nil }
-        return QuickAnswer(thread: thread, card: card, option: option, label: options[Int(option)])
+        return NoticeOpener.Quick(thread: thread, card: card, options: options)
     }
 
     /// True on the thread list with a connection other than `.demo`, unless PI_TEST_SEAMS is "1".

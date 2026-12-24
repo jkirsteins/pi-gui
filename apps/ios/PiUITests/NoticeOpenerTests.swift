@@ -112,13 +112,11 @@ final class NoticeOpenerTests: XCTestCase {
         XCTAssertEqual(content.title, "Fix login")
         XCTAssertEqual(content.body, "PR #21 is ready. Merge it?")
         XCTAssertEqual(content.userInfo["thread"] as? String, "w1:f")
-        let quick = try XCTUnwrap(content.userInfo["quick"] as? [String: Any])
-        XCTAssertEqual(quick["thread"] as? String, "w1:l")
-        XCTAssertEqual(quick["card"] as? String, "r1")
+        XCTAssertNil(content.userInfo["quick"])
+        XCTAssertEqual(content.userInfo["sealed"] as? String, fixture.sealed)
         let options = ["Merge and archive", "Merge, keep open", "Not yet"]
-        XCTAssertEqual(quick["options"] as? [String], options)
 
-        let digest = SHA256.hash(data: Data(options.joined(separator: "\n").utf8))
+        let digest = SHA256.hash(data: Data(options.map { "\($0.utf8.count):\($0)" }.joined().utf8))
             .map { String(format: "%02x", $0) }.joined().prefix(16)
         let category = try XCTUnwrap(prepared.category)
         XCTAssertEqual(category.identifier, "pi.quick." + digest)
@@ -128,6 +126,12 @@ final class NoticeOpenerTests: XCTestCase {
         for action in category.actions {
             XCTAssertTrue(action.options.contains(.authenticationRequired), action.title)
         }
+        let encoded = SHA256.hash(data: Data("17:Merge and archive16:Merge, keep open7:Not yet".utf8))
+            .map { String(format: "%02x", $0) }.joined().prefix(16)
+        XCTAssertEqual(digest, encoded)
         XCTAssertNotEqual(NoticeOpener.category(for: ["Yes", "No"]).identifier, category.identifier)
+        XCTAssertNotEqual(
+            NoticeOpener.category(for: ["a\nb", "c"]).identifier,
+            NoticeOpener.category(for: ["a", "b\nc"]).identifier)
     }
 }

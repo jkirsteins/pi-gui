@@ -15,7 +15,8 @@ enum NoticeOpener {
         return decoder
     }
 
-    private struct Quick: Decodable {
+    /// The card a notice can answer.
+    struct Quick: Decodable {
         let thread: String
         let card: String
         let options: [String]
@@ -42,15 +43,22 @@ enum NoticeOpener {
         guard let quick = notice.quick, !quick.options.isEmpty else { return (copy, nil) }
         let category = category(for: quick.options)
         copy.categoryIdentifier = category.identifier
-        var info = copy.userInfo
-        info["quick"] = ["thread": quick.thread, "card": quick.card, "options": quick.options]
-        copy.userInfo = info
         return (copy, category)
+    }
+
+    /// The card of a notification's sealed notice, or nil when it is missing, does not open or has no `quick`.
+    static func quick(userInfo: [AnyHashable: Any], pairing: Data?) -> Quick? {
+        guard let pairing,
+            let thread = userInfo["thread"] as? String,
+            let sealed = userInfo["sealed"] as? String,
+            let quick = open(sealed: sealed, thread: thread, pairing: pairing)?.quick
+        else { return nil }
+        return quick
     }
 
     /// The category of a quick answer with these options.
     static func category(for options: [String]) -> UNNotificationCategory {
-        let digest = SHA256.hash(data: Data(options.joined(separator: "\n").utf8))
+        let digest = SHA256.hash(data: Data(options.map { "\($0.utf8.count):\($0)" }.joined().utf8))
             .map { String(format: "%02x", $0) }.joined().prefix(16)
         let actions = options.enumerated().map { index, option in
             UNNotificationAction(identifier: "pi.option.\(index)", title: option, options: [.authenticationRequired])
