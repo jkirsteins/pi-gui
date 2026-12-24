@@ -381,6 +381,25 @@ const waitFor = async (file: string) => {
   assert.ok(existsSync(file));
 };
 
+test("a second open merge card for an approved pull request sends nothing and keeps the first choice", async () => {
+  const t = await setUp({ reply: prJson("OPEN", 21) });
+  try {
+    const other = await t.secondLead();
+    await other.fire("agent_settled");
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 2);
+    t.selects[1]?.answer("Merge and archive");
+    await tick();
+    t.selects[0]?.answer("Merge, keep open", "bump the version");
+    await tick();
+    assert.equal(t.sent.filter((m) => m.message.customType === "merge-approved").length, 1);
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
+    assert.equal(readState(t.wt)?.autoMergeSent, 21);
+  } finally {
+    t.restore();
+  }
+});
+
 test("a merge approval revoked while set_stage runs is not used", { timeout: 10000 }, async () => {
   const t = await setUp({ reply: prJson("OPEN", 21) });
   const entered = join(t.wt, "gate-entered");

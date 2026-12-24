@@ -23,3 +23,21 @@
 ## 4. Finish
 
 - [ ] 4.1 Run the baseline checks in `docs/ci-baseline.md` that cover `plugins/lifecycle`, and the app scenario `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/merge-card.spec.ts`.
+
+## Review fix round 1
+
+- [x] R1.1 (Finding 1, accepted, blocking rule 1: the reviewer's scratch test fails. Two lead sessions of one worktree can each hold an open card for PR #21. The second Merge answer sends a second `merge-approved` message and overwrites the archive choice. This breaks the requirement "A merge approval stands until the pull request is merged": at most one message per ready episode, counting the card's own.)
+  - Test first. In `plugins/lifecycle/test/lifecycle-done-approval.test.ts`, add the test `a second open merge card for an approved pull request sends nothing and keeps the first choice`.
+    - Use `setUp()` and `t.secondLead()` as the test "a merge approval revoked while set_stage runs is not used" does: `other.fire("agent_settled")`, then `t.fire("agent_settled")`, so `t.selects.length === 2`.
+    - Answer `t.selects[1]` with "Merge and archive" and `tick()`. Then answer `t.selects[0]` with "Merge, keep open" and the note "bump the version", and `tick()`.
+    - Assert: exactly one sent message has custom type `merge-approved`. `readState(t.wt)?.mergeApproval` deep-equals `{ pr: 21, archive: true }`. `readState(t.wt)?.autoMergeSent === 21`.
+    - It fails before the fix: today the second answer sends a second message and writes `archive: false`.
+  - Fix in `plugins/lifecycle/extensions/lifecycle.ts`, `offerMerge`, in the `.then` branch for "Merge and archive" / "Merge, keep open". After `const latest = root ? readState(root) : undefined;`, add `if (latest?.mergeApproval?.pr === number) return;`. That line goes before the `writeState` and the `pi.sendMessage`. The branch then neither writes state nor sends a message, and the note is dropped. An approval for that pull request already stands, and its merge turn is already running or follows from the standing-approval path.
+  - Do not change the "Not yet" branch. The test "a merge approval revoked while set_stage runs is not used" depends on a second card's "Not yet" removing the approval.
+  - Run the new test, the whole `plugins/lifecycle/test/lifecycle-done-approval.test.ts`, and the whole `plugins/lifecycle/test/lifecycle-merge-card.test.ts`.
+- [x] R1.2 (Finding 2, accepted, blocking rule 3: the review bar covers "the fix-then-merge rule". The reviewer's mutation "Stop without asking the user again; do not merge after these fixes." passed the check, because the check matches only the fragment "without asking the user again".)
+  - In `plugins/lifecycle/test/prompts.test.ts`, test `the lead keeps a merge approval until merged and fixes blockers before merging`: in the phrase list, replace `"without asking the user again"` with `"wait for its report and for CI, then merge without asking the user again"`. Also add the phrase `"send the PR Babysitter to merge the base branch in and fix it"` and remove the shorter `"merge the base branch in"`.
+  - Both sentences already appear in step 2 of the Merge section of `plugins/lifecycle/prompts/lead.md`. Do not change `lead.md`.
+  - Prove it: in a scratch copy of `lead.md` outside the worktree, or by a temporary local edit that you revert before committing, apply the reviewer's mutation. Run the scenario command and see it exit 1. Restore the file and see it exit 0.
+
+No finding was refuted. The contract does not change: no scenario text and no `Verified by` command changes. R1.1 adds a regression test. R1.2 makes an existing check stricter.

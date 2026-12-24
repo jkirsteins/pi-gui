@@ -570,6 +570,7 @@ function lifecycle(
           if (card.signal.aborted) return;
           if (choice === "Merge and archive" || choice === "Merge, keep open") {
             const latest = root ? readState(root) : undefined;
+            if (latest?.mergeApproval?.pr === number) return;
             if (root && latest) {
               writeState(root, {
                 ...latest,
