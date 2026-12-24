@@ -49,6 +49,7 @@ import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
 import { imageBufferSize } from "./ipc/composer-attachment-pixels";
 import { PhoneView } from "./remote/phone-view";
+import { phoneBadgeSink, watchPhoneBadge } from "./remote/phone-badge";
 import { phonePushSink, RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
 import { readRemotePhones, writeRemotePhones } from "./remote/remote-phones-file";
@@ -1660,7 +1661,12 @@ app
       showOnDesktop: (notification) => manager.showThreadNotification(notification),
       pushToPhone: phonePushSink(() => remoteBridgeOwner),
     }).start();
+    const stopPhoneBadge = watchPhoneBadge(
+      store,
+      phoneBadgeSink(() => remoteBridgeOwner),
+    );
     stopNotifications = () => {
+      stopPhoneBadge();
       stopThreadNotifier();
       stopManager();
     };
