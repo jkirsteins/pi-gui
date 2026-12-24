@@ -10,6 +10,7 @@ import {
   desktopShortcut,
   makeUserDataDir,
   makeWorkspace,
+  createNamedThread,
   openNewThread,
   stubNextOpenDialog,
   waitForWorkspaceByPath,
@@ -26,6 +27,9 @@ import {
   writeUiState,
 } from "../helpers/remote-bridge";
 import { answerCard } from "../helpers/question-cards";
+import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
+import type { ScriptedChatRequest } from "../helpers/scripted-openai-server";
+import { BOOTSTRAP_HEADING } from "../../electron/extensions/project-bootstrap-prompt";
 import { firstUser, isTitleRequest, startStopWorkRig } from "../helpers/stop-work-rig";
 
 const execFileAsync = promisify(execFile);
@@ -266,6 +270,115 @@ test("the last used base folder is remembered after a restart", async () => {
     await expect(second.window.getByLabel("Location")).toHaveValue(folderB);
   } finally {
     await second.close();
+  }
+});
+
+const systemPrompt = (request: ScriptedChatRequest) =>
+  request.messages.find((message) => message.role === "system")?.content ?? "";
+
+function requestWithUser(
+  rig: { server: { requests: readonly ScriptedChatRequest[] } },
+  text: string,
+) {
+  return rig.server.requests.find(
+    (request) =>
+      !isTitleRequest(request) &&
+      request.messages.some((message) => message.role === "user" && message.content.includes(text)),
+  );
+}
+
+async function createFreshProject(
+  window: Page,
+  workspace: string,
+  name: string,
+  description: string,
+) {
+  await waitForWorkspaceByPath(window, workspace);
+  await sidebarRow(window).click();
+  await window.getByLabel("Name", { exact: true }).fill(name);
+  await window.getByLabel("What do you want to build?").fill(description);
+  await createButton(window).click();
+  const reply = window.getByText("Bootstrap reply");
+  await expect(reply.or(window.locator("[data-question-card]")).first()).toBeVisible({
+    timeout: 30_000,
+  });
+  await answerSetupCard(window);
+  await expect(reply).toBeVisible({ timeout: 30_000 });
+}
+
+test("only the new project thread gets the bootstrap instructions, also after a restart", async () => {
+  test.setTimeout(180_000);
+  const workspace = await makeWorkspace("existing");
+  const userDataDir = await makeUserDataDir();
+  const options = {
+    workspacePath: workspace,
+    reply: () => ({ text: "Bootstrap reply" }),
+    userDataDir,
+  };
+  const first = await startStopWorkRig(options);
+  try {
+    const { window } = first;
+    await createFreshProject(window, workspace, "boot-app", "A bootstrap description");
+    const request = requestWithUser(first, "A bootstrap description");
+    expect(systemPrompt(request!)).toContain(BOOTSTRAP_HEADING);
+    await expect(window.getByTestId("transcript")).not.toContainText(BOOTSTRAP_HEADING);
+  } finally {
+    await first.close();
+  }
+
+  const second = await startStopWorkRig(options);
+  try {
+    const { window } = second;
+    await waitForWorkspaceByPath(window, join(dirname(workspace), "boot-app"));
+    await window.locator(".sidebar").getByText("boot-app").first().click();
+    const composer = window.getByTestId("composer");
+    await composer.fill("second bootstrap message");
+    await composer.press("Enter");
+    await expect.poll(() => requestWithUser(second, "second bootstrap message")).toBeTruthy();
+    expect(systemPrompt(requestWithUser(second, "second bootstrap message")!)).toContain(
+      BOOTSTRAP_HEADING,
+    );
+
+    await createNamedThread(window, "Ordinary thread");
+    const fresh = window.getByTestId("composer");
+    await fresh.fill("ordinary thread message");
+    await fresh.press("Enter");
+    await expect.poll(() => requestWithUser(second, "ordinary thread message")).toBeTruthy();
+    expect(systemPrompt(requestWithUser(second, "ordinary thread message")!)).not.toContain(
+      BOOTSTRAP_HEADING,
+    );
+  } finally {
+    await second.close();
+  }
+});
+
+test("a bootstrap thread sees a user-added and a bundled mcp server", async () => {
+  test.setTimeout(120_000);
+  const workspace = await makeWorkspace("existing");
+  const userEcho = await startOAuthMcpServer({ requireSignIn: false });
+  const bundledEcho = await startOAuthMcpServer({ requireSignIn: false });
+  const rig = await startStopWorkRig({
+    workspacePath: workspace,
+    reply: () => ({ text: "Bootstrap reply" }),
+    seed: async (agentDir) => {
+      await writeFile(
+        join(agentDir, "mcp.json"),
+        JSON.stringify({ mcpServers: { user_echo: { url: userEcho.url, exposure: "deferred" } } }),
+      );
+    },
+    envOverrides: {
+      PI_APP_TEST_BUNDLED_MCP_SERVERS: JSON.stringify({
+        bundled_echo: { url: bundledEcho.url, exposure: "deferred" },
+      }),
+    },
+  });
+  try {
+    await createFreshProject(rig.window, workspace, "mcp-app", "An mcp description");
+    const prompt = systemPrompt(requestWithUser(rig, "An mcp description")!);
+    expect(prompt).toContain("user_echo");
+    expect(prompt).toContain("bundled_echo");
+  } finally {
+    await rig.close();
   }
 });
 

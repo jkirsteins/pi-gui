@@ -233,7 +233,7 @@ export async function startWorktreeThread(
  */
 export async function beginThreadStart(
   store: WorkspaceOwnerHost,
-  input: StartThreadInput,
+  input: StartThreadInput & { readonly appFlags?: ExtensionFlagValues },
 ): Promise<{ readonly record: ThreadStartRecord; readonly done: Promise<void> }> {
   await store.initialize();
   const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
