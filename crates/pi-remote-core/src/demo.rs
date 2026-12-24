@@ -1,7 +1,8 @@
 use pi_remote_protocol::{
-    Card, CardClose, EntryKind, ImagePage, ImageSource, Message, ModelChoice, ModelRef, Project,
-    QuestionEntry, ScriptList, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction,
-    ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
+    Card, CardClose, EntryKind, ImagePage, ImageSource, IntentKind, Message, ModelChoice, ModelRef,
+    Project, QuestionEntry, ScriptList, SectionPage, StateChange, StateSnapshot, TaskThread,
+    ThreadAction, ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry,
+    TranscriptPage,
 };
 use std::sync::OnceLock;
 
@@ -10,6 +11,13 @@ const IMAGE_THREAD: &str = "demo-4";
 const SLOW_THREAD: &str = "demo-3";
 const SLOW_IMAGE: &str = "/demo/slow-chart.png";
 const SLOW_TICKS: u32 = 20;
+const PRICING_TASK: [&str; 3] = ["demo-5", "demo-6", "demo-7"];
+const RELEASE_TASK: [&str; 3] = ["demo-9", "demo-10", "demo-11"];
+const RELEASE_LEAD: &str = "demo-9";
+const CONFIRM_TICKS: u32 = 15;
+const PRICING_UNDERSTANDING: &str = "## Pricing page\n\nAdd a **pricing page** with three plans and a link to checkout.\n\n```mermaid\nflowchart LR\n  A[Visitor] --> B[Pricing page] --> C[Checkout]\n```";
+const RELEASE_UNDERSTANDING: &str =
+    "## Release notes\n\nWrite the **2.0 release notes** from the merged pull requests.";
 const PIE: &str = "pie title Packages\n  \"Updated\" : 12\n  \"Blocked\" : 2";
 
 const INSTALL_REPLY: &str = "The install fails because two packages need different versions of `react`.\n\n![The install log](/demo/install-log.png)\n\n![The old lockfile](/demo/missing.png)\n\n![Build status](https://example.com/badge.png)\n\n```mermaid\nflowchart TD\n  A[Update packages] --> B{Install works?}\n  B -->|yes| C[Run tests]\n  B -->|no| D[Pin react]\n```\n\n```mermaid\nflowchart TD\n  A -->\n```";
@@ -64,6 +72,9 @@ pub(crate) struct DemoHost {
     card_open: bool,
     slow: Option<(u32, u32)>,
     started: u32,
+    /// Ticks left until the release notes understanding is confirmed, once a message was sent.
+    confirm_in: Option<u32>,
+    release_confirmed: bool,
 }
 
 fn summary(
@@ -522,6 +533,8 @@ impl DemoHost {
             card_open: true,
             slow: None,
             started: 0,
+            confirm_in: None,
+            release_confirmed: false,
         }
     }
 
@@ -537,6 +550,7 @@ impl DemoHost {
                     transcript: self.open.as_deref().and_then(|id| self.latest_page(id)),
                     cards: self.cards_for(self.open.as_deref()),
                     limits: Vec::new(),
+                    intent: self.open.as_deref().map(|id| self.intent_for(id)),
                 })]
             }
             Message::PageRequest { thread, before } => self
@@ -682,7 +696,67 @@ impl DemoHost {
     pub fn tick(&mut self) -> Vec<Message> {
         let mut messages = self.slow_image_tick();
         messages.extend(self.stream_tick());
+        messages.extend(self.confirm_tick());
         messages
+    }
+
+    /// The intent of a demo thread; the release notes task is confirmed once its countdown ends.
+    fn intent_for(&self, id: &str) -> ThreadIntent {
+        let understanding = |text: &str| ThreadIntent {
+            kind: IntentKind::Understanding,
+            text: text.into(),
+        };
+        if PRICING_TASK.contains(&id) {
+            return understanding(PRICING_UNDERSTANDING);
+        }
+        if self.release_confirmed && RELEASE_TASK.contains(&id) {
+            return understanding(RELEASE_UNDERSTANDING);
+        }
+        let first = self.thread(id).and_then(|thread| {
+            thread
+                .entries
+                .iter()
+                .find(|entry| entry.kind == EntryKind::User)
+        });
+        match first {
+            Some(entry) => ThreadIntent {
+                kind: if id == RELEASE_LEAD {
+                    IntentKind::Unconfirmed
+                } else {
+                    IntentKind::Message
+                },
+                text: entry.text.clone(),
+            },
+            None => ThreadIntent {
+                kind: IntentKind::Empty,
+                text: String::new(),
+            },
+        }
+    }
+
+    fn confirm_tick(&mut self) -> Vec<Message> {
+        let Some(ticks) = self.confirm_in else {
+            return Vec::new();
+        };
+        if ticks > 1 {
+            self.confirm_in = Some(ticks - 1);
+            return Vec::new();
+        }
+        self.confirm_in = None;
+        self.release_confirmed = true;
+        let Some(open) = self
+            .open
+            .clone()
+            .filter(|id| RELEASE_TASK.contains(&id.as_str()))
+        else {
+            return Vec::new();
+        };
+        let intent = self.intent_for(&open);
+        let mut message = self.change(Vec::new(), None);
+        if let Message::StateChange(change) = &mut message {
+            change.intent = Some(intent);
+        }
+        vec![message]
     }
 
     fn slow_image_tick(&mut self) -> Vec<Message> {
@@ -859,6 +933,7 @@ impl DemoHost {
             transcript,
             cards: None,
             limits: None,
+            intent: None,
         })
     }
 
@@ -1028,6 +1103,7 @@ impl DemoHost {
             return refuse("Unknown thread.");
         };
         let mut closed_card = false;
+        let sends = matches!(action, ThreadAction::Send { .. });
         let running = thread.summary.status == ThreadStatus::Running;
         #[allow(
             clippy::cast_possible_truncation,
@@ -1175,6 +1251,13 @@ impl DemoHost {
             }
         }
         let summary = thread.summary.clone();
+        if sends
+            && thread_id == RELEASE_LEAD
+            && !self.release_confirmed
+            && self.confirm_in.is_none()
+        {
+            self.confirm_in = Some(CONFIRM_TICKS);
+        }
         let transcript = (self.open.as_deref() == Some(thread_id))
             .then(|| self.page_from(thread_id, from))
             .flatten();
