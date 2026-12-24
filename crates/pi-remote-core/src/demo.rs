@@ -968,7 +968,7 @@ impl DemoHost {
     fn new_thread_options(project: String) -> Message {
         Message::NewThreadOptions {
             project,
-            models: Self::demo_models(),
+            models: Self::thread_models(),
             default_model: Some(ModelRef {
                 provider: "claude-bridge".into(),
                 model: "claude-opus-5-5".into(),
