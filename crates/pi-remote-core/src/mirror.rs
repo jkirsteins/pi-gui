@@ -4,8 +4,9 @@ use crate::view::{
     StageToneView, ThreadIndicatorView, ThreadRow, ThreadStatusView,
 };
 use pi_remote_protocol::{
-    Card, EntryKind, IntentKind, LimitLine, Project, SectionPage, StateChange, StateSnapshot,
-    TaskThread, ThreadIntent, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
+    Card, EntryKind, IntentKind, LimitLine, Project, QueuedMessage, SectionPage, StateChange,
+    StateSnapshot, TaskThread, ThreadIntent, ThreadStatus, ThreadSummary, TranscriptEntry,
+    TranscriptPage,
 };
 
 use std::collections::HashMap;
@@ -43,6 +44,8 @@ pub(crate) struct Mirror {
     pub older_in_flight: Option<u32>,
     pub replies: HashMap<u32, CachedReply>,
     pub cards: Vec<Card>,
+    /// The open thread's queued messages, from its newest snapshot or change.
+    pub queue: Vec<QueuedMessage>,
     pub limits: Vec<LimitLine>,
     /// The open thread's intent, from its newest snapshot or change.
     pub intent: Option<ThreadIntent>,
@@ -79,6 +82,7 @@ impl Mirror {
         self.entries.clear();
         self.older_in_flight = None;
         self.cards.clear();
+        self.queue.clear();
         self.intent = None;
         self.open_snapshot_seen = false;
         self.sections.clear();
@@ -98,6 +102,7 @@ impl Mirror {
         self.start = 0;
         self.entries.clear();
         self.cards = snapshot.cards;
+        self.queue = snapshot.queue;
         self.limits = snapshot.limits;
         self.intent = snapshot.intent;
         self.open_snapshot_seen = true;
@@ -140,6 +145,9 @@ impl Mirror {
         }
         if let Some(cards) = change.cards.filter(|_| self.open_snapshot_seen) {
             self.cards = cards;
+        }
+        if let Some(queue) = change.queue.filter(|_| self.open_snapshot_seen) {
+            self.queue = queue;
         }
         if let Some(limits) = change.limits {
             self.limits = limits;

@@ -618,6 +618,42 @@ pub struct ComposerView {
     pub thinking_levels: Vec<String>,
     /// Whether the user can pick a model or thinking level now.
     pub can_pick: bool,
+    /// Whether the composer edits a queued message.
+    pub editing: bool,
+    /// Text the shell puts into the composer field when `id` changes.
+    pub fill: Option<ComposerFillView>,
+}
+
+/// Text for the shell to put into the composer field.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ComposerFillView {
+    /// Raised for each fill.
+    pub id: u32,
+    /// The text.
+    pub text: String,
+}
+
+/// A queued message under the composer.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the flags are independent: which actions the item offers, and whether it is edited"
+)]
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct QueuedItemView {
+    /// The id the shell sends the actions with.
+    pub id: String,
+    /// The text the queue shows.
+    pub text: String,
+    /// How many attachments the message has.
+    pub attachments: u32,
+    /// Whether Steer is offered.
+    pub can_steer: bool,
+    /// Whether Edit is offered.
+    pub can_edit: bool,
+    /// Whether Delete is offered.
+    pub can_delete: bool,
+    /// Whether this message is being edited on the phone.
+    pub editing: bool,
 }
 
 /// A model the composer picker offers.
@@ -692,6 +728,8 @@ pub struct ThreadView {
     pub images: Vec<ImageStatusView>,
     /// The thread's intent, when the desktop sent one.
     pub intent: Option<IntentView>,
+    /// The open thread's queued messages, in queue order.
+    pub queue: Vec<QueuedItemView>,
 }
 
 /// How the open thread's intent was found.

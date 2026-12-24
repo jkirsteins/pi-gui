@@ -27,6 +27,7 @@ mod items;
 pub mod markdown;
 mod mirror;
 mod notification_answers;
+mod queue;
 mod runs;
 mod uploads;
 mod view;

@@ -12,13 +12,14 @@ use crate::images::Images;
 use crate::mirror::SectionAsk;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
 use crate::notification_answers::NotificationAnswer;
+use crate::queue::QueuedEdit;
 use crate::runs::{OpenRun, RunMenu};
 use crate::uploads::Uploads;
 use crate::view::{
-    CardView, ComposerView, ConnectionView, INTENT_EMPTY, INTENT_NOT_CONFIRMED, IntentKindView,
-    IntentView, ModelOptionView, NewThreadModelView, NewThreadProjectView, NewThreadView,
-    PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView, ThreadIndicatorView,
-    ThreadView, ViewModel, banner,
+    CardView, ComposerFillView, ComposerView, ConnectionView, INTENT_EMPTY, INTENT_NOT_CONFIRMED,
+    IntentKindView, IntentView, ModelOptionView, NewThreadModelView, NewThreadProjectView,
+    NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView,
+    ThreadIndicatorView, ThreadView, ViewModel, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
@@ -85,6 +86,12 @@ pub struct Model {
     pub(crate) command_counter: u32,
     /// The open thread's composer error; opening or closing a thread clears it.
     pub(crate) composer_error: Option<String>,
+    /// The phone's edit of a queued message, when one is open.
+    pub(crate) queued_edit: Option<QueuedEdit>,
+    /// The text the shell puts into the composer field when its id changes.
+    pub(crate) composer_fill: Option<ComposerFillView>,
+    /// The id of the last fill.
+    pub(crate) fill_counter: u32,
     pub(crate) store_busy: bool,
     pub(crate) store_next: Option<StoreOperation>,
     pub(crate) demo: Option<DemoHost>,
@@ -526,6 +533,7 @@ impl Model {
         self.thread_model_options = None;
         self.thread_model_options_asked = None;
         self.mirror.open_thread(Some(thread.clone()));
+        self.end_lost_edit();
         self.forget_images();
         self.uploads.clear_drafts();
         self.composer_error = None;
@@ -540,7 +548,7 @@ impl Model {
     }
 
     /// Which of send, steer, queue and stop the open thread allows now.
-    fn allowed(&self) -> [bool; 4] {
+    pub(crate) fn allowed(&self) -> [bool; 4] {
         let [send, steer, queue, stop] = self.thread_allows();
         let busy = self.uploads.sending_from(self.mirror.open.as_deref())
             || self.uploads.blocks_other_thread();
@@ -588,6 +596,7 @@ impl Model {
                 if !self.mirror.apply_snapshot(snapshot) {
                     return Command::done();
                 }
+                self.end_lost_edit();
                 let restart = self.restart_image();
                 return restart
                     .and(self.auto_sections())
@@ -596,6 +605,7 @@ impl Model {
             }
             Message::StateChange(change) => {
                 let resync = self.on_change(change);
+                self.end_lost_edit();
                 return resync.and(self.auto_sections());
             }
             Message::TranscriptPage(page) => {
@@ -792,7 +802,12 @@ impl Model {
         self.section_requests(vec![(question.to_owned(), section, 0)])
     }
 
-    fn send_command(&mut self, thread: String, card: Option<String>, action: ThreadAction) -> Cmd {
+    pub(crate) fn send_command(
+        &mut self,
+        thread: String,
+        card: Option<String>,
+        action: ThreadAction,
+    ) -> Cmd {
         let Some(open) = self.mirror.open.clone() else {
             return Command::done();
         };
@@ -1011,6 +1026,7 @@ impl Model {
                 self.thread_model_options = None;
                 self.thread_model_options_asked = None;
                 self.mirror.open_thread(None);
+                self.end_lost_edit();
                 self.forget_images();
                 self.uploads.clear_drafts();
                 self.composer_error = None;
@@ -1080,10 +1096,15 @@ impl Model {
                 text,
                 attachments: Vec::new(),
             }),
+            Event::Queue { text } if self.open_edit().is_some() => self.finish_queued_edit(&text),
             Event::Queue { text } => self.act(ThreadAction::Queue {
                 text,
                 attachments: Vec::new(),
             }),
+            Event::SteerQueued { message } => self.steer_queued(message),
+            Event::RemoveQueued { message } => self.remove_queued(message),
+            Event::EditQueued { message, draft } => self.edit_queued(message, draft),
+            Event::CancelQueuedEdit => self.cancel_queued_edit(),
             Event::Stop => self.act(ThreadAction::Stop),
             Event::PickThreadModel { provider, model } => {
                 self.pick_thread(ThreadAction::SetModel { provider, model })
@@ -1178,7 +1199,7 @@ impl App for RemoteCore {
 
     fn view(&self, model: &Model) -> ViewModel {
         let stale = model.stale();
-        let [can_send, can_steer, can_queue, can_stop] = model.allowed();
+        let [can_send, can_steer, can_queue, can_stop] = model.composer_allows();
         let thread = model.mirror.open_summary().map(|summary| {
             let open = &summary.id;
             let pills = model.mirror.pills_view();
@@ -1234,7 +1255,10 @@ impl App for RemoteCore {
                         .map(|options| options.thinking_levels.clone())
                         .unwrap_or_default(),
                     can_pick: model.can_pick(),
+                    editing: model.open_edit().is_some(),
+                    fill: model.composer_fill.clone(),
                 },
+                queue: model.queue_view(),
                 read_only: read_only_of(summary),
                 images: model.images.view(),
                 intent: intent_view(&model.mirror),

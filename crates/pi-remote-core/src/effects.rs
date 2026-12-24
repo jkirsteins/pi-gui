@@ -398,6 +398,25 @@ pub enum Event {
         /// The text.
         text: String,
     },
+    /// The user tapped Steer on a queued message.
+    SteerQueued {
+        /// The queued message id.
+        message: String,
+    },
+    /// The user tapped Delete on a queued message.
+    RemoveQueued {
+        /// The queued message id.
+        message: String,
+    },
+    /// The user tapped Edit on a queued message.
+    EditQueued {
+        /// The queued message id.
+        message: String,
+        /// The text in the composer now.
+        draft: String,
+    },
+    /// The user cancelled the edit of a queued message.
+    CancelQueuedEdit,
     /// The user stopped the running thread.
     Stop,
     /// The user picked a model in the open thread's composer.
