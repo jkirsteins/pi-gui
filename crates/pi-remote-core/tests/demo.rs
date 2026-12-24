@@ -315,7 +315,7 @@ fn demo_starts_threads_and_serves_a_project_icon() {
 
 fn open_demo(shell: &mut Shell, id: &str) -> IntentView {
     shell.send(Event::OpenThread { thread: id.into() });
-    thread_view(shell).intent.expect("the demo sends an intent")
+    thread_view(shell).intent
 }
 
 fn has_diagram(intent: &IntentView) -> bool {
@@ -382,12 +382,12 @@ fn the_demo_confirms_the_release_notes_understanding_while_open() {
     for _ in 0..14 {
         shell.advance(400);
     }
-    let waiting = thread_view(&shell).intent.expect("an intent");
+    let waiting = thread_view(&shell).intent;
     assert_eq!(waiting.kind, IntentKindView::Unconfirmed);
     assert_eq!(waiting.note.as_deref(), Some("Not confirmed yet."));
 
     shell.advance(400);
-    let confirmed = thread_view(&shell).intent.expect("an intent");
+    let confirmed = thread_view(&shell).intent;
     assert_eq!(confirmed.kind, IntentKindView::Understanding);
     assert_eq!(confirmed.note, None);
     assert!(matches!(

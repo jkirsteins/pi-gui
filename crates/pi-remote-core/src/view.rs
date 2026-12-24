@@ -688,8 +688,10 @@ pub struct ThreadView {
     pub read_only: Option<ReadOnlyView>,
     /// The state of every image the shell asked for, sorted by key.
     pub images: Vec<ImageStatusView>,
-    /// The thread's intent, when the desktop sent one.
-    pub intent: Option<IntentView>,
+    /// The thread's intent; the empty intent when the desktop sent none.
+    pub intent: IntentView,
+    /// The board of the thread, when it is a workflow thread and the desktop sent one.
+    pub workflow: Option<WorkflowBoardView>,
 }
 
 /// How the open thread's intent was found.
@@ -721,6 +723,131 @@ pub struct IntentView {
 pub const INTENT_NOT_CONFIRMED: &str = "Not confirmed yet.";
 /// The line shown when a thread has no intent yet.
 pub const INTENT_EMPTY: &str = "No intent yet. It shows the first message once there is one.";
+
+/// The status of a row of the workflow board.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum BoardKindView {
+    /// The subtask is merged.
+    Done,
+    /// The subtask failed.
+    Failed,
+    /// The subtask needs the user.
+    NeedsYou,
+    /// The subtask's lead runs.
+    Running,
+    /// The subtask is ready and waits for a slot.
+    Queued,
+    /// The subtask waits on other subtasks.
+    Waiting,
+}
+
+/// A subtask of the attention list.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BoardAttentionView {
+    /// The task id.
+    pub task_id: String,
+    /// The bold text, such as "TASK-1.3 failed".
+    pub text: String,
+    /// The subtask's title.
+    pub title: String,
+    /// `Failed` or `NeedsYou`.
+    pub kind: BoardKindView,
+    /// The lead's thread id; open it with `Event::OpenThread`.
+    pub lead: Option<String>,
+}
+
+/// A subtask row.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BoardRowView {
+    /// The task id.
+    pub task_id: String,
+    /// The title.
+    pub title: String,
+    /// The status kind.
+    pub kind: BoardKindView,
+    /// The status text.
+    pub status: String,
+    /// The error of a failed subtask.
+    pub error: Option<String>,
+    /// The lead's thread id; open it with `Event::OpenThread`.
+    pub lead: Option<String>,
+    /// Set for a done row of a step with a fold; the shell hides it until the fold opens.
+    pub folded: bool,
+}
+
+/// A step of the board.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BoardStepView {
+    /// The step's number, from 1.
+    pub number: u32,
+    /// The name.
+    pub name: String,
+    /// The shared blockers, such as "after TASK-1.1".
+    pub after: Option<String>,
+    /// The progress text, such as "1 of 3 done".
+    pub progress: String,
+    /// The number of done rows.
+    pub done: u32,
+    /// The number of rows.
+    pub total: u32,
+    /// Whether every row is done.
+    pub complete: bool,
+    /// The fold's text, such as "1 done", when some but not all rows are done.
+    pub fold: Option<String>,
+    /// The rows.
+    pub rows: Vec<BoardRowView>,
+}
+
+/// A design that waits for approval.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BoardApprovalView {
+    /// The task name.
+    pub title: String,
+    /// The message as finished markdown.
+    pub blocks: Vec<BlockView>,
+}
+
+/// The designs block of the board.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BoardDesignsView {
+    /// The heading.
+    pub heading: String,
+    /// The designs that wait.
+    pub approvals: Vec<BoardApprovalView>,
+    /// The approve button's text, when designs wait.
+    pub button: Option<String>,
+    /// Set while an approval waits for the desktop.
+    pub approving: bool,
+    /// The desktop's error for the last approval.
+    pub error: Option<String>,
+}
+
+/// The board of the open workflow thread.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct WorkflowBoardView {
+    /// The title, such as "Workflow: TASK-1".
+    pub title: String,
+    /// The done text, such as "1 of 6 done".
+    pub done: String,
+    /// The merged subtasks.
+    pub merged: u32,
+    /// All subtasks.
+    pub total: u32,
+    /// The count texts, such as "1 needs you"; zero counts are left out.
+    pub counts: Vec<String>,
+    /// The slots text, such as "1 of 1 slots in use".
+    pub slots: String,
+    /// The failed subtasks, then the ones that need the user.
+    pub attention: Vec<BoardAttentionView>,
+    /// The steps.
+    pub steps: Vec<BoardStepView>,
+    /// The designs block, when there is something to show.
+    pub designs: Option<BoardDesignsView>,
+}
+
+/// The heading of the designs block.
+pub const DESIGNS_HEADING: &str = "Designs ready for approval";
 
 /// One pill of the open task thread.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
