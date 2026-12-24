@@ -85,6 +85,7 @@ import {
   type ExtensionCommandCompatibilityRecord,
   type ModelSettingsScopeMode,
   createEmptyDesktopAppState,
+  type CreateProjectInput,
   type CreateSessionInput,
   type DesktopAppState,
   type DesktopAppViewState,
@@ -217,6 +218,7 @@ import { McpThreadCards, type McpCardAnchor } from "../mcp/mcp-thread-cards";
 import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots";
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { WorktreeTracker, type TrackedWorktree } from "../platform/worktrees/worktree-tracking";
+import { defaultNewProjectBaseFolder } from "../workspace/new-project";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
 import { descendantThreads, workflowArchiveOrderOf } from "../workspace/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
@@ -980,6 +982,7 @@ export class DesktopAppStore {
         hide: (workspaceId) => this.workspaceIcons.hide(this.iconWorkspace(workspaceId).id),
       },
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
+      setNewProjectBaseFolder: (path) => this.setNewProjectBaseFolder(path),
       emit: () => this.emit(),
       putThreadStart: (record) => this.putThreadStart(record),
       removeThreadStart: (id) => this.removeThreadStart(id),
@@ -2814,6 +2817,34 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  setNewProjectBaseFolder(path: string): void {
+    if (this.state.newProjectBaseFolder === path) return;
+    this.state = {
+      ...this.state,
+      newProjectBaseFolder: path,
+      revision: this.state.revision + 1,
+    };
+    this.schedulePersistUiState();
+  }
+
+  async createProject(input: CreateProjectInput): Promise<DesktopAppState> {
+    return this.withErrorHandling(async () => {
+      const ref = await this.workspaceOwner.createProject(input);
+      return this.showThreadStart(sessionKey(ref));
+    });
+  }
+
+  async getNewProjectDefaultBaseFolder(homeDir: string): Promise<string> {
+    await this.initialize();
+    return (
+      this.state.newProjectBaseFolder ||
+      defaultNewProjectBaseFolder(
+        this.state.workspaces.filter((w) => w.kind === "primary").map((w) => w.path),
+        homeDir,
+      )
+    );
+  }
+
   async setEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.enableTransparency === enabled) {
@@ -4088,6 +4119,7 @@ export class DesktopAppStore {
       turnSlotSettings: persisted.turnSlots ?? this.state.turnSlotSettings,
       integratedTerminalShell:
         persisted.integratedTerminalShell ?? this.state.integratedTerminalShell,
+      newProjectBaseFolder: persisted.newProjectBaseFolder ?? this.state.newProjectBaseFolder,
       lastViewedAtBySession: persisted.lastViewedAtBySession ?? {},
       lastInteractedAtBySession: persisted.lastInteractedAtBySession ?? {},
       pinnedAtBySession: persisted.pinnedAtBySession ?? {},
@@ -6261,6 +6293,7 @@ export class DesktopAppStore {
           : undefined,
       bundledMcpServerSwitches: mapToRecord(this.bundledMcpServerSwitches),
       integratedTerminalShell: this.state.integratedTerminalShell || undefined,
+      newProjectBaseFolder: this.state.newProjectBaseFolder || undefined,
       lastViewedAtBySession: mapToRecord(this.sessionState.lastViewedAtBySession),
       lastInteractedAtBySession: mapToRecord(this.sessionState.lastInteractedAtBySession),
       pinnedAtBySession: mapToRecord(this.sessionState.pinnedAtBySession),

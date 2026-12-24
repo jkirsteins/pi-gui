@@ -50,6 +50,7 @@ export interface PersistedUiState {
   /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
   readonly bundledMcpServerSwitches?: Record<string, boolean>;
   readonly integratedTerminalShell?: string;
+  readonly newProjectBaseFolder?: string;
   readonly lastViewedAtBySession?: Record<string, string>;
   readonly lastInteractedAtBySession?: Record<string, string>;
   readonly pinnedAtBySession?: Record<string, string>;
@@ -123,6 +124,10 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     integratedTerminalShell:
       typeof candidate.integratedTerminalShell === "string"
         ? candidate.integratedTerminalShell
+        : undefined,
+    newProjectBaseFolder:
+      typeof candidate.newProjectBaseFolder === "string"
+        ? candidate.newProjectBaseFolder
         : undefined,
     lastViewedAtBySession: toStringRecord(candidate.lastViewedAtBySession),
     lastInteractedAtBySession: toStringRecord(candidate.lastInteractedAtBySession),
@@ -208,6 +213,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "disabledBuiltinExtensions",
       "bundledMcpServerSwitches",
       "integratedTerminalShell",
+      "newProjectBaseFolder",
       "lastViewedAtBySession",
       "lastInteractedAtBySession",
       "pinnedAtBySession",
@@ -262,6 +268,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
     "selectedSessionId",
     "composerDraft",
     "integratedTerminalShell",
+    "newProjectBaseFolder",
   ])
     optional(root, key, string);
   for (const key of [

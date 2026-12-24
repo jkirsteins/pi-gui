@@ -23,6 +23,7 @@ import {
   type SendChildThreadFollowUpInput,
   type SetChildSupervisionLoopInput,
   type StartThreadInput,
+  type CreateProjectInput,
   type ThemeMode,
   type ThemePresetId,
   type ThreadGrouping,
@@ -168,6 +169,7 @@ export function expectAppView(value: unknown, name = "view"): AppView {
   if (
     value !== "threads" &&
     value !== "new-thread" &&
+    value !== "new-project" &&
     value !== "scheduled" &&
     value !== "backlog" &&
     value !== "skills" &&
@@ -248,6 +250,26 @@ export function expectCreateSessionInput(value: unknown): CreateSessionInput {
   return {
     workspaceId: expectNonEmptyString(record.workspaceId, "input.workspaceId"),
     title: expectOptionalString(record.title, "input.title"),
+  };
+}
+
+export function expectCreateProjectInput(value: unknown): CreateProjectInput {
+  const record = expectRecord(value, "input");
+  return {
+    baseFolder: expectNonEmptyString(record.baseFolder, "input.baseFolder"),
+    name: expectString(record.name, "input.name"),
+    description: expectString(record.description, "input.description"),
+  };
+}
+
+export function expectNewProjectTargetRequest(value: unknown): {
+  readonly baseFolder: string;
+  readonly name: string;
+} {
+  const record = expectRecord(value, "input");
+  return {
+    baseFolder: expectNonEmptyString(record.baseFolder, "input.baseFolder"),
+    name: expectString(record.name, "input.name"),
   };
 }
 
