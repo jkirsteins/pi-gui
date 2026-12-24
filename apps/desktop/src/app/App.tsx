@@ -79,6 +79,7 @@ import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
 import { TurnWaitChip } from "../features/threads/turn-wait-chip";
 import { ThreadPauseChip } from "../features/threads/thread-pause-chip";
+import { DiskSpaceBanner } from "../features/threads/disk-space-banner";
 import { QuitWaitNotice } from "../features/threads/quit-wait-notice";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
 import { IntentPanel } from "../features/workbench/intent-panel";
@@ -942,6 +943,7 @@ export default function App() {
   if (secondarySurfaceView) {
     return (
       <>
+        <DiskSpaceBanner space={snapshot.diskSpace} />
         <SecondarySurfaces
           api={api}
           snapshot={snapshot}
@@ -1019,6 +1021,7 @@ export default function App() {
       ) : null}
 
       <main className={mainClassName} style={workbenchWidth.style}>
+        <DiskSpaceBanner space={snapshot.diskSpace} />
         {snapshot.quitWait ? (
           <QuitWaitNotice threads={snapshot.quitWait.threads} api={api} />
         ) : null}

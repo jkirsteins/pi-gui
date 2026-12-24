@@ -56,11 +56,21 @@ export function ThreadPauseChip({
     );
   }
 
-  const { state, root } = session.pause;
+  const { state, root, cause } = session.pause;
+  const disk = cause === "disk";
   return (
     <>
-      <span className="meta-chip thread-pause" data-testid="thread-pause" data-state={state}>
-        {state === "pausing" ? t("threadPause.pausing") : t("threadPause.paused")}
+      <span
+        className="meta-chip thread-pause"
+        data-testid="thread-pause"
+        data-state={state}
+        {...(disk ? { "data-cause": "disk" } : {})}
+      >
+        {disk
+          ? t("turnSlots.pausedDiskFull")
+          : state === "pausing"
+            ? t("threadPause.pausing")
+            : t("threadPause.paused")}
         {root ? (
           <button
             className="thread-pause__button thread-pause__link"
@@ -72,7 +82,7 @@ export function ThreadPauseChip({
           >
             {root.title}
           </button>
-        ) : state === "pausing" ? (
+        ) : state === "pausing" && !disk ? (
           <button
             className="thread-pause__button"
             data-testid="thread-stop-now"
@@ -95,12 +105,12 @@ export function ThreadPauseChip({
             onClick={() => {
               runStateAction({
                 key,
-                label: t("threadPause.resume"),
+                label: disk ? t("turnSlots.resumeAnyway") : t("threadPause.resume"),
                 run: () => api.resumeThread(target),
               }).catch(logUnexpectedActionError);
             }}
           >
-            {t("threadPause.resume")}
+            {disk ? t("turnSlots.resumeAnyway") : t("threadPause.resume")}
           </button>
         )}
         <ActionPendingIndicator statuses={statuses} />
