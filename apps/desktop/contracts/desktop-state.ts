@@ -319,7 +319,12 @@ export interface OrchestrationChildThread {
    * Set while the parent is owed a notice for a run it started in this child. `runSeen` turns
    * true once the child is seen running, so a stale idle event is not read as the run's end.
    */
-  readonly noticeDue?: { readonly requestedAt: string; readonly runSeen: boolean };
+  readonly noticeDue?: {
+    /** The parent request this marker belongs to; a newer request gets a new id. */
+    readonly id: string;
+    readonly requestedAt: string;
+    readonly runSeen: boolean;
+  };
   readonly createdAt: string;
   readonly updatedAt: string;
 }
