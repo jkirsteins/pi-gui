@@ -13,7 +13,7 @@ import {
   type BacklogErrorKind,
   type BacklogRepository,
   type BacklogResult,
-  type BacklogTaskDetail,
+  type BacklogTaskFull,
   type BacklogTaskList,
   type BacklogTaskSummary,
 } from "../../contracts/backlog";
@@ -29,7 +29,7 @@ import { cutChars } from "./phone-questions";
 export interface PhoneBacklogHost {
   listRepositories(): Promise<readonly BacklogRepository[]>;
   getTasks(repositoryId: string): Promise<BacklogResult<BacklogTaskList>>;
-  getTask(repositoryId: string, taskId: string): Promise<BacklogResult<BacklogTaskDetail>>;
+  getTask(repositoryId: string, taskId: string): Promise<BacklogResult<BacklogTaskFull>>;
   /** Watches one repository's backlog for the phone, replacing the earlier watch; null stops it. */
   watch(repositoryId: string | null, onChanged: () => void): void;
 }
@@ -213,7 +213,7 @@ function halve(text: string): string {
 export function backlogDetailMessage(
   project: string,
   task: string,
-  detail: BacklogTaskDetail,
+  detail: BacklogTaskFull,
 ): Message {
   const content: PhoneTaskDetail = { project, task };
   if (detail.createdAt !== undefined) content.created = detail.createdAt;

@@ -7,7 +7,7 @@ import type {
 import type {
   BacklogResult,
   BacklogRepository,
-  BacklogTaskDetail,
+  BacklogTaskFull,
   BacklogTaskList,
   BacklogTaskSummary,
 } from "../../contracts/backlog";
@@ -57,7 +57,7 @@ function summary(n: number, extra: Partial<BacklogTaskSummary> = {}): BacklogTas
   };
 }
 
-const detail = (extra: Partial<BacklogTaskDetail> = {}): BacklogTaskDetail => ({
+const detail = (extra: Partial<BacklogTaskFull> = {}): BacklogTaskFull => ({
   ...summary(1),
   title: "One",
   acceptanceCriteria: [],
@@ -281,7 +281,7 @@ test("the phone gets a task's text, trimmed to fit one message", async () => {
 test("a slower earlier task read never replaces a later one", async () => {
   const { fake, messages, receive, settle } = setup();
   fake.backlog.repositories = [repo("W1", "pi-gui", true)];
-  const resolvers: ((value: BacklogResult<BacklogTaskDetail>) => void)[] = [];
+  const resolvers: ((value: BacklogResult<BacklogTaskFull>) => void)[] = [];
   fake.host.backlog.getTask = () =>
     new Promise((resolve) => {
       resolvers.push(resolve);

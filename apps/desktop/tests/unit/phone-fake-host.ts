@@ -12,7 +12,7 @@ import {
 import type {
   BacklogRepository,
   BacklogResult,
-  BacklogTaskDetail,
+  BacklogTaskFull,
   BacklogTaskList,
 } from "../../contracts/backlog";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
@@ -102,7 +102,7 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
   const backlog = {
     repositories: [] as BacklogRepository[],
     lists: new Map<string, BacklogResult<BacklogTaskList> | Error>(),
-    details: new Map<string, BacklogResult<BacklogTaskDetail> | Error>(),
+    details: new Map<string, BacklogResult<BacklogTaskFull> | Error>(),
     /** Every `watch` call, in order; null stops the watch. */
     watches: [] as (string | null)[],
     onChanged: undefined as (() => void) | undefined,

@@ -47,7 +47,7 @@ import {
   useBacklogTask,
   useBacklogTasks,
   type BacklogListState,
-  type BacklogProblem,
+  type BacklogLoadProblem,
 } from "./use-backlog-data";
 
 /** Asks the view to show a repository and select a task, as the sidebar and top bar do. */
@@ -253,7 +253,7 @@ function TaskCard({
   );
 }
 
-function ProblemPanel({ problem }: { readonly problem: BacklogProblem }) {
+function ProblemPanel({ problem }: { readonly problem: BacklogLoadProblem }) {
   if (problem.kind === "cli-missing") {
     return (
       <div className="backlog-empty" role="alert" data-testid="backlog-problem">
