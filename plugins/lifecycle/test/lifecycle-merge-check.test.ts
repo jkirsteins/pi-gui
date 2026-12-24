@@ -131,6 +131,9 @@ async function setUp(options: {
     await tick();
   };
   return {
+    fire: async (event: string) => {
+      for (const handler of handlers.get(event) ?? []) await handler({}, ctx(true));
+    },
     run,
     wt,
     sent,
@@ -168,6 +171,8 @@ test("the merge check command merges a ready workflow lead's pull request with n
   try {
     await t.run();
     assert.equal(t.sessionName(), "[Ready] ship it");
+    assert.equal(readState(t.wt)?.mergeReady, true);
+    assert.equal(readState(t.wt)?.ciPending, false);
     assert.equal(t.sent.length, 1);
     assert.equal(t.sent[0]?.customType, "merge-approved");
     assert.equal(t.sent[0]?.display, true);
@@ -206,6 +211,60 @@ test("a busy lead ignores the merge check command", async () => {
     assert.deepEqual(readState(t.wt), before);
     assert.equal(t.sessionName(), name);
     assert.equal(t.selects(), 0);
+  } finally {
+    t.restore();
+  }
+});
+
+test("a slower merge check does not overwrite a newer settle", async () => {
+  const t = await setUp({
+    reply: PENDING,
+    ghScript: (wt) => `if mkdir "${wt}/first-check" 2>/dev/null; then
+      touch "${wt}/captured"
+      while [ ! -f "${wt}/release" ]; do sleep 0.05; done
+      printf '%s' '${PENDING}'
+      exit 0
+    fi
+`,
+  });
+  const command = t.run();
+  const release = join(t.wt, "release");
+  try {
+    for (let i = 0; i < 100 && !existsSync(join(t.wt, "captured")); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.ok(existsSync(join(t.wt, "captured")));
+    await t.fire("agent_start");
+    t.setReply(READY);
+    await t.fire("agent_settled");
+    assert.equal(t.sessionName(), "[Ready] ship it");
+    assert.equal(t.selects(), 1);
+    writeFileSync(release, "");
+    await command;
+    assert.equal(t.sessionName(), "[Ready] ship it");
+    assert.equal(readState(t.wt)?.mergeReady, true);
+  } finally {
+    writeFileSync(release, "");
+    await command;
+    t.restore();
+  }
+});
+
+test("a dropped merge check keeps the new stage's merge marker", async () => {
+  const after = {
+    stage: "review",
+    taskName: "ship it",
+    autoMergeSent: 21,
+    mergeApproval: { pr: 21, archive: false },
+  };
+  const t = await setUp({
+    reply: READY,
+    ghScript: (wt) =>
+      `printf '%s' '${JSON.stringify(after)}' > "${join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "state.json")}"\n`,
+  });
+  try {
+    await t.run();
+    assert.deepEqual(readState(t.wt), after);
   } finally {
     t.restore();
   }

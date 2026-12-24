@@ -271,6 +271,8 @@ function lifecycle(
   let mergeCard: AbortController | undefined;
   /** Counts runs, so a settle whose `gh` call outlived it does not raise a card in a newer run. */
   let runs = 0;
+  /** Counts monitor refreshes, so an older one that finishes late changes nothing. */
+  let refreshes = 0;
   let typedInputs = 0;
   let replyAwaited = false;
   let replyRun: number | undefined;
@@ -671,15 +673,20 @@ function lifecycle(
     const state = stateOf(place);
     if (state.stage !== "monitor" || !state.taskName) return;
     const run = runs;
+    const refresh = ++refreshes;
+    const current = () => refresh === refreshes;
     const { name, ready, number } = await refreshMergeReady(
       place.checkout.root,
       state.taskName,
       state.stage,
       exec,
+      current,
     );
+    if (!current()) return;
     if (pi.getSessionName() !== name) pi.setSessionName(name);
     const root = place.checkout.root;
     const latest = readState(root);
+    if (latest?.stage !== "monitor") return;
     if (!ready && latest?.autoMergeSent !== undefined) {
       const { autoMergeSent: _sent, ...rest } = latest;
       writeState(root, rest);
