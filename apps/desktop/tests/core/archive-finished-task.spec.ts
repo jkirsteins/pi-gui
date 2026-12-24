@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   getDesktopState,
   makeGitWorkspace,
@@ -24,21 +24,26 @@ const run = promisify(execFile);
 const MOVE_TO_DONE = "MOVE TO DONE";
 const QUESTION = "PR #21 merged. Mark Finished task done?";
 
-/** The lead calls set_stage done when told to; every other thread just answers. */
-function reply(request: ScriptedChatRequest) {
-  const lastUser = request.messages.map((message) => message.role).lastIndexOf("user");
-  if (request.messages[lastUser]?.content.includes(MOVE_TO_DONE)) {
-    const afterIt = request.messages.slice(lastUser + 1).filter((m) => m.role === "tool");
-    return afterIt.length === 0
-      ? { tool: "set_stage", args: { stage: "done", summary: "Ships it." } }
-      : { text: "Task is done" };
-  }
-  return { text: "Lead ok" };
+/** The lead calls set_stage when told to; its reply after the result waits for `held`. */
+function replyHolding(held: Promise<void>) {
+  return (request: ScriptedChatRequest) => {
+    const lastUser = request.messages.map((message) => message.role).lastIndexOf("user");
+    if (request.messages[lastUser]?.content.includes(MOVE_TO_DONE)) {
+      const afterIt = request.messages.slice(lastUser + 1).filter((m) => m.role === "tool");
+      return afterIt.length === 0
+        ? { tool: "set_stage", args: { stage: "done", summary: "Ships it." } }
+        : held.then(() => ({ text: "Task is done" }));
+    }
+    return { text: "Lead ok" };
+  };
 }
 
-test("done and archive archives the lead and its workers and shows New thread", async () => {
-  test.setTimeout(150_000);
-  const repo = await makeGitWorkspace("archive-finished-task");
+const sessionsOf = async (window: Page) =>
+  (await getDesktopState(window)).workspaces.flatMap((workspace) => workspace.sessions);
+
+/** A finished task: a lead with a worker, and "Done and archive" ticked while the lead's last reply is held. */
+async function doneAndArchiveWithHeldReply(held: Promise<void>, name: string) {
+  const repo = await makeGitWorkspace(name);
   await mkdir(join(repo, "openspec"), { recursive: true });
   await writeFile(join(repo, "openspec", "config.yaml"), "schema: spec-driven\n");
   await run("git", ["add", "."], { cwd: repo });
@@ -65,7 +70,7 @@ test("done and archive archives the lead and its workers and shows New thread", 
   await chmod(join(bin, "gh"), 0o755);
   const rig = await startStopWorkRig({
     workspacePath: worktree,
-    reply,
+    reply: replyHolding(held),
     envOverrides: {
       PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
       PI_APP_TEST_EXACT_PATH: "1",
@@ -86,12 +91,7 @@ test("done and archive archives the lead and its workers and shows New thread", 
     );
     const worker = childRef(await childOf(window, lead, String(created.details?.childSessionId)));
     await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        return state.workspaces
-          .flatMap((workspace) => workspace.sessions)
-          .find((session) => session.id === worker.sessionId)?.status;
-      })
+      .poll(async () => (await sessionsOf(window)).find((s) => s.id === worker.sessionId)?.status)
       .toBe("idle");
 
     await window.getByTestId("composer").fill(MOVE_TO_DONE);
@@ -99,23 +99,47 @@ test("done and archive archives the lead and its workers and shows New thread", 
     const card = window.getByRole("region", { name: QUESTION });
     await expect(card).toBeVisible({ timeout: 30_000 });
     await answerCard(window, "Done and archive", undefined, card);
+    return { rig, lead, worker };
+  } catch (error) {
+    await rig.close();
+    throw error;
+  }
+}
 
+test("done and archive archives the lead and its workers and shows New thread", async () => {
+  test.setTimeout(150_000);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const { rig, lead, worker } = await doneAndArchiveWithHeldReply(held, "archive-finished-task");
+  try {
+    const { window } = rig;
+    const leadRow = window.locator(`.session-row[data-session-id="${lead.sessionId}"]`);
+    const leadOf = async () => (await sessionsOf(window)).find((s) => s.id === lead.sessionId);
+    await expect.poll(async () => (await leadOf())?.archivePending, { timeout: 30_000 }).toBe(true);
+    const during = await getDesktopState(window);
+    const duringLead = during.workspaces
+      .flatMap((workspace) => workspace.sessions)
+      .find((s) => s.id === lead.sessionId);
+    expect(duringLead?.status).toBe("running");
+    expect(duringLead?.archivedAt).toBeUndefined();
+    expect(during.activeView).toBe("new-thread");
+    await expect(leadRow).toHaveCount(0);
+
+    release();
     await expect
       .poll(
-        async () => {
-          const state = await getDesktopState(window);
-          return state.workspaces
-            .flatMap((workspace) => workspace.sessions)
+        async () =>
+          (await sessionsOf(window))
             .filter((session) => session.archivedAt)
             .map((session) => session.id)
-            .sort();
-        },
+            .sort(),
         { timeout: 30_000 },
       )
       .toEqual([lead.sessionId, worker.sessionId].sort());
     const state = await getDesktopState(window);
     expect(state.activeView).toBe("new-thread");
     const sessions = state.workspaces.flatMap((workspace) => workspace.sessions);
+    expect(sessions.filter((session) => session.archivePending)).toEqual([]);
     expect(sessions.filter((session) => session.status === "running")).toEqual([]);
     const pending = Object.values(state.sessionExtensionUiBySession).reduce(
       (total, ui) => total + ui.pendingDialogs.length,
@@ -123,6 +147,49 @@ test("done and archive archives the lead and its workers and shows New thread", 
     );
     expect(pending).toBe(0);
   } finally {
+    release();
+    await rig.close();
+  }
+});
+
+test("a stopped run after done and archive lists the task again", async () => {
+  test.setTimeout(150_000);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const { rig, lead, worker } = await doneAndArchiveWithHeldReply(held, "archive-stopped-task");
+  try {
+    const { window } = rig;
+    await expect
+      .poll(
+        async () => (await sessionsOf(window)).find((s) => s.id === lead.sessionId)?.archivePending,
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    await window.evaluate(async (ref) => {
+      await globalThis.window.piApp?.selectSession(ref);
+      await globalThis.window.piApp?.cancelCurrentRun();
+    }, lead);
+    await expect
+      .poll(async () => (await sessionsOf(window)).find((s) => s.id === lead.sessionId)?.status, {
+        timeout: 30_000,
+      })
+      .not.toBe("running");
+    await expect
+      .poll(async () => (await sessionsOf(window)).some((s) => s.archivePending), {
+        timeout: 30_000,
+      })
+      .toBe(false);
+    const sessions = await sessionsOf(window);
+    expect(sessions.find((s) => s.id === lead.sessionId)?.archivedAt).toBeUndefined();
+    for (const id of [lead.sessionId, worker.sessionId]) {
+      expect(sessions.find((s) => s.id === id)?.archivePending).toBeUndefined();
+    }
+    const leadRow = window.locator(
+      `.session-row[data-session-id="${lead.sessionId}"]:not(.session-list--archived .session-row)`,
+    );
+    await expect(leadRow).toHaveCount(1);
+  } finally {
+    release();
     await rig.close();
   }
 });

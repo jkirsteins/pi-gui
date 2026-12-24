@@ -1,3 +1,4 @@
+import { archiveFamilyOf, selectionAfterArchive } from "../../../contracts/archive-family";
 import type {
   AppView,
   DesktopAppState,
@@ -138,6 +139,58 @@ export function selectWorkspacePatch(workspaceId: string): StatePatch {
       ...clearedThreadFields(state),
       selectedWorkspaceId: workspaceId,
       selectedSessionId: workspace.sessions.find((session) => !session.archivedAt)?.id ?? "",
+      activeView: "threads",
+    };
+  };
+}
+
+/**
+ * Mirrors main's archive: the thread and its family leave every list, and the selection moves
+ * where main will move it. The family and the selection are fixed at the click, because main's
+ * pushed states show a half-archived family while it works.
+ */
+export function archiveSessionPatch(
+  state: DesktopAppState,
+  target: WorkspaceSessionTarget,
+): StatePatch {
+  const family = archiveFamilyOf(state, target);
+  const next = selectionAfterArchive(state, target, family);
+  const before = {
+    selectedWorkspaceId: state.selectedWorkspaceId,
+    selectedSessionId: state.selectedSessionId,
+    activeView: state.activeView,
+  };
+  const marks = [target, ...family].map((thread) =>
+    patchSession(thread, (session) => ({ ...session, archivePending: true as const })),
+  );
+  return (live) => {
+    const marked = marks.reduce((current, mark) => mark(current), live);
+    const unmoved =
+      live.selectedWorkspaceId === before.selectedWorkspaceId &&
+      live.selectedSessionId === before.selectedSessionId &&
+      live.activeView === before.activeView;
+    const moves =
+      next.selectedWorkspaceId !== before.selectedWorkspaceId ||
+      next.selectedSessionId !== before.selectedSessionId ||
+      next.activeView !== before.activeView;
+    if (!unmoved || !moves) return marked;
+    return {
+      ...(next.selectedSessionId !== live.selectedSessionId ? clearedThreadFields(marked) : marked),
+      ...next,
+    };
+  };
+}
+
+/** Mirrors main's restore: the thread is no longer archived, and it opens when the project has none open. */
+export function restoreSessionPatch(target: WorkspaceSessionTarget): StatePatch {
+  const unarchive = patchSession(target, (session) => ({ ...session, archivedAt: undefined }));
+  return (state) => {
+    const restored = unarchive(state);
+    if (restored === state) return state;
+    const opens = state.selectedWorkspaceId === target.workspaceId && !state.selectedSessionId;
+    return {
+      ...(opens ? clearedThreadFields(restored) : restored),
+      selectedSessionId: opens ? target.sessionId : restored.selectedSessionId,
       activeView: "threads",
     };
   };
