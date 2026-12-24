@@ -57,6 +57,7 @@ import {
   CustomizeSidebarIcon,
   FolderIcon,
   PinIcon,
+  FolderPlusIcon,
   PlusIcon,
   RestoreIcon,
   SettingsIcon,
@@ -770,6 +771,14 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
         >
           <PlusIcon />
           <span>New thread</span>
+        </button>
+        <button
+          className="sidebar__new-project"
+          type="button"
+          onClick={() => onSetActiveView("new-project")}
+        >
+          <FolderPlusIcon />
+          <span>New project</span>
         </button>
 
         <div
