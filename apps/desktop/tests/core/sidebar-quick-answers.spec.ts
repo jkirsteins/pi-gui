@@ -212,7 +212,9 @@ async function turnOnQuickAnswers(window: Page): Promise<void> {
     .getByRole("navigation", { name: "Settings sections" })
     .getByRole("button", { name: "Experimental features" })
     .click();
-  const toggle = surface.getByRole("switch", { name: "Answer simple questions from the sidebar and phone notifications" });
+  const toggle = surface.getByRole("switch", {
+    name: "Answer simple questions from the sidebar and phone notifications",
+  });
   await toggle.click();
   await expect(toggle).toBeChecked();
   await window.keyboard.press("Escape");
