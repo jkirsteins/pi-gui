@@ -6,11 +6,14 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T19:55:29Z'
+updated_date: '2026-12-23T20:46:32Z'
 labels:
   - desktop
   - projects
   - agents
-dependencies: []
+dependencies:
+  - TASK-347.1
+  - TASK-347.2
 parent_task_id: TASK-347
 priority: high
 type: feature
@@ -36,3 +39,9 @@ Why: fast-started repos often miss guardrails, and problems show up late (a 20 M
 - [ ] #7 Setting up OpenSpec, the task lifecycle and a backlog is offered as an opt-in item
 - [ ] #8 Tests cover the guardrail hook (oversized file and likely secret are caught) and that the bootstrap thread receives its instructions
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Follow the agreed UX in backlog doc-3 (New project UX: entry points, bootstrap thread and form).
+<!-- SECTION:NOTES:END -->

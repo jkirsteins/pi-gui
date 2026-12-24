@@ -6,10 +6,12 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T19:55:18Z'
+updated_date: '2026-12-23T20:46:32Z'
 labels:
   - desktop
   - projects
-dependencies: []
+dependencies:
+  - TASK-347.1
 parent_task_id: TASK-347
 priority: high
 type: feature
@@ -34,3 +36,9 @@ Why: this is the desktop half of TASK-347 and the shared base the phone slice ca
 - [ ] #6 The new project appears in the desktop project list right away and is visible to a paired phone like any other project
 - [ ] #7 End-to-end tests cover the entry point, the remembered base folder, the non-empty folder refusal, and that the thread starts inside the new git repository
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Follow the agreed UX in backlog doc-3 (New project UX: entry points, bootstrap thread and form).
+<!-- SECTION:NOTES:END -->
