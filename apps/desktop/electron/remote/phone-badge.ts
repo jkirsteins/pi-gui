@@ -26,13 +26,20 @@ export function waitingThreadCount(state: DesktopAppState): number {
 }
 
 function measure(state: DesktopAppState): { count: number; waiting: Set<string> } {
-  const threads = projectThreads(state).threads;
+  const projected = projectThreads(state);
+  const shown = new Set(projected.projects.map((project) => project.id));
   const waiting = new Set<string>();
   let count = 0;
-  for (const thread of threads) {
+  for (const thread of projected.threads) {
     if (!thread.needs_you) continue;
     waiting.add(thread.id);
-    if (thread.task_lead === undefined && thread.workflow_thread === undefined) count += 1;
+    if (
+      thread.task_lead === undefined &&
+      thread.workflow_thread === undefined &&
+      shown.has(thread.project_id)
+    ) {
+      count += 1;
+    }
   }
   return { count, waiting };
 }

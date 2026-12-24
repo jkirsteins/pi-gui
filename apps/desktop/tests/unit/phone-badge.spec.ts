@@ -6,8 +6,13 @@ import {
   type SessionRecord,
 } from "../../contracts/desktop-state";
 import type { BridgeProcess } from "../../electron/remote/bridge-process";
-import { phoneBadgeSink, watchPhoneBadge } from "../../electron/remote/phone-badge";
+import {
+  phoneBadgeSink,
+  waitingThreadCount,
+  watchPhoneBadge,
+} from "../../electron/remote/phone-badge";
 import { RemoteBridgeOwner } from "../../electron/remote/remote-bridge-owner";
+import { projectThreads } from "../../electron/remote/phone-projection";
 import { fakeHost, session } from "./phone-fake-host";
 
 const sessions = (...ids: string[]): SessionRecord[] =>
@@ -167,4 +172,40 @@ test("the waiting count and the stopped threads reach the bridge on every change
   expect(posts[1]![1]).toEqual(badge(0, []));
   expect((posts[1]![0] as { type: string }).type).toBe("start");
   owner.dispose();
+});
+
+test("the count leaves out threads of projects the phone does not get", () => {
+  const workspaces = Array.from({ length: 400 }, (_, index) => ({
+    id: `w${index}`,
+    name: "\u{1F600}".repeat(120),
+    path: `/tmp/w${index}`,
+    lastOpenedAt: "2026-01-01T00:00:00.000Z",
+    kind: "primary" as const,
+    isGitRepository: true,
+    usesOpenSpec: false,
+    sessions: [
+      session(`s${index}`, `Thread ${index}`, {
+        updatedAt: `2026-09-21T12:${String(index % 60).padStart(2, "0")}:00.000Z`,
+      }),
+    ],
+  }));
+  const base = {
+    ...createEmptyDesktopAppState(),
+    workspaces,
+    workspaceOrder: workspaces.map((workspace) => workspace.id),
+  } as DesktopAppState;
+  const projected = projectThreads(base);
+  const shown = new Set(projected.projects.map((project) => project.id));
+  const shownThread = projected.threads.find((thread) => shown.has(thread.project_id))!;
+  const leftOut = projected.threads.find((thread) => !shown.has(thread.project_id))!;
+  expect(leftOut).toBeDefined();
+  const state = {
+    ...base,
+    sessionExtensionUiBySession: {
+      [shownThread.id]: dialogs("confirm"),
+      [leftOut.id]: dialogs("confirm"),
+    },
+  } as DesktopAppState;
+  expect(projectThreads(state).threads.filter((thread) => thread.needs_you)).toHaveLength(2);
+  expect(waitingThreadCount(state)).toBe(1);
 });

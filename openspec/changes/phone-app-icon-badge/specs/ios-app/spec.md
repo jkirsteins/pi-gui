@@ -12,20 +12,20 @@ The app SHALL ask for notification permission with the options alert, sound and 
 
 ### Requirement: A silent push removes the notifications of the threads that stopped waiting
 
-The app SHALL declare the background mode `remote-notification`. `AppDelegate` SHALL implement `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)`; with a `done` list of thread ids it SHALL call `NotificationSweeper.dismiss(done:)`, which removes exactly the delivered notifications whose `userInfo["thread"]` is in the list.
+The app SHALL declare the background mode `remote-notification`. `AppDelegate` SHALL implement `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)`; with a `done` list of thread ids it SHALL call `NotificationSweeper.dismiss(threads:)`, which removes exactly the delivered notifications whose `userInfo["thread"]` is in the list.
 
-#### Scenario: The background mode is declared and dismiss removes only the done threads
+#### Scenario: The built app declares the background mode and dismiss removes only the listed threads
 
-- **WHEN** the test reads `UIBackgroundModes` from the app's Info.plist, and a `NotificationSweeper` over a fake center with delivered notifications n1 (thread `w1:a`), n2 (`w1:b`), n3 (`w1:a`) and n4 (no thread) gets `dismiss(done: ["w1:a","w1:c"])`
-- **THEN** `UIBackgroundModes` contains `remote-notification`, and the fake center is asked to remove exactly n1 and n3
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testBackgroundModeIsDeclaredAndDismissRemovesOnlyTheDoneThreads`
+- **WHEN** the app is built, its built Info.plist is read, and a `NotificationSweeper` over a fake center with delivered notifications n1 (thread `w1:a`), n2 (`w1:b`), n3 (`w1:a`) and n4 (no thread) gets `dismiss(threads: ["w1:a","w1:c"])`
+- **THEN** the build fails unless the built `UIBackgroundModes` contains `remote-notification`, and the fake center is asked to remove exactly n1 and n3
+- **Verified by:** `node apps/ios/scripts/ios.mjs build && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/PushRoutingTests/testDismissRemovesOnlyTheListedThreads`
 
-### Requirement: While the app is online and current, it removes the notifications of threads that do not wait
+### Requirement: While the app is active, online and current, it removes the notifications of threads that do not wait
 
-When `waiting_threads` of the core's view is not nil, the app SHALL call `NotificationSweeper.sweep(waiting:)`, which removes exactly the delivered notifications that have a `userInfo["thread"]` not in the list.
+When `settled_threads` of the core's view is not nil, and again each time the app becomes active, the app SHALL call `NotificationSweeper.dismiss(threads:)` with it. A dismiss whose task was cancelled while it waited for the delivered notifications SHALL remove nothing.
 
-#### Scenario: The sweep keeps the waiting threads' notifications and removes the rest
+#### Scenario: A cancelled dismiss removes nothing
 
-- **WHEN** a `NotificationSweeper` over a fake center with delivered notifications n1 (thread `w1:a`), n2 (`w1:b`), n3 (`w1:c`) and n4 (no thread) gets `sweep(waiting: ["w1:b"])`, and then `sweep(waiting: [])` on a center holding only n2
-- **THEN** the fake center is asked to remove exactly n1 and n3, and then exactly n2
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testSweepKeepsWaitingThreadsAndRemovesTheRest`
+- **WHEN** a `NotificationSweeper` over a fake center whose lookup of delivered notifications waits until the test releases it gets `dismiss(threads: ["w1:a"])` in a task, the test cancels that task and then releases the lookup, which returns n1 (thread `w1:a`)
+- **THEN** the fake center is asked to remove nothing
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testCancelledDismissRemovesNothing`

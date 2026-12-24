@@ -146,14 +146,14 @@ impl Model {
         }
     }
 
-    /// The sorted ids of the threads that wait for the user, only while online with current data.
-    fn waiting_threads(&self) -> Option<Vec<String>> {
+    /// The sorted ids of the threads that do not wait for the user, only while online with current data.
+    fn settled_threads(&self) -> Option<Vec<String>> {
         (self.state == ConnectionView::Online && !self.stale()).then(|| {
             let mut ids: Vec<String> = self
                 .mirror
                 .threads
                 .iter()
-                .filter(|t| t.needs_you)
+                .filter(|t| !t.needs_you)
                 .map(|t| t.id.clone())
                 .collect();
             ids.sort();
@@ -1198,7 +1198,7 @@ impl App for RemoteCore {
             new_thread: model.new_thread_view(),
             icons: model.images.icons(),
             thread,
-            waiting_threads: model.waiting_threads(),
+            settled_threads: model.settled_threads(),
             confirm: model.confirm_view(),
             run_menu: model.run_menu_view(),
             run: model.run_view(),

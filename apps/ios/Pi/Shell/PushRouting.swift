@@ -103,20 +103,12 @@ enum PushRouting {
         self.center = center
     }
 
-    /// Removes the notifications whose thread is in `done`.
-    func dismiss(done: [String]) async {
-        let done = Set(done)
-        await remove(keeping: { !done.contains($0) })
-    }
-
-    /// Removes the notifications whose thread is not in `waiting`.
-    func sweep(waiting: [String]) async {
-        let waiting = Set(waiting)
-        await remove(keeping: { waiting.contains($0) })
-    }
-
-    private func remove(keeping keep: (String) -> Bool) async {
-        let ids = PushRouting.idsToRemove(delivered: await center.delivered(), keep: keep)
+    /// Removes the notifications whose thread is in `threads`. A cancelled call removes nothing.
+    func dismiss(threads: [String]) async {
+        let threads = Set(threads)
+        let delivered = await center.delivered()
+        if Task.isCancelled { return }
+        let ids = PushRouting.idsToRemove(delivered: delivered, keep: { !threads.contains($0) })
         if !ids.isEmpty { center.remove(ids: ids) }
     }
 }

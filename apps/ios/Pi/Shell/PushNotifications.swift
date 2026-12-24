@@ -80,7 +80,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
         nonisolated(unsafe) let finish = completionHandler
         Task { @MainActor in
-            await NotificationSweeper(center: SystemDeliveredNotifications()).dismiss(done: done)
+            await NotificationSweeper(center: SystemDeliveredNotifications()).dismiss(threads: done)
             finish(.newData)
         }
     }

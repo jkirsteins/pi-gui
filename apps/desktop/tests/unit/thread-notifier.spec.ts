@@ -153,40 +153,7 @@ test("a pick reaches the running bridge process as a push input", async () => {
   owner.sync();
   await expect.poll(() => posts.length).toBe(1);
 
-  const state: DesktopAppState = {
-    ...createEmptyDesktopAppState(),
-    workspaces: [
-      {
-        id: "w1",
-        name: "Project",
-        path: "/tmp/project",
-        lastOpenedAt: "2026-01-01T00:00:00.000Z",
-        kind: "primary",
-        isGitRepository: true,
-        usesOpenSpec: false,
-        sessions: [
-          {
-            id: "other",
-            title: "Other",
-            preview: "",
-            status: "idle",
-            hasUnseenUpdate: false,
-            updatedAt: timestamp,
-          },
-        ],
-      },
-    ],
-    workspaceOrder: ["w1"],
-    sessionExtensionUiBySession: {
-      "w1:other": {
-        instanceId: "i",
-        statuses: [],
-        widgets: [],
-        notices: [],
-        pendingDialogs: [{ kind: "confirm", requestId: "c", title: "Approve?", message: "ok" }],
-      },
-    },
-  };
+  const state = createEmptyDesktopAppState();
   const running = recordingNotifier(phonePushSink(() => owner));
   running.emit(runFailed(A), state);
   running.emit(runCompleted(A), state);
@@ -197,7 +164,7 @@ test("a pick reaches the running bridge process as a push input", async () => {
       type: "input",
       input: {
         type: "push",
-        content: { thread: "w1:a", title: failed?.title, body: failed?.body, badge: 1 },
+        content: { thread: "w1:a", title: failed?.title, body: failed?.body },
       },
     },
   ]);

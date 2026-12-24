@@ -129,8 +129,6 @@ pub enum BridgeInput {
         title: String,
         /// The notification body.
         body: String,
-        /// The number of threads waiting for the user, for the app icon badge.
-        badge: u32,
     },
     /// Tell the bridge the current badge count and the threads that stopped waiting.
     Badge {

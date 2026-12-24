@@ -5,6 +5,7 @@ struct RootView: View {
     @ObservedObject var core: CoreShell
     let network: NetworkReporter
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var sweeper = NotificationSweeper(center: SystemDeliveredNotifications())
@@ -20,8 +21,10 @@ struct RootView: View {
             .task(id: PushKey(screen: core.view.screen, connection: core.view.connection)) {
                 await push.viewChanged(screen: core.view.screen, connection: core.view.connection)
             }
-            .task(id: core.view.waitingThreads) {
-                if let waiting = core.view.waitingThreads { await sweeper.sweep(waiting: waiting) }
+            .task(id: SweepKey(settled: core.view.settledThreads, active: scenePhase == .active)) {
+                if scenePhase == .active, let settled = core.view.settledThreads {
+                    await sweeper.dismiss(threads: settled)
+                }
             }
     }
 
@@ -116,4 +119,10 @@ struct RootView: View {
 private struct PushKey: Equatable {
     let screen: ScreenView
     let connection: ConnectionView
+}
+
+/// What the notification sweep watches: the settled threads and whether the app is active.
+private struct SweepKey: Hashable {
+    let settled: [String]?
+    let active: Bool
 }

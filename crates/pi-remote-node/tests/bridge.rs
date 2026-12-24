@@ -1224,7 +1224,6 @@ fn push_input(thread: &str) -> BridgeInput {
         thread: thread.into(),
         title: "Fix login".into(),
         body: "Approve the design?".into(),
-        badge: 2,
     }
 }
 
@@ -1291,6 +1290,7 @@ fn a_confirmed_phones_token_is_saved_and_pushed_and_revoke_forgets_it() {
             .and_then(|p| p.push_token.as_deref()),
         Some(t1.as_str())
     );
+    rig.feed(badge_input(2, &[]));
     let out = rig.feed(push_input("w1:s1"));
     assert!(pushes(&out).is_empty(), "no push for an awaiting phone");
     all.extend(out);
@@ -1503,12 +1503,24 @@ fn badge_texts(outputs: &[BridgeOutput]) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// The id of the badge timer (1000 ms) among the outputs, if one was started.
+fn badge_timer_of(outputs: &[BridgeOutput]) -> Option<u32> {
+    outputs.iter().find_map(|o| match o {
+        BridgeOutput::Timer { id, ms: 1000 } => Some(*id),
+        _ => None,
+    })
+}
+
+fn push_with_thread(rig: &mut Rig, thread: &str) -> Vec<serde_json::Value> {
+    badge_texts(&rig.feed(push_input(thread)))
+}
+
 #[test]
 #[allow(
     clippy::too_many_lines,
     reason = "one end-to-end scenario, read top to bottom"
 )]
-fn a_badge_text_goes_out_only_when_the_phone_is_out_of_date() {
+fn a_badge_text_goes_out_only_when_the_phone_is_still_out_of_date_after_a_short_delay() {
     let t1 = "ab".repeat(32);
     let t2 = "0f".repeat(40);
     let b = StaticKeypair::from_private([12; 32]);
@@ -1522,63 +1534,84 @@ fn a_badge_text_goes_out_only_when_the_phone_is_out_of_date() {
     rig.feed(BridgeInput::Confirm {
         device: key_text(&b),
     });
-    let token = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
-    let mut sent = Vec::new();
-    for input in [
-        badge_input(2, &[]),
-        badge_input(2, &[]),
-        push_input_with("w1:s1", 3),
-        badge_input(3, &[]),
-        badge_input(2, &["w1:s1"]),
-        badge_input(2, &["w1:s2"]),
-    ] {
-        sent.extend(badge_texts(&rig.feed(input)));
-    }
-    assert_eq!(sent.len(), 4, "{sent:?}");
-    assert_eq!(
-        sent[0],
-        token(&format!(r#"{{"type":"badge","token":"{t1}","badge":2}}"#))
-    );
-    assert_eq!(sent[1]["type"], "push");
-    assert_eq!(sent[1]["badge"], 3);
-    assert_eq!(
-        sent[2],
-        token(&format!(
-            r#"{{"type":"badge","token":"{t1}","badge":2,"done":["w1:s1"]}}"#
+    let json = |text: String| serde_json::from_str::<serde_json::Value>(&text).unwrap();
+    let plain = |token: &str, badge: u32| {
+        json(format!(
+            r#"{{"type":"badge","token":"{token}","badge":{badge}}}"#
         ))
-    );
-    assert_eq!(
-        sent[3],
-        token(&format!(
-            r#"{{"type":"badge","token":"{t1}","badge":2,"done":["w1:s2"]}}"#
+    };
+    let with_done = |token: &str, badge: u32, done: &str| {
+        json(format!(
+            r#"{{"type":"badge","token":"{token}","badge":{badge},"done":{done}}}"#
         ))
+    };
+
+    let out = rig.feed(badge_input(2, &[]));
+    assert!(badge_texts(&out).is_empty());
+    let timer = badge_timer_of(&out).expect("a badge timer starts");
+    assert_eq!(badge_texts(&rig.timer(timer)), vec![plain(&t1, 2)]);
+
+    let out = rig.feed(badge_input(2, &[]));
+    assert!(badge_texts(&out).is_empty() && badge_timer_of(&out).is_none());
+
+    let out = rig.feed(badge_input(3, &[]));
+    let timer = badge_timer_of(&out).expect("a badge timer starts");
+    let sent = push_with_thread(&mut rig, "w1:s1");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["type"], "push");
+    assert_eq!(sent[0]["badge"], 3);
+    assert!(badge_texts(&rig.timer(timer)).is_empty());
+
+    let out = rig.feed(badge_input(2, &["w1:s1"]));
+    let timer = badge_timer_of(&out).expect("a badge timer starts");
+    let sent = push_with_thread(&mut rig, "w1:s2");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["badge"], 2);
+    assert_eq!(
+        badge_texts(&rig.timer(timer)),
+        vec![with_done(&t1, 2, r#"["w1:s1"]"#)]
     );
 
     let out = rig.closed(1);
     let (retry, _) = timer_of(&out);
     assert!(badge_texts(&out).is_empty());
-    assert!(badge_texts(&rig.feed(badge_input(1, &["w1:s3"]))).is_empty());
-    assert!(badge_texts(&rig.feed(badge_input(1, &["w1:s4"]))).is_empty());
+    for input in [badge_input(2, &["w1:s3"]), badge_input(2, &["w1:s4"])] {
+        let out = rig.feed(input);
+        assert!(badge_texts(&out).is_empty() && badge_timer_of(&out).is_none());
+    }
     let out = rig.timer(retry);
     let (conn, _) = connect_of(&out);
-    let (heartbeat, _) = timer_of(&out);
     assert!(badge_texts(&rig.feed(BridgeInput::Opened { conn })).is_empty());
     assert!(badge_texts(&rig.text(conn, r#"{"type":"challenge","nonce":"n2"}"#)).is_empty());
     let out = rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
+    assert!(badge_texts(&out).is_empty());
+    let timer = badge_timer_of(&out).expect("a badge timer starts after ready");
     assert_eq!(
-        badge_texts(&out),
-        vec![token(&format!(
-            r#"{{"type":"badge","token":"{t1}","badge":1,"done":["w1:s3","w1:s4"]}}"#
-        ))]
+        badge_texts(&rig.timer(timer)),
+        vec![with_done(&t1, 2, r#"["w1:s3","w1:s4"]"#)]
     );
+
+    let out = rig.closed(conn);
+    let (retry, _) = timer_of(&out);
+    let out = rig.timer(retry);
+    let (conn, _) = connect_of(&out);
+    rig.feed(BridgeInput::Opened { conn });
+    rig.text(conn, r#"{"type":"challenge","nonce":"n3"}"#);
+    let out = rig.text(conn, r#"{"type":"ready","phone":false,"version":2}"#);
+    let timer = badge_timer_of(&out).expect("a badge timer starts after ready");
+    assert_eq!(badge_texts(&rig.timer(timer)), vec![plain(&t1, 2)]);
 
     let ids: Vec<String> = (0..25).map(|i| format!("w9:{i:02}")).collect();
     let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-    let first = badge_texts(&rig.feed(badge_input(0, &refs)));
+    let out = rig.feed(badge_input(0, &refs));
+    let timer = badge_timer_of(&out).expect("a badge timer starts");
+    let out = rig.timer(timer);
+    let first = badge_texts(&out);
     assert_eq!(first.len(), 1);
     assert_eq!(first[0]["badge"], 0);
     assert_eq!(first[0]["done"], serde_json::json!(&ids[..20]));
-    let rest = badge_texts(&rig.timer(heartbeat));
+    let timer = badge_timer_of(&out).expect("the leftover ids start a timer");
+    let rest = badge_texts(&rig.timer(timer));
     assert_eq!(rest.len(), 1);
     assert_eq!(rest[0]["badge"], 0);
     assert_eq!(rest[0]["done"], serde_json::json!(&ids[20..]));
@@ -1591,24 +1624,13 @@ fn a_badge_text_goes_out_only_when_the_phone_is_out_of_date() {
         .encrypt(&Message::PushRegistration { token: t2.clone() })
         .unwrap();
     let out = rig.binary(conn, &frame);
-    assert_eq!(
-        badge_texts(&out),
-        vec![token(&format!(
-            r#"{{"type":"badge","token":"{t2}","badge":0}}"#
-        ))]
-    );
+    assert!(badge_texts(&out).is_empty());
+    let timer = badge_timer_of(&out).expect("a badge timer starts for the new token");
+    assert_eq!(badge_texts(&rig.timer(timer)), vec![plain(&t2, 0)]);
 
     rig.feed(BridgeInput::Revoke {
         device: key_text(&b),
     });
-    assert!(badge_texts(&rig.feed(badge_input(4, &["w1:s5"]))).is_empty());
-}
-
-fn push_input_with(thread: &str, badge: u32) -> BridgeInput {
-    BridgeInput::Push {
-        thread: thread.into(),
-        title: "Fix login".into(),
-        body: "Approve the design?".into(),
-        badge,
-    }
+    let out = rig.feed(badge_input(4, &["w1:s5"]));
+    assert!(badge_texts(&out).is_empty() && badge_timer_of(&out).is_none());
 }

@@ -95,8 +95,6 @@ export type BridgeInput =
 	title: string;
 	/** The notification body. */
 	body: string;
-	/** The number of threads waiting for the user, for the app icon badge. */
-	badge: number;
 }}
 	/** Tell the bridge the current badge count and the threads that stopped waiting. */
 	| { type: "badge", content: {

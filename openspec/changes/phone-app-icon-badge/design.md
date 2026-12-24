@@ -25,7 +25,7 @@ The relay allows each room a burst of 10 pushes, then one per 60 s (`PUSH_BURST`
 
 In `apps/desktop/electron/remote/phone-badge.ts`:
 - `waitingThreads(state: DesktopAppState): Set<string>` returns the ids of all `projectThreads(state).threads` with `needs_you === true`, workers and workflow subtasks included.
-- `waitingThreadCount(state: DesktopAppState): number` returns the number of those with `task_lead === undefined` and `workflow_thread === undefined`. These are exactly the rows the phone list marks. A waiting worker counts once, through its lead's row.
+- `waitingThreadCount(state: DesktopAppState): number` returns the number of those with `task_lead === undefined`, `workflow_thread === undefined`, and a `project_id` among `projectThreads(state).projects` (the project budget can leave projects out, and the phone draws no rows for them). These are exactly the rows the phone list marks. A waiting worker counts once, through its lead's row.
 
 Reusing `projectThreads` keeps the badge and the list from drifting apart. Thread ids are `sessionKey` ids, the same ids alert pushes carry in `thread`.
 
@@ -50,7 +50,7 @@ At the end of every `handle` call, the bridge checks one rule. It applies when t
 
 This single rule covers a count change, a stopped thread, a reconnect to the relay, a new token and a new phone. An unauthenticated bridge sends nothing and catches up once it is authenticated again. Answering a thread on the desktop changes the count and stops the thread together, so it produces one push.
 
-`BridgeInput::Push` gains `badge: u32`. The bridge adds `"badge": n` to the relay `push` text, and sets `badge` and `badge_sent` to `n` for that token. So an alert never causes a second push for the same count. `PhonePush` gains `badge`, which `ThreadNotifier.start` sets to `waitingThreadCount(state)` for the state that came with the event. If that state does not yet hold the new dialog, the watcher's next change sends the right count. The badge ends right in both orders.
+Review fix round 1 changed this part. The desktop push input carries no count. The bridge adds its latest `badge` count (from the watcher) to the relay `push` text, and sets `badge_sent` to it for that token. Main posts both inputs in order to one bridge, so an alert never carries an older count than the watcher sent. The rule above does not send at once: it starts a 1000 ms timer (`BADGE_DELAY_MS`) and sends when the timer fires and the phone is still out of date. The store runs the watcher before the notifier, so an alert that follows a new dialog carries the new count within that delay, and no silent text goes out for it. `ready` forgets `badge_sent`, so every reconnect sends the latest count once, which also repairs a text the relay refused.
 
 Alternative considered: track in TypeScript only. Rejected because TypeScript does not know when the relay connection comes back or when the token changes.
 
@@ -83,7 +83,7 @@ A refused silent push is not retried. The next change, reconnect, or alert fixes
 
 ### D6. Phone core: the waiting set in the view
 
-`ViewModel` gains `waiting_threads: Option<Vec<String>>`. It is `Some` with the sorted ids of the mirror's threads with `needs_you` only when the connection is `Online` and the data is current (`!model.stale()`). Otherwise it is `None`, which includes the demo. With stale or missing data, the phone must not sweep. It could miss a thread that started waiting while it was offline.
+`ViewModel` gains `settled_threads: Option<Vec<String>>` (renamed in review fix round 1 from a waiting set). It is `Some` with the sorted ids of the mirror's threads without `needs_you` only when the connection is `Online` and the data is current (`!model.stale()`). Otherwise it is `None`, which includes the demo. With stale or missing data, the phone must not sweep. It could miss a thread that started waiting while it was offline. A snapshot can be followed by pages of threads on the same sequence; a thread on a later page is not in the mirror yet, so it is not settled, and its notification stays.
 
 ### D7. iOS
 
@@ -92,9 +92,9 @@ A refused silent push is not retried. The next change, reconnect, or alert fixes
 - `project.yml` adds `UIBackgroundModes: [remote-notification]` to the app's Info.plist properties.
 - `PushRouting.idsToRemove(delivered: [(id: String, thread: String?)], keep: (String) -> Bool) -> [String]` returns the ids of delivered notifications that have a thread that `keep` refuses. Both paths use it.
 - A protocol `DeliveredNotifications` (`@MainActor`, `func delivered() async -> [(id: String, thread: String?)]`, `func remove(ids: [String])`), with `SystemDeliveredNotifications` over `UNUserNotificationCenter.current()` (`deliveredNotifications()`, `removeDeliveredNotifications(withIdentifiers:)`). The thread comes from `request.content.userInfo["thread"]`. Notifications keep the identifier iOS gives them; matching is on `userInfo["thread"]`, so no stable identifier is needed.
-- `NotificationSweeper(center:)` with `func dismiss(done: [String]) async` (removes notifications whose thread is in `done`) and `func sweep(waiting: [String]) async` (removes notifications whose thread is not in `waiting`).
-- `AppDelegate` implements `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)`. It reads `userInfo["done"]` as `[String]`. If present, it calls `dismiss(done:)` and then the handler with `.newData`. Otherwise it calls the handler with `.noData`. Like the tap handler, only `[String]` crosses to the main actor.
-- `RootView` runs `.task(id: core.view.waitingThreads)` and calls `sweep(waiting:)` when the value is not nil. So the app sweeps after a snapshot, after a reconnect, and after every change, including an answer given on the phone.
+- `NotificationSweeper(center:)` with `func dismiss(threads: [String]) async`, which removes the notifications whose thread is in `threads`. It removes nothing when its task was cancelled while it waited for `delivered()`.
+- `AppDelegate` implements `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)`. It reads `userInfo["done"]` as `[String]`. If present, it calls `dismiss(threads:)` and then the handler with `.newData`. Otherwise it calls the handler with `.noData`. Like the tap handler, only `[String]` crosses to the main actor.
+- `RootView` runs a task keyed on `core.view.settledThreads` and on whether the scene is active. When the scene is active and the value is not nil, it calls `dismiss(threads:)` with it. So the app sweeps after a snapshot, after a reconnect, after every change (including an answer given on the phone), and each time it becomes active.
 - The Notification Service Extension needs no change: `NoticeOpener` uses `mutableCopy()`, which keeps `badge` and `userInfo`.
 
 Trade-off of the sweep: while the app runs online, a failure notification is removed too, because a failed thread does not wait. The phone cannot tell a failure notification from a question one, since the kind is sealed. The user has the app open and sees the failed thread in the list.
@@ -125,7 +125,7 @@ The scenario checks prove:
 - the exact APNs requests the relay makes for `push` with a badge and for `badge` with and without `done`, and that invalid values reach no APNs;
 - that the silent bucket and the alert bucket are separate: an empty silent bucket refuses no alert, and alerts do not spend silent pushes;
 - that the phone core lists waiting threads only when online and current;
-- the iOS permission and foreground constants, the background mode in the built app's Info.plist, and that the dismiss and sweep code remove exactly the right notifications through a fake center.
+- the iOS permission and foreground constants, the background mode in the built app's Info.plist (checked by `ios.mjs build`), and that `dismiss(threads:)` removes exactly the right notifications through a fake center and nothing once cancelled.
 
 They leave out (accepted risk):
 - real APNs delivery, iOS waking the app, and how iOS draws the badge;
