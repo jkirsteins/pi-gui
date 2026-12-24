@@ -1390,77 +1390,88 @@ test("quiet mark priority", () => {
       ],
     },
   });
+  const workspacesFor = (overrides: { ibRunning?: boolean }) => [
+    workspace("ws", "Main", [
+      session("P", "P", at),
+      session("P2", "P2", at),
+      session("P3", "P3", at),
+      session("P4", "P4", at),
+      session("P5", "P5", { ...at, status: "running" }),
+      session("P6", "P6", at),
+      session("P7", "P7", { ...at, status: "failed" }),
+      session("P8", "P8", { ...at, hasUnseenUpdate: true }),
+      session("P9", "P9", { ...at, pause: { state: "paused" } as SessionRecord["pause"] }),
+      session("P10", "P10", { ...at, pause: { state: "pausing" } as SessionRecord["pause"] }),
+      session("P11", "P11", { ...at, turnWait: "slot" }),
+      session("P12", "P12", { ...at, turnWait: "load" }),
+      session("P13", "[Ready] Ship it", at),
+      session("P14", "P14", at),
+      session("P14c", "[CI] Fix it", at),
+      session("P15", "P15", at),
+      session("P15c", "P15c", { ...at, turnWait: "slot" }),
+      session("P16", "P16", at),
+      session("P16c", "P16c", { ...at, turnWait: "load" }),
+      session("P17", "[CI] Hold it", at),
+      session("P17c", "P17c", { ...at, turnWait: "slot" }),
+    ]),
+    workspace(
+      "tA",
+      "task-a",
+      [
+        session("LA", "[CI] Ship it", at),
+        session("BA", "Babysitter A", at),
+        session("IA", "Implementer A", at),
+      ],
+      { kind: "worktree", usesOpenSpec: true },
+    ),
+    workspace(
+      "tB",
+      "task-b",
+      [
+        session("LB", "[Merge] Tidy it", at),
+        session("BB", "Babysitter B", at),
+        session("IB", "Implementer B", {
+          ...at,
+          status: overrides.ibRunning === false ? "idle" : "running",
+        }),
+      ],
+      { kind: "worktree", usesOpenSpec: true },
+    ),
+  ];
   const build = (
-    overrides: { ibRunning?: boolean; pPaused?: boolean },
+    overrides: { ibRunning?: boolean; pPaused?: boolean; ibTask?: boolean },
     previous?: ReturnType<typeof buildThreadSidebarModel>,
+    workspaces = workspacesFor(overrides),
   ) => {
     const tasks = [
       scheduled("t-p", "ws", "P", overrides.pPaused ? { status: "paused" } : {}),
       scheduled("t-p2", "ws", "P2", { status: "paused" }),
       scheduled("t-p3", "ws", "P3", { status: "completed" }),
       scheduled("t-p4", "ws", "P4", { target: { kind: "new-thread", workspaceId: "ws" } }),
-      ...["P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12", "P13", "P14"].map((id) =>
+      ...["P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12", "P13", "P14", "P15", "P16"].map((id) =>
         scheduled(`t-${id}`, "ws", id),
       ),
       scheduled("t-ba", "tA", "BA"),
       scheduled("t-bb", "tB", "BB"),
+      ...(overrides.ibTask
+        ? [scheduled("t-ib", "tB", "IB", { nextRunAt: "2026-12-24T16:00:00.000Z" })]
+        : []),
     ];
     return buildThreadSidebarModel(
-      state(
-        [
-          workspace("ws", "Main", [
-            session("P", "P", at),
-            session("P2", "P2", at),
-            session("P3", "P3", at),
-            session("P4", "P4", at),
-            session("P5", "P5", { ...at, status: "running" }),
-            session("P6", "P6", at),
-            session("P7", "P7", { ...at, status: "failed" }),
-            session("P8", "P8", { ...at, hasUnseenUpdate: true }),
-            session("P9", "P9", { ...at, pause: { state: "paused" } as SessionRecord["pause"] }),
-            session("P10", "P10", { ...at, pause: { state: "pausing" } as SessionRecord["pause"] }),
-            session("P11", "P11", { ...at, turnWait: "slot" }),
-            session("P12", "P12", { ...at, turnWait: "load" }),
-            session("P13", "[Ready] Ship it", at),
-            session("P14", "P14", at),
-            session("P14c", "[CI] Fix it", at),
-          ]),
-          workspace(
-            "tA",
-            "task-a",
-            [
-              session("LA", "[CI] Ship it", at),
-              session("BA", "Babysitter A", at),
-              session("IA", "Implementer A", at),
-            ],
-            { kind: "worktree", usesOpenSpec: true },
-          ),
-          workspace(
-            "tB",
-            "task-b",
-            [
-              session("LB", "[Merge] Tidy it", at),
-              session("BB", "Babysitter B", at),
-              session("IB", "Implementer B", {
-                ...at,
-                status: overrides.ibRunning === false ? "idle" : "running",
-              }),
-            ],
-            { kind: "worktree", usesOpenSpec: true },
-          ),
+      state(workspaces, {
+        scheduledTasks: tasks,
+        sessionExtensionUiBySession: ask("P6"),
+        childThreadLinks: [
+          link("c0", "P14", "P14c"),
+          link("c5", "P15", "P15c"),
+          link("c6", "P16", "P16c"),
+          link("c7", "P17", "P17c"),
+          { ...link("c1", "LA", "BA", "tA", "tA"), role: "babysitter" },
+          { ...link("c2", "LA", "IA", "tA", "tA"), role: "implementer" },
+          { ...link("c3", "LB", "BB", "tB", "tB"), role: "babysitter" },
+          { ...link("c4", "LB", "IB", "tB", "tB"), role: "implementer" },
         ],
-        {
-          scheduledTasks: tasks,
-          sessionExtensionUiBySession: ask("P6"),
-          childThreadLinks: [
-            link("c0", "P14", "P14c"),
-            { ...link("c1", "LA", "BA", "tA", "tA"), role: "babysitter" },
-            { ...link("c2", "LA", "IA", "tA", "tA"), role: "implementer" },
-            { ...link("c3", "LB", "BB", "tB", "tB"), role: "babysitter" },
-            { ...link("c4", "LB", "IB", "tB", "tB"), role: "implementer" },
-          ],
-        },
-      ),
+      }),
       nowMs,
       previous,
     );
@@ -1470,7 +1481,8 @@ test("quiet mark priority", () => {
     if (!found) throw new Error(`${id} missing`);
     return found;
   };
-  const first = build({});
+  const firstWorkspaces = workspacesFor({});
+  const first = build({}, undefined, firstWorkspaces);
   const ids = [
     "P",
     "P2",
@@ -1486,6 +1498,9 @@ test("quiet mark priority", () => {
     "P12",
     "P13",
     "P14",
+    "P15",
+    "P16",
+    "P17",
     "BA",
     "IA",
     "LA",
@@ -1507,6 +1522,9 @@ test("quiet mark priority", () => {
     "paused",
     "ready",
     "sleeping",
+    "slot",
+    "paused",
+    "slot",
     "ci",
     "none",
     "ci",
@@ -1521,7 +1539,7 @@ test("quiet mark priority", () => {
     expect(quietMark(find(first, id))).toBeUndefined();
   }
 
-  const calm = build({ ibRunning: false });
+  const calm = build({ ibRunning: false, ibTask: true });
   expect(threadIndicator(find(calm, "LB"))).toBe("sleeping");
   expect(quietMark(find(calm, "LB"))).toEqual({
     kind: "sleeping",
@@ -1529,7 +1547,7 @@ test("quiet mark priority", () => {
     wakeAt: WAKE,
   });
 
-  const second = build({ pPaused: true }, first);
+  const second = build({ pPaused: true }, first, firstWorkspaces);
   expect(threadIndicator(find(second, "P"))).toBe("none");
 });
 

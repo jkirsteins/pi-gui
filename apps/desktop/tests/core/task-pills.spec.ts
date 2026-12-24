@@ -569,10 +569,12 @@ test("a babysitter shows the CI ring and the moon", async () => {
     await expect(babysitterPill).toHaveAttribute("data-indicator", "sleeping");
     const moon = babysitterPill.locator(".task-pill__status--sleeping");
     await expect(moon).toHaveCount(1);
+    await expect(moon).toBeVisible();
     await expect(moon).toHaveAttribute("title", /^Sleeping - wakes /);
     await expect(leadRow).toHaveAttribute("data-sidebar-indicator", "sleeping");
     const rowMoon = leadRow.locator(".session-row__status--sleeping");
     await expect(rowMoon).toHaveCount(1);
+    await expect(rowMoon).toBeVisible();
     await expect(rowMoon).toHaveClass(/session-row__status--rolled-up/);
     await expect(rowMoon).toHaveAttribute("title", /^A child thread is sleeping - wakes /);
 

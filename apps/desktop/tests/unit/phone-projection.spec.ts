@@ -1646,6 +1646,9 @@ test("only rows that show a quiet mark carry quiet_mark", () => {
   for (const id of ["main:M", "main:R", "main:Q", "main:P2", "main:P3", "main:P4", "main:P5"]) {
     expect(get(id), id).not.toHaveProperty("quiet_mark");
   }
+  const flowPill = (id: string) => get("main:F").workflow_threads!.find((pill) => pill.id === id)!;
+  expect(flowPill("wt1:S1").quiet_mark).toEqual({ kind: "ci" });
+  expect(flowPill("main:F")).not.toHaveProperty("quiet_mark");
 });
 
 test("a lead row and its pills carry the babysitter's marks", () => {
