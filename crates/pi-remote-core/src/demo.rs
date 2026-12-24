@@ -102,6 +102,7 @@ fn summary(
         workflow_thread: None,
         workflow_archived: false,
         workflow_threads: Vec::new(),
+        workflow_progress: None,
     }
 }
 

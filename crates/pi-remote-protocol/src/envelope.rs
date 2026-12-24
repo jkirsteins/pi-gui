@@ -175,6 +175,9 @@ pub struct ThreadSummary {
     /// The pills of a workflow thread: its own pill first, then its subtask leads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workflow_threads: Vec<TaskThread>,
+    /// The progress text of an epic workflow thread, as the desktop sidebar shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_progress: Option<String>,
 }
 
 #[allow(
