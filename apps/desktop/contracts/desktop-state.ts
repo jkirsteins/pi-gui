@@ -530,6 +530,8 @@ export interface WorkspaceRecord {
   readonly branchName?: string;
   /** The worktree was removed after its owner thread was archived; its threads are read-only. */
   readonly worktreeRemoved?: true;
+  /** Counts changes of the lifecycle task state file of this folder; readers refresh on it. */
+  readonly taskStateRevision?: number;
   readonly sessions: readonly SessionRecord[];
 }
 

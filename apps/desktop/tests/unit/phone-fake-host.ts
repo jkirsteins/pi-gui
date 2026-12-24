@@ -10,6 +10,7 @@ import {
   type WorkspaceRecord,
 } from "../../contracts/desktop-state";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
+import { readThreadIntent } from "../../electron/workbench/thread-intent";
 import type { PhoneViewHost } from "../../electron/remote/phone-view";
 
 export function session(
@@ -87,6 +88,7 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
   const stateListeners: ((state: DesktopAppState) => void)[] = [];
   const uiListeners: ((update: SessionExtensionUiUpdate) => void)[] = [];
   const transcripts = new Map<string, readonly TranscriptMessage[]>();
+  const taskStates = new Map<string, { understanding?: string }>();
   const sent: { at: number; message: Message }[] = [];
   const submitted: { ref: SessionRef; text: string; deliverAs: string | undefined }[] = [];
   const modelChanges: { ref: SessionRef; provider: string; modelId: string }[] = [];
@@ -102,6 +104,11 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
       return () => uiListeners.splice(uiListeners.indexOf(listener), 1);
     },
     getThreadTranscript: async (ref) => transcripts.get(`${ref.workspaceId}:${ref.sessionId}`),
+    threadIntent: (ref) =>
+      readThreadIntent(current, ref, {
+        transcript: async (target) => transcripts.get(`${target.workspaceId}:${target.sessionId}`),
+        taskState: (workspacePath) => taskStates.get(workspacePath),
+      }),
     send: (message) => sent.push({ at: now(), message }),
     uploads: { root: path.join(os.tmpdir(), "phone-fake-host-uploads"), measure: () => undefined },
     readProjectIcon: async () => undefined,
@@ -138,6 +145,7 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
         submitted.push({ ref, text, deliverAs });
       },
       stop: async () => undefined,
+      archive: async () => current,
       setModel: async (ref, provider, modelId) => {
         modelChanges.push({ ref, provider, modelId });
       },
@@ -153,6 +161,8 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
     modelChanges,
     thinkingChanges,
     transcripts,
+    /** The lifecycle task state of each worktree path; a missing path has none. */
+    taskStates,
     setState(next: DesktopAppState) {
       current = next;
       for (const listener of [...stateListeners]) listener(next);

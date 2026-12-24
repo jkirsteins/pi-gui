@@ -423,13 +423,16 @@ public struct TaskThread: Codable {
 	public let needs_you: Bool
 	/// Whether the pill shows the grey running mark: threads under it run, the thread itself does not.
 	public let rolled_up_running: Bool?
+	/// The provider id of the thread, for example "claude-bridge". Left out when unknown.
+	public let provider: String?
 
-	public init(id: String, label: String, status: ThreadStatus, needs_you: Bool, rolled_up_running: Bool?) {
+	public init(id: String, label: String, status: ThreadStatus, needs_you: Bool, rolled_up_running: Bool?, provider: String?) {
 		self.id = id
 		self.label = label
 		self.status = status
 		self.needs_you = needs_you
 		self.rolled_up_running = rolled_up_running
+		self.provider = provider
 	}
 }
 
@@ -558,6 +561,31 @@ public struct TranscriptPage: Codable {
 	}
 }
 
+/// How a thread's intent was found.
+public enum IntentKind: String, Codable {
+	/// The understanding the user confirmed.
+	case understanding
+	/// The first message of a task whose understanding is not confirmed yet.
+	case unconfirmed
+	/// The first message of a thread outside a task.
+	case message
+	/// There is no message yet.
+	case empty
+}
+
+/// What a thread is trying to achieve.
+public struct ThreadIntent: Codable {
+	/// How the intent was found.
+	public let kind: IntentKind
+	/// The markdown text; empty for `empty`.
+	public let text: String?
+
+	public init(kind: IntentKind, text: String?) {
+		self.kind = kind
+		self.text = text
+	}
+}
+
 /// A numbered change that applies to the push numbered `base`.
 public struct StateChange: Codable {
 	/// The sequence number of this change.
@@ -578,8 +606,10 @@ public struct StateChange: Codable {
 	public let cards: [Card]?
 	/// The new limit lines, when they changed; empty once none shows.
 	public let limits: [LimitLine]?
+	/// The new intent of the subscribed thread, when it changed.
+	public let intent: ThreadIntent?
 
-	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?) {
+	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?, intent: ThreadIntent?) {
 		self.seq = seq
 		self.base = base
 		self.projects = projects
@@ -589,6 +619,7 @@ public struct StateChange: Codable {
 		self.transcript = transcript
 		self.cards = cards
 		self.limits = limits
+		self.intent = intent
 	}
 }
 
@@ -606,14 +637,17 @@ public struct StateSnapshot: Codable {
 	public let cards: [Card]?
 	/// The provider limit lines to show, if any.
 	public let limits: [LimitLine]?
+	/// The intent of the subscribed thread, when there is one.
+	public let intent: ThreadIntent?
 
-	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?) {
+	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?, intent: ThreadIntent?) {
 		self.seq = seq
 		self.projects = projects
 		self.threads = threads
 		self.transcript = transcript
 		self.cards = cards
 		self.limits = limits
+		self.intent = intent
 	}
 }
 
@@ -1620,6 +1654,8 @@ public enum ThreadAction: Codable {
 	case answer(ThreadActionAnswerInner)
 	/// Dismiss a choice or cancel a confirmation.
 	case dismiss(ThreadActionDismissInner)
+	/// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9.
+	case archive
 	/// Change the thread's model. Needs protocol version 7.
 	case setModel(ThreadActionSetModelInner)
 	/// Change the thread's thinking level. Needs protocol version 7.
@@ -1632,6 +1668,7 @@ public enum ThreadAction: Codable {
 			stop,
 			answer,
 			dismiss,
+			archive,
 			setModel = "set_model",
 			setThinkingLevel = "set_thinking_level"
 	}
@@ -1672,6 +1709,9 @@ public enum ThreadAction: Codable {
 					self = .dismiss(content)
 					return
 				}
+			case .archive:
+				self = .archive
+				return
 			case .setModel:
 				if let content = try? container.decode(ThreadActionSetModelInner.self, forKey: .content) {
 					self = .setModel(content)
@@ -1707,6 +1747,8 @@ public enum ThreadAction: Codable {
 		case .dismiss(let content):
 			try container.encode(CodingKeys.dismiss, forKey: .type)
 			try container.encode(content, forKey: .content)
+		case .archive:
+			try container.encode(CodingKeys.archive, forKey: .type)
 		case .setModel(let content):
 			try container.encode(CodingKeys.setModel, forKey: .type)
 			try container.encode(content, forKey: .content)

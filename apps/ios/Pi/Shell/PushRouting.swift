@@ -1,5 +1,6 @@
 import Foundation
 import PiRemoteTypes
+import UserNotifications
 
 /// Maps APNs tokens, notification taps and the view to push decisions. Pure, so tests compile it.
 enum PushRouting {
@@ -12,6 +13,22 @@ enum PushRouting {
     static func tapEvent(userInfo: [AnyHashable: Any]) -> Event? {
         guard let thread = userInfo["thread"] as? String else { return nil }
         return .notificationOpened(thread: thread)
+    }
+
+    /// The permission the app asks for: alert, sound and the icon badge.
+    static let authorizationOptions: UNAuthorizationOptions = [.alert, .sound, .badge]
+
+    /// A push that arrives in the foreground sets the badge and shows no banner, list entry or sound.
+    static let foregroundPresentation: UNNotificationPresentationOptions = [.badge]
+
+    /// The ids of delivered notifications that have a thread `keep` refuses. Notifications without a thread stay.
+    static func idsToRemove(
+        delivered: [(id: String, thread: String?)], keep: (String) -> Bool
+    ) -> [String] {
+        delivered.compactMap { entry in
+            guard let thread = entry.thread, !keep(thread) else { return nil }
+            return entry.id
+        }
     }
 
     /// True on the thread list with a connection other than `.demo`, unless PI_TEST_SEAMS is "1".
@@ -69,5 +86,29 @@ enum PushRouting {
         if await center.requestAuthorization() {
             center.registerForRemoteNotifications()
         }
+    }
+}
+
+/// The delivered notifications in Notification Center, behind a protocol so a test can fake them.
+@MainActor protocol DeliveredNotifications {
+    func delivered() async -> [(id: String, thread: String?)]
+    func remove(ids: [String])
+}
+
+/// Removes delivered notifications of threads that no longer wait.
+@MainActor final class NotificationSweeper {
+    private let center: DeliveredNotifications
+
+    init(center: DeliveredNotifications) {
+        self.center = center
+    }
+
+    /// Removes the notifications whose thread is in `threads`. A cancelled call removes nothing.
+    func dismiss(threads: [String]) async {
+        let threads = Set(threads)
+        let delivered = await center.delivered()
+        if Task.isCancelled { return }
+        let ids = PushRouting.idsToRemove(delivered: delivered, keep: { !threads.contains($0) })
+        if !ids.isEmpty { center.remove(ids: ids) }
     }
 }

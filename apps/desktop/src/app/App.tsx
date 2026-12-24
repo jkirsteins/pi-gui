@@ -81,6 +81,8 @@ import { TurnWaitChip } from "../features/threads/turn-wait-chip";
 import { ThreadPauseChip } from "../features/threads/thread-pause-chip";
 import { QuitWaitNotice } from "../features/threads/quit-wait-notice";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
+import { IntentPanel } from "../features/workbench/intent-panel";
+import { useThreadIntent } from "../features/workbench/use-thread-intent";
 import { WorkflowPane } from "../features/workflows/workflow-board";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
 import { EmptyCanvas } from "./empty-canvas";
@@ -97,6 +99,7 @@ import { useThreadSearch } from "../features/conversation/hooks/use-thread-searc
 import { useWorkspaceMenu } from "../features/threads/hooks/use-workspace-menu";
 import { useThreadActions } from "../features/threads/hooks/use-thread-actions";
 import { useThreadSidebarModel } from "../features/threads/use-thread-sidebar-model";
+import { taskLeadOf } from "../../contracts/task-threads";
 import { useTaskThreads } from "./use-task-threads";
 import { ChatHeaderActionError, ChatHeaderActions } from "../features/threads/chat-header-actions";
 import { useNewThreadController } from "../features/threads/hooks/use-new-thread-controller";
@@ -265,6 +268,21 @@ export default function App() {
     [snapshot?.workflows],
   );
   const workbench = useWorkbench({ api, target: workbenchTarget, workflowKeys });
+  const intentShown =
+    workbench.view.visibility === "visible" && workbench.activeTool?.kind === "intent";
+  const intentRefreshKey = useMemo(() => {
+    if (!snapshot || !workbenchTarget) return "";
+    const source = taskLeadOf(snapshot, workbenchTarget) ?? workbenchTarget;
+    const record = snapshot.workspaces
+      .find((workspace) => workspace.id === source.workspaceId)
+      ?.sessions.find((session) => session.id === source.sessionId);
+    // Looking at the tab reads again; a state file write bumps the workspace revision.
+    const revision = snapshot.workspaces.find(
+      (workspace) => workspace.id === source.workspaceId,
+    )?.taskStateRevision;
+    return JSON.stringify([record?.title, record?.updatedAt, revision, intentShown]);
+  }, [snapshot, workbenchTarget, intentShown]);
+  const threadIntent = useThreadIntent(api, workbenchTarget, intentRefreshKey);
   // Tracked while the panel is closed too, so a chord that opens it shows the hints.
   const sidePanelTabHintsVisible = useSidePanelTabHintsVisible(api?.platform ?? "linux");
   const workbenchTargetRef = useRef(workbenchTarget);
@@ -1335,6 +1353,8 @@ export default function App() {
                   extensionHostActions.handlePrepareTaskDraftPendingChange
                 }
               />
+            ) : activeTool?.kind === "intent" ? (
+              <IntentPanel result={threadIntent} />
             ) : activeTool?.kind === "workflow" ? (
               <WorkflowPane
                 snapshot={snapshot}

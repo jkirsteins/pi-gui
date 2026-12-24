@@ -3,9 +3,10 @@ id: TASK-345
 title: >-
   Thread keeps showing "Working..." after the model's final reply, although the
   turn is over
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T11:22:58Z'
+updated_date: '2026-12-24T14:21:05Z'
 labels:
   - desktop
   - bug
@@ -19,6 +20,7 @@ references:
   - >-
     backlog/tasks/task-120 -
     Do-not-block-lead-turn-settle-on-the-merge-ready-gh-check.md
+parent_task_id: TASK-473
 priority: high
 type: bug
 ordinal: 387000
@@ -48,3 +50,9 @@ Related: TASK-120 (lead turn settle blocked on the merge-ready gh check; same me
 - [ ] #4 A regression test reproduces the stuck Working state (for example with a slow end-of-run step or a delayed state push) and fails without the fix
 - [ ] #5 When an end-of-run step is slow, pi-gui logs which step it was and how long it took, so the next occurrence can be diagnosed
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: fix-stuck-working-after-final-reply
+<!-- SECTION:NOTES:END -->

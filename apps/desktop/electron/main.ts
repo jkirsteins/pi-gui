@@ -48,7 +48,13 @@ import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mc
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
 import { imageBufferSize } from "./ipc/composer-attachment-pixels";
+import { readState } from "../../../plugins/lifecycle/src/state";
+import { isTaskWorkspace } from "../contracts/task-threads";
+import { TaskStateWatcher } from "./workbench/task-state-watcher";
+import { readThreadIntent } from "./workbench/thread-intent";
+import { archiveIfLive } from "./remote/phone-commands";
 import { PhoneView } from "./remote/phone-view";
+import { phoneBadgeSink, watchPhoneBadge } from "./remote/phone-badge";
 import { phonePushSink, RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
 import { readRemotePhones, writeRemotePhones } from "./remote/remote-phones-file";
@@ -1416,6 +1422,24 @@ app
     themeManager.setMode(store.snapshot().themeMode);
     let phoneView: PhoneView | undefined;
     let heldPhoneMessages: Parameters<PhoneView["receive"]>[0][] | undefined;
+    const threadIntents = {
+      read: (ref: SessionRef) =>
+        readThreadIntent(store.snapshot(), ref, {
+          transcript: (target) => store.getThreadTranscript(target),
+          taskState: (workspacePath) => readState(workspacePath),
+        }),
+    };
+    const taskStateWatcher = new TaskStateWatcher((root) => {
+      for (const workspace of store.getWorkspaceRecords()) {
+        if (workspace.path === root) store.bumpTaskStateRevision(workspace.id);
+      }
+    });
+    store.subscribe((state) => {
+      taskStateWatcher.sync(
+        state.workspaces.filter((workspace) => isTaskWorkspace(workspace)).map((w) => w.path),
+      );
+    });
+    app.on("will-quit", () => taskStateWatcher.dispose());
     const bridgeOwner: RemoteBridgeOwner = new RemoteBridgeOwner({
       platform: process.platform,
       userDataDir: configuredUserDataDir,
@@ -1436,6 +1460,7 @@ app
             subscribe: (listener) => store.subscribe(listener),
             subscribeToExtensionUi: (listener) => store.subscribeToExtensionUi(listener),
             getThreadTranscript: (sessionRef) => store.getThreadTranscript(sessionRef),
+            threadIntent: (sessionRef) => threadIntents.read(sessionRef),
             send: (message) => bridgeOwner.sendToPhone(message),
             uploads: {
               root: path.join(configuredUserDataDir, "remote-uploads"),
@@ -1446,6 +1471,12 @@ app
               submit: (sessionRef, text, deliverAs, attachments) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs, attachments),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
+              archive: (sessionRef) =>
+                withActionErrorScope(() =>
+                  windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
+                    archiveIfLive(store, sessionRef),
+                  ),
+                ),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
               setModel: (sessionRef, provider, modelId) =>
@@ -1671,7 +1702,12 @@ app
       showOnDesktop: (notification) => manager.showThreadNotification(notification),
       pushToPhone: phonePushSink(() => remoteBridgeOwner),
     }).start();
+    const stopPhoneBadge = watchPhoneBadge(
+      store,
+      phoneBadgeSink(() => remoteBridgeOwner),
+    );
     stopNotifications = () => {
+      stopPhoneBadge();
       stopThreadNotifier();
       stopManager();
     };
@@ -1700,6 +1736,7 @@ app
       owners: {
         state: store,
         workbench: store,
+        threadIntent: threadIntents,
         backlog: backlogOwner,
         extensionViews,
         review: new ReviewOwner({

@@ -3,10 +3,10 @@ id: TASK-347.2
 title: >-
   Desktop New project: create the folder and git repo, register it as a project
   and start the bootstrap thread
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-23T19:55:18Z'
-updated_date: '2026-12-23T20:46:32Z'
+updated_date: '2026-12-24T14:23:10Z'
 labels:
   - desktop
   - projects
@@ -41,4 +41,6 @@ Why: this is the desktop half of TASK-347 and the shared base the phone slice ca
 
 <!-- SECTION:NOTES:BEGIN -->
 Follow the agreed UX in backlog doc-3 (New project UX: entry points, bootstrap thread and form).
+
+2026-12-24: Started as a normal Spec task thread (the epic workflow lead failed with ENOSPC). OpenSpec change: desktop-new-project.
 <!-- SECTION:NOTES:END -->

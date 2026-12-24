@@ -7,6 +7,7 @@ use pi_remote_protocol::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 
 const PING_MS: u32 = 5000;
 const SILENT_TICKS: u32 = 3;
@@ -14,6 +15,8 @@ const RETRY_BASE_MS: u64 = 1000;
 const RETRY_CAP_MS: u64 = 30000;
 const PAIRING_TTL_MS: u32 = 300_000;
 const NAME_MAX_CHARS: usize = 64;
+const MAX_DONE_IDS: usize = 20;
+const BADGE_DELAY_MS: u32 = 1000;
 
 /// The registry and the phone records that the desktop saves between runs.
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
@@ -98,6 +101,14 @@ pub struct Bridge {
     phone_live: bool,
     /// The phone id the relay should admit, and the clock time (ms) when its secret expires.
     admit: Option<(String, u64)>,
+    /// The latest badge count from the inputs `badge` and `push`.
+    badge: Option<u32>,
+    /// Thread ids that stopped waiting and are not yet sent to the relay.
+    done: BTreeSet<String>,
+    /// The token and badge of the last relay `push` or `badge` text.
+    badge_sent: Option<(String, u32)>,
+    /// The timer that sends the badge text shortly after the phone gets out of date.
+    badge_timer: Option<u32>,
 }
 
 fn saved_json(saved: &SavedPhones) -> String {
@@ -161,6 +172,10 @@ impl Bridge {
             held: None,
             phone_live: false,
             admit: None,
+            badge: None,
+            done: BTreeSet::new(),
+            badge_sent: None,
+            badge_timer: None,
         })
     }
 
@@ -213,6 +228,9 @@ impl Bridge {
             BridgeInput::Timer { id } => {
                 if self.retry_timer == Some(id) {
                     self.connect(&mut out);
+                } else if self.badge_timer == Some(id) {
+                    self.badge_timer = None;
+                    self.send_badge(&mut out);
                 } else if self.heartbeat_timer == Some(id) && self.live {
                     self.silent += 1;
                     if self.silent >= SILENT_TICKS {
@@ -302,7 +320,9 @@ impl Bridge {
                 title,
                 body,
             } => {
+                self.done.remove(&thread);
                 if self.authed
+                    && self.live
                     && let Some(record) = self.saved.phone.as_ref()
                     && let Some(token) = record.push_token.as_ref()
                     && let Some(phone) = device_key(&record.key)
@@ -311,22 +331,75 @@ impl Bridge {
                     env.random(&mut nonce);
                     let sealed =
                         seal_notice(&self.noise, &phone, &thread, &Notice { title, body }, nonce);
-                    let message = serde_json::json!({
+                    let mut message = serde_json::json!({
                         "type": "push",
                         "token": token,
                         "thread": thread,
                         "sealed": sealed,
                     });
+                    let token = token.clone();
+                    if let Some(badge) = self.badge {
+                        message["badge"] = badge.into();
+                        self.badge_sent = Some((token, badge));
+                    }
                     self.send_control(&message, &mut out);
                 }
             }
+            BridgeInput::Badge { count, done } => {
+                self.badge = Some(count);
+                self.done.extend(done);
+            }
         }
+        self.arm_badge(&mut out);
         let json = saved_json(&self.saved);
         if json != self.reported_saved {
             self.reported_saved.clone_from(&json);
             out.push(BridgeOutput::Saved { saved: json });
         }
         out
+    }
+
+    /// The token and count to send when the phone is out of date: the count differs from the last
+    /// one sent for its token, or thread ids that stopped waiting are not yet sent.
+    fn badge_due(&self) -> Option<(String, u32)> {
+        if !self.authed || !self.live {
+            return None;
+        }
+        let token = self.saved.phone.as_ref()?.push_token.clone()?;
+        let count = self.badge?;
+        if self.badge_sent == Some((token.clone(), count)) && self.done.is_empty() {
+            return None;
+        }
+        Some((token, count))
+    }
+
+    /// Starts the badge timer when the phone is out of date and none runs.
+    fn arm_badge(&mut self, out: &mut Vec<BridgeOutput>) {
+        if self.badge_timer.is_none() && self.badge_due().is_some() {
+            self.next_timer += 1;
+            self.badge_timer = Some(self.next_timer);
+            out.push(BridgeOutput::Timer {
+                id: self.next_timer,
+                ms: BADGE_DELAY_MS,
+            });
+        }
+    }
+
+    /// Sends one `badge` text when the phone is still out of date.
+    fn send_badge(&mut self, out: &mut Vec<BridgeOutput>) {
+        let Some((token, count)) = self.badge_due() else {
+            return;
+        };
+        let mut message = serde_json::json!({"type": "badge", "token": token, "badge": count});
+        let ids: Vec<String> = self.done.iter().take(MAX_DONE_IDS).cloned().collect();
+        if !ids.is_empty() {
+            for id in &ids {
+                self.done.remove(id);
+            }
+            message["done"] = serde_json::json!(ids);
+        }
+        self.send_control(&message, out);
+        self.badge_sent = Some((token, count));
     }
 
     fn send_control(&self, value: &serde_json::Value, out: &mut Vec<BridgeOutput>) {
@@ -370,6 +443,7 @@ impl Bridge {
         }
         .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
         .map(PublicKey);
+        self.done.clear();
         self.revoke_one(key, out);
         if let Some(paired) = paired {
             self.revoke_one(paired, out);
@@ -550,6 +624,7 @@ impl Bridge {
             }
             Some("ready") => {
                 self.authed = true;
+                self.badge_sent = None;
                 self.ever_connected = true;
                 self.failures = 0;
                 let status = if value["version"].is_number() {

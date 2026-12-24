@@ -11,13 +11,14 @@ use crate::mirror::{ChangeOutcome, Mirror, status_view};
 use crate::runs::{OpenRun, RunMenu};
 use crate::uploads::Uploads;
 use crate::view::{
-    CardView, ComposerView, ConnectionView, ModelOptionView, NewThreadModelView,
-    NewThreadProjectView, NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView,
-    ScreenView, ThreadIndicatorView, ThreadView, ViewModel, banner,
+    CardView, ComposerView, ConnectionView, INTENT_EMPTY, INTENT_NOT_CONFIRMED, IntentKindView,
+    IntentView, ModelOptionView, NewThreadModelView, NewThreadProjectView, NewThreadView,
+    PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView, ThreadIndicatorView,
+    ThreadView, ViewModel, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
-    CardClose, FrameError, Initiator, Message, ModelChoice, ModelRef,
+    CardClose, FrameError, Initiator, IntentKind, Message, ModelChoice, ModelRef,
     NEW_THREAD_OPTIONS_SINCE_VERSION, NEW_THREAD_SINCE_VERSION, PairingPayload, Project, Session,
     StartEnvironment, StartKind, StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction,
     ThreadStatus,
@@ -113,6 +114,7 @@ pub struct Model {
     /// A tapped notification's thread that came while the core was starting.
     pub(crate) tapped: Option<String>,
     pub(crate) header: Header,
+    pub(crate) archiving: Vec<crate::archive::PendingArchive>,
     pub(crate) run_menu: Option<RunMenu>,
     pub(crate) run: Option<OpenRun>,
 }
@@ -144,6 +146,21 @@ impl Model {
             ConnectionView::Online => !self.mirror.fresh,
             _ => true,
         }
+    }
+
+    /// The sorted ids of the threads that do not wait for the user, only while online with current data.
+    fn settled_threads(&self) -> Option<Vec<String>> {
+        (self.state == ConnectionView::Online && !self.stale()).then(|| {
+            let mut ids: Vec<String> = self
+                .mirror
+                .threads
+                .iter()
+                .filter(|t| !t.needs_you)
+                .map(|t| t.id.clone())
+                .collect();
+            ids.sort();
+            ids
+        })
     }
 
     fn screen(&self) -> ScreenView {
@@ -814,7 +831,8 @@ impl Model {
             ThreadAction::Answer { .. }
             | ThreadAction::Dismiss { .. }
             | ThreadAction::SetModel { .. }
-            | ThreadAction::SetThinkingLevel { .. } => (false, None),
+            | ThreadAction::SetThinkingLevel { .. }
+            | ThreadAction::Archive => (false, None),
         };
         let attaching = text.is_some() && !self.uploads.view().is_empty();
         let blank = text.is_some_and(|t| t.trim().is_empty()) && !attaching;
@@ -1053,8 +1071,9 @@ impl Model {
             Event::ToggleProject { project } => self.toggle_project(project),
             Event::RenameProject { project, name } => self.rename_project(&project, &name),
             Event::ProjectAction { project, action } => self.header_action(&project, action),
-            Event::ConfirmProjectAction => self.confirm_project_action(),
-            Event::CancelProjectAction => {
+            Event::ConfirmAction => self.confirm_action(),
+            Event::ArchiveThread { thread } => self.archive_thread(&thread),
+            Event::CancelConfirm => {
                 self.header.confirm = None;
                 Command::done()
             }
@@ -1086,6 +1105,7 @@ impl App for RemoteCore {
         );
         let command = model.handle(event);
         model.mirror.refresh_blocks();
+        model.mirror.refresh_intent_blocks();
         if quiet {
             command
         } else {
@@ -1154,6 +1174,7 @@ impl App for RemoteCore {
                 },
                 read_only: read_only_of(summary),
                 images: model.images.view(),
+                intent: intent_view(&model.mirror),
                 card: model.mirror.cards.first().map(|card| CardView {
                     id: card.id.clone(),
                     subtask: card.subtask.clone(),
@@ -1183,11 +1204,31 @@ impl App for RemoteCore {
             new_thread: model.new_thread_view(),
             icons: model.images.icons(),
             thread,
+            settled_threads: model.settled_threads(),
             confirm: model.confirm_view(),
             run_menu: model.run_menu_view(),
             run: model.run_view(),
         }
     }
+}
+
+fn intent_view(mirror: &Mirror) -> Option<IntentView> {
+    let intent = mirror.intent.as_ref()?;
+    let (kind, note) = match intent.kind {
+        IntentKind::Understanding => (IntentKindView::Understanding, None),
+        IntentKind::Unconfirmed => (IntentKindView::Unconfirmed, Some(INTENT_NOT_CONFIRMED)),
+        IntentKind::Message => (IntentKindView::Message, None),
+        IntentKind::Empty => (IntentKindView::Empty, Some(INTENT_EMPTY)),
+    };
+    Some(IntentView {
+        kind,
+        note: note.map(str::to_owned),
+        blocks: mirror
+            .intent_blocks
+            .as_ref()
+            .map(|(_, blocks)| blocks.clone())
+            .unwrap_or_default(),
+    })
 }
 
 fn read_only_of(summary: &pi_remote_protocol::ThreadSummary) -> Option<ReadOnlyView> {

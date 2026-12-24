@@ -130,6 +130,13 @@ pub enum BridgeInput {
         /// The notification body.
         body: String,
     },
+    /// Tell the bridge the current badge count and the threads that stopped waiting.
+    Badge {
+        /// The number of threads waiting for the user.
+        count: u32,
+        /// The ids of threads that stopped waiting, to dismiss from the phone.
+        done: Vec<String>,
+    },
 }
 
 /// What the bridge wants done. The first five are for the JS shell, the rest go to main.

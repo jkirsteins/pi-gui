@@ -60,6 +60,7 @@ export type ThreadIndicator =
   | "slot"
   | "paused"
   | "ready"
+  | "ci"
   | "failed"
   | "unseen"
   | "none";
@@ -75,7 +76,7 @@ function anyNested(
  * The one status mark a thread's row shows. First match wins: own question, nested
  * question (not for a "[Done]", "[Merged]" or "[Closed]" row), the thread's own pause state,
  * own run, a start waiting at the turn gate, a "[Ready]" title, nested run, nested turn-gate
- * wait, own failure, own unseen update.
+ * wait, own "[CI]" title, nested "[CI]" title, own failure, own unseen update.
  */
 export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   const stage = splitStageTitle(thread.session.title).stage;
@@ -93,9 +94,19 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   if (anyNested(thread, (entry) => entry.session.status === "running")) return "running";
   if (anyNested(thread, (entry) => entry.session.turnWait === "load")) return "paused";
   if (anyNested(thread, (entry) => Boolean(entry.session.turnWait))) return "slot";
+  if (splitStageTitle(thread.session.title).ciPending) return "ci";
+  if (anyNested(thread, (entry) => Boolean(splitStageTitle(entry.session.title).ciPending))) {
+    return "ci";
+  }
   if (thread.session.status === "failed") return "failed";
   if (thread.session.hasUnseenUpdate) return "unseen";
   return "none";
+}
+
+/** Where a row's CI mark comes from: its own "[CI]" title, or only threads under it. */
+export function ciSource(thread: ThreadListEntry): "own" | "rolled-up" | undefined {
+  if (threadIndicator(thread) !== "ci") return undefined;
+  return splitStageTitle(thread.session.title).ciPending ? "own" : "rolled-up";
 }
 
 /** Where a row's running mark comes from: its own thread, or only threads under it. */

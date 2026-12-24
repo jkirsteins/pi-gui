@@ -33,6 +33,14 @@ export function validSealed(sealed: unknown): sealed is string {
   return typeof sealed === "string" && /^[A-Za-z0-9_-]{1,3000}$/.test(sealed);
 }
 
+export function validBadge(badge: unknown): badge is number {
+  return typeof badge === "number" && Number.isInteger(badge) && badge >= 0 && badge <= 9999;
+}
+
+export function validDone(done: unknown): done is string[] {
+  return Array.isArray(done) && done.length >= 1 && done.length <= 20 && done.every(validThread);
+}
+
 // `APNS_KEY` is the .p8 file's PEM text or just its base64 body.
 function decodeKey(text: string): Uint8Array<ArrayBuffer> | undefined {
   const body = text
@@ -108,11 +116,10 @@ export interface PushOutcome {
   reason?: string;
 }
 
-export async function sendPush(
+async function postApns(
   settings: ApnsSettings,
   token: string,
-  thread: string,
-  sealed?: string,
+  body: unknown,
 ): Promise<PushOutcome> {
   let response: Response;
   try {
@@ -126,22 +133,7 @@ export async function sendPush(
         "apns-priority": "10",
         "content-type": "application/json",
       },
-      body: JSON.stringify(
-        sealed === undefined
-          ? {
-              aps: { alert: { title: PUSH_TITLE, body: PUSH_BODY }, sound: "default" },
-              thread,
-            }
-          : {
-              aps: {
-                alert: { title: PUSH_TITLE, body: PUSH_BODY },
-                sound: "default",
-                "mutable-content": 1,
-              },
-              thread,
-              sealed,
-            },
-      ),
+      body: JSON.stringify(body),
     });
   } catch {
     return { status: 502, reason: "unreachable" };
@@ -157,4 +149,37 @@ export async function sendPush(
     // no JSON body
   }
   return reason === undefined ? { status: response.status } : { status: response.status, reason };
+}
+
+export function sendPush(
+  settings: ApnsSettings,
+  token: string,
+  thread: string,
+  sealed?: string,
+  badge?: number,
+): Promise<PushOutcome> {
+  const aps: Record<string, unknown> = {
+    alert: { title: PUSH_TITLE, body: PUSH_BODY },
+    sound: "default",
+  };
+  if (sealed !== undefined) aps["mutable-content"] = 1;
+  if (badge !== undefined) aps.badge = badge;
+  return postApns(
+    settings,
+    token,
+    sealed === undefined ? { aps, thread } : { aps, thread, sealed },
+  );
+}
+
+export function sendBadge(
+  settings: ApnsSettings,
+  token: string,
+  badge: number,
+  done?: string[],
+): Promise<PushOutcome> {
+  return postApns(
+    settings,
+    token,
+    done === undefined ? { aps: { badge } } : { aps: { badge, "content-available": 1 }, done },
+  );
 }
