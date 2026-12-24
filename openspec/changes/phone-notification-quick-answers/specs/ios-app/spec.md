@@ -17,13 +17,13 @@ For a notice that opens and carries `quick`, the extension SHALL register a cate
 
 ### Requirement: A notification action answers its card without opening the app
 
-On a chosen option, the app SHALL open the notification's sealed notice with its pairing and pass the core `NotificationAnswer` with the notice's card and the option. It SHALL answer nothing when the notice does not open or has no `quick`. It SHALL stay in the background until the core reports the outcome, also after a cold launch. On an error it SHALL post a follow-up with the body `Could not answer "<option>": <error>` and the same `thread`, so a tap opens the thread.
+On a chosen option, the app SHALL take the card and options only from the sealed notice, opened with its pairing, and only when the notification's category, title and body match that notice; otherwise it SHALL answer nothing. It SHALL pass the core `NotificationAnswer` and stay in the background until the outcome, also after a cold launch. On an error it SHALL post a follow-up `Could not answer "<option>": <error>` with the same `thread`.
 
 #### Scenario: An action answers the card from a cold launch, and a failed one posts a follow-up
 
 - **WHEN** the desktop end-to-end harness pairs the app on an iOS 26.3 simulator with a desktop whose thread "Alpha" has an open select card "PR #21 is ready. Merge it?" with the options "Merge and archive", "Merge, keep open" and "Not yet", marked as a quick answer by a test extension that logs each answer, and the test allows notifications
-- **AND** the app was launched with the debug seam `PI_TEST_QUICK_OPTIONS` set to those options as a JSON array, so it registers their category as the extension would
-- **AND** from then on the harness sends the simulator, every 5 seconds with `xcrun simctl push`, a debug-only payload with the card in plain text, which only a debug build launched with `PI_TEST_QUICK_OPTIONS` accepts in place of a sealed notice, because `simctl push` never runs the extension: `{"aps":{"alert":{"title":"Alpha","body":"PR #21 is ready. Merge it?"},"sound":"default","category":"<category id>"},"thread":"<Alpha's thread id>","quick":{"thread":"<Alpha's thread id>","card":"<the card's request id>","options":["Merge and archive","Merge, keep open","Not yet"]}}`
+- **AND** the app was launched with the debug seam `PI_TEST_QUICK_OPTIONS` set to those options as a JSON array, so it registers their category as the extension would and saves a debug-only flag in its own storage
+- **AND** from then on the harness sends the simulator, every 5 seconds with `xcrun simctl push`, a debug-only payload with the card in plain text, which only a debug build that holds that flag accepts in place of a sealed notice, also in a process that iOS starts for the action, because `simctl push` never runs the extension: `{"aps":{"alert":{"title":"Alpha","body":"PR #21 is ready. Merge it?"},"sound":"default","category":"<category id>"},"thread":"<Alpha's thread id>","quick":{"thread":"<Alpha's thread id>","card":"<the card's request id>","options":["Merge and archive","Merge, keep open","Not yet"]}}`
 - **AND** the test ends the app, opens the actions of the next notification and chooses "Merge, keep open"
 - **THEN** within 60 seconds the test extension's log holds exactly "Merge, keep open", and the app is not in the foreground
 - **WHEN** the test opens the actions of a later notification and chooses "Not yet"
@@ -31,15 +31,15 @@ On a chosen option, the app SHALL open the notification's sealed notice with its
 - **AND** the test extension's log still holds exactly "Merge, keep open"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "a notification action answers its card from a cold launch and a failed one posts a follow-up"`
 
-#### Scenario: An action takes its card only from the sealed notice
+#### Scenario: An action takes its card only from a sealed notice that matches what was shown
 
-- **WHEN** the app's action step gets the action `pi.option.1` with a user info holding the `thread` and `sealed` of the fixture `sealed-quick-notice.json` and that fixture's stored pairing bytes, with unsealed data not allowed
+- **WHEN** the app's action step gets the action `pi.option.1`, with unsealed data not allowed, the stored pairing bytes of the fixture `sealed-quick-notice.json`, and the matching content: the title "Fix login", the body "PR #21 is ready. Merge it?", the category id for the options "Merge and archive", "Merge, keep open" and "Not yet", and a user info holding that fixture's `thread` and `sealed`
 - **THEN** it gives thread `w1:l`, card `r1`, option 1 and the label "Merge, keep open"
-- **AND** with the same user info plus a plain `quick` with thread `w9:x`, card `forged` and the options "A", "B" and "C", it still gives thread `w1:l`, card `r1`, option 1 and the label "Merge, keep open"
-- **WHEN** it gets the action `pi.option.1`, with unsealed data not allowed, and in turn: only that plain `quick` and `thread` `w1:f`, with no `sealed`; that plain `quick` with the fixture's `sealed` with one character changed; that plain `quick` with the `thread` and `sealed` of the fixture `sealed-notice.json`, which has no `quick`; and the fixture's `thread` and `sealed` with no stored pairing
+- **AND** with the matching content plus a plain `quick` with thread `w9:x`, card `forged` and the options "A", "B" and "C", it still gives thread `w1:l`, card `r1`, option 1 and the label "Merge, keep open"
+- **WHEN** it gets the action `pi.option.1`, with unsealed data not allowed, and in turn: a content with the category id for "A", "B" and "C" and a user info with only that plain `quick` and `thread` `w1:f`, with no `sealed`; the matching content with one character of `sealed` changed; the matching content with the `thread` and `sealed` of the fixture `sealed-notice.json`, which has no `quick`; the matching content with no stored pairing; the matching content with the category id for "Not yet", "Merge, keep open" and "Merge and archive"; the matching content with the title "Alpha"; and the matching content with the body "Do not merge?"
 - **THEN** each gives nothing
-- **AND** the action `pi.option.3` with the fixture's `thread` and `sealed` and its pairing gives nothing
-- **WHEN** unsealed data is allowed, and the user info holds only that plain `quick` and `thread` `w1:f`, with no `sealed`
+- **AND** the action `pi.option.3` with the matching content and the pairing gives nothing
+- **WHEN** unsealed data is allowed, and it gets the action `pi.option.1` with the content with the category id for "A", "B" and "C" and only that plain `quick` and `thread` `w1:f`, with no `sealed`
 - **THEN** it gives thread `w9:x`, card `forged`, option 1 and the label "B"
-- **AND** with unsealed data allowed, that plain `quick` with the fixture's `sealed` with one character changed still gives nothing
+- **AND** with unsealed data allowed, the same content with the category id for "Yes" and "No" gives nothing, and the matching content with one character of `sealed` changed gives nothing
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testQuickAnswerComesOnlyFromTheSealedNotice`

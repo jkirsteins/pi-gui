@@ -76,31 +76,53 @@ final class PushRoutingTests: XCTestCase {
         let quick = try fixture("sealed-quick-notice")
         let plain = try fixture("sealed-notice")
         let pairing = try XCTUnwrap(Data(base64Encoded: quick.pairing))
-        let forged: [String: Any] = ["thread": "w9:x", "card": "forged", "options": ["A", "B", "C"]]
-        let sealedInfo: [AnyHashable: Any] = ["thread": quick.thread, "sealed": quick.sealed]
-        func answer(_ action: String, _ info: [AnyHashable: Any], _ pairing: Data?, _ unsealed: Bool = false)
-            -> QuickAnswer?
-        {
-            PushRouting.quickAnswer(actionIdentifier: action, userInfo: info, pairing: pairing, allowUnsealed: unsealed)
-        }
-
-        let expected = QuickAnswer(thread: "w1:l", card: "r1", option: 1, label: "Merge, keep open")
-        XCTAssertEqual(answer("pi.option.1", sealedInfo, pairing), expected)
-        XCTAssertEqual(answer("pi.option.1", sealedInfo.merging(["quick": forged]) { $1 }, pairing), expected)
-
+        let shown = ["Merge and archive", "Merge, keep open", "Not yet"]
+        let forgedOptions = ["A", "B", "C"]
+        let forged: [String: Any] = ["thread": "w9:x", "card": "forged", "options": forgedOptions]
         var changed = Array(quick.sealed)
         changed[40] = changed[40] == "A" ? "B" : "A"
-        let tampered: [AnyHashable: Any] = ["thread": quick.thread, "sealed": String(changed), "quick": forged]
-        let noQuick: [AnyHashable: Any] = ["thread": plain.thread, "sealed": plain.sealed, "quick": forged]
-        XCTAssertNil(answer("pi.option.1", ["thread": "w1:f", "quick": forged], pairing))
+
+        func content(
+            title: String = "Fix login", body: String = "PR #21 is ready. Merge it?", options: [String] = shown,
+            info: [AnyHashable: Any]
+        ) -> UNNotificationContent {
+            let result = UNMutableNotificationContent()
+            result.title = title
+            result.body = body
+            result.categoryIdentifier = NoticeOpener.category(for: options).identifier
+            result.userInfo = info
+            return result
+        }
+        func answer(
+            _ action: String, _ content: UNNotificationContent, _ pairing: Data?, _ unsealed: Bool = false
+        ) -> QuickAnswer? {
+            PushRouting.quickAnswer(
+                actionIdentifier: action, content: content, pairing: pairing, allowUnsealed: unsealed)
+        }
+        let sealedInfo: [AnyHashable: Any] = ["thread": quick.thread, "sealed": quick.sealed]
+        let matching = content(info: sealedInfo)
+
+        let expected = QuickAnswer(thread: "w1:l", card: "r1", option: 1, label: "Merge, keep open")
+        XCTAssertEqual(answer("pi.option.1", matching, pairing), expected)
+        XCTAssertEqual(
+            answer("pi.option.1", content(info: sealedInfo.merging(["quick": forged]) { $1 }), pairing), expected)
+
+        let plainOnly = content(options: forgedOptions, info: ["thread": "w1:f", "quick": forged])
+        XCTAssertNil(answer("pi.option.1", plainOnly, pairing))
+        let tampered = content(info: ["thread": quick.thread, "sealed": String(changed)])
         XCTAssertNil(answer("pi.option.1", tampered, pairing))
-        XCTAssertNil(answer("pi.option.1", noQuick, pairing))
-        XCTAssertNil(answer("pi.option.1", sealedInfo, nil))
-        XCTAssertNil(answer("pi.option.3", sealedInfo, pairing))
+        XCTAssertNil(answer("pi.option.1", content(info: ["thread": plain.thread, "sealed": plain.sealed]), pairing))
+        XCTAssertNil(answer("pi.option.1", matching, nil))
+        XCTAssertNil(answer("pi.option.1", content(options: shown.reversed(), info: sealedInfo), pairing))
+        XCTAssertNil(answer("pi.option.1", content(title: "Alpha", info: sealedInfo), pairing))
+        XCTAssertNil(answer("pi.option.1", content(body: "Do not merge?", info: sealedInfo), pairing))
+        XCTAssertNil(answer("pi.option.3", matching, pairing))
 
         XCTAssertEqual(
-            answer("pi.option.1", ["thread": "w1:f", "quick": forged], pairing, true),
+            answer("pi.option.1", plainOnly, pairing, true),
             QuickAnswer(thread: "w9:x", card: "forged", option: 1, label: "B"))
+        let yesNo = content(options: ["Yes", "No"], info: ["thread": "w1:f", "quick": forged])
+        XCTAssertNil(answer("pi.option.1", yesNo, pairing, true))
         XCTAssertNil(answer("pi.option.1", tampered, pairing, true))
     }
 }

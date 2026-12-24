@@ -53,6 +53,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             if let text = ProcessInfo.processInfo.environment["PI_TEST_QUICK_OPTIONS"],
                 let options = try? JSONDecoder().decode([String].self, from: Data(text.utf8))
             {
+                UserDefaults.standard.set(true, forKey: "pi.test.allowUnsealedQuick")
                 NoticeOpener.register(NoticeOpener.category(for: options)) {}
             }
         #endif
@@ -83,13 +84,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         }
         let pairing = Keychain.load().map { Data($0) }
         #if DEBUG
-            let allowUnsealed = ProcessInfo.processInfo.environment["PI_TEST_QUICK_OPTIONS"] != nil
+            let allowUnsealed = UserDefaults.standard.bool(forKey: "pi.test.allowUnsealedQuick")
         #else
             let allowUnsealed = false
         #endif
         guard
             let quick = PushRouting.quickAnswer(
-                actionIdentifier: response.actionIdentifier, userInfo: userInfo, pairing: pairing,
+                actionIdentifier: response.actionIdentifier, content: request.content, pairing: pairing,
                 allowUnsealed: allowUnsealed)
         else {
             completionHandler()

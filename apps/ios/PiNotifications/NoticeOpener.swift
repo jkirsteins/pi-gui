@@ -46,12 +46,15 @@ enum NoticeOpener {
         return (copy, category)
     }
 
-    /// The card of a notification's sealed notice, or nil when it is missing, does not open or has no `quick`.
-    static func quick(userInfo: [AnyHashable: Any], pairing: Data?) -> Quick? {
+    /// The card of the sealed notice, only when the shown title, body and category match that notice.
+    static func quick(content: UNNotificationContent, pairing: Data?) -> Quick? {
         guard let pairing,
-            let thread = userInfo["thread"] as? String,
-            let sealed = userInfo["sealed"] as? String,
-            let quick = open(sealed: sealed, thread: thread, pairing: pairing)?.quick
+            let thread = content.userInfo["thread"] as? String,
+            let sealed = content.userInfo["sealed"] as? String,
+            let notice = open(sealed: sealed, thread: thread, pairing: pairing),
+            let quick = notice.quick,
+            content.title == notice.title, content.body == notice.body,
+            content.categoryIdentifier == category(for: quick.options).identifier
         else { return nil }
         return quick
     }
