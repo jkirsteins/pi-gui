@@ -618,15 +618,12 @@ export default function App() {
   });
 
   const shownWorkspaceId =
-    (snapshot?.activeView === "new-thread"
-      ? newThread.workspace?.id
-      : snapshot?.activeView === "settings"
-        ? settingsWorkspaceId
-        : snapshot?.activeView === "skills"
-          ? skillsWorkspaceId
-          : snapshot?.activeView === "extensions"
-            ? extensionsWorkspaceId
-            : undefined) || undefined;
+    {
+      "new-thread": newThread.workspace?.id,
+      settings: settingsWorkspaceId,
+      skills: skillsWorkspaceId,
+      extensions: extensionsWorkspaceId,
+    }[snapshot?.activeView as string] || undefined;
   const shownRuntimeLoaded = Boolean(
     shownWorkspaceId && snapshot?.runtimeByWorkspace[shownWorkspaceId],
   );
@@ -1097,12 +1094,8 @@ export default function App() {
               onCreateWithPi={appActions.createScheduledTaskWithPi}
               onOpenEditor={appActions.openScheduledEditor}
             />
-          ) : snapshot.activeView === "new-project" && api ? (
-            <NewProjectView
-              api={api}
-              runStateAction={runStateAction}
-              lastError={snapshot.lastError}
-            />
+          ) : snapshot.activeView === "new-project" ? (
+            <NewProjectView snapshot={snapshot} api={api} runStateAction={runStateAction} />
           ) : snapshot.activeView === "new-thread" ? (
             rootWorkspaceOptions.length > 0 ? (
               <NewThreadView

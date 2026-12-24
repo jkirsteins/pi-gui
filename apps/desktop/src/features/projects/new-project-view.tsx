@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
-import type { NewProjectTarget } from "../../../contracts/desktop-state";
+import type { DesktopAppState, NewProjectTarget } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import type { RunStateAction } from "../../app/actions/use-desktop-actions";
+import {
+  logUnexpectedActionError,
+  type RunStateAction,
+} from "../../app/actions/use-desktop-actions";
 import { PiLogoMark } from "../../ui/icons";
 
 const CREATE_PROJECT_KEY = "create-project";
@@ -9,10 +12,10 @@ const CREATE_PROJECT_KEY = "create-project";
 interface NewProjectViewProps {
   readonly api: PiDesktopApi;
   readonly runStateAction: RunStateAction;
-  readonly lastError?: string;
+  readonly snapshot: DesktopAppState;
 }
 
-export function NewProjectView({ api, runStateAction, lastError }: NewProjectViewProps) {
+export function NewProjectView({ api, runStateAction, snapshot }: NewProjectViewProps) {
   const [baseFolder, setBaseFolder] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -21,9 +24,12 @@ export function NewProjectView({ api, runStateAction, lastError }: NewProjectVie
 
   useEffect(() => {
     let current = true;
-    void api.getNewProjectDefaults().then((defaults) => {
-      if (current) setBaseFolder((existing) => existing || defaults.baseFolder);
-    });
+    api
+      .getNewProjectDefaults()
+      .then((defaults) => {
+        if (current) setBaseFolder((existing) => existing || defaults.baseFolder);
+      })
+      .catch(logUnexpectedActionError);
     return () => {
       current = false;
     };
@@ -33,17 +39,24 @@ export function NewProjectView({ api, runStateAction, lastError }: NewProjectVie
     setTarget(undefined);
     if (!baseFolder || !name.trim()) return;
     let current = true;
-    void api.inspectNewProjectTarget(baseFolder, name).then((answer) => {
-      if (current) setTarget(answer);
-    });
+    api
+      .inspectNewProjectTarget(baseFolder, name)
+      .then((answer) => {
+        if (current) setTarget(answer);
+      })
+      .catch(logUnexpectedActionError);
     return () => {
       current = false;
     };
   }, [api, baseFolder, name]);
 
-  const changeLocation = async () => {
-    const picked = await api.pickNewProjectBaseFolder();
-    if (picked) setBaseFolder(picked);
+  const changeLocation = () => {
+    api
+      .pickNewProjectBaseFolder()
+      .then((picked) => {
+        if (picked) setBaseFolder(picked);
+      })
+      .catch(logUnexpectedActionError);
   };
 
   const canCreate =
@@ -52,11 +65,13 @@ export function NewProjectView({ api, runStateAction, lastError }: NewProjectVie
   const create = () => {
     if (!canCreate) return;
     setCreating(true);
-    void runStateAction({
+    runStateAction({
       key: CREATE_PROJECT_KEY,
       label: "Creating project...",
       run: () => api.createProject({ baseFolder, name, description }),
-    }).finally(() => setCreating(false));
+    })
+      .catch(logUnexpectedActionError)
+      .finally(() => setCreating(false));
   };
 
   return (
@@ -124,7 +139,9 @@ export function NewProjectView({ api, runStateAction, lastError }: NewProjectVie
             />
           </label>
 
-          {lastError ? <div className="new-project__error">{lastError}</div> : null}
+          {snapshot.lastError ? (
+            <div className="new-project__error">{snapshot.lastError}</div>
+          ) : null}
 
           <div className="new-project__actions">
             <button className="button button--primary" type="submit" disabled={!canCreate}>
