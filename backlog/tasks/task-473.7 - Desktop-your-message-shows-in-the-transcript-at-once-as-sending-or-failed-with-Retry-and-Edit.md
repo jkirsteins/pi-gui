@@ -6,10 +6,12 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
+updated_date: '2026-12-24T10:08:49Z'
 labels:
   - desktop
   - ux
-dependencies: []
+dependencies:
+  - TASK-473.12
 parent_task_id: TASK-473
 priority: high
 type: feature
