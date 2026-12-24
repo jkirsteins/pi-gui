@@ -1,7 +1,7 @@
 ## 0. Base
 
 - [x] 0.1 Merge `origin/jk` into the branch (no rebase). Read `MAX` in `crates/pi-remote-protocol/src/lib.rs`. When it is above 6, use the next free number for every "7" of this change (specs, design, tests) and tell the lead the new number.
-- [ ] 0.2 Merge `origin/jk` again (no rebase; `jk` now has max 8). Move archive to version 9 as tasks 1.2 to 1.4 now say, rename the core test to `archive_is_offered_only_on_a_fresh_online_version_9_desktop_or_the_demo` and use versions 8 and 9 in it, then run every `Verified by` command of this change. Commit with the spec edits and push.
+- [x] 0.2 Merge `origin/jk` again (no rebase; `jk` now has max 8). Move archive to version 9 as tasks 1.2 to 1.4 now say, rename the core test to `archive_is_offered_only_on_a_fresh_online_version_9_desktop_or_the_demo` and use versions 8 and 9 in it, then run every `Verified by` command of this change. Commit with the spec edits and push.
 
 ## 1. Protocol: version 9 and the `archive` action (design decision 1)
 

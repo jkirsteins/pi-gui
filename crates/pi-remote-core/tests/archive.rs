@@ -95,9 +95,16 @@ fn a_finished_thread_archives_at_once_and_one_not_done_asks_first() {
     assert!(desktop.read(&shell).is_empty());
 
     archive(&mut shell, "N");
+    assert!(
+        desktop.read(&shell).is_empty(),
+        "nothing goes out before the user confirms"
+    );
     assert_eq!(
-        shell.view().confirm.map(|c| c.title),
-        Some("Archive \"Plain chat\"? It is not done.".into())
+        shell.view().confirm,
+        Some(ConfirmView {
+            title: "Archive \"Plain chat\"? It is not done.".into(),
+            button: "Archive".into()
+        })
     );
     shell.send(Event::ConfirmAction);
     assert!(shell.view().confirm.is_none());

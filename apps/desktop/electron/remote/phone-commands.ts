@@ -9,6 +9,15 @@ import { findSessionByKey } from "./phone-projection";
 import { cutChars } from "./phone-questions";
 import type { TakeResult } from "./phone-uploads";
 
+/** Why a queued archive must not run: the thread is gone or already archived in the live state. */
+export function archiveRefusal(state: DesktopAppState, ref: SessionRef): string | undefined {
+  const session = state.workspaces
+    .find((workspace) => workspace.id === ref.workspaceId)
+    ?.sessions.find((candidate) => candidate.id === ref.sessionId);
+  if (!session) return "Unknown thread";
+  return session.archivedAt ? "The thread is archived" : undefined;
+}
+
 export interface PhoneCommandHost {
   snapshot(): DesktopAppState;
   submit(

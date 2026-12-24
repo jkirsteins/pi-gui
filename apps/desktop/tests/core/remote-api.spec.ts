@@ -449,6 +449,17 @@ test("a phone archives a thread with the thread it started and is refused an unk
 
     phone.send(sendCommand("c2", idOf(parent), { type: "archive" }));
     phone.send(sendCommand("c3", "nope:nope", { type: "archive" }));
+    await createNamedThread(window, "Second thread");
+    const second = await selectedRef(window);
+    phone.send(sendCommand("c4", idOf(second), { type: "archive" }));
+    phone.send(sendCommand("c5", idOf(second), { type: "archive" }));
+    const twice = [await resultOf(phone, "c4"), await resultOf(phone, "c5")].map(
+      (result) => result.content,
+    );
+    expect(twice.filter((result) => result.ok)).toHaveLength(1);
+    expect(twice.filter((result) => !result.ok).map((result) => result.error)).toEqual([
+      expect.stringContaining("The thread is archived"),
+    ]);
     const archived = await resultOf(phone, "c2");
     expect(archived.content.ok).toBe(false);
     expect(archived.content.error).toContain("The thread is archived");

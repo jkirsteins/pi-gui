@@ -8,6 +8,7 @@ import { createConversationOwner } from "../../electron/conversation/app-store-c
 import { CardClaims } from "../../electron/conversation/card-claims";
 import { messageBytes } from "../../electron/remote/phone-projection";
 import {
+  archiveRefusal,
   handlePhoneCommand,
   phoneSubmitOptions,
   type PhoneCommandHost,
@@ -190,6 +191,42 @@ test("a phone archive waits for the store, reports its error and skips archived 
   expect(calls).toEqual([
     { kind: "archive", ref: ref("idle") },
     { kind: "archive", ref: ref("busy") },
+  ]);
+});
+
+test("two archives checked against the same snapshot archive once", async () => {
+  const live = stateOf([session("idle", "Idle")]);
+  const stale = structuredClone(live);
+  const archived: string[] = [];
+  const queue: Promise<unknown> = Promise.resolve();
+  let tail = queue;
+  const { host } = fakeConversation();
+  const twoHost: PhoneCommandHost = {
+    ...host,
+    snapshot: () => stale,
+    archive: (r) => {
+      const run = tail.then((): typeof live => {
+        const refusal = archiveRefusal(live, r);
+        if (refusal) return { ...live, actionError: refusal };
+        live.workspaces[0]!.sessions[0]!.archivedAt = "2026-09-21T13:00:00.000Z";
+        archived.push(r.sessionId);
+        return live;
+      });
+      tail = run;
+      return run;
+    },
+  };
+  const results = await Promise.all([
+    handlePhoneCommand(command("1", "ws:idle", { type: "archive" }), twoHost),
+    handlePhoneCommand(command("2", "ws:idle", { type: "archive" }), twoHost),
+  ]);
+  expect(archived).toEqual(["idle"]);
+  expect(results).toEqual([
+    { type: "command_result", content: { id: "1", ok: true } },
+    {
+      type: "command_result",
+      content: { id: "2", ok: false, error: "The thread is archived" },
+    },
   ]);
 });
 
