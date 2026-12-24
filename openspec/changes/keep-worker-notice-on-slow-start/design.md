@@ -114,3 +114,37 @@ The reviewer raised 2 blocking findings. Both are accepted. The fix plan is in `
 Both findings show that the notice marker had no identity. Two requests can share `requestedAt`, and an empty marker does not show whether a newer request came and went. Round 2 gives each request an id in memory: `noticeEpochs` maps a child to a new id each time a parent request starts or its notice is dropped. A late failure may act only while the child's id is the one it saw. This covers the failed notice of a send or a brief, and the restore of a marker that a failed report cleared. The id is not saved: late-failure callbacks do not survive a restart either, so the saved format stays the same.
 
 No scenario is added, removed or reworded.
+
+## Review fix round 3
+
+The reviewer raised 2 more races, both from the round-2 design. A marker id kept beside the marker (`noticeEpochs`) can disagree with the marker, and `deliverChildNotice` checked first and claimed after an `await`. The user chose a structural fix. Fix plan: `tasks.md`, section `Review fix round 3`.
+
+### The rule
+
+- The marker carries its own request id: `noticeDue = { id, requestedAt, runSeen, reportPending? }`. A new parent request always writes a new marker with a new id. The newest request wins.
+- Every later change goes through `updateNoticeIf(child, id, update)`. It reads the current marker, and only if its id is `id` it writes `update(marker)`, in the same synchronous step. An old request can therefore only change its own marker.
+- A notice is claimed only for a known id, checked right before the claim with no `await` between the check and the claim.
+- A report still on its way does not clear the reporter's marker. It holds it (`reportPending`). Its outcome settles the held marker by id: delivered clears it, failed releases it and checks the notice again. No marker is ever rebuilt from a saved copy.
+
+### Every place that touches `noticeDue`, and why it is safe
+
+All of these are in `app-store-orchestration.ts`, except the last two items.
+
+| Place | What it does | Why a newer request is safe |
+| --- | --- | --- |
+| `startNoticeRequest` (from `expectChildNotice` and `createChildThreadRecord`) | Writes a new marker with a new id | A new request is meant to replace an older one. The older one's later steps no longer match. |
+| `checkChildNotice` | Sets `runSeen`, or sends the notice for `due.id` | `runSeen` goes through `updateNoticeIf(due.id)`. The send passes `due.id`. It sends nothing while `reportPending` is set. |
+| `deliverChildNotice` | Decides the status (async), then claims and clears | Checks `id === noticeId` and not `reportPending` again after the `await`. The check and the clear happen in one synchronous step. |
+| `sendFailedNoticeIfOwed` (late failure of a send or a brief) | Sends `failed` for the request's own id | Passes its own id to `sendChildNotice`. The claim fails if a newer request replaced it. |
+| `createChildThreadRecord`: `catch` and after the launch | Clears its own marker, or sets `runSeen` | Both go through `updateNoticeIf(noticeId)`. |
+| `sendMessageToThreadToolResult`: early-failure `catch` | Puts back the marker from before this send | `updateNoticeIf(noticeId, () => prior)`: only while the marker is still this send's own. |
+| `sendMessageToThreadToolResult`: report settled | Delivered report: clears the reporter's marker. Report still on its way (`waiting` or `starting`): holds it. | `updateNoticeIf(reportedId)`. A late outcome that comes before the hold is handled by the same code, so no hold is left behind. |
+| `onLateOutcome` for a held report | Delivered: clears. Failed: releases and checks the notice. | `updateNoticeIf(reportedId)`. A newer request or a drop changed the marker, so nothing happens. |
+| `dropChildNotice` (Stop, `stop_child_thread`, archive) | Clears every marker of the thread | A user action that ends all owed notices. Later steps of old requests no longer match. |
+| `reportInterruptedChildRuns` (startup) | Sends the notice for the marker it found | Passes that marker's id. |
+| `toPersistedOrchestrationChildren` (save) | Saves `{ id, requestedAt, runSeen: false }` | Leaves out a held marker. As before this change, a report that was on its way when the app quit counts as delivered. |
+| `app-store-persistence.ts` (load and check) | Reads the marker | `id` is optional in the saved file. A marker saved without one gets a new id on load. |
+
+The only behaviour change outside the bugs is that a report held at the turn gate (`waiting`) also holds the reporter's marker until it is delivered, instead of clearing it at once. So a report that never arrives no longer loses the worker's notice.
+
+No scenario is added, removed or reworded.

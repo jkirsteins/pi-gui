@@ -47,6 +47,7 @@ function fixture() {
   const sessionErrors: string[] = [];
   let reportToLead = false;
   let composerHandlesError = false;
+  let onSetSessionError: () => void = () => undefined;
   let hold!: { release: () => void; fail: (message: string) => void; promise: Promise<void> };
   {
     let release!: () => void;
@@ -140,6 +141,7 @@ function fixture() {
     setSessionError: (ref: SessionRef, message: string) => {
       errors.set(sessionKey(ref), message);
       sessionErrors.push(message);
+      onSetSessionError();
     },
     isThreadPaused: () => false,
     isHeldByPause: () => false,
@@ -191,6 +193,9 @@ function fixture() {
     emit,
     setReportToLead: (value: boolean) => {
       reportToLead = value;
+    },
+    setOnSessionError: (fn: () => void) => {
+      onSetSessionError = fn;
     },
     setComposerHandlesError: () => {
       composerHandlesError = true;
@@ -424,6 +429,69 @@ test("requests sent at the same moment keep their own notices", async () => {
   expect(f.parentDeliveries.join("\n")).toContain("Second run done");
   expect(f.parentDeliveries).toHaveLength(1);
   expect(f.children()[0].noticeDue).toBeUndefined();
+});
+
+test("a late failure does not take a notice that a newer send installs meanwhile", async () => {
+  const f = fixture();
+  f.setWorkerDelivery(async () => f.hold.promise);
+  expect((await f.send()).details?.status).toBe("starting");
+  let releaseSecond!: () => void;
+  const secondHeld = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+  f.setWorkerDelivery(async (ref, text, id) => {
+    await secondHeld;
+    f.runWorker(ref, text, "Second run done", id);
+  });
+  let second!: ReturnType<typeof f.send>;
+  f.setOnSessionError(() => {
+    second = f.owner.sendMessageToThreadToolResult(lead, {
+      threadId: "child-1",
+      message: "New work.",
+    });
+  });
+  f.hold.fail("first delivery failed");
+  await new Promise((resolve) => setImmediate(resolve));
+  expect((await second).details?.status).toBe("starting");
+  releaseSecond();
+  await new Promise((resolve) => setImmediate(resolve));
+  await f.owner.childNoticesSettled();
+  expect(f.parentDeliveries.join("\n")).toContain("Second run done");
+  expect(f.parentDeliveries).toHaveLength(1);
+});
+
+test("an early failure leaves a newer request's notice", async () => {
+  const f = fixture();
+  let releaseSecond!: () => void;
+  const secondHeld = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+  let beganSecond!: () => void;
+  const secondStarted = new Promise<void>((resolve) => {
+    beganSecond = resolve;
+  });
+  f.setWorkerDelivery(async (ref, text, id) => {
+    if (text.endsWith("Do it.")) {
+      await f.hold.promise;
+    } else {
+      beganSecond();
+      await secondHeld;
+      f.runWorker(ref, text, "Second run done", id);
+    }
+  });
+  const first = f.send();
+  const second = f.owner.sendMessageToThreadToolResult(lead, {
+    threadId: "child-1",
+    message: "New work.",
+  });
+  await secondStarted;
+  f.hold.fail("first delivery failed");
+  expect((await first).details?.error).toContain("first delivery failed");
+  releaseSecond();
+  await second;
+  await f.owner.childNoticesSettled();
+  expect(f.parentDeliveries.join("\n")).toContain("Second run done");
+  expect(f.parentDeliveries).toHaveLength(1);
 });
 
 test("a late failure of an older send leaves a newer request's notice", async () => {
