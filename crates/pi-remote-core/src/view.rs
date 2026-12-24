@@ -140,6 +140,8 @@ pub struct ThreadRow {
     pub indicator: ThreadIndicatorView,
     /// The backlog task, when there is one.
     pub backlog_task: Option<String>,
+    /// The progress text of a workflow thread; the row shows the Workflow tag when it is set.
+    pub workflow_progress: Option<String>,
     /// Whether needs you.
     pub needs_you: bool,
     /// Whether the row offers Archive now.

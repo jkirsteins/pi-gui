@@ -104,6 +104,7 @@ fn summary(
         workflow_thread: None,
         workflow_archived: false,
         workflow_threads: Vec::new(),
+        workflow_progress: None,
     }
 }
 
@@ -378,6 +379,7 @@ impl DemoHost {
                             task_thread("demo-8", "Workflow", ThreadStatus::Idle, false),
                             task_thread("demo-5", "TASK-30.1", ThreadStatus::Idle, true),
                         ],
+                        workflow_progress: Some("1 of 2 merged - 1 needs you".into()),
                         ..task_summary("demo-8", "Run epic TASK-30")
                     },
                     history(4),
@@ -486,6 +488,7 @@ impl DemoHost {
                             task_thread("demo-12", "Workflow", ThreadStatus::Idle, false),
                             task_thread("demo-14", "TASK-40.1", ThreadStatus::Idle, false),
                         ],
+                        workflow_progress: Some("0 of 1 merged - 1 running".into()),
                         ..task_summary("demo-12", "Plan the docs site")
                     },
                     history(4),
