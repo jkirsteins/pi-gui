@@ -66,6 +66,6 @@ A thread started by New project SHALL see the same MCP servers as any other thre
 
 #### Scenario: A user-added and a bundled server are listed to the bootstrap thread
 
-- **WHEN** the global `mcp.json` has a server named `user-echo`, a bundled server named `bundled-echo` is switched on, and the user creates a project with the New project form
-- **THEN** the system prompt of the model request with the description as its first user message contains both `user-echo` and `bundled-echo`
+- **WHEN** the global `mcp.json` has a server named `user_echo` with exposure `deferred`, a bundled server named `bundled_echo` with exposure `deferred` is switched on, and the user creates a project with the New project form
+- **THEN** the system prompt of the model request with the description as its first user message contains both `user_echo` and `bundled_echo`, the names of the servers' `mcp__user_echo` and `mcp__bundled_echo` entries in its `mcp_servers` section
 - **Verified by:** `pnpm --dir apps/desktop run test:core:new-project --grep "a bootstrap thread sees a user-added and a bundled mcp server"`
