@@ -252,6 +252,40 @@ test("a full disk stops a running turn, holds new messages, and both go on when 
   }
 });
 
+test("a disk-paused thread continues after a restart when the disk is fine", async () => {
+  test.setTimeout(180_000);
+  const hold = deferred();
+  const rig = await startRig((request) => {
+    if (firstUser(request) !== "Ask A") return undefined;
+    if (userMessages(request).length === 1) {
+      return { tool: "list_threads", args: {}, hold: hold.promise };
+    }
+    return { text: "A reply" };
+  });
+  try {
+    const a = await newThread(rig, "Thread A");
+    await userSend(rig, a, "Ask A");
+    await expect.poll(() => requestsOf(rig, "Ask A").length).toBe(1);
+    await feedDisk(rig, 8);
+    await expectPausedFor(rig, a, "Paused - disk almost full");
+    await rig.relaunch();
+    await expect
+      .poll(() => requestsOf(rig, "Ask A").filter((r) => countOf(r, DISK_NOTE) > 0).length, {
+        timeout: 30_000,
+      })
+      .toBeGreaterThan(0);
+    for (const request of requestsOf(rig, "Ask A")) {
+      expect(countOf(request, DISK_NOTE)).toBeLessThanOrEqual(1);
+    }
+    await expect
+      .poll(async () => (await messagesOf(rig, a, "assistant")).join("|"), { timeout: 30_000 })
+      .toContain("A reply");
+  } finally {
+    hold.resolve();
+    await rig.close();
+  }
+});
+
 test("low disk pauses a scheduled run and the banner shows in every view", async () => {
   test.setTimeout(180_000);
   const rig = await startRig((request) =>

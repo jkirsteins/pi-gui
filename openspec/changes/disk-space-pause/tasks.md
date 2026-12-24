@@ -79,7 +79,7 @@ All seven BLOCKING findings are accepted. I checked each one in the code, and I 
     1. Disk tree A, created as in the existing disk test (critical, A stopped, A no longer running). Give `FakeHost.prepareSession` a deferred that the test holds. Call `owner.setDiskCritical(false)` without awaiting. While prepare is held, `await owner.setDiskCritical(true)`, then release the prepare and await the owner's work (`await owner.flush()`). Expect `host.resumed` to be empty, and `owner.viewOf(ref("A"))` to be paused. Then `await owner.setDiskCritical(false); await owner.flush();` and expect `host.resumed` to equal `[{ id: "A", text: DISK_NOTE.text }]`.
     2. In a new owner and `FakeHost`, disk tree B, made the same way. Make `resumeAfterPause` for B add B to `host.running` and call `void owner.setDiskCritical(true)` before it resolves. After `setDiskCritical(false)` and `flush()`, expect `owner.isPaused(ref("B"))` to be true. Use `expect.poll` until `host.stopped` holds B.
     Before the fix, the first part records a resume of A while critical, and the second part deletes B's tree.
-- [ ] R1.4 (rule 2, a saved disk pause never continues after a restart). In `apps/desktop/electron/application/app-store.ts`:
+- [x] R1.4 (rule 2, a saved disk pause never continues after a restart). In `apps/desktop/electron/application/app-store.ts`:
   - Remove the `this.settleDiskTrees();` call from `restorePersistedUiState`.
   - Call `this.settleDiskTrees();` in `initializeInternal()` right after `this.tickWorkflowsInBackground();`. By then the pause file is loaded and the workspaces are in the state.
   - With R1.2 in place, `settleDiskTrees` stays as it is: it samples once outside test mode, then calls `setDiskCritical(level === "critical")`.

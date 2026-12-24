@@ -4110,6 +4110,7 @@ export class DesktopAppStore {
       this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
       this.workflowTimer.unref?.();
       this.tickWorkflowsInBackground();
+      this.settleDiskTrees();
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
         console.error("[app-store] reporting interrupted child runs failed", error);
       });
@@ -4179,7 +4180,6 @@ export class DesktopAppStore {
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
     this.applyTurnSlotSettings(false);
-    this.settleDiskTrees();
 
     this.sessionState.lastViewedAtBySession.clear();
     for (const [key, viewedAt] of Object.entries(persisted.lastViewedAtBySession ?? {})) {
