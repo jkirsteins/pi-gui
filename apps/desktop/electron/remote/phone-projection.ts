@@ -288,6 +288,7 @@ export function projectThreads(
           }
         : {}),
       ...workflowFields(state, entry, entryByKey),
+      ...(entry.workflowProgress ? { workflow_progress: entry.workflowProgress } : {}),
     };
     threads.push(summary);
   }
