@@ -37,6 +37,7 @@ extension XCTestCase {
             } else {
                 XCTAssertTrue(app.buttons["stop"].waitForExistence(timeout: 10))
             }
+            XCTAssertTrue(app.buttons["intent-button"].waitForExistence(timeout: 10), "the Intent button shows")
             let detail = app.staticTexts["banner-detail"]
             visit(app, name, .thread, detail.exists ? detail : app.staticTexts["banner-title"])
             app.tapBack()

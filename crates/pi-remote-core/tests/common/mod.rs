@@ -455,6 +455,7 @@ pub fn snapshot(
         transcript,
         cards: Vec::new(),
         limits: Vec::new(),
+        intent: None,
     })
 }
 
@@ -469,6 +470,7 @@ pub fn change(seq: u32, base: u32) -> StateChange {
         transcript: None,
         cards: None,
         limits: None,
+        intent: None,
     }
 }
 

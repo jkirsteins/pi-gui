@@ -10,11 +10,11 @@ mod rng;
 mod session;
 
 pub use envelope::{
-    Card, CardClose, EntryKind, Hello, HelloReply, ImagePage, ImageSource, LimitLine, LimitTone,
-    Message, ModelChoice, ModelRef, Project, ProjectAction, QuestionEntry, RunOutput, RunState,
-    Script, ScriptGroup, ScriptList, SectionPage, StartEnvironment, StartKind, StateChange,
-    StateSnapshot, TaskThread, ThreadAction, ThreadStatus, ThreadSummary, ToolCall,
-    TranscriptEntry, TranscriptPage, UploadKind, VersionRange,
+    Card, CardClose, EntryKind, Hello, HelloReply, ImagePage, ImageSource, IntentKind, LimitLine,
+    LimitTone, Message, ModelChoice, ModelRef, Project, ProjectAction, QuestionEntry, RunOutput,
+    RunState, Script, ScriptGroup, ScriptList, SectionPage, StartEnvironment, StartKind,
+    StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadStatus,
+    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage, UploadKind, VersionRange,
 };
 pub use handshake::{
     Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate,

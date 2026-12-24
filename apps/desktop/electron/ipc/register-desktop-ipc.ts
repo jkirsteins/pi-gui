@@ -224,9 +224,12 @@ type McpOwner = Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignI
 type ClaudeCodeOwner = Pick<ClaudeCodeCheck, "get" | "check">;
 type McpCardOwner = Pick<DesktopAppStore, "runMcpCardAction">;
 
+import type { IntentOfThread } from "../../contracts/thread-intent";
+
 export interface DesktopIpcOwners {
   readonly state: StateOwner;
   readonly workbench: WorkbenchOwner;
+  readonly threadIntent: { read(ref: SessionRef): Promise<IntentOfThread> };
   readonly review: ReviewRequestsOwner;
   readonly backlog: BacklogRequestsOwner;
   readonly extensionViews: DesktopExtensionViewOwner;
@@ -328,6 +331,9 @@ export function registerDesktopIpc({
     desktopIpc.saveTaskWorkbenchTemplate,
     expectSaveTaskWorkbenchTemplateInput,
     (input, request) => workbench.save(trackWorkbenchSender(request.contents), input),
+  );
+  handleMainFrame(desktopIpc.getThreadIntent, expectSessionTarget, (target) =>
+    owners.threadIntent.read(target),
   );
   const run = (event: IpcMainInvokeEvent, action: () => Promise<DesktopAppState>) =>
     withActionErrorScope(

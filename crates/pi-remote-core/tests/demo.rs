@@ -312,3 +312,89 @@ fn demo_starts_threads_and_serves_a_project_icon() {
     assert_eq!(opened.entries[0].kind, EntryKindView::User);
     assert_eq!(opened.entries[0].text, "Build it");
 }
+
+fn open_demo(shell: &mut Shell, id: &str) -> IntentView {
+    shell.send(Event::OpenThread { thread: id.into() });
+    thread_view(shell).intent.expect("the demo sends an intent")
+}
+
+fn has_diagram(intent: &IntentView) -> bool {
+    intent
+        .blocks
+        .iter()
+        .any(|block| matches!(block, BlockView::Diagram { .. }))
+}
+
+fn span(text: &str) -> SpanView {
+    SpanView {
+        text: text.into(),
+        bold: false,
+        italic: false,
+        strike: false,
+        code: false,
+        link: None,
+    }
+}
+
+#[test]
+fn the_demo_sends_each_kind_of_intent() {
+    let mut shell = Shell::new();
+    shell.send(Event::Start);
+    shell.send(Event::StartDemo);
+
+    let lead = open_demo(&mut shell, "demo-5");
+    assert_eq!(lead.kind, IntentKindView::Understanding);
+    assert_eq!(lead.note, None);
+    assert!(has_diagram(&lead));
+    let designer = open_demo(&mut shell, "demo-6");
+    assert_eq!(designer, lead);
+
+    let release = open_demo(&mut shell, "demo-9");
+    assert_eq!(release.kind, IntentKindView::Unconfirmed);
+    assert_eq!(release.note.as_deref(), Some("Not confirmed yet."));
+    assert_eq!(
+        release.blocks,
+        vec![BlockView::Paragraph {
+            spans: vec![span("Question 0")],
+        }]
+    );
+
+    let banner = open_demo(&mut shell, "demo-1");
+    assert_eq!(banner.kind, IntentKindView::Message);
+    assert_eq!(banner.note, None);
+    assert_eq!(
+        banner.blocks,
+        vec![BlockView::Paragraph {
+            spans: vec![span("Question 0")],
+        }]
+    );
+}
+
+#[test]
+fn the_demo_confirms_the_release_notes_understanding_while_open() {
+    let mut shell = Shell::new();
+    shell.send(Event::Start);
+    shell.send(Event::StartDemo);
+    open_demo(&mut shell, "demo-9");
+    shell.send(Event::Send {
+        text: "Confirm it".into(),
+    });
+    for _ in 0..14 {
+        shell.advance(400);
+    }
+    let waiting = thread_view(&shell).intent.expect("an intent");
+    assert_eq!(waiting.kind, IntentKindView::Unconfirmed);
+    assert_eq!(waiting.note.as_deref(), Some("Not confirmed yet."));
+
+    shell.advance(400);
+    let confirmed = thread_view(&shell).intent.expect("an intent");
+    assert_eq!(confirmed.kind, IntentKindView::Understanding);
+    assert_eq!(confirmed.note, None);
+    assert!(matches!(
+        confirmed.blocks.first(),
+        Some(BlockView::Heading { spans, .. }) if spans == &[span("Release notes")]
+    ));
+
+    let helper = open_demo(&mut shell, "demo-10");
+    assert_eq!(helper, confirmed);
+}
