@@ -1,9 +1,5 @@
 {
-  "statuses": [
-    "To Do",
-    "In Progress",
-    "Done"
-  ],
+  "statuses": ["To Do", "In Progress", "Done"],
   "summaries": [
     {
       "id": "TASK-2",
@@ -11,14 +7,9 @@
       "status": "To Do",
       "priority": "high",
       "type": "bug",
-      "labels": [
-        "ios",
-        "UI"
-      ],
+      "labels": ["ios", "UI"],
       "milestone": "v2",
-      "dependencies": [
-        "TASK-10"
-      ],
+      "dependencies": ["TASK-10"],
       "acceptanceCriteriaCompleted": 0,
       "acceptanceCriteriaCount": 0,
       "isReady": false,
@@ -32,10 +23,7 @@
       "status": "In Progress",
       "priority": "medium",
       "type": "Bug",
-      "labels": [
-        "ui-kit",
-        "ios"
-      ],
+      "labels": ["ui-kit", "ios"],
       "milestone": "v1",
       "dependencies": [],
       "acceptanceCriteriaCompleted": 0,
@@ -51,9 +39,7 @@
       "status": "To Do",
       "priority": "low",
       "type": "feature",
-      "labels": [
-        "data_layer"
-      ],
+      "labels": ["data_layer"],
       "milestone": "v1",
       "dependencies": [],
       "parentTaskId": "TASK-2",
@@ -83,12 +69,8 @@
       "status": "To Do",
       "priority": "urgent",
       "type": "epic",
-      "labels": [
-        "ios"
-      ],
-      "dependencies": [
-        "TASK-2.10"
-      ],
+      "labels": ["ios"],
+      "dependencies": ["TASK-2.10"],
       "parentTaskId": "TASK-99",
       "acceptanceCriteriaCompleted": 0,
       "acceptanceCriteriaCount": 0,
@@ -103,9 +85,7 @@
       "status": "To Do",
       "type": "feature",
       "labels": [],
-      "dependencies": [
-        "TASK-404"
-      ],
+      "dependencies": ["TASK-404"],
       "acceptanceCriteriaCompleted": 0,
       "acceptanceCriteriaCount": 0,
       "isReady": false,
@@ -117,13 +97,9 @@
       "status": "In Progress",
       "priority": "high",
       "type": "bug",
-      "labels": [
-        "Backend"
-      ],
+      "labels": ["Backend"],
       "milestone": "v3",
-      "dependencies": [
-        "TASK-2"
-      ],
+      "dependencies": ["TASK-2"],
       "acceptanceCriteriaCompleted": 0,
       "acceptanceCriteriaCount": 0,
       "isReady": false,
@@ -136,14 +112,9 @@
       "title": "Blocked on epic",
       "status": "Blocked",
       "priority": "medium",
-      "labels": [
-        "ios"
-      ],
+      "labels": ["ios"],
       "milestone": "v2",
-      "dependencies": [
-        "TASK-10",
-        "TASK-2.10"
-      ],
+      "dependencies": ["TASK-10", "TASK-2.10"],
       "acceptanceCriteriaCompleted": 0,
       "acceptanceCriteriaCount": 0,
       "isReady": false,
@@ -156,9 +127,7 @@
       "status": "To Do",
       "priority": "medium",
       "type": "feature",
-      "labels": [
-        "ui"
-      ],
+      "labels": ["ui"],
       "milestone": "v1",
       "dependencies": [],
       "parentTaskId": "TASK-8",
@@ -175,10 +144,7 @@
       "status": "To Do",
       "priority": "low",
       "type": "bug",
-      "labels": [
-        "ios",
-        "ui"
-      ],
+      "labels": ["ios", "ui"],
       "milestone": "v2",
       "dependencies": [],
       "acceptanceCriteriaCompleted": 0,
@@ -194,9 +160,7 @@
       "status": "Done",
       "priority": "high",
       "type": "feature",
-      "labels": [
-        "ui"
-      ],
+      "labels": ["ui"],
       "milestone": "v1",
       "dependencies": [],
       "acceptanceCriteriaCompleted": 0,
@@ -223,14 +187,9 @@
       "id": "TASK-11",
       "title": "Waits on done and open",
       "status": "To Do",
-      "labels": [
-        "ui"
-      ],
+      "labels": ["ui"],
       "milestone": "v3",
-      "dependencies": [
-        "TASK-7",
-        "TASK-8"
-      ],
+      "dependencies": ["TASK-7", "TASK-8"],
       "acceptanceCriteriaCompleted": 0,
       "acceptanceCriteriaCount": 0,
       "isReady": false,
@@ -372,9 +331,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "Label:ios"
-      ]
+      "filters": ["Label:ios"]
     },
     {
       "name": "two labels",
@@ -382,10 +339,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "Label:ios",
-        "Label:ui"
-      ]
+      "filters": ["Label:ios", "Label:ui"]
     },
     {
       "name": "ready",
@@ -393,9 +347,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "Readiness:ready"
-      ]
+      "filters": ["Readiness:ready"]
     },
     {
       "name": "blocked",
@@ -403,9 +355,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "Readiness:blocked"
-      ]
+      "filters": ["Readiness:blocked"]
     },
     {
       "name": "ready and blocked",
@@ -413,10 +363,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "Readiness:ready",
-        "Readiness:blocked"
-      ]
+      "filters": ["Readiness:ready", "Readiness:blocked"]
     },
     {
       "name": "epic flag",
@@ -424,9 +371,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "type-flag:epic"
-      ]
+      "filters": ["type-flag:epic"]
     },
     {
       "name": "type bug",
@@ -434,9 +379,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "Type:bug"
-      ]
+      "filters": ["Type:bug"]
     },
     {
       "name": "type Bug",
@@ -444,9 +387,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "Type:Bug"
-      ]
+      "filters": ["Type:Bug"]
     },
     {
       "name": "epic flag and a type",
@@ -454,10 +395,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "type-flag:epic",
-        "Type:feature"
-      ]
+      "filters": ["type-flag:epic", "Type:feature"]
     },
     {
       "name": "two priorities",
@@ -465,10 +403,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "Priority:high",
-        "Priority:urgent"
-      ]
+      "filters": ["Priority:high", "Priority:urgent"]
     },
     {
       "name": "two milestones",
@@ -476,10 +411,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "Milestone:v1",
-        "Milestone:v2"
-      ]
+      "filters": ["Milestone:v1", "Milestone:v2"]
     },
     {
       "name": "one of each group",
@@ -487,13 +419,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "Type:bug",
-        "Priority:high",
-        "Label:ios",
-        "Milestone:v2",
-        "Readiness:blocked"
-      ]
+      "filters": ["Type:bug", "Priority:high", "Label:ios", "Milestone:v2", "Readiness:blocked"]
     },
     {
       "name": "a key tapped twice",
@@ -501,10 +427,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "Label:ios",
-        "Label:ios"
-      ]
+      "filters": ["Label:ios", "Label:ios"]
     },
     {
       "name": "a key the list does not offer",
@@ -512,9 +435,7 @@
       "sort": "manual",
       "grouping": "status",
       "show_done": true,
-      "filters": [
-        "Label:gone"
-      ]
+      "filters": ["Label:gone"]
     },
     {
       "name": "combined",
@@ -522,10 +443,7 @@
       "sort": "updated",
       "grouping": "milestone",
       "show_done": false,
-      "filters": [
-        "Label:ui",
-        "Readiness:blocked"
-      ]
+      "filters": ["Label:ui", "Readiness:blocked"]
     }
   ],
   "generated": {
@@ -537,14 +455,9 @@
         "rank": 8,
         "priority": "high",
         "task_type": "bug",
-        "labels": [
-          "ios",
-          "UI"
-        ],
+        "labels": ["ios", "UI"],
         "milestone": "v2",
-        "dependencies": [
-          "TASK-10"
-        ],
+        "dependencies": ["TASK-10"],
         "created": 1796119200,
         "updated": 1796464800
       },
@@ -555,10 +468,7 @@
         "rank": 9,
         "priority": "medium",
         "task_type": "Bug",
-        "labels": [
-          "ui-kit",
-          "ios"
-        ],
+        "labels": ["ui-kit", "ios"],
         "milestone": "v1",
         "ready": true,
         "created": 1796205600,
@@ -571,9 +481,7 @@
         "rank": 10,
         "priority": "low",
         "task_type": "feature",
-        "labels": [
-          "data_layer"
-        ],
+        "labels": ["data_layer"],
         "milestone": "v1",
         "parent": "TASK-2",
         "ready": true,
@@ -596,12 +504,8 @@
         "rank": 0,
         "priority": "urgent",
         "task_type": "epic",
-        "labels": [
-          "ios"
-        ],
-        "dependencies": [
-          "TASK-2.10"
-        ],
+        "labels": ["ios"],
+        "dependencies": ["TASK-2.10"],
         "parent": "TASK-99",
         "created": 1796378400
       },
@@ -611,9 +515,7 @@
         "status": "To Do",
         "rank": 1,
         "task_type": "feature",
-        "dependencies": [
-          "TASK-404"
-        ]
+        "dependencies": ["TASK-404"]
       },
       {
         "id": "task-3",
@@ -622,13 +524,9 @@
         "rank": 2,
         "priority": "high",
         "task_type": "bug",
-        "labels": [
-          "Backend"
-        ],
+        "labels": ["Backend"],
         "milestone": "v3",
-        "dependencies": [
-          "TASK-2"
-        ],
+        "dependencies": ["TASK-2"],
         "created": 1796119200,
         "updated": 1796464800
       },
@@ -638,14 +536,9 @@
         "status": "Blocked",
         "rank": 3,
         "priority": "medium",
-        "labels": [
-          "ios"
-        ],
+        "labels": ["ios"],
         "milestone": "v2",
-        "dependencies": [
-          "TASK-10",
-          "TASK-2.10"
-        ],
+        "dependencies": ["TASK-10", "TASK-2.10"],
         "created": 1796724000,
         "updated": 1796724000
       },
@@ -656,9 +549,7 @@
         "rank": 4,
         "priority": "medium",
         "task_type": "feature",
-        "labels": [
-          "ui"
-        ],
+        "labels": ["ui"],
         "milestone": "v1",
         "parent": "TASK-8",
         "ready": true,
@@ -672,10 +563,7 @@
         "rank": 5,
         "priority": "low",
         "task_type": "bug",
-        "labels": [
-          "ios",
-          "ui"
-        ],
+        "labels": ["ios", "ui"],
         "milestone": "v2",
         "ready": true,
         "created": 1796896800,
@@ -688,9 +576,7 @@
         "rank": 6,
         "priority": "high",
         "task_type": "feature",
-        "labels": [
-          "ui"
-        ],
+        "labels": ["ui"],
         "milestone": "v1",
         "created": 1796551200,
         "updated": 1796983200
@@ -709,14 +595,9 @@
         "title": "Waits on done and open",
         "status": "To Do",
         "rank": 12,
-        "labels": [
-          "ui"
-        ],
+        "labels": ["ui"],
         "milestone": "v3",
-        "dependencies": [
-          "TASK-7",
-          "TASK-8"
-        ],
+        "dependencies": ["TASK-7", "TASK-8"],
         "created": 1797156000,
         "updated": 1797156000
       }
@@ -872,12 +753,7 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
@@ -1029,12 +905,7 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
@@ -1186,12 +1057,7 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
@@ -1343,12 +1209,7 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
@@ -1500,12 +1361,7 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
@@ -1526,25 +1382,17 @@
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "task-3",
-              "TASK-10"
-            ]
+            "ids": ["task-3", "TASK-10"]
           },
           {
             "key": "Done",
             "label": "Done",
-            "ids": [
-              "TASK-7",
-              "TASK-2.10"
-            ]
+            "ids": ["TASK-7", "TASK-2.10"]
           },
           {
             "key": "Blocked",
             "label": "Blocked",
-            "ids": [
-              "TASK-4"
-            ]
+            "ids": ["TASK-4"]
           }
         ],
         "choices": [
@@ -1675,51 +1523,29 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "High",
             "label": "High",
-            "ids": [
-              "task-3",
-              "TASK-7",
-              "TASK-2"
-            ]
+            "ids": ["task-3", "TASK-7", "TASK-2"]
           },
           {
             "key": "Medium",
             "label": "Medium",
-            "ids": [
-              "TASK-4",
-              "TASK-5",
-              "TASK-8",
-              "TASK-10"
-            ]
+            "ids": ["TASK-4", "TASK-5", "TASK-8", "TASK-10"]
           },
           {
             "key": "Low",
             "label": "Low",
-            "ids": [
-              "TASK-6",
-              "TASK-2.1"
-            ]
+            "ids": ["TASK-6", "TASK-2.1"]
           },
           {
             "key": "No priority",
             "label": "No priority",
-            "ids": [
-              "TASK-2.9",
-              "DRAFT-1",
-              "TASK-2.10",
-              "TASK-11"
-            ]
+            "ids": ["TASK-2.9", "DRAFT-1", "TASK-2.10", "TASK-11"]
           }
         ],
         "choices": [
@@ -1850,61 +1676,34 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "v2",
             "label": "v2",
-            "ids": [
-              "TASK-4",
-              "TASK-6",
-              "TASK-2"
-            ]
+            "ids": ["TASK-4", "TASK-6", "TASK-2"]
           },
           {
             "key": "v1",
             "label": "v1",
-            "ids": [
-              "TASK-5",
-              "TASK-7",
-              "TASK-10",
-              "TASK-2.1"
-            ]
+            "ids": ["TASK-5", "TASK-7", "TASK-10", "TASK-2.1"]
           },
           {
             "key": "No milestone",
             "label": "No milestone",
-            "ids": [
-              "TASK-2.9",
-              "DRAFT-1",
-              "TASK-8",
-              "TASK-2.10"
-            ]
+            "ids": ["TASK-2.9", "DRAFT-1", "TASK-8", "TASK-2.10"]
           },
           {
             "key": "v3",
             "label": "v3",
-            "ids": [
-              "task-3",
-              "TASK-11"
-            ]
+            "ids": ["task-3", "TASK-11"]
           },
           {
             "key": "No milestone",
             "label": "No milestone",
-            "ids": [
-              "TASK-2.9",
-              "DRAFT-1",
-              "TASK-8",
-              "TASK-2.10"
-            ]
+            "ids": ["TASK-2.9", "DRAFT-1", "TASK-8", "TASK-2.10"]
           }
         ],
         "choices": [
@@ -2035,57 +1834,34 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "type:bug",
             "label": "Bug",
-            "ids": [
-              "task-3",
-              "TASK-6",
-              "TASK-2"
-            ]
+            "ids": ["task-3", "TASK-6", "TASK-2"]
           },
           {
             "key": "type:Bug",
             "label": "Bug",
-            "ids": [
-              "TASK-10"
-            ]
+            "ids": ["TASK-10"]
           },
           {
             "key": "type:epic",
             "label": "Epic",
-            "ids": [
-              "TASK-2.9"
-            ]
+            "ids": ["TASK-2.9"]
           },
           {
             "key": "type:feature",
             "label": "Feature",
-            "ids": [
-              "DRAFT-1",
-              "TASK-5",
-              "TASK-7",
-              "TASK-2.1"
-            ]
+            "ids": ["DRAFT-1", "TASK-5", "TASK-7", "TASK-2.1"]
           },
           {
             "key": "no-type",
             "label": "No type",
-            "ids": [
-              "TASK-4",
-              "TASK-8",
-              "TASK-2.10",
-              "TASK-11"
-            ]
+            "ids": ["TASK-4", "TASK-8", "TASK-2.10", "TASK-11"]
           }
         ],
         "choices": [
@@ -2216,51 +1992,29 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "task-2",
             "label": "TASK-2: Fix the login bug",
-            "ids": [
-              "TASK-2",
-              "TASK-2.1",
-              "TASK-2.10"
-            ]
+            "ids": ["TASK-2", "TASK-2.1", "TASK-2.10"]
           },
           {
             "key": "task-8",
             "label": "TASK-8: Epic root",
-            "ids": [
-              "TASK-8",
-              "TASK-5"
-            ]
+            "ids": ["TASK-8", "TASK-5"]
           },
           {
             "key": "task-99",
             "label": "TASK-99",
-            "ids": [
-              "TASK-2.9"
-            ]
+            "ids": ["TASK-2.9"]
           },
           {
             "key": "no-epic",
             "label": "No epic",
-            "ids": [
-              "DRAFT-1",
-              "task-3",
-              "TASK-4",
-              "TASK-6",
-              "TASK-7",
-              "TASK-10",
-              "TASK-11"
-            ]
+            "ids": ["DRAFT-1", "task-3", "TASK-4", "TASK-6", "TASK-7", "TASK-10", "TASK-11"]
           }
         ],
         "choices": [
@@ -2391,12 +2145,7 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
@@ -2548,51 +2297,29 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "task-2",
             "label": "TASK-2: Fix the login bug",
-            "ids": [
-              "TASK-2",
-              "TASK-2.1",
-              "TASK-2.10"
-            ]
+            "ids": ["TASK-2", "TASK-2.1", "TASK-2.10"]
           },
           {
             "key": "task-8",
             "label": "TASK-8: Epic root",
-            "ids": [
-              "TASK-8",
-              "TASK-5"
-            ]
+            "ids": ["TASK-8", "TASK-5"]
           },
           {
             "key": "task-99",
             "label": "TASK-99",
-            "ids": [
-              "TASK-2.9"
-            ]
+            "ids": ["TASK-2.9"]
           },
           {
             "key": "no-epic",
             "label": "No epic",
-            "ids": [
-              "task-3",
-              "TASK-7",
-              "TASK-4",
-              "TASK-10",
-              "TASK-6",
-              "DRAFT-1",
-              "TASK-11"
-            ]
+            "ids": ["task-3", "TASK-7", "TASK-4", "TASK-10", "TASK-6", "DRAFT-1", "TASK-11"]
           }
         ],
         "choices": [
@@ -2723,12 +2450,7 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
@@ -2749,17 +2471,12 @@
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "task-3",
-              "TASK-10"
-            ]
+            "ids": ["task-3", "TASK-10"]
           },
           {
             "key": "Blocked",
             "label": "Blocked",
-            "ids": [
-              "TASK-4"
-            ]
+            "ids": ["TASK-4"]
           }
         ],
         "choices": [
@@ -2890,22 +2607,14 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-6",
-              "TASK-2"
-            ]
+            "ids": ["TASK-6", "TASK-2"]
           }
         ],
         "choices": [
@@ -3036,29 +2745,19 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-2.9",
-              "TASK-2.1"
-            ]
+            "ids": ["TASK-2.9", "TASK-2.1"]
           },
           {
             "key": "Done",
             "label": "Done",
-            "ids": [
-              "TASK-2.10"
-            ]
+            "ids": ["TASK-2.10"]
           }
         ],
         "choices": [
@@ -3189,38 +2888,24 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-5",
-              "TASK-6",
-              "TASK-2",
-              "TASK-11"
-            ]
+            "ids": ["TASK-5", "TASK-6", "TASK-2", "TASK-11"]
           },
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "TASK-10"
-            ]
+            "ids": ["TASK-10"]
           },
           {
             "key": "Done",
             "label": "Done",
-            "ids": [
-              "TASK-7"
-            ]
+            "ids": ["TASK-7"]
           }
         ],
         "choices": [
@@ -3351,37 +3036,24 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-2.9",
-              "TASK-6",
-              "TASK-2"
-            ]
+            "ids": ["TASK-2.9", "TASK-6", "TASK-2"]
           },
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "TASK-10"
-            ]
+            "ids": ["TASK-10"]
           },
           {
             "key": "Blocked",
             "label": "Blocked",
-            "ids": [
-              "TASK-4"
-            ]
+            "ids": ["TASK-4"]
           }
         ],
         "choices": [
@@ -3512,46 +3184,29 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-2.9",
-              "TASK-5",
-              "TASK-6",
-              "TASK-2",
-              "TASK-11"
-            ]
+            "ids": ["TASK-2.9", "TASK-5", "TASK-6", "TASK-2", "TASK-11"]
           },
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "TASK-10"
-            ]
+            "ids": ["TASK-10"]
           },
           {
             "key": "Done",
             "label": "Done",
-            "ids": [
-              "TASK-7"
-            ]
+            "ids": ["TASK-7"]
           },
           {
             "key": "Blocked",
             "label": "Blocked",
-            "ids": [
-              "TASK-4"
-            ]
+            "ids": ["TASK-4"]
           }
         ],
         "choices": [
@@ -3682,30 +3337,19 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-5",
-              "TASK-6",
-              "TASK-2.1"
-            ]
+            "ids": ["TASK-5", "TASK-6", "TASK-2.1"]
           },
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "TASK-10"
-            ]
+            "ids": ["TASK-10"]
           }
         ],
         "choices": [
@@ -3836,36 +3480,24 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-2",
-              "TASK-11"
-            ]
+            "ids": ["TASK-2", "TASK-11"]
           },
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "task-3"
-            ]
+            "ids": ["task-3"]
           },
           {
             "key": "Blocked",
             "label": "Blocked",
-            "ids": [
-              "TASK-4"
-            ]
+            "ids": ["TASK-4"]
           }
         ],
         "choices": [
@@ -3996,40 +3628,24 @@
             "active": true
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-5",
-              "TASK-6",
-              "TASK-2",
-              "TASK-2.1",
-              "TASK-11"
-            ]
+            "ids": ["TASK-5", "TASK-6", "TASK-2", "TASK-2.1", "TASK-11"]
           },
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "task-3",
-              "TASK-10"
-            ]
+            "ids": ["task-3", "TASK-10"]
           },
           {
             "key": "Blocked",
             "label": "Blocked",
-            "ids": [
-              "TASK-4"
-            ]
+            "ids": ["TASK-4"]
           }
         ],
         "choices": [
@@ -4160,22 +3776,14 @@
             "active": true
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-8",
-              "TASK-2"
-            ]
+            "ids": ["TASK-8", "TASK-2"]
           }
         ],
         "choices": [
@@ -4306,29 +3914,19 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-6",
-              "TASK-2"
-            ]
+            "ids": ["TASK-6", "TASK-2"]
           },
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "task-3"
-            ]
+            "ids": ["task-3"]
           }
         ],
         "choices": [
@@ -4459,21 +4057,14 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "TASK-10"
-            ]
+            "ids": ["TASK-10"]
           }
         ],
         "choices": [
@@ -4604,32 +4195,19 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "DRAFT-1",
-              "TASK-5",
-              "TASK-8",
-              "TASK-2",
-              "TASK-2.1"
-            ]
+            "ids": ["DRAFT-1", "TASK-5", "TASK-8", "TASK-2", "TASK-2.1"]
           },
           {
             "key": "Done",
             "label": "Done",
-            "ids": [
-              "TASK-7"
-            ]
+            "ids": ["TASK-7"]
           }
         ],
         "choices": [
@@ -4760,36 +4338,24 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-2.9",
-              "TASK-2"
-            ]
+            "ids": ["TASK-2.9", "TASK-2"]
           },
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "task-3"
-            ]
+            "ids": ["task-3"]
           },
           {
             "key": "Done",
             "label": "Done",
-            "ids": [
-              "TASK-7"
-            ]
+            "ids": ["TASK-7"]
           }
         ],
         "choices": [
@@ -4920,45 +4486,29 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-5",
-              "TASK-6",
-              "TASK-2",
-              "TASK-2.1"
-            ]
+            "ids": ["TASK-5", "TASK-6", "TASK-2", "TASK-2.1"]
           },
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "TASK-10"
-            ]
+            "ids": ["TASK-10"]
           },
           {
             "key": "Done",
             "label": "Done",
-            "ids": [
-              "TASK-7"
-            ]
+            "ids": ["TASK-7"]
           },
           {
             "key": "Blocked",
             "label": "Blocked",
-            "ids": [
-              "TASK-4"
-            ]
+            "ids": ["TASK-4"]
           }
         ],
         "choices": [
@@ -5089,21 +4639,14 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "To Do",
             "label": "To Do",
-            "ids": [
-              "TASK-2"
-            ]
+            "ids": ["TASK-2"]
           }
         ],
         "choices": [
@@ -5234,12 +4777,7 @@
             "active": true
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
@@ -5260,25 +4798,17 @@
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "task-3",
-              "TASK-10"
-            ]
+            "ids": ["task-3", "TASK-10"]
           },
           {
             "key": "Done",
             "label": "Done",
-            "ids": [
-              "TASK-7",
-              "TASK-2.10"
-            ]
+            "ids": ["TASK-7", "TASK-2.10"]
           },
           {
             "key": "Blocked",
             "label": "Blocked",
-            "ids": [
-              "TASK-4"
-            ]
+            "ids": ["TASK-4"]
           }
         ],
         "choices": [
@@ -5409,12 +4939,7 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
@@ -5435,25 +4960,17 @@
           {
             "key": "In Progress",
             "label": "In Progress",
-            "ids": [
-              "task-3",
-              "TASK-10"
-            ]
+            "ids": ["task-3", "TASK-10"]
           },
           {
             "key": "Done",
             "label": "Done",
-            "ids": [
-              "TASK-7",
-              "TASK-2.10"
-            ]
+            "ids": ["TASK-7", "TASK-2.10"]
           },
           {
             "key": "Blocked",
             "label": "Blocked",
-            "ids": [
-              "TASK-4"
-            ]
+            "ids": ["TASK-4"]
           }
         ],
         "choices": [
@@ -5584,21 +5101,14 @@
             "active": false
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       },
       {
         "groups": [
           {
             "key": "v3",
             "label": "v3",
-            "ids": [
-              "TASK-11"
-            ]
+            "ids": ["TASK-11"]
           }
         ],
         "choices": [
@@ -5729,12 +5239,7 @@
             "active": true
           }
         ],
-        "blocked": [
-          "TASK-2",
-          "task-3",
-          "TASK-4",
-          "TASK-11"
-        ]
+        "blocked": ["TASK-2", "task-3", "TASK-4", "TASK-11"]
       }
     ]
   }

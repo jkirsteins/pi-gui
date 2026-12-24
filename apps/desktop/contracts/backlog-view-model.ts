@@ -403,7 +403,10 @@ export interface FilterChoice {
   readonly toggle: (filters: BacklogFilters) => BacklogFilters;
 }
 
-export const READINESS_CHOICES: readonly { readonly value: BacklogReadiness; readonly label: string }[] = [
+export const READINESS_CHOICES: readonly {
+  readonly value: BacklogReadiness;
+  readonly label: string;
+}[] = [
   { value: "ready", label: "Ready" },
   { value: "blocked", label: "Blocked" },
 ];
