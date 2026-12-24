@@ -201,7 +201,7 @@ pub struct ThreadIntent {
 
 ## Size
 
-The change has 27 scenarios: 13 desktop (`thread-intent`, `epic-workflow`) and 14 phone (`remote-protocol`, `desktop-remote-api`, `remote-client-core`, `ios-app`). The two halves meet only at `readThreadIntent` (Decision 1).
+The change has 23 scenarios: 10 desktop (`thread-intent`, `epic-workflow`) and 13 phone (`remote-protocol`, `desktop-remote-api`, `remote-client-core`, `ios-app`). The two halves meet only at `readThreadIntent` (Decision 1).
 
 Decision: one change, one pull request. The designer offered two slices (desktop, then iPhone); the user chose to keep one change. Tasks run desktop first (groups 1 to 3), then phone (groups 4 to 6), so the desktop half is complete and green before the phone work starts.
 
@@ -328,3 +328,11 @@ Test: the new unit scenario "The watcher reports a write to the old task folder 
 - Reworded: the requirement "The intent follows the task state file" now names both task folders and says the watch lasts until the app really quits.
 - Added: the scenarios "The watcher reports a write to the old task folder the lifecycle falls back to" (unit) and "A cancelled quit keeps the intent following the task state file" (e2e).
 - Removed: none. The change now has 27 scenarios (13 desktop, 14 phone).
+
+### Contract rewrite after the user's review of round 3
+
+The user asked for specs at the level of user-visible behaviour. The specs no longer name the watcher, the task folders, `taskStateRevision`, functions or Electron events; those stay in this design. Changes to the scenarios:
+- Dropped as scenarios, kept as unit tests in the code: "The watcher reports a state file created in folders that did not exist" and "The watcher reports a write to the old task folder the lifecycle falls back to" (`tests/unit/task-state-watcher.spec.ts`), and "Each kind of thread gets its intent" (`tests/unit/thread-intent.spec.ts`).
+- Merged: "An intent of control characters is cut by its JSON size" into "A long intent is cut and every message still fits"; its check runs both unit tests.
+- Reworded in behaviour terms, same tests: "Layout rules put the Intent tab first" became "Closing a tab moves to Intent only when nothing else is left"; "Only a lifecycle task state makes a thread a task thread" became "Only a lifecycle task shows the task's intent"; the two "follows the task state" scenarios and the cancelled-quit scenario; the phone scenarios.
+- Requirement texts of `thread-intent`, `desktop-remote-api`, `remote-protocol`, `remote-client-core` and `ios-app` were tightened with the same approved behaviour.

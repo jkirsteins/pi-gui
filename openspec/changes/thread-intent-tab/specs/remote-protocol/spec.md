@@ -2,7 +2,7 @@
 
 ### Requirement: Snapshots and changes may carry the subscribed thread's intent
 
-`StateSnapshot` and `StateChange` SHALL have an optional `intent`: `ThreadIntent { kind, text }`, `kind` one of `understanding`, `unconfirmed`, `message` and `empty`. An empty `text` and an absent `intent` SHALL be left out of the JSON, so messages without them read and write as before and the protocol version SHALL NOT change. The generated TypeScript and Swift types and the README's Projection section SHALL include it.
+Snapshots and changes SHALL be able to carry the open thread's intent: its kind (`understanding`, `unconfirmed`, `message` or `empty`) and its text. A message without an intent SHALL read and write exactly as before, so the protocol version SHALL NOT change.
 
 #### Scenario: The intent round-trips and a snapshot without it is unchanged
 

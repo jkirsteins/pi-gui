@@ -2,7 +2,7 @@
 
 ### Requirement: The thread screen opens the thread's intent in a sheet
 
-When the open thread's view has an `intent`, the thread screen's navigation bar SHALL show an "Intent" button (`intent-button`) that opens a sheet (`intent-sheet`) titled "Intent" with a "Done" button. The sheet SHALL show the `note` (`intent-note`), if any, above the blocks, drawn like reply blocks with diagrams, and SHALL follow the core's current view while open. Without an `intent` the button SHALL NOT show.
+When the open thread has an intent, the thread screen SHALL show an "Intent" button. It SHALL open a sheet titled "Intent" with a "Done" button, which shows the note, if any, above the intent text, with diagrams drawn. The open sheet SHALL follow changes to the intent. Without an intent there SHALL be no button.
 
 #### Scenario: The sheet shows the confirmed understanding with its diagram, the same in the lead and its worker
 

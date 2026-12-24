@@ -2,7 +2,7 @@
 
 ### Requirement: The open thread's view carries its intent
 
-The mirror SHALL keep the open thread's `intent` from its newest snapshot, replace it with the `intent` of each applied change that has one, and clear it when another thread opens. The view's `intent` SHALL then be an `IntentView` with `kind`, `note` and `blocks`: the text as finished markdown, rendered once per text. `note` SHALL be "Not confirmed yet." for `unconfirmed` and the empty line for `empty`. Intent diagrams SHALL load like transcript diagrams.
+The open thread's view SHALL carry that thread's intent as rendered markdown, with the note "Not confirmed yet." for a task that is not confirmed yet and the line "No intent yet. It shows the first message once there is one." when there is no message. It SHALL follow every change, show only the open thread's intent, and draw its diagrams like transcript diagrams.
 
 #### Scenario: The open thread shows its intent and follows changes
 
@@ -29,7 +29,7 @@ The mirror SHALL keep the open thread's `intent` from its newest snapshot, repla
 
 ### Requirement: The demo threads carry intents
 
-The demo host SHALL send an `intent` for the subscribed thread in every snapshot. The pricing-page task ("Add a pricing page", its Designer and its Implementer) SHALL have the same `understanding` with a Mermaid diagram. The release-notes task lead ("Write the release notes") SHALL have `unconfirmed` with its first user entry's text. Every other demo thread SHALL have `message` with its first user entry's text, or `empty` when it has none.
+Every demo thread SHALL have an intent. The pricing-page task ("Add a pricing page", its Designer and its Implementer) SHALL share one confirmed understanding with a diagram. "Write the release notes" SHALL show its first message as not confirmed yet. Every other demo thread SHALL show its first message, or the empty line when it has none.
 
 #### Scenario: The demo sends each kind of intent
 
@@ -41,7 +41,7 @@ The demo host SHALL send an `intent` for the subscribed thread in every snapshot
 
 ### Requirement: The demo confirms an understanding live
 
-The first message the user sends to "Write the release notes" SHALL make the demo confirm that task's understanding 15 demo ticks later. The demo SHALL then give that task's threads the `understanding` intent and send a change with it when one of them is open.
+About 6 seconds after the user first sends a message to "Write the release notes", the demo SHALL confirm that task's understanding, and an open thread of that task SHALL show it.
 
 #### Scenario: The demo confirms the release notes understanding while the thread is open
 
