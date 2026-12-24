@@ -873,3 +873,49 @@ test("a start repeated on a new phone connection gets the first start's answer",
   ]);
   second.dispose();
 });
+
+test("a cut failure summary keeps whole characters", async () => {
+  const time = fakeClock();
+  const error = "x".repeat(196) + "\u{1F600}".repeat(10);
+  const start = {
+    id: "P1:uuid-1",
+    workspaceId: "P1",
+    sessionId: "uuid-1",
+    rootWorkspaceId: "P1",
+    environment: "worktree" as const,
+    prompt: "Hi",
+    createdAt: "2026-09-21T12:00:00.000Z",
+    status: "failed" as const,
+    error,
+    steps: [
+      {
+        id: "worktree" as const,
+        state: "failed" as const,
+        startedAt: "2026-09-21T12:00:00.000Z",
+        durationMs: 2,
+      },
+    ],
+  };
+  const base = stateOf([]);
+  const fake = fakeHost(
+    {
+      ...base,
+      workspaces: [{ ...base.workspaces[0]!, id: "P1" }],
+      workspaceOrder: ["P1"],
+      threadStarts: [start],
+    },
+    time.at,
+  );
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: start.id } });
+  await flush();
+  const message = fake.sent.at(-1)!.message;
+  if (message.type !== "state_snapshot") throw new Error("expected a snapshot");
+  const entry = (message.content.transcript?.entries ?? []).find((e) => e.tool?.failed)!;
+  const text = (JSON.parse(JSON.stringify({ text: entry.text })) as { text: string }).text;
+  expect(text).toBe("Creating worktree failed. " + "x".repeat(196) + "\u{1F600}" + "...");
+  expect(text).not.toMatch(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u,
+  );
+  view.dispose();
+});
