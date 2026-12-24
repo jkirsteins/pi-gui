@@ -361,7 +361,7 @@ export function expectTurnSlotSettings(value: unknown): Partial<TurnSlotSettings
     return field;
   };
   const settings: Partial<Record<keyof TurnSlotSettings, boolean | number>> = {};
-  for (const key of ["capEnabled", "loadPauseEnabled"] as const) {
+  for (const key of ["capEnabled", "loadPauseEnabled", "diskPauseEnabled"] as const) {
     if (Object.hasOwn(record, key)) settings[key] = expectBoolean(record[key], `settings.${key}`);
   }
   for (const key of [
@@ -370,6 +370,8 @@ export function expectTurnSlotSettings(value: unknown): Partial<TurnSlotSettings
     "resumeBelow",
     "resumeAfterSeconds",
     "loadFloor",
+    "diskLowGb",
+    "diskCriticalGb",
   ] as const) {
     if (Object.hasOwn(record, key)) settings[key] = number(key);
   }
