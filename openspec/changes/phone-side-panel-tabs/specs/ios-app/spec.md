@@ -1,0 +1,73 @@
+## REMOVED Requirements
+
+### Requirement: The thread screen opens the thread's intent in a sheet
+
+**Reason**: The Intent button and its sheet become the side panel button and sheet, whose first tab is the intent. The new requirement "The thread screen has a side panel whose first tab is Intent" replaces it and keeps its scenarios, reworded for the new button.
+**Migration**: None. The UI tests change in the same commit.
+
+## ADDED Requirements
+
+### Requirement: The thread screen has a side panel whose first tab is Intent
+
+Every thread screen SHALL show a side panel button: a sidebar icon at the top right, labelled "Side panel". It SHALL open a sheet with a "Done" button and a row of tabs. "Intent" SHALL be the first tab of every thread. It SHALL show the intent's note, if any, above the intent text, with diagrams drawn, and the empty line when there is no intent. It SHALL follow live changes. Details are in design.md, Decision 6.
+
+#### Scenario: The Intent tab shows the confirmed understanding with its diagram, the same in the lead and its worker
+
+- **WHEN** the user starts the demo, opens "Run epic TASK-30", taps the "TASK-30.1" pill (the subtask lead "Add a pricing page"), taps the side panel button, taps "Done", taps the "Designer" pill and taps the side panel button again
+- **THEN** both times the sheet shows the Intent tab selected and no Workflow tab, a text containing "pricing page", no `intent-note`, and one element whose identifier starts with `diagram-mermaid:` with the value "loaded"
+- **AND** both times the diagram element has the same identifier
+- **AND** after "Done" the sheet is gone and `read-only-notice` shows
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testIntentTabShowsTheUnderstandingInLeadAndWorker`
+
+#### Scenario: A plain thread's side panel has only the Intent tab, with the note, the first message or the empty line
+
+- **WHEN** the user starts the demo and, in turn, opens "Write the release notes", "Add an offline banner" and "Ship the docs", and in each taps the side panel button, checks the sheet, taps "Done" and goes back
+- **THEN** each sheet has the `side-panel-tab-intent` tab, selected, and no `side-panel-tab-workflow`
+- **AND** in "Write the release notes", `intent-note` reads "Not confirmed yet." and is above the first text of the Intent tab
+- **AND** in "Add an offline banner", there is no `intent-note` and the Intent tab shows the text "Question 0", that thread's first user entry
+- **AND** in "Ship the docs", which holds no user message, `intent-note` reads "No intent yet. It shows the first message once there is one."
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testPlainThreadSidePanelHasOnlyTheIntentTab`
+
+#### Scenario: The open Intent tab follows a live change of the intent
+
+- **WHEN** the user starts the demo, opens "Write the release notes", sends "Confirm it", and at once taps the side panel button, and keeps the sheet open
+- **THEN** right after the tap, `intent-note` reads "Not confirmed yet."
+- **AND** within 20 seconds, without closing the sheet, `intent-note` is gone and the sheet shows the heading "Release notes" and a text containing "2.0 release notes"
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testIntentTabFollowsALiveChange`
+
+#### Scenario: The side panel button keeps the layout and touch rules
+
+- **WHEN** the UI tests walk the thread "Approve the dark mode design" and the running thread "Add an offline banner", both of which show the side panel button
+- **THEN** no element leaves the window or overlaps another, by the probe's rules, and the side panel button is at least 44 points wide and 44 points high
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/LayoutTests/testScreensDoNotOverlapOrClip && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/LayoutTests/testControlsAreBigEnoughToTap`
+
+### Requirement: A workflow thread's side panel has a Workflow tab with the board
+
+A workflow thread's sheet SHALL have a second tab, "Workflow", and SHALL open on it. The tab SHALL show the board worded like the desktop board, and SHALL follow live changes. Tapping a row or an attention item that names a lead SHALL close the sheet and open that lead. The approve button SHALL approve every listed design. Other threads SHALL have no Workflow tab. Details are in design.md, Decision 6.
+
+#### Scenario: A workflow thread's side panel opens on the Workflow tab and shows the board
+
+- **WHEN** the user starts the demo, opens "Run epic TASK-30" and taps the side panel button
+- **THEN** the sheet has the tabs `side-panel-tab-intent` and `side-panel-tab-workflow`, Intent left of Workflow, and Workflow is selected
+- **AND** the board shows the title "Workflow: TASK-30", "1 of 6 done", "1 needs you", "1 failed" and "1 of 1 slots in use"
+- **AND** `workflow-attention-TASK-30.3`, whose label contains "TASK-30.3 failed", is above `workflow-attention-TASK-30.1`, whose label contains "TASK-30.1 needs you"
+- **AND** `workflow-step-1`'s label contains "Plans and prices" and "1 of 3 done", `workflow-step-2`'s label contains "Checkout" and "0 of 3 done", and both have the value "expanded"
+- **AND** the rows have these values: `workflow-row-TASK-30.1` "Needs you", `workflow-row-TASK-30.3` "Failed", `workflow-row-TASK-30.4` "Waiting on TASK-30.1", `workflow-row-TASK-30.5` "Blocked: TASK-30.3 ended without a merge" and `workflow-row-TASK-30.6` "Ready - queued"; `workflow-error-TASK-30.3` reads "The checks failed: 2 tests did not pass."; there is no `workflow-row-TASK-30.2`, and `workflow-done-fold-1` reads "1 done"
+- **AND** `workflow-designs` shows "Designs ready for approval" and "Add a pricing page", and `workflow-approve` reads "Approve 1 design"
+- **WHEN** the user taps `workflow-done-fold-1`, then taps `workflow-step-2`, then taps `side-panel-tab-intent`
+- **THEN** after the first tap `workflow-row-TASK-30.2` has the value "Done"; after the second `workflow-step-2` has the value "collapsed" and there is no `workflow-row-TASK-30.4`; after the third the Intent tab is selected and shows the text "Question 0"
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWorkflowSidePanelOpensOnTheBoard`
+
+#### Scenario: Tapping a subtask row or an attention item opens its lead
+
+- **WHEN** the user starts the demo, opens "Run epic TASK-30", taps the side panel button and taps `workflow-row-TASK-30.1`; then taps the "Workflow" pill, taps the side panel button and taps `workflow-attention-TASK-30.1`
+- **THEN** in the sheet `workflow-row-TASK-30.3`, whose subtask has no lead, is not enabled
+- **AND** after each tap on TASK-30.1 the sheet is gone, the "TASK-30.1" pill is selected and the "Chat with Workflow" button shows
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWorkflowSidePanelOpensASubtaskLead`
+
+#### Scenario: Approving the listed designs from the phone updates the open board
+
+- **WHEN** the user starts the demo, opens "Run epic TASK-30", taps the side panel button and taps `workflow-approve`, and keeps the sheet open
+- **THEN** within 10 seconds `workflow-designs` is gone, `workflow-row-TASK-30.1` has the value "Running", there is no `workflow-attention-TASK-30.1`, and the board shows "1 running" and no "needs you"
+- **AND** the sheet stayed open on the Workflow tab
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWorkflowSidePanelApprovesTheListedDesigns`
