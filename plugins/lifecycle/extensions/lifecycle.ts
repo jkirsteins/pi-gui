@@ -642,6 +642,31 @@ function lifecycle(
 
   pi.on("agent_settled" as never, async (_event: unknown, ctx: ExtensionContext) => {
     place ??= await locate(ctx);
+    if (
+      place?.active &&
+      assignment.kind === "role" &&
+      assignment.role === "babysitter" &&
+      stateOf(place).stage === "monitor"
+    ) {
+      pi.events.emit("pi-gui:parent-command", {
+        sessionId: ctx.sessionManager.getSessionId(),
+        command: "/lifecycle-merge-check",
+      });
+      return;
+    }
+    await settleMonitor(ctx);
+  });
+
+  pi.registerCommand("lifecycle-merge-check", {
+    description: "Re-check the task's pull request: CI and Ready marks and the merge card.",
+    handler: async (_args, ctx) => {
+      if (!ctx.isIdle()) return;
+      await settleMonitor(ctx);
+    },
+  });
+
+  async function settleMonitor(ctx: ExtensionContext): Promise<void> {
+    place ??= await locate(ctx);
     if (!place?.active || assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(place);
     if (state.stage !== "monitor" || !state.taskName) return;
@@ -700,7 +725,7 @@ function lifecycle(
         ),
       );
     }
-  });
+  }
 
   // A new run in this thread (the user's message, a worker's report) closes an open merge card.
   pi.on("agent_start", async () => {
