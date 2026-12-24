@@ -24,5 +24,5 @@ None.
 ## Impact
 
 - `plugins/lifecycle/extensions/lifecycle.ts`: the monitor part of the lead's `agent_settled` moves into a function; a new command; the babysitter's `agent_settled` emits the event. Plugin test fakes get a no-op `registerCommand`.
-- `apps/desktop/electron/orchestration/orchestration-runtime.ts`, `runtime/runtime-bridges.ts`, `main.ts`, `orchestration/app-store-orchestration.ts`, `application/app-store.ts`: the new event, bridge method and store method.
+- `apps/desktop/electron/orchestration/orchestration-runtime.ts`, `runtime/runtime-bridges.ts`, `main.ts`, `application/app-store.ts`: the new event, bridge method and store method.
 - New tests: `plugins/lifecycle/test/lifecycle-merge-check.test.ts`, `apps/desktop/tests/core/babysitter-merge-refresh.spec.ts`.
