@@ -2720,10 +2720,13 @@ export class DesktopAppStore {
           console.warn("[disk-space] settling the disk pause failed", error),
         );
     if (this.diskSampleMs === undefined) {
-      void settle();
+      settle().catch(() => undefined);
       return;
     }
-    void this.diskMonitor.sample().finally(settle);
+    this.diskMonitor
+      .sample()
+      .finally(settle)
+      .catch(() => undefined);
   }
 
   private readonly diskWaiters: (() => void)[] = [];

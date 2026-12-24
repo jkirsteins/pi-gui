@@ -1019,7 +1019,6 @@ export default function App() {
           onUnarchiveSession={threadMenu.restore}
         />
       ) : null}
-
       <main className={mainClassName} style={workbenchWidth.style}>
         <DiskSpaceBanner space={snapshot.diskSpace} />
         {snapshot.quitWait ? (

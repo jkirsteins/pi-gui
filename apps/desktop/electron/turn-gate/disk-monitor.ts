@@ -57,9 +57,9 @@ export class DiskMonitor {
     }
     if (this.options.sampleEveryMs !== undefined && this.handle === undefined) {
       this.handle = this.options.timers.setInterval(() => {
-        void this.sample();
+        this.sample().catch(() => undefined);
       }, this.options.sampleEveryMs);
-      void this.sample();
+      this.sample().catch(() => undefined);
     }
   }
 

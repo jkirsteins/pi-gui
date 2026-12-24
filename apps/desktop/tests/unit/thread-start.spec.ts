@@ -76,6 +76,7 @@ async function makeHost(options: { failSession?: boolean; failRefresh?: boolean 
       messages.push({ ref, text });
       options?.onDispatched?.();
     },
+    diskLevel: () => "normal" as const,
     putThreadStart: (record: ThreadStartRecord) => {
       startId ||= record.id;
       starts.set(record.id, record);
