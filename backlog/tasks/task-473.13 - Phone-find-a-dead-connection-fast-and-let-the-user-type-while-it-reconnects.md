@@ -4,10 +4,12 @@ title: 'Phone: find a dead connection fast, and let the user type while it recon
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
+updated_date: '2026-12-24T10:09:05Z'
 labels:
   - ios
   - remote
-dependencies: []
+dependencies:
+  - TASK-473.5
 parent_task_id: TASK-473
 priority: high
 type: bug
