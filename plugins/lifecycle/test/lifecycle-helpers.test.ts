@@ -48,6 +48,7 @@ async function helper(stage: "design" | "build") {
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: (flag: string) => (flag === "pi-gui-parent-session" ? "parent-1" : undefined),
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},

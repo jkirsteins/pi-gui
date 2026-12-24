@@ -20,6 +20,7 @@ async function threadIn(cwd: string) {
     appendEntry: () => {},
     registerTool: () => {},
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},

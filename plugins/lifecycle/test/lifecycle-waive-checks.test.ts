@@ -296,6 +296,7 @@ async function lead(state: Partial<TaskState>, pr: string) {
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
