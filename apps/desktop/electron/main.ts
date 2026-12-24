@@ -70,6 +70,7 @@ import {
 } from "./extensions/extension-view-owner";
 import { performExtensionViewHostAction } from "./extensions/extension-view-actions";
 import { lifecycleRoot } from "./extensions/lifecycle-builtin";
+import { bootstrapRoot } from "./extensions/project-bootstrap";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
@@ -1259,6 +1260,11 @@ app
         additionalSkillPaths: [pupSkillsDir],
         turnCaptureTimeoutMs: TURN_CAPTURE_BACKSTOP_MS,
         lifecycleRoot: lifecycleRoot({
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+        }),
+        bootstrapRoot: bootstrapRoot({
           isPackaged: app.isPackaged,
           resourcesPath: process.resourcesPath,
           appPath: app.getAppPath(),

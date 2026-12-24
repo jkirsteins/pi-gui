@@ -1,5 +1,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -65,7 +72,10 @@ test("a mid-size file warns and an oversized file is blocked", () => {
   const blocked = commit(dir, env);
   expect(blocked.code).not.toBe(0);
   expect(blocked.output).toContain("big.txt");
-  const count = execFileSync("git", ["rev-list", "--count", "HEAD"], { cwd: dir, encoding: "utf8" });
+  const count = execFileSync("git", ["rev-list", "--count", "HEAD"], {
+    cwd: dir,
+    encoding: "utf8",
+  });
   expect(count.trim()).toBe("1");
 });
 
