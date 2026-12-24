@@ -37,6 +37,7 @@ import {
   projectTranscript,
   sectionMessage,
   projectIntent,
+  projectWorkflow,
   snapshotMessages,
   threadStartTranscript,
   type PhoneChange,
@@ -103,6 +104,9 @@ export function diffProjection(
   }
   if (next.intent && !sameJson(previous.intent, next.intent)) {
     change.intent = next.intent;
+  }
+  if (next.workflow && !sameJson(previous.workflow, next.workflow)) {
+    change.workflow = next.workflow;
   }
   const nextIds = next.threads.map((thread) => thread.id);
   const nextSet = new Set(nextIds);
@@ -416,6 +420,7 @@ export class PhoneView {
     const session = found.session;
     const cards = projectCards(state, open);
     const openIds = openQuestionIds(state, open);
+    const workflow = projectWorkflow(state, open, new Set(list.threads.map((entry) => entry.id)));
     const intent = this.host.threadIntent(open).then(
       (value) => projectIntent(value),
       (error: unknown) => {
@@ -431,6 +436,7 @@ export class PhoneView {
           cards,
           limits,
           ...(projectedIntent ? { intent: projectedIntent } : {}),
+          ...(workflow ? { workflow } : {}),
           transcript: {
             thread,
             entries: projectTranscript(transcript ?? [], session.status, openIds),
@@ -441,7 +447,8 @@ export class PhoneView {
       })
       .catch((error: unknown) => {
         console.error("[phone] transcript failed", error);
-        if (id === this.refreshId && !this.disposed) this.push({ ...list, cards, limits });
+        if (id === this.refreshId && !this.disposed)
+          this.push({ ...list, cards, limits, ...(workflow ? { workflow } : {}) });
       });
   }
 }
