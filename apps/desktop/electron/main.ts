@@ -48,7 +48,7 @@ import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mc
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
 import { imageBufferSize } from "./ipc/composer-attachment-pixels";
-import { archiveRefusal } from "./remote/phone-commands";
+import { archiveIfLive } from "./remote/phone-commands";
 import { PhoneView } from "./remote/phone-view";
 import { phonePushSink, RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
@@ -1438,12 +1438,9 @@ app
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
               archive: (sessionRef) =>
                 withActionErrorScope(() =>
-                  windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () => {
-                    // Queued commands were checked against an older state: check again here.
-                    const refusal = archiveRefusal(store.snapshot(), sessionRef);
-                    if (refusal) return store.withError(new Error(refusal));
-                    return store.archiveSession(sessionRef);
-                  }),
+                  windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
+                    archiveIfLive(store, sessionRef),
+                  ),
                 ),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),

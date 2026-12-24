@@ -18,6 +18,21 @@ export function archiveRefusal(state: DesktopAppState, ref: SessionRef): string 
   return session.archivedAt ? "The thread is archived" : undefined;
 }
 
+/**
+ * The queued part of a phone archive. It checks the live state again and throws a refusal,
+ * so the refusal reaches only the phone and never the desktop's own error state.
+ */
+export function archiveIfLive(
+  store: {
+    snapshot(): DesktopAppState;
+    archiveSession(ref: SessionRef): Promise<DesktopAppState>;
+  },
+  ref: SessionRef,
+): Promise<DesktopAppState> {
+  const refusal = archiveRefusal(store.snapshot(), ref);
+  return refusal ? Promise.reject(new Error(refusal)) : store.archiveSession(ref);
+}
+
 export interface PhoneCommandHost {
   snapshot(): DesktopAppState;
   submit(

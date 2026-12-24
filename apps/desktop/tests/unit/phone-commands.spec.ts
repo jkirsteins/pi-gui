@@ -8,6 +8,7 @@ import { createConversationOwner } from "../../electron/conversation/app-store-c
 import { CardClaims } from "../../electron/conversation/card-claims";
 import { messageBytes } from "../../electron/remote/phone-projection";
 import {
+  archiveIfLive,
   archiveRefusal,
   handlePhoneCommand,
   phoneSubmitOptions,
@@ -228,6 +229,30 @@ test("two archives checked against the same snapshot archive once", async () => 
       content: { id: "2", ok: false, error: "The thread is archived" },
     },
   ]);
+});
+
+test("a refused queued archive reaches only the phone, not the desktop's error state", async () => {
+  const live = stateOf([session("a", "A"), session("b", "B")]);
+  const errors: string[] = [];
+  const archived: string[] = [];
+  const store = {
+    snapshot: () => live,
+    archiveSession: async (r: SessionRef) => {
+      archived.push(r.sessionId);
+      live.workspaces[0]!.sessions.find((s) => s.id === r.sessionId)!.archivedAt =
+        "2026-09-21T13:00:00.000Z";
+      return live;
+    },
+    withError: async (error: unknown) => {
+      errors.push(String(error));
+      return live;
+    },
+  };
+  await archiveIfLive(store, ref("a"));
+  await expect(archiveIfLive(store, ref("a"))).rejects.toThrow("The thread is archived");
+  await expect(archiveIfLive(store, ref("gone"))).rejects.toThrow("Unknown thread");
+  expect(archived).toEqual(["a"]);
+  expect(errors).toEqual([]);
 });
 
 test("phone commands are checked and an invalid one changes nothing", async () => {
