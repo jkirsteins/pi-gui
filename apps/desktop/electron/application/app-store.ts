@@ -594,7 +594,7 @@ export class DesktopAppStore {
         clearInterval: (handle) => clearInterval(handle as NodeJS.Timeout),
       },
       sampleEveryMs: options.diskSampleMs,
-      onChange: ({ level, freeBytes }) => this.onDiskChange(level, freeBytes),
+      onChange: ({ level }) => this.onDiskChange(level),
     });
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
     this.bundledMcpServers = options.bundledMcpServers ?? [];
@@ -2736,17 +2736,7 @@ export class DesktopAppStore {
     return new Promise((resolve) => this.diskWaiters.push(resolve));
   }
 
-  private onDiskChange(level: DiskLevel, freeBytes: number | undefined): void {
-    const settings = this.state.turnSlotSettings;
-    const diskSpace =
-      level === "normal" || freeBytes === undefined
-        ? undefined
-        : {
-            level,
-            freeBytes,
-            resumeAtGb: (level === "low" ? settings.diskLowGb : settings.diskCriticalGb) + 2,
-          };
-    this.state = { ...this.state, diskSpace, revision: this.state.revision + 1 };
+  private onDiskChange(level: DiskLevel): void {
     if (level !== "critical") {
       for (const resolve of this.diskWaiters.splice(0)) resolve();
     }
@@ -2754,6 +2744,29 @@ export class DesktopAppStore {
     this.threadPauses.setDiskCritical(level === "critical").catch((error: unknown) => {
       console.warn("[disk-space] stopping or continuing threads failed", error);
     });
+    this.emit();
+  }
+
+  /** The banner state, read from the monitor at every publish so it never goes stale. */
+  private withDiskSpace(input: DesktopAppState): DesktopAppState {
+    const level = this.diskMonitor.level();
+    const freeBytes = this.diskMonitor.freeBytes();
+    if (level === "normal" || freeBytes === undefined) {
+      if (input.diskSpace === undefined) return input;
+      const { diskSpace: _removed, ...rest } = input;
+      return rest;
+    }
+    const settings = input.turnSlotSettings;
+    const resumeAtGb = (level === "low" ? settings.diskLowGb : settings.diskCriticalGb) + 2;
+    const previous = input.diskSpace;
+    if (
+      previous?.level === level &&
+      previous.freeBytes === freeBytes &&
+      previous.resumeAtGb === resumeAtGb
+    ) {
+      return input;
+    }
+    return { ...input, diskSpace: { level, freeBytes, resumeAtGb } };
   }
 
   /** Merges the given fields onto the current settings, so concurrent edits of other fields survive. */
@@ -6470,9 +6483,11 @@ export class DesktopAppStore {
     this.turnGate.update();
     this.state = this.withThreadPause(
       this.withTurnWait(
-        this.withPhoneAccess(
-          this.withRuntimeStatus(
-            this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+        this.withDiskSpace(
+          this.withPhoneAccess(
+            this.withRuntimeStatus(
+              this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+            ),
           ),
         ),
       ),

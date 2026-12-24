@@ -372,6 +372,31 @@ test("low disk pauses a scheduled run and the banner shows in every view", async
   }
 });
 
+test("the disk banner follows new readings and new marks", async () => {
+  test.setTimeout(120_000);
+  const rig = await startRig(() => undefined);
+  try {
+    const title = rig.window.getByTestId("disk-space-banner-title");
+    await feedDisk(rig, 40);
+    await expect(title).toHaveText("Low disk space: 40 GB free");
+    await feedDisk(rig, 45);
+    await expect(title).toHaveText("Low disk space: 45 GB free", { timeout: 5000 });
+    await rig.window.getByRole("button", { name: "Settings", exact: true }).click();
+    await rig.window.getByRole("button", { name: "Agent turns", exact: true }).click();
+    const low = rig.window.getByTestId("settings-surface").getByLabel("Low disk space below", {
+      exact: true,
+    });
+    await low.fill("55");
+    await low.press("Enter");
+    await expect(rig.window.getByTestId("disk-space-banner-detail")).toHaveText(
+      "Scheduled runs, reviewers and babysitters wait until 57 GB is free.",
+      { timeout: 5000 },
+    );
+  } finally {
+    await rig.close();
+  }
+});
+
 test("the disk settings default, refuse a bad value and survive a restart", async () => {
   test.setTimeout(180_000);
   const rig = await startRig(() => undefined);
