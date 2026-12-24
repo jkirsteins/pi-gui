@@ -130,10 +130,10 @@ export class RemoteBridgeOwner {
   }
 
   /** Asks the bridge to push a notification for the thread to the confirmed phone. */
-  pushToPhone({ thread, title, body }: PhonePush): void {
+  pushToPhone({ thread, title, body, quick }: PhonePush): void {
     this.child?.postMessage({
       type: "input",
-      input: { type: "push", content: { thread, title, body } },
+      input: { type: "push", content: { thread, title, body, ...(quick ? { quick } : {}) } },
     });
   }
 

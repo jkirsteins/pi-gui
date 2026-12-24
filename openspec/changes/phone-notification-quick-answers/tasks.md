@@ -8,9 +8,9 @@
 
 ## 2. The phone push carries the quick answer (spec `desktop-notifications`)
 
-- [ ] 2.1 Write the test "the phone push carries the quick answer exactly when the sidebar rule gives the card" in `apps/desktop/tests/unit/thread-notifier.spec.ts`. Run it and see it fail.
-- [ ] 2.2 Add `PhoneQuickAnswer`, `PhonePush.quick`, `ThreadNotification.quick` and `phoneQuickAnswer` to `thread-notifier.ts`, and pass `quick` in `remote-bridge-owner.ts` (decision 2).
-- [ ] 2.3 Run the scenario check, the other `thread-notifier.spec.ts` tests and the notification manager source check; commit and push.
+- [x] 2.1 Write the test "the phone push carries the quick answer exactly when the sidebar rule gives the card" in `apps/desktop/tests/unit/thread-notifier.spec.ts`. Run it and see it fail.
+- [x] 2.2 Add `PhoneQuickAnswer`, `PhonePush.quick`, `ThreadNotification.quick` and `phoneQuickAnswer` to `thread-notifier.ts`, and pass `quick` in `remote-bridge-owner.ts` (decision 2).
+- [x] 2.3 Run the scenario check, the other `thread-notifier.spec.ts` tests and the notification manager source check; commit and push.
 
 ## 3. The bridge seals the quick answer (spec `desktop-remote-bridge`)
 
