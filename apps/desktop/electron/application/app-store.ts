@@ -219,11 +219,11 @@ import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { WorktreeTracker, type TrackedWorktree } from "../platform/worktrees/worktree-tracking";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
 import {
-  archiveFamilyOf,
   type ArchiveFamilyState,
   descendantThreads,
   selectionAfterArchive,
   workflowArchiveOrderOf,
+  workflowTreeOf,
 } from "../../contracts/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
@@ -5164,7 +5164,11 @@ export class DesktopAppStore {
   async markTaskArchivePending(sessionRef: SessionRef): Promise<DesktopAppState> {
     await this.initialize();
     const state: ArchiveFamilyState = this.state;
-    const family = archiveFamilyOf(state, sessionRef);
+    // Archived threads stay in: the stand-down on Done may have archived the workers already.
+    const family = [
+      ...descendantThreads(state.childThreadLinks ?? [], sessionRef),
+      ...workflowTreeOf(state, sessionRef),
+    ];
     const key = sessionKey(sessionRef);
     this.archivePending.set(key, {
       threads: new Set([sessionRef, ...family].map(sessionKey)),

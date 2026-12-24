@@ -114,18 +114,14 @@ test("done and archive archives the lead and its workers and shows New thread", 
   try {
     const { window } = rig;
     const leadRow = window.locator(`.session-row[data-session-id="${lead.sessionId}"]`);
-    const markedOnly = async () =>
-      (await sessionsOf(window))
-        .filter((session) => session.archivePending)
-        .map((session) => session.id)
-        .sort();
-    await expect
-      .poll(markedOnly, { timeout: 30_000 })
-      .toEqual([lead.sessionId, worker.sessionId].sort());
+    const leadOf = async () => (await sessionsOf(window)).find((s) => s.id === lead.sessionId);
+    await expect.poll(async () => (await leadOf())?.archivePending, { timeout: 30_000 }).toBe(true);
     const during = await getDesktopState(window);
-    const duringSessions = during.workspaces.flatMap((workspace) => workspace.sessions);
-    expect(duringSessions.find((s) => s.id === lead.sessionId)?.status).toBe("running");
-    expect(duringSessions.filter((s) => s.archivedAt)).toEqual([]);
+    const duringLead = during.workspaces
+      .flatMap((workspace) => workspace.sessions)
+      .find((s) => s.id === lead.sessionId);
+    expect(duringLead?.status).toBe("running");
+    expect(duringLead?.archivedAt).toBeUndefined();
     expect(during.activeView).toBe("new-thread");
     await expect(leadRow).toHaveCount(0);
 
@@ -164,9 +160,10 @@ test("a stopped run after done and archive lists the task again", async () => {
   try {
     const { window } = rig;
     await expect
-      .poll(async () => (await sessionsOf(window)).some((s) => s.archivePending), {
-        timeout: 30_000,
-      })
+      .poll(
+        async () => (await sessionsOf(window)).find((s) => s.id === lead.sessionId)?.archivePending,
+        { timeout: 30_000 },
+      )
       .toBe(true);
     await window.evaluate(async (ref) => {
       await globalThis.window.piApp?.selectSession(ref);
@@ -183,10 +180,9 @@ test("a stopped run after done and archive lists the task again", async () => {
       })
       .toBe(false);
     const sessions = await sessionsOf(window);
+    expect(sessions.find((s) => s.id === lead.sessionId)?.archivedAt).toBeUndefined();
     for (const id of [lead.sessionId, worker.sessionId]) {
-      const session = sessions.find((s) => s.id === id);
-      expect(session?.archivedAt).toBeUndefined();
-      expect(session?.archivePending).toBeUndefined();
+      expect(sessions.find((s) => s.id === id)?.archivePending).toBeUndefined();
     }
     const leadRow = window.locator(
       `.session-row[data-session-id="${lead.sessionId}"]:not(.session-list--archived .session-row)`,
