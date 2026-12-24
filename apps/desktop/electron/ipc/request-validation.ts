@@ -757,7 +757,7 @@ export function expectPhoneCreateProject(value: unknown): PhoneCreateProjectInpu
   const record = expectRecord(value, "create_project");
   const id = expectString(record.id, "create_project.id");
   if (id === "") throw new TypeError("create_project.id must not be empty");
-  const baseFolder = expectNonEmptyString(record.base_folder, "base_folder");
+  const baseFolder = expectNonEmptyPath(record.base_folder, "base_folder");
   if (!isAbsolute(baseFolder)) throw new TypeError("Pick a suggested location.");
   return {
     id,

@@ -226,6 +226,7 @@ impl Model {
         if !self.can_create_project() {
             return Command::done();
         }
+        self.new_project_folders.clear();
         self.transmit(Message::NewProjectOptionsRequest)
             .unwrap_or_else(|_| Command::done())
     }
@@ -457,7 +458,7 @@ impl Model {
             _ => {}
         }
         let message = message.clone();
-        if self.uploads.has_new_thread_drafts() {
+        if matches!(message, Message::StartThread { .. }) && self.uploads.has_new_thread_drafts() {
             if self.session.is_none() && self.demo.is_none() {
                 self.fail_start(NOT_SENT.into());
                 return Command::done();

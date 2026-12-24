@@ -259,3 +259,74 @@ fn a_pending_create_is_sent_again_and_given_up_on_an_older_desktop() {
     assert!(view.new_thread.error.is_none());
     assert!(creates(&mut desktop, &shell).is_empty());
 }
+
+#[test]
+fn a_create_leaves_the_new_thread_attachments_alone() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &first_snapshot());
+    shell.send(Event::AttachToNewThread {
+        kind: AttachKind::File,
+        name: "n.txt".into(),
+        bytes: vec![7; 3],
+    });
+    shell.send(create_event("/a", "my-app", "Hi"));
+    let seen = desktop.read(&shell);
+    assert_eq!(
+        seen.iter()
+            .filter(|m| matches!(m, Message::CreateProject { .. }))
+            .count(),
+        1
+    );
+    assert!(
+        seen.iter()
+            .all(|m| !matches!(m, Message::UploadStart { .. }))
+    );
+    let view = shell.view();
+    assert!(
+        view.new_thread
+            .attachments
+            .iter()
+            .any(|a| a.name == "n.txt")
+    );
+    assert!(view.new_project.pending);
+}
+
+#[test]
+fn opening_new_project_again_drops_the_old_folders() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &first_snapshot());
+    shell.send(Event::OpenNewProject);
+    shell.deliver(
+        &mut desktop,
+        &Message::NewProjectOptions {
+            folders: vec![base("/a", &[], 0), base("/b", &[], 0)],
+        },
+    );
+    desktop.read(&shell);
+    shell.send(Event::OpenNewProject);
+    assert!(shell.view().new_project.folders.is_empty());
+    assert!(
+        desktop
+            .read(&shell)
+            .contains(&Message::NewProjectOptionsRequest)
+    );
+    shell.deliver(
+        &mut desktop,
+        &Message::NewProjectOptions {
+            folders: vec![base("/b", &[], 0), base("/a", &[], 0)],
+        },
+    );
+    let shown: Vec<_> = shell
+        .view()
+        .new_project
+        .folders
+        .iter()
+        .map(|f| (f.path.clone(), f.is_default))
+        .collect();
+    assert_eq!(
+        shown,
+        vec![("/b".to_owned(), true), ("/a".to_owned(), false)]
+    );
+}

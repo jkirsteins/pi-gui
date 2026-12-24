@@ -195,6 +195,22 @@ test("a phone create makes the repo, adds the project and starts the bootstrap t
   expect(projected.threads.map((entry) => entry.id)).toContain(first!.id);
 });
 
+test("a base folder with a trailing space reaches the create unchanged", async () => {
+  const inputs: CreateProjectInput[] = [];
+  const host: PhoneCreateHost = {
+    createProject: async (input) => {
+      inputs.push(input);
+      return { workspaceId: "P9", sessionId: "s1" };
+    },
+  };
+  const answer = (await handlePhoneCreateProject(
+    { id: "c1", base_folder: "/a/b ", name: "x", text: "" },
+    host,
+  )) as Message;
+  expect(inputs.map((input) => input.baseFolder)).toEqual(["/a/b "]);
+  expect(answer.type === "command_result" && answer.content.ok).toBe(true);
+});
+
 test("a non-empty folder, a bad name and a bad message are refused and nothing is created", async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "phone-refuse-"));
   await fs.mkdir(path.join(tmp, "taken"));
