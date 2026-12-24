@@ -1,7 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { sessionKey, type SessionDriverEvent, type SessionRef } from "@pi-gui/session-driver";
 import type { TranscriptMessage } from "../../contracts/desktop-state";
-import { createOrchestrationOwner } from "../../electron/orchestration/app-store-orchestration";
+import {
+  createOrchestrationOwner,
+  toPersistedOrchestrationChildren,
+} from "../../electron/orchestration/app-store-orchestration";
+import { decodePersistedOrchestrationChild } from "../../electron/persistence/app-store-persistence";
 
 const at = "2026-12-24T00:00:00.000Z";
 const lead: SessionRef = { workspaceId: "ws", sessionId: "lead" };
@@ -492,6 +496,111 @@ test("an early failure leaves a newer request's notice", async () => {
   await f.owner.childNoticesSettled();
   expect(f.parentDeliveries.join("\n")).toContain("Second run done");
   expect(f.parentDeliveries).toHaveLength(1);
+});
+
+async function startHeldReport(f: ReturnType<typeof fixture>) {
+  f.setWorkerDelivery(async () => {
+    f.emit(worker, "running");
+    await new Promise(() => {});
+  });
+  expect((await f.send()).details?.status).toBe("starting");
+  f.emit(lead, "idle");
+  f.setReportToLead(true);
+  f.setWorkerDelivery(async () => f.hold.promise);
+  const report = await f.owner.sendMessageToThreadToolResult(worker, {
+    threadId: "lead",
+    message: "Report.",
+  });
+  expect(report.details?.status).toBe("starting");
+}
+
+test("a notice owed while a report is on its way is saved and loaded", async () => {
+  const f = fixture();
+  await startHeldReport(f);
+  const owed = f.children()[0].noticeDue as { id: string; requestedAt: string } | undefined;
+  expect(owed).toBeDefined();
+  const persisted = toPersistedOrchestrationChildren(
+    // The fake host's supervision loop is not a valid saved one, so it is left out.
+    f
+      .children()
+      .map(({ supervisionLoop: _loop, ...child }) => ({ ...child, status: "running" })) as never,
+  );
+  const decoded = decodePersistedOrchestrationChild(persisted?.[0], "child-1");
+  expect(decoded.noticeDue).toEqual({
+    id: owed?.id,
+    requestedAt: owed?.requestedAt,
+    runSeen: false,
+  });
+});
+
+test("a report still on its way does not cancel the worker's notice", async () => {
+  const f = fixture();
+  await startHeldReport(f);
+  f.hold.release();
+  await new Promise((resolve) => setImmediate(resolve));
+  f.setReportToLead(false);
+  f.runWorker(worker, "Do it.", "Work done 2R.");
+  await f.owner.childNoticesSettled();
+  expect(f.parentDeliveries).toHaveLength(1);
+  expect(f.parentDeliveries[0]).toContain("Status: completed");
+  expect(f.children()[0].noticeDue).toBeUndefined();
+});
+
+test("a report and a follow-up that both fail still leave the worker's notice", async () => {
+  const f = fixture();
+  await startHeldReport(f);
+  f.emit(lead, "running");
+  f.setReportToLead(false);
+  let rejectFollowUp!: (error: Error) => void;
+  const followUpDelivery = new Promise<void>((_, reject) => {
+    rejectFollowUp = reject;
+  });
+  let beganFollowUp!: () => void;
+  const followUpStarted = new Promise<void>((resolve) => {
+    beganFollowUp = resolve;
+  });
+  f.setWorkerDelivery(async () => {
+    beganFollowUp();
+    await followUpDelivery;
+  });
+  const followUp = f.owner.sendMessageToThreadToolResult(lead, {
+    threadId: "child-1",
+    message: "New work.",
+  });
+  await followUpStarted;
+  f.hold.fail("report delivery failed");
+  await new Promise((resolve) => setImmediate(resolve));
+  rejectFollowUp(new Error("follow-up delivery failed"));
+  expect((await followUp).details?.error).toContain("follow-up delivery failed");
+  f.runWorker(worker, "Do it.", "The worker completed its original work.");
+  await f.owner.childNoticesSettled();
+  expect(f.parentDeliveries).toHaveLength(1);
+  expect(f.children()[0].noticeDue).toBeUndefined();
+});
+
+test("two slow reports from one run end with exactly one notice", async () => {
+  const f = fixture();
+  await startHeldReport(f);
+  let deliverSecond!: () => void;
+  const secondReport = new Promise<void>((resolve) => {
+    deliverSecond = resolve;
+  });
+  f.setWorkerDelivery(async () => secondReport);
+  const second = await f.owner.sendMessageToThreadToolResult(worker, {
+    threadId: "lead",
+    message: "Second report.",
+  });
+  expect(second.details?.status).toBe("starting");
+  f.setReportToLead(false);
+  f.hold.fail("first report delivery failed");
+  await new Promise((resolve) => setImmediate(resolve));
+  f.runWorker(worker, "Do it.", "Work completed.");
+  await f.owner.childNoticesSettled();
+  deliverSecond();
+  await new Promise((resolve) => setImmediate(resolve));
+  await f.owner.childNoticesSettled();
+  expect(f.parentDeliveries).toHaveLength(1);
+  expect(f.parentDeliveries[0]).toContain("Status: completed");
 });
 
 test("a late failure of an older send leaves a newer request's notice", async () => {

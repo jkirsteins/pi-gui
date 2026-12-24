@@ -300,8 +300,6 @@ export interface OrchestrationChildThread {
     readonly id: string;
     readonly requestedAt: string;
     readonly runSeen: boolean;
-    /** A report to the parent is on its way; its outcome decides whether a notice is sent. */
-    readonly reportPending?: true;
   };
   readonly createdAt: string;
   readonly updatedAt: string;

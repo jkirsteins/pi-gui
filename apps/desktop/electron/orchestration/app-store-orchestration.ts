@@ -446,9 +446,7 @@ async function createChildThreadRecord(
           const sendError = store.getSessionError(childRef);
           if (sendError) throw new Error(sendError);
         },
-        (error) => {
-          if (error) sendFailedNoticeIfOwed(store, child.id, noticeId);
-        },
+        () => sendFailedNoticeIfOwed(store, child.id, noticeId),
       );
     } catch (error) {
       launchingChildren.delete(child.id);
@@ -1163,32 +1161,6 @@ async function sendMessageToThreadToolResult(
     noticeId = expectChildNotice(store, target.child.id, false);
     await store.persistUiState();
   }
-  let lateOutcome: "delivered" | "failed" | undefined;
-  let reportHeld = false;
-  // A report that is still on its way holds the reporter's notice; its outcome settles it.
-  const settleReport = () => {
-    if (!reporterBefore || !reportedId) return;
-    if (lateOutcome === "delivered") {
-      updateNoticeIf(store, reporterBefore.id, reportedId, () => undefined);
-    } else {
-      updateNoticeIf(
-        store,
-        reporterBefore.id,
-        reportedId,
-        ({ reportPending: _held, ...due }) => due,
-      );
-      const reporter = store
-        .orchestrationChildren()
-        .find((entry) => entry.id === reporterBefore.id);
-      if (reporter?.noticeDue?.id === reportedId) checkChildNotice(store, reporter);
-    }
-    store.schedulePersistUiState();
-  };
-  const onLateOutcome = (error?: unknown) => {
-    lateOutcome = error ? "failed" : "delivered";
-    if (error) sendFailedNoticeIfOwed(store, target.child?.id, noticeId);
-    if (reportHeld) settleReport();
-  };
   const threadMessage: ThreadMessageDetails = {
     id: randomUUID(),
     kind: "message",
@@ -1231,7 +1203,7 @@ async function sendMessageToThreadToolResult(
         (item) => item.kind === "custom" && item.threadMessage?.id === threadMessage.id,
         "thread",
         deliver,
-        onLateOutcome,
+        () => sendFailedNoticeIfOwed(store, target.child?.id, noticeId),
       );
       waiting = launched === "waiting";
       starting = launched === "starting";
@@ -1242,19 +1214,10 @@ async function sendMessageToThreadToolResult(
     }
     return sendMessageToThreadErrorResult(input.threadId, input.message, errorMessage(error));
   }
-  // The delivery above can last as long as the parent's whole run, and in it the parent may
-  // have asked this child for more work. That newer request keeps its own marker.
-  if (reporterBefore && reportedId && lateOutcome === undefined) {
-    if (waiting || starting) {
-      reportHeld = updateNoticeIf(store, reporterBefore.id, reportedId, (due) => ({
-        ...due,
-        reportPending: true,
-      }));
-    } else {
-      updateNoticeIf(store, reporterBefore.id, reportedId, () => undefined);
-    }
-    store.schedulePersistUiState();
-  } else if (reporterBefore && reportedId && lateOutcome === "delivered") {
+  // Only a report that reached the parent stands in for the notice. One still on its way
+  // (waiting or starting) leaves the notice owed: a rare duplicate beats a lost wake-up.
+  // A newer request from the parent during the delivery has its own id and stays.
+  if (reporterBefore && reportedId && !waiting && !starting) {
     updateNoticeIf(store, reporterBefore.id, reportedId, () => undefined);
     store.schedulePersistUiState();
   }
@@ -1438,8 +1401,7 @@ export function toPersistedOrchestrationChildren(
     transcript: child.childSessionId ? [] : child.transcript,
     evidence: capEvidenceRecords(child.evidence),
     // A run seen before the app quit is gone after the restart; the startup check settles it.
-    // A report still on its way when the app quits is taken as delivered, as before.
-    ...(child.noticeDue && !child.noticeDue.reportPending
+    ...(child.noticeDue
       ? {
           noticeDue: {
             id: child.noticeDue.id,
@@ -1571,7 +1533,7 @@ function checkChildNotice(store: OrchestrationOwnerHost, child: OrchestrationChi
       updateNoticeIf(store, child.id, due.id, (current) => ({ ...current, runSeen: true }));
     return;
   }
-  if (!due.runSeen || due.reportPending) return;
+  if (!due.runSeen) return;
   // A run a pause ended is not over: its notice comes when the continued run ends.
   if (store.isHeldByPause(ref)) return;
   const status: ChildRunStatus =
@@ -1653,7 +1615,7 @@ async function deliverChildNotice(
   decideStatus: (child: OrchestrationChildThread) => Promise<ChildRunStatus>,
 ): Promise<void> {
   const find = () => store.orchestrationChildren().find((entry) => entry.id === childThreadId);
-  const owed = (due: NoticeDue | undefined) => due?.id === noticeId && !due.reportPending;
+  const owed = (due: NoticeDue | undefined) => due?.id === noticeId;
   try {
     const found = find();
     if (!found || !owed(found.noticeDue)) return;
@@ -1710,8 +1672,8 @@ async function launchPromptDelivery(
   isPrompt: (item: TranscriptMessage) => boolean,
   subject: string,
   deliver: (onHeld: () => void) => Promise<unknown>,
-  /** Called once when a delivery that returned `waiting` or `starting` ends: with its error, or none. */
-  onLateOutcome: (error?: unknown) => void,
+  /** Called once when a delivery that returned `waiting` or `starting` fails later. */
+  onLateFailure: () => void,
 ): Promise<CreatedChildThreadResult["deliveryStatus"]> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -1810,7 +1772,6 @@ async function launchPromptDelivery(
     void submission.then(
       () => {
         if (settled) {
-          if (waitingFinished) onLateOutcome();
           return;
         }
         submissionEnded = true;
@@ -1824,7 +1785,7 @@ async function launchPromptDelivery(
         if (settled && waitingFinished) {
           // The tool call is over; the failure shows in the thread that never started.
           store.setSessionError(childRef, errorMessage(error));
-          onLateOutcome(error);
+          onLateFailure();
           return;
         }
         finish(error instanceof Error ? error : new Error(errorMessage(error)));

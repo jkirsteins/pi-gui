@@ -39,3 +39,22 @@ A delivery to a child that fails before the app stops waiting for the start SHAL
 - **THEN** the tool result is an error that contains "session load failed"
 - **AND** no notice is owed for the child, and the parent gets no notice
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/slow-worker-start.spec.ts -g "a send that fails before the app stops waiting is still an error"`
+
+## MODIFIED Requirements
+
+### Requirement: A child that reports itself gets no extra notice
+
+If the child sends a message to its parent with `send_message_to_thread` after the parent's request, and that message is delivered when the call returns (status `sent` or `queued`), the app SHALL NOT add a notice when that run ends. A report that is still on its way when the call returns (status `waiting` or `starting`) SHALL NOT cancel the notice: the parent SHALL still get one notice when the run ends, even if the report also arrives.
+
+#### Scenario: A worker that reports gets no extra notice
+
+- **WHEN** a parent calls `create_child_thread`, and the child's run calls `send_message_to_thread` to the parent with "Report 5M" and then ends with a plain reply
+- **THEN** 5 seconds after the child's run ends the parent's transcript holds the message "Report 5M" and no notice
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:child-completion-notice --grep "a worker that reports gets no extra notice"`
+
+#### Scenario: A report still on its way does not cancel the notice
+
+- **WHEN** a parent sends work to its idle child, the child's run calls `send_message_to_thread` to the idle parent, the parent's start is held until after the app stops waiting for it, and then the report is delivered and the child's run ends
+- **THEN** the report's tool result has status `starting`
+- **AND** the parent gets exactly one notice, with `Status: completed`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/slow-worker-start.spec.ts -g "a report still on its way does not cancel the worker's notice"`

@@ -73,3 +73,33 @@ The plan is a ready patch: `/tmp/keep-notice-review-round-3.patch`. It was made 
 - [x] R3.3 Run the 9 unit spec files listed above, `pnpm --filter @pi-gui/desktop run test:core:child-completion-notice`, `pnpm --filter @pi-gui/desktop run test:core:thread-message-delivery` and `pnpm typecheck`. Commit the code with this tasks.md and the design.md edit, and push.
 
 Refuted: none.
+
+## Review fix round 4
+
+The user chose to simplify, and accepts a rare duplicate notice rather than a lost one. The report hold (`reportPending`) and its late-outcome settlement are removed. The new rule: a worker's report to its parent clears the worker's notice marker only when the report is delivered when the call returns (status `sent` or `queued`). A report still on its way (`waiting` or `starting`) leaves the marker alone. The round-3 id on the marker and the compare-and-set writes stay. Rules and the full access table: design.md, section `Review fix round 4`.
+
+The plan is a ready patch: `/tmp/keep-notice-review-round-4.patch`. It was made with `diff -u` against HEAD dacffafbf of this worktree, and `git apply --check -p1` passes on it. It was tried in a scratch copy (`/tmp/spike-fix-r4`) with these results:
+
+- The whole unit lane passed: 1045 passed, 1 skipped, and 1 failure in `workspace-icon-scan.spec.ts` ("without a usable model the ranking decides"). That test fails the same way on HEAD dacffafbf, so it is not caused by this change.
+- `test:core:child-completion-notice` passed 16 of 16, and `test:core:thread-message-delivery` passed 5 of 5.
+- Both `tsc` configs reported no errors.
+
+This round changes the contract: one requirement is MODIFIED and one scenario is added (R4.3).
+
+- [x] R4.1 (finding 1, rules 1 and 2: reproduced, saving a held marker fails with `child-1.noticeDue.reportPending (unsupported field)`; finding 2, rules 1 and 2: reproduced, a follow-up that fails early can put back a stale held marker that nothing releases; finding 3, rules 1 and 2: reproduced, one flag cannot track two reports) Apply the patch with `git apply -p1 /tmp/keep-notice-review-round-4.patch`. Read it before you commit; it makes these changes:
+  - `apps/desktop/contracts/desktop-state.ts`: removes `reportPending` from `noticeDue`.
+  - `app-store-orchestration.ts`, `sendMessageToThreadToolResult`: removes `lateOutcome`, `reportHeld`, `settleReport` and `onLateOutcome`. The report block becomes: `if (reporterBefore && reportedId && !waiting && !starting) updateNoticeIf(store, reporterBefore.id, reportedId, () => undefined)`, then `store.schedulePersistUiState()`. The late-failure callback passed to `launchPromptDelivery` is `() => sendFailedNoticeIfOwed(store, target.child?.id, noticeId)`.
+  - `launchPromptDelivery`: the last parameter goes back to `onLateFailure: () => void`. It is called only on a late rejection, and no longer on a late success.
+  - `createChildThreadRecord`: passes `() => sendFailedNoticeIfOwed(store, child.id, noticeId)`.
+  - `checkChildNotice`, `deliverChildNotice` and `toPersistedOrchestrationChildren`: drop their `reportPending` checks. Saving writes `{ id, requestedAt, runSeen: false }` for every owed marker.
+  - `slow-worker-start.spec.ts`: adds `startHeldReport` and the imports of `toPersistedOrchestrationChildren` and `decodePersistedOrchestrationChild`. It turns the three reviewer probes into the tests in R4.2.
+- [x] R4.2 Tests. All pass with the patch. The first, second and fourth fail on HEAD dacffafbf (checked):
+  - `a notice owed while a report is on its way is saved and loaded` (finding 1, saved format). Saving goes through the real serializer and decoder. The loaded marker equals `{ id, requestedAt, runSeen: false }`. On HEAD the decoder rejects `reportPending`.
+  - `a report and a follow-up that both fail still leave the worker's notice` (finding 2). Exactly one notice arrives, and no marker is left. On HEAD there is no notice.
+  - `two slow reports from one run end with exactly one notice` (finding 3, the new rule). The parent gets exactly one `Status: completed` notice, never zero and never two. This one also passes on HEAD: there, the first report's failure happens to release the hold, so one notice comes. With the hold gone, the test guards the new rule.
+  - `a report still on its way does not cancel the worker's notice` (the new scenario in R4.3). A slow report that is then delivered still gives exactly one `Status: completed` notice when the run ends. On HEAD the hold swallows the notice.
+  - The round-1 and round-2 report tests (`a report that fails after a slow start leaves the worker's notice`, `a late report failure does not bring back a notice already sent`) stay as they are and still pass.
+- [x] R4.3 Contract change, already made in this change's delta spec (`specs/child-completion-notice/spec.md`, `## MODIFIED Requirements`). The main-spec requirement "A child that reports itself gets no extra notice" promised that any report cancels the notice, which the new rule breaks for a report still on its way. Its text now limits that promise to a report delivered when the call returns. The existing scenario "A worker that reports gets no extra notice" is kept word for word. The new scenario "A report still on its way does not cancel the notice" is checked by the R4.2 test of the same behaviour. Commit this spec edit with the fix.
+- [x] R4.4 Run the whole `slow-worker-start.spec.ts`, the unit lane (`pnpm test:desktop-unit`), `pnpm --filter @pi-gui/desktop run test:core:child-completion-notice`, `pnpm --filter @pi-gui/desktop run test:core:thread-message-delivery` and `pnpm typecheck`. Commit the code with the spec, tasks.md and design.md edits, and push.
+
+Refuted: none. The NOTE (the access table was not complete) is settled by the complete table in design.md, section `Review fix round 4`.

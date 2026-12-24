@@ -148,3 +148,45 @@ All of these are in `app-store-orchestration.ts`, except the last two items.
 The only behaviour change outside the bugs is that a report held at the turn gate (`waiting`) also holds the reporter's marker until it is delivered, instead of clearing it at once. So a report that never arrives no longer loses the worker's notice.
 
 No scenario is added, removed or reworded.
+
+## Review fix round 4
+
+The reviewer raised 3 blocking findings, all in the report hold (`reportPending`) from round 3: saving a held marker breaks, a stale hold can be put back with nothing to release it, and one flag cannot track two reports. The user chose to remove the hold instead of patching it. Fix plan: `tasks.md`, section `Review fix round 4`. This replaces the report parts of the round-3 rule. The id on the marker and the compare-and-set writes stay.
+
+### The rule
+
+- A marker carries its request id. A new parent request writes a new marker with a new id, and the newest request wins.
+- Every change to an existing marker goes through `updateNoticeIf(child, id, update)`. It is one synchronous step: if the current marker's id is `id`, it writes `update(marker)`. An old request can only change its own marker.
+- A notice is claimed only for a known id, checked right before the claim, with no `await` between the check and the claim.
+- A worker's report to its parent clears the worker's marker only when the report is delivered when the call returns (status `sent` or `queued`), as before this change. A report still on its way (`waiting` or `starting`) leaves the marker alone. Nothing holds, settles or rebuilds a marker later.
+
+### Accepted: a rare duplicate notice
+
+If a worker's report is slow to start and then arrives, the parent gets the report and also the normal "Worker run ended" notice when the run ends. This is accepted. A lost wake-up leaves a lead idle with nobody to notice, which is the bug this change exists to fix. A duplicate costs the lead one extra short turn. Each attempt to remove the duplicate (rounds 1 to 3) added state that raced with newer requests. The main-spec requirement "A child that reports itself gets no extra notice" is modified to say so, with a new scenario (see the delta spec).
+
+### Every place that reads or writes `noticeDue`
+
+All are in `apps/desktop/electron/orchestration/app-store-orchestration.ts` unless another file is named.
+
+| Place | Access | Why an overlapping newer request is safe |
+| --- | --- | --- |
+| `contracts/desktop-state.ts` `noticeDue` | Type: `{ id, requestedAt, runSeen }` | Not applicable. |
+| `setNoticeDue` | The only low-level writer: sets or removes the marker of one child | Called only by `updateNoticeIf`, `startNoticeRequest`, `dropChildNotice` and `deliverChildNotice`, never across an `await`. |
+| `updateNoticeIf` | Reads the marker, writes it only if its id matches | Compare-and-set in one synchronous step. |
+| `startNoticeRequest` (from `expectChildNotice` and `createChildThreadRecord`) | Writes a new marker with a new id | A new request is meant to replace an older one. The older one's later steps no longer match its id. |
+| `expectChildNotice` | Starts the request, then calls `checkChildNotice` | Same as above. Returns the new id to its caller. |
+| `createChildThreadRecord`: `catch`, after the launch, and the late-failure callback | Clears its own marker, sets `runSeen`, sends `failed` | `updateNoticeIf(noticeId)`, a check of `noticeDue.id === noticeId`, and `sendFailedNoticeIfOwed(noticeId)`. |
+| `sendMessageToThreadToolResult`: `reporterBefore` lookup and `reportedId` | Reads the sender's own marker as a child of the target | A read. The id is fixed before any `await`. |
+| `sendMessageToThreadToolResult`: `priorNoticeDue` and the early-failure `catch` | Saves the target's marker, then puts it back if this send fails | `updateNoticeIf(noticeId, () => prior)` acts only while the marker is still this send's own. |
+| `sendMessageToThreadToolResult`: report block | Clears the reporter's marker after a report delivered when the call returns | `updateNoticeIf(reportedId)`. A newer request during the delivery has a new id and stays. |
+| `sendMessageToThreadToolResult`: late-failure callback | Sends `failed` for this send | `sendFailedNoticeIfOwed(noticeId)`. |
+| `sendFailedNoticeIfOwed` | Starts a notice for a known id | Passes the id on, and `deliverChildNotice` checks it at the claim. |
+| `handleChildSessionEvent` | Reads, to find a child that owes a notice | A read. The work happens in `checkChildNotice`. |
+| `checkChildNotice` | Reads, sets `runSeen`, starts the notice for `due.id` | `updateNoticeIf(due.id)` for `runSeen`. Passes `due.id` to `sendChildNotice`. |
+| `reportInterruptedChildRuns` (startup) | Reads, starts the notice for the marker it found | Passes that marker's id. Reads `requestedAt` from the record it is given. |
+| `sendChildNotice` and `deliverChildNotice` | Claims and clears, after `decideStatus` (async) | Checks `id === noticeId` again after the `await`. The check and the clear are one synchronous step. |
+| `dropChildNotice` (Stop, `stop_child_thread`, archive) | Clears every marker of the thread | A user action that ends all owed notices. Later steps of old requests no longer match. |
+| `projectOrchestrationChildren`, `reconcileDueSupervisionLoops`, `updateChildSupervisionLoop`, `markInitialPromptDeliveryFailed`, `refreshParentOrchestrationEvidence`, the insert in `createChildThreadRecord`, `listThreadsToolResult` | Rewrite the whole child list and copy each `noticeDue` unchanged | Each one reads the current list and writes it back in the same synchronous step, so it cannot copy a stale marker. |
+| `toPersistedOrchestrationChildren` (save) | Writes `{ id, requestedAt, runSeen: false }` | Copies the current marker. No field the loader rejects. |
+| `app-store-persistence.ts` `validateOrchestrationChild` and `toPersistedNoticeDue` (load) | Check and read the saved marker | `id` is optional. A marker saved before this change gets a new id. |
+| `application/app-store.ts` `mergeOrchestrationChildren` (startup) | Merges loaded children | Runs once at startup, before any request. |
