@@ -466,6 +466,30 @@ public struct QuestionEntry: Codable {
 	}
 }
 
+/// What a quiet mark says about a thread.
+public enum QuietKind: String, Codable {
+	/// The task waits on CI checks.
+	case ci
+	/// The thread sleeps until a scheduled wake-up.
+	case sleeping
+}
+
+/// The mark of a thread that waits quietly: on CI checks or asleep until a scheduled run.
+public struct QuietMark: Codable {
+	/// Whether the thread waits on CI or sleeps.
+	public let kind: QuietKind
+	/// Whether the mark comes from threads under this one, not from the thread itself.
+	public let rolled_up: Bool?
+	/// When the thread wakes, as an ISO 8601 time. Left out when unknown.
+	public let wakes_at: String?
+
+	public init(kind: QuietKind, rolled_up: Bool?, wakes_at: String?) {
+		self.kind = kind
+		self.rolled_up = rolled_up
+		self.wakes_at = wakes_at
+	}
+}
+
 /// The state of a script run.
 public enum RunState: String, Codable {
 	/// The run is going.
@@ -595,14 +619,6 @@ public enum ThreadStatus: String, Codable {
 	case failed
 }
 
-/// Where a thread's CI wait mark comes from.
-public enum CiWaiting: String, Codable {
-	/// The thread itself waits on CI checks.
-	case own
-	/// A thread under this one waits on CI checks.
-	case rolledUp = "rolled_up"
-}
-
 /// One thread of a task, as the desktop's pill row shows it.
 public struct TaskThread: Codable {
 	/// The thread id.
@@ -615,15 +631,18 @@ public struct TaskThread: Codable {
 	public let needs_you: Bool
 	/// Whether the pill shows the grey running mark: threads under it run, the thread itself does not.
 	public let rolled_up_running: Bool?
+	/// The CI or sleep mark of the pill. Left out when the pill shows none.
+	public let quiet_mark: QuietMark?
 	/// The provider id of the thread, for example "claude-bridge". Left out when unknown.
 	public let provider: String?
 
-	public init(id: String, label: String, status: ThreadStatus, needs_you: Bool, rolled_up_running: Bool?, provider: String?) {
+	public init(id: String, label: String, status: ThreadStatus, needs_you: Bool, rolled_up_running: Bool?, quiet_mark: QuietMark?, provider: String?) {
 		self.id = id
 		self.label = label
 		self.status = status
 		self.needs_you = needs_you
 		self.rolled_up_running = rolled_up_running
+		self.quiet_mark = quiet_mark
 		self.provider = provider
 	}
 }
@@ -650,8 +669,8 @@ public struct ThreadSummary: Codable {
 	public let needs_you: Bool
 	/// Whether the row shows the grey running mark: threads under it run, the thread itself does not.
 	public let rolled_up_running: Bool?
-	/// Where the row's CI wait mark comes from. Left out when the row shows no CI mark.
-	public let ci_waiting: CiWaiting?
+	/// The CI or sleep mark of the row. Left out when the row shows none.
+	public let quiet_mark: QuietMark?
 	/// The id of the task's lead, when this thread is a worker or helper of a task.
 	public let task_lead: String?
 	/// The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order.
@@ -664,7 +683,7 @@ public struct ThreadSummary: Codable {
 	/// The pills of a workflow thread: its own pill first, then its subtask leads.
 	public let workflow_threads: [TaskThread]?
 
-	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, ci_waiting: CiWaiting?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?) {
+	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, quiet_mark: QuietMark?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?) {
 		self.id = id
 		self.project_id = project_id
 		self.title = title
@@ -675,7 +694,7 @@ public struct ThreadSummary: Codable {
 		self.thinking_level = thinking_level
 		self.needs_you = needs_you
 		self.rolled_up_running = rolled_up_running
-		self.ci_waiting = ci_waiting
+		self.quiet_mark = quiet_mark
 		self.task_lead = task_lead
 		self.task_threads = task_threads
 		self.workflow_thread = workflow_thread

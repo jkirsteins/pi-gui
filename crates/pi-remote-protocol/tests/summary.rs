@@ -1,6 +1,6 @@
 //! Tests for the thread summary's wire form.
 
-use pi_remote_protocol::{CiWaiting, ThreadStatus, ThreadSummary};
+use pi_remote_protocol::{QuietKind, QuietMark, TaskThread, ThreadStatus, ThreadSummary};
 
 fn summary() -> ThreadSummary {
     ThreadSummary {
@@ -16,7 +16,7 @@ fn summary() -> ThreadSummary {
         task_lead: None,
         task_threads: Vec::new(),
         rolled_up_running: false,
-        ci_waiting: None,
+        quiet_mark: None,
         workflow_thread: None,
         workflow_archived: false,
         workflow_threads: Vec::new(),
@@ -49,12 +49,23 @@ fn thread_summary_model_and_thinking_level_are_optional() {
 
 #[derive(serde::Deserialize)]
 #[allow(dead_code, reason = "fields exist only to be deserialized")]
+struct OldPill {
+    id: String,
+    label: String,
+    status: ThreadStatus,
+    needs_you: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[allow(dead_code, reason = "fields exist only to be deserialized")]
 struct OldSummary {
     id: String,
     project_id: String,
     title: String,
     status: ThreadStatus,
     needs_you: bool,
+    #[serde(default)]
+    task_threads: Vec<OldPill>,
 }
 
 #[derive(serde::Deserialize)]
@@ -66,30 +77,70 @@ struct OldSnapshot {
 }
 
 #[test]
-fn thread_summary_ci_waiting_round_trips_and_old_readers_ignore_it() {
-    for (value, wire) in [(CiWaiting::Own, "own"), (CiWaiting::RolledUp, "rolled_up")] {
-        let full = ThreadSummary {
-            ci_waiting: Some(value),
-            ..summary()
-        };
-        let json = serde_json::to_value(&full).unwrap();
-        assert_eq!(json["ci_waiting"], wire);
-        let back: ThreadSummary = serde_json::from_value(json).unwrap();
-        assert_eq!(back, full);
-    }
+fn quiet_marks_round_trip_and_old_readers_ignore_them() {
+    let sleeping = ThreadSummary {
+        quiet_mark: Some(QuietMark {
+            kind: QuietKind::Sleeping,
+            rolled_up: false,
+            wakes_at: Some("2026-12-24T14:30:00.000Z".into()),
+        }),
+        ..summary()
+    };
+    let json = serde_json::to_value(&sleeping).unwrap();
+    assert_eq!(
+        json["quiet_mark"],
+        serde_json::json!({"kind":"sleeping","wakes_at":"2026-12-24T14:30:00.000Z"})
+    );
+    let back: ThreadSummary = serde_json::from_value(json).unwrap();
+    assert_eq!(back, sleeping);
 
-    let json = serde_json::to_value(summary()).unwrap();
-    assert!(json.get("ci_waiting").is_none());
+    let pill = TaskThread {
+        id: "t".into(),
+        label: "Lead".into(),
+        status: ThreadStatus::Idle,
+        needs_you: false,
+        rolled_up_running: false,
+        quiet_mark: Some(QuietMark {
+            kind: QuietKind::Ci,
+            rolled_up: true,
+            wakes_at: None,
+        }),
+        provider: None,
+    };
+    let json = serde_json::to_value(&pill).unwrap();
+    assert_eq!(
+        json["quiet_mark"],
+        serde_json::json!({"kind":"ci","rolled_up":true})
+    );
+    let back: TaskThread = serde_json::from_value(json).unwrap();
+    assert_eq!(back, pill);
+
+    let none = TaskThread {
+        quiet_mark: None,
+        ..pill
+    };
+    assert!(
+        serde_json::to_value(&none)
+            .unwrap()
+            .get("quiet_mark")
+            .is_none()
+    );
+    assert!(
+        serde_json::to_value(summary())
+            .unwrap()
+            .get("quiet_mark")
+            .is_none()
+    );
 
     let old: ThreadSummary = serde_json::from_str(
         r#"{"id":"t","project_id":"p","title":"T","status":"idle","needs_you":false}"#,
     )
     .unwrap();
-    assert_eq!(old.ci_waiting, None);
+    assert_eq!(old.quiet_mark, None);
 
     let snapshot: OldSnapshot = serde_json::from_str(
-        r#"{"seq":1,"projects":[],"threads":[{"id":"t","project_id":"p","title":"T","status":"idle","needs_you":false,"ci_waiting":"rolled_up"}]}"#,
+        r#"{"seq":1,"projects":[],"threads":[{"id":"t","project_id":"p","title":"T","status":"idle","needs_you":false,"quiet_mark":{"kind":"ci","rolled_up":true},"task_threads":[{"id":"t","label":"Lead","status":"idle","needs_you":false,"quiet_mark":{"kind":"sleeping","wakes_at":"2026-12-24T14:30:00.000Z"}}]}]}"#,
     )
     .unwrap();
-    assert_eq!(snapshot.threads.len(), 1);
+    assert_eq!(snapshot.threads[0].task_threads.len(), 1);
 }

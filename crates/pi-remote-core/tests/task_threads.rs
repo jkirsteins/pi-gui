@@ -16,6 +16,7 @@ fn pill(id: &str, label: &str, status: ThreadStatus, needs_you: bool) -> TaskThr
         status,
         needs_you,
         rolled_up_running: false,
+        quiet_mark: None,
         provider: None,
     }
 }

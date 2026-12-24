@@ -101,7 +101,7 @@ fn summary(
         task_lead: None,
         task_threads: Vec::new(),
         rolled_up_running: false,
-        ci_waiting: None,
+        quiet_mark: None,
         workflow_thread: None,
         workflow_archived: false,
         workflow_threads: Vec::new(),
@@ -147,6 +147,7 @@ fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: b
         status,
         needs_you: false,
         rolled_up_running,
+        quiet_mark: None,
         provider: None,
     }
 }

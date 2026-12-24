@@ -1,16 +1,19 @@
 ## Why
 
-The desktop sidebar shows a pulsing dashed ring when a task lead in the Merge stage waits on CI checks (PR #229). The iOS thread list does not show it. So from the phone the user cannot tell that a task is just waiting on CI.
+Two waits are invisible today. First, the iOS thread list does not show the desktop's CI ring (PR #229), so from the phone the user cannot tell that a task just waits on CI. Second, a thread that sleeps between scheduled wake-ups looks idle on both apps. The PR Babysitter does this: it wakes every 10 minutes through an interval scheduled task on its own thread. Its job is to get the pull request merged, so its wait on CI must show.
 
 ## What Changes
 
-- The desktop sends, on each thread summary, where a CI wait mark comes from: the thread itself or threads under it. It sends this only when the desktop sidebar shows the CI mark for that row, so the priority stays the desktop's.
-- The protocol's `ThreadSummary` gets an optional `ci_waiting` field: `own` or `rolled_up`. It is left out when there is no CI mark. Older phones ignore it.
-- The phone core turns the field into two new row marks, after its existing higher marks.
-- The iOS row draws an 11 pt dashed ring that pulses, in the running colour, or muted for the rolled-up case. VoiceOver reads "Waiting for CI checks" or "Waiting for CI checks in subthreads". The stage badge still reads "Merge".
-- The demo gets one row of each kind.
+- A thread is **sleeping** when an active scheduled task targets it and has a next run. It gets a new muted moon mark: "Sleeping - wakes <time>".
+- A sleeping thread whose task waits on CI (its task lead's title carries "[CI]") gets the CI ring instead: "Waiting for CI checks - next check <time>".
+- A lead waiting on CI keeps the approved ring: "Waiting for CI checks".
+- Priority: needs you, pause, own run, gate waits and Ready win over both marks. Nested running also wins. Both marks win over failed and unseen. CI wins over sleep. Own marks come before nested marks.
+- A parent row shows a child's ring or moon muted. On the desktop this covers a lead row over its babysitter. On the phone it covers lead rows and epic workflow rows.
+- The marks show on desktop sidebar rows, desktop task pills, phone rows and phone pills.
+- The protocol gets one optional `quiet_mark` on `ThreadSummary` and `TaskThread`: kind (`ci` or `sleeping`), `rolled_up`, and `wakes_at`. Older phones ignore it.
+- The phone core maps it into four new indicators. iOS draws the ring and the moon, with VoiceOver labels. The demo gets rows and pills of each kind.
 
-Not changing: the desktop's CI mark rules and look, and the task pills on the phone (the desktop pills draw no CI mark either).
+Not changing: the desktop's existing rule for the "[CI]" lead and its look, and the scheduled-task feature itself.
 
 ## Capabilities
 
@@ -20,15 +23,16 @@ None.
 
 ### Modified Capabilities
 
-- `desktop-remote-api`: thread summaries carry `ci_waiting`.
-- `remote-protocol`: `ThreadSummary` has the optional `ci_waiting` field.
-- `remote-client-core`: thread rows get the CI marks.
-- `ios-app`: thread rows draw the CI ring with its VoiceOver labels.
+- `sidebar-child-activity`: the priority list gains the sleep mark and the sleeping-worker CI case. A new requirement covers sleeping threads, their titles and the task pills.
+- `desktop-remote-api`: thread summaries and pills carry `quiet_mark`.
+- `remote-protocol`: `ThreadSummary` and `TaskThread` have the optional `quiet_mark`.
+- `remote-client-core`: rows and pills get the quiet marks.
+- `ios-app`: rows and pills draw the ring and the moon with their labels.
 
 ## Impact
 
-- `apps/desktop/electron/remote/phone-projection.ts` (`projectThreads`) and its unit spec.
-- `crates/pi-remote-protocol/src/envelope.rs`, the generated TypeScript and Swift types, the protocol tests.
-- `crates/pi-remote-core/src/mirror.rs` (`indicator`), `view.rs` (`ThreadIndicatorView`), `demo.rs`, and tests that build a `ThreadSummary`.
-- `apps/ios/Pi/Views/ThreadRowView.swift`, `TaskPillRow.swift`, and a new UI test.
-- The desktop needs a rebuild and restart to send the field. The phone needs a new TestFlight build, which Xcode Cloud makes on every push to `jk`.
+- Desktop: `apps/desktop/contracts/thread-groups.ts` (entry fields, `threadIndicator`, `quietMark`, `sameEntry`), a new `apps/desktop/contracts/quiet-mark-title.ts`, `apps/desktop/src/features/threads/sidebar.tsx`, `apps/desktop/src/features/conversation/task-pills.tsx`, `apps/desktop/src/ui/icons.tsx`, `sidebar.css`, `main.css`, `apps/desktop/electron/remote/phone-projection.ts`, and their tests.
+- Protocol: `crates/pi-remote-protocol/src/envelope.rs`, `lib.rs`, the generated TypeScript and Swift, the protocol tests.
+- Core: `crates/pi-remote-core/src/mirror.rs`, `view.rs`, `demo.rs`, and tests that build summaries or pills.
+- iOS: `ThreadRowView.swift`, `TaskPillRow.swift`, a new `QuietMarkText.swift`, `project.yml`, and new UI tests.
+- The desktop needs a rebuild and restart after the merge. The phone needs the TestFlight build that Xcode Cloud makes on every push to `jk`.

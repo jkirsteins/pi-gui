@@ -117,15 +117,29 @@ pub enum StartKind {
     Plan,
 }
 
-/// Where a thread's CI wait mark comes from.
+/// What a quiet mark says about a thread.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum CiWaiting {
-    /// The thread itself waits on CI checks.
-    Own,
-    /// A thread under this one waits on CI checks.
-    RolledUp,
+pub enum QuietKind {
+    /// The task waits on CI checks.
+    Ci,
+    /// The thread sleeps until a scheduled wake-up.
+    Sleeping,
+}
+
+/// The mark of a thread that waits quietly: on CI checks or asleep until a scheduled run.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct QuietMark {
+    /// Whether the thread waits on CI or sleeps.
+    pub kind: QuietKind,
+    /// Whether the mark comes from threads under this one, not from the thread itself.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rolled_up: bool,
+    /// When the thread wakes, as an ISO 8601 time. Left out when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wakes_at: Option<String>,
 }
 
 /// The run state of a thread.
@@ -170,9 +184,9 @@ pub struct ThreadSummary {
     /// Whether the row shows the grey running mark: threads under it run, the thread itself does not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub rolled_up_running: bool,
-    /// Where the row's CI wait mark comes from. Left out when the row shows no CI mark.
+    /// The CI or sleep mark of the row. Left out when the row shows none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ci_waiting: Option<CiWaiting>,
+    pub quiet_mark: Option<QuietMark>,
     /// The id of the task's lead, when this thread is a worker or helper of a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_lead: Option<String>,
@@ -214,6 +228,9 @@ pub struct TaskThread {
     /// Whether the pill shows the grey running mark: threads under it run, the thread itself does not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub rolled_up_running: bool,
+    /// The CI or sleep mark of the pill. Left out when the pill shows none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet_mark: Option<QuietMark>,
     /// The provider id of the thread, for example "claude-bridge". Left out when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,

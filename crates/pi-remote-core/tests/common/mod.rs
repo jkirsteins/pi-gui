@@ -415,7 +415,7 @@ pub fn thread(id: &str, project: &str, title: &str, status: ThreadStatus) -> Thr
         task_lead: None,
         task_threads: Vec::new(),
         rolled_up_running: false,
-        ci_waiting: None,
+        quiet_mark: None,
         workflow_thread: None,
         workflow_archived: false,
         workflow_threads: Vec::new(),
