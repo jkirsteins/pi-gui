@@ -134,6 +134,7 @@ interface ComposerPanelProps {
   /** The thread's worktree was removed after its owner was archived. */
   readonly worktreeRemoved?: boolean;
   readonly taskIndicators?: TaskPillsProps["indicators"];
+  readonly taskQuietMarks?: TaskPillsProps["quiet"];
   readonly taskMarks?: TaskPillsProps["marks"];
   readonly onSelectThread?: TaskPillsProps["onSelect"];
 }
@@ -206,6 +207,7 @@ export function ComposerPanel({
   readOnlyEntry,
   worktreeRemoved = false,
   taskIndicators,
+  taskQuietMarks,
   taskMarks,
   onSelectThread,
 }: ComposerPanelProps) {
@@ -276,6 +278,7 @@ export function ComposerPanel({
             threads={taskThreads}
             selected={{ workspaceId, sessionId: selectedSession.id }}
             indicators={taskIndicators ?? new Map()}
+            quiet={taskQuietMarks}
             marks={taskMarks ?? new Map()}
             onSelect={onSelectThread}
           />

@@ -50,6 +50,7 @@ import type {
 import {
   ArchiveIcon,
   CheckIcon,
+  MoonIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   BacklogIcon,
@@ -112,6 +113,7 @@ import {
   threadIndicator,
   runningSource,
   ciSource,
+  quietMark,
   threadHistoryPreview,
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
@@ -122,6 +124,7 @@ import {
   type ThreadListEntry,
   type WorkspaceThreadGroup,
 } from "../../../contracts/thread-groups";
+import { quietMarkTitle } from "../../../contracts/quiet-mark-title";
 import { useFolderActivity } from "./folder-activity-preference";
 import { useQuickAnswers } from "./quick-answers-preference";
 import {
@@ -2034,6 +2037,7 @@ const ThreadSessionRow = memo(
     const indicatorVariant = threadIndicator(thread);
     const source = runningSource(thread);
     const ciFrom = ciSource(thread);
+    const quiet = quietMark(thread);
     const tree = useContext(ThreadListContext);
     const target = { workspaceId: thread.workspaceId, sessionId: thread.session.id };
     const onSelect = () => onSelectSession?.(target);
@@ -2172,12 +2176,16 @@ const ThreadSessionRow = memo(
               {indicatorVariant === "ci" ? (
                 <span
                   className={`session-row__status session-row__status--ci${ciFrom === "rolled-up" ? " session-row__status--rolled-up" : ""}`}
-                  title={
-                    ciFrom === "rolled-up"
-                      ? "A child thread is waiting for CI checks"
-                      : "Waiting for CI checks"
-                  }
+                  title={quiet ? quietMarkTitle(quiet) : undefined}
                 />
+              ) : null}
+              {indicatorVariant === "sleeping" ? (
+                <span
+                  className={`session-row__status session-row__status--sleeping${quiet?.source === "rolled-up" ? " session-row__status--rolled-up" : ""}`}
+                  title={quiet ? quietMarkTitle(quiet) : undefined}
+                >
+                  <MoonIcon />
+                </span>
               ) : null}
               {indicatorVariant === "slot" ? (
                 <span

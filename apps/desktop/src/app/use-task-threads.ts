@@ -7,8 +7,10 @@ import type {
 import { modelMark, type ModelMark } from "../features/threads/model-mark";
 import { readOnlyEntryOf, taskThreadsOf } from "../../contracts/task-threads";
 import {
+  quietMark,
   sessionThreadKey,
   threadIndicator,
+  type QuietMark,
   type ThreadIndicator,
   type ThreadSidebarModel,
 } from "../../contracts/thread-groups";
@@ -67,6 +69,22 @@ export function useTaskThreads(
     }
     return indicators;
   }, [taskThreads, threadSidebarModel]);
+  const taskQuietMarks = useMemo(() => {
+    const marks = new Map<string, QuietMark>();
+    if (!taskThreads || !threadSidebarModel) return marks;
+    const entries = new Map(
+      [...threadSidebarModel.recencyOrder, ...threadSidebarModel.archivedThreads].map(
+        (entry) => [sessionThreadKey(entry), entry] as const,
+      ),
+    );
+    for (const thread of taskThreads) {
+      const key = `${thread.workspaceId}:${thread.sessionId}`;
+      const entry = entries.get(key);
+      const mark = entry ? quietMark({ ...entry, children: undefined }) : undefined;
+      if (mark) marks.set(key, mark);
+    }
+    return marks;
+  }, [taskThreads, threadSidebarModel]);
   const taskMarks = useMemo(() => {
     const marks = new Map<string, ModelMark>();
     for (const thread of taskThreads ?? []) {
@@ -93,6 +111,7 @@ export function useTaskThreads(
       readOnlyEntry,
       worktreeRemoved,
       taskIndicators,
+      taskQuietMarks,
       taskMarks,
       onSelectThread: (target: SessionTarget) => selectThreadRef.current(target),
     },
