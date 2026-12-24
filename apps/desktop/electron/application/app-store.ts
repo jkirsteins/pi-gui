@@ -560,6 +560,7 @@ export class DesktopAppStore {
   private readonly turnGate: TurnGate;
   private readonly loadMonitor: LoadMonitor;
   private readonly diskMonitor: DiskMonitor;
+  private readonly diskSampleMs: number | undefined;
   private readonly turnRefs = new Map<string, SessionRef>();
   private readonly finishedThreadStartIds = new Set<string>();
   private viewedThreads: () => ReadonlySet<string> = () => new Set();
@@ -580,6 +581,7 @@ export class DesktopAppStore {
       sampleEveryMs: options.turnLoadSampleMs,
       onChange: (high) => this.turnGate.setLoadHigh(high),
     });
+    this.diskSampleMs = options.diskSampleMs;
     this.diskMonitor = new DiskMonitor({
       paths: () => [
         options.userDataDir,
@@ -2707,6 +2709,21 @@ export class DesktopAppStore {
     return this.diskMonitor.level();
   }
 
+  /** After the saved pauses load: continue the disk trees once the first reading says the disk is fine. */
+  private settleDiskTrees(): void {
+    const settle = () =>
+      this.threadPauses
+        .setDiskCritical(this.diskMonitor.level() === "critical")
+        .catch((error: unknown) =>
+          console.warn("[disk-space] settling the disk pause failed", error),
+        );
+    if (this.diskSampleMs === undefined) {
+      void settle();
+      return;
+    }
+    void this.diskMonitor.sample().finally(settle);
+  }
+
   private onDiskChange(level: DiskLevel, freeBytes: number | undefined): void {
     const settings = this.state.turnSlotSettings;
     const diskSpace =
@@ -2719,6 +2736,9 @@ export class DesktopAppStore {
           };
     this.state = { ...this.state, diskSpace, revision: this.state.revision + 1 };
     this.turnGate.setDiskLevel(level);
+    this.threadPauses.setDiskCritical(level === "critical").catch((error: unknown) => {
+      console.warn("[disk-space] stopping or continuing threads failed", error);
+    });
   }
 
   /** Merges the given fields onto the current settings, so concurrent edits of other fields survive. */
@@ -4144,6 +4164,7 @@ export class DesktopAppStore {
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
     this.applyTurnSlotSettings(false);
+    this.settleDiskTrees();
 
     this.sessionState.lastViewedAtBySession.clear();
     for (const [key, viewedAt] of Object.entries(persisted.lastViewedAtBySession ?? {})) {
@@ -6470,7 +6491,10 @@ export class DesktopAppStore {
     const sameView = (
       a: ThreadPauseView | undefined,
       b: DesktopAppState["workspaces"][number]["sessions"][number]["pause"],
-    ) => a?.state === b?.state && a?.root?.sessionId === b?.root?.sessionId;
+    ) =>
+      a?.state === b?.state &&
+      a?.root?.sessionId === b?.root?.sessionId &&
+      (a?.cause === "disk" ? "disk" : undefined) === b?.cause;
     let changed = false;
     const workspaces = input.workspaces.map((workspace) => {
       let sessionsChanged = false;
@@ -6494,6 +6518,7 @@ export class DesktopAppStore {
             ? {
                 pause: {
                   state: view.state,
+                  ...(view.cause === "disk" ? { cause: "disk" as const } : {}),
                   ...(view.root
                     ? {
                         root: {

@@ -29,7 +29,7 @@ export class DiskMonitor {
   private handle: unknown;
   private current: DiskLevel = "normal";
   private free: number | undefined;
-  private sampling = false;
+  private inFlight: Promise<void> | undefined;
 
   constructor(private readonly options: DiskMonitorOptions) {}
 
@@ -63,23 +63,23 @@ export class DiskMonitor {
     }
   }
 
-  async sample(): Promise<void> {
-    if (this.sampling) {
-      return;
-    }
-    this.sampling = true;
-    try {
-      const results = await Promise.allSettled(
-        [...this.options.paths()].map((path) => this.options.freeBytes(path)),
-      );
-      const values = results.flatMap((result) =>
-        result.status === "fulfilled" ? [result.value] : [],
-      );
-      if (values.length > 0) {
-        this.feed(Math.min(...values));
-      }
-    } finally {
-      this.sampling = false;
+  /** A sample that starts while one is in flight shares it. */
+  sample(): Promise<void> {
+    this.inFlight ??= this.read().finally(() => {
+      this.inFlight = undefined;
+    });
+    return this.inFlight;
+  }
+
+  private async read(): Promise<void> {
+    const results = await Promise.allSettled(
+      [...this.options.paths()].map((path) => this.options.freeBytes(path)),
+    );
+    const values = results.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
+    );
+    if (values.length > 0) {
+      this.feed(Math.min(...values));
     }
   }
 

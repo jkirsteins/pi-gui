@@ -759,3 +759,66 @@ test("idle threads of a paused tree show Paused at once and the top-level thread
     expect(reloaded.viewOf(ref(name))).toBeUndefined();
   }
 });
+
+test("a critical disk level stops every running tree and later continues only the trees it paused", async () => {
+  const setup = async () => {
+    const dir = await userDataDir();
+    const host = new FakeHost();
+    host.topologyValue = { childLinks: [link("A", "A1")], workflows: [] };
+    for (const name of ["A", "A1", "B", "Q"]) host.running.add(key(ref(name)));
+    host.queues.set(key(ref("A1")), [message("q1", "queued A1")]);
+    const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+    await owner.load();
+    // U is paused by the user while idle; Q was asked to pause while it runs.
+    await owner.pause(ref("U"));
+    await owner.pause(ref("Q"));
+    host.requested.length = 0;
+    await owner.setDiskCritical(true);
+    return { dir, host, owner };
+  };
+  const causes = async (dir: string) =>
+    Object.fromEntries(
+      (
+        JSON.parse(await readFile(join(dir, "thread-pauses.json"), "utf8")) as {
+          trees: { root: ThreadRef; cause?: string }[];
+        }
+      ).trees.map((tree) => [tree.root.sessionId, tree.cause]),
+    );
+  const DISK_TEXT =
+    "Resumed after the disk was almost full: the current step was stopped before it finished.";
+
+  const { dir, host, owner } = await setup();
+  expect(owner.viewOf(ref("A"))?.cause).toBe("disk");
+  expect(owner.viewOf(ref("B"))?.cause).toBe("disk");
+  expect(owner.viewOf(ref("U"))?.cause).toBe("user");
+  expect(owner.viewOf(ref("Q"))?.cause).toBe("user");
+  expect(owner.isPaused(ref("I"))).toBe(false);
+  expect(host.stopped.map((entry) => entry.id).sort()).toEqual(["A", "A1", "B", "Q"]);
+  expect(host.stopped.every((entry) => entry.queueBefore === entry.queueAfter)).toBe(true);
+  expect(host.queueOf(ref("A1")).map((entry) => entry.id)).toEqual(["q1"]);
+  expect(await causes(dir)).toEqual({ A: "disk", B: "disk", U: undefined, Q: undefined });
+
+  for (const name of ["A", "A1", "B", "Q"]) owner.runEnded(ref(name), { endedByPause: false });
+  await owner.setDiskCritical(false);
+  await owner.flush();
+  expect(host.resumed.map((entry) => entry.id).sort()).toEqual(["A", "A1", "B"]);
+  expect(host.resumed.every((entry) => entry.text === DISK_TEXT)).toBe(true);
+  expect(owner.isPaused(ref("A"))).toBe(false);
+  expect(owner.isPaused(ref("B"))).toBe(false);
+  expect(owner.isPaused(ref("U"))).toBe(true);
+  expect(owner.isPaused(ref("Q"))).toBe(true);
+
+  const again = await setup();
+  const restartedHost = new FakeHost();
+  restartedHost.topologyValue = again.host.topologyValue;
+  restartedHost.queues.set(key(ref("A1")), [message("q1", "queued A1")]);
+  const restarted = new ThreadPauseOwner(restartedHost, new ThreadPauseStore(again.dir));
+  await restarted.load();
+  expect(restarted.viewOf(ref("A"))?.cause).toBe("disk");
+  expect(restarted.viewOf(ref("B"))?.cause).toBe("disk");
+  await restarted.setDiskCritical(false);
+  await restarted.flush();
+  expect(restartedHost.resumed.map((entry) => entry.id).sort()).toEqual(["A", "A1", "B"]);
+  expect(restarted.isPaused(ref("U"))).toBe(true);
+  expect(restarted.isPaused(ref("Q"))).toBe(true);
+});
