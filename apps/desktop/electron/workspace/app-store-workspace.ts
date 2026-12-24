@@ -154,6 +154,13 @@ export interface WorkspaceOwnerHost {
       readonly onDispatched?: () => void;
     },
   ): Promise<void>;
+  /** The composer's path: at the critical disk level it queues the message for the turn gate to hold. */
+  submitComposerToSession(
+    sessionRef: SessionRef,
+    text: string,
+    attachments: readonly ComposerAttachment[],
+    options: { readonly startedBy: "user"; readonly allowCommands: false },
+  ): Promise<DesktopAppState>;
 }
 
 export interface WorkspaceOwner {

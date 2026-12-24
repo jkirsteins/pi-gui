@@ -347,19 +347,31 @@ export async function beginThreadStart(
     // Fire message in background: assistantDelta events flow through
     // handleSessionEvent -> emit() and update React while on the thread view
     if (prompt || attachments.length > 0) {
-      await new Promise<void>((dispatched) => {
-        void store
-          .sendMessageToSession(session.ref, prompt, attachments, {
-            rollbackOptimisticMessageOnError: false,
-            onDispatched: dispatched,
+      const reportError = (error: unknown) =>
+        store.withError(error).catch((withErrorError: unknown) => {
+          console.error("[app-store-worktree] withError failed", withErrorError);
+        });
+      if (store.diskLevel() === "critical" && !parseShellCommand(prompt)) {
+        // The disk turned critical during setup: the composer queues the message and the gate holds it.
+        await store
+          .submitComposerToSession(session.ref, prompt, attachments, {
+            startedBy: "user",
+            allowCommands: false,
           })
-          .catch((error) => {
-            dispatched();
-            void store.withError(error).catch((error: unknown) => {
-              console.error("[app-store-worktree] withError failed", error);
+          .catch(reportError);
+      } else {
+        await new Promise<void>((dispatched) => {
+          void store
+            .sendMessageToSession(session.ref, prompt, attachments, {
+              rollbackOptimisticMessageOnError: false,
+              onDispatched: dispatched,
+            })
+            .catch((error) => {
+              dispatched();
+              void reportError(error);
             });
-          });
-      });
+        });
+      }
     }
     // A shell command says nothing the model could title the thread from.
     if (prompt && !parseShellCommand(prompt)) {

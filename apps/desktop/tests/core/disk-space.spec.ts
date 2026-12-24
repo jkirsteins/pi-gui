@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
@@ -12,6 +14,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   openNewThread,
+  startThreadFromSurface,
   waitForWorkspaceByPath,
   runScheduledTaskRuntimeTool,
   type DesktopHarness,
@@ -503,6 +506,60 @@ test("a worktree start waits for disk space and goes on when space returns", asy
       ).length,
     ).toBeGreaterThan(0);
   } finally {
+    await rig.close();
+  }
+});
+
+test("a start whose disk turns critical during setup queues its first message", async () => {
+  test.setTimeout(180_000);
+  const workspace = await makeGitWorkspace("disk-space-first-message");
+  const gate = join(workspace, "..", "held-start-gate");
+  const rig = await startStopWorkRig({
+    workspacePath: workspace,
+    reply: () => ({ text: "Start reply" }),
+    envOverrides: { PI_APP_TEST_RUNTIME_START_GATE: gate },
+  });
+  const asRig = { harness: rig.harness } as Rig;
+  const holding = () =>
+    rig.server.requests.filter(
+      (request) =>
+        request.toolNames.includes("send_message_to_thread") &&
+        request.messages.some((message) => message.content.includes("Say hello")),
+    );
+  try {
+    const { window } = rig;
+    await startThreadFromSurface(window, { prompt: "Warm up" });
+    await expect(window.getByText("Start reply")).toBeVisible({ timeout: 60_000 });
+    await openNewThread(window);
+    await waitForWorkspaceByPath(window, workspace);
+    await window.getByLabel("New thread prompt").fill("Say hello");
+    await writeFile(gate, "");
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+    const startView = window.getByTestId("thread-start");
+    await expect(
+      startView.locator('[data-testid="thread-start-step"][data-step="session"]'),
+    ).toHaveAttribute("data-state", "running", { timeout: 30_000 });
+    await feedDisk(asRig, 8);
+    await rm(gate);
+    await expect(window.getByTestId("composer")).toBeVisible({ timeout: 30_000 });
+    await expect(window.getByTestId("queued-composer-message")).toHaveCount(1);
+    await expect(window.getByTestId("queued-composer-message")).toContainText("Say hello");
+    await expect(window.getByTestId("turn-wait")).toContainText("Paused - disk almost full");
+    await window.waitForTimeout(3000);
+    expect(holding()).toHaveLength(0);
+
+    await feedDisk(asRig, 60);
+    const question = window.locator("[data-question-card]");
+    const reply = window.getByText("Start reply").last();
+    await expect(reply.or(question).first()).toBeVisible({ timeout: 60_000 });
+    if (await question.isVisible()) await answerCard(window, "Continue without the lifecycle");
+    await expect(reply).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => holding().length, { timeout: 30_000 }).toBeGreaterThan(0);
+    for (const request of holding()) {
+      expect(countOf(request, "Say hello")).toBe(1);
+    }
+  } finally {
+    await rm(gate, { force: true });
     await rig.close();
   }
 });
