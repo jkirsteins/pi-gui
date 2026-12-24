@@ -12,7 +12,7 @@ Today:
 
 ## Goals / Non-Goals
 
-**Goals:** the user's confirmed understanding: a slow start is reported as delivered, keeps the wake-up, delivers once; a real failure is still an error and leaves no wake-up pending. Also the start-timeout part of TASK-271 ("the sender is not told the message failed while it is still being delivered").
+**Goals:** the user's confirmed understanding: a slow start is reported as delivered, keeps the wake-up, delivers once; a real failure is still an error and leaves no wake-up pending. Also the start-timeout part of TASK-271 ("the sender is not told the message failed while it is still being delivered"). From review round 4 (user decision): a worker's report cancels its notice only when the report was delivered when the call returned, and a rare duplicate notice is accepted (see `Review fix round 4`).
 
 **Non-Goals:**
 
