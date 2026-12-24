@@ -48,6 +48,7 @@ import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mc
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
 import { imageBufferSize } from "./ipc/composer-attachment-pixels";
+import { archiveIfLive } from "./remote/phone-commands";
 import { PhoneView } from "./remote/phone-view";
 import { phoneBadgeSink, watchPhoneBadge } from "./remote/phone-badge";
 import { phonePushSink, RemoteBridgeOwner } from "./remote/remote-bridge-owner";
@@ -1436,6 +1437,12 @@ app
               submit: (sessionRef, text, deliverAs, attachments) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs, attachments),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
+              archive: (sessionRef) =>
+                withActionErrorScope(() =>
+                  windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
+                    archiveIfLive(store, sessionRef),
+                  ),
+                ),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
               setModel: (sessionRef, provider, modelId) =>

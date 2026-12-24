@@ -234,6 +234,7 @@ async function phoneRig(models: unknown[] = []) {
       snapshot: () => state,
       submit: async () => undefined,
       stop: async () => undefined,
+      archive: async () => state,
     },
   };
   const view = new PhoneView(host);
