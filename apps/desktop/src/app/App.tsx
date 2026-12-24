@@ -975,6 +975,7 @@ export default function App() {
           threadShortcutOrderRef={threadShortcutOrderRef}
           expandedThreads={expandedThreads}
           threadGrouping={snapshot.threadGrouping}
+          quickAnswers={snapshot.quickAnswers}
           pausedThreadCount={snapshot.pausedThreadCount}
           providerLimits={snapshot.providerLimits}
           pauseAllAvailable={snapshot.pauseAllAvailable}

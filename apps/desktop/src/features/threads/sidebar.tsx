@@ -121,7 +121,6 @@ import {
   type WorkspaceThreadGroup,
 } from "../../../contracts/thread-groups";
 import { useFolderActivity } from "./folder-activity-preference";
-import { useQuickAnswers } from "./quick-answers-preference";
 import {
   quickAnswerProgressText,
   splitQuestionTitle,
@@ -171,6 +170,7 @@ interface SidebarProps {
   readonly visibleWorkspaces: readonly WorkspaceRecord[];
   readonly threadSidebarModel: ThreadSidebarModel;
   readonly threadGrouping: ThreadGrouping;
+  readonly quickAnswers: boolean;
   readonly pausedThreadCount: number;
   readonly providerLimits: readonly ProviderLimitStatus[];
   readonly pauseAllAvailable: boolean;
@@ -249,6 +249,7 @@ const ThreadListContext = createContext<
       readonly expanded: ReadonlySet<string>;
       readonly toggle: (key: string) => void;
       readonly threadsViewActive: boolean;
+      readonly quickAnswersOn: boolean;
       readonly answering: ReadonlyMap<string, AnsweringQuickAnswer>;
       readonly sendQuickAnswer: (
         thread: ThreadListEntry,
@@ -307,6 +308,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     visibleWorkspaces,
     threadSidebarModel,
     threadGrouping,
+    quickAnswers,
     pausedThreadCount,
     providerLimits,
     pauseAllAvailable,
@@ -493,6 +495,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       expanded: expandedThreads,
       toggle: toggleThread,
       threadsViewActive: activeView === "threads",
+      quickAnswersOn: quickAnswers,
       answering,
       sendQuickAnswer,
       backlogWorkspaceIds: backlog.workspaceIds,
@@ -508,6 +511,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       expandedThreads,
       toggleThread,
       activeView,
+      quickAnswers,
       answering,
       sendQuickAnswer,
       backlog.workspaceIds,
@@ -2036,9 +2040,8 @@ const ThreadSessionRow = memo(
     ]);
     const showActionFeedback = !overlay;
     const stageTitle = splitStageTitle(thread.session.title);
-    const quickAnswersOn = useQuickAnswers();
     const quickAnswerShown =
-      quickAnswersOn &&
+      tree?.quickAnswersOn &&
       !overlay &&
       !archived &&
       !hideQuickAnswer &&

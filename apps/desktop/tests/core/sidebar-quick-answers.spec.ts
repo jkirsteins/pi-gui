@@ -212,7 +212,7 @@ async function turnOnQuickAnswers(window: Page): Promise<void> {
     .getByRole("navigation", { name: "Settings sections" })
     .getByRole("button", { name: "Experimental features" })
     .click();
-  const toggle = surface.getByRole("switch", { name: "Answer simple questions from the sidebar" });
+  const toggle = surface.getByRole("switch", { name: "Answer simple questions from the sidebar and phone notifications" });
   await toggle.click();
   await expect(toggle).toBeChecked();
   await window.keyboard.press("Escape");
@@ -813,11 +813,12 @@ test("with the switch off a pending merge card stays out of the sidebar", async 
     }
     await nav.getByRole("button", { name: "Experimental features" }).click();
     const toggle = surface.getByRole("switch", {
-      name: "Answer simple questions from the sidebar",
+      name: "Answer simple questions from the sidebar and phone notifications",
     });
     await expect(toggle).not.toBeChecked();
     await toggle.click();
     await expect(toggle).toBeChecked();
+    expect((await getDesktopState(window)).quickAnswers).toBe(true);
     await window.keyboard.press("Escape");
     await expect(surface).toBeHidden();
     // Closing Settings reopens the lead thread, whose own card shows instead.
