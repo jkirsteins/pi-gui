@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import {
@@ -6,8 +8,11 @@ import {
   getDesktopState,
   getSelectedTranscript,
   launchDesktop,
+  makeGitWorkspace,
   makeUserDataDir,
   makeWorkspace,
+  openNewThread,
+  waitForWorkspaceByPath,
   runScheduledTaskRuntimeTool,
   type DesktopHarness,
 } from "../helpers/electron-app";
@@ -18,6 +23,8 @@ import {
   type ScriptedOpenAiServer,
   type ScriptedReply,
 } from "../helpers/scripted-openai-server";
+import { answerCard } from "../helpers/question-cards";
+import { startStopWorkRig } from "../helpers/stop-work-rig";
 import { parseThreadMessage } from "../../contracts/thread-message";
 
 process.env.PI_APP_TEST_LANE ??= "core";
@@ -380,6 +387,62 @@ test("the disk settings default, refuse a bad value and survive a restart", asyn
     await expect(enabled()).not.toBeChecked();
     await expect(low()).toHaveValue("80");
     await expect(critical()).toHaveValue("20");
+  } finally {
+    await rig.close();
+  }
+});
+
+const execFileAsync = promisify(execFile);
+
+test("a worktree start waits for disk space and goes on when space returns", async () => {
+  test.setTimeout(180_000);
+  const workspace = await makeGitWorkspace("disk-space-start");
+  const rig = await startStopWorkRig({
+    workspacePath: workspace,
+    reply: () => ({ text: "Start reply" }),
+  });
+  const asRig = { harness: rig.harness } as Rig;
+  try {
+    const { window } = rig;
+    await feedDisk(asRig, 8);
+    await openNewThread(window);
+    await waitForWorkspaceByPath(window, workspace);
+    const worktree = window.getByRole("button", { name: "Worktree", exact: true });
+    await expect(worktree).toBeEnabled();
+    await worktree.click();
+    await window.getByLabel("New thread prompt").fill("Say hello");
+    await window.getByRole("button", { name: "Start thread", exact: true }).click();
+
+    const startView = window.getByTestId("thread-start");
+    await expect(startView).toContainText("Say hello", { timeout: 30_000 });
+    const steps = startView.getByTestId("thread-start-step");
+    await expect(steps).toHaveCount(1);
+    await expect(steps.first()).toHaveText(/Waiting for disk space/);
+    await expect(steps.first()).toHaveAttribute("data-state", "running");
+    const listed = async () =>
+      (await execFileAsync("git", ["worktree", "list", "--porcelain"], { cwd: workspace })).stdout
+        .split("\n")
+        .filter((line) => line.startsWith("worktree "));
+    expect(await listed()).toHaveLength(1);
+
+    await feedDisk(asRig, 60);
+    await expect(
+      startView.locator('[data-testid="thread-start-step"][data-step="disk"]'),
+    ).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+    const reply = window.getByText("Start reply");
+    const question = window.locator("[data-question-card]");
+    await expect(reply.or(question).first()).toBeVisible({ timeout: 60_000 });
+    if (await question.isVisible()) await answerCard(window, "Continue without the lifecycle");
+    await expect(reply).toBeVisible({ timeout: 30_000 });
+    await expect(window.locator(".timeline-item--user")).toHaveCount(1);
+    await expect(window.locator(".timeline-item--user")).toContainText("Say hello");
+    expect(
+      rig.server.requests.filter(
+        (request) =>
+          request.toolNames.includes("send_message_to_thread") &&
+          request.messages.some((message) => message.content.includes("Say hello")),
+      ).length,
+    ).toBeGreaterThan(0);
   } finally {
     await rig.close();
   }

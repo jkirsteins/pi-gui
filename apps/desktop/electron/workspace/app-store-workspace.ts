@@ -72,6 +72,10 @@ export interface WorkspaceOwnerHost {
     hide(workspaceId: string): Promise<void>;
   };
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
+  /** The disk level; a start that begins while it is "critical" waits first. */
+  diskLevel(): "normal" | "low" | "critical";
+  /** Resolves when the disk level is no longer critical. */
+  waitForDiskSpace(): Promise<void>;
   /** Adds or replaces a starting thread. */
   putThreadStart(record: ThreadStartRecord): void;
   removeThreadStart(id: string): void;

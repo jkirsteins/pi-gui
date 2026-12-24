@@ -302,6 +302,7 @@ export async function beginThreadStart(
   const run = async (): Promise<void> => {
     let created: Awaited<ReturnType<typeof createThreadSession>>;
     try {
+      if (store.diskLevel() === "critical") await step("disk", () => store.waitForDiskSpace());
       created = await createThreadSession(store, rootWorkspace, {
         ...input,
         sessionId,

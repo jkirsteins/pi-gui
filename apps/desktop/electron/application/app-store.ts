@@ -1001,6 +1001,8 @@ export class DesktopAppStore {
       },
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
+      diskLevel: () => this.diskMonitor.level(),
+      waitForDiskSpace: () => this.waitForDiskSpace(),
       putThreadStart: (record) => this.putThreadStart(record),
       removeThreadStart: (id) => this.removeThreadStart(id),
       handOverThreadStart: (id, ref) => this.handOverThreadStart(id, ref),
@@ -2724,6 +2726,13 @@ export class DesktopAppStore {
     void this.diskMonitor.sample().finally(settle);
   }
 
+  private readonly diskWaiters: (() => void)[] = [];
+
+  waitForDiskSpace(): Promise<void> {
+    if (this.diskMonitor.level() !== "critical") return Promise.resolve();
+    return new Promise((resolve) => this.diskWaiters.push(resolve));
+  }
+
   private onDiskChange(level: DiskLevel, freeBytes: number | undefined): void {
     const settings = this.state.turnSlotSettings;
     const diskSpace =
@@ -2735,6 +2744,9 @@ export class DesktopAppStore {
             resumeAtGb: (level === "low" ? settings.diskLowGb : settings.diskCriticalGb) + 2,
           };
     this.state = { ...this.state, diskSpace, revision: this.state.revision + 1 };
+    if (level !== "critical") {
+      for (const resolve of this.diskWaiters.splice(0)) resolve();
+    }
     this.turnGate.setDiskLevel(level);
     this.threadPauses.setDiskCritical(level === "critical").catch((error: unknown) => {
       console.warn("[disk-space] stopping or continuing threads failed", error);
