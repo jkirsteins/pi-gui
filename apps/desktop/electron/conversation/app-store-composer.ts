@@ -170,6 +170,8 @@ interface ConversationOwnerHost {
   ): Promise<void>;
   /** The thread is in a pausing or paused tree: no message starts a run in it before Resume. */
   isThreadPaused(sessionRef: SessionRef): boolean;
+  /** The disk level; at "critical" a user message to an idle thread waits in the queue. */
+  diskLevel(): "normal" | "low" | "critical";
   /** A granted start that did not start a turn. */
   releaseTurn(sessionRef: SessionRef): void;
   /** Set while a thread that start_thread started waits for its prompt; the user's sends wait for it. */
@@ -723,7 +725,7 @@ async function submitComposerToSession(
   }
   let isRunning = selectedSession?.status === "running";
   // A paused tree starts nothing before Resume: every message waits in the queue.
-  let paused = store.isThreadPaused(sessionRef);
+  let paused = store.isThreadPaused(sessionRef) || store.diskLevel() === "critical";
   // An agent's start of an idle thread waits for its turn at the gate; the thread is untouched meanwhile.
   let passedTurnGate = false;
   if (

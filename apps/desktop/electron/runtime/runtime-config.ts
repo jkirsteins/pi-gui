@@ -11,6 +11,7 @@ export interface RuntimeStaticConfig {
   readonly additionalSkillPaths: readonly string[];
   readonly turnCaptureTimeoutMs: number;
   readonly lifecycleRoot: string;
+  readonly bootstrapRoot: string;
   readonly claudeBridgeBundled: boolean;
   /** The pinned openspec and backlog the lifecycle runs by path; absent when main found none. */
   readonly bundledTools?: Tools;
@@ -24,3 +25,4 @@ export const ORCHESTRATION_BUILTIN_NAME = "pi-gui-thread-orchestration";
 export const SCHEDULED_TASKS_BUILTIN_NAME = "pi-gui-scheduled-tasks";
 export const WORKFLOWS_BUILTIN_NAME = "pi-gui-workflows";
 export const LIFECYCLE_BUILTIN_NAME = "pi-gui-lifecycle";
+export const PROJECT_BOOTSTRAP_BUILTIN_NAME = "pi-gui-project-bootstrap";

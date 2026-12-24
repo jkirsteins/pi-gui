@@ -8,8 +8,8 @@ use crate::view::{ConnectionView, VersionView};
 use crux_core::{Command, render::render};
 use data_encoding::BASE64URL_NOPAD;
 use pi_remote_protocol::{
-    Initiator, InitiatorError, Message, PairingSecret, PublicKey, START_RETRY_SINCE_VERSION,
-    SUPPORTED_VERSIONS, StaticKeypair, initiate_with_name,
+    Initiator, InitiatorError, Message, NEW_PROJECT_SINCE_VERSION, PairingSecret, PublicKey,
+    START_RETRY_SINCE_VERSION, SUPPORTED_VERSIONS, StaticKeypair, initiate_with_name,
 };
 use sha2::{Digest, Sha256};
 
@@ -246,8 +246,8 @@ impl Model {
 
     /// Stops waiting for the answer of a thread start.
     fn give_up_start(&mut self) {
-        if self.starting.take().is_some() {
-            self.start_error = Some(NOT_CONFIRMED.into());
+        if self.starting.is_some() {
+            self.fail_start(NOT_CONFIRMED.into());
         }
     }
 
@@ -521,7 +521,16 @@ impl Model {
                 cmds.extend(self.rewatch_run());
                 cmds.extend(self.rewatch_backlog());
                 if self.starting.is_some() {
-                    if session_version >= START_RETRY_SINCE_VERSION {
+                    let creating = matches!(
+                        self.starting.as_ref().map(|s| &s.message),
+                        Some(Message::CreateProject { .. })
+                    );
+                    let needed = if creating {
+                        NEW_PROJECT_SINCE_VERSION
+                    } else {
+                        START_RETRY_SINCE_VERSION
+                    };
+                    if session_version >= needed {
                         if self.starting.as_ref().is_some_and(|s| s.id.is_some())
                             && !self.uploads.running()
                         {

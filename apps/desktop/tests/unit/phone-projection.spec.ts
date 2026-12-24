@@ -1579,3 +1579,40 @@ test("projects say which header actions the sidebar offers", () => {
   expect(second?.offers_remove_worktree).toBe(true);
   expect(second?.offers_run).toBeUndefined();
 });
+
+test("a workflow thread carries the sidebar's progress text", () => {
+  const nodes = (third: "running" | "merged"): WorkflowView["nodes"] => [
+    { ...flowNode("TASK-9.1", 1), status: "merged" },
+    { ...flowNode("TASK-9.2", 2), status: "failed" },
+    { ...flowNode("TASK-9.3", 3, ["wt1", "S"]), status: third },
+    flowNode("TASK-9.4", 4),
+  ];
+  const stateOf = (third: "running" | "merged") => {
+    const base = flowFixture(nodes(third), { wt1: ["S"] });
+    return {
+      ...base,
+      workspaces: base.workspaces.map((entry) =>
+        entry.id === "main"
+          ? { ...entry, sessions: [...entry.sessions, session("P", "Plain", 9)] }
+          : entry,
+      ),
+    } as DesktopAppState;
+  };
+  const textOf = (state: DesktopAppState) =>
+    buildThreadSidebarModel(state).recencyOrder.find((entry) => entry.session.id === "F")!
+      .workflowProgress;
+  const summaries = (state: DesktopAppState) =>
+    new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+
+  const running = stateOf("running");
+  const before = summaries(running);
+  expect(before.get("main:F")?.workflow_progress).toBe("1 of 4 merged - 1 failed - 1 running");
+  expect(before.get("main:F")?.workflow_progress).toBe(textOf(running));
+  expect(before.get("main:P")).not.toHaveProperty("workflow_progress");
+  expect(before.get("wt1:S")).not.toHaveProperty("workflow_progress");
+
+  const merged = stateOf("merged");
+  const after = summaries(merged).get("main:F");
+  expect(after?.workflow_progress).toBe("2 of 4 merged - 1 failed");
+  expect(after?.workflow_progress).toBe(textOf(merged));
+});

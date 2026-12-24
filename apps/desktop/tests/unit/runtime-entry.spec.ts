@@ -19,11 +19,15 @@ const services = {
 
 test("the runtime builds pi-gui's built-ins from its configuration", () => {
   const withBridge = buildRuntimeBuiltins(
-    { claudeBridgeBundled: true, lifecycleRoot: "/tmp/lifecycle" },
+    { claudeBridgeBundled: true, lifecycleRoot: "/tmp/lifecycle", bootstrapRoot: "/tmp/bootstrap" },
     services,
   );
   const without = buildRuntimeBuiltins(
-    { claudeBridgeBundled: false, lifecycleRoot: "/tmp/lifecycle" },
+    {
+      claudeBridgeBundled: false,
+      lifecycleRoot: "/tmp/lifecycle",
+      bootstrapRoot: "/tmp/bootstrap",
+    },
     services,
   );
   expect(withBridge.map((builtin) => builtin.name)).toEqual([
@@ -32,6 +36,7 @@ test("the runtime builds pi-gui's built-ins from its configuration", () => {
     "pi-gui-workflows",
     "pi-gui-lifecycle",
     "pi-gui-git-safety",
+    "pi-gui-project-bootstrap",
     "pi-gui-claude-bridge",
   ]);
   expect(without.map((builtin) => builtin.name)).toEqual([
@@ -40,6 +45,7 @@ test("the runtime builds pi-gui's built-ins from its configuration", () => {
     "pi-gui-workflows",
     "pi-gui-lifecycle",
     "pi-gui-git-safety",
+    "pi-gui-project-bootstrap",
   ]);
 });
 

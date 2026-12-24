@@ -41,10 +41,28 @@ struct ToolGroupView: View {
 
 private struct ToolRow: View {
     let tool: ToolRowView
+    @State private var showsDetail = false
 
     private var failed: Bool { tool.status == .failed }
+    private var detail: String? { failed ? tool.detail : nil }
 
     var body: some View {
+        row
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if detail != nil { showsDetail = true }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("tool-row-\(tool.index)")
+            .accessibilityAddTraits(detail != nil ? .isButton : [])
+            .sheet(isPresented: $showsDetail) {
+                if let detail {
+                    FailedStepDetail(label: tool.label, detail: detail)
+                }
+            }
+    }
+
+    private var row: some View {
         HStack(spacing: Theme.Space.sm) {
             glyph
                 .frame(width: 14, height: 14)
@@ -88,5 +106,32 @@ private struct ToolRow: View {
         case .failed: Theme.Palette.error
         case .running: Theme.Palette.mutedSoft
         }
+    }
+}
+
+private struct FailedStepDetail: View {
+    let label: String
+    let detail: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.md) {
+            Text(verbatim: label)
+                .font(Theme.Font.toolLabel)
+                .foregroundStyle(Theme.Palette.error)
+            ScrollView {
+                Text(verbatim: detail)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button("Done") { dismiss() }
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(Theme.Space.lg)
+        .presentationDetents([.medium, .large])
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("failed-step-detail")
     }
 }

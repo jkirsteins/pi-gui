@@ -149,6 +149,7 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
       snapshot: () => current,
       startThread: async () => ({ workspaceId: "ws", sessionId: "started" }),
     },
+    create: { createProject: async () => ({ workspaceId: "ws", sessionId: "created" }) },
     projects: {
       snapshot: () => current,
       runAction: (action) => action(),

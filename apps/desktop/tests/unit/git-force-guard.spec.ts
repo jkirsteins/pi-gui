@@ -14,7 +14,11 @@ test.beforeAll(async () => {
 
 async function agentShell(options: { hasUI: boolean; answer?: string }) {
   const builtin = buildRuntimeBuiltins(
-    { claudeBridgeBundled: false, lifecycleRoot: "/tmp/lifecycle" },
+    {
+      claudeBridgeBundled: false,
+      lifecycleRoot: "/tmp/lifecycle",
+      bootstrapRoot: "/tmp/bootstrap",
+    },
     { callMain: () => Promise.reject(new Error("unused")), notifyMain: () => undefined },
   ).find((entry) => entry.name === "pi-gui-git-safety");
   const handlers: Array<(event: unknown, ctx: unknown) => Promise<unknown>> = [];
