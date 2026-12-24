@@ -45,6 +45,8 @@ function fixture() {
   const parentDeliveries: string[] = [];
   const workerDeliveries: string[] = [];
   const sessionErrors: string[] = [];
+  let reportToLead = false;
+  let composerHandlesError = false;
   let hold!: { release: () => void; fail: (message: string) => void; promise: Promise<void> };
   {
     let release!: () => void;
@@ -80,12 +82,21 @@ function fixture() {
         text,
         ...(messageId ? { threadMessage: { id: messageId } } : {}),
       } as unknown as TranscriptMessage,
-      { kind: "message", id: "a", role: "assistant", createdAt: new Date().toISOString(), text: reply },
+      {
+        kind: "message",
+        id: "a",
+        role: "assistant",
+        createdAt: new Date().toISOString(),
+        text: reply,
+      },
     ]);
     emit(ref, "idle");
   };
-  let onWorkerDelivery: (ref: SessionRef, text: string, messageId?: string) => Promise<void> =
-    async () => undefined;
+  let onWorkerDelivery: (
+    ref: SessionRef,
+    text: string,
+    messageId?: string,
+  ) => Promise<void> = async () => undefined;
   const host = {
     childStartTimeoutMs: 30,
     initialize: async () => undefined,
@@ -123,6 +134,8 @@ function fixture() {
     sessionFromState: (ref: SessionRef) => session(ref.sessionId),
     transcriptForKey: (key: string) => transcripts.get(key) ?? [],
     transcriptFor: (ref: SessionRef) => transcripts.get(sessionKey(ref)) ?? [],
+    replaceTranscript: (ref: SessionRef, items: TranscriptMessage[]) =>
+      transcripts.set(sessionKey(ref), items),
     getSessionError: (ref: SessionRef) => errors.get(sessionKey(ref)),
     setSessionError: (ref: SessionRef, message: string) => {
       errors.set(sessionKey(ref), message);
@@ -142,14 +155,19 @@ function fixture() {
     },
     submitComposerToSession: async (ref: SessionRef, text: string) => {
       workerDeliveries.push(text);
-      await onWorkerDelivery(ref, text);
+      try {
+        await onWorkerDelivery(ref, text);
+      } catch (error) {
+        if (!composerHandlesError) throw error;
+        errors.set(sessionKey(ref), (error as Error).message);
+      }
     },
     deliverBackgroundInstruction: async (
       ref: SessionRef,
       text: string,
       options: { threadMessage: { id: string } },
     ) => {
-      if (ref.sessionId === "lead") {
+      if (ref.sessionId === "lead" && !reportToLead) {
         parentDeliveries.push(text);
         return undefined;
       }
@@ -170,11 +188,21 @@ function fixture() {
     children: () => children,
     setWorkerDelivery: (fn: typeof onWorkerDelivery) => (onWorkerDelivery = fn),
     runWorker,
+    emit,
+    setReportToLead: (value: boolean) => {
+      reportToLead = value;
+    },
+    setComposerHandlesError: () => {
+      composerHandlesError = true;
+    },
+    transcript: (ref: SessionRef, items: TranscriptMessage[]) =>
+      transcripts.set(sessionKey(ref), items),
     addCreated: (ref: SessionRef) => {
       createdRef = ref;
       known.add(ref.sessionId);
     },
-    send: () => owner.sendMessageToThreadToolResult(lead, { threadId: "child-1", message: "Do it." }),
+    send: () =>
+      owner.sendMessageToThreadToolResult(lead, { threadId: "child-1", message: "Do it." }),
   };
 }
 
@@ -219,6 +247,8 @@ test("a slow first start of a new worker is not an error", async () => {
   expect(result.details?.error).toBeUndefined();
   expect(result.details?.deliveryStatus).toBe("starting");
   expect((result.content[0] as { text: string }).text).toContain("initialPrompt: starting");
+  expect((result.content[0] as { text: string }).text).toContain("do not create it again");
+  expect((result.content[0] as { text: string }).text).toContain("[Worker run ended]");
   await f.owner.childNoticesSettled();
   expect(f.parentDeliveries).toHaveLength(0);
 
@@ -258,4 +288,100 @@ test("a send that fails before the app stops waiting is still an error", async (
   await f.owner.childNoticesSettled();
   expect(f.children()[0].noticeDue).toBeUndefined();
   expect(f.parentDeliveries).toHaveLength(0);
+});
+
+test("a slow start result is not delivered again when its tool call finishes", async () => {
+  const f = fixture();
+  f.setWorkerDelivery(async () => f.hold.promise);
+  const output = await f.send();
+  expect(output.details?.status).toBe("starting");
+  const callId = "send-call";
+  f.transcript(lead, [
+    { kind: "tool", callId, toolName: "send_message_to_thread", status: "done" },
+  ] as TranscriptMessage[]);
+  await f.owner.handleOrchestrationThreadToolResult({
+    type: "toolFinished",
+    sessionRef: lead,
+    callId,
+    success: true,
+    output,
+  } as never);
+  expect(f.workerDeliveries).toHaveLength(1);
+});
+
+test("a new worker's brief that fails after a slow start ends with a failed notice", async () => {
+  const f = fixture();
+  const created: SessionRef = { workspaceId: "ws", sessionId: "new-worker" };
+  f.addCreated(created);
+  f.setComposerHandlesError();
+  f.setWorkerDelivery(async () => f.hold.promise);
+  const result = await f.owner.createChildThreadToolResult(lead, {
+    prompt: "Do the brief.",
+    toolCallId: "call-1",
+  });
+  expect(result.details?.deliveryStatus).toBe("starting");
+  f.hold.fail("session load failed");
+  await new Promise((resolve) => setImmediate(resolve));
+  await f.owner.childNoticesSettled();
+  expect(f.parentDeliveries).toHaveLength(1);
+  expect(f.parentDeliveries[0]).toContain("Status: failed");
+  expect(
+    f.children().find((entry) => entry.childSessionId === "new-worker")?.noticeDue,
+  ).toBeUndefined();
+});
+
+test("a report that fails after a slow start leaves the worker's notice", async () => {
+  const f = fixture();
+  f.setWorkerDelivery(async () => {
+    f.emit(worker, "running");
+    await new Promise(() => {});
+  });
+  expect((await f.send()).details?.status).toBe("starting");
+  f.emit(lead, "idle");
+  f.setReportToLead(true);
+  f.setWorkerDelivery(async () => f.hold.promise);
+  const report = await f.owner.sendMessageToThreadToolResult(worker, {
+    threadId: "lead",
+    message: "Report.",
+  });
+  expect(report.details?.status).toBe("starting");
+  f.hold.fail("session load failed");
+  await new Promise((resolve) => setImmediate(resolve));
+  f.setReportToLead(false);
+  f.runWorker(worker, "Do it.", "Report fallback");
+  await f.owner.childNoticesSettled();
+  expect(f.parentDeliveries).toHaveLength(1);
+  expect(f.parentDeliveries[0]).toContain("Report fallback");
+});
+
+test("a late failure of an older send leaves a newer request's notice", async () => {
+  const f = fixture();
+  f.setWorkerDelivery(async () => f.hold.promise);
+  expect((await f.send()).details?.status).toBe("starting");
+  let delivered!: () => void;
+  const began = new Promise<void>((resolve) => {
+    delivered = resolve;
+  });
+  let finishSecond!: () => void;
+  const secondHeld = new Promise<void>((resolve) => {
+    finishSecond = resolve;
+  });
+  f.setWorkerDelivery(async (ref, text, id) => {
+    delivered();
+    await secondHeld;
+    f.runWorker(ref, text, "Second run done", id);
+  });
+  const second = f.owner.sendMessageToThreadToolResult(lead, {
+    threadId: "child-1",
+    message: "New work.",
+  });
+  await began;
+  f.hold.fail("session load failed");
+  await new Promise((resolve) => setImmediate(resolve));
+  await f.owner.childNoticesSettled();
+  finishSecond();
+  await second;
+  await f.owner.childNoticesSettled();
+  expect(f.parentDeliveries.join("\n")).toContain("Second run done");
+  expect(f.parentDeliveries).toHaveLength(1);
 });

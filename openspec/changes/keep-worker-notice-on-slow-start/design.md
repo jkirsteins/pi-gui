@@ -94,3 +94,15 @@ They leave out, as accepted risks:
 
 - [An agent ignores the text and resends] -> The text says not to, in plain words. The worker would then get the message twice, as it can today after the error.
 - [The fake host drifts from the real store] -> It uses the same host interface as the existing unit tests, so a type change breaks the test build.
+
+## Review fix round 1
+
+The reviewer raised 5 blocking findings. All 5 are accepted. The fix plan is in `tasks.md`, section `Review fix round 1`. These design points change:
+
+- Decision 3 changes: the late-failure notice is no longer found by the recipient's session. Each caller passes `launchPromptDelivery` an `onLateFailure` callback. The callback sends the `failed` notice only while the child still holds the marker of the request that failed (same `requestedAt`). A newer request keeps its own marker and gets its own notice.
+- A child's report to its parent that fails after a slow start puts back the child's marker that the report cleared, so the parent still gets the child's normal notice.
+- A `starting` send result counts as a final tool result, so main does not deliver it again when the tool call finishes.
+- Decision 5 narrows: `create_child_thread` now treats an error that `submitComposerToSession` records on the new session as a failed delivery. The open case is only a late delivery of `send_message_to_thread` that ends with no run and no error.
+- The `create_child_thread` check now also covers the "do not create it again" warning, as the review bar says.
+
+No scenario is added, removed or reworded.

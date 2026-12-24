@@ -429,7 +429,8 @@ async function createChildThreadRecord(
     // The marker exists before the launch so a worker that reports during it clears it. While
     // launching, no notice is sent: a launch that fails is reported by this tool's own error.
     launchingChildren.add(child.id);
-    setNoticeDue(store, child.id, { requestedAt: new Date().toISOString(), runSeen: false });
+    const requestedAt = new Date().toISOString();
+    setNoticeDue(store, child.id, { requestedAt, runSeen: false });
     let deliveryStatus: CreatedChildThreadResult["deliveryStatus"];
     try {
       deliveryStatus = await launchPromptDelivery(
@@ -437,12 +438,16 @@ async function createChildThreadRecord(
         childRef,
         isUserPrompt(prompt),
         "child thread",
-        (onHeld) =>
-          store.submitComposerToSession(childRef, prompt, [], {
+        async (onHeld) => {
+          await store.submitComposerToSession(childRef, prompt, [], {
             deliverAs: "followUp",
             allowCommands: false,
             onHeld,
-          }),
+          });
+          const sendError = store.getSessionError(childRef);
+          if (sendError) throw new Error(sendError);
+        },
+        () => sendFailedNoticeIfOwed(store, child.id, requestedAt),
       );
     } catch (error) {
       launchingChildren.delete(child.id);
@@ -1154,10 +1159,26 @@ async function sendMessageToThreadToolResult(
   // A message to an idle thread returns only after its run ends, so the notice is owed from
   // before delivery. A failed delivery puts the earlier state back.
   const priorNoticeDue = target.child?.noticeDue;
+  let requestedAt: string | undefined;
   if (target.child) {
     expectChildNotice(store, target.child.id, false);
+    requestedAt = store.orchestrationChildren().find((entry) => entry.id === target.child?.id)
+      ?.noticeDue?.requestedAt;
     await store.persistUiState();
   }
+  let failedLate = false;
+  let clearedReport: { readonly id: string; readonly due: NoticeDue } | undefined;
+  const onLateFailure = () => {
+    failedLate = true;
+    sendFailedNoticeIfOwed(store, target.child?.id, requestedAt);
+    if (!clearedReport) return;
+    const reporter = store.orchestrationChildren().find((entry) => entry.id === clearedReport?.id);
+    if (!reporter || reporter.noticeDue) return;
+    setNoticeDue(store, reporter.id, clearedReport.due);
+    store.schedulePersistUiState();
+    const restored = store.orchestrationChildren().find((entry) => entry.id === reporter.id);
+    if (restored) checkChildNotice(store, restored);
+  };
   const threadMessage: ThreadMessageDetails = {
     id: randomUUID(),
     kind: "message",
@@ -1200,6 +1221,7 @@ async function sendMessageToThreadToolResult(
         (item) => item.kind === "custom" && item.threadMessage?.id === threadMessage.id,
         "thread",
         deliver,
+        onLateFailure,
       );
       waiting = launched === "waiting";
       starting = launched === "starting";
@@ -1210,9 +1232,10 @@ async function sendMessageToThreadToolResult(
   }
   // The delivery above can last as long as the parent's whole run, and in it the parent may
   // have asked this child for more work. That newer request keeps its own marker.
-  if (reporterBefore?.noticeDue) {
+  if (reporterBefore?.noticeDue && !failedLate) {
     const reporter = store.orchestrationChildren().find((child) => child.id === reporterBefore.id);
     if (reporter?.noticeDue?.requestedAt === reporterBefore.noticeDue.requestedAt) {
+      clearedReport = { id: reporter.id, due: reporter.noticeDue };
       setNoticeDue(store, reporter.id, undefined);
       store.schedulePersistUiState();
     }
@@ -1232,7 +1255,9 @@ async function sendMessageToThreadToolResult(
     ? "waiting"
     : starting
       ? "starting"
-      : queuedMessages.length > 0 ? "queued" : "sent";
+      : queuedMessages.length > 0
+        ? "queued"
+        : "sent";
   const details: SendMessageToThreadToolDetails = {
     action: sendMessageToThreadAction,
     threadId: input.threadId,
@@ -1445,6 +1470,16 @@ function expectChildNotice(
   if (child) checkChildNotice(store, child);
 }
 
+function sendFailedNoticeIfOwed(
+  store: OrchestrationOwnerHost,
+  childThreadId: string | undefined,
+  requestedAt: string | undefined,
+): void {
+  const child = store.orchestrationChildren().find((entry) => entry.id === childThreadId);
+  if (!child?.noticeDue || child.noticeDue.requestedAt !== requestedAt) return;
+  void sendChildNotice(store, child.id, () => Promise.resolve("failed")).catch(() => undefined);
+}
+
 function handleChildSessionEvent(store: OrchestrationOwnerHost, event: SessionDriverEvent): void {
   if (
     event.type !== "sessionUpdated" &&
@@ -1612,6 +1647,7 @@ async function launchPromptDelivery(
   isPrompt: (item: TranscriptMessage) => boolean,
   subject: string,
   deliver: (onHeld: () => void) => Promise<unknown>,
+  onLateFailure: () => void,
 ): Promise<CreatedChildThreadResult["deliveryStatus"]> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -1723,17 +1759,7 @@ async function launchPromptDelivery(
         if (settled && waitingFinished) {
           // The tool call is over; the failure shows in the thread that never started.
           store.setSessionError(childRef, errorMessage(error));
-          const owing = store
-            .orchestrationChildren()
-            .find(
-              (entry) =>
-                entry.noticeDue && sessionKey(childSessionRef(entry)) === sessionKey(childRef),
-            );
-          if (owing) {
-            void sendChildNotice(store, owing.id, () => Promise.resolve("failed")).catch(
-              () => undefined,
-            );
-          }
+          onLateFailure();
           return;
         }
         finish(error instanceof Error ? error : new Error(errorMessage(error)));
@@ -2231,7 +2257,12 @@ function isFinalThreadToolDetails(details: Record<string, unknown>): boolean {
     return Array.isArray(details.messages);
   }
   if (details.action === sendMessageToThreadAction) {
-    return details.status === "queued" || details.status === "sent" || details.status === "waiting";
+    return (
+      details.status === "queued" ||
+      details.status === "sent" ||
+      details.status === "waiting" ||
+      details.status === "starting"
+    );
   }
   return false;
 }
