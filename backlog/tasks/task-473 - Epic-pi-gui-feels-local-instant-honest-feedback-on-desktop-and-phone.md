@@ -4,6 +4,7 @@ title: 'Epic: pi-gui feels local - instant, honest feedback on desktop and phone
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:06:41Z'
+updated_date: '2026-12-24T10:11:36Z'
 labels:
   - epic
   - ux
@@ -61,3 +62,9 @@ Related but not moved: TASK-281 (performance epic; measured lag), TASK-360 (iOS 
 - [ ] #3 With phone replies delayed by 2 s, a phone send shows the user's message at once and a failed send keeps the text with Retry
 - [ ] #4 Opening a thread on the phone never shows an empty transcript without a loading state
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-24: moved under this epic (commit a4529216): TASK-349, TASK-345, TASK-457, TASK-348, TASK-450, TASK-425, TASK-382, TASK-461, TASK-462, TASK-391, TASK-281.27 (from TASK-281), TASK-360.47 and TASK-360.36 (from TASK-360). How they map to the slices: TASK-349 is fixed at its root by TASK-473.12. TASK-457 and TASK-281.27 belong with TASK-473.8. TASK-348 goes with TASK-473.9. TASK-360.47 goes with TASK-473.11. TASK-382 goes with TASK-473.13. TASK-360.36 and TASK-462 go with TASK-473.5. TASK-345 (P10), TASK-450 and TASK-391 (P4), TASK-425 (render cost) and TASK-461 (P3) stand alone. TASK-281.41 (main stalls) stays under TASK-281 and is related. Suggested first slice: TASK-473.1, which has no dependencies.
+<!-- SECTION:NOTES:END -->
