@@ -100,6 +100,10 @@ fn a_notification_answer_goes_over_a_fresh_session_on_a_cold_launch_and_while_on
         shell.log.outcomes,
         vec![outcome("n2", None), outcome("n3", None)]
     );
+
+    answer(&mut shell, "n4", "w1:a", "r4", 1);
+    assert_eq!(shell.log.connects.len(), connects + 2);
+    assert!(commands(&mut desktop, &shell).is_empty());
 }
 
 #[test]

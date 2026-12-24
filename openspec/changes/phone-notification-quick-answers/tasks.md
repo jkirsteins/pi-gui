@@ -34,10 +34,10 @@
 
 ## 6. The app answers from the background (spec `ios-app`, second requirement)
 
-- [ ] 6.1 Write `DesktopE2ETests.testNotificationActionAnswersItsCard` and the Playwright test "a notification action answers its card from a cold launch and a failed one posts a follow-up" in `apps/desktop/tests/production/ios-app.spec.ts`, with the `quick-choice.ts` extension (decision 7). Run it and see it fail.
-- [ ] 6.2 Add `CoreShell.shared`, start the core and attach the buffer in `didFinishLaunching`, and remove both from `PiWindow.onAppear`; update `PiApp.init` (decision 6).
-- [ ] 6.3 Add `CoreShell.answerFromNotification` and the `.notificationOutcome` effect handler, `PushRouting.quickAnswer`, the quick-answer path with the background task and the follow-up in `AppDelegate.didReceive`, and the `PI_TEST_QUICK_OPTIONS` debug seam (decisions 6 and 7).
-- [ ] 6.4 Run the scenario check, the existing tap test "a notification tap opens its thread from the background and from a cold launch", `ios.mjs test` (all UI tests outside `DesktopE2ETests`) and `ios.mjs lint`; commit and push.
+- [x] 6.1 Write `DesktopE2ETests.testNotificationActionAnswersItsCard` and the Playwright test "a notification action answers its card from a cold launch and a failed one posts a follow-up" in `apps/desktop/tests/production/ios-app.spec.ts`, with the `quick-choice.ts` extension (decision 7). Run it and see it fail.
+- [x] 6.2 Add `CoreShell.shared`, start the core and attach the buffer in `didFinishLaunching`, and remove both from `PiWindow.onAppear`; update `PiApp.init` (decision 6).
+- [x] 6.3 Add `CoreShell.answerFromNotification` and the `.notificationOutcome` effect handler, `PushRouting.quickAnswer`, the quick-answer path with the background task and the follow-up in `AppDelegate.didReceive`, and the `PI_TEST_QUICK_OPTIONS` debug seam (decisions 6 and 7).
+- [x] 6.4 Run the scenario check, the existing tap test "a notification tap opens its thread from the background and from a cold launch", `ios.mjs test` (all UI tests outside `DesktopE2ETests`) and `ios.mjs lint`; commit and push.
 
 ## 7. Wrap up
 

@@ -110,6 +110,7 @@ impl Model {
             return false;
         };
         let answer = self.notification_answers.remove(at);
+        self.forget_answer_conn();
         let error = (!ok).then(|| error.unwrap_or_else(|| REFUSED.to_owned()));
         self.notification_outcomes.push(NotificationOutcome {
             id: answer.id,
@@ -140,11 +141,19 @@ impl Model {
             .into_iter()
             .partition(|a| which(a));
         self.notification_answers = kept;
+        self.forget_answer_conn();
         for answer in done {
             self.notification_outcomes.push(NotificationOutcome {
                 id: answer.id,
                 error: Some(error.to_owned()),
             });
+        }
+    }
+
+    /// With no answer waiting, the next one needs a connection of its own again.
+    fn forget_answer_conn(&mut self) {
+        if self.notification_answers.is_empty() {
+            self.answer_conn = None;
         }
     }
 

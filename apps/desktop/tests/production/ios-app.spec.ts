@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -515,7 +516,9 @@ test("a notification action answers its card from a cold launch and a failed one
       throw new Error("Expected the merge card on Alpha");
     })();
     const category = `pi.quick.${createHash("sha256").update(options.join("\n")).digest("hex").slice(0, 16)}`;
-    const apns = join(await mkdtemp(join(tmpdir(), "ios-quick-")), "push.apns");
+    const apnsDir = await mkdtemp(join(tmpdir(), "ios-quick-"));
+    const apns = join(apnsDir, "push.apns");
+    const wantFile = join(apnsDir, "want-notification");
     await writeFile(
       apns,
       JSON.stringify({
@@ -541,6 +544,8 @@ test("a notification action answers its card from a cold launch and a failed one
         "PiUITests/DesktopE2ETests/testNotificationActionAnswersItsCard",
         "--env",
         `PI_E2E_PAYLOAD=${payload}`,
+        "--env",
+        `PI_E2E_WANT_FILE=${wantFile}`,
       ],
       { cwd: repoRoot },
     );
@@ -557,20 +562,30 @@ test("a notification action answers its card from a cold launch and a failed one
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
 
     pusher = setInterval(() => {
+      if (!existsSync(wantFile)) return;
       spawn("xcrun", ["simctl", "push", udid, "me.kirsteins.pi", apns], { stdio: "ignore" });
     }, 5_000);
 
-    await expect.poll(answers, { timeout: 900_000 }).toEqual(["Merge, keep open"]);
+    const failsEarly = exit.then((code) => {
+      if (code === 0) return new Promise<never>(() => undefined);
+      throw new Error(`The XCUITest run ended with ${String(code)}`);
+    });
+    await Promise.race([
+      expect.poll(answers, { timeout: 900_000 }).toEqual(["Merge, keep open"]),
+      failsEarly,
+    ]);
     const code = await Promise.race([
       exit,
       new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 900_000)),
     ]);
     if (code !== 0) {
-      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+      throw new Error(`The XCUITest run ended with ${String(code)}`);
     }
     expect(await answers()).toEqual(["Merge, keep open"]);
   } catch (error) {
-    throw new Error(`${String(error)}\nXCUITest output:\n${output.slice(-4000)}`);
+    throw new Error(
+      `${String(error)}\nanswers: ${JSON.stringify(await answers())}\nXCUITest output:\n${output.slice(-15000)}`,
+    );
   } finally {
     if (pusher) clearInterval(pusher);
     if (child && child.exitCode === null) child.kill("SIGINT");

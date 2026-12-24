@@ -6,7 +6,7 @@ final class DesktopE2ETests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func alphaRow(_ app: XCUIApplication) -> XCUIElement {
+    func alphaRow(_ app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier ENDSWITH '-title' AND label == 'Alpha'")
         )
@@ -113,79 +113,11 @@ final class DesktopE2ETests: XCTestCase {
         banner.tap()
     }
 
-    private func assertOpensAlpha(_ app: XCUIApplication, timeout: TimeInterval) {
+    func assertOpensAlpha(_ app: XCUIApplication, timeout: TimeInterval) {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "the app comes to the front")
         XCTAssertTrue(app.navigationBars["Alpha"].waitForExistence(timeout: timeout), "the Alpha thread opens")
         Thread.sleep(forTimeInterval: 3)
         XCTAssertEqual(app.state, .runningForeground, "the app still runs")
-    }
-
-    private func pullDownNotificationCenter(_ springboard: XCUIApplication) {
-        let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0))
-        let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.8))
-        top.press(forDuration: 0.1, thenDragTo: bottom)
-    }
-
-    private func notification(_ springboard: XCUIApplication, containing text: String) -> XCUIElement {
-        let predicate = NSPredicate(format: "label CONTAINS %@", text)
-        let banner = springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView")
-            .matching(predicate).firstMatch
-        if banner.waitForExistence(timeout: 60) { return banner }
-        pullDownNotificationCenter(springboard)
-        let listed = springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView")
-            .matching(predicate).firstMatch
-        _ = listed.waitForExistence(timeout: 90)
-        return listed
-    }
-
-    private func choose(_ option: String, in springboard: XCUIApplication, of text: String) {
-        let item = notification(springboard, containing: text)
-        XCTAssertTrue(item.exists, "a notification with \(text) shows")
-        item.swipeLeft()
-        let view = springboard.buttons["View"]
-        XCTAssertTrue(view.waitForExistence(timeout: 15), "View shows")
-        view.tap()
-        let action = springboard.buttons[option]
-        XCTAssertTrue(action.waitForExistence(timeout: 15), "the action \(option) shows")
-        action.tap()
-    }
-
-    func testNotificationActionAnswersItsCard() throws {
-        guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
-            XCTFail("PI_E2E_PAYLOAD is missing")
-            return
-        }
-        let options = ["Merge and archive", "Merge, keep open", "Not yet"]
-        let app = XCUIApplication()
-        app.launchEnvironment["PI_TEST_QUICK_OPTIONS"] = String(
-            data: try JSONEncoder().encode(options), encoding: .utf8)
-        app.launch()
-        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 30)
-        let field = app.textFields["Pairing code"]
-        field.tap()
-        field.typeText(payload)
-        app.buttons["Pair"].tap()
-        XCTAssertTrue(alphaRow(app).waitForExistence(timeout: 180), "the thread Alpha shows after Allow")
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let allow = springboard.buttons["Allow"]
-        XCTAssertTrue(allow.waitForExistence(timeout: 30), "the permission alert shows")
-        allow.tap()
-
-        app.terminate()
-        choose("Merge, keep open", in: springboard, of: "Merge it?")
-        Thread.sleep(forTimeInterval: 15)
-        XCTAssertNotEqual(app.state, .runningForeground, "the answer does not open the app")
-
-        XCUIDevice.shared.press(.home)
-        choose("Not yet", in: springboard, of: "Merge it?")
-        let followUp = springboard.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS %@", "Could not answer \"Not yet\"")
-        )
-        .firstMatch
-        if !followUp.waitForExistence(timeout: 60) { pullDownNotificationCenter(springboard) }
-        XCTAssertTrue(followUp.waitForExistence(timeout: 90), "the follow-up notification shows")
-        followUp.tap()
-        assertOpensAlpha(app, timeout: 90)
     }
 
     func testAnswersCards() throws {
