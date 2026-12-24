@@ -74,6 +74,9 @@ const MIN_SUPERVISION_INTERVAL_MS = 250;
 const CHILD_START_TIMEOUT_MS = 10_000;
 const TURN_WAIT_NOTE =
   "The thread waits for a free turn slot or for the machine load to drop. It starts on its own; do not wait for it in this turn.";
+const SLOW_START_NOTICE_NOTE =
+  "A [Worker run ended] notice comes when its run ends; do not wait for it in this turn.";
+const CHILD_SLOW_START_NOTE = `The child thread is slow to start its run. Its brief was delivered; do not create it again. ${SLOW_START_NOTICE_NOTE}`;
 const CHILD_RUNNING_FAILURE_GRACE_MS = 1_000;
 const pendingCreateChildThreadToolCalls = new Set<string>();
 const launchingChildren = new Set<string>();
@@ -182,6 +185,8 @@ interface OrchestrationOwnerHost {
   turnStartPending(sessionRef: SessionRef): boolean;
   /** Drops the thread's agent starts that wait at the turn gate; true when there were any. */
   withdrawTurnStart(sessionRef: SessionRef): boolean;
+  /** How long a prompt delivery may take to show its run before the call returns `starting`. */
+  readonly childStartTimeoutMs?: number;
   /** Sends or queues text without touching the receiving thread's draft or queue edit. */
   deliverBackgroundInstruction(
     sessionRef: SessionRef,
@@ -449,7 +454,9 @@ async function createChildThreadRecord(
     launchingChildren.delete(child.id);
     // The brief started a run (running, or already answered), so the parent is owed a notice.
     const launched = store.orchestrationChildren().find((entry) => entry.id === child.id);
-    if (launched?.noticeDue) {
+    if (launched?.noticeDue && deliveryStatus === "starting") {
+      checkChildNotice(store, launched);
+    } else if (launched?.noticeDue) {
       const marked = { ...launched, noticeDue: { ...launched.noticeDue, runSeen: true } };
       setNoticeDue(store, child.id, marked.noticeDue);
       checkChildNotice(store, marked);
@@ -1176,6 +1183,7 @@ async function sendMessageToThreadToolResult(
       ...(options.startingPrompt ? { startedBy: "user" as const } : {}),
     });
   let waiting = false;
+  let starting = false;
   try {
     if (
       store.sessionFromState(target.sessionRef)?.status === "running" ||
@@ -1186,14 +1194,15 @@ async function sendMessageToThreadToolResult(
     } else {
       // An idle recipient's prompt resolves only when its turn ends, so return once it starts,
       // or at once when the turn gate holds the start.
-      waiting =
-        (await launchPromptDelivery(
-          store,
-          target.sessionRef,
-          (item) => item.kind === "custom" && item.threadMessage?.id === threadMessage.id,
-          "thread",
-          deliver,
-        )) === "waiting";
+      const launched = await launchPromptDelivery(
+        store,
+        target.sessionRef,
+        (item) => item.kind === "custom" && item.threadMessage?.id === threadMessage.id,
+        "thread",
+        deliver,
+      );
+      waiting = launched === "waiting";
+      starting = launched === "starting";
     }
   } catch (error) {
     setNoticeDue(store, target.child?.id, priorNoticeDue);
@@ -1219,7 +1228,11 @@ async function sendMessageToThreadToolResult(
   }
 
   const queuedMessages = store.getQueuedComposerMessages(target.sessionRef);
-  const status = waiting ? "waiting" : queuedMessages.length > 0 ? "queued" : "sent";
+  const status = waiting
+    ? "waiting"
+    : starting
+      ? "starting"
+      : queuedMessages.length > 0 ? "queued" : "sent";
   const details: SendMessageToThreadToolDetails = {
     action: sendMessageToThreadAction,
     threadId: input.threadId,
@@ -1227,6 +1240,7 @@ async function sendMessageToThreadToolResult(
     sessionId: target.sessionRef.sessionId,
     status,
     queuedMessageCount: queuedMessages.length,
+    ...(starting && target.child ? { noticeFollows: true } : {}),
     message: input.message,
     ...(crossProject && targetProject ? { project: targetProject.name } : {}),
   };
@@ -1605,15 +1619,20 @@ async function launchPromptDelivery(
     let submissionEnded = false;
     const noRunMessage = `The ${subject} prompt submission completed without starting a run or producing a response.`;
     let runningTimer: ReturnType<typeof setTimeout> | undefined;
+    const startTimeoutMs = store.childStartTimeoutMs ?? CHILD_START_TIMEOUT_MS;
     const timeout = setTimeout(() => {
-      finish(
-        submissionEnded && promptShown()
-          ? "running"
-          : new Error(
-              `The ${subject} did not acknowledge its prompt within ${CHILD_START_TIMEOUT_MS}ms.`,
-            ),
-      );
-    }, CHILD_START_TIMEOUT_MS);
+      if (!submissionEnded) {
+        finish("starting");
+      } else {
+        finish(
+          promptShown()
+            ? "running"
+            : new Error(
+                `The ${subject} did not acknowledge its prompt within ${startTimeoutMs}ms.`,
+              ),
+        );
+      }
+    }, startTimeoutMs);
     const unsubscribe = store.subscribeToSessionEvents((event) => {
       if (sessionKey(event.sessionRef) !== sessionKey(childRef)) {
         return;
@@ -1661,7 +1680,7 @@ async function launchPromptDelivery(
         return;
       }
       settled = true;
-      waitingFinished = result === "waiting";
+      waitingFinished = result === "waiting" || result === "starting";
       cleanup();
       if (result instanceof Error) {
         reject(result);
@@ -1704,6 +1723,17 @@ async function launchPromptDelivery(
         if (settled && waitingFinished) {
           // The tool call is over; the failure shows in the thread that never started.
           store.setSessionError(childRef, errorMessage(error));
+          const owing = store
+            .orchestrationChildren()
+            .find(
+              (entry) =>
+                entry.noticeDue && sessionKey(childSessionRef(entry)) === sessionKey(childRef),
+            );
+          if (owing) {
+            void sendChildNotice(store, owing.id, () => Promise.resolve("failed")).catch(
+              () => undefined,
+            );
+          }
           return;
         }
         finish(error instanceof Error ? error : new Error(errorMessage(error)));
@@ -2568,7 +2598,8 @@ function formatCreateChildThreadResult(result: CreateChildThreadToolDetails): st
     `childWorkspaceId: ${result.childWorkspaceId ?? ""}\n` +
     `childSessionId: ${result.childSessionId ?? ""}` +
     (result.deliveryStatus ? `\ninitialPrompt: ${result.deliveryStatus}` : "") +
-    (result.deliveryStatus === "waiting" ? `\n${TURN_WAIT_NOTE}` : "")
+    (result.deliveryStatus === "waiting" ? `\n${TURN_WAIT_NOTE}` : "") +
+    (result.deliveryStatus === "starting" ? `\n${CHILD_SLOW_START_NOTE}` : "")
   );
 }
 
@@ -2578,6 +2609,14 @@ function formatSendMessageToThreadResult(result: SendMessageToThreadToolDetails)
       `Waiting to send message to thread ${result.threadId}` +
       (result.project ? ` in project ${result.project}` : "") +
       `.\n${TURN_WAIT_NOTE}`
+    );
+  }
+  if (result.status === "starting") {
+    return (
+      `Delivered message to thread ${result.threadId}` +
+      (result.project ? ` in project ${result.project}` : "") +
+      ". The thread is slow to start its run. Do not send the message again." +
+      (result.noticeFollows ? ` ${SLOW_START_NOTICE_NOTE}` : "")
     );
   }
   const verb = result.status === "queued" ? "Queued" : "Sent";
