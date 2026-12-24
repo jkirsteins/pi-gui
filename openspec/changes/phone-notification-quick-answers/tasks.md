@@ -21,10 +21,10 @@
 
 ## 4. The extension adds the actions (spec `ios-app`, first requirement)
 
-- [ ] 4.1 Write `a_sealed_quick_notice_matches_the_phone_fixture` in `crates/pi-remote-core/tests/push.rs`, run it, and write the JSON it prints to `apps/ios/PiUITests/Fixtures/sealed-quick-notice.json`.
-- [ ] 4.2 Write `NoticeOpenerTests.testQuickNoticeGetsOneActionPerOption`. Run it and see it fail.
-- [ ] 4.3 Replace `NoticeOpener.content(for:pairing:)` with `prepare`, add `category(for:)` and `register`, update `NotificationService` and the two existing NoticeOpener tests, and add `NoticeOpener.swift` to the `Pi` target in `project.yml` (decision 4).
-- [ ] 4.4 Run the scenario check and all `NoticeOpenerTests`; commit and push.
+- [x] 4.1 Write `a_sealed_quick_notice_matches_the_phone_fixture` in `crates/pi-remote-core/tests/push.rs`, run it, and write the JSON it prints to `apps/ios/PiUITests/Fixtures/sealed-quick-notice.json`.
+- [x] 4.2 Write `NoticeOpenerTests.testQuickNoticeGetsOneActionPerOption`. Run it and see it fail.
+- [x] 4.3 Replace `NoticeOpener.content(for:pairing:)` with `prepare`, add `category(for:)` and `register`, update `NotificationService` and the two existing NoticeOpener tests, and add `NoticeOpener.swift` to the `Pi` target in `project.yml` (decision 4).
+- [x] 4.4 Run the scenario check and all `NoticeOpenerTests`; commit and push.
 
 ## 5. The core sends notification answers (spec `remote-client-core`)
 

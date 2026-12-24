@@ -128,6 +128,51 @@ fn a_tap_opens_its_thread_on_a_cold_launch_and_while_another_thread_is_open() {
 }
 
 #[test]
+fn a_sealed_quick_notice_matches_the_phone_fixture() {
+    use data_encoding::BASE64;
+
+    let mut desktop = FakeDesktop::new();
+    let shell = paired_online(&mut desktop);
+    let stored = shell.store.clone().expect("credentials are stored");
+    let phone_public = desktop.device.expect("the desktop knows the phone");
+    let options: Vec<String> = ["Merge and archive", "Merge, keep open", "Not yet"]
+        .map(String::from)
+        .into();
+    let notice = Notice {
+        title: "Fix login".into(),
+        body: "PR #21 is ready. Merge it?".into(),
+        quick: Some(NoticeQuickAnswer {
+            thread: "w1:l".into(),
+            card: "r1".into(),
+            options: options.clone(),
+        }),
+    };
+    let sealed = seal_notice(&desktop.keypair, &phone_public, "w1:f", &notice, [1; 12]);
+    let expected = serde_json::json!({
+        "pairing": BASE64.encode(&stored),
+        "thread": "w1:f",
+        "sealed": sealed,
+        "title": "Fix login",
+        "body": "PR #21 is ready. Merge it?",
+        "quick": { "thread": "w1:l", "card": "r1", "options": options },
+    });
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/ios/PiUITests/Fixtures/sealed-quick-notice.json"
+    );
+    let fixture: serde_json::Value = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(serde_json::Value::Null);
+    assert_eq!(
+        fixture,
+        expected,
+        "write this to the fixture:\n{}",
+        serde_json::to_string_pretty(&expected).unwrap()
+    );
+}
+
+#[test]
 fn a_sealed_notice_matches_the_phone_fixture() {
     use data_encoding::{BASE64, BASE64URL_NOPAD};
 
