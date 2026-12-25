@@ -31,7 +31,6 @@ function build(workspaces: WorkspaceCatalogEntry[], worktrees: WorktreeCatalogEn
     [],
     new Map(),
     new Map(),
-    () => undefined,
     new Map(),
     new Map(),
     new Map(),

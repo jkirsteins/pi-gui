@@ -133,6 +133,7 @@ import {
 import {
   applySessionEventState,
   statusOfEvent,
+  withLiveSessionStatus,
   updateSessionRecord,
 } from "../conversation/app-store-session-state";
 import { StreamingUiPublisher } from "../conversation/streaming-ui-publisher";
@@ -4454,7 +4455,6 @@ export class DesktopAppStore {
         this.driver.listSessions(),
       ]);
       if (options.startupSelection) await this.holdStartupRefresh?.();
-      await waitOnTestHold(this.stateRefreshHold);
       const worktreeEntries = options.refreshWorktrees
         ? await this.workspaceOwner.syncAndListWorktrees(workspacesSnapshot.workspaces)
         : (await this.catalogStore.worktrees.listWorktrees()).worktrees;
@@ -4509,7 +4509,6 @@ export class DesktopAppStore {
         sessionsSnapshot.sessions,
         this.sessionState.transcriptCache,
         this.sessionState.runningSinceBySession,
-        (key) => this.sessionState.liveStatusOf(key),
         this.sessionState.sessionConfigBySession,
         this.sessionState.lastViewedAtBySession,
         this.sessionState.lastInteractedAtBySession,
@@ -4618,9 +4617,16 @@ export class DesktopAppStore {
         selection.sessionId,
         draftOptions,
       );
+      await waitOnTestHold(this.stateRefreshHold);
+      const liveWorkspaces = withLiveSessionStatus(workspaces, {
+        liveStatusOf: (key) => this.sessionState.liveStatusOf(key),
+        runningSinceBySession: this.sessionState.runningSinceBySession,
+        transcriptCache: this.sessionState.transcriptCache,
+        lastViewedAtBySession: this.sessionState.lastViewedAtBySession,
+      });
       this.state = {
         ...this.state,
-        workspaces,
+        workspaces: liveWorkspaces,
         worktreesByWorkspace,
         worktreeTotals: this.worktreeTracker.getTotals(),
         selectedWorkspaceId: selection.workspaceId,

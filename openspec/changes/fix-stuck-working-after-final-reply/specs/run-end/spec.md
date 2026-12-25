@@ -15,6 +15,19 @@ When main rebuilds a thread's record from a thread list or snapshot it read earl
 - **THEN** the same four checks still hold, and the thread's record from `window.piApp.getState()` has the status `idle`
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/run-end.spec.ts -g "a refresh that read the thread list during the run does not bring Working back"`
 
+#### Scenario: A run end applied while a refresh finishes its last steps does not bring Working back
+
+- **GIVEN** the desktop app with a scripted model and one thread, and the model's reply to "go" streams "Done. What's next?" and then stays open until the test releases it
+- **WHEN** the user sends "go" and the composer shows "Stop run"
+- **AND** the test calls the test hooks `holdSessionEvents` and `holdStateRefreshes`, then releases the reply
+- **AND** the test waits until the test hook `stateRefreshHeld` returns true, because the refresh main runs after the sent message's turn has done every step and waits right before it writes the state
+- **THEN** the composer still shows "Stop run", because main has not applied the run's end yet
+- **WHEN** the test calls the test hook `releaseSessionEvents`
+- **THEN** the composer's `send` button has the label "Send message"
+- **WHEN** the test calls the test hook `releaseStateRefreshes` and waits until the renderer applied the replies
+- **THEN** the composer's `send` button has the label "Send message", `.chat-header__status` does not contain "Working", the transcript has no `timeline-working` row, the thread's sidebar row does not have `data-sidebar-indicator="running"`, and its record from `window.piApp.getState()` has the status `idle`
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/run-end.spec.ts -g "a run end applied while a refresh finishes its last steps does not bring Working back"`
+
 #### Scenario: Opening a thread whose run ends during the opening does not bring Working back
 
 - **GIVEN** the desktop app with a scripted model and two threads, "Missed" and "Other thread", with "Other thread" shown
@@ -61,7 +74,9 @@ pi-gui SHALL append one JSON line with `at`, `workspaceId`, `sessionId`, `step`,
 
 - **GIVEN** the desktop app with a scripted model and one thread, and the model's reply to "go" stays open until the test releases it
 - **WHEN** the user sends "go" and the composer shows "Stop run"
-- **AND** the test calls the test hook `holdSessionEvents`, releases the reply, waits 1 second, and calls the test hook `releaseSessionEvents`
+- **AND** the test calls the test hook `holdSessionEvents` and releases the reply
+- **AND** the test waits until the test hook `runEndsReceived` returns 1 for the thread, because main has received the run's end event and holds it
+- **AND** the test waits 1 second from then and calls the test hook `releaseSessionEvents`
 - **THEN** the composer shows "Send message"
 - **AND** `logs/end-of-run.jsonl` in the user data folder has a line with `step` "window-state", `source` "main", `durationMs` of at least 900, and the thread's `sessionId`
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/run-end.spec.ts -g "a run end that reaches the window late is logged"`

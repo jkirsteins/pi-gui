@@ -99,6 +99,40 @@ test("a refresh that read the thread list during the run does not bring Working 
   }
 });
 
+test("a run end applied while a refresh finishes its last steps does not bring Working back", async () => {
+  test.setTimeout(120_000);
+  const release = deferred();
+  const rig = await startStopWorkRig({
+    workspacePath: await makeWorkspace("run-end-last-steps"),
+    reply: () => heldReply(release.promise),
+  });
+  try {
+    const { window } = rig;
+    await createNamedThread(window, "Last steps thread");
+    const { sessionRef } = await threadContext(window, "Last steps thread");
+    await send(window, "go");
+    await expect(window.getByRole("button", { name: "Stop run" })).toBeVisible({ timeout: 30_000 });
+    await callHook(rig, "holdSessionEvents");
+    await callHook(rig, "holdStateRefreshes");
+    release.resolve();
+    await expect
+      .poll(() => callHook<boolean>(rig, "stateRefreshHeld"), { timeout: 15_000 })
+      .toBe(true);
+    await expect(window.getByRole("button", { name: "Stop run" })).toBeVisible();
+    await callHook(rig, "releaseSessionEvents");
+    await expect(window.getByRole("button", { name: "Send message" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await callHook(rig, "releaseStateRefreshes");
+    await waitForRendererToApplyReplies(window);
+    await expectIdle(window, sessionRef);
+    expect(await statusOf(window, sessionRef)).toBe("idle");
+  } finally {
+    release.resolve();
+    await rig.close();
+  }
+});
+
 test("opening a thread whose run ends during the opening does not bring Working back", async () => {
   test.setTimeout(120_000);
   const release = deferred();

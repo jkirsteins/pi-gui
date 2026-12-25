@@ -38,3 +38,40 @@
 - [x] 5.2 Run `pnpm check`. Fix what it reports in the files this change touched.
 - [x] 5.3 Start the built app (`pnpm --filter @pi-gui/desktop run dev` or the build from `pnpm --filter @pi-gui/desktop build`) with a scripted or real model, send a message, and take a screenshot after the reply: no "Working" in the header or the transcript, Send in the composer, no spinner on the row. Report the screenshot path.
 - [x] 5.4 Review the diff for unused code, duplicate paths and leftover debug output. Commit and push.
+
+## Review fix round 1
+
+- [x] R1.1 (finding 1, accepted under blocking rule 2: a reachable trigger, a broken invariant, a material consequence) Apply the live status when the refresh writes the state, not when it builds the records.
+  - **Why:** `refreshStateNow` (`apps/desktop/electron/application/app-store.ts`) builds `workspaces` with `buildWorkspaceRecords` and reads the live status at that moment. It then awaits `ensureRuntimeLoaded`, `loadLiveGlobalModelSettings`, `restoreGlobalModelSettings`, `loadScopedModelSettingsByWorkspace` and `serializeEffectiveRuntimeState` before `this.state = { ...this.state, workspaces, ... }`.
+    - Trigger: a run's `runCompleted` is applied during one of those awaits.
+    - Broken invariant: the requirement says a rebuild uses the newest applied status.
+    - Consequence: the write puts back `running`, and the thread shows Working until its next event. This is the 2026-12-12 symptom.
+  - **Simpler design:** apply the status once, at the write, and drop it from record building. That leaves one path instead of two.
+  - **Steps:**
+    1. In `apps/desktop/electron/conversation/app-store-session-state.ts`, add and export:
+       `withLiveSessionStatus(workspaces: readonly WorkspaceRecord[], live: { readonly liveStatusOf: (key: string) => SessionRecord["status"] | undefined; readonly runningSinceBySession: ReadonlyMap<string, string>; readonly transcriptCache: ReadonlyMap<string, readonly TranscriptMessage[]>; readonly lastViewedAtBySession: ReadonlyMap<string, string> }): WorkspaceRecord[]`
+       - For each workspace, and each session in it, compute `key = sessionKey({ workspaceId: workspace.id, sessionId: session.id })`, `status = live.liveStatusOf(key) ?? session.status` and `runningSince = live.runningSinceBySession.get(key)`.
+       - If `status === session.status` and `runningSince === session.runningSince`, return the same session object.
+       - Otherwise return `{ ...session, status, runningSince, hasUnseenUpdate: hasUnseenSessionUpdate(status, session.updatedAt, live.lastViewedAtBySession.get(key), live.transcriptCache.get(key) ?? []) }`.
+       - Return the same workspace object when none of its sessions changed.
+       - Import `WorkspaceRecord` from `../../contracts/desktop-state`.
+    2. In `refreshStateNow`:
+       - Move `await waitOnTestHold(this.stateRefreshHold);` from right after the catalog read to right before `this.state = {` (after `const composerDraftSync = this.resolveComposerDraftSync(...)`).
+       - Right after the hold, with no `await` until the state write, add `const liveWorkspaces = withLiveSessionStatus(workspaces, { liveStatusOf: (key) => this.sessionState.liveStatusOf(key), runningSinceBySession: this.sessionState.runningSinceBySession, transcriptCache: this.sessionState.transcriptCache, lastViewedAtBySession: this.sessionState.lastViewedAtBySession });`.
+       - In the state object, write `workspaces: liveWorkspaces`.
+    3. In `apps/desktop/electron/application/app-store-utils.ts`, remove the `liveStatusOf` parameter from `buildWorkspaceRecords` and `buildSessionRecord`. `buildSessionRecord` goes back to `status: session.status` and `hasUnseenSessionUpdate(session.status, ...)`. Remove the argument from the `refreshStateNow` call and from `apps/desktop/tests/unit/workspace-records.spec.ts`.
+  - **Test:** add the new scenario "A run end applied while a refresh finishes its last steps does not bring Working back" (`specs/run-end/spec.md`) to `apps/desktop/tests/core/run-end.spec.ts`, using the rig of scenario 1, and commit the spec edits with it.
+    - Hold the session events and the refresh before releasing the reply, so main cannot apply `runCompleted` before the refresh builds its records. After the release, poll `stateRefreshHeld` until true (timeout 15 s).
+    - If `stateRefreshHeld` never becomes true with session events held, stop and report to the lead. Do not add sleeps or retries.
+    - It fails before the fix: the PR code builds the records while the live status is still `running` and writes them after `runCompleted` was applied, so the composer shows "Stop run" after `releaseStateRefreshes`.
+    - Run its `Verified by` command and the commands of the other two status scenarios. All pass.
+- [ ] R1.2 (finding 2, accepted under blocking rule 5: `apps/desktop/tests/AGENTS.md` says "Wait on the app's real state" and "Do not race product calls against wall-clock deadlines") Synchronize the late-run-end test on the held run-end event.
+  - **Why:** "a run end that reaches the window late is logged" starts its 1.3 s sleep when it releases the reply. The run's end event is created only after the reply streams and pi settles, so the lag the log measures is the sleep minus an unknown time. The PR measured 846 to 867 ms against a 1 s sleep.
+  - **Steps:**
+    1. In `DesktopAppStore`, add `private readonly runEndsReceived = new Map<string, number>()`. In the `driver.subscribe` callback of `ensureSessionSubscribed`, next to the `sessionEventsReceived` increment and before `enqueueSessionEvent`, increment it for `key` when `event.type` is `runCompleted` or `runFailed`.
+    2. Add `runEndsReceivedForTest(sessionRef: SessionRef): number`, which returns the count or 0.
+    3. In `apps/desktop/electron/main.ts`, add the test hook `runEndsReceived: (sessionRef: SessionRef) => store.runEndsReceivedForTest(sessionRef)` next to `sessionEventsReceived`.
+    4. In the test, replace `await window.waitForTimeout(1_300);` with: poll `runEndsReceived` for the thread's `sessionRef` until it returns 1 (timeout 30 s), then `await window.waitForTimeout(1_000)`, then `releaseSessionEvents`. Keep the `durationMs >= 900` check.
+    5. Commit the reworded scenario in `specs/run-end/spec.md` (already edited by the designer) with this fix. Its name and `Verified by` line stay the same.
+  - **Proof:** the runtime stamps the event before main receives it, so `durationMs` is at least the 1 s wait on every run. Run the scenario's `Verified by` command 3 times; all pass.
+- [ ] R1.3 Run every `Verified by` command in `specs/run-end/spec.md` and `pnpm check`. Commit and push.
