@@ -23,5 +23,5 @@ None.
 
 ## Impact
 
-- `crates/pi-remote-core/src/ffi.rs` (rewritten), `crates/pi-remote-core/tests/ffi.rs` (new tests).
+- `crates/pi-remote-core/src/ffi.rs` (rewritten), `crates/pi-remote-core/tests/ffi.rs` (new tests), `crates/pi-remote-core/tests/connection.rs` (adds one test that the connect command ends once its stream is dropped; no behaviour change).
 - No change to the Swift or Kotlin shells, the protocol, the relay, or `connection.rs`.
