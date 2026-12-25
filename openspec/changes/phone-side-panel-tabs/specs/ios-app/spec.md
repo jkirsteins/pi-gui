@@ -30,18 +30,20 @@
 
 ### Requirement: UI test runs of one worktree take turns and replace a simulator that does not answer
 
-Runs of `ios.mjs test` in one worktree SHALL take turns through a lock that holds the owner's pid, and a lock of an owner that is not alive SHALL be taken over. A `simctl` reset call that gets no answer in time SHALL make the run replace the simulator once. When the new one does not answer either, the run SHALL fail before any `xcodebuild` call. Paths, limits and test variables are in design.md, Decision 8.
+Runs of `ios.mjs test` in one worktree SHALL take turns through a kernel file lock that frees itself when its holder ends or is killed. A silent `simctl` reset call SHALL make the run delete the simulator and use a new one, once. When the delete fails or the new one is silent too, the run SHALL fail with a clear error before any `xcodebuild` call. Details are in design.md, Decision 8.
 
 #### Scenario: Parallel test runs of one worktree take turns, and a simulator that does not answer is replaced
 
-- **WHEN** two `ios.mjs test --no-build --only <test>` runs start at the same time with one temporary `PI_IOS_TEST_LOCK`, a fake `xcrun`, and a fake `xcodebuild` that passes after 2 seconds and records when it starts and ends
+- **WHEN** two `ios.mjs test --no-build --only <test>` runs start at the same time with one temporary `PI_IOS_TEST_LOCK` file, a fake `xcrun`, and a fake `xcodebuild` that passes after 2 seconds and records when it starts and ends
 - **THEN** both runs exit 0, and the second `xcodebuild` starts after the first one ends
-- **WHEN** the lock folder holds the pid of a process that is not alive, and a run starts
-- **THEN** the run exits 0 within 10 seconds, and the lock folder is gone afterwards
+- **WHEN** a run is killed with SIGKILL while its `xcodebuild` runs, and a new run starts
+- **THEN** the new run exits 0 within 10 seconds
 - **WHEN** `PI_IOS_SIMCTL_MS` is 1000, the fake `xcrun` hangs on `simctl uninstall` for the first simulator only, and a run starts
 - **THEN** the fake `xcrun` got `simctl shutdown <udid>` and `simctl delete <udid>` for the first simulator and one more `simctl create`, `xcodebuild` ran on the new simulator, and the run exits 0
 - **WHEN** the fake `xcrun` hangs on `simctl uninstall` for every simulator, and a run starts
-- **THEN** the run exits non-zero with an error saying the simulator does not answer, and `xcodebuild` never ran
+- **THEN** the run exits non-zero, its error output contains "The new test simulator did not answer either.", and `xcodebuild` never ran
+- **WHEN** the fake `xcrun` hangs on `simctl uninstall` for the first simulator and fails `simctl delete`, and a run starts
+- **THEN** the run exits non-zero, its error output contains "Could not delete the test simulator FAKE-UDID", the fake `xcrun` got no second `simctl create`, and `xcodebuild` never ran
 - **Verified by:** `node --test --test-reporter=tap --test-name-pattern="^parallel test runs of one worktree take turns and a simulator that does not answer is replaced$" apps/ios/scripts/ios.test.mjs | grep -Eq "^ok [0-9]+ - parallel test runs of one worktree take turns and a simulator that does not answer is replaced$"`
 
 ### Requirement: The thread screen has a side panel whose first tab is Intent

@@ -258,10 +258,10 @@ In `crates/pi-remote-core/src/demo.rs`:
 
 The iOS UI checks of this change hung during build. The worktree's simulator was stuck, so every `simctl` call hung. Parallel runs in one worktree also shared one simulator and one derived data folder. `apps/ios/scripts/ios.mjs` changes (commit 6315f9307), with no change to any check command:
 
-- `ios.mjs test` takes a lock per worktree first: the folder `target/ios-test.lock`, holding the owner's pid. A second run waits until the lock is free. A lock whose owner is no longer alive is taken over. The owner removes the lock when it ends.
+- `ios.mjs test` takes a lock per worktree first: a kernel `flock` on the file `target/ios-test.flock`, held by a `/usr/bin/lockf` child that ends when its stdin pipe closes. A second run waits until the lock is free. The kernel frees the lock when its holder ends, also on SIGKILL, so there is no pid and no takeover. This replaced a folder holding a pid, which review fix round 1 showed could block forever (a folder with no pid) or let two runs in (two waiters taking a dead owner's lock).
 - `run()` gets a `timeoutMs` option. The `simctl` calls that reset the app have a 60 second limit.
-- A simulator that does not answer in time is shut down, deleted and replaced by a new one. When the new one does not answer either, the run fails with a clear error before any `xcodebuild` call.
-- So the test can run fast and away from the real lock, two environment variables override the defaults: `PI_IOS_TEST_LOCK` sets the lock folder, and `PI_IOS_SIMCTL_MS` sets the reset limit in milliseconds. This follows the existing `PI_IOS_FINISH_MS`.
+- A simulator that does not answer in time is shut down, deleted and replaced by a new one. When the old one cannot be deleted, or the new one does not answer either, the run fails with a clear error before any `xcodebuild` call.
+- So the test can run fast and away from the real lock, two environment variables override the defaults: `PI_IOS_TEST_LOCK` sets the lock file, and `PI_IOS_SIMCTL_MS` sets the reset limit in milliseconds. This follows the existing `PI_IOS_FINISH_MS`.
 - The main `ios-app` requirement "UI test runs reuse one simulator per worktree" said the script never shuts down or deletes the simulator. It now says so only for a simulator that answers. Its two scenarios do not change.
 
 The test is `parallel test runs of one worktree take turns and a simulator that does not answer is replaced` in `apps/ios/scripts/ios.test.mjs`. It uses the file's fake `xcrun` and fake `xcodebuild`. The fake `xcrun` gets a mode that hangs on `simctl uninstall` for the first simulator or for every simulator, and the fake `xcodebuild` gets a mode that records its start and end and passes after 2 seconds.

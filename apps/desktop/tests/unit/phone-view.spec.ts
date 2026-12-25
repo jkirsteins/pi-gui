@@ -1006,3 +1006,65 @@ test("a large board is cut and every message still fits", async () => {
   expect(ids.size).toBe(400);
   other.dispose();
 });
+
+test("a board that stops fitting is cleared on the phone", async () => {
+  const time = fakeClock();
+  const sessions = [idle("Epic", "w", 13)];
+  const small = [subtask(1, "failed", { error: "Gate failed." })];
+  const fake = fakeHost(boardState(sessions, small, { revision: 1 }), time.at);
+  fake.transcripts.set("ws:w", [userRow("Run the epic")]);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:w" } });
+  await flush();
+  expect(boardOf(fake.sent[0]!.message)).toBeDefined();
+
+  const big = Array.from({ length: 100 }, (_, index) =>
+    subtask(index + 1, "failed", { taskId: `TASK-1.${index + 1}`, error: "e".repeat(5000) }),
+  );
+  time.advanceTo(100);
+  fake.setState(boardState(sessions, big, { revision: 2 }));
+  await flush();
+  time.advanceTo(200);
+  await flush();
+  const later = fake.sent.slice(1).map((entry) => entry.message);
+  const snapshot = later.find((message) => message.type === "state_snapshot");
+  if (snapshot?.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect("workflow" in snapshot.content).toBe(false);
+  view.dispose();
+});
+
+test("a failed transcript read sends no board", async () => {
+  const time = fakeClock();
+  const sessions = [idle("Epic", "w", 13)];
+  const nodes = [subtask(1, "failed", { error: "Gate failed." })];
+  const fake = fakeHost(boardState(sessions, nodes, { revision: 1 }), time.at);
+  const read = fake.host.getThreadTranscript;
+  let failing = true;
+  fake.host.getThreadTranscript = async (ref) => {
+    if (failing) throw new Error("read failed");
+    return read(ref);
+  };
+  fake.transcripts.set("ws:w", [userRow("Run the epic")]);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:w" } });
+  await flush();
+  const first = fake.sent[0]!.message;
+  if (first.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(first.content.cards).toBeUndefined();
+  expect("workflow" in first.content).toBe(false);
+
+  failing = false;
+  time.advanceTo(100);
+  fake.setState(boardState(sessions, nodes, { revision: 2 }));
+  await flush();
+  time.advanceTo(200);
+  await flush();
+  const resent = fake.sent
+    .slice(1)
+    .map((entry) => entry.message)
+    .find((message) => message.type === "state_snapshot");
+  if (resent?.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(resent.content.transcript?.thread).toBe("ws:w");
+  expect(resent.content.workflow).toBeDefined();
+  view.dispose();
+});

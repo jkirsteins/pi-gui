@@ -82,6 +82,9 @@ export function diffProjection(
   if (next.transcript !== undefined && previous.transcript?.thread !== next.transcript.thread) {
     return RESEND_SNAPSHOT;
   }
+  // A change cannot clear a field, so a board that went away (it stopped fitting, or the
+  // transcript read failed) goes out as a snapshot without one.
+  if (previous.workflow && !next.workflow) return RESEND_SNAPSHOT;
   const change: {
     -readonly [K in keyof PhoneChange]: PhoneChange[K];
   } = {};
@@ -447,8 +450,9 @@ export class PhoneView {
       })
       .catch((error: unknown) => {
         console.error("[phone] transcript failed", error);
-        if (id === this.refreshId && !this.disposed)
-          this.push({ ...list, cards, limits, ...(workflow ? { workflow } : {}) });
+        // No board without its thread's transcript: the phone takes a snapshot's board only
+        // together with the transcript of the thread it has open.
+        if (id === this.refreshId && !this.disposed) this.push({ ...list, cards, limits });
       });
   }
 }
