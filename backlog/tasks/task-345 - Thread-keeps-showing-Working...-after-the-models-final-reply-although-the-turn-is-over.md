@@ -3,10 +3,10 @@ id: TASK-345
 title: >-
   Thread keeps showing "Working..." after the model's final reply, although the
   turn is over
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T11:22:58Z'
-updated_date: '2026-12-24T14:51:14Z'
+updated_date: '2026-12-25T22:32:15Z'
 labels:
   - desktop
   - bug
@@ -44,11 +44,11 @@ Related: TASK-120 (lead turn settle blocked on the merge-ready gh check; same me
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The step that kept the thread in Working after its final reply is identified and recorded in this task, with evidence
-- [ ] #2 After the model's final reply, the header, transcript, composer and sidebar row leave the Working state within 2 seconds unless the model or a tool is still running
-- [ ] #3 A message sent right after the final reply starts a new turn at once, and is not held behind hidden end-of-run work
-- [ ] #4 A regression test reproduces the stuck Working state (for example with a slow end-of-run step or a delayed state push) and fails without the fix
-- [ ] #5 When an end-of-run step is slow, pi-gui logs which step it was and how long it took, so the next occurrence can be diagnosed
+- [x] #1 The step that kept the thread in Working after its final reply is identified and recorded in this task, with evidence
+- [x] #2 After the model's final reply, the header, transcript, composer and sidebar row leave the Working state within 2 seconds unless the model or a tool is still running
+- [x] #3 A message sent right after the final reply starts a new turn at once, and is not held behind hidden end-of-run work
+- [x] #4 A regression test reproduces the stuck Working state (for example with a slow end-of-run step or a delayed state push) and fails without the fix
+- [x] #5 When an end-of-run step is slow, pi-gui logs which step it was and how long it took, so the next occurrence can be diagnosed
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -62,3 +62,9 @@ Root cause (AC #1), from the designer's investigation (full evidence in openspec
 - Second, systematic cause: turn-capture awaits the closing snapshot inside pi's agent_settled, holding idle and any next message. In the last 500 checkpoints: median 1.3 s, p90 2.2 s, 210 hit the time limit; at least 42% of 469 runs stayed Working more than 2 s after the final reply (max 14.9 s).
 - Fix: main keeps each thread's live status from its own events for refresh and hydration; turn-capture no longer awaits the closing snapshot inside agent_settled; slow end-of-run handlers and late run-end pushes are logged to <userData>/logs/end-of-run.jsonl.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #251. A stale state refresh no longer writes "running" over the idle status: main applies each thread's live status at the state write and at hydration. Turn-capture no longer holds the end of the run or the next message on its closing snapshot. Slow end-of-run handlers (agent_end, agent_before_settle, agent_settled) and late run-end pushes are logged to <userData>/logs/end-of-run.jsonl. Covered by 6 scenarios in openspec/specs/run-end.
+<!-- SECTION:FINAL_SUMMARY:END -->
