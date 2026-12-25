@@ -38,7 +38,7 @@ import { showsTaskKindChoice } from "../../contracts/new-thread";
 import { linkedWorktreeOf } from "../../contracts/workspace-roots";
 import { iconVersionFromUrl } from "../../contracts/workspace-icon";
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
-import { splitStageTitle } from "../../contracts/stage-title";
+import { shownStage, splitStageTitle } from "../../contracts/stage-title";
 import {
   buildThreadSidebarModel,
   quietMark,
@@ -308,6 +308,7 @@ export function projectThreads(
     if (!folderIds.has(entry.folderId)) continue;
     const config = entry.session.config;
     const split = splitStageTitle(entry.session.title);
+    const stage = shownStage(split.stage, entry.session.pullRequests);
     const ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id };
     const lead = taskLeadOf(state, ref);
     const isLead = lead?.workspaceId === ref.workspaceId && lead.sessionId === ref.sessionId;
@@ -317,7 +318,7 @@ export function projectThreads(
       project_id: entry.folderId,
       title: cutTitle(split.title),
       status: THREAD_STATUS[entry.session.status],
-      ...(split.stage ? { stage: split.stage.toLowerCase() } : {}),
+      ...(stage ? { stage: stage.toLowerCase() } : {}),
       ...(split.backlogTask ? { backlog_task: split.backlogTask } : {}),
       ...(config?.provider && config.modelId
         ? { model: `${config.provider}:${config.modelId}` }

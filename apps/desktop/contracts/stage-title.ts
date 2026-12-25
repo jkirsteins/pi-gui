@@ -1,3 +1,5 @@
+import type { PullRequestRecord } from "./pull-requests";
+
 /** Stages the lifecycle plugin puts in front of a lead thread's title, as `[Stage] title`. */
 const STAGES = [
   "Discuss",
@@ -46,4 +48,12 @@ export function splitStageTitle(title: string): {
 
 export function isFinishedStage(stage: ThreadStage | undefined): boolean {
   return stage === "Done" || stage === "Merged" || stage === "Closed";
+}
+
+export function shownStage(
+  stage: ThreadStage | undefined,
+  pullRequests: readonly PullRequestRecord[] | undefined,
+): ThreadStage | undefined {
+  if (!stage || isFinishedStage(stage)) return stage;
+  return pullRequests?.some((pullRequest) => pullRequest.state === "merged") ? "Merged" : stage;
 }
