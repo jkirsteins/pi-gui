@@ -130,6 +130,7 @@ fn entry(index: u32, kind: EntryKind, text: &str) -> TranscriptEntry {
         images: Vec::new(),
         tool: None,
         worked_ms: None,
+        decision: None,
     }
 }
 
@@ -198,6 +199,7 @@ fn history(count: u32) -> Vec<TranscriptEntry> {
                 images: Vec::new(),
                 tool: None,
                 worked_ms: None,
+                decision: None,
             }
         })
         .collect()
@@ -233,6 +235,7 @@ fn install_history() -> Vec<TranscriptEntry> {
         ),
         TranscriptEntry {
             worked_ms: Some(125_000),
+            decision: None,
             ..entry(3, EntryKind::Assistant, INSTALL_REPLY)
         },
     ]
@@ -259,6 +262,7 @@ impl DemoHost {
             images: Vec::new(),
             tool: None,
             worked_ms: None,
+            decision: None,
         });
         let long_words: Vec<String> = (0..20).flat_map(|_| words()).collect();
         let mut long_run = history(4);
@@ -271,6 +275,7 @@ impl DemoHost {
             images: Vec::new(),
             tool: None,
             worked_ms: None,
+            decision: None,
         });
         let thread = |summary, entries, stream| DemoThread {
             summary,
@@ -344,6 +349,7 @@ impl DemoHost {
                             images: Vec::new(),
                             tool: None,
                             worked_ms: None,
+                            decision: None,
                         });
                         entries
                     },
@@ -1224,6 +1230,7 @@ impl DemoHost {
                         images: Vec::new(),
                         tool: None,
                         worked_ms: None,
+                        decision: None,
                     });
                     thread.entries.push(TranscriptEntry {
                         index: next + 1,
@@ -1234,6 +1241,7 @@ impl DemoHost {
                         images: Vec::new(),
                         tool: None,
                         worked_ms: None,
+                        decision: None,
                     });
                     thread.stream = Some(Stream {
                         index: next + 1,
@@ -1546,7 +1554,9 @@ impl DemoHost {
         let first_new = thread.entries.len() as u32;
         let mut from = first_new;
         match action {
-            ThreadAction::Archive => return refuse("Unknown action."),
+            ThreadAction::Archive | ThreadAction::SetDecision { .. } => {
+                return refuse("Unknown action.");
+            }
             ThreadAction::SteerQueued { message }
             | ThreadAction::EditQueued { message, .. }
             | ThreadAction::RemoveQueued { message }
@@ -1566,6 +1576,7 @@ impl DemoHost {
                         images: Vec::new(),
                         tool: None,
                         worked_ms: None,
+                        decision: None,
                     });
                 }
             }
@@ -1608,6 +1619,7 @@ impl DemoHost {
                         images: Vec::new(),
                         tool: None,
                         worked_ms: None,
+                        decision: None,
                     });
                     thread.entries.push(TranscriptEntry {
                         index,
@@ -1618,6 +1630,7 @@ impl DemoHost {
                         images: Vec::new(),
                         tool: None,
                         worked_ms: None,
+                        decision: None,
                     });
                     thread.stream = Some(Stream {
                         index,
@@ -1673,6 +1686,7 @@ impl DemoHost {
                     images: Vec::new(),
                     tool: None,
                     worked_ms: None,
+                    decision: None,
                 });
                 thread.entries.push(TranscriptEntry {
                     index,
@@ -1683,6 +1697,7 @@ impl DemoHost {
                     images: Vec::new(),
                     tool: None,
                     worked_ms: None,
+                    decision: None,
                 });
                 thread.stream = Some(Stream {
                     index,
@@ -1702,6 +1717,7 @@ impl DemoHost {
                     images: Vec::new(),
                     tool: None,
                     worked_ms: None,
+                    decision: None,
                 });
             }
             ThreadAction::Queue { text, .. } => {

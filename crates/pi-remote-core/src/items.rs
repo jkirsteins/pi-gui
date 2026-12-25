@@ -107,6 +107,7 @@ pub(crate) fn items(mirror: &Mirror) -> Vec<ItemView> {
                     .map(|r| r.blocks.clone())
                     .unwrap_or_default(),
             }),
+            EntryKind::Decision => {}
             EntryKind::Question => {
                 let Some(question) = &entry.question else {
                     continue;

@@ -437,6 +437,7 @@ pub fn entry(index: u32, kind: EntryKind, text: &str, streaming: bool) -> Transc
         images: Vec::new(),
         tool: None,
         worked_ms: None,
+        decision: None,
     }
 }
 

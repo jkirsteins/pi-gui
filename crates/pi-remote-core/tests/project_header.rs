@@ -58,7 +58,7 @@ fn restarted(shell: &Shell, prefs: Option<Vec<u8>>, desktop: &mut FakeDesktop) -
 fn folding_stays_on_the_phone_and_survives_a_restart() {
     let mut desktop = FakeDesktop::new();
     let mut shell = paired_online(&mut desktop);
-    assert_eq!(desktop.session.as_ref().map(Session::version), Some(12));
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(13));
     shell.deliver(&mut desktop, &folding_snapshot());
     desktop.read(&shell);
 
