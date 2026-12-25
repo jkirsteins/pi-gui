@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import {
@@ -6,6 +8,7 @@ import {
   getDesktopState,
   getSelectedTranscript,
   makeWorkspace,
+  writeProjectExtension,
   waitForRendererToApplyReplies,
 } from "../helpers/electron-app";
 import {
@@ -143,6 +146,96 @@ test("opening a thread whose run ends during the opening does not bring Working 
     await waitForRendererToApplyReplies(window);
     await expectIdle(window, missed.sessionRef);
     expect(await statusOf(window, missed.sessionRef)).toBe("idle");
+  } finally {
+    release.resolve();
+    await rig.close();
+  }
+});
+
+async function readLog(userDataDir: string): Promise<Array<Record<string, unknown>>> {
+  try {
+    const text = await readFile(join(userDataDir, "logs", "end-of-run.jsonl"), "utf8");
+    return text
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+test("slow end-of-run handlers are logged with their step, extension and duration", async () => {
+  test.setTimeout(120_000);
+  const workspacePath = await makeWorkspace("run-end-log");
+  await writeProjectExtension(
+    workspacePath,
+    "slow-end-of-run.ts",
+    `export default function (pi) {
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 600));
+  pi.on("agent_end", async () => { await wait(); });
+  pi.on("agent_before_settle", async () => { await wait(); });
+  pi.on("agent_settled", async () => { await wait(); });
+}
+`,
+  );
+  const rig = await startStopWorkRig({ workspacePath, reply: () => ({ text: "Done." }) });
+  try {
+    const { window } = rig;
+    await createNamedThread(window, "Log thread");
+    const { sessionRef } = await threadContext(window, "Log thread");
+    await send(window, "go");
+    await expect(window.getByTestId("transcript")).toContainText("Done.", { timeout: 30_000 });
+    await expect(window.getByRole("button", { name: "Send message" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect
+      .poll(async () => (await readLog(rig.userDataDir)).length, { timeout: 5_000 })
+      .toBeGreaterThanOrEqual(3);
+    const lines = await readLog(rig.userDataDir);
+    for (const step of ["agent_end", "agent_before_settle", "agent_settled"]) {
+      const line = lines.find((entry) => entry.step === step);
+      expect(line, step).toBeTruthy();
+      expect(String(line!.source)).toMatch(/slow-end-of-run\.ts$/);
+      expect(line!.durationMs as number).toBeGreaterThanOrEqual(600);
+      expect(line!.sessionId).toBe(sessionRef.sessionId);
+      expect(line!.workspaceId).toBe(sessionRef.workspaceId);
+    }
+    for (const line of lines) expect(line.durationMs as number).toBeGreaterThanOrEqual(500);
+  } finally {
+    await rig.close();
+  }
+});
+
+test("a run end that reaches the window late is logged", async () => {
+  test.setTimeout(120_000);
+  const release = deferred();
+  const rig = await startStopWorkRig({
+    workspacePath: await makeWorkspace("run-end-late"),
+    reply: () => heldReply(release.promise),
+  });
+  try {
+    const { window } = rig;
+    await createNamedThread(window, "Late thread");
+    const { sessionRef } = await threadContext(window, "Late thread");
+    await send(window, "go");
+    await expect(window.getByRole("button", { name: "Stop run" })).toBeVisible({ timeout: 30_000 });
+    await callHook(rig, "holdSessionEvents");
+    release.resolve();
+    await window.waitForTimeout(1_300);
+    await callHook(rig, "releaseSessionEvents");
+    await expect(window.getByRole("button", { name: "Send message" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect
+      .poll(async () =>
+        (await readLog(rig.userDataDir)).find((entry) => entry.step === "window-state"),
+      )
+      .toBeTruthy();
+    const line = (await readLog(rig.userDataDir)).find((entry) => entry.step === "window-state")!;
+    expect(line.source).toBe("main");
+    expect(line.durationMs as number).toBeGreaterThanOrEqual(900);
+    expect(line.sessionId).toBe(sessionRef.sessionId);
   } finally {
     release.resolve();
     await rig.close();

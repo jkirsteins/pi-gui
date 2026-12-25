@@ -11,8 +11,12 @@ import {
   tagOwnMethods,
   timed,
 } from "../diagnostics/lag-probe-active";
-import { sessionKey } from "@pi-gui/session-driver";
-import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
+import { SLOW_END_OF_RUN_STEP_MS, sessionKey } from "@pi-gui/session-driver";
+import type {
+  ExtensionFlagValues,
+  SessionSchemaInfo,
+  SlowEndOfRunStep,
+} from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
 import { recordActionError } from "./action-error-scope";
@@ -317,6 +321,8 @@ export interface DesktopAppStoreOptions {
   readonly onBuiltinExtensionToggled?: (name: string, enabled: boolean) => void;
   /** Tests hold the background startup refresh after it reads the session list. */
   readonly holdStartupRefresh?: () => Promise<void>;
+  /** Called for a run end that reached the window late. */
+  readonly recordEndOfRunStep?: (step: SlowEndOfRunStep) => void;
   /** How main reaches the runtime processes that run pi. */
   readonly runtime: DesktopRuntimeOptions;
   /** Milliseconds between machine load readings; undefined takes none (tests feed them). */
@@ -587,6 +593,7 @@ export class DesktopAppStore {
   private phoneAccessPhones: PhoneAccessPhones | undefined;
   private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
   private readonly holdStartupRefresh: DesktopAppStoreOptions["holdStartupRefresh"];
+  private readonly recordEndOfRunStep: DesktopAppStoreOptions["recordEndOfRunStep"];
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
   private readonly extensionFlagsByWorkspace = new Map<string, ExtensionFlagValues>();
   /** Decides when an agent-started turn may begin; reads this store's state and never writes it. */
@@ -841,6 +848,7 @@ export class DesktopAppStore {
     this.shouldKeepSessionDialogs = options.shouldKeepSessionDialogs ?? (() => false);
     this.onBuiltinExtensionToggled = options.onBuiltinExtensionToggled;
     this.holdStartupRefresh = options.holdStartupRefresh;
+    this.recordEndOfRunStep = options.recordEndOfRunStep;
 
     this.mcpCards = new McpThreadCards(
       {
@@ -5969,6 +5977,17 @@ export class DesktopAppStore {
       } else {
         this.streamingUiPublisher.cancel(event.sessionRef);
         const snapshot = this.emit();
+        if (event.type === "runCompleted" || event.type === "runFailed") {
+          const durationMs = Date.now() - Date.parse(event.timestamp);
+          if (durationMs >= SLOW_END_OF_RUN_STEP_MS) {
+            this.recordEndOfRunStep?.({
+              sessionRef: event.sessionRef,
+              step: "window-state",
+              source: "main",
+              durationMs,
+            });
+          }
+        }
         this.publishSelectedTranscriptFor(event.sessionRef);
         await this.emitSessionEvent(event, snapshot);
       }

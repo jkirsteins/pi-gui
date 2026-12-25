@@ -19,6 +19,7 @@ import {
   findClaudeExecutable,
   isValidHttpBaseUrl,
 } from "@pi-gui/pi-sdk-driver";
+import { EndOfRunLog } from "./diagnostics/end-of-run-log";
 import { createMainHostHandlers } from "./runtime/main-host-handlers";
 import { createRuntimeSpawner } from "./runtime/spawn-runtime";
 import { createRequire } from "node:module";
@@ -1094,6 +1095,7 @@ const reportClaudeCodeCheckFailure = (error: unknown) =>
 
 const configuredUserDataDir = process.env.PI_APP_USER_DATA_DIR?.trim() || app.getPath("userData");
 app.setPath("userData", configuredUserDataDir);
+const endOfRunLog = new EndOfRunLog(configuredUserDataDir);
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
@@ -1284,6 +1286,7 @@ app
       // including one waiting behind another run's capture in the same checkout.
       recordBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
       openUrl: openMcpSignInUrl,
+      recordSlowEndOfRunStep: (step) => endOfRunLog.record(step),
       turnGate: {
         acquire: (request, signal) => store.acquireTurnSlot(request, signal),
         release: (sessionRef, messageId) => store.releaseTurnSlot(sessionRef, messageId),
@@ -1315,6 +1318,7 @@ app
     blockStartupForTest();
     store = new DesktopAppStore({
       userDataDir: configuredUserDataDir,
+      recordEndOfRunStep: (step) => endOfRunLog.record(step),
       initialWorkspacePaths: resolveInitialWorkspacePaths(),
       getWindow: () => mainWindow,
       shouldKeepSessionDialogs: (sessionRef) =>
