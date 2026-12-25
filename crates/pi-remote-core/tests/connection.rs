@@ -326,3 +326,29 @@ fn relay_refusals_end_the_pairing_and_proof_errors_retry() {
     shell.advance(600_000);
     assert_eq!(shell.log.connects.len(), connects + 1);
 }
+
+#[test]
+fn the_connect_command_ends_when_its_stream_is_dropped() {
+    use crux_core::App;
+    let creds = paired_online(&mut FakeDesktop::new())
+        .store
+        .expect("stored credentials");
+    let app = RemoteCore;
+    let mut model = Model::default();
+    let _ = app.update(Event::Start, &mut model);
+    let mut cmd = app.update(Event::Loaded(Some(creds)), &mut model);
+    let mut socket = None;
+    for effect in cmd.effects() {
+        if let Effect::Socket(request) = effect {
+            socket = Some(request);
+        }
+    }
+    let mut request = socket.expect("a connect request");
+    request
+        .resolve(SocketEvent::Closed { code: 1006 })
+        .expect("the stream takes the event");
+    let _ = cmd.events().count();
+    assert!(!cmd.is_done());
+    drop(request);
+    assert!(cmd.is_done());
+}
