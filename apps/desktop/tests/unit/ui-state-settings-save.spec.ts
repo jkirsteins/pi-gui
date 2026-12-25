@@ -1,0 +1,27 @@
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import { UiStatePersistence, type UiStateSnapshot } from "../../electron/persistence/ui-state-persistence";
+
+const MESSAGE = "Settings cannot change while saved settings cannot be written.";
+
+test("the settings save rejects while not ready and other saves stay silent", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ui-state-settings-save-"));
+  const snapshot = (): UiStateSnapshot =>
+    ({ uiState: { themeMode: "dark" }, children: [] }) as unknown as UiStateSnapshot;
+  const file = join(dir, "ui-state.json");
+
+  const owner = new UiStatePersistence(dir, snapshot);
+  await expect(owner.flushNow({ uiStateOnly: true })).rejects.toThrow(new RegExp(`^${MESSAGE}$`));
+  owner.block();
+  await expect(owner.flushNow({ uiStateOnly: true })).rejects.toThrow(new RegExp(`^${MESSAGE}$`));
+  await owner.flushNow();
+  expect(existsSync(file)).toBe(false);
+
+  const second = new UiStatePersistence(dir, snapshot);
+  second.markReady();
+  await second.flushNow({ uiStateOnly: true });
+  expect(JSON.parse(await readFile(file, "utf8")).themeMode).toBe("dark");
+});
