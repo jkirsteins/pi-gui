@@ -251,8 +251,19 @@ In `crates/pi-remote-core/src/demo.rs`:
   - Attention: TASK-30.3 `failed` "Add plan badges", then (before approval only) TASK-30.1 `needs_you` "Add a pricing page" with lead "demo-5".
   - Approvals (before approval only): thread "demo-5", card `DESIGN_CARD = "demo-design"`, title "Add a pricing page", message `"**What changes**\n\nA pricing page with three plans and a link to checkout.\n\n**Acceptance criteria** (4 scenarios)"`.
   - These states follow the desktop rules of Decision 1 (`sharedBlockers` of step 2 is empty, so the waiting rows name their blockers).
+- Row progress (needs `jk` merged, which brings PR #243's `workflow_progress`): the summary of "Run epic TASK-30" (`demo-8`) carries `workflow_progress` "1 of 6 merged - 1 needs you - 1 failed" before approval. `approve_design` sets it to "1 of 6 merged - 1 failed - 1 running" in the summary it sends in its change. These are the texts that the desktop's `workflowProgressText(workflowCounts(...))` gives for this board (merged 1, total 6, needs you 1, failed 1, running 0, then needs you 0 and running 1); the demo has no desktop, so it holds them as fixed strings next to the board. "Plan the docs site" (`demo-12`) keeps `jk`'s "0 of 1 merged - 1 running".
 - `board_for` returns `None` for every other thread, "Plan the docs site" (`demo-12`) included, so those threads show no Workflow tab.
 - Approving: in the command handler, before the existing card guard, a command for thread "demo-5" whose action is `Answer { card: DESIGN_CARD, option, .. }` is handled by a new `fn approve_design(&mut self, id, option)`: when `design_approved` is already set, refuse with "This card is already closed."; when `option != Some(0)`, refuse with "Unknown option."; otherwise set `design_approved`, set `needs_you` false on the "demo-5" pill in `demo-8`'s `workflow_threads`, answer `command_result` ok, and send `self.change(vec![demo-8's summary], None)` with `workflow` set to `self.board_for("demo-8")` when `demo-8` is open.
+
+### 9. Workflow progress on the thread list
+
+The user asked for full display parity, including the desktop sidebar's progress line on a workflow thread's row (TASK-352). Checked: PR #243 ("iOS workflow row badges", merged into `jk` on 2026-12-24) already delivers it, with specs and tests at each layer:
+- Protocol: optional `ThreadSummary.workflow_progress`, no version bump (`remote-protocol`).
+- Desktop: `projectThreads` sets it from `ThreadListEntry.workflowProgress` of `buildThreadSidebarModel`, which is `workflowProgressText(workflowCounts(workflow, ui))`. That is the same function the sidebar draws from, so there is no second copy of the counting rules. Covered by the `desktop-remote-api` scenario "A workflow thread carries the sidebar's progress text and it follows the workflow".
+- Core: `ThreadRow.workflow_progress`, updated by every change that carries the thread (`remote-client-core`, "A thread row carries a workflow thread's progress text").
+- iOS: `ThreadRowView` shows the "Workflow" tag and the progress line (`thread-<id>-progress`).
+
+This branch was cut before that merge. So this change only (1) merges `jk`, and (2) makes the demo epic row agree with this change's demo board and follow the approval (Decision 7). `jk`'s demo row says "1 of 2 merged - 1 needs you", which the 6-subtask board contradicts. The `ios-app` requirement "A workflow row shows the Workflow tag and its progress line" is modified: its scenario gets the new demo text and an approval step, with the same test name. Adding desktop or core scenarios would test the same rule twice, so there are none. The desktop wording is "<merged> of <total> merged - <n> needs you - <n> failed - <n> running" with a separate "Workflow" tag. It is not "Workflow: TASK-30 - 2 of 6 done"; the phone follows the desktop.
 
 ### 8. iOS test tooling
 
@@ -278,7 +289,7 @@ The check command is `node --test --test-reporter=tap --test-name-pattern="^<nam
 
 ## Size
 
-The change has 16 scenarios of its own: 1 protocol, 2 desktop projection, 5 core (3 of them the modified intent requirement, which keeps its 3 scenarios, 2 of them reworded), 7 iOS app (4 of them the reworded intent scenarios) and 1 iOS test tooling. The ios-app delta also carries the 2 scenarios of the modified requirement "UI test runs reuse one simulator per worktree" unchanged, because a modified requirement lists all its scenarios, so the delta files hold 18.
+The change has 17 scenarios of its own: the 16 below, plus the modified `jk` scenario "Workflow rows show the tag and the progress line, other rows do not" (Decision 9). The 16 are: 1 protocol, 2 desktop projection, 5 core (3 of them the modified intent requirement, which keeps its 3 scenarios, 2 of them reworded), 7 iOS app (4 of them the reworded intent scenarios) and 1 iOS test tooling. The ios-app delta also carries the 2 scenarios of the modified requirement "UI test runs reuse one simulator per worktree" unchanged, because a modified requirement lists all its scenarios, so the delta files hold 19.
 
 Decision: one change, one pull request, as the user chose. The pieces only work together: the board needs the protocol, the projection, the core and the iPhone sheet before a user sees anything, and the always-present button is the frame the Workflow tab lives in.
 
@@ -294,6 +305,7 @@ What the scenario checks prove:
 - The wire form of the board round-trips and an old snapshot is unchanged.
 - The desktop projection sends the board that the shared desktop function computes, with every status kind, status text, attention order, shared hint, lead rule and approval, live on a card change and silent when nothing changed; it cuts long texts and keeps every message within the frame limit, also for a board too big to send.
 - The core mirrors the board, words every text like the desktop, folds done rows, ignores a change meant for the old thread, always has an intent, and sends one answer per listed approval to its own lead with the pending and error rules.
+- The demo epic row's progress line matches its board and follows an approval (iOS against the demo). The desktop projection and the core row of the progress text are covered by `jk`'s existing scenarios (Decision 9).
 - The iOS test tooling: parallel runs of one worktree take turns, a lock of a dead owner is taken over, a simulator that does not answer is replaced once, and a second one that does not answer fails the run before `xcodebuild`, all with a fake `xcrun` and `xcodebuild`.
 - The iOS app, against the demo: the button on every thread screen, the tab order and opening tab for plain and workflow threads, the empty line, the board's texts and states, the fold and step toggle, opening a lead from a row and from an attention item, approving designs with a live update of the open sheet, and the layout and touch rules for the button.
 

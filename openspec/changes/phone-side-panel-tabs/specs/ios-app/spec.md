@@ -7,6 +7,22 @@
 
 ## MODIFIED Requirements
 
+### Requirement: A workflow row shows the Workflow tag and its progress line
+
+A row with `workflow_progress` SHALL show a "Workflow" tag (`thread-<id>-workflow`), styled like the stage badge, before the stage badge. It SHALL show the text on a line under the title (`thread-<id>-progress`), and SHALL follow changes to it. A row without it SHALL show neither. The demo's epic row SHALL show the progress of its own board, and approving its design SHALL update the row. The demo texts are in design.md, Decision 7.
+
+#### Scenario: Workflow rows show the tag and the progress line, other rows do not
+
+- **WHEN** the user taps "Try demo" and the thread list shows
+- **THEN** within 10 seconds `thread-demo-8-workflow` exists with the label "Workflow", and `thread-demo-8-progress` exists with the label "1 of 6 merged - 1 needs you - 1 failed", the desktop's text for the board of "Run epic TASK-30"
+- **AND** the top of `thread-demo-8-progress` is at or below the bottom of `thread-demo-8-title`
+- **AND** the tag `thread-demo-8-workflow` is right of the title or below it
+- **AND** `thread-demo-12-progress` has the label "0 of 1 merged - 1 running", and `thread-demo-12-workflow` lies left of `thread-demo-12-stage` on the same line
+- **AND** neither `thread-demo-1-workflow` nor `thread-demo-1-progress` exists
+- **WHEN** the user opens "Run epic TASK-30", taps the side panel button, taps `workflow-approve`, waits until `workflow-designs` is gone, taps "Done" and goes back to the thread list
+- **THEN** `thread-demo-8-progress` has the label "1 of 6 merged - 1 failed - 1 running"
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWorkflowRowsShowTheTagAndProgress`
+
 ### Requirement: UI test runs reuse one simulator per worktree
 
 `ios.mjs test` SHALL run the UI tests on one simulator named `pi-ios-test <repository root>`. It SHALL create that simulator when none is available, and boot it when it is not booted. Before each run it SHALL uninstall the app `me.kirsteins.pi` and reset the simulator's keychain. It SHALL NOT shut down or delete a simulator that answers. `ios.mjs prune-simulators` SHALL delete every `pi-ios-test /...` simulator whose folder no longer exists, and nothing else.
