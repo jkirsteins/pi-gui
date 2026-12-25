@@ -84,6 +84,7 @@ startRuntimeHost({
         release: (sessionRef, messageId) =>
           services.notifyMain("turnGate.release", [sessionRef, messageId]),
       },
+      onSlowEndOfRunStep: (step) => services.notifyMain("endOfRun.slowStep", [step]),
       onTurnCaptureBoundary: async (boundary, signal) => {
         await services.callMain("turnCapture.boundary", [boundary], { signal });
       },
