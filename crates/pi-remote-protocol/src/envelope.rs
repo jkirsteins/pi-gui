@@ -224,6 +224,25 @@ fn is_zero(value: &u32) -> bool {
     *value == 0
 }
 
+/// One message in the open thread's queue. Needs protocol version 12 to act on it.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct QueuedMessage {
+    /// The desktop's id of the queued message.
+    pub id: String,
+    /// The text the queue shows.
+    pub text: String,
+    /// How many attachments the message has.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attachments: u32,
+    /// Whether the message can steer the running turn now.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub can_steer: bool,
+    /// Whether the phone can edit the message's text.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub can_edit: bool,
+}
+
 /// A base folder the New project form suggests. Needs protocol version 11.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -501,6 +520,9 @@ pub struct StateSnapshot {
     /// The open card of the subscribed thread, if any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cards: Vec<Card>,
+    /// The queued messages of the subscribed thread, in queue order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queue: Vec<QueuedMessage>,
     /// The provider limit lines to show, if any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<LimitLine>,
@@ -535,6 +557,9 @@ pub struct StateChange {
     /// The new card list of the subscribed thread, when it changed; empty once the card closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cards: Option<Vec<Card>>,
+    /// The new queue of the subscribed thread, when it changed; empty once it is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue: Option<Vec<QueuedMessage>>,
     /// The new limit lines, when they changed; empty once none shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<Vec<LimitLine>>,
@@ -614,6 +639,23 @@ pub enum ThreadAction {
     SetThinkingLevel {
         /// The thinking level.
         level: String,
+    },
+    /// Steer the running turn with a queued message now. Needs protocol version 12.
+    SteerQueued {
+        /// The queued message id.
+        message: String,
+    },
+    /// Replace the text of a queued message. Needs protocol version 12.
+    EditQueued {
+        /// The queued message id.
+        message: String,
+        /// The new text.
+        text: String,
+    },
+    /// Delete a queued message. Needs protocol version 12.
+    RemoveQueued {
+        /// The queued message id.
+        message: String,
     },
 }
 

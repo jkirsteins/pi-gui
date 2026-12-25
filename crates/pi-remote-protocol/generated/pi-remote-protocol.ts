@@ -276,6 +276,20 @@ export interface QuestionEntry {
 	sections?: string[];
 }
 
+/** One message in the open thread's queue. Needs protocol version 12 to act on it. */
+export interface QueuedMessage {
+	/** The desktop's id of the queued message. */
+	id: string;
+	/** The text the queue shows. */
+	text: string;
+	/** How many attachments the message has. */
+	attachments?: number;
+	/** Whether the message can steer the running turn now. */
+	can_steer?: boolean;
+	/** Whether the phone can edit the message's text. */
+	can_edit?: boolean;
+}
+
 /** What a quiet mark says about a thread. */
 export enum QuietKind {
 	/** The task waits on CI checks. */
@@ -533,6 +547,8 @@ export interface StateChange {
 	transcript?: TranscriptPage;
 	/** The new card list of the subscribed thread, when it changed; empty once the card closed. */
 	cards?: Card[];
+	/** The new queue of the subscribed thread, when it changed; empty once it is empty. */
+	queue?: QueuedMessage[];
 	/** The new limit lines, when they changed; empty once none shows. */
 	limits?: LimitLine[];
 	/** The new intent of the subscribed thread, when it changed. */
@@ -551,6 +567,8 @@ export interface StateSnapshot {
 	transcript?: TranscriptPage;
 	/** The open card of the subscribed thread, if any. */
 	cards?: Card[];
+	/** The queued messages of the subscribed thread, in queue order. */
+	queue?: QueuedMessage[];
 	/** The provider limit lines to show, if any. */
 	limits?: LimitLine[];
 	/** The intent of the subscribed thread, when there is one. */
@@ -916,6 +934,23 @@ export type ThreadAction =
 	| { type: "set_thinking_level", content: {
 	/** The thinking level. */
 	level: string;
+}}
+	/** Steer the running turn with a queued message now. Needs protocol version 12. */
+	| { type: "steer_queued", content: {
+	/** The queued message id. */
+	message: string;
+}}
+	/** Replace the text of a queued message. Needs protocol version 12. */
+	| { type: "edit_queued", content: {
+	/** The queued message id. */
+	message: string;
+	/** The new text. */
+	text: string;
+}}
+	/** Delete a queued message. Needs protocol version 12. */
+	| { type: "remove_queued", content: {
+	/** The queued message id. */
+	message: string;
 }};
 
 /** The kind of an uploaded attachment. */

@@ -482,6 +482,28 @@ public struct QuestionEntry: Codable {
 	}
 }
 
+/// One message in the open thread's queue. Needs protocol version 12 to act on it.
+public struct QueuedMessage: Codable {
+	/// The desktop's id of the queued message.
+	public let id: String
+	/// The text the queue shows.
+	public let text: String
+	/// How many attachments the message has.
+	public let attachments: UInt32?
+	/// Whether the message can steer the running turn now.
+	public let can_steer: Bool?
+	/// Whether the phone can edit the message's text.
+	public let can_edit: Bool?
+
+	public init(id: String, text: String, attachments: UInt32?, can_steer: Bool?, can_edit: Bool?) {
+		self.id = id
+		self.text = text
+		self.attachments = attachments
+		self.can_steer = can_steer
+		self.can_edit = can_edit
+	}
+}
+
 /// What a quiet mark says about a thread.
 public enum QuietKind: String, Codable {
 	/// The task waits on CI checks.
@@ -840,12 +862,14 @@ public struct StateChange: Codable {
 	public let transcript: TranscriptPage?
 	/// The new card list of the subscribed thread, when it changed; empty once the card closed.
 	public let cards: [Card]?
+	/// The new queue of the subscribed thread, when it changed; empty once it is empty.
+	public let queue: [QueuedMessage]?
 	/// The new limit lines, when they changed; empty once none shows.
 	public let limits: [LimitLine]?
 	/// The new intent of the subscribed thread, when it changed.
 	public let intent: ThreadIntent?
 
-	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?, intent: ThreadIntent?) {
+	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, limits: [LimitLine]?, intent: ThreadIntent?) {
 		self.seq = seq
 		self.base = base
 		self.projects = projects
@@ -854,6 +878,7 @@ public struct StateChange: Codable {
 		self.thread_order = thread_order
 		self.transcript = transcript
 		self.cards = cards
+		self.queue = queue
 		self.limits = limits
 		self.intent = intent
 	}
@@ -871,17 +896,20 @@ public struct StateSnapshot: Codable {
 	public let transcript: TranscriptPage?
 	/// The open card of the subscribed thread, if any.
 	public let cards: [Card]?
+	/// The queued messages of the subscribed thread, in queue order.
+	public let queue: [QueuedMessage]?
 	/// The provider limit lines to show, if any.
 	public let limits: [LimitLine]?
 	/// The intent of the subscribed thread, when there is one.
 	public let intent: ThreadIntent?
 
-	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?, intent: ThreadIntent?) {
+	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, limits: [LimitLine]?, intent: ThreadIntent?) {
 		self.seq = seq
 		self.projects = projects
 		self.threads = threads
 		self.transcript = transcript
 		self.cards = cards
+		self.queue = queue
 		self.limits = limits
 		self.intent = intent
 	}
@@ -2031,6 +2059,39 @@ public struct ThreadActionSetThinkingLevelInner: Codable {
 		self.level = level
 	}
 }
+
+/// Generated type representing the anonymous struct variant `SteerQueued` of the `ThreadAction` Rust enum
+public struct ThreadActionSteerQueuedInner: Codable {
+	/// The queued message id.
+	public let message: String
+
+	public init(message: String) {
+		self.message = message
+	}
+}
+
+/// Generated type representing the anonymous struct variant `EditQueued` of the `ThreadAction` Rust enum
+public struct ThreadActionEditQueuedInner: Codable {
+	/// The queued message id.
+	public let message: String
+	/// The new text.
+	public let text: String
+
+	public init(message: String, text: String) {
+		self.message = message
+		self.text = text
+	}
+}
+
+/// Generated type representing the anonymous struct variant `RemoveQueued` of the `ThreadAction` Rust enum
+public struct ThreadActionRemoveQueuedInner: Codable {
+	/// The queued message id.
+	public let message: String
+
+	public init(message: String) {
+		self.message = message
+	}
+}
 /// What the phone asks a thread to do.
 public enum ThreadAction: Codable {
 	/// Send text to the thread.
@@ -2051,6 +2112,12 @@ public enum ThreadAction: Codable {
 	case setModel(ThreadActionSetModelInner)
 	/// Change the thread's thinking level. Needs protocol version 7.
 	case setThinkingLevel(ThreadActionSetThinkingLevelInner)
+	/// Steer the running turn with a queued message now. Needs protocol version 12.
+	case steerQueued(ThreadActionSteerQueuedInner)
+	/// Replace the text of a queued message. Needs protocol version 12.
+	case editQueued(ThreadActionEditQueuedInner)
+	/// Delete a queued message. Needs protocol version 12.
+	case removeQueued(ThreadActionRemoveQueuedInner)
 
 	enum CodingKeys: String, CodingKey, Codable {
 		case send,
@@ -2061,7 +2128,10 @@ public enum ThreadAction: Codable {
 			dismiss,
 			archive,
 			setModel = "set_model",
-			setThinkingLevel = "set_thinking_level"
+			setThinkingLevel = "set_thinking_level",
+			steerQueued = "steer_queued",
+			editQueued = "edit_queued",
+			removeQueued = "remove_queued"
 	}
 
 	private enum ContainerCodingKeys: String, CodingKey {
@@ -2113,6 +2183,21 @@ public enum ThreadAction: Codable {
 					self = .setThinkingLevel(content)
 					return
 				}
+			case .steerQueued:
+				if let content = try? container.decode(ThreadActionSteerQueuedInner.self, forKey: .content) {
+					self = .steerQueued(content)
+					return
+				}
+			case .editQueued:
+				if let content = try? container.decode(ThreadActionEditQueuedInner.self, forKey: .content) {
+					self = .editQueued(content)
+					return
+				}
+			case .removeQueued:
+				if let content = try? container.decode(ThreadActionRemoveQueuedInner.self, forKey: .content) {
+					self = .removeQueued(content)
+					return
+				}
 			}
 		}
 		throw DecodingError.typeMismatch(ThreadAction.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ThreadAction"))
@@ -2145,6 +2230,15 @@ public enum ThreadAction: Codable {
 			try container.encode(content, forKey: .content)
 		case .setThinkingLevel(let content):
 			try container.encode(CodingKeys.setThinkingLevel, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .steerQueued(let content):
+			try container.encode(CodingKeys.steerQueued, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .editQueued(let content):
+			try container.encode(CodingKeys.editQueued, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .removeQueued(let content):
+			try container.encode(CodingKeys.removeQueued, forKey: .type)
 			try container.encode(content, forKey: .content)
 		}
 	}

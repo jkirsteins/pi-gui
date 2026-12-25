@@ -41,6 +41,7 @@ fn with_intent(seq: u32, thread: &str, intent: Option<ThreadIntent>) -> Message 
         threads: vec![thread_summary("T"), thread_summary("U")],
         transcript: Some(page(thread, 0, Vec::new())),
         cards: Vec::new(),
+        queue: Vec::new(),
         limits: Vec::new(),
         intent,
     })

@@ -38,6 +38,7 @@ import {
   projectLimits,
   projectQuestionSections,
   projectThreads,
+  projectQueue,
   projectTranscript,
   sectionMessage,
   projectIntent,
@@ -102,6 +103,9 @@ export function diffProjection(
   }
   if (!sameJson(previous.cards, next.cards)) {
     change.cards = [...next.cards];
+  }
+  if (!sameJson(previous.queue, next.queue)) {
+    change.queue = [...next.queue];
   }
   if (!sameJson(previous.limits, next.limits)) {
     change.limits = [...next.limits];
@@ -406,6 +410,7 @@ export class PhoneView {
       this.push({
         ...list,
         cards: [],
+        queue: [],
         limits,
         transcript: {
           thread,
@@ -420,12 +425,13 @@ export class PhoneView {
       return;
     }
     if (!thread || !found) {
-      this.push({ ...list, cards: [], limits });
+      this.push({ ...list, cards: [], queue: [], limits });
       return;
     }
     const open = found.ref;
     const session = found.session;
     const cards = projectCards(state, open);
+    const queue = projectQueue(this.host.commands.queuedMessages(open));
     const openIds = openQuestionIds(state, open);
     const intent = this.host.threadIntent(open).then(
       (value) => projectIntent(value),
@@ -440,6 +446,7 @@ export class PhoneView {
         this.push({
           ...list,
           cards,
+          queue,
           limits,
           ...(projectedIntent ? { intent: projectedIntent } : {}),
           transcript: {
@@ -452,7 +459,7 @@ export class PhoneView {
       })
       .catch((error: unknown) => {
         console.error("[phone] transcript failed", error);
-        if (id === this.refreshId && !this.disposed) this.push({ ...list, cards, limits });
+        if (id === this.refreshId && !this.disposed) this.push({ ...list, cards, queue, limits });
       });
   }
 }

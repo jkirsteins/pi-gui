@@ -1,11 +1,16 @@
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import type { ComposerAttachment, DesktopAppState } from "../../contracts/desktop-state";
+import type {
+  ComposerAttachment,
+  DesktopAppState,
+  QueuedComposerMessage,
+} from "../../contracts/desktop-state";
 import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { readOnlyEntryOf } from "../../contracts/task-threads";
 import { expectPhoneCommand } from "../ipc/request-validation";
 import { findSessionByKey } from "./phone-projection";
+import { phoneQueueFlags } from "./phone-queue-rules";
 import { cutChars } from "./phone-questions";
 import type { TakeResult } from "./phone-uploads";
 
@@ -41,6 +46,11 @@ export interface PhoneCommandHost {
     deliverAs: "steer" | "followUp" | undefined,
     attachments: readonly ComposerAttachment[],
   ): Promise<unknown>;
+  queuedMessages(sessionRef: SessionRef): readonly QueuedComposerMessage[];
+  steerQueued(sessionRef: SessionRef, messageId: string): Promise<unknown>;
+  removeQueued(sessionRef: SessionRef, messageId: string): Promise<unknown>;
+  /** Replaces a queued message's text in place; the desktop composer stays as it is. */
+  editQueued(sessionRef: SessionRef, messageId: string, text: string): Promise<unknown>;
   takeAttachments(command: string, thread: string, ids: readonly string[]): Promise<TakeResult>;
   stop(sessionRef: SessionRef): Promise<unknown>;
   /** Archives a thread like the sidebar's Archive, in the window action queue, inside an action error scope. */
@@ -157,6 +167,37 @@ export function handlePhoneCommand(
   }
   if (readOnlyEntryOf(host.snapshot(), found.ref)) {
     return commandResult(id, "This thread is read-only.");
+  }
+  if (
+    action.type === "steer_queued" ||
+    action.type === "edit_queued" ||
+    action.type === "remove_queued"
+  ) {
+    const queued = host
+      .queuedMessages(found.ref)
+      .find((message) => message.id === action.content.message);
+    if (!queued) return commandResult(id, "The queued message is gone.");
+    let change: () => Promise<unknown>;
+    if (action.type === "steer_queued") {
+      if (!phoneQueueFlags(queued).canSteer) return commandResult(id, "This message cannot steer.");
+      change = () => host.steerQueued(found.ref, queued.id);
+    } else if (action.type === "remove_queued") {
+      change = () => host.removeQueued(found.ref, queued.id);
+    } else {
+      const text = action.content.text;
+      if (!phoneQueueFlags(queued).canEdit) {
+        return commandResult(id, "This message cannot be edited on the phone.");
+      }
+      if (text.trim() === "") return commandResult(id, "The message is empty");
+      if (/^[/!]/.test(text.trimStart()))
+        return commandResult(id, "Commands cannot be sent from the phone");
+      change = () => host.editQueued(found.ref, queued.id, text);
+    }
+    return change().then(
+      () => commandResult(id),
+      (error: unknown) =>
+        commandResult(id, error instanceof Error ? error.message : "The change failed."),
+    );
   }
   if (action.type === "set_model" || action.type === "set_thinking_level") {
     if (found.session.status === "running") return commandResult(id, "The thread is running.");
