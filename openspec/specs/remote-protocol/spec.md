@@ -73,7 +73,7 @@ A session SHALL refuse every frame that fails Noise authentication: a changed by
 
 ### Requirement: Peers agree on a protocol version in the handshake
 
-Both sessions SHALL use the highest version in both peers' ranges. Ranges that do not overlap SHALL give both sides an incompatible-version result naming both ranges, open no session and use up no secret. The crate SHALL support versions 1 to 11. Each feature's first version is a `*_SINCE_VERSION` constant of the crate; the backlog messages need version 10 and the New project messages need version 11.
+Both sessions SHALL use the highest version in both peers' ranges. Ranges that do not overlap SHALL give both sides an incompatible-version result naming both ranges, open no session and use up no secret. The crate SHALL support versions 1 to 12. Each feature's first version is a `*_SINCE_VERSION` constant of the crate; the backlog messages need version 10, the New project messages need version 11 and the queue actions need version 12.
 
 #### Scenario: Overlapping ranges agree on the highest common version
 
@@ -81,9 +81,9 @@ Both sessions SHALL use the highest version in both peers' ranges. Ranges that d
 - **AND** separately, a phone and a desktop that both use the crate's own supported range connect
 - **AND** separately, a phone with the crate's own range connects to a desktop supporting versions 1 to 6, and another to a desktop supporting versions 1 to 5
 - **THEN** both sessions of the first pair report version 3
-- **AND** the crate's own supported range is 1 to 11, and both sessions of the second pair report version 11
+- **AND** the crate's own supported range is 1 to 12, and both sessions of the second pair report version 12
 - **AND** both sessions with the desktop supporting 1 to 6 report version 6, and both with the desktop supporting 1 to 5 report version 5
-- **AND** the crate's `NEW_THREAD_SINCE_VERSION` is 4, its `PROJECT_ACTIONS_SINCE_VERSION` is 5, its `NEW_THREAD_OPTIONS_SINCE_VERSION` is 6, its `THREAD_MODEL_SINCE_VERSION` is 7, its `START_RETRY_SINCE_VERSION` is 8, its `ARCHIVE_SINCE_VERSION` is 9, its `BACKLOG_SINCE_VERSION` is 10 and its `NEW_PROJECT_SINCE_VERSION` is 11
+- **AND** the crate's `NEW_THREAD_SINCE_VERSION` is 4, its `PROJECT_ACTIONS_SINCE_VERSION` is 5, its `NEW_THREAD_OPTIONS_SINCE_VERSION` is 6, its `THREAD_MODEL_SINCE_VERSION` is 7, its `START_RETRY_SINCE_VERSION` is 8, its `ARCHIVE_SINCE_VERSION` is 9, its `BACKLOG_SINCE_VERSION` is 10, its `NEW_PROJECT_SINCE_VERSION` is 11 and its `QUEUE_SINCE_VERSION` is 12
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol versions overlapping_ranges_agree_on_the_highest_common_version`
 
 #### Scenario: Disjoint ranges give an incompatible-version result naming both ranges
@@ -304,3 +304,15 @@ The envelope SHALL have `new_project_options_request` (no content), `new_project
 - **THEN** each one equals its JSON string in design.md, decision 1, and parses back to the same value
 - **AND** `{"type":"create_project","content":{"id":"s-x","base_folder":"/a","text":"t"}}` (no `name`) and `{"type":"create_project","content":{"id":"s-x","base_folder":"/a","name":"n","text":7}}` do not parse as a `Message`, so `Session::decrypt` refuses such a frame like any other frame that does not decode
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol new_project new_project_messages_have_the_documented_json`
+
+### Requirement: The envelope carries the open thread's queue and the queue actions
+
+`StateSnapshot` SHALL have an optional `queue` list and `StateChange` an optional `queue` list of `QueuedMessage` items (`id`, `text`, `attachments`, `can_steer`, `can_edit`). `ThreadAction` SHALL have `steer_queued { message }`, `edit_queued { message, text }` and `remove_queued { message }`, sent in the existing `command` message. The actions need protocol version 12.
+
+#### Scenario: The queue and the queue actions have the documented JSON
+
+- **WHEN** the test serializes `steer_queued` for message "q1", `edit_queued` for "q1" with text "new" and `remove_queued` for "q1" as commands with id "c1" and thread "t", a snapshot with seq 1 and one queued message `{ id: "q1", text: "hi", attachments: 2, can_steer: true, can_edit: false }`, and a change with seq 2, base 1 and an empty queue, and parses each JSON back
+- **THEN** the actions are `{"type":"steer_queued","content":{"message":"q1"}}`, `{"type":"edit_queued","content":{"message":"q1","text":"new"}}` and `{"type":"remove_queued","content":{"message":"q1"}}`
+- **AND** the snapshot's `queue` is `[{"id":"q1","text":"hi","attachments":2,"can_steer":true}]`, and the change has `"queue":[]`
+- **AND** each JSON parses back to an equal value
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol queue queue_and_queue_actions_have_the_documented_json`
