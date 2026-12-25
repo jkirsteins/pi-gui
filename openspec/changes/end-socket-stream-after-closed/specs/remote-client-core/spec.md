@@ -7,7 +7,8 @@ The FFI object SHALL hold the stream of socket events of a connection only while
 #### Scenario: Many reconnects leave only the live connection's stream
 
 - **WHEN** a test loads stored credentials through the FFI object and then, 100 times, resolves the current connect request with `Closed { code: 1006 }` and sends the network-changed event
-- **THEN** each network-changed event returns a new connect request
+- **THEN** right after each `Closed` the FFI object holds no socket stream
+- **AND** each network-changed event returns a new connect request
 - **AND** after the last one the FFI object holds exactly one socket stream, the one of the newest connection
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core ffi reconnects_hold_only_the_live_socket_stream`
 

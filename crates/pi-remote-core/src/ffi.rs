@@ -96,41 +96,43 @@ impl CoreFfi {
         let Ok(event) = Format::deserialize(data) else {
             return Vec::new();
         };
+        let mut requests = self
+            .requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let effects = self.core.process_event(event);
-        self.register(effects)
+        Self::register(&mut requests, effects)
     }
 
     /// Resolves an effect request and returns the effect requests that follow.
     #[must_use]
     pub fn resolve(&self, id: u32, data: &[u8]) -> Vec<u8> {
-        let effects = {
-            let mut requests = self
-                .requests
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(open) = requests.open.get_mut(&id) else {
-                return Vec::new();
-            };
-            let mut output = Output {
-                resolve: &mut open.resolve,
-                failed: false,
-            };
-            let resolved = self.core.resolve(&mut output, data);
-            let failed = output.failed;
-            let closed = open.socket.is_some()
-                && matches!(
-                    Format::deserialize::<SocketEvent>(data),
-                    Ok(SocketEvent::Closed { .. })
-                );
-            if failed || closed || matches!(open.resolve, ResolveSerialized::Never) {
-                requests.open.remove(&id);
-            }
-            match resolved {
-                Ok(effects) if !failed => effects,
-                _ => return Vec::new(),
-            }
+        let mut requests = self
+            .requests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(open) = requests.open.get_mut(&id) else {
+            return Vec::new();
         };
-        self.register(effects)
+        let mut output = Output {
+            resolve: &mut open.resolve,
+            failed: false,
+        };
+        let resolved = self.core.resolve(&mut output, data);
+        let failed = output.failed;
+        let closed = open.socket.is_some()
+            && matches!(
+                Format::deserialize::<SocketEvent>(data),
+                Ok(SocketEvent::Closed { .. })
+            );
+        let finished = matches!(open.resolve, ResolveSerialized::Never);
+        if failed || closed || finished {
+            requests.open.remove(&id);
+        }
+        match resolved {
+            Ok(effects) if !failed => Self::register(&mut requests, effects),
+            _ => Vec::new(),
+        }
     }
 
     /// The current view model.
@@ -159,11 +161,7 @@ impl CoreFfi {
             .count()
     }
 
-    fn register(&self, effects: Vec<crate::Effect>) -> Vec<u8> {
-        let mut requests = self
-            .requests
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+    fn register(requests: &mut Requests, effects: Vec<crate::Effect>) -> Vec<u8> {
         let mut closed = Vec::new();
         let mut out = Vec::with_capacity(effects.len());
         for effect in effects {

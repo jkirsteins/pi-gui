@@ -110,9 +110,16 @@ fn resolve(core: &CoreFfi, id: u32, output: &impl serde::Serialize) -> Vec<Reque
 
 /// A core with stored credentials loaded, and the id of its connect request.
 fn connecting() -> (CoreFfi, u32) {
-    let creds = paired_online(&mut FakeDesktop::new())
+    connecting_with(stored_creds())
+}
+
+fn stored_creds() -> Vec<u8> {
+    paired_online(&mut FakeDesktop::new())
         .store
-        .expect("stored credentials");
+        .expect("stored credentials")
+}
+
+fn connecting_with(creds: Vec<u8>) -> (CoreFfi, u32) {
     let core = CoreFfi::new();
     let start = update(&core, &Event::Start);
     let load = start
@@ -133,6 +140,11 @@ fn reconnects_hold_only_the_live_socket_stream() {
     let (core, mut id) = connecting();
     for _ in 0..100 {
         resolve(&core, id, &SocketEvent::Closed { code: 1006 });
+        assert_eq!(
+            core.socket_streams(),
+            0,
+            "a closed connection holds no stream"
+        );
         let next = update(&core, &Event::NetworkChanged);
         id = socket_connect(&next).expect("a new connect request");
     }
@@ -180,4 +192,39 @@ fn a_late_event_for_a_closed_connection_is_ignored() {
         );
     }
     assert_eq!(core.view(), saved);
+}
+
+#[test]
+fn a_bad_output_racing_an_update_keeps_the_updates_effects() {
+    use std::sync::Barrier;
+    let creds = stored_creds();
+    for _ in 0..500 {
+        let (core, id) = connecting_with(creds.clone());
+        let after = resolve(&core, id, &SocketEvent::Closed { code: 1006 });
+        let random = after
+            .iter()
+            .find(|r| matches!(r.effect, EffectFfi::Random(_)))
+            .expect("a jitter request")
+            .id
+            .0;
+        let barrier = Barrier::new(2);
+        let (a, b) = std::thread::scope(|scope| {
+            let a = scope.spawn(|| {
+                barrier.wait();
+                core.update(&bincode::serialize(&Event::NetworkChanged).unwrap())
+            });
+            let b = scope.spawn(|| {
+                barrier.wait();
+                core.resolve(random, &[])
+            });
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        let has_connect = [a, b].iter().any(|bytes| {
+            bincode::deserialize::<Vec<Request<EffectFfi>>>(bytes)
+                .unwrap_or_default()
+                .iter()
+                .any(|r| matches!(r.effect, EffectFfi::Socket(SocketOperation::Connect { .. })))
+        });
+        assert!(has_connect, "the update's connect request was lost");
+    }
 }
