@@ -31,7 +31,7 @@ Non-Goals:
 
 An older desktop drops the session on a frame it cannot decode (spike S3), so the phone sends the new actions only to a desktop of version 12 or higher. An older phone reads a snapshot or change with the new `queue` field without error (spike S2), so the desktop sends `queue` to every phone.
 
-Version 12, not 11: open pull request #245 (Phone New project) sets `NEW_PROJECT_SINCE_VERSION` 11 and max 11 (spike S4). `jk` has max 10.
+Version 12, not 11: pull request #245 (Phone New project) set `NEW_PROJECT_SINCE_VERSION` 11 and max 11 (spike S4). It merged into `jk` during build, so `jk` has max 11, and this change's modified versions requirement and scenario name `NEW_PROJECT_SINCE_VERSION` 11 too.
 
 `crates/pi-remote-protocol/src/lib.rs`:
 
@@ -361,7 +361,7 @@ New UI test file `apps/ios/PiUITests/DemoTests+Queue.swift` with `testQueuedMess
 - S1, the phone's Queue reaches the desktop queue: read `handlePhoneCommand` (`queue` -> `deliverAs` "followUp"), `submitComposer` (`keepsComposer` is true for `sentFrom`, so `editingState` is undefined and the draft is untouched) and `queueForRunningTurn` (appends and calls `driver.replaceQueuedMessages`). Ran `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts`: 9 passed, among them "a phone message with attachments takes the window's path", which asserts that a phone `queue` to a running thread reaches `replaceQueuedMessages` with `"sentFrom":"phone"`.
 - S2, older phones: scratch crate `/tmp/spike-phone-queue` on the current `pi-remote-protocol`. `serde_json::from_str::<Message>` of a `state_snapshot` and a `state_change` with an extra `queue` field both returned `Ok`. The envelope has no `deny_unknown_fields`. So the desktop needs no version check to send `queue`.
 - S3, older desktops: the same crate. A `command` with `{"type":"remove_queued",...}` returned an error. The bridge drops the session on any decode error (archive change, spike S2). So the phone must gate the actions on version 12.
-- S4, version numbers in flight: `origin/jk` has max 10 (`BACKLOG_SINCE_VERSION` 10). Every `origin/pi/*` branch was checked; only `origin/pi/task-347-4-phone-n-34788b` (open draft pull request #245) goes higher, with `NEW_PROJECT_SINCE_VERSION` 11 and max 11. So this change takes 12.
+- S4, version numbers in flight: `origin/jk` has max 10 (`BACKLOG_SINCE_VERSION` 10). Every `origin/pi/*` branch was checked; only `origin/pi/task-347-4-phone-n-34788b` (open draft pull request #245) goes higher, with `NEW_PROJECT_SINCE_VERSION` 11 and max 11. So this change takes 12. Rechecked during build: #245 has merged, and `jk` has max 11 with `NEW_PROJECT_SINCE_VERSION` 11.
 - S5, the snapshot size: `snapshotMessages` keeps the list under `LIST_BUDGET_BYTES` and fits the transcript with `fitPage` against `MAX_PLAINTEXT_BYTES`, after `cards` are in the base. So a bounded queue in the base is safe; an unbounded one is not.
 - S6, the boundary: `scripts/check-host-boundary.test.mjs` fails when main imports from `apps/desktop/src`. `annotation-prompt.ts` imports nothing, so it can move to `contracts`.
 - S7, the demo's run length: the demo ticks every 400 ms and streams 3 words per tick (`WORDS_PER_TICK`). `demo-1`'s reply ends about 11 s after the demo starts, too soon for a UI test that types. 20 copies of `words()` give about 560 ticks, near 4 minutes.
@@ -389,4 +389,3 @@ They leave out (accepted risk):
 - More than 8 queued items: the phone shows the first 8 only.
 - A refused Steer on the desktop's side (a driver error) shows on the desktop thread, and the phone gets ok. This is the desktop action's existing behaviour.
 - Another change that takes version 12 first would force a renumber; task 0.1 says how.
-- If #245 merges first, `jk`'s protocol requirement names `NEW_PROJECT_SINCE_VERSION` 11, and this change's modified requirement must keep it (task 0.1).

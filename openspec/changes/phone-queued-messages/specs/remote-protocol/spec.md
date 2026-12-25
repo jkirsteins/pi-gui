@@ -2,7 +2,7 @@
 
 ### Requirement: Peers agree on a protocol version in the handshake
 
-Both sessions SHALL use the highest version in both peers' ranges. Ranges that do not overlap SHALL give both sides an incompatible-version result naming both ranges, open no session and use up no secret. The crate SHALL support versions 1 to 12. Each feature's first version is a `*_SINCE_VERSION` constant of the crate; the backlog messages need version 10 and the queue actions need version 12.
+Both sessions SHALL use the highest version in both peers' ranges. Ranges that do not overlap SHALL give both sides an incompatible-version result naming both ranges, open no session and use up no secret. The crate SHALL support versions 1 to 12. Each feature's first version is a `*_SINCE_VERSION` constant of the crate; the backlog messages need version 10, the New project messages need version 11 and the queue actions need version 12.
 
 #### Scenario: Overlapping ranges agree on the highest common version
 

@@ -42,4 +42,4 @@ None.
 - `apps/desktop/src`: imports of the moved annotation file, and `queued-composer-messages.tsx` uses the shared preview.
 - `crates/pi-remote-core`: mirror, view, effects, app, a new queue module, demo, tests.
 - `apps/ios`: `Views/ThreadScreen.swift`, `Views/ComposerBar.swift`, a new `Views/QueuedMessages.swift`, a new UI test file.
-- Coordination: pull request #245 (Phone New project) takes protocol version 11, so this change takes 12.
+- Coordination: pull request #245 (Phone New project) took protocol version 11 and has merged into `jk`, so this change takes 12.
