@@ -481,6 +481,11 @@ interface SkillAdapter {
   readonly source?: string;
 }
 
+function decisionTypeOf(opts: unknown): { decisionType?: string } {
+  const type = (opts as { decisionType?: unknown } | undefined)?.decisionType;
+  return typeof type === "string" && type ? { decisionType: type } : {};
+}
+
 export class SessionSupervisor {
   private readonly catalogs: SessionFileCatalogStorage;
   private readonly createAgentSessionRuntimeImpl: (
@@ -3166,6 +3171,7 @@ export class SessionSupervisor {
             ...((opts as { askUser?: unknown } | undefined)?.askUser === true
               ? { askUser: true }
               : {}),
+            ...decisionTypeOf(opts),
             ...(typeof onNote === "function" ? { takesNote: true } : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
@@ -3194,6 +3200,7 @@ export class SessionSupervisor {
             title,
             message,
             ...(tabs ? { tabs } : {}),
+            ...decisionTypeOf(opts),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
           (response) =>

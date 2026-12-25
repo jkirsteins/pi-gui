@@ -11,8 +11,10 @@ import {
   tagOwnMethods,
   timed,
 } from "../diagnostics/lag-probe-active";
+import type { DecisionPolicy } from "../orchestration/orchestration-runtime";
 import { sessionKey } from "@pi-gui/session-driver";
 import {
+  resolvedValues,
   withDecisionDefault,
   withThreadDecision,
   type DecisionPick,
@@ -2982,6 +2984,17 @@ export class DesktopAppStore {
     };
     this.schedulePersistUiState();
     return this.emit();
+  }
+
+  /** What the lifecycle plugin of a thread decides by: its resolved settings, and whether it runs a workflow. */
+  decisionPolicyOf(ref: SessionRef): DecisionPolicy {
+    return {
+      values: resolvedValues(this.state.leadDecisions, {
+        rootWorkspaceId: this.projectWorkspaceIdOf(ref.workspaceId),
+        sessionKey: sessionKey(ref),
+      }),
+      workflowThread: this.workflowOf(ref) !== null,
+    };
   }
 
   /** Sets a project's default for one decision type; `workspaceId` may be a worktree. */

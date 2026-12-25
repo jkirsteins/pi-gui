@@ -385,6 +385,8 @@ export type HostUiRequest =
       readonly message: string;
       /** Shown in place of the message by hosts that can draw tabs. */
       readonly tabs?: readonly HostUiTab[];
+      /** The lead decision type this card covers, set by the lifecycle plugin. */
+      readonly decisionType?: string;
       readonly defaultValue?: boolean;
       readonly timeoutMs?: number;
     }
@@ -410,6 +412,8 @@ export type HostUiRequest =
       readonly quickAnswerProgress?: Readonly<Record<string, string>>;
       /** The lifecycle's ask_user question. */
       readonly askUser?: boolean;
+      /** The lead decision type this card covers, set by the lifecycle plugin. */
+      readonly decisionType?: string;
       readonly timeoutMs?: number;
     }
   | {

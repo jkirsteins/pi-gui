@@ -276,6 +276,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     muteNotifications: (ctx) => {
       silentSessionIds.add(ctx.sessionManager.getSessionId());
     },
+    decisionPolicy: async (ctx) => {
+      await store.initialize();
+      return store.decisionPolicyOf(sessionRefFromExtensionContext(ctx));
+    },
     archiveTaskPending: async (ctx) => {
       const sessionRef = sessionRefFromExtensionContext(ctx);
       // Before any await: main applies the run's end after this request.

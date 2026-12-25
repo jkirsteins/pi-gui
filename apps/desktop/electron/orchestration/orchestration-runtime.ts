@@ -5,6 +5,7 @@ import type {
   ExtensionFactory,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import type { DecisionType, DecisionValue } from "../../contracts/lead-decisions";
 import type { PullRequestRecord } from "../../contracts/pull-requests";
 
 export const createChildThreadToolName = "create_child_thread";
@@ -155,6 +156,19 @@ export const archiveTaskEvent = "pi-gui:archive-task";
  */
 export const archiveTaskPendingEvent = "pi-gui:archive-task-pending";
 
+/**
+ * Event on pi's extension event bus: the lifecycle plugin asks for the thread's lead decision
+ * settings, `{ sessionId, reply }`. The handler calls `reply` with a promise of the answer.
+ */
+export const decisionPolicyEvent = "pi-gui:decision-policy";
+
+/** The settings the plugin decides by. */
+export interface DecisionPolicy {
+  readonly values: Readonly<Record<DecisionType, DecisionValue>>;
+  /** The thread runs an epic workflow. */
+  readonly workflowThread: boolean;
+}
+
 /** Event on the bus: an extension says the thread it runs in must send no notifications. */
 export const notificationsMutedEvent = "pi-gui:notifications-muted";
 
@@ -171,6 +185,8 @@ export const pullRequestsEvent = "pi-gui:pull-requests";
 
 export interface OrchestrationRuntimeBridge {
   readonly muteNotifications: (ctx: ExtensionContext) => void;
+  /** The lead decision settings of the thread `ctx` belongs to. */
+  readonly decisionPolicy: (ctx: ExtensionContext) => Promise<DecisionPolicy>;
   /** Archives the thread `ctx` belongs to, with the threads it started, like the sidebar's Archive. */
   readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
   /** Runs the extension command `command` in the parent of the thread `ctx` belongs to; a thread with no parent runs nothing. */
@@ -583,6 +599,11 @@ export function createOrchestrationRuntimeExtension(
         ? ctx
         : undefined;
     };
+    pi.events.on(decisionPolicyEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx || !isRecord(data) || typeof data.reply !== "function") return;
+      data.reply(bridge.decisionPolicy(ctx));
+    });
     pi.events.on(archiveTaskEvent, (data) => {
       const ctx = ownContext(data);
       if (!ctx) return;

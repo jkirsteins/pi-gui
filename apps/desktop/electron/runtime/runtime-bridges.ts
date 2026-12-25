@@ -66,6 +66,7 @@ export function createRuntimeOrchestrationBridge(
   return {
     muteNotifications: (ctx) =>
       notifyMain("orchestration.muteNotifications", [callerThreadOf(ctx)]),
+    decisionPolicy: call("decisionPolicy"),
     archiveTask: call("archiveTask"),
     archiveTaskPending: call("archiveTaskPending"),
     runParentCommand: call("runParentCommand"),
@@ -119,6 +120,7 @@ export function createOrchestrationHostHandlers(
   return {
     "orchestration.muteNotifications": ([caller]) =>
       bridge.muteNotifications(contextOf(caller as CallerThread)),
+    "orchestration.decisionPolicy": run(bridge.decisionPolicy),
     "orchestration.archiveTask": run(bridge.archiveTask),
     "orchestration.archiveTaskPending": run(bridge.archiveTaskPending),
     "orchestration.runParentCommand": run(bridge.runParentCommand),
