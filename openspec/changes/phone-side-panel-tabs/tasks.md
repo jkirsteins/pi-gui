@@ -32,6 +32,8 @@
 - [x] 5.1 Write the tests: reword and rename the three tests in `apps/ios/PiUITests/DemoTests+Intent.swift`, create `apps/ios/PiUITests/DemoTests+SidePanel.swift` with the three workflow tests, and change `LayoutTests.swift` to wait for `side-panel-button`, all as `specs/ios-app/spec.md` says.
 - [x] 5.2 Change `ThreadScreen.swift`; create `SidePanelSheet.swift` and `WorkflowPane.swift`; turn `IntentSheet.swift` into `IntentPane.swift`. Run `node apps/ios/scripts/ios.mjs lint`.
 - [x] 5.3 Run every `Verified by` command of `specs/ios-app/spec.md`. Then run `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests` to check that the other demo tests still pass.
+- [x] 5.4 Make `apps/ios/scripts/ios.mjs test` take the per-worktree lock and give its `simctl` calls time limits, replacing a simulator that does not answer, as Decision 8 says. Run `node --test apps/ios/scripts/ios.test.mjs`.
+- [x] 5.5 Add the test `parallel test runs of one worktree take turns and a simulator that does not answer is replaced` to `apps/ios/scripts/ios.test.mjs`, and the `PI_IOS_TEST_LOCK` and `PI_IOS_SIMCTL_MS` overrides to `ios.mjs`, as Decision 8 and `specs/ios-app/spec.md` say. Run the scenario's `Verified by` command, then `node --test apps/ios/scripts/ios.test.mjs`. Commit the spec and design edits of this round with it.
 
 ## 6. Finish
 

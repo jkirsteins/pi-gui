@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -21,13 +21,20 @@ case "$1 $2" in
       cat "$devices"
     fi ;;
   "simctl create")
+    count=$(grep -c '^simctl create' "$FAKE_DIR/calls")
+    if [ "$count" = 1 ]; then udid=FAKE-UDID; else udid=FAKE-UDID-$count; fi
     node -e '
       const fs = require("fs");
       const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-      d.devices["fake-runtime"].push({ name: process.argv[2], udid: "FAKE-UDID", state: "Shutdown", isAvailable: true });
+      d.devices["fake-runtime"].push({ name: process.argv[2], udid: process.argv[3], state: "Shutdown", isAvailable: true });
       fs.writeFileSync(process.argv[1], JSON.stringify(d));
-    ' "$devices" "$3"
-    echo FAKE-UDID ;;
+    ' "$devices" "$3" "$udid"
+    echo "$udid" ;;
+  "simctl uninstall")
+    case "$FAKE_XCRUN_HANG" in
+      all) exec sleep 600 ;;
+      first) [ "$3" = FAKE-UDID ] && exec sleep 600 ;;
+    esac ;;
   "simctl boot")
     node -e '
       const fs = require("fs");
@@ -48,10 +55,15 @@ esac
 
 const fakeXcodebuild = `#!/bin/sh
 echo "xcodebuild $@" >> "$FAKE_DIR/calls"
+if [ "$FAKE_XCODEBUILD" = timed ]; then
+  node -e 'console.log("start " + Date.now())' >> "$FAKE_DIR/times"
+  sleep 2
+  node -e 'console.log("end " + Date.now())' >> "$FAKE_DIR/times"
+fi
 echo "Test Suite 'Selected tests' passed"
 echo "Executed 1 test, with 0 failures"
 case "$FAKE_XCODEBUILD" in
-  pass) exit 0 ;;
+  pass | timed) exit 0 ;;
   hang) exec sleep 600 ;;
   abort) kill -ABRT $$ ;;
   abort-after-term)
@@ -80,17 +92,33 @@ function withFakes(body) {
   }
 }
 
-function runScript(dir, args, mode = "pass") {
+function scriptEnv(dir, mode, extra = {}) {
+  return {
+    ...process.env,
+    PATH: `${dir}${path.delimiter}${process.env.PATH ?? ""}`,
+    FAKE_DIR: dir,
+    FAKE_XCODEBUILD: mode,
+    PI_IOS_FINISH_MS: "500",
+    PI_IOS_TEST_LOCK: path.join(dir, "test.lock"),
+    ...extra,
+  };
+}
+
+function runScript(dir, args, mode = "pass", extra = {}) {
   return spawnSync("node", [script, ...args], {
     encoding: "utf8",
     timeout: 60_000,
-    env: {
-      ...process.env,
-      PATH: `${dir}${path.delimiter}${process.env.PATH ?? ""}`,
-      FAKE_DIR: dir,
-      FAKE_XCODEBUILD: mode,
-      PI_IOS_FINISH_MS: "500",
-    },
+    env: scriptEnv(dir, mode, extra),
+  });
+}
+
+function runScriptAsync(dir, args, mode, extra = {}) {
+  return new Promise((resolve) => {
+    const child = spawn("node", [script, ...args], { env: scriptEnv(dir, mode, extra) });
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.stderr.on("data", (chunk) => (output += chunk));
+    child.on("close", (status) => resolve({ status, output }));
   });
 }
 
@@ -127,6 +155,73 @@ test("a second run reuses the worktree simulator and resets the app", () => {
     assert.equal(builds.length, 2);
     assert.ok(resets[0] < builds[0] && resets[1] < builds[1]);
   });
+});
+
+test("parallel test runs of one worktree take turns and a simulator that does not answer is replaced", async () => {
+  const args = ["test", "--no-build", "--only", testName];
+  const dir = fs.mkdtempSync(path.join(tmpdir(), "ios-test-"));
+  const fresh = () => {
+    const sub = fs.mkdtempSync(path.join(dir, "case-"));
+    for (const [name, content] of [
+      ["xcrun", fakeXcrun],
+      ["xcodebuild", fakeXcodebuild],
+    ]) {
+      fs.writeFileSync(path.join(sub, name), content, { mode: 0o755 });
+    }
+    return sub;
+  };
+  try {
+    const turns = fresh();
+    const both = await Promise.all([
+      runScriptAsync(turns, args, "timed"),
+      runScriptAsync(turns, args, "timed"),
+    ]);
+    for (const run of both) assert.equal(run.status, 0, run.output);
+    const times = fs.readFileSync(path.join(turns, "times"), "utf8").trim().split("\n");
+    assert.deepEqual(
+      times.map((line) => line.split(" ")[0]),
+      ["start", "end", "start", "end"],
+    );
+    const stamps = times.map((line) => Number(line.split(" ")[1]));
+    assert.ok(stamps[2] >= stamps[1]);
+
+    const dead = fresh();
+    const gone = spawnSync("node", ["-e", ""]);
+    const lock = path.join(dead, "test.lock");
+    fs.mkdirSync(lock);
+    fs.writeFileSync(path.join(lock, "pid"), String(gone.pid));
+    const started = Date.now();
+    const taken = runScript(dead, args);
+    assert.equal(taken.status, 0, taken.stdout + taken.stderr);
+    assert.ok(Date.now() - started < 10_000);
+    assert.equal(fs.existsSync(lock), false);
+
+    const first = fresh();
+    const replaced = runScript(first, args, "pass", {
+      FAKE_XCRUN_HANG: "first",
+      PI_IOS_SIMCTL_MS: "1000",
+    });
+    assert.equal(replaced.status, 0, replaced.stdout + replaced.stderr);
+    const all = calls(first);
+    const count = (line) => all.filter((entry) => entry === line).length;
+    assert.equal(count("simctl shutdown FAKE-UDID"), 1);
+    assert.equal(count("simctl delete FAKE-UDID"), 1);
+    assert.equal(all.filter((entry) => entry.startsWith("simctl create")).length, 2);
+    const builds = all.filter((entry) => entry.startsWith("xcodebuild "));
+    assert.equal(builds.length, 1);
+    assert.ok(builds[0].includes("id=FAKE-UDID-2"), builds[0]);
+
+    const every = fresh();
+    const failed = runScript(every, args, "pass", {
+      FAKE_XCRUN_HANG: "all",
+      PI_IOS_SIMCTL_MS: "1000",
+    });
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stderr, /did not answer/);
+    assert.equal(calls(every).filter((entry) => entry.startsWith("xcodebuild ")).length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("prune deletes only the simulators of removed worktrees", () => {

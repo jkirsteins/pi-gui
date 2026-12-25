@@ -663,7 +663,7 @@ async function ensureSimulator(runtimeVersion = null) {
 // Removes the app and its keychain items, so each run starts unpaired. Returns false when the simulator
 // did not answer: a simulator that stays booted for days can wedge, and every simctl call then hangs.
 async function resetApp(udid) {
-  const limit = { quiet: true, timeoutMs: 60_000 };
+  const limit = { quiet: true, timeoutMs: Number(process.env.PI_IOS_SIMCTL_MS) || 60_000 };
   const steps = [
     ["terminate", bundleId],
     ["uninstall", bundleId],
@@ -756,7 +756,7 @@ async function pruneSimulators() {
 // One worktree has one simulator and one derived data folder, so test runs of the worktree take turns.
 // The lock is a folder that holds the owner's pid; a dead owner's lock is taken over.
 async function lockTests() {
-  const lock = path.join(repoRoot, "target", "ios-test.lock");
+  const lock = process.env.PI_IOS_TEST_LOCK || path.join(repoRoot, "target", "ios-test.lock");
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   const alive = (pid) => {
     try {

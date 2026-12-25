@@ -254,6 +254,20 @@ In `crates/pi-remote-core/src/demo.rs`:
 - `board_for` returns `None` for every other thread, "Plan the docs site" (`demo-12`) included, so those threads show no Workflow tab.
 - Approving: in the command handler, before the existing card guard, a command for thread "demo-5" whose action is `Answer { card: DESIGN_CARD, option, .. }` is handled by a new `fn approve_design(&mut self, id, option)`: when `design_approved` is already set, refuse with "This card is already closed."; when `option != Some(0)`, refuse with "Unknown option."; otherwise set `design_approved`, set `needs_you` false on the "demo-5" pill in `demo-8`'s `workflow_threads`, answer `command_result` ok, and send `self.change(vec![demo-8's summary], None)` with `workflow` set to `self.board_for("demo-8")` when `demo-8` is open.
 
+### 8. iOS test tooling
+
+The iOS UI checks of this change hung during build. The worktree's simulator was stuck, so every `simctl` call hung. Parallel runs in one worktree also shared one simulator and one derived data folder. `apps/ios/scripts/ios.mjs` changes (commit 6315f9307), with no change to any check command:
+
+- `ios.mjs test` takes a lock per worktree first: the folder `target/ios-test.lock`, holding the owner's pid. A second run waits until the lock is free. A lock whose owner is no longer alive is taken over. The owner removes the lock when it ends.
+- `run()` gets a `timeoutMs` option. The `simctl` calls that reset the app have a 60 second limit.
+- A simulator that does not answer in time is shut down, deleted and replaced by a new one. When the new one does not answer either, the run fails with a clear error before any `xcodebuild` call.
+- So the test can run fast and away from the real lock, two environment variables override the defaults: `PI_IOS_TEST_LOCK` sets the lock folder, and `PI_IOS_SIMCTL_MS` sets the reset limit in milliseconds. This follows the existing `PI_IOS_FINISH_MS`.
+- The main `ios-app` requirement "UI test runs reuse one simulator per worktree" said the script never shuts down or deletes the simulator. It now says so only for a simulator that answers. Its two scenarios do not change.
+
+The test is `parallel test runs of one worktree take turns and a simulator that does not answer is replaced` in `apps/ios/scripts/ios.test.mjs`. It uses the file's fake `xcrun` and fake `xcodebuild`. The fake `xcrun` gets a mode that hangs on `simctl uninstall` for the first simulator or for every simulator, and the fake `xcodebuild` gets a mode that records its start and end and passes after 2 seconds.
+
+The check command is `node --test --test-reporter=tap --test-name-pattern="^<name>$" apps/ios/scripts/ios.test.mjs | grep -Eq "^ok [0-9]+ - <name>$"`. Checked: `node --test --test-name-pattern` alone exits 0 when no test matches (Node 26.4.0 reports the file as one passing test). With the TAP reporter, a passing test prints `ok <n> - <name>` and a failing one prints `not ok <n> - <name>`. So the grep exits 0 only when the named test ran and passed. The command exited 0 for the existing "prune deletes only the simulators of removed worktrees", and 1 for a name that does not exist. With a throwaway test file it also exited 1 for a failing test and 0 for a passing one. Run now, before the test exists, the scenario's command exits 1.
+
 ## Risks / Trade-offs
 
 - **The renderer refactor.** The board component changes how it gets its numbers, not what it draws. The existing e2e tests of the board (statuses, steps, summary and attention, fold, highlight, batch approval, step toggles, tab placement) are the regression check and must stay green unchanged.
@@ -264,7 +278,7 @@ In `crates/pi-remote-core/src/demo.rs`:
 
 ## Size
 
-The change has 15 scenarios: 1 protocol, 2 desktop projection, 5 core (3 of them the modified intent requirement, which keeps its 3 scenarios, 2 of them reworded) and 7 iOS (4 of them the reworded intent scenarios).
+The change has 16 scenarios of its own: 1 protocol, 2 desktop projection, 5 core (3 of them the modified intent requirement, which keeps its 3 scenarios, 2 of them reworded), 7 iOS app (4 of them the reworded intent scenarios) and 1 iOS test tooling. The ios-app delta also carries the 2 scenarios of the modified requirement "UI test runs reuse one simulator per worktree" unchanged, because a modified requirement lists all its scenarios, so the delta files hold 18.
 
 Decision: one change, one pull request, as the user chose. The pieces only work together: the board needs the protocol, the projection, the core and the iPhone sheet before a user sees anything, and the always-present button is the frame the Workflow tab lives in.
 
@@ -280,6 +294,7 @@ What the scenario checks prove:
 - The wire form of the board round-trips and an old snapshot is unchanged.
 - The desktop projection sends the board that the shared desktop function computes, with every status kind, status text, attention order, shared hint, lead rule and approval, live on a card change and silent when nothing changed; it cuts long texts and keeps every message within the frame limit, also for a board too big to send.
 - The core mirrors the board, words every text like the desktop, folds done rows, ignores a change meant for the old thread, always has an intent, and sends one answer per listed approval to its own lead with the pending and error rules.
+- The iOS test tooling: parallel runs of one worktree take turns, a lock of a dead owner is taken over, a simulator that does not answer is replaced once, and a second one that does not answer fails the run before `xcodebuild`, all with a fake `xcrun` and `xcodebuild`.
 - The iOS app, against the demo: the button on every thread screen, the tab order and opening tab for plain and workflow threads, the empty line, the board's texts and states, the fold and step toggle, opening a lead from a row and from an attention item, approving designs with a live update of the open sheet, and the layout and touch rules for the button.
 
 What they leave out (accepted risks):

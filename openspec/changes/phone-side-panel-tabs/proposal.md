@@ -15,6 +15,7 @@ The phone and the desktop should share one information layout. The desktop's rig
 - Remote protocol: `state_snapshot` and `state_change` gain an optional `workflow`, the board of the subscribed workflow thread. Like `intent`, it needs no new protocol version: a peer that does not know it ignores it. Approving uses the existing `answer` command.
 - Phone core (`crates/pi-remote-core`): the open thread's view always carries an intent (the empty one when the desktop sent none). It gains the open workflow thread's board, with every text ready to show, and an `ApproveDesigns` event.
 - Demo: "Run epic TASK-30" gets a board. It has a design waiting for approval, and approving it updates the board. No other demo thread gets a board. "Ship the docs" holds no user message, so its Intent tab shows the empty line.
+- iOS test tooling (`apps/ios/scripts/ios.mjs`): the iOS UI test checks above hung on a stuck simulator, and parallel runs in one worktree shared one simulator. `ios.mjs test` now takes a lock per worktree, so parallel runs wait their turn. Its `simctl` calls have time limits, and a simulator that does not answer is replaced. This is test tooling the checks need, not product behaviour. One scenario covers it.
 
 Out of scope: the desktop side panel itself, the phone's pill row, the transcript and cards on both apps, and the other desktop tabs (Review, Files, Terminal, extension tabs).
 
@@ -29,7 +30,7 @@ None.
 - `remote-protocol`: the optional `workflow` board of `state_snapshot` and `state_change`.
 - `desktop-remote-api`: the phone gets the open workflow thread's board as the desktop computes it, and the board is cut to fit.
 - `remote-client-core`: the open thread's view always has an intent, carries the workflow board, and approves designs.
-- `ios-app`: the side panel button and sheet with the Intent and Workflow tabs replace the Intent button and sheet.
+- `ios-app`: the side panel button and sheet with the Intent and Workflow tabs replace the Intent button and sheet. UI test runs of one worktree take turns, and a simulator that does not answer is replaced instead of kept.
 
 ## Impact
 
@@ -37,4 +38,5 @@ None.
 - Protocol: `crates/pi-remote-protocol/src/envelope.rs`, `src/lib.rs`, the README, the generated TypeScript and Swift types, and every `StateSnapshot` and `StateChange` struct literal in the crates' tests, the demo and `crates/pi-remote-node`.
 - Core: `crates/pi-remote-core/src/mirror.rs`, `view.rs`, `app.rs`, `images.rs`, `demo.rs`, new test `tests/workflow_board.rs`, and `tests/intent.rs`.
 - iOS: `apps/ios/Pi/Views/ThreadScreen.swift`; new `SidePanelSheet.swift` and `WorkflowPane.swift`; `IntentSheet.swift` becomes the Intent tab's `IntentPane`; new UI tests `apps/ios/PiUITests/DemoTests+SidePanel.swift`; `DemoTests+Intent.swift` and `LayoutTests.swift` use the new button.
+- iOS test tooling: `apps/ios/scripts/ios.mjs` (the test lock and the simulator time limits of design.md, Decision 8).
 - No new dependency. No protocol version change. No change to the lifecycle plugin.

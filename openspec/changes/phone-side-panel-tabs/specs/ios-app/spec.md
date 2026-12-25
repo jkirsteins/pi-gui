@@ -5,7 +5,44 @@
 **Reason**: The Intent button and its sheet become the side panel button and sheet, whose first tab is the intent. The new requirement "The thread screen has a side panel whose first tab is Intent" replaces it and keeps its scenarios, reworded for the new button.
 **Migration**: None. The UI tests change in the same commit.
 
+## MODIFIED Requirements
+
+### Requirement: UI test runs reuse one simulator per worktree
+
+`ios.mjs test` SHALL run the UI tests on one simulator named `pi-ios-test <repository root>`. It SHALL create that simulator when none is available, and boot it when it is not booted. Before each run it SHALL uninstall the app `me.kirsteins.pi` and reset the simulator's keychain. It SHALL NOT shut down or delete a simulator that answers. `ios.mjs prune-simulators` SHALL delete every `pi-ios-test /...` simulator whose folder no longer exists, and nothing else.
+
+#### Scenario: A second run reuses the worktree's simulator and resets the app
+
+- **WHEN** `ios.mjs test --no-build --only <test>` runs twice with a fake `xcrun` and a fake `xcodebuild` that pass, and the fake `xcrun` lists the devices it created
+- **THEN** both runs exit 0
+- **AND** the fake `xcrun` got exactly one `simctl create`, with the name `pi-ios-test <repository root>`, and no `simctl delete` and no `simctl shutdown`
+- **AND** the fake creates the device shut down, as `simctl` does, so the first run boots it with `simctl boot <udid>` and `simctl bootstatus <udid> -b`, and the second run, which finds it booted, sends no `simctl boot`
+- **AND** before each `xcodebuild` call the fake `xcrun` got `simctl uninstall <udid> me.kirsteins.pi` and `simctl keychain <udid> reset`
+- **Verified by:** `node --test --test-name-pattern="a second run reuses the worktree simulator and resets the app" apps/ios/scripts/ios.test.mjs`
+
+#### Scenario: Prune deletes only the simulators of removed worktrees
+
+- **WHEN** the fake `xcrun` lists `pi-ios-test <existing folder>`, `pi-ios-test <missing folder>` and `iPhone 17`, and `ios.mjs prune-simulators` runs
+- **THEN** it exits 0, and the fake `xcrun` got `simctl delete` only for the simulator of the missing folder
+- **Verified by:** `node --test --test-name-pattern="prune deletes only the simulators of removed worktrees" apps/ios/scripts/ios.test.mjs`
+
 ## ADDED Requirements
+
+### Requirement: UI test runs of one worktree take turns and replace a simulator that does not answer
+
+Runs of `ios.mjs test` in one worktree SHALL take turns through a lock that holds the owner's pid, and a lock of an owner that is not alive SHALL be taken over. A `simctl` reset call that gets no answer in time SHALL make the run replace the simulator once. When the new one does not answer either, the run SHALL fail before any `xcodebuild` call. Paths, limits and test variables are in design.md, Decision 8.
+
+#### Scenario: Parallel test runs of one worktree take turns, and a simulator that does not answer is replaced
+
+- **WHEN** two `ios.mjs test --no-build --only <test>` runs start at the same time with one temporary `PI_IOS_TEST_LOCK`, a fake `xcrun`, and a fake `xcodebuild` that passes after 2 seconds and records when it starts and ends
+- **THEN** both runs exit 0, and the second `xcodebuild` starts after the first one ends
+- **WHEN** the lock folder holds the pid of a process that is not alive, and a run starts
+- **THEN** the run exits 0 within 10 seconds, and the lock folder is gone afterwards
+- **WHEN** `PI_IOS_SIMCTL_MS` is 1000, the fake `xcrun` hangs on `simctl uninstall` for the first simulator only, and a run starts
+- **THEN** the fake `xcrun` got `simctl shutdown <udid>` and `simctl delete <udid>` for the first simulator and one more `simctl create`, `xcodebuild` ran on the new simulator, and the run exits 0
+- **WHEN** the fake `xcrun` hangs on `simctl uninstall` for every simulator, and a run starts
+- **THEN** the run exits non-zero with an error saying the simulator does not answer, and `xcodebuild` never ran
+- **Verified by:** `node --test --test-reporter=tap --test-name-pattern="^parallel test runs of one worktree take turns and a simulator that does not answer is replaced$" apps/ios/scripts/ios.test.mjs | grep -Eq "^ok [0-9]+ - parallel test runs of one worktree take turns and a simulator that does not answer is replaced$"`
 
 ### Requirement: The thread screen has a side panel whose first tab is Intent
 
