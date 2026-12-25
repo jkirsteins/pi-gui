@@ -248,6 +248,7 @@ async function setup(
       : options.noEdges
         ? ["Everything"]
         : ["Shared base", "Second layer"]);
+  let regionAsked = false;
   const server = await startScriptedOpenAiServer(async (request) => {
     const last = [...request.messages]
       .reverse()
@@ -270,15 +271,39 @@ async function setup(
             options: ["Postgres", "SQLite"],
           },
         };
+      if (
+        last?.role === "tool" &&
+        last.content.includes('The workflow thread answered "Which database?"') &&
+        !regionAsked
+      ) {
+        regionAsked = true;
+        return {
+          tool: "ask_user",
+          args: { question: "Which region?", context: "Two regions.", options: ["eu", "us"] },
+        };
+      }
       if (last?.role === "user" && last.content.includes("Question id:")) {
         await options.questionGate;
+        const questionId = /Question id: (\S+)/.exec(last.content)![1];
+        if (last.content.includes("Which region?"))
+          return {
+            tool: "answer_subtask_question",
+            args: {
+              question_id: questionId,
+              answer: "eu",
+              decided_by: "user",
+              reason: "The user picked eu.",
+            },
+          };
         return {
           tool: "answer_subtask_question",
           args: {
-            question_id: /Question id: (\S+)/.exec(last.content)![1],
+            question_id: questionId,
             answer: "Postgres",
             decided_by: "workflow",
             reason: "The epic names Postgres.",
+            cost: "None.",
+            impact: "TASK-1.2 uses Postgres.",
           },
         };
       }
@@ -1000,15 +1025,50 @@ test("a lead's question is answered through the workflow thread", async () => {
       .toBe(workflowRef.sessionId);
 
     release();
+    const decisionEntry = s.window.getByTestId("timeline-decision");
+    await expect(decisionEntry).toHaveCount(1, { timeout: 60_000 });
+    await expect(decisionEntry).toHaveAttribute("data-decided-by", "workflow-lead");
+    for (const text of [
+      "Decided by the workflow lead",
+      "TASK-1.2",
+      "Which database?",
+      "Postgres",
+      "The epic names Postgres.",
+      "None.",
+      "TASK-1.2 uses Postgres.",
+    ])
+      await expect(decisionEntry).toContainText(text);
     await expect
       .poll(
         async () =>
           (await transcriptOf()).find((m) => m.customType === "workflow-answer")?.text ?? "",
+        { timeout: 60_000 },
       )
-      .toContain("The epic names Postgres.");
+      .toContain("The user picked eu.");
     const record = (await transcriptOf()).find((m) => m.customType === "workflow-answer")!;
-    for (const text of ["TASK-1.2", "Second", "Which database?", "Postgres", "the workflow agent"])
+    for (const text of ["TASK-1.2", "Which region?", "eu", "the user"])
       expect(record.text).toContain(text);
+    await expect(decisionEntry).toHaveCount(1);
+    const customMessages = s.window.getByTestId("timeline-custom-message");
+    await expect(
+      customMessages
+        .filter({ hasText: "Which region?" })
+        .locator("xpath=self::*[@data-testid='timeline-decision']"),
+    ).toHaveCount(0);
+
+    // The lead's own thread says who decided each answer.
+    await leadRow.click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(lead.sessionId);
+    const leadDecision = s.window.getByTestId("timeline-decision");
+    await expect(leadDecision).toHaveCount(1, { timeout: 60_000 });
+    await expect(leadDecision).toHaveAttribute("data-decided-by", "workflow-lead");
+    await expect(leadDecision).toContainText("Decided by the workflow lead");
+    await expect(leadDecision).toContainText("Postgres");
+    await expect(
+      s.window.getByTestId("timeline-custom-message").filter({ hasText: "Decided by the user" }),
+    ).toContainText("eu");
 
     await expect
       .poll(() =>

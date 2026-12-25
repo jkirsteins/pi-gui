@@ -275,7 +275,11 @@ import {
   type WorkflowRecord,
   type WorkflowView,
 } from "../../contracts/workflows";
-import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
+import {
+  createWorkflowOwner,
+  type AnswerDecision,
+  type AnswerResult,
+} from "../workflows/app-store-workflows";
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
 import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
@@ -1237,6 +1241,12 @@ export class DesktopAppStore {
       },
       pendingDialogs: (ref) =>
         this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
+      workflowDecisions: (workflow) =>
+        resolvedValues(this.state.leadDecisions, {
+          rootWorkspaceId: workflow.projectWorkspaceId,
+          sessionKey: sessionKey(workflow),
+        }),
+      appendNote: (ref, note) => this.driver.appendThreadNote(ref, note),
       appendQuestionRecord: (ref, write) => this.driver.appendQuestionRecord(ref, write),
       respond: (ref, response) => this.answerDialog(ref, response),
       startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) => {
@@ -2362,9 +2372,10 @@ export class DesktopAppStore {
     caller: SessionRef,
     questionId: string,
     answer: string,
+    decision?: AnswerDecision,
   ): Promise<AnswerResult> {
     await this.initialize();
-    return this.workflowOwner.answerQuestion(caller, questionId, answer);
+    return this.workflowOwner.answerQuestion(caller, questionId, answer, decision);
   }
 
   tickWorkflows(): Promise<void> {

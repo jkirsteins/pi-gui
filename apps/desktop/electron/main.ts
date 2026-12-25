@@ -1310,8 +1310,9 @@ app
         },
         workflowOf: (caller) => store.workflowOf(caller),
         changeWorkflow: (caller, change) => store.changeWorkflow(caller, change),
+        decisionValues: (caller) => store.decisionPolicyOf(caller).values,
         answerQuestion: (caller, input) =>
-          store.answerWorkflowQuestion(caller, input.questionId, input.answer),
+          store.answerWorkflowQuestion(caller, input.questionId, input.answer, input.decision),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>

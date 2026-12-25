@@ -26,9 +26,9 @@
 
 ## 4. Epic routing and who decided (design decision 10)
 
-- [ ] 4.1 Write the test "a lead's card goes to the workflow lead only when the workflow thread lets it decide" in `apps/desktop/tests/unit/workflow-questions.spec.ts`, and change the tests of the reworded scenarios ("a lead's question is answered through the workflow thread" in `epic-workflow.spec.ts`, "the workflow agent instructions load only in workflow threads" in `workflow-agent.spec.ts`). Give the fake hosts of the copied scenarios the default settings. Run the new and changed tests and see them fail.
-- [ ] 4.2 Add `goesToWorkflowLead`, use it in `leadCardsForUser`, `notificationTarget` and `relayQuestions`, add `cardNotice`, the confirm answers, `cost` and `impact` on `answer_subtask_question`, the decision entries and the notes (`appendThreadNote` with `details`), and the instruction changes in `workflow-agent-prompt.ts` and `prompts/workflow-lead.md`.
-- [ ] 4.3 Run every scenario command of the `epic-workflow` delta. Commit and push.
+- [x] 4.1 Write the test "a lead's card goes to the workflow lead only when the workflow thread lets it decide" in `apps/desktop/tests/unit/workflow-questions.spec.ts`, and change the tests of the reworded scenarios ("a lead's question is answered through the workflow thread" in `epic-workflow.spec.ts`, "the workflow agent instructions load only in workflow threads" in `workflow-agent.spec.ts`). Give the fake hosts of the copied scenarios the default settings. Run the new and changed tests and see them fail.
+- [x] 4.2 Add `goesToWorkflowLead`, use it in `leadCardsForUser`, `notificationTarget` and `relayQuestions`, add `cardNotice`, the confirm answers, `cost` and `impact` on `answer_subtask_question`, the decision entries and the notes (`appendThreadNote` with `details`), and the instruction changes in `workflow-agent-prompt.ts` and `prompts/workflow-lead.md`.
+- [x] 4.3 Run every scenario command of the `epic-workflow` delta. Commit and push.
 
 ## 5. Protocol version 13 (design decision 7)
 

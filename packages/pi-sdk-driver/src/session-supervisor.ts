@@ -2235,12 +2235,17 @@ export class SessionSupervisor {
    */
   async appendThreadNote(
     sessionRef: SessionRef,
-    note: { readonly customType: string; readonly text: string },
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = this.requireSession(record);
     await session.sendCustomMessage(
-      { customType: note.customType, content: note.text, display: true },
+      {
+        customType: note.customType,
+        content: note.text,
+        display: true,
+        ...(note.details === undefined ? {} : { details: note.details }),
+      },
       { triggerTurn: false },
     );
   }

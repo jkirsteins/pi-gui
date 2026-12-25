@@ -1,3 +1,4 @@
+import { defaultDecisionValues } from "../../contracts/lead-decisions";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -111,6 +112,8 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     deliver: async () => undefined,
     publishWorkflows: () => undefined,
     pendingDialogs: () => [],
+    workflowDecisions: () => defaultDecisionValues(),
+    appendNote: async () => undefined,
     appendQuestionRecord: async () => undefined,
     respond: async () => undefined,
   });

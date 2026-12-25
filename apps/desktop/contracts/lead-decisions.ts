@@ -1,8 +1,3 @@
-import type { SessionRef } from "@pi-gui/session-driver";
-import type { DesktopAppState } from "./desktop-state";
-import { taskLeadOf } from "./task-threads";
-import { workflowLeadOf } from "./workflow-cards";
-
 /** The decision types a task lead may decide on its own, in display order. */
 export const DECISION_TYPES = [
   "question",
@@ -89,20 +84,6 @@ export interface DecisionRef {
   readonly sessionKey?: string;
 }
 
-type DecisionsControlState = Pick<DesktopAppState, "workspaces" | "childThreadLinks" | "workflows">;
-
-/** A task lead (not a workflow subtask lead) and a workflow thread have a Decisions control. */
-export function hasDecisionsControl(state: DecisionsControlState, ref: SessionRef): boolean {
-  if (
-    state.workflows.some((w) => w.workspaceId === ref.workspaceId && w.sessionId === ref.sessionId)
-  )
-    return true;
-  const lead = taskLeadOf(state, ref);
-  if (!lead || lead.workspaceId !== ref.workspaceId || lead.sessionId !== ref.sessionId)
-    return false;
-  return workflowLeadOf(state.workflows, ref) === undefined;
-}
-
 /** The pin, else the root project's default, else the type's default. */
 export function resolveDecisions(
   settings: LeadDecisionSettings | undefined,
@@ -170,4 +151,60 @@ export function toDecisionValues(raw: unknown): DecisionValues {
     }
   }
   return result;
+}
+
+/** Every type at its own default, for a project that saved none. */
+export function defaultDecisionValues(): Record<DecisionType, DecisionValue> {
+  return resolvedValues(undefined, { rootWorkspaceId: "" });
+}
+
+export interface DecisionTexts {
+  readonly why: string;
+  readonly cost: string;
+  readonly impact: string;
+}
+
+export interface DecisionEntryMessage {
+  readonly customType: "pi-gui.decision";
+  readonly content: string;
+  readonly details: {
+    readonly type: DecisionType;
+    readonly label: string;
+    readonly decidedBy: "lead" | "workflow-lead";
+    readonly subtask?: { readonly taskId: string; readonly title: string };
+    readonly what: string;
+    readonly why: string;
+    readonly cost: string;
+    readonly impact: string;
+  };
+}
+
+/** The visible message of one decision: its text, which the model also reads, and its details. */
+export function decisionEntryMessage(
+  type: DecisionType,
+  decidedBy: "lead" | "workflow-lead",
+  what: string,
+  texts: DecisionTexts,
+  subtask?: { readonly taskId: string; readonly title: string },
+): DecisionEntryMessage {
+  const label = DECISION_LABELS[type];
+  const who = decidedBy === "lead" ? "the lead" : "the workflow lead";
+  return {
+    customType: "pi-gui.decision",
+    content: [
+      `**Decided by ${who}** - ${label}${subtask ? ` (${subtask.taskId} ${subtask.title})` : ""}`,
+      `- What: ${what}`,
+      `- Why: ${texts.why}`,
+      `- Cost: ${texts.cost}`,
+      `- Impact: ${texts.impact}`,
+    ].join("\n"),
+    details: {
+      type,
+      label,
+      decidedBy,
+      ...(subtask ? { subtask } : {}),
+      what,
+      ...texts,
+    },
+  };
 }

@@ -1,3 +1,4 @@
+import { defaultDecisionValues } from "../../contracts/lead-decisions";
 import { expect, test } from "@playwright/test";
 import { createJiti } from "jiti";
 import { createElement } from "react";
@@ -13,6 +14,7 @@ import {
 } from "../../contracts/workflows";
 import { planShape } from "../../contracts/workflow-order";
 import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
+import { defaultDecisionValues } from "../../contracts/lead-decisions";
 import { workflowAgentInstructions } from "../../electron/workflows/workflow-agent-prompt";
 import {
   createProposeEpicPlanTool,
@@ -285,6 +287,8 @@ function changeSetup() {
     archiveLead: async () => undefined,
     publishWorkflows: () => undefined,
     pendingDialogs: () => [],
+    workflowDecisions: () => defaultDecisionValues(),
+    appendNote: async () => undefined,
     appendQuestionRecord: async () => undefined,
     respond: async () => undefined,
     threadTitle: () => "t",
@@ -405,7 +409,10 @@ test("an approved add of subtasks is saved", async () => {
   const { tool, state, cards, run } = changeSetup();
   expect(tool.description).toContain("ask_user");
   expect(tool.description).toContain("filed under the parent");
-  const instructions = workflowAgentInstructions({ parentTask: "TASK-1", parentTitle: "Epic" });
+  const instructions = workflowAgentInstructions(
+    { parentTask: "TASK-1", parentTitle: "Epic" },
+    defaultDecisionValues(),
+  );
   expect(instructions).toContain(
     "joins the running workflow only when the user agrees and you add it with update_epic_plan",
   );

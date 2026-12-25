@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppState } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
+import { hasDecisionsControl } from "../../../contracts/decisions-control";
 import {
-  hasDecisionsControl,
   resolveDecisions,
   type DecisionType,
   type DecisionPick,
